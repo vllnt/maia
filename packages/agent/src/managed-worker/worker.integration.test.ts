@@ -339,7 +339,13 @@ void test("managed worker sessions keep Pi's built-ins and a hostile Pi profile 
   };
   assert.deepEqual(kernel, {
     ...untouched,
-    extensions: ["<inline:1>", "<inline:2>", "<inline:3>", "<inline:4>"],
+    extensions: [
+      "<inline:1>",
+      "<inline:2>",
+      "<inline:3>",
+      "<inline:4>",
+      "<inline:5>",
+    ],
     tools: [
       "read",
       "bash",

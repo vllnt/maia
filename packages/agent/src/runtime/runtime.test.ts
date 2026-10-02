@@ -282,7 +282,13 @@ void test("keeps Pi's built-ins and every hostile profile file out of local maia
   assert.deepEqual(result, {
     anthropicBaseUrl: "https://api.anthropic.com",
     commands: [],
-    extensions: ["<inline:1>", "<inline:2>", "<inline:3>", "<inline:4>"],
+    extensions: [
+      "<inline:1>",
+      "<inline:2>",
+      "<inline:3>",
+      "<inline:4>",
+      "<inline:5>",
+    ],
     fetchAttempts: [],
     mcpServerStarted: false,
     systemPromptPoisoned: false,

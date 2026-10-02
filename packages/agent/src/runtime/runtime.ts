@@ -15,12 +15,9 @@ import {
   createMemoryCredentials,
   type MaiaAgentProviderCredential,
 } from "../auth/index.js";
-import { makeGoalExtension } from "../extensions/goal/index.js";
-import { processExtension } from "../extensions/process/index.js";
-import { safetyExtension } from "../extensions/safety/index.js";
-import { makeTasksExtension } from "../extensions/tasks/index.js";
 import { resolveAgentResourcePlan } from "../resources/index.js";
 
+import { kernelExtensionFactories } from "./kernel.js";
 import {
   bindMaiaOwnedPiAgentDirectory,
   enforcePiStartupNetworkPolicy,
@@ -62,16 +59,6 @@ const resolveModel = (runtime: ModelRuntime, model: string | undefined) => {
   return resolved;
 };
 
-const kernelExtensionFactories = (
-  stateRoot: string,
-  durableSessionId: string | undefined,
-) => [
-  safetyExtension,
-  makeTasksExtension(stateRoot, durableSessionId),
-  makeGoalExtension(stateRoot, durableSessionId),
-  processExtension,
-];
-
 // Pi discovers nothing on its own: no extensions (its built-ins included),
 // Skills, prompt templates, themes or context files. In-memory settings trust
 // the project, so Pi would also take .pi/SYSTEM.md and .pi/APPEND_SYSTEM.md
@@ -106,10 +93,7 @@ const resourceLoaderOptions = async (
     ],
     additionalSkillPaths: [...resources.skillPaths],
     agentsFilesOverride: () => ({ agentsFiles: [...resources.agentsFiles] }),
-    extensionFactories: kernelExtensionFactories(
-      stateRoot,
-      input.durableSessionId,
-    ),
+    extensionFactories: [...kernelExtensionFactories(stateRoot, input)],
     ...withoutDiscoveredResources,
   };
 };
