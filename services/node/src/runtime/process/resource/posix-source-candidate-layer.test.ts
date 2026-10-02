@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { ProcessResourceLaunchRequest } from "./contract.js";
+import type { ProcessResourceLaunchRequest } from "./contract/index.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "./host-protocol-contract.js";
 import { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 import { ProcessResourceManager } from "./service.js";

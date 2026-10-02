@@ -4,7 +4,7 @@ import { MAX_TERMINAL_CLOSE_WAIT_MS } from "@maiaos/protocol";
 import { Deferred, Effect, FiberSet, Semaphore, Stream } from "effect";
 
 import type { makeNodeRuntimeError } from "../runtime/errors.js";
-import type { ManagedInteractiveTerminalProcess } from "../runtime/process/resource/contract.js";
+import type { ManagedInteractiveTerminalProcess } from "../runtime/process/resource/contract/contract.js";
 
 import {
   type ActiveTerminal,

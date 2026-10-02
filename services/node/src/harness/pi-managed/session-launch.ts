@@ -29,15 +29,15 @@ import type {
   ProcessCleanupOutcome,
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract.js";
+} from "../../runtime/process/resource/contract/contract.js";
 import {
   hasAuthorizedSpawn,
   processResourceManagerAuthorizedSpawn,
-} from "../../runtime/process/resource/internal-spawn.js";
+} from "../../runtime/process/resource/contract/internal-spawn.js";
 import type {
   ManagedPiWorkerReleaseIdentity,
   ResolvedManagedPiWorkerArtifact,
-} from "../../runtime/process/resource/managed-pi-artifact.js";
+} from "../../runtime/process/resource/launch/managed-pi-artifact.js";
 
 import type { ManagedPiWorkerOutput } from "./jsonl.js";
 
@@ -84,7 +84,7 @@ export const resolveManagedPiWorkerArtifact = Effect.fn(
       ),
     try: async () => {
       const artifactModule =
-        await import("../../runtime/process/resource/managed-pi-artifact.js");
+        await import("../../runtime/process/resource/launch/managed-pi-artifact.js");
       return artifactModule.inspectManagedPiWorkerArtifact({
         entryPath: fileURLToPath(
           import.meta.resolve("@maiaos/agent/managed-worker"),

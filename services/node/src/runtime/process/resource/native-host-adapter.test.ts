@@ -13,7 +13,7 @@ import {
   type NodeRuntimeError,
 } from "../../errors.js";
 
-import type { RegisteredProcessResourceLaunchRequest } from "./contract.js";
+import type { RegisteredProcessResourceLaunchRequest } from "./contract/index.js";
 import {
   NativeProcessHostAdapter,
   nativeProcessHostAdapterLayer,

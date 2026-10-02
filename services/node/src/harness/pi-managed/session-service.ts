@@ -28,8 +28,8 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError as NodeRuntimeErrorType,
 } from "../../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract.js";
-import type { ResolvedManagedPiWorkerArtifact } from "../../runtime/process/resource/managed-pi-artifact.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
+import type { ResolvedManagedPiWorkerArtifact } from "../../runtime/process/resource/launch/managed-pi-artifact.js";
 import {
   makeSessionRuntimeAdmission,
   type SessionRuntimeAdmission,

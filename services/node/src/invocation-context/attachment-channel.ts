@@ -1,18 +1,18 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import type {
-  InvocationSessionAttachment,
-  InvocationSessionAttachmentIssue,
+import {
+  INVOCATION_ATTACHMENT_CREDENTIAL_BYTES,
+  type InvocationSessionAttachment,
+  type InvocationSessionAttachmentIssue,
 } from "@maiaos/protocol/invocation-context-candidate";
-import { INVOCATION_ATTACHMENT_CREDENTIAL_BYTES } from "@maiaos/protocol/invocation-context-candidate";
 import { Context, Effect, Layer } from "effect";
 
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors.js";
-import type { ProcessResourceOwner } from "../runtime/process/resource/contract.js";
-import { invocationAttachmentProcessOwnerId } from "../runtime/process/resource/invocation-attachment-launch.js";
+import type { ProcessResourceOwner } from "../runtime/process/resource/contract/contract.js";
+import { invocationAttachmentProcessOwnerId } from "../runtime/process/resource/launch/invocation-attachment.js";
 
 type HandleAuthority = {
   readonly attachmentOwnerId: string;

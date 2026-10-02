@@ -23,8 +23,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makePiManagedRuntimeService } from "../harness/pi-managed/session-service.js";
 import { projectWorkspaceRequestDigest } from "../project-workspace/storage/request-digest.js";
 import { makeNodeRuntimeError } from "../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../runtime/process/resource/contract.js";
-import { inspectManagedPiWorkerArtifact } from "../runtime/process/resource/managed-pi-artifact.js";
+import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/contract.js";
+import { inspectManagedPiWorkerArtifact } from "../runtime/process/resource/launch/managed-pi-artifact.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
 import {
   sessionCreateRequestDigest,

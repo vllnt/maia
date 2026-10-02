@@ -11,7 +11,7 @@ import { Effect, Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
-import type { DarwinVouchedTargetExpectation } from "../runtime/process/resource/darwin-vouch-policy.js";
+import type { DarwinVouchedTargetExpectation } from "../runtime/process/resource/launch/darwin-vouch-policy.js";
 import type { NativeProcessHostArtifactExpectation } from "../runtime/process/resource/native-host-artifact.js";
 import { makePosixNativeProcessHostBootstrap } from "../runtime/process/resource/posix-native-host-bootstrap.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";

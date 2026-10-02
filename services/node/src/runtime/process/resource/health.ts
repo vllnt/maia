@@ -4,7 +4,7 @@ import type {
   ProcessResourceManagerHealth,
   ProcessResourceObservations,
   ResourceValue,
-} from "./contract.js";
+} from "./contract/index.js";
 
 type HealthCapability = ProcessResourceManagerHealth["capability"];
 

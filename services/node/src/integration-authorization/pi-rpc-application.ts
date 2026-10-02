@@ -19,7 +19,7 @@ import {
 import {
   hasPiRpcAuthorizationRevocation,
   processResourceManagerRevokePiRpcAuthorization,
-} from "../runtime/process/resource/internal-spawn.js";
+} from "../runtime/process/resource/contract/internal-spawn.js";
 
 import {
   type IntegrationAuthorizationApplication,

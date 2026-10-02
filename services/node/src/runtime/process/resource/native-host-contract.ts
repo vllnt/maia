@@ -9,7 +9,7 @@ import type {
   ProcessCleanupOutcome,
   ProcessLaunchAuthorization,
   RegisteredProcessResourceLaunchRequest,
-} from "./contract.js";
+} from "./contract/index.js";
 import type {
   ProcessHostSnapshotPayload,
   ProcessHostTargetTriple,

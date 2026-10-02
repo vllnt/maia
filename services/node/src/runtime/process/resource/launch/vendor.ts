@@ -1,0 +1,64 @@
+import type {
+  ProcessLaunchAuthorization,
+  ProcessOwnerKind,
+  VendorLaunchAuthorization,
+} from "../contract/index.js";
+import {
+  VENDOR_INTEGRATIONS,
+  type VendorIntegration,
+  vendorIntegrationDescriptor,
+} from "../integration-authorization/index.js";
+
+/**
+ * Vendor CLIs (Codex, Claude Code) launch under a human-approved integration
+ * authorization. A new vendor adds its owner kinds to the storage registry and
+ * its launch-authorization slot below.
+ */
+export const vendorLaunchIntegrations: readonly VendorIntegration[] =
+  Object.freeze(VENDOR_INTEGRATIONS.map(({ integration }) => integration));
+
+export const vendorOwnerKinds = (
+  integration: VendorIntegration,
+): readonly ProcessOwnerKind[] =>
+  vendorIntegrationDescriptor(integration).ownerKinds;
+
+/** Names the vendor integration whose authorization governs this owner kind. */
+export const vendorIntegrationForOwner = (
+  ownerKind: ProcessOwnerKind,
+): undefined | VendorIntegration =>
+  vendorLaunchIntegrations.find((integration) =>
+    vendorOwnerKinds(integration).includes(ownerKind),
+  );
+
+export const vendorLaunchAuthorization = (
+  authorization: ProcessLaunchAuthorization | undefined,
+  integration: VendorIntegration,
+): undefined | VendorLaunchAuthorization => {
+  switch (integration) {
+    case "claude-code":
+      return authorization?.claudeCode;
+    case "codex":
+      return authorization?.codex;
+  }
+};
+
+export const vendorLaunchAuthorizationGrant = (
+  integration: VendorIntegration,
+  authorization: VendorLaunchAuthorization,
+): ProcessLaunchAuthorization => {
+  const frozen = Object.freeze(authorization);
+  switch (integration) {
+    case "claude-code":
+      return Object.freeze({ claudeCode: frozen });
+    case "codex":
+      return Object.freeze({ codex: frozen });
+  }
+};
+
+export const suppliedVendorLaunchAuthorizations = (
+  authorization: ProcessLaunchAuthorization | undefined,
+): readonly VendorLaunchAuthorization[] =>
+  vendorLaunchIntegrations.flatMap((integration) => {
+    const supplied = vendorLaunchAuthorization(authorization, integration);
+    return supplied === undefined ? [] : [supplied];
+  });

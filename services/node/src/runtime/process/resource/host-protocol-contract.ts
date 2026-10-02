@@ -3,7 +3,7 @@ import type {
   ProcessResourceLimits,
   ProcessStreamLimits,
   ProcessTerminationReason,
-} from "./contract.js";
+} from "./contract/index.js";
 
 export const PROCESS_HOST_PROTOCOL_MAGIC = Buffer.from("MAIAPH03", "ascii");
 export const PROCESS_HOST_PROTOCOL_VERSION = 3;

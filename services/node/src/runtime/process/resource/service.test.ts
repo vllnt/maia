@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { ProcessResourceLaunchRequest } from "./contract.js";
+import type { ProcessResourceLaunchRequest } from "./contract/index.js";
 import { ProcessResourceManager } from "./service.js";
 
 const request = (source: string): ProcessResourceLaunchRequest => ({

@@ -1,0 +1,37 @@
+export { verifyProcessLaunchAuthority } from "./authority.js";
+export {
+  type DarwinVouchedTargetExpectation,
+  type DarwinVouchedTargetLease,
+  inspectDarwinVouchedTarget,
+  openDarwinVouchedTarget,
+  retainDarwinVouchedAuthorizationTarget,
+  verifyRetainedDarwinVouchedTargetPath,
+} from "./darwin-vouch-policy.js";
+export { type GatedProcess } from "./gate.js";
+export {
+  consumeInvocationAttachmentNativeLease,
+  type InvocationAttachmentLaunchAuthorization,
+  type InvocationAttachmentNativeLease,
+  invocationAttachmentProcessOwnerId,
+  issueInvocationAttachmentLaunchAuthorization,
+  requireInvocationAttachmentLaunchAuthorization,
+} from "./invocation-attachment.js";
+export { openInvocationAttachmentNativeLease } from "./invocation-attachment-lease.js";
+export {
+  embeddedManagedPiWorkerDefines,
+  inspectManagedPiWorkerArtifact,
+  type ManagedPiWorkerReleaseIdentity,
+  readEmbeddedManagedPiWorkerReleaseIdentity,
+  releaseIdentityOf,
+  type ResolvedManagedPiWorkerArtifact,
+  verifyResolvedManagedPiWorkerArtifact,
+} from "./managed-pi-artifact.js";
+export { managedPiAuthorizationForRequest } from "./managed-pi-authority.js";
+export { piRpcAuthorizationForRequest } from "./pi-rpc-authority.js";
+export {
+  suppliedVendorLaunchAuthorizations,
+  vendorIntegrationForOwner,
+  vendorLaunchAuthorization,
+  vendorLaunchAuthorizationGrant,
+  vendorLaunchIntegrations,
+} from "./vendor.js";

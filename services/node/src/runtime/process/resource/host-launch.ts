@@ -1,10 +1,11 @@
 import { posix, win32 } from "node:path";
 
-import type {
-  ProcessContainmentTier,
-  ProcessResourceLimits,
-  ProcessStreamLimits,
-} from "./contract.js";
+import {
+  type ProcessContainmentTier,
+  type ProcessResourceLimits,
+  processResourcePolicy,
+  type ProcessStreamLimits,
+} from "./contract/index.js";
 import {
   failProcessHostProtocol,
   ProcessHostPayloadReader,
@@ -19,7 +20,6 @@ import {
   type ProcessHostLaunchPayload,
   type ProcessHostTargetTriple,
 } from "./host-protocol-contract.js";
-import { processResourcePolicy } from "./policy.js";
 
 const targetTripleEntries = [
   ["darwin-arm64", 1],

@@ -1,5 +1,10 @@
 export {
   type CodexLaunchAuthorization,
+  hasAuthorizedSpawn,
+  hasCodexAuthorizationRevocation,
+  hasIntegrationAuthorizationRevocation,
+  hasInvocationAttachmentOwnerVerification,
+  hasPiRpcAuthorizationRevocation,
   type ManagedInteractiveTerminalProcess,
   type ManagedOrdinaryProcess,
   type ManagedProcess,
@@ -11,18 +16,26 @@ export {
   type ProcessCleanupOutcome,
   type ProcessResourceCapability,
   type ProcessResourceLaunchRequest,
+  type ProcessResourceManagerAuthorizedSpawn,
+  processResourceManagerAuthorizedSpawn,
+  processResourceManagerRevokeCodexAuthorization,
+  processResourceManagerRevokeIntegrationAuthorization,
+  processResourceManagerRevokePiRpcAuthorization,
   type ProcessResourceManagerService,
+  processResourceManagerVerifyInvocationAttachmentOwner,
+  type ProcessResourceManagerWithAuthorizedSpawn,
   type ProcessResourceOwner,
   type ResourceValue,
+  validateProcessLaunch,
   type VendorLaunchAuthorization,
-} from "./contract.js";
+} from "./contract/index.js";
 export {
-  type DarwinVouchedTargetExpectation,
-  type DarwinVouchedTargetLease,
-  inspectDarwinVouchedTarget,
-  retainDarwinVouchedAuthorizationTarget,
-  verifyRetainedDarwinVouchedTargetPath,
-} from "./darwin-vouch-policy.js";
+  adapterLayer,
+  collectText,
+  noSignal,
+  request,
+  supportsDarwinHost,
+} from "./darwin-native-host.integration-support.js";
 export { unavailableProcessResourceManagerHealth } from "./health.js";
 export {
   PROCESS_HOST_PROTOCOL_VERSION,
@@ -33,32 +46,22 @@ export {
   withVendorIntegrationAuthorization,
 } from "./integration-authorization-manager.js";
 export {
-  hasAuthorizedSpawn,
-  hasCodexAuthorizationRevocation,
-  hasIntegrationAuthorizationRevocation,
-  hasInvocationAttachmentOwnerVerification,
-  hasPiRpcAuthorizationRevocation,
-  type ProcessResourceManagerAuthorizedSpawn,
-  processResourceManagerAuthorizedSpawn,
-  processResourceManagerRevokeCodexAuthorization,
-  processResourceManagerRevokeIntegrationAuthorization,
-  processResourceManagerRevokePiRpcAuthorization,
-  processResourceManagerVerifyInvocationAttachmentOwner,
-  type ProcessResourceManagerWithAuthorizedSpawn,
-} from "./internal-spawn.js";
-export {
+  type DarwinVouchedTargetExpectation,
+  type DarwinVouchedTargetLease,
+  embeddedManagedPiWorkerDefines,
+  inspectDarwinVouchedTarget,
+  inspectManagedPiWorkerArtifact,
   invocationAttachmentProcessOwnerId,
   issueInvocationAttachmentLaunchAuthorization,
-} from "./invocation-attachment-launch.js";
-export { openInvocationAttachmentNativeLease } from "./invocation-attachment-native-lease.js";
-export {
-  embeddedManagedPiWorkerDefines,
-  inspectManagedPiWorkerArtifact,
   type ManagedPiWorkerReleaseIdentity,
+  openInvocationAttachmentNativeLease,
   readEmbeddedManagedPiWorkerReleaseIdentity,
   releaseIdentityOf,
   type ResolvedManagedPiWorkerArtifact,
-} from "./managed-pi-artifact.js";
+  retainDarwinVouchedAuthorizationTarget,
+  verifyRetainedDarwinVouchedTargetPath,
+} from "./launch/index.js";
+export { NativeProcessHostAdapter } from "./native-host-adapter.js";
 export { type NativeProcessHostArtifactExpectation } from "./native-host-artifact.js";
 export { nativeHostCapability } from "./native-host-capability.js";
 export {
@@ -78,7 +81,6 @@ export {
   validateNativeProcessHostReleaseIdentity,
 } from "./native-host-release-identity.js";
 export { makeNativeProcessResourceManager } from "./native-manager.js";
-export { validateProcessLaunch } from "./policy.js";
 export { makePosixNativeProcessHostBootstrap } from "./posix-native-host-bootstrap.js";
 export { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 export { ProcessResourceManager } from "./service.js";

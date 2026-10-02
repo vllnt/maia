@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import type { InstalledHarnessInventoryObservation } from "../harness/installed/scan.js";
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { makeNodeRuntimeError } from "../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../runtime/process/resource/contract.js";
+import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/contract.js";
 import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 import type { LiveTerminalRuntimeService } from "../terminal/live-service.js";
 

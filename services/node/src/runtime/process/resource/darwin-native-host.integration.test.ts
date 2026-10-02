@@ -32,12 +32,14 @@ import {
 } from "../../../storage/schema/migrations.js";
 import { makeNodeRuntimeError } from "../../errors.js";
 
-import type {
-  CodexLaunchAuthorization,
-  ProcessResourceLaunchRequest,
-  ProcessResourceManagerService,
-  RegisteredProcessResourceLaunchRequest,
-} from "./contract.js";
+import {
+  type CodexLaunchAuthorization,
+  hasAuthorizedSpawn,
+  type ProcessResourceLaunchRequest,
+  processResourceManagerAuthorizedSpawn,
+  type ProcessResourceManagerService,
+  type RegisteredProcessResourceLaunchRequest,
+} from "./contract/index.js";
 import {
   adapterLayer,
   codexFixtureTarget,
@@ -75,7 +77,6 @@ import {
   waitForTargetProcessCount,
   withinTestDeadline,
 } from "./darwin-native-host.integration-support.js";
-import type { DarwinVouchedTargetExpectation } from "./darwin-vouch-policy.js";
 import {
   decodeProcessHostMessage,
   encodeProcessHostMessage,
@@ -90,14 +91,11 @@ import {
 } from "./host-protocol-contract.js";
 import {
   applyCodexIntegrationAuthorization,
+  createCodexIntegrationPlan,
   showCodexIntegrationAuthorization,
-} from "./integration-authorization/authorization-store.js";
-import { createCodexIntegrationPlan } from "./integration-authorization/plan-store.js";
+} from "./integration-authorization/index.js";
 import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
-import {
-  hasAuthorizedSpawn,
-  processResourceManagerAuthorizedSpawn,
-} from "./internal-spawn.js";
+import type { DarwinVouchedTargetExpectation } from "./launch/index.js";
 import {
   NativeProcessHostAdapter,
   nativeProcessHostAdapterLayer,

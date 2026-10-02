@@ -10,7 +10,7 @@ import {
 import {
   inspectManagedPiWorkerArtifact,
   releaseIdentityOf,
-} from "../dist/runtime/process/resource/managed-pi-artifact.js";
+} from "../dist/runtime/process/resource/launch/managed-pi-artifact.js";
 
 import {
   buildLinuxProcessHost,

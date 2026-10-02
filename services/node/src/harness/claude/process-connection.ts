@@ -8,7 +8,7 @@ import type {
   ManagedOrdinaryProcess,
   ManagedProcessExit,
   ManagedProcessInput,
-} from "../../runtime/process/resource/contract.js";
+} from "../../runtime/process/resource/contract/contract.js";
 
 import type {
   ClaudeProcessBridge,

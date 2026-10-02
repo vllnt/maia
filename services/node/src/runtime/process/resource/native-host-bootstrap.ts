@@ -5,7 +5,7 @@ import type { NodeRuntimeError } from "../../errors.js";
 import type {
   ProcessLaunchAuthorization,
   RegisteredProcessResourceLaunchRequest,
-} from "./contract.js";
+} from "./contract/index.js";
 import type { NativeProcessHostArtifactLease } from "./native-host-artifact.js";
 
 export type NativeProcessHostHelperExit = {

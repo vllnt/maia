@@ -1,7 +1,7 @@
 import { localNodeStatusResultSchema } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import type { ManagedProcessResourceSnapshot } from "./contract.js";
+import type { ManagedProcessResourceSnapshot } from "./contract/index.js";
 import {
   macosCooperativeProcessResourceCapability,
   type ProcessResourceManagerHealthInput,

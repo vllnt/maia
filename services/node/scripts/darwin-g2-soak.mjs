@@ -67,10 +67,10 @@ const maximumRuntimeModuleFiles = 256;
 
 /**
  * @typedef {import("../dist/runtime/errors.js").NodeRuntimeError} NodeRuntimeError
- * @typedef {import("../dist/runtime/process/resource/contract.js").ManagedProcess} ManagedProcess
- * @typedef {import("../dist/runtime/process/resource/contract.js").ManagedProcessSamplingDiagnostics} ManagedProcessSamplingDiagnostics
- * @typedef {import("../dist/runtime/process/resource/contract.js").ProcessCleanupOutcome} ProcessCleanupOutcome
- * @typedef {import("../dist/runtime/process/resource/contract.js").ProcessResourceManagerService} ProcessResourceManagerService
+ * @typedef {import("../dist/runtime/process/resource/contract/contract.js").ManagedProcess} ManagedProcess
+ * @typedef {import("../dist/runtime/process/resource/contract/contract.js").ManagedProcessSamplingDiagnostics} ManagedProcessSamplingDiagnostics
+ * @typedef {import("../dist/runtime/process/resource/contract/contract.js").ProcessCleanupOutcome} ProcessCleanupOutcome
+ * @typedef {import("../dist/runtime/process/resource/contract/contract.js").ProcessResourceManagerService} ProcessResourceManagerService
  * @typedef {{
  *   helperCpuMilliseconds: Float64Array,
  *   helperCpuTreesObserved: number,
@@ -272,7 +272,7 @@ const systemValue = (path, arguments_) =>
 const fixtureRoot = await mkdtemp(join(tmpdir(), "maia-darwin-g2-soak-"));
 const fixtureTargetPath = join(fixtureRoot, "maia-vouched-target");
 const fixtureTarget = await buildDarwinProcessHostFixture(fixtureTargetPath);
-/** @type {import("../dist/runtime/process/resource/darwin-vouch-policy.js").DarwinVouchedTargetExpectation} */
+/** @type {import("../dist/runtime/process/resource/launch/darwin-vouch-policy.js").DarwinVouchedTargetExpectation} */
 const target = {
   adapter: "git",
   adapterVersion: "g2-soak-v1",
@@ -285,7 +285,7 @@ const target = {
 
 /**
  * @param {string} pidFile
- * @returns {import("../dist/runtime/process/resource/contract.js").ProcessResourceLaunchRequest}
+ * @returns {import("../dist/runtime/process/resource/contract/contract.js").ProcessResourceLaunchRequest}
  */
 const request = (pidFile) => ({
   arguments_: ["tree", pidFile],

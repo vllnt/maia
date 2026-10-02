@@ -1,6 +1,6 @@
 import { initialTransition, type SnapshotFrom, transition } from "xstate";
 
-import type { ProcessContainmentTier } from "./contract.js";
+import type { ProcessContainmentTier } from "./contract/index.js";
 import {
   copyBoundedProcessHostBytes,
   decodeOwnedProcessHostFrame,

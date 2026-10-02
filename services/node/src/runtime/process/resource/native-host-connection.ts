@@ -2,13 +2,14 @@ import { Deferred, Effect, FiberSet, type Semaphore, Stream } from "effect";
 
 import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
 
-import type {
-  ManagedProcessExit,
-  ManagedProcessInput,
-  ManagedTerminalControl,
-  ProcessCleanupOutcome,
-  RegisteredProcessResourceLaunchRequest,
-} from "./contract.js";
+import {
+  type ManagedProcessExit,
+  type ManagedProcessInput,
+  type ManagedTerminalControl,
+  type ProcessCleanupOutcome,
+  processResourcePolicy,
+  type RegisteredProcessResourceLaunchRequest,
+} from "./contract/index.js";
 import { encodeProcessHostMessage } from "./host-message.js";
 import {
   PROCESS_HOST_FRAME_HEADER_BYTES,
@@ -31,7 +32,6 @@ import {
   isNativeProcessHostInboundMessage,
   NativeProcessHostState,
 } from "./native-host-state.js";
-import { processResourcePolicy } from "./policy.js";
 
 type NativeProcessHostConnectionInput = {
   readonly fibers: FiberSet.FiberSet;

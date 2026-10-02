@@ -7,7 +7,7 @@ import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
 
 import { makeCodexProbe } from "./probe.js";
 import type { CodexCommand } from "./transport.js";

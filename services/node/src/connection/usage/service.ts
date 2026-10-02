@@ -18,7 +18,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
 
 import { superviseCodexLogin } from "./codex-login.js";
 

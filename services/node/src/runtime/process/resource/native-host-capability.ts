@@ -3,7 +3,7 @@ import type {
   ProcessContainmentTier,
   ProcessResourceCapability,
   ProcessResourceSource,
-} from "./contract.js";
+} from "./contract/index.js";
 import {
   processHostCapabilityBit,
   type ProcessHostTargetTriple,

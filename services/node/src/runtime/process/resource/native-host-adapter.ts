@@ -14,19 +14,24 @@ import {
 
 import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
 
-import type {
-  ProcessLaunchAuthorization,
-  RegisteredProcessResourceLaunchRequest,
-} from "./contract.js";
+import {
+  type ProcessLaunchAuthorization,
+  processResourcePolicy,
+  type RegisteredProcessResourceLaunchRequest,
+} from "./contract/index.js";
 import {
   PROCESS_HOST_NONCE_BYTES,
   type ProcessHostLaunchPayload,
   processHostMessageType,
 } from "./host-protocol-contract.js";
-import type { NativeProcessHostArtifactExpectation } from "./native-host-artifact.js";
-import { openNativeProcessHostArtifact } from "./native-host-artifact.js";
-import type { NativeProcessHostBootstrap } from "./native-host-bootstrap.js";
-import type { NativeProcessHostTransport } from "./native-host-bootstrap.js";
+import {
+  type NativeProcessHostArtifactExpectation,
+  openNativeProcessHostArtifact,
+} from "./native-host-artifact.js";
+import type {
+  NativeProcessHostBootstrap,
+  NativeProcessHostTransport,
+} from "./native-host-bootstrap.js";
 import { NativeProcessHostConnection } from "./native-host-connection.js";
 import type {
   NativeProcessHostAdapterService,
@@ -34,7 +39,6 @@ import type {
   NativeProcessHostProcess,
 } from "./native-host-contract.js";
 import { makeNativeProcessHostOutput } from "./native-host-output.js";
-import { processResourcePolicy } from "./policy.js";
 
 type AdmissionDisposition = "fenced" | "released" | "uncommitted";
 

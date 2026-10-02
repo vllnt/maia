@@ -8,14 +8,14 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../runtime/process/resource/contract.js";
+import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/contract.js";
 import {
-  type DarwinVouchedTargetIdentity,
-  type DarwinVouchedTargetLease,
-  inspectDarwinVouchedTarget,
-  retainDarwinVouchedAuthorizationTarget,
-  verifyRetainedDarwinVouchedTargetPath,
-} from "../runtime/process/resource/darwin-vouch-policy.js";
+  type CodexAuthorizationCleanup,
+  hasCodexAuthorizationRevocation,
+  hasIntegrationAuthorizationRevocation,
+  processResourceManagerRevokeCodexAuthorization,
+  processResourceManagerRevokeIntegrationAuthorization,
+} from "../runtime/process/resource/contract/internal-spawn.js";
 import {
   type AuthorizationProjection,
   CLAUDE_CODE_OWNER_KINDS,
@@ -26,12 +26,12 @@ import {
   type VendorOwnerKind,
 } from "../runtime/process/resource/integration-authorization/index.js";
 import {
-  type CodexAuthorizationCleanup,
-  hasCodexAuthorizationRevocation,
-  hasIntegrationAuthorizationRevocation,
-  processResourceManagerRevokeCodexAuthorization,
-  processResourceManagerRevokeIntegrationAuthorization,
-} from "../runtime/process/resource/internal-spawn.js";
+  type DarwinVouchedTargetIdentity,
+  type DarwinVouchedTargetLease,
+  inspectDarwinVouchedTarget,
+  retainDarwinVouchedAuthorizationTarget,
+  verifyRetainedDarwinVouchedTargetPath,
+} from "../runtime/process/resource/launch/darwin-vouch-policy.js";
 import { currentNativeHostPlatform } from "../runtime/process/resource/native-host-platform.js";
 import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 

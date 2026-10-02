@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../runtime/errors.js";
-import { invocationAttachmentProcessOwnerId } from "../runtime/process/resource/invocation-attachment-launch.js";
+import { invocationAttachmentProcessOwnerId } from "../runtime/process/resource/launch/invocation-attachment.js";
 
 import {
   InvocationAttachmentChannel,

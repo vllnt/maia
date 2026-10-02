@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { Effect, Ref } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { processResourcePolicy } from "./contract/index.js";
 import { encodeProcessHostMessage } from "./host-message.js";
 import {
   PROCESS_HOST_FRAME_HEADER_BYTES,
@@ -23,7 +24,6 @@ import {
 import { ProcessHostFrameParser } from "./native-host-frame-parser.js";
 import { makeNativeProcessHostOutput } from "./native-host-output.js";
 import { NativeProcessHostState } from "./native-host-state.js";
-import { processResourcePolicy } from "./policy.js";
 
 const roots: string[] = [];
 const nonce = Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 90);

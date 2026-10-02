@@ -15,7 +15,7 @@ import {
 import type {
   ProcessResourceLaunchRequest,
   ProcessResourceOwner,
-} from "../../runtime/process/resource/contract.js";
+} from "../../runtime/process/resource/contract/contract.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import { READ_ONLY_TOOLS } from "./policy.js";

@@ -16,8 +16,8 @@ import type {
   ProviderCredentialLeaseAuthority,
 } from "../../provider/lease-authority.js";
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract.js";
-import { inspectManagedPiWorkerArtifact } from "../../runtime/process/resource/managed-pi-artifact.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
+import { inspectManagedPiWorkerArtifact } from "../../runtime/process/resource/launch/managed-pi-artifact.js";
 import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
 
 import type {

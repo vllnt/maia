@@ -18,7 +18,7 @@ import type {
   ProcessCleanupOutcome,
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
-} from "../runtime/process/resource/contract.js";
+} from "../runtime/process/resource/contract/contract.js";
 import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 import type { ExecutionInstanceLaunchIdentity } from "./instance-storage.js";

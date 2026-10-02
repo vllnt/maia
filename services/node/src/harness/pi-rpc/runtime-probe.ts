@@ -18,7 +18,7 @@ import type {
   PiRpcLaunchAuthorization,
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract.js";
+} from "../../runtime/process/resource/contract/contract.js";
 import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
 import type { InstalledHarnessScannerService } from "../installed/scan.js";
 

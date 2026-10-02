@@ -1,0 +1,767 @@
+import { createHash } from "node:crypto";
+import {
+  type BigIntStats,
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
+import { builtinModules } from "node:module";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+import { makeNodeRuntimeError, NodeRuntimeError } from "../../../errors.js";
+
+const MANAGED_PI_WORKER_PACKAGE = "@maiaos/agent";
+const MANAGED_PI_WORKER_ENTRY = "dist/managed-worker/main.js";
+const MANAGED_PI_WORKER_BIN = "maia-agent-worker";
+const MANAGED_PI_WORKER_FILES = ["README.md", "dist"] as const;
+const MANAGED_PI_WORKER_METAFILE = "dist/managed-worker/main.meta.json";
+const NODE_VERSION = "24.19.0";
+const digestPattern = /^[0-9a-f]{64}$/u;
+const packageVersionPattern =
+  /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
+
+export const managedPiWorkerArtifactLimits = Object.freeze({
+  maximumFileBytes: 32 * 1024 * 1024,
+  maximumFiles: 4096,
+  maximumInterpreterBytes: 256 * 1024 * 1024,
+  maximumPathBytes: 4096,
+  maximumTotalBytes: 64 * 1024 * 1024,
+});
+
+export type ManagedPiWorkerReleaseIdentity = {
+  readonly entrySha256: string;
+  readonly packageClosureSha256: string;
+  readonly packageName: typeof MANAGED_PI_WORKER_PACKAGE;
+  readonly packageVersion: string;
+};
+
+type FilesystemIdentity = {
+  readonly changedAtNanoseconds: bigint;
+  readonly device: bigint;
+  readonly groupId: bigint;
+  readonly inode: bigint;
+  readonly linkCount: bigint;
+  readonly mode: number;
+  readonly modifiedAtNanoseconds: bigint;
+  readonly size: bigint;
+  readonly type: "directory" | "file" | "symlink";
+  readonly userId: bigint;
+};
+
+type BoundPath = {
+  readonly nofollow: {
+    readonly identity: FilesystemIdentity;
+    readonly path: string;
+  };
+  readonly realpath: {
+    readonly identity: FilesystemIdentity;
+    readonly path: string;
+  };
+};
+
+type ClosureEntry = {
+  readonly byteCount: number;
+  readonly executable: boolean;
+  readonly relativePath: string;
+  readonly sha256: string;
+};
+
+type Observation = {
+  readonly identity: FilesystemIdentity;
+  readonly path: string;
+};
+
+export type ResolvedManagedPiWorkerArtifact = ManagedPiWorkerReleaseIdentity & {
+  readonly closurePhysicalIdentities: readonly Observation[];
+  readonly entries: readonly ClosureEntry[];
+  readonly entryPath: string;
+  readonly entryPhysicalIdentity: BoundPath;
+  readonly interpreterPath: string;
+  readonly interpreterPhysicalIdentity: BoundPath;
+  readonly interpreterSha256: string;
+  readonly interpreterVersion: typeof NODE_VERSION;
+  readonly packageRootPath: string;
+  readonly packageRootPhysicalIdentity: BoundPath;
+  readonly selectedEntryPath: string;
+  readonly selectedInterpreterPath: string;
+};
+
+declare const MAIA_NODE_MANAGED_PI_WORKER_CLOSURE_SHA256: string | undefined;
+declare const MAIA_NODE_MANAGED_PI_WORKER_ENTRY_SHA256: string | undefined;
+declare const MAIA_NODE_MANAGED_PI_WORKER_PACKAGE_NAME: string | undefined;
+declare const MAIA_NODE_MANAGED_PI_WORKER_PACKAGE_VERSION: string | undefined;
+
+const artifactError = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "transport_failed",
+    "The packaged managed Pi worker artifact is invalid.",
+  );
+
+const failArtifact = (): never => {
+  throw artifactError();
+};
+
+const qualify = <T>(operation: () => T): T => {
+  try {
+    return operation();
+  } catch (error) {
+    if (error instanceof NodeRuntimeError) throw error;
+    return failArtifact();
+  }
+};
+
+const sha256 = (bytes: string | Uint8Array): string =>
+  createHash("sha256").update(bytes).digest("hex");
+
+const validAbsolutePath = (path: string): boolean =>
+  path.length > 0 &&
+  !path.includes("\0") &&
+  Buffer.byteLength(path, "utf8") <=
+    managedPiWorkerArtifactLimits.maximumPathBytes &&
+  isAbsolute(path) &&
+  resolve(path) === path;
+
+const requireAbsolutePath = (path: string): string => {
+  if (!validAbsolutePath(path)) return failArtifact();
+  return path;
+};
+
+const metadataType = (metadata: BigIntStats): FilesystemIdentity["type"] => {
+  if (metadata.isFile()) return "file";
+  if (metadata.isDirectory()) return "directory";
+  if (metadata.isSymbolicLink()) return "symlink";
+  return failArtifact();
+};
+
+const identityOf = (metadata: BigIntStats): FilesystemIdentity =>
+  Object.freeze({
+    changedAtNanoseconds: metadata.ctimeNs,
+    device: metadata.dev,
+    groupId: metadata.gid,
+    inode: metadata.ino,
+    linkCount: metadata.nlink,
+    mode: Number(metadata.mode),
+    modifiedAtNanoseconds: metadata.mtimeNs,
+    size: metadata.size,
+    type: metadataType(metadata),
+    userId: metadata.uid,
+  });
+
+const inspectPath = (path: string): FilesystemIdentity =>
+  identityOf(lstatSync(path, { bigint: true }));
+
+const sameIdentity = (
+  left: FilesystemIdentity,
+  right: FilesystemIdentity,
+): boolean =>
+  left.changedAtNanoseconds === right.changedAtNanoseconds &&
+  left.device === right.device &&
+  left.groupId === right.groupId &&
+  left.inode === right.inode &&
+  left.linkCount === right.linkCount &&
+  left.mode === right.mode &&
+  left.modifiedAtNanoseconds === right.modifiedAtNanoseconds &&
+  left.size === right.size &&
+  left.type === right.type &&
+  left.userId === right.userId;
+
+const safeIdentity = (path: string, identity: FilesystemIdentity): boolean => {
+  const current = inspectPath(path);
+  const currentUid =
+    typeof process.getuid === "function" ? process.getuid() : undefined;
+  const ownerAllowed =
+    currentUid === undefined ||
+    current.userId === 0n ||
+    current.userId === BigInt(currentUid);
+  return (
+    sameIdentity(identity, current) &&
+    ownerAllowed &&
+    (identity.mode & 0o022) === 0
+  );
+};
+
+const bindPath = (
+  selected: string,
+  expectedType: "directory" | "file",
+  allowSelectedSymlink: boolean,
+): BoundPath => {
+  const selectedPath = requireAbsolutePath(selected);
+  const nofollowIdentity = inspectPath(selectedPath);
+  if (
+    nofollowIdentity.type !== expectedType &&
+    !(allowSelectedSymlink && nofollowIdentity.type === "symlink")
+  ) {
+    return failArtifact();
+  }
+  const canonicalPath = requireAbsolutePath(realpathSync.native(selectedPath));
+  const canonicalIdentity = inspectPath(canonicalPath);
+  if (
+    canonicalIdentity.type !== expectedType ||
+    !safeIdentity(canonicalPath, canonicalIdentity)
+  ) {
+    return failArtifact();
+  }
+  return Object.freeze({
+    nofollow: Object.freeze({ identity: nofollowIdentity, path: selectedPath }),
+    realpath: Object.freeze({
+      identity: canonicalIdentity,
+      path: canonicalPath,
+    }),
+  });
+};
+
+const requireSafeFileIdentity = (
+  path: string,
+  maximumBytes: number,
+): FilesystemIdentity => {
+  const identity = inspectPath(path);
+  if (
+    identity.type !== "file" ||
+    identity.linkCount !== 1n ||
+    identity.size < 0n ||
+    identity.size > BigInt(maximumBytes) ||
+    !safeIdentity(path, identity)
+  ) {
+    return failArtifact();
+  }
+  return identity;
+};
+
+const requireStableRead = (input: {
+  readonly before: FilesystemIdentity;
+  readonly bytes: Buffer;
+  readonly descriptor: number;
+  readonly opened: FilesystemIdentity;
+  readonly path: string;
+}): void => {
+  const after = identityOf(fstatSync(input.descriptor, { bigint: true }));
+  if (
+    !sameIdentity(input.before, input.opened) ||
+    input.bytes.byteLength !== Number(input.opened.size) ||
+    !sameIdentity(input.opened, after) ||
+    !sameIdentity(input.opened, inspectPath(input.path))
+  ) {
+    failArtifact();
+  }
+};
+
+const readStableFile = (
+  path: string,
+  maximumBytes: number,
+): {
+  readonly bytes: Buffer;
+  readonly identity: FilesystemIdentity;
+  readonly sha256: string;
+} => {
+  const before = requireSafeFileIdentity(path, maximumBytes);
+  const descriptor = openSync(
+    path,
+    constants.O_RDONLY |
+      (process.platform === "win32" ? 0 : constants.O_NOFOLLOW),
+  );
+  try {
+    const opened = identityOf(fstatSync(descriptor, { bigint: true }));
+    const bytes = readFileSync(descriptor);
+    requireStableRead({ before, bytes, descriptor, opened, path });
+    return Object.freeze({ bytes, identity: opened, sha256: sha256(bytes) });
+  } finally {
+    closeSync(descriptor);
+  }
+};
+
+const safeRelativePath = (path: string): string => {
+  const normalized = path.split(sep).join("/");
+  const segments = normalized.split("/");
+  if (
+    normalized.length === 0 ||
+    normalized.startsWith("/") ||
+    normalized.includes("\\") ||
+    normalized.includes("\0") ||
+    segments.some(
+      (segment) => segment.length === 0 || segment === "." || segment === "..",
+    )
+  ) {
+    return failArtifact();
+  }
+  return normalized;
+};
+
+const packageRelativePath = (root: string, path: string): string => {
+  const value = relative(root, path);
+  if (
+    value === "" ||
+    value === ".." ||
+    value.startsWith(`..${sep}`) ||
+    isAbsolute(value)
+  ) {
+    return failArtifact();
+  }
+  return safeRelativePath(value);
+};
+
+type ClosureState = {
+  readonly entries: ClosureEntry[];
+  readonly observations: Observation[];
+  totalBytes: number;
+};
+
+const observe = (
+  state: ClosureState,
+  path: string,
+  identity: FilesystemIdentity,
+): void => {
+  state.observations.push({ identity, path });
+  if (
+    state.observations.length >
+    managedPiWorkerArtifactLimits.maximumFiles * 2
+  ) {
+    failArtifact();
+  }
+};
+
+const recordFile = (root: string, path: string, state: ClosureState): void => {
+  const file = readStableFile(
+    path,
+    managedPiWorkerArtifactLimits.maximumFileBytes,
+  );
+  observe(state, path, file.identity);
+  state.totalBytes += file.bytes.byteLength;
+  if (
+    state.entries.length >= managedPiWorkerArtifactLimits.maximumFiles ||
+    state.totalBytes > managedPiWorkerArtifactLimits.maximumTotalBytes
+  ) {
+    failArtifact();
+  }
+  state.entries.push(
+    Object.freeze({
+      byteCount: file.bytes.byteLength,
+      executable: (file.identity.mode & 0o111) !== 0,
+      relativePath: packageRelativePath(root, path),
+      sha256: file.sha256,
+    }),
+  );
+};
+
+const walkDirectory = (
+  root: string,
+  directory: string,
+  state: ClosureState,
+): void => {
+  const identity = inspectPath(directory);
+  if (identity.type !== "directory" || !safeIdentity(directory, identity)) {
+    failArtifact();
+  }
+  observe(state, directory, identity);
+  readdirSync(directory)
+    .toSorted()
+    .forEach((name) => {
+      safeRelativePath(name);
+      const path = join(directory, name);
+      const child = inspectPath(path);
+      if (child.type === "directory") {
+        walkDirectory(root, path, state);
+      } else if (child.type === "file") {
+        recordFile(root, path, state);
+      } else {
+        failArtifact();
+      }
+    });
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isUnknownArray = (value: unknown): value is unknown[] =>
+  Array.isArray(value);
+
+const platformModules = new Set([
+  ...builtinModules,
+  ...builtinModules.map((moduleName) => `node:${moduleName}`),
+]);
+
+const requireSelfContainedWorker = (packageRoot: string): void => {
+  const contents = readStableFile(
+    join(packageRoot, MANAGED_PI_WORKER_METAFILE),
+    managedPiWorkerArtifactLimits.maximumFileBytes,
+  ).bytes.toString("utf8");
+  const parsed = JSON.parse(contents) as unknown;
+  if (!isRecord(parsed)) throw artifactError();
+  const outputsValue: unknown = Reflect.get(parsed, "outputs");
+  if (!isRecord(outputsValue)) throw artifactError();
+  const outputs: Record<string, unknown> = outputsValue;
+  const imports = Object.values(outputs).flatMap((output) => {
+    if (!isRecord(output)) throw artifactError();
+    const outputImports: unknown = Reflect.get(output, "imports");
+    if (!isUnknownArray(outputImports)) throw artifactError();
+    return outputImports;
+  });
+  if (
+    imports.some(
+      (entry) =>
+        !isRecord(entry) ||
+        typeof entry.path !== "string" ||
+        typeof entry.external !== "boolean" ||
+        (entry.external && !platformModules.has(entry.path)),
+    )
+  ) {
+    failArtifact();
+  }
+};
+
+const readPackageManifest = (
+  packageRoot: string,
+): {
+  readonly name: typeof MANAGED_PI_WORKER_PACKAGE;
+  readonly version: string;
+} => {
+  const contents = readStableFile(
+    join(packageRoot, "package.json"),
+    managedPiWorkerArtifactLimits.maximumFileBytes,
+  ).bytes.toString("utf8");
+  const parsed = JSON.parse(contents) as unknown;
+  if (!isRecord(parsed) || !isRecord(parsed.exports) || !isRecord(parsed.bin)) {
+    return failArtifact();
+  }
+  const files = parsed.files;
+  if (
+    parsed.name !== MANAGED_PI_WORKER_PACKAGE ||
+    typeof parsed.version !== "string" ||
+    !packageVersionPattern.test(parsed.version) ||
+    parsed.exports["./managed-worker"] !== `./${MANAGED_PI_WORKER_ENTRY}` ||
+    parsed.bin[MANAGED_PI_WORKER_BIN] !== `./${MANAGED_PI_WORKER_ENTRY}` ||
+    !Array.isArray(files) ||
+    files.length !== MANAGED_PI_WORKER_FILES.length ||
+    !MANAGED_PI_WORKER_FILES.every((entry) => files.includes(entry))
+  ) {
+    return failArtifact();
+  }
+  return { name: MANAGED_PI_WORKER_PACKAGE, version: parsed.version };
+};
+
+const findPackageRootFrom = (
+  directory: string,
+  filesystemRoot: string,
+): string => {
+  if (directory === filesystemRoot || dirname(directory) === directory) {
+    return failArtifact();
+  }
+  if (existsSync(join(directory, "package.json"))) return directory;
+  return findPackageRootFrom(dirname(directory), filesystemRoot);
+};
+
+const findPackageRoot = (entryPath: string): string =>
+  findPackageRootFrom(dirname(entryPath), resolve(entryPath, sep));
+
+const assertObservations = (observations: readonly Observation[]): void => {
+  observations.forEach(({ identity, path }) => {
+    if (!safeIdentity(path, identity)) failArtifact();
+  });
+};
+
+const compareClosureEntries = (
+  left: ClosureEntry,
+  right: ClosureEntry,
+): number => {
+  if (left.relativePath < right.relativePath) return -1;
+  if (left.relativePath > right.relativePath) return 1;
+  return 0;
+};
+
+const inspectClosure = (
+  packageRoot: string,
+): {
+  readonly entries: readonly ClosureEntry[];
+  readonly observations: readonly Observation[];
+  readonly packageClosureSha256: string;
+  readonly packageName: typeof MANAGED_PI_WORKER_PACKAGE;
+  readonly packageVersion: string;
+} => {
+  const state: ClosureState = { entries: [], observations: [], totalBytes: 0 };
+  recordFile(packageRoot, join(packageRoot, "package.json"), state);
+  recordFile(packageRoot, join(packageRoot, "README.md"), state);
+  walkDirectory(packageRoot, join(packageRoot, "dist"), state);
+  const entries = Object.freeze(state.entries.toSorted(compareClosureEntries));
+  const manifest = readPackageManifest(packageRoot);
+  requireSelfContainedWorker(packageRoot);
+  assertObservations(state.observations);
+  const observations = Object.freeze([...state.observations]);
+  const serialized = JSON.stringify(entries);
+  return Object.freeze({
+    entries,
+    observations,
+    packageClosureSha256: sha256(serialized),
+    packageName: manifest.name,
+    packageVersion: manifest.version,
+  });
+};
+
+const inspectInterpreter = (selectedPath: string) => {
+  if (process.versions.node !== NODE_VERSION) return failArtifact();
+  const binding = bindPath(selectedPath, "file", true);
+  const current = bindPath(process.execPath, "file", true);
+  if (binding.realpath.path !== current.realpath.path) return failArtifact();
+  const file = readStableFile(
+    binding.realpath.path,
+    managedPiWorkerArtifactLimits.maximumInterpreterBytes,
+  );
+  if (!sameIdentity(file.identity, binding.realpath.identity))
+    return failArtifact();
+  return { binding, sha256: file.sha256 };
+};
+
+const validReleaseIdentity = (
+  identity: ManagedPiWorkerReleaseIdentity,
+): boolean =>
+  identity.packageName === MANAGED_PI_WORKER_PACKAGE &&
+  packageVersionPattern.test(identity.packageVersion) &&
+  digestPattern.test(identity.entrySha256) &&
+  digestPattern.test(identity.packageClosureSha256);
+
+type ManagedPiWorkerArtifactInput = {
+  readonly entryPath: string;
+  readonly expectedRelease?: ManagedPiWorkerReleaseIdentity;
+  readonly interpreterPath?: string;
+};
+
+type ManagedPackageInspection = {
+  readonly closure: ReturnType<typeof inspectClosure>;
+  readonly entry: BoundPath;
+  readonly entryRecord: ClosureEntry;
+  readonly packageRoot: BoundPath;
+  readonly packageRootPath: string;
+  readonly selectedEntryPath: string;
+};
+
+const inspectManagedPackage = (entryPath: string): ManagedPackageInspection => {
+  const selectedEntryPath = requireAbsolutePath(entryPath);
+  const entry = bindPath(selectedEntryPath, "file", true);
+  const packageRootPath = requireAbsolutePath(
+    realpathSync.native(findPackageRoot(entry.realpath.path)),
+  );
+  const packageRoot = bindPath(packageRootPath, "directory", false);
+  const expectedEntryPath = join(
+    packageRootPath,
+    ...MANAGED_PI_WORKER_ENTRY.split("/"),
+  );
+  if (entry.realpath.path !== expectedEntryPath) return failArtifact();
+  const closure = inspectClosure(packageRootPath);
+  const entryRecord = closure.entries.find(
+    ({ relativePath }) => relativePath === MANAGED_PI_WORKER_ENTRY,
+  );
+  if (entryRecord === undefined) return failArtifact();
+  return {
+    closure,
+    entry,
+    entryRecord,
+    packageRoot,
+    packageRootPath,
+    selectedEntryPath,
+  };
+};
+
+const releaseIdentityFrom = (
+  inspected: ManagedPackageInspection,
+): ManagedPiWorkerReleaseIdentity => ({
+  entrySha256: inspected.entryRecord.sha256,
+  packageClosureSha256: inspected.closure.packageClosureSha256,
+  packageName: inspected.closure.packageName,
+  packageVersion: inspected.closure.packageVersion,
+});
+
+const sameReleaseIdentity = (
+  left: ManagedPiWorkerReleaseIdentity,
+  right: ManagedPiWorkerReleaseIdentity,
+): boolean =>
+  left.entrySha256 === right.entrySha256 &&
+  left.packageClosureSha256 === right.packageClosureSha256 &&
+  left.packageName === right.packageName &&
+  left.packageVersion === right.packageVersion;
+
+const requireExpectedRelease = (
+  actual: ManagedPiWorkerReleaseIdentity,
+  expected: ManagedPiWorkerReleaseIdentity | undefined,
+): void => {
+  if (
+    !validReleaseIdentity(actual) ||
+    (expected !== undefined && !sameReleaseIdentity(actual, expected))
+  ) {
+    failArtifact();
+  }
+};
+
+const resolvedArtifact = (input: {
+  readonly inspected: ManagedPackageInspection;
+  readonly interpreter: ReturnType<typeof inspectInterpreter>;
+  readonly releaseIdentity: ManagedPiWorkerReleaseIdentity;
+  readonly selectedInterpreterPath: string;
+}): ResolvedManagedPiWorkerArtifact =>
+  Object.freeze({
+    ...input.releaseIdentity,
+    closurePhysicalIdentities: input.inspected.closure.observations,
+    entries: input.inspected.closure.entries,
+    entryPath: input.inspected.entry.realpath.path,
+    entryPhysicalIdentity: input.inspected.entry,
+    interpreterPath: input.interpreter.binding.realpath.path,
+    interpreterPhysicalIdentity: input.interpreter.binding,
+    interpreterSha256: input.interpreter.sha256,
+    interpreterVersion: NODE_VERSION,
+    packageRootPath: input.inspected.packageRootPath,
+    packageRootPhysicalIdentity: input.inspected.packageRoot,
+    selectedEntryPath: input.inspected.selectedEntryPath,
+    selectedInterpreterPath: input.selectedInterpreterPath,
+  });
+
+export const inspectManagedPiWorkerArtifact = (
+  input: ManagedPiWorkerArtifactInput,
+): ResolvedManagedPiWorkerArtifact =>
+  qualify(() => {
+    const inspected = inspectManagedPackage(input.entryPath);
+    const releaseIdentity = releaseIdentityFrom(inspected);
+    requireExpectedRelease(releaseIdentity, input.expectedRelease);
+    const selectedInterpreterPath = input.interpreterPath ?? process.execPath;
+    const interpreter = inspectInterpreter(selectedInterpreterPath);
+    return resolvedArtifact({
+      inspected,
+      interpreter,
+      releaseIdentity,
+      selectedInterpreterPath,
+    });
+  });
+
+const identityView = (identity: FilesystemIdentity) => ({
+  ...identity,
+  changedAtNanoseconds: identity.changedAtNanoseconds.toString(),
+  device: identity.device.toString(),
+  groupId: identity.groupId.toString(),
+  inode: identity.inode.toString(),
+  linkCount: identity.linkCount.toString(),
+  modifiedAtNanoseconds: identity.modifiedAtNanoseconds.toString(),
+  size: identity.size.toString(),
+  userId: identity.userId.toString(),
+});
+
+const boundPathView = (binding: BoundPath) => ({
+  nofollow: {
+    identity: identityView(binding.nofollow.identity),
+    path: binding.nofollow.path,
+  },
+  realpath: {
+    identity: identityView(binding.realpath.identity),
+    path: binding.realpath.path,
+  },
+});
+
+const artifactView = (artifact: ResolvedManagedPiWorkerArtifact): string =>
+  JSON.stringify({
+    ...artifact,
+    closurePhysicalIdentities: artifact.closurePhysicalIdentities.map(
+      ({ identity, path }) => ({ identity: identityView(identity), path }),
+    ),
+    entryPhysicalIdentity: boundPathView(artifact.entryPhysicalIdentity),
+    interpreterPhysicalIdentity: boundPathView(
+      artifact.interpreterPhysicalIdentity,
+    ),
+    packageRootPhysicalIdentity: boundPathView(
+      artifact.packageRootPhysicalIdentity,
+    ),
+  });
+
+export const verifyResolvedManagedPiWorkerArtifact = (
+  artifact: ResolvedManagedPiWorkerArtifact,
+): void => {
+  qualify(() => {
+    const current = inspectManagedPiWorkerArtifact({
+      entryPath: artifact.selectedEntryPath,
+      expectedRelease: {
+        entrySha256: artifact.entrySha256,
+        packageClosureSha256: artifact.packageClosureSha256,
+        packageName: artifact.packageName,
+        packageVersion: artifact.packageVersion,
+      },
+      interpreterPath: artifact.selectedInterpreterPath,
+    });
+    if (artifactView(current) !== artifactView(artifact)) return failArtifact();
+  });
+};
+
+export const releaseIdentityOf = (
+  artifact: ResolvedManagedPiWorkerArtifact,
+): ManagedPiWorkerReleaseIdentity =>
+  Object.freeze({
+    entrySha256: artifact.entrySha256,
+    packageClosureSha256: artifact.packageClosureSha256,
+    packageName: artifact.packageName,
+    packageVersion: artifact.packageVersion,
+  });
+
+export const MANAGED_PI_WORKER_EMBEDDED_DEFINE_IDENTIFIERS = [
+  "MAIA_NODE_MANAGED_PI_WORKER_CLOSURE_SHA256",
+  "MAIA_NODE_MANAGED_PI_WORKER_ENTRY_SHA256",
+  "MAIA_NODE_MANAGED_PI_WORKER_PACKAGE_NAME",
+  "MAIA_NODE_MANAGED_PI_WORKER_PACKAGE_VERSION",
+] as const;
+
+const embeddedDefine = (value: string | undefined): string =>
+  JSON.stringify(value) ?? "undefined";
+
+export const embeddedManagedPiWorkerDefines = (
+  identity?: ManagedPiWorkerReleaseIdentity,
+): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    MANAGED_PI_WORKER_EMBEDDED_DEFINE_IDENTIFIERS.map((identifier, index) => [
+      identifier,
+      embeddedDefine(
+        [
+          identity?.packageClosureSha256,
+          identity?.entrySha256,
+          identity?.packageName,
+          identity?.packageVersion,
+        ][index],
+      ),
+    ]),
+  );
+
+const optionalEmbeddedValue = <T>(read: () => T): T | undefined => {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof ReferenceError) return;
+    throw error;
+  }
+};
+
+// Keep all embedded fields in one validation path so partial identities fail closed.
+export const readEmbeddedManagedPiWorkerReleaseIdentity = ():
+  ManagedPiWorkerReleaseIdentity | undefined => {
+  const values = [
+    optionalEmbeddedValue(() => MAIA_NODE_MANAGED_PI_WORKER_CLOSURE_SHA256),
+    optionalEmbeddedValue(() => MAIA_NODE_MANAGED_PI_WORKER_ENTRY_SHA256),
+    optionalEmbeddedValue(() => MAIA_NODE_MANAGED_PI_WORKER_PACKAGE_NAME),
+    optionalEmbeddedValue(() => MAIA_NODE_MANAGED_PI_WORKER_PACKAGE_VERSION),
+  ] as const;
+  if (values.every((value) => value === undefined)) return;
+  const [packageClosureSha256, entrySha256, packageName, packageVersion] =
+    values;
+  const identity = {
+    entrySha256,
+    packageClosureSha256,
+    packageName,
+    packageVersion,
+  };
+  if (
+    typeof entrySha256 !== "string" ||
+    typeof packageClosureSha256 !== "string" ||
+    packageName !== MANAGED_PI_WORKER_PACKAGE ||
+    typeof packageVersion !== "string" ||
+    !validReleaseIdentity(identity as ManagedPiWorkerReleaseIdentity)
+  ) {
+    return failArtifact();
+  }
+  return Object.freeze(identity as ManagedPiWorkerReleaseIdentity);
+};

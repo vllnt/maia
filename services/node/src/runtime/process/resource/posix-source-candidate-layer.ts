@@ -5,9 +5,11 @@ import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
 import {
   type DarwinVouchedTargetExpectation,
   inspectDarwinVouchedTarget,
-} from "./darwin-vouch-policy.js";
-import type { NativeProcessHostArtifactExpectation } from "./native-host-artifact.js";
-import { openNativeProcessHostArtifact } from "./native-host-artifact.js";
+} from "./launch/index.js";
+import {
+  type NativeProcessHostArtifactExpectation,
+  openNativeProcessHostArtifact,
+} from "./native-host-artifact.js";
 import {
   type NativeHostPlatform,
   nativeHostPlatformForTarget,

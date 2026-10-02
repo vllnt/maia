@@ -18,8 +18,8 @@ import type {
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
   RegisteredProcessResourceLaunchRequest,
-} from "./contract.js";
-import type { DarwinVouchedTargetExpectation } from "./darwin-vouch-policy.js";
+} from "./contract/index.js";
+import type { DarwinVouchedTargetExpectation } from "./launch/index.js";
 import { nativeProcessHostAdapterLayer } from "./native-host-adapter.js";
 import type { NativeProcessHostArtifactExpectation } from "./native-host-artifact.js";
 import { makePosixNativeProcessHostBootstrap } from "./posix-native-host-bootstrap.js";

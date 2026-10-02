@@ -6,30 +6,31 @@ import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
 
-import type {
-  CodexLaunchAuthorization,
-  ManagedProcess,
-  ManagedProcessExit,
-  PiRpcLaunchAuthorization,
-  ProcessCleanupOutcome,
-  ProcessLaunchAuthorization,
-  ProcessResourceLaunchRequest,
-  ProcessResourceManagerHealth,
-  ProcessResourceManagerService,
-} from "./contract.js";
+import {
+  type CodexLaunchAuthorization,
+  type ManagedProcess,
+  type ManagedProcessExit,
+  type PiRpcLaunchAuthorization,
+  type ProcessCleanupOutcome,
+  type ProcessLaunchAuthorization,
+  type ProcessResourceLaunchRequest,
+  type ProcessResourceManagerAuthorizedSpawn,
+  processResourceManagerAuthorizedSpawn,
+  type ProcessResourceManagerHealth,
+  processResourceManagerRevokeIntegrationAuthorization,
+  processResourceManagerRevokePiRpcAuthorization,
+  type ProcessResourceManagerService,
+  type ProcessResourceManagerWithIntegrationRevocation,
+  processResourcePolicy,
+} from "./contract/index.js";
 import {
   PROCESS_HOST_REQUIRED_TARGET_LIMIT_BITMAP,
   processHostCapabilityBit,
 } from "./host-protocol-contract.js";
 import {
-  type ProcessResourceManagerAuthorizedSpawn,
-  processResourceManagerAuthorizedSpawn,
-  processResourceManagerRevokeIntegrationAuthorization,
-  processResourceManagerRevokePiRpcAuthorization,
-  type ProcessResourceManagerWithIntegrationRevocation,
-} from "./internal-spawn.js";
-import { issueInvocationAttachmentLaunchAuthorization } from "./invocation-attachment-launch.js";
-import { inspectManagedPiWorkerArtifact } from "./managed-pi-artifact.js";
+  inspectManagedPiWorkerArtifact,
+  issueInvocationAttachmentLaunchAuthorization,
+} from "./launch/index.js";
 import type {
   NativeProcessHostAdapterService,
   NativeProcessHostObservedSnapshot,
@@ -39,7 +40,6 @@ import {
   makeNativeProcessResourceManager,
   type NativeManagerRuntimeIdentity,
 } from "./native-manager.js";
-import { processResourcePolicy } from "./policy.js";
 
 type FakeBehavior =
   | "block_after_registration"

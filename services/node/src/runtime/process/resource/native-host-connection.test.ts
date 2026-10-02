@@ -13,7 +13,10 @@ import {
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import type { RegisteredProcessResourceLaunchRequest } from "./contract.js";
+import {
+  processResourcePolicy,
+  type RegisteredProcessResourceLaunchRequest,
+} from "./contract/index.js";
 import {
   encodeProcessHostMessage,
   makeProcessHostPreparedReceipt,
@@ -26,7 +29,6 @@ import {
 import type { NativeProcessHostTransport } from "./native-host-bootstrap.js";
 import { NativeProcessHostConnection } from "./native-host-connection.js";
 import { makeNativeProcessHostOutput } from "./native-host-output.js";
-import { processResourcePolicy } from "./policy.js";
 
 const terminalId = "terminal_fence_interruption";
 

@@ -10,7 +10,7 @@ import type {
   ManagedProcessInput,
   ProcessResourceManagerService,
   ProcessResourceOwner,
-} from "../../runtime/process/resource/contract.js";
+} from "../../runtime/process/resource/contract/contract.js";
 
 import { codexProbePolicy } from "./policy.js";
 import {

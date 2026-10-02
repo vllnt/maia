@@ -14,7 +14,7 @@ import type {
 import type {
   PiRpcLaunchAuthorization,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract.js";
+} from "../../runtime/process/resource/contract/contract.js";
 import type { PiManagedSessionActivationInput } from "../pi-managed/service.js";
 
 import { resolvePiRpcArtifact } from "./artifact.js";

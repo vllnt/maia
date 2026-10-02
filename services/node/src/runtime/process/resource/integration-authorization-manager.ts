@@ -14,13 +14,21 @@ import {
   type NodeRuntimeError,
 } from "../../errors.js";
 
-import type {
-  ProcessLaunchAuthorization,
-  ProcessOwnerKind,
-  ProcessResourceLaunchRequest,
-  ProcessResourceManagerService,
-  VendorLaunchAuthorization,
-} from "./contract.js";
+import {
+  hasAuthorizedSpawn,
+  hasCodexAuthorizationRevocation,
+  hasIntegrationAuthorizationRevocation,
+  hasPiRpcAuthorizationRevocation,
+  type ProcessLaunchAuthorization,
+  type ProcessOwnerKind,
+  type ProcessResourceLaunchRequest,
+  processResourceManagerAuthorizedSpawn,
+  processResourceManagerRevokeCodexAuthorization,
+  processResourceManagerRevokeIntegrationAuthorization,
+  processResourceManagerRevokePiRpcAuthorization,
+  type ProcessResourceManagerService,
+  type VendorLaunchAuthorization,
+} from "./contract/index.js";
 import {
   dispatchIntegrationPermit,
   issueIntegrationPermit,
@@ -32,21 +40,11 @@ import {
   type VendorOwnerKind,
 } from "./integration-authorization/index.js";
 import {
-  hasAuthorizedSpawn,
-  hasCodexAuthorizationRevocation,
-  hasIntegrationAuthorizationRevocation,
-  hasPiRpcAuthorizationRevocation,
-  processResourceManagerAuthorizedSpawn,
-  processResourceManagerRevokeCodexAuthorization,
-  processResourceManagerRevokeIntegrationAuthorization,
-  processResourceManagerRevokePiRpcAuthorization,
-} from "./internal-spawn.js";
-import {
   suppliedVendorLaunchAuthorizations,
   vendorIntegrationForOwner,
   vendorLaunchAuthorizationGrant,
   vendorLaunchIntegrations,
-} from "./vendor-launch.js";
+} from "./launch/index.js";
 
 type VendorLaunchOwner = {
   readonly commandId: string;

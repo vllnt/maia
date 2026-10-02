@@ -7,14 +7,15 @@ import { Effect, Layer } from "effect";
 
 import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
 
-import type {
-  ProcessLaunchAuthorization,
-  ProcessOwnerKind,
-  ProcessResourceLaunchRequest,
-} from "./contract.js";
-import type { DarwinVouchedTargetExpectation } from "./darwin-vouch-policy.js";
+import {
+  normalizeProcessLaunch,
+  type ProcessLaunchAuthorization,
+  type ProcessOwnerKind,
+  type ProcessResourceLaunchRequest,
+  processResourcePolicy,
+} from "./contract/index.js";
+import type { DarwinVouchedTargetExpectation } from "./launch/index.js";
 import type { NativeProcessHostReleaseIdentity } from "./native-host-release-identity.js";
-import { normalizeProcessLaunch, processResourcePolicy } from "./policy.js";
 import { makePosixNativeProcessHostBootstrap } from "./posix-native-host-bootstrap.js";
 import { ProcessResourceManager } from "./service.js";
 import { makeTestProcessResourceManager } from "./testing.js";

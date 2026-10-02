@@ -13,7 +13,7 @@ import type {
   ManagedProcess,
   ProcessResourceManagerService,
   ProcessResourceOwner,
-} from "../../runtime/process/resource/contract.js";
+} from "../../runtime/process/resource/contract/contract.js";
 import { ProcessResourceManager } from "../../runtime/process/resource/service.js";
 
 const GIT_DEADLINE_MS = 5000;

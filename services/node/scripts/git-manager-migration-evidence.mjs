@@ -32,7 +32,7 @@ const nativeTestFile =
 const inspectorTestFile = "src/project-workspace/repository/inspector.test.ts";
 const requiredTests = [
   {
-    file: "src/runtime/process/resource/git-manager-migration.integration.test.ts",
+    file: "src/runtime/process/resource/posix-source-candidate-layer.integration.test.ts",
     fullName:
       "Git ProcessResourceManager migration runs RepositoryInspector through the E2 system-Git source composition and rejects hostile roots",
     gate: "ordinary-e2-consumer-composition",

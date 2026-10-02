@@ -23,7 +23,6 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
-import { OwnedProcessTreeTermination } from "../../runtime/process/owned-tree.js";
 import type {
   ManagedProcess,
   ManagedProcessExit,
@@ -31,9 +30,10 @@ import type {
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
   ResourceValue,
-} from "../../runtime/process/resource/contract.js";
+} from "../../runtime/process/resource/contract/contract.js";
 import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/health.js";
 import { ProcessResourceManager } from "../../runtime/process/resource/service.js";
+import { OwnedProcessTreeTermination } from "../../runtime/process/resource/tree/owned-tree.js";
 
 import {
   RepositoryInspector,

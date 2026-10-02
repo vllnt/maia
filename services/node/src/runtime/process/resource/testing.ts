@@ -5,29 +5,29 @@ import { Deferred, Effect, Ref } from "effect";
 import * as Semaphore from "effect/Semaphore";
 
 import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
-import {
-  OwnedProcessTreeTermination,
-  type ProcessGroupKill,
-} from "../owned-tree.js";
 
-import type {
-  ManagedOrdinaryProcess,
-  ManagedProcess,
-  ManagedProcessExit,
-  ProcessCapabilityAvailability,
-  ProcessLaunchAuthorization,
-  ProcessResourceCapability,
-  ProcessResourceLaunchRequest,
-  ProcessResourceManagerService,
-  ResourceValue,
-} from "./contract.js";
+import {
+  type ManagedOrdinaryProcess,
+  type ManagedProcess,
+  type ManagedProcessExit,
+  type ProcessCapabilityAvailability,
+  type ProcessLaunchAuthorization,
+  type ProcessResourceCapability,
+  type ProcessResourceLaunchRequest,
+  processResourceManagerAuthorizedSpawn,
+  type ProcessResourceManagerService,
+  processResourcePolicy,
+  type ResourceValue,
+} from "./contract/index.js";
 import {
   projectProcessResourceManagerHealth,
   unavailableProcessResourceCapability,
   unsampledProcessResourceObservations,
 } from "./health.js";
-import { processResourceManagerAuthorizedSpawn } from "./internal-spawn.js";
-import { processResourcePolicy } from "./policy.js";
+import {
+  OwnedProcessTreeTermination,
+  type ProcessGroupKill,
+} from "./tree/index.js";
 
 const unavailable = <TValue>(semantic: string): ResourceValue<TValue> => ({
   reason: "not_exposed",

@@ -16,7 +16,7 @@ import { Effect, Layer, Semaphore } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
-import type { ProcessResourceLaunchRequest } from "../runtime/process/resource/contract.js";
+import type { ProcessResourceLaunchRequest } from "../runtime/process/resource/contract/contract.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import { makeTestProcessResourceManager } from "../runtime/process/resource/testing.js";
 import {

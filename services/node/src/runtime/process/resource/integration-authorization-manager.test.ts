@@ -13,14 +13,23 @@ import {
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/migrations.js";
 
-import type {
-  ManagedProcess,
-  PiRpcLaunchAuthorization,
-  ProcessLaunchAuthorization,
-  ProcessResourceLaunchRequest,
-  ProcessResourceManagerHealth,
-  ProcessResourceManagerService,
-} from "./contract.js";
+import {
+  hasAuthorizedSpawn,
+  hasIntegrationAuthorizationRevocation,
+  hasPiRpcAuthorizationRevocation,
+  type ManagedProcess,
+  type PiRpcLaunchAuthorization,
+  type ProcessLaunchAuthorization,
+  type ProcessResourceLaunchRequest,
+  processResourceManagerAuthorizedSpawn,
+  type ProcessResourceManagerHealth,
+  processResourceManagerRevokeIntegrationAuthorization,
+  processResourceManagerRevokePiRpcAuthorization,
+  type ProcessResourceManagerService,
+  type ProcessResourceManagerWithAuthorizedSpawn,
+  type ProcessResourceManagerWithIntegrationRevocation,
+  type ProcessResourceManagerWithPiRpcRevocation,
+} from "./contract/index.js";
 import {
   applyCodexIntegrationAuthorization,
   applyIntegrationAuthorization,
@@ -34,17 +43,6 @@ import {
   startCodexIntegrationPermit,
 } from "./integration-authorization/index.js";
 import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
-import {
-  hasAuthorizedSpawn,
-  hasIntegrationAuthorizationRevocation,
-  hasPiRpcAuthorizationRevocation,
-  processResourceManagerAuthorizedSpawn,
-  processResourceManagerRevokeIntegrationAuthorization,
-  processResourceManagerRevokePiRpcAuthorization,
-  type ProcessResourceManagerWithAuthorizedSpawn,
-  type ProcessResourceManagerWithIntegrationRevocation,
-  type ProcessResourceManagerWithPiRpcRevocation,
-} from "./internal-spawn.js";
 
 const roots: string[] = [];
 

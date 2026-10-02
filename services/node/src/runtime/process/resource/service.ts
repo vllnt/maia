@@ -2,11 +2,12 @@ import { Context, Effect, Layer } from "effect";
 
 import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
 
-import type {
-  ManagedProcess,
-  ProcessResourceLaunchRequest,
-  ProcessResourceManagerService,
-} from "./contract.js";
+import {
+  type ManagedProcess,
+  normalizeProcessLaunch,
+  type ProcessResourceLaunchRequest,
+  type ProcessResourceManagerService,
+} from "./contract/index.js";
 import { unavailableProcessResourceManagerHealth } from "./health.js";
 import type { ProcessHostTargetTriple } from "./host-protocol-contract.js";
 import {
@@ -15,8 +16,7 @@ import {
   type NativeProcessHostAdapterOptions,
 } from "./native-host-adapter.js";
 import { makeNativeProcessResourceManager } from "./native-manager.js";
-import { normalizeProcessLaunch } from "./policy.js";
-import { recordActiveTrees, recordProcessOutcome } from "./telemetry.js";
+import { recordActiveTrees, recordProcessOutcome } from "./tree/index.js";
 
 const unavailableNativeHost = (): NodeRuntimeError =>
   makeNodeRuntimeError(

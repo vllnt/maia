@@ -2,7 +2,11 @@ import { Clock, Deferred, Effect, type Stream } from "effect";
 
 import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
 
-import type { ManagedProcessExit, ProcessCleanupOutcome } from "./contract.js";
+import {
+  type ManagedProcessExit,
+  type ProcessCleanupOutcome,
+  processResourcePolicy,
+} from "./contract/index.js";
 import {
   type ProcessHostMessage,
   processHostMessageType,
@@ -20,7 +24,6 @@ import type {
   NativeProcessHostSamplingDiagnostics,
 } from "./native-host-contract.js";
 import type { NativeProcessHostOutput } from "./native-host-output.js";
-import { processResourcePolicy } from "./policy.js";
 
 type PreparedMessage = Extract<
   ProcessHostMessage,

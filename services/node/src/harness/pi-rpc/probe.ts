@@ -7,7 +7,7 @@ import type {
   PiRpcLaunchAuthorization,
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract.js";
+} from "../../runtime/process/resource/contract/contract.js";
 
 import {
   PiRpcFailure,

@@ -6,17 +6,17 @@ import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { PROVIDER_CREDENTIAL_LEASE_TTL_MS } from "../../provider/lease-authority.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
 import {
   hasAuthorizedSpawn,
   type ProcessResourceManagerAuthorizedSpawn,
   processResourceManagerAuthorizedSpawn,
-} from "../../runtime/process/resource/internal-spawn.js";
+} from "../../runtime/process/resource/contract/internal-spawn.js";
+import { validateProcessLaunch } from "../../runtime/process/resource/contract/policy.js";
 import {
   inspectManagedPiWorkerArtifact,
   releaseIdentityOf,
-} from "../../runtime/process/resource/managed-pi-artifact.js";
-import { validateProcessLaunch } from "../../runtime/process/resource/policy.js";
+} from "../../runtime/process/resource/launch/managed-pi-artifact.js";
 
 import {
   acquireManagedPiWorkerSession,

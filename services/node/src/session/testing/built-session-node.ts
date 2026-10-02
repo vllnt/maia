@@ -24,7 +24,7 @@ import {
   embeddedManagedPiWorkerDefines,
   inspectManagedPiWorkerArtifact,
   releaseIdentityOf,
-} from "../../runtime/process/resource/managed-pi-artifact.js";
+} from "../../runtime/process/resource/launch/managed-pi-artifact.js";
 import {
   embeddedNativeProcessHostDefines,
   type NativeProcessHostReleaseIdentity,
@@ -155,7 +155,10 @@ const normalizeReadinessError = (error: unknown): Error =>
     ? error
     : new Error("The node readiness record is invalid.");
 
-export type { BuiltSessionPipeCapture } from "./built-session-bounded-capture.js";
+export {
+  type BuiltSessionPipeCapture,
+  utf8ValidPrefixLength,
+} from "./built-session-bounded-capture.js";
 
 export const captureBuiltSessionPipe = (
   stream: NodeJS.ReadableStream | null | undefined,
@@ -795,8 +798,6 @@ export const describeFixedPiLegacyBoundaryBuiltSession = (
     suite();
   });
 };
-
-export { utf8ValidPrefixLength } from "./built-session-bounded-capture.js";
 export {
   BuiltSessionTemporaryLifecycleFailure,
   createOwnedBuiltSessionRoot,

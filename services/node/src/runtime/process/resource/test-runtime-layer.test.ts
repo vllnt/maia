@@ -16,14 +16,12 @@ import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../../errors.js";
 
-import type {
-  ProcessLaunchAuthorization,
-  ProcessResourceLaunchRequest,
-} from "./contract.js";
 import {
   hasAuthorizedSpawn,
+  type ProcessLaunchAuthorization,
+  type ProcessResourceLaunchRequest,
   processResourceManagerAuthorizedSpawn,
-} from "./internal-spawn.js";
+} from "./contract/index.js";
 import {
   authorizeCooperativeCodexTestLaunch,
   cooperativeTestBaseLaunchTargets,

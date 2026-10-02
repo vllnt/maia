@@ -15,7 +15,7 @@ import {
 } from "../../../../scripts/build-windows-process-host.mjs";
 import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
 
-import type { RegisteredProcessResourceLaunchRequest } from "./contract.js";
+import type { RegisteredProcessResourceLaunchRequest } from "./contract/index.js";
 import { processHostCapabilityBit } from "./host-protocol-contract.js";
 import {
   NativeProcessHostAdapter,

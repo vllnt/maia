@@ -7,7 +7,10 @@ import {
   MIN_TERMINAL_ROWS,
 } from "@maiaos/protocol";
 
-import type { ProcessTerminationReason } from "./contract.js";
+import {
+  processResourcePolicy,
+  type ProcessTerminationReason,
+} from "./contract/index.js";
 import {
   copyBoundedProcessHostBytes,
   decodeProcessHostFrame,
@@ -49,7 +52,6 @@ import {
   decodeProcessHostSnapshotPayload,
   encodeProcessHostSnapshotPayload,
 } from "./host-snapshot.js";
-import { processResourcePolicy } from "./policy.js";
 
 const nullExitCode: null = JSON.parse("null");
 

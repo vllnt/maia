@@ -14,15 +14,15 @@ import {
 import type {
   ProcessLaunchAuthorization,
   RegisteredProcessResourceLaunchRequest,
-} from "./contract.js";
-import {
-  type DarwinVouchedTargetExpectation,
-  openDarwinVouchedTarget,
-} from "./darwin-vouch-policy.js";
+} from "./contract/index.js";
 import {
   consumeInvocationAttachmentNativeLease,
+  type DarwinVouchedTargetExpectation,
   type InvocationAttachmentNativeLease,
-} from "./invocation-attachment-launch.js";
+  openDarwinVouchedTarget,
+  vendorLaunchAuthorization,
+  vendorLaunchIntegrations,
+} from "./launch/index.js";
 import type { NativeProcessHostArtifactLease } from "./native-host-artifact.js";
 import type {
   NativeProcessHostBootstrap,
@@ -30,10 +30,6 @@ import type {
   NativeProcessHostTransport,
 } from "./native-host-bootstrap.js";
 import { nativeHostPlatformForTarget } from "./native-host-platform.js";
-import {
-  vendorLaunchAuthorization,
-  vendorLaunchIntegrations,
-} from "./vendor-launch.js";
 
 type PosixHelper = ChildProcessByStdio<Writable, Readable, null>;
 

@@ -24,7 +24,13 @@ import { makeInvocationAttachmentStore } from "../../invocation-context/attachme
 import { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
 import { NodeApiServer } from "../../runtime/node-api-server.js";
 import { makeLocalNodeRequestExecutor } from "../../runtime/node-request-executor.js";
-import type { CodexLaunchAuthorization } from "../../runtime/process/resource/contract.js";
+import type { CodexLaunchAuthorization } from "../../runtime/process/resource/contract/contract.js";
+import {
+  hasAuthorizedSpawn,
+  hasInvocationAttachmentOwnerVerification,
+  processResourceManagerAuthorizedSpawn,
+  processResourceManagerVerifyInvocationAttachmentOwner,
+} from "../../runtime/process/resource/contract/internal-spawn.js";
 import {
   codexFixtureTarget,
   collectText,
@@ -34,16 +40,10 @@ import {
 } from "../../runtime/process/resource/darwin-native-host.integration-support.js";
 import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/health.js";
 import {
-  hasAuthorizedSpawn,
-  hasInvocationAttachmentOwnerVerification,
-  processResourceManagerAuthorizedSpawn,
-  processResourceManagerVerifyInvocationAttachmentOwner,
-} from "../../runtime/process/resource/internal-spawn.js";
-import {
   invocationAttachmentProcessOwnerId,
   issueInvocationAttachmentLaunchAuthorization,
-} from "../../runtime/process/resource/invocation-attachment-launch.js";
-import { openInvocationAttachmentNativeLease } from "../../runtime/process/resource/invocation-attachment-native-lease.js";
+} from "../../runtime/process/resource/launch/invocation-attachment.js";
+import { openInvocationAttachmentNativeLease } from "../../runtime/process/resource/launch/invocation-attachment-lease.js";
 import { ProcessResourceManager } from "../../runtime/process/resource/service.js";
 import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
 import type { NodeDatabaseResource } from "../../storage/database/node-database.js";

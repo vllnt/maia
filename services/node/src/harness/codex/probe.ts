@@ -10,7 +10,7 @@ import { Duration, Effect } from "effect";
 import { type ActorRefFrom, createActor } from "xstate";
 
 import { NodeRuntimeError } from "../../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
 
 import {
   type CodexProbeLifecycleEvent,

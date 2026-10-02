@@ -7,7 +7,7 @@ import type {
   ProcessResourceSource,
   ProcessTreeSnapshot,
   ResourceValue,
-} from "./contract.js";
+} from "./contract/index.js";
 import type {
   ProcessHostMetricValue,
   ProcessHostResourceMetrics,

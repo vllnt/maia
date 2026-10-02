@@ -7,11 +7,11 @@ import type {
   ManagedProcessInput,
   PiRpcLaunchAuthorization,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract.js";
+} from "../../runtime/process/resource/contract/contract.js";
 import {
   hasAuthorizedSpawn,
   processResourceManagerAuthorizedSpawn,
-} from "../../runtime/process/resource/internal-spawn.js";
+} from "../../runtime/process/resource/contract/internal-spawn.js";
 
 import {
   type PiRpcFailure,

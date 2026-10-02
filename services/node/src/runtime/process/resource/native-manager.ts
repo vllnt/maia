@@ -14,18 +14,26 @@ import {
 
 import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
 
-import type {
-  ManagedProcess,
-  ManagedProcessExit,
-  ManagedTerminalControl,
-  ProcessCleanupOutcome,
-  ProcessLaunchAuthorization,
-  ProcessResourceLaunchRequest,
-  ProcessResourceManagerService,
-  ProcessTerminationReason,
-  RegisteredProcessResourceLaunchRequest,
-  VendorLaunchAuthorization,
-} from "./contract.js";
+import {
+  type ManagedProcess,
+  type ManagedProcessExit,
+  type ManagedTerminalControl,
+  normalizeProcessLaunch,
+  type ProcessCleanupOutcome,
+  type ProcessLaunchAuthorization,
+  type ProcessResourceLaunchRequest,
+  processResourceManagerAuthorizedSpawn,
+  processResourceManagerRevokeCodexAuthorization,
+  type ProcessResourceManagerRevokeIntegrationAuthorization,
+  processResourceManagerRevokeIntegrationAuthorization,
+  processResourceManagerRevokePiRpcAuthorization,
+  type ProcessResourceManagerService,
+  processResourceManagerVerifyInvocationAttachmentOwner,
+  processResourcePolicy,
+  type ProcessTerminationReason,
+  type RegisteredProcessResourceLaunchRequest,
+  type VendorLaunchAuthorization,
+} from "./contract/index.js";
 import {
   hardContainmentProcessResourceCapability,
   macosCooperativeProcessResourceCapability,
@@ -34,22 +42,18 @@ import {
 } from "./health.js";
 import { validProcessHostCapabilityForTier } from "./host-launch.js";
 import type { ProcessHostTargetTriple } from "./host-protocol-contract.js";
-import type { VendorIntegration } from "./integration-authorization/contract.js";
-import {
-  processResourceManagerAuthorizedSpawn,
-  processResourceManagerRevokeCodexAuthorization,
-  type ProcessResourceManagerRevokeIntegrationAuthorization,
-  processResourceManagerRevokeIntegrationAuthorization,
-  processResourceManagerRevokePiRpcAuthorization,
-  processResourceManagerVerifyInvocationAttachmentOwner,
-} from "./internal-spawn.js";
+import type { VendorIntegration } from "./integration-authorization/index.js";
 import {
   invocationAttachmentProcessOwnerId,
+  managedPiAuthorizationForRequest,
+  piRpcAuthorizationForRequest,
   requireInvocationAttachmentLaunchAuthorization,
-} from "./invocation-attachment-launch.js";
-import { verifyProcessLaunchAuthority } from "./launch-authority.js";
-import { verifyResolvedManagedPiWorkerArtifact } from "./managed-pi-artifact.js";
-import { managedPiAuthorizationForRequest } from "./managed-pi-launch-authority.js";
+  suppliedVendorLaunchAuthorizations,
+  vendorIntegrationForOwner,
+  vendorLaunchAuthorization,
+  verifyProcessLaunchAuthority,
+  verifyResolvedManagedPiWorkerArtifact,
+} from "./launch/index.js";
 import {
   nativeHostCapability,
   nativeHostTargetSource,
@@ -68,14 +72,7 @@ import {
   projectNativeHostSamplingDiagnostics,
   projectNativeHostSnapshot,
 } from "./native-host-projection.js";
-import { piRpcAuthorizationForRequest } from "./pi-rpc-launch-authority.js";
-import { normalizeProcessLaunch, processResourcePolicy } from "./policy.js";
-import { recordActiveTrees, recordProcessOutcome } from "./telemetry.js";
-import {
-  suppliedVendorLaunchAuthorizations,
-  vendorIntegrationForOwner,
-  vendorLaunchAuthorization,
-} from "./vendor-launch.js";
+import { recordActiveTrees, recordProcessOutcome } from "./tree/index.js";
 
 type PermitDisposition = "fenced" | "held" | "released";
 

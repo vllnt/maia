@@ -30,7 +30,7 @@ import type {
   ManagedProcessSnapshot,
   ProcessCleanupOutcome,
   ProcessResourceManagerService,
-} from "../runtime/process/resource/contract.js";
+} from "../runtime/process/resource/contract/contract.js";
 import { unavailableProcessResourceManagerHealth } from "../runtime/process/resource/health.js";
 import { processHostCapabilityBit } from "../runtime/process/resource/host-protocol-contract.js";
 import { nativeHostCapability } from "../runtime/process/resource/native-host-capability.js";
