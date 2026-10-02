@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { MACOS_PROBE_OUTPUT, VPS_PROBE_OUTPUT } from "../testing/facts.js";
 
+import { assessHost } from "./assessment.js";
 import { parseProbeOutput, parseRootSpec, renderProbeScript } from "./facts.js";
 import { bootstrapArguments } from "./quote.js";
 
@@ -122,5 +123,8 @@ describe("probe script", () => {
     expect(parsed.facts.root).toBe(`${home}/.maia`);
     expect(parsed.facts.rootState).toBe("absent");
     expect(await readdir(home)).toEqual([]);
+    expect(assessHost(parsed.facts, "default").map(({ code }) => code)).toEqual(
+      platform() === "darwin" ? ["unsupported_os"] : expect.any(Array),
+    );
   });
 });
