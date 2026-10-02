@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 
 import {
   type ImportT3PreviewParameters,
@@ -105,7 +105,8 @@ const actionOf = (
   );
   if (existing !== undefined)
     return { action: "existing", existingProjectId: existing };
-  return repository.rootPath === directory
+  return repository.rootPath === directory &&
+    repository.gitCommonDirectory === join(directory, ".git")
     ? { action: "register" }
     : { action: "unavailable", reason: "not_repository_root" };
 };
@@ -153,6 +154,20 @@ const keybindingsOf = (services: DiscoveryServices) =>
     ? Effect.succeed({ entries: [], present: false, total: 0 })
     : readT3Keybindings(services.fileSystem, services.t3Home);
 
+/**
+ * The stored preview keeps what confirmation needs: script commands and
+ * keybindings, which may embed secrets, go to the caller and nowhere else.
+ */
+const withoutUntrustedText = (preview: ImportT3PreviewResult) => ({
+  ...preview,
+  keybindings: { ...preview.keybindings, entries: [] },
+  projects: preview.projects.map((project) => ({
+    ...project,
+    scripts: [],
+    scriptsTruncated: false,
+  })),
+});
+
 /** What a T3 import confirmation commits: the actor, command and plan. */
 const importDigest = (
   actorId: string,
@@ -196,7 +211,11 @@ export const previewT3Import = Effect.fn("Discovery.previewT3Import")(
       projects,
       t3SchemaVersion: T3_SUPPORTED_SCHEMA_VERSION,
     });
-    yield* storePreview(services, { actorId, kind: "t3import", preview });
+    yield* storePreview(services, {
+      actorId,
+      kind: "t3import",
+      preview: withoutUntrustedText(preview),
+    });
     return preview;
   },
 );

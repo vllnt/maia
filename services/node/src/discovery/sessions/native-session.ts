@@ -1,3 +1,5 @@
+import { join } from "node:path";
+
 import {
   ADOPTION_REFUSED_ERROR_CODE,
   type DiscoveredSession,
@@ -44,16 +46,32 @@ export type NativeSession = {
 export const refused = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError(ADOPTION_REFUSED_ERROR_CODE, message);
 
-/** T3's view, or nothing when T3 is absent or its schema is not the pinned one. */
+/**
+ * T3's view, or nothing when T3 is not installed. A T3 state Maia cannot read
+ * (another schema, a locked file) refuses: T3 might be running the session.
+ */
 const optionalT3 = (
   services: DiscoveryServices,
-): Effect.Effect<T3Snapshot | undefined> =>
-  services.t3Home === undefined
-    ? Effect.undefined
-    : readT3Snapshot(services.t3Home).pipe(
-        Effect.map((snapshot): T3Snapshot | undefined => snapshot),
-        Effect.catch(() => Effect.undefined),
-      );
+): Effect.Effect<T3Snapshot | undefined, NodeRuntimeError> => {
+  const home = services.t3Home;
+  if (home === undefined) return Effect.undefined;
+  return services.fileSystem
+    .exists(join(home, "userdata", "state.sqlite"))
+    .pipe(
+      Effect.orElseSucceed(() => true),
+      Effect.flatMap((present) =>
+        present
+          ? readT3Snapshot(home).pipe(
+              Effect.mapError((failure) =>
+                refused(
+                  `${failure.message} Maia cannot rule out Tool3 running this session.`,
+                ),
+              ),
+            )
+          : Effect.undefined,
+      ),
+    );
+};
 
 const t3Running = (
   snapshot: T3Snapshot | undefined,
@@ -73,16 +91,16 @@ const claudeSession = Effect.fn("Discovery.claudeSession")(function* (
 ) {
   const info = yield* services.claude.info(nativeId);
   if (info === undefined) return;
-  const live =
+  const liveness =
     services.claudeConfigRoot === undefined
-      ? new Set<string>()
+      ? undefined
       : yield* readLiveClaudeSessions(
           services.fileSystem,
           services.claudeConfigRoot,
         );
   return claudeCandidate(info, {
     includeContent: false,
-    live,
+    ...(liveness === undefined ? {} : { liveness }),
     now,
     sources: ["claude"],
   });
@@ -140,8 +158,9 @@ export const readNativeSession = Effect.fn("Discovery.readNativeSession")(
 );
 
 /**
- * Adoption needs evidence that nothing else runs the session. Codex keeps
- * none Maia can read, so a person attests it; recent activity always waits.
+ * Adoption needs evidence that nothing else runs the session. Without it (a
+ * Codex thread, unreadable Claude records) a person attests it; recent
+ * activity always waits.
  */
 export const requireEnded = (
   session: NativeSession,
@@ -162,7 +181,7 @@ export const requireEnded = (
   return session.liveness === "unknown" && !attestEnded
     ? Effect.fail(
         refused(
-          "Maia cannot see whether another Codex client has this thread open. Close it there, then preview again with attestEnded (CLI: --attest-ended).",
+          "Maia has no evidence that no other client runs this session (Codex keeps none; unreadable Claude records give none). Close it there, then preview again with attestEnded (CLI: --attest-ended).",
         ),
       )
     : Effect.void;

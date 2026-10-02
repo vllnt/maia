@@ -105,11 +105,12 @@ const registerUnlessKnown = <TRequirements>(
   );
 };
 
+/**
+ * Reads Maia's Projects again for each project, so two T3 projects of one
+ * repository register it once.
+ */
 const applyProject =
-  <TRequirements>(
-    services: ApplyServices<TRequirements>,
-    input: { readonly commandId: string; readonly knowledge: MaiaKnowledge },
-  ) =>
+  <TRequirements>(services: ApplyServices<TRequirements>, commandId: string) =>
   (
     project: T3ImportProject,
     index: number,
@@ -119,7 +120,15 @@ const applyProject =
           outcome: "skipped",
           t3ProjectId: project.t3ProjectId,
         })
-      : registerUnlessKnown(services, input, { ...project, index });
+      : services.database.readDiscoveryKnowledge.pipe(
+          Effect.flatMap((knowledge) =>
+            registerUnlessKnown(
+              services,
+              { commandId, knowledge },
+              { ...project, index },
+            ),
+          ),
+        );
 
 const commit = (
   services: DiscoveryServices,
@@ -186,10 +195,9 @@ export const confirmT3Import = <TRequirements>(
       if (replayed !== undefined) return replayed;
     }
     yield* requireUnexpired(preview.expiresAt);
-    const knowledge = yield* services.database.readDiscoveryKnowledge;
     const projects = yield* Effect.forEach(
       preview.projects,
-      applyProject(services, { commandId: preview.commandId, knowledge }),
+      applyProject(services, preview.commandId),
     );
     return yield* commit(services, preview, projects);
   });

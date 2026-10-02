@@ -8,7 +8,10 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import {
   type DiscoveryServices,
   readNativeSession,
@@ -29,12 +32,37 @@ const METHOD = "session.adopt.confirm";
 const parseResult = (value: unknown) =>
   sessionAdoptConfirmResultSchema.parse(value);
 
-/** Liveness and the claim again, now: the preview may be minutes old. */
+/** The Workspace checkout and the account the preview bound, unchanged. */
+const requireSameBinding = Effect.fn("Discovery.requireSameBinding")(function* (
+  services: DiscoveryServices,
+  preview: SessionAdoptPreviewResult,
+) {
+  const target = yield* services.database.readAdoptionTarget(
+    preview.workspaceId,
+  );
+  const connection = yield* services.database.readSystemDefaultConnection(
+    preview.executor,
+  );
+  if (
+    target?.checkoutPath !== preview.workingDirectory ||
+    connection?.connectionId !== preview.connectionId ||
+    !connection.enabled
+  )
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "storage_conflict",
+        "The Workspace or account changed after the preview; preview again.",
+      ),
+    );
+});
+
+/** Liveness, the claim and the binding again, now: the preview may be minutes old. */
 const recheck = Effect.fn("Discovery.recheckAdoption")(function* (
   services: DiscoveryServices,
   preview: SessionAdoptPreviewResult,
 ) {
   const now = yield* requireUnexpired(preview.expiresAt);
+  yield* requireSameBinding(services, preview);
   yield* requireUnclaimed(services, preview);
   const native = yield* readNativeSession(services, { ...preview, now });
   if (native === undefined)

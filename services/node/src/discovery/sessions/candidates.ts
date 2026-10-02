@@ -6,6 +6,7 @@ import type {
 } from "@maiaos/protocol";
 
 import type {
+  ClaudeLiveSessions,
   CodexThread,
   CodexThreadListing,
   T3Snapshot,
@@ -79,10 +80,28 @@ const claudeContent = (session: SDKSessionInfo) =>
       : { title: session.customTitle }),
   });
 
-/** A Claude session is live while its pid record exists. */
+/**
+ * A Claude session is live while its pid record exists; without complete
+ * records Maia has no evidence either way.
+ */
+const claudeLiveness = (
+  session: SDKSessionInfo,
+  scope: CandidateScope & { readonly liveness?: ClaudeLiveSessions },
+): Liveness => {
+  if (scope.liveness?.live.has(session.sessionId) === true)
+    return { liveness: "live", livenessEvidence: "pid-record" };
+  return quietOr(
+    session.lastModified,
+    scope.now,
+    scope.liveness?.complete === true
+      ? { liveness: "ended", livenessEvidence: "no-pid-record" }
+      : { liveness: "unknown", livenessEvidence: "no-process-evidence" },
+  );
+};
+
 export const claudeCandidate = (
   session: SDKSessionInfo,
-  scope: CandidateScope & { readonly live: ReadonlySet<string> },
+  scope: CandidateScope & { readonly liveness?: ClaudeLiveSessions },
 ): Candidate | undefined => {
   if (session.cwd === undefined || session.cwd.length === 0) return undefined;
   return {
@@ -93,12 +112,7 @@ export const claudeCandidate = (
     cwd: session.cwd,
     executor: "claude-code",
     lastActivity: session.lastModified,
-    ...(scope.live.has(session.sessionId)
-      ? { liveness: "live" as const, livenessEvidence: "pid-record" as const }
-      : quietOr(session.lastModified, scope.now, {
-          liveness: "ended",
-          livenessEvidence: "no-pid-record",
-        })),
+    ...claudeLiveness(session, scope),
     nativeId: session.sessionId,
     sources: scope.sources,
   };

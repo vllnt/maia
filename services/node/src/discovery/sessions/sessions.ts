@@ -8,6 +8,7 @@ import { Clock, Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
+  type ClaudeLiveSessions,
   type CodexThreadListing,
   makeSessionLocator,
   readLiveClaudeSessions,
@@ -57,9 +58,11 @@ const t3Ids = (scope: Scope, executor: NativeExecutor): readonly string[] =>
 const sourcesFor = (scope: Scope, source: Source): readonly Source[] =>
   scope.sources.includes(source) ? [source] : [];
 
-const liveClaudeSessions = (services: DiscoveryServices) =>
+const liveClaudeSessions = (
+  services: DiscoveryServices,
+): Effect.Effect<ClaudeLiveSessions> =>
   services.claudeConfigRoot === undefined
-    ? Effect.succeed(new Set<string>())
+    ? Effect.succeed({ complete: false, live: new Set<string>() })
     : readLiveClaudeSessions(services.fileSystem, services.claudeConfigRoot);
 
 /**
@@ -95,8 +98,12 @@ const readClaude = Effect.fn("Discovery.readClaude")(function* (
   scope: Scope,
 ) {
   const sessions = yield* claudeSessions(services, scope);
-  const live = yield* liveClaudeSessions(services);
-  const claudeScope = { ...scope, live, sources: sourcesFor(scope, "claude") };
+  const liveness = yield* liveClaudeSessions(services);
+  const claudeScope = {
+    ...scope,
+    liveness,
+    sources: sourcesFor(scope, "claude"),
+  };
   return sessions.flatMap((session) => {
     const candidate = claudeCandidate(session, claudeScope);
     return candidate === undefined ? [] : [candidate];

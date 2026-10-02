@@ -1,3 +1,4 @@
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -11,6 +12,7 @@ import {
   codexThread,
   writeClaudePidRecord,
   writeClaudeSession,
+  writeT3Database,
 } from "../testing/fixtures.js";
 import {
   createSystemDefaultConnection,
@@ -21,6 +23,7 @@ import {
 const ended = "0e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const live = "1e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const inWorktree = "2e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
+const later = "3e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
 let harness: DiscoveryHarness;
 let workspaceId = "";
@@ -69,6 +72,7 @@ beforeAll(async () => {
     { cwd: harness.repository, sessionId: ended },
     { cwd: harness.repository, sessionId: live },
     { cwd: harness.worktree, sessionId: inWorktree },
+    { cwd: harness.repository, sessionId: later },
   ];
   await Promise.all(
     sessions.map((session) =>
@@ -195,6 +199,46 @@ describe("session adoption", () => {
       adoption: { executor: "codex-cli", workingDirectoryOrigin: "relocated" },
       delivery: "new",
     });
+  });
+
+  it("fails closed when liveness evidence cannot be read", async () => {
+    const unreadable = join(harness.claudeRoot, "sessions", "999.json");
+    await writeFile(unreadable, "{");
+    const noEvidence = await fail(preview("claude-code", later));
+    expect(noEvidence.message).toContain("attestEnded");
+    await rm(unreadable);
+    const future = join(harness.root, "t3-future");
+    await writeT3Database(future, {
+      projects: [],
+      schemaVersion: 55,
+      threads: [],
+    });
+    const drifted = await Effect.runPromise(
+      Effect.flip(
+        executeDiscoveryRequest(
+          { ...harness.services, t3Home: future },
+          preview("claude-code", later),
+        ),
+      ),
+    );
+    expect(drifted.message).toContain("cannot rule out Tool3");
+  });
+
+  it("refuses a confirmation after its account changed", async () => {
+    const previewed = await previewId(preview("claude-code", later));
+    await Effect.runPromise(
+      harness.database.executeConnectionRequest("actor_local_user", {
+        method: "connection.state.set",
+        parameters: {
+          commandId: "command_disable_claude",
+          connectionId: previewed.connectionId,
+          expectedRevision: "1",
+          state: "disabled",
+        },
+      }),
+    );
+    const changed = await fail(confirm(previewed.previewId));
+    expect(changed.code).toBe("storage_conflict");
   });
 
   it("refuses an unknown preview and one of another kind", async () => {

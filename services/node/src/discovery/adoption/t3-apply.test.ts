@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -47,6 +48,7 @@ beforeAll(async () => {
       { id: "t3_sub", rootPath: join(harness.repository, "src"), title: "Sub" },
       { id: "t3_notes", rootPath: join(harness.root, "notes"), title: "Notes" },
       { id: "t3_gone", rootPath: join(harness.root, "gone"), title: "Gone" },
+      { id: "t3_twin", rootPath: harness.repository, title: "App twin" },
     ],
     threads: [
       {
@@ -100,8 +102,18 @@ describe("T3 import", () => {
         reason: "not_repository_root",
         t3ProjectId: "t3_sub",
       }),
+      expect.objectContaining({ action: "register", t3ProjectId: "t3_twin" }),
     ]);
     expect(planned).toMatchObject({ t3SchemaVersion: 54 });
+    const database = new DatabaseSync(
+      join(harness.root, "node", "maia.sqlite"),
+    );
+    const stored = database
+      .prepare("SELECT preview_json AS json FROM discovery_previews")
+      .all()
+      .map((row) => String(row.json));
+    database.close();
+    expect(stored.join("")).not.toContain(untrusted);
   });
 
   it("registers each new repository once and replays the receipt", async () => {
@@ -118,6 +130,9 @@ describe("T3 import", () => {
     expect(
       applied.projects.filter((p) => p.outcome === "skipped"),
     ).toHaveLength(3);
+    expect(
+      applied.projects.find((project) => project.t3ProjectId === "t3_twin"),
+    ).toMatchObject({ outcome: "existing", projectId: registered?.projectId });
     const replayed = await run({
       method: "import.t3.confirm",
       parameters: { previewId: planned.previewId },

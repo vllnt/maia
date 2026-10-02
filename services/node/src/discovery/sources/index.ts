@@ -1,5 +1,6 @@
 export {
   claudeConfigRoot,
+  type ClaudeLiveSessions,
   type ClaudeSessionStore,
   readLiveClaudeSessions,
   sdkClaudeSessionStore,

@@ -657,6 +657,9 @@ type NodeApiResources = {
 };
 
 const optionalControlServices = (resources: NodeApiResources) => ({
+  ...(resources.discovery === undefined
+    ? {}
+    : { discovery: resources.discovery }),
   ...(resources.input.options.definitions === undefined
     ? {}
     : { definitions: resources.input.options.definitions }),
@@ -673,9 +676,6 @@ const controlServices = (resources: NodeApiResources) =>
     codex: resources.codex,
     connectionUsage: resources.connectionUsage,
     database: resources.database,
-    ...(resources.discovery === undefined
-      ? {}
-      : { discovery: resources.discovery }),
     execution: resources.execution,
     executionWorktree: resources.executionWorktree,
     executors: resources.executors,

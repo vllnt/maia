@@ -78,7 +78,7 @@ describe("Claude Code sessions through the Agent SDK", () => {
         Effect.provide(NodeFileSystem.layer),
       ),
     );
-    expect([...live]).toEqual([interactive]);
+    expect(live).toEqual({ complete: true, live: new Set([interactive]) });
     const none = await Effect.runPromise(
       FileSystem.FileSystem.pipe(
         Effect.flatMap((fileSystem) =>
@@ -87,7 +87,7 @@ describe("Claude Code sessions through the Agent SDK", () => {
         Effect.provide(NodeFileSystem.layer),
       ),
     );
-    expect(none.size).toBe(0);
+    expect(none).toEqual({ complete: true, live: new Set() });
   });
 
   it("resolves the config root the way the SDK does", () => {
