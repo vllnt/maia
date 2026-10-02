@@ -112,7 +112,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      "Send one text prompt to a running Session at its current revision (from session_show, or the sessionRevision of its last settled turn); the turn queues behind any running turn.",
+      "Send one text prompt to a running Session at its current revision (session_show, or the sessionRevision of its newest turn); the turn queues behind any running turn. A stale revision fails with a message naming the current one.",
     operation: "turn.send",
   },
   {
@@ -129,7 +129,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      "Interrupt a running turn at its Session's current revision, which turn_show returns as sessionRevision.",
+      "Interrupt a running turn at its Session's current revision (session_show, or turn_show's sessionRevision when it is the Session's newest turn). A stale revision fails with a message naming the current one.",
     destructive: true,
     operation: "turn.interrupt",
   },

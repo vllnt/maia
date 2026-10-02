@@ -32,17 +32,19 @@ Every mutation takes the Session's current revision (`expectedRevision`) and
 a `commandId` you choose, such as `create_review_1`. Results carry the next
 revision, so you rarely need an extra read:
 
-| You have                      | Its revision                                |
-| ----------------------------- | ------------------------------------------- |
-| `session_create` result       | `session.revision` (always `"1"`): start it |
-| `session_show` once `running` | `session.revision`: send the first turn     |
-| `turn_show` of a settled turn | `turn.sessionRevision`: next turn, stop     |
-| `turn_show` of a running turn | `turn.sessionRevision`: interrupt it        |
-| `session_stop` result         | `session.revision`: resume                  |
+| You have                                | Its revision                                |
+| --------------------------------------- | ------------------------------------------- |
+| `session_create` result                 | `session.revision` (always `"1"`): start it |
+| `session_show` once `running`           | `session.revision`: send the first turn     |
+| `turn_show` of the newest turn, settled | `turn.sessionRevision`: next turn, stop     |
+| `turn_show` of the newest turn, running | `turn.sessionRevision`: interrupt it        |
+| `session_stop` result                   | `session.revision`: resume                  |
 
-`turn_interrupt` takes the Session's revision, not the turn's.
+`turn_interrupt` takes the Session's revision, not the turn's. A turn's
+`sessionRevision` is a snapshot: it is current only for the Session's newest
+turn, while nothing else changed the Session.
 
-On `storage_conflict` the message names the current revision: retry at it
+When a `storage_conflict` message names the current revision, retry at it
 with the same `commandId`. Reusing a command id for the same intent replays
 the first result instead of acting twice. When the outcome is unknown
 (`outcome_unknown`, or a call you cancelled), call `receipt_get` with that
@@ -89,8 +91,8 @@ it. Give each one a self-contained task.
    returns `satisfied` and each turn's state but no text; call it again until
    `satisfied` is true.
 3. `turn_show` each turn: `turn.responseText` when `state` is `completed`,
-   otherwise `failureReason`. Keep `turn.sessionRevision` for the next
-   mutation on that Session.
+   otherwise `failureReason`. The newest turn's `turn.sessionRevision` is
+   the revision for the next mutation on that Session.
 
 ## 4. Watch and intervene
 
