@@ -40,6 +40,11 @@ const result = {
   stallAfterSeconds: 180,
 } as const;
 
+const withAttention = (attention: unknown) => ({
+  ...result,
+  items: [{ attention, sessionId: "session_parked" }],
+});
+
 describe("Session observation protocol", () => {
   it("accepts every live session, explicit ids and a bounded stall window", () => {
     expect(sessionObserveParametersSchema.safeParse({}).success).toBe(true);
@@ -93,5 +98,24 @@ describe("Session observation protocol", () => {
         (value) => sessionObserveResultSchema.safeParse(value).success,
       ),
     ).toEqual(invalid.map(() => false));
+  });
+
+  it("carries one attention value per Session and rejects invented ones", () => {
+    [
+      "failed",
+      "approval_pending",
+      "question",
+      "stalled",
+      "settled_unreviewed",
+    ].forEach((attention) => {
+      expect(
+        sessionObserveResultSchema.safeParse(withAttention(attention)).success,
+      ).toBe(true);
+    });
+    ["blocked", "", "idle"].forEach((attention) => {
+      expect(
+        sessionObserveResultSchema.safeParse(withAttention(attention)).success,
+      ).toBe(false);
+    });
   });
 });

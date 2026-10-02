@@ -169,6 +169,49 @@ export const validateOrchestrationGraphProjection = (
   validateObjectiveBytes(graph);
 };
 
+/**
+ * The Run ledger's graph: the same Task bounds, edges, acyclicity and depth
+ * as a local-v1 graph, without its root and Dispatch Task.
+ */
+export const validateOrchestrationTaskSetProjection = (
+  tasks: readonly OrchestrationGraphTaskProjection[],
+): void => {
+  if (tasks.length === 0 || tasks.length > MAX_ORCHESTRATION_TASKS_PER_RUN) {
+    throw new TypeError("The Task graph contains an invalid Task count.");
+  }
+  const byKey = new Map(tasks.map((task) => [task.clientKey, task]));
+  if (byKey.size !== tasks.length) {
+    throw new TypeError("The Task graph contains duplicate client keys.");
+  }
+  const graph = { dispatchTaskKey: "", rootTaskKey: "", tasks };
+  validateEdges(graph, byKey);
+  const inspection: TopologyInspection = {
+    byKey,
+    heights: new Map(),
+    visiting: new Set(),
+  };
+  const deepest = tasks.reduce(
+    (deepestHeight, task) =>
+      Math.max(deepestHeight, longestTaskHeight(inspection, task.clientKey)),
+    0,
+  );
+  if (deepest > MAX_ORCHESTRATION_DAG_DEPTH) {
+    throw new TypeError("The Task graph exceeds the maximum depth.");
+  }
+  validateObjectiveBytes(graph);
+};
+
+export const isValidOrchestrationTaskSetProjection = (
+  tasks: readonly OrchestrationGraphTaskProjection[],
+): boolean => {
+  try {
+    validateOrchestrationTaskSetProjection(tasks);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const isValidOrchestrationGraphProjection = (
   graph: OrchestrationGraphProjection,
 ): boolean => {

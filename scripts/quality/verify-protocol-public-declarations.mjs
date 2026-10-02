@@ -17,13 +17,14 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * registry reaches the voice and container feature descriptors through those
  * scopes' entries. Re-measured after deleting the unused contract re-exports
  * and naming the relay contract's runtime-schema import, so no voice or
- * feature export reaches the package entry any more. Raise a ceiling together
+ * feature export reaches the package entry any more. The Run ledger scope
+ * entry and its contract add two files to the package entry (S19). Raise a ceiling together
  * with its measured value and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 110,
+      ["."]: 112,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./feature-registry"]: 16,

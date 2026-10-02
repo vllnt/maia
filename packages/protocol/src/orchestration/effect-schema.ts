@@ -21,6 +21,9 @@ import {
   MAX_ORCHESTRATION_TASKS_PER_RUN,
 } from "./policy.js";
 import { isValidOrchestrationGraphProjection } from "./topology.js";
+
+/** The Run ledger's graph check, shared with its request schema. */
+export { isValidOrchestrationTaskSetProjection } from "./topology.js";
 import {
   ORCHESTRATION_MESSAGE_SCHEMA_VERSION,
   ORCHESTRATION_SCHEMA_VERSION,

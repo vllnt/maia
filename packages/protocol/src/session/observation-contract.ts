@@ -30,3 +30,5 @@ export const sessionObserveResultSchema = makeEffectRuntimeSchema(
 export type SessionObserveResult = InferRuntimeSchema<
   typeof sessionObserveResultSchema
 >;
+
+export type SessionAttention = NonNullable<SessionObservation["attention"]>;

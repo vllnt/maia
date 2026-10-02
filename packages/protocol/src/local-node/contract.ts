@@ -176,6 +176,20 @@ import type {
   ProviderPoolListResult,
 } from "../provider/index.js";
 import type {
+  RunLedgerCreateParameters,
+  RunLedgerCreateResult,
+  RunLedgerListParameters,
+  RunLedgerListResult,
+  RunLedgerTaskDispatchParameters,
+  RunLedgerTaskDispatchResult,
+  RunLedgerTaskListParameters,
+  RunLedgerTaskListResult,
+  RunLedgerTaskSettleParameters,
+  RunLedgerTaskSettleResult,
+  RunLedgerTaskShowParameters,
+  RunLedgerTaskShowResult,
+} from "../run-ledger/index.js";
+import type {
   RuntimeProbeParameters,
   RuntimeProbeResult,
 } from "../runtime/index.js";
@@ -484,6 +498,15 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"run.dispatch.show", OrchestrationDispatchShowParameters>
   | LocalNodeRequest<"run.inbox.ack", OrchestrationInboxAckParameters>
   | LocalNodeRequest<"run.inbox.check", OrchestrationInboxCheckParameters>
+  | LocalNodeRequest<"run.ledger.create", RunLedgerCreateParameters>
+  | LocalNodeRequest<"run.ledger.list", RunLedgerListParameters>
+  | LocalNodeRequest<
+      "run.ledger.task.dispatch",
+      RunLedgerTaskDispatchParameters
+    >
+  | LocalNodeRequest<"run.ledger.task.list", RunLedgerTaskListParameters>
+  | LocalNodeRequest<"run.ledger.task.settle", RunLedgerTaskSettleParameters>
+  | LocalNodeRequest<"run.ledger.task.show", RunLedgerTaskShowParameters>
   | LocalNodeRequest<"run.list", OrchestrationRunListParameters>
   | LocalNodeRequest<
       "run.question.cancel",
@@ -746,6 +769,12 @@ export type LocalNodeSuccessResult =
   | ProviderPoolListResult
   | ReceiptGetResult
   | ReceiptListResult
+  | RunLedgerCreateResult
+  | RunLedgerListResult
+  | RunLedgerTaskDispatchResult
+  | RunLedgerTaskListResult
+  | RunLedgerTaskSettleResult
+  | RunLedgerTaskShowResult
   | RuntimeProbeResult
   | SessionResult
   | TerminalResult

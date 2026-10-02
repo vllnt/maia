@@ -162,6 +162,39 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
+      "Record a Run ledger: a task graph (tasks[].clientKey, dependsOn, objective) in a Workspace whose tasks you dispatch to executor Sessions. Choose a unique commandId and reuse it to retry.",
+    operation: "run.ledger.create",
+  },
+  {
+    description:
+      "List a Workspace's Run ledgers with their state and task counts, to find your Run again after a restart. Next page: afterCursor set to the result nextCursor.",
+    operation: "run.ledger.list",
+    readOnly: true,
+  },
+  {
+    description:
+      "List a Run's tasks with state (blocked, ready, active, succeeded, stopped), revision and dispatches (Session, turn). Set ready to true for exactly the tasks a dispatch accepts now. This is the coordinator's whole state.",
+    operation: "run.ledger.task.list",
+    readOnly: true,
+  },
+  {
+    description:
+      "Show one task with its objective and every dispatch's settlement evidence.",
+    operation: "run.ledger.task.show",
+    readOnly: true,
+  },
+  {
+    description:
+      "Dispatch a ready task to a running codex-cli or claude-code Session in the Run's Workspace: the Node queues the task objective as a turn at the task's and Session's current revisions. Wait on the returned turn. Reuse commandId to retry.",
+    operation: "run.ledger.task.dispatch",
+  },
+  {
+    description:
+      'Settle a task\'s active dispatch once its turn settled: outcome "succeeded" (needs a completed turn) or "failed", the dispatch Session, optional later turnId and evidence. A third failed dispatch stops the task. Reuse commandId to retry.',
+    operation: "run.ledger.task.settle",
+  },
+  {
+    description:
       "Show the receipt of a command id; use it before retrying after an unknown outcome.",
     operation: "receipt.get",
     readOnly: true,

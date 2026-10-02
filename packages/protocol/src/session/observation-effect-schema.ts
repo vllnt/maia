@@ -10,6 +10,7 @@ import {
   MAX_SESSION_OBSERVE_ITEMS,
   MAX_SESSION_STALL_AFTER_SECONDS,
   MIN_SESSION_STALL_AFTER_SECONDS,
+  SESSION_ATTENTION_VALUES,
 } from "./policy.js";
 
 const countEffectSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -66,8 +67,12 @@ const sessionRuntimeObservationEffectSchema = Schema.Struct({
   turn: Schema.optional(sessionTurnObservationEffectSchema),
 });
 
-/** A requested Session without a live runtime carries no runtime field. */
+/**
+ * A requested Session without a live runtime carries no runtime field;
+ * `attention` is absent when the Session needs nothing.
+ */
 export const sessionObservationEffectSchema = Schema.Struct({
+  attention: Schema.optional(Schema.Literals(SESSION_ATTENTION_VALUES)),
   runtime: Schema.optional(sessionRuntimeObservationEffectSchema),
   sessionId: protocolIdentifierEffectSchema,
 });

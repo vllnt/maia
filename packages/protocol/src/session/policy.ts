@@ -10,3 +10,14 @@ export const MAX_SESSION_OBSERVE_ITEMS = 64;
 export const DEFAULT_SESSION_STALL_AFTER_SECONDS = 180;
 export const MIN_SESSION_STALL_AFTER_SECONDS = 10;
 export const MAX_SESSION_STALL_AFTER_SECONDS = 86_400;
+/**
+ * Why an orchestrator should look at a Session now, most urgent first; a
+ * Session that needs nothing carries no attention value.
+ */
+export const SESSION_ATTENTION_VALUES = [
+  "failed",
+  "approval_pending",
+  "question",
+  "stalled",
+  "settled_unreviewed",
+] as const;

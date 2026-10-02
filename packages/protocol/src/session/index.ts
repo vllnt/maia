@@ -60,6 +60,7 @@ export {
   sessionStartResultSchema,
 } from "./contract.js";
 export {
+  type SessionAttention,
   type SessionObservation,
   sessionObservationSchema,
   type SessionObserveParameters,
@@ -79,6 +80,7 @@ export {
   MAX_SESSION_OBSERVE_IDS,
   MAX_SESSION_STALL_AFTER_SECONDS,
   MIN_SESSION_STALL_AFTER_SECONDS,
+  SESSION_ATTENTION_VALUES,
 } from "./policy.js";
 export {
   type SessionResumeParameters,
