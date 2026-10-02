@@ -4,10 +4,18 @@ import { Context, Duration, Effect, Layer, Schedule, Stream } from "effect";
 import type { PresentationError } from "./service.js";
 import type { SessionListState, SessionListView } from "./session-view.js";
 
+export type ChangedAggregate = {
+  readonly id: string;
+  readonly revision: string;
+  readonly type: string;
+};
+
 /** A change the Node committed, or a fresh snapshot to reconcile against. */
 export type NodeChange =
   | {
       readonly aggregateTypes: readonly string[];
+      /** Each committed record's exact target and revision, in Node order. */
+      readonly changed?: readonly ChangedAggregate[];
       readonly kind: "records";
     }
   | { readonly kind: "resync" };
@@ -39,6 +47,11 @@ export const changeFromFrame = (
   if (frame.kind === "event")
     return {
       aggregateTypes: frame.data.records.map((record) => record.aggregateType),
+      changed: frame.data.records.map((record) => ({
+        id: record.aggregateId,
+        revision: record.aggregateRevision,
+        type: record.aggregateType,
+      })),
       kind: "records",
     };
   if (frame.kind === "snapshot") return { kind: "resync" };

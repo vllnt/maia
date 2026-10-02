@@ -62,7 +62,11 @@ void test("only committed events and snapshots become change signals", () => {
     { ...frameBase, data: {}, kind: "heartbeat" },
   ].map((frame) => nodeApiObservationFrameSchema.parse(frame));
   assert.deepEqual(frames.map(changeFromFrame), [
-    { aggregateTypes: ["session"], kind: "records" },
+    {
+      aggregateTypes: ["session"],
+      changed: [{ id: "session_one", revision: "5", type: "session" }],
+      kind: "records",
+    },
     { kind: "resync" },
     undefined,
   ]);

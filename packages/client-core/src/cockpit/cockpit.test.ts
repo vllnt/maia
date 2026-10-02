@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { Effect, Layer, Queue, Stream } from "effect";
+import { TestClock } from "effect/testing";
+
+import { makeNodeRegistry } from "../node-registry/index.js";
+import { type NodeChange, NodeChanges } from "../presentation/index.js";
+
+import { type CockpitState, makeCockpit } from "./cockpit.js";
+import { makeFakeNode } from "./testing/fake-node.js";
+
+const fixture = {
+  projectsPerWorkspace: 2,
+  sessionsPerProject: 3,
+  workspaces: 3,
+};
+
+const changesLayer = (queue: Queue.Queue<NodeChange>) =>
+  Layer.succeed(NodeChanges, {
+    watch: (instanceId) => {
+      assert.equal(instanceId, "instance_one");
+      return Stream.fromQueue(queue);
+    },
+  });
+
+/** Lets forked fibers and resolved SDK promises run under the TestClock. */
+const settle = Effect.forEach(
+  Array.from({ length: 20 }),
+  () =>
+    Effect.promise(
+      () =>
+        new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        }),
+    ).pipe(Effect.andThen(Effect.yieldNow)),
+  { discard: true },
+);
+
+const ready = (cockpit: { readonly current: Effect.Effect<CockpitState> }) =>
+  Effect.gen(function* () {
+    yield* settle;
+    const state = yield* cockpit.current;
+    assert.equal(state.status, "ready");
+    return state;
+  });
+
+const setup = (limits?: {
+  projects: number;
+  sessions: number;
+  workspaces: number;
+}) =>
+  Effect.gen(function* () {
+    const node = makeFakeNode(fixture);
+    const queue = yield* Queue.unbounded<NodeChange>();
+    const registry = yield* makeNodeRegistry();
+    const cockpit = yield* makeCockpit({
+      client: node.client,
+      instance: Effect.succeed("instance_one"),
+      ...(limits === undefined ? {} : { limits }),
+      nodeId: "local",
+      registry,
+    }).pipe(Effect.provide(changesLayer(queue)));
+    return { cockpit, node, queue, registry };
+  });
+
+void test("one bounded load indexes every Workspace, Project and Session and derives attention", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { cockpit, node, registry } = yield* setup();
+        const state = yield* ready(cockpit);
+        assert.equal(state.index.workspaces.size, 3);
+        assert.equal(state.index.projects.size, 6);
+        assert.equal(state.index.sessions.size, 18);
+        assert.equal(state.index.coverage, "complete");
+        // Projects 0 and 5 seed one failed Session each.
+        assert.deepEqual(
+          state.attention.map((item) => [item.sessionId, item.reason]),
+          [
+            ["session_0_0", "failed"],
+            ["session_5_0", "failed"],
+          ],
+        );
+        assert.equal(
+          node.calls.filter((call) => call === "session.list").length,
+          6,
+        );
+        assert.equal((yield* registry.nodes)[0]?.health, "ready");
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("committed changes trigger targeted reads, never a per-Project reload", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { cockpit, node, queue } = yield* setup();
+        yield* ready(cockpit);
+        const listsBefore = node.calls.filter(
+          (call) => call === "session.list",
+        ).length;
+        const target = node.sessions.get("session_1_1");
+        assert.ok(target);
+        node.sessions.set(target.id, {
+          ...target,
+          revision: "4",
+          state: "waiting-approval",
+        });
+        // A stale revision and a repeat in one burst cost one read.
+        yield* Queue.offerAll(queue, [
+          {
+            aggregateTypes: ["session"],
+            changed: [{ id: target.id, revision: "4", type: "session" }],
+            kind: "records",
+          },
+          {
+            aggregateTypes: ["session"],
+            changed: [{ id: target.id, revision: "4", type: "session" }],
+            kind: "records",
+          },
+          {
+            aggregateTypes: ["session"],
+            changed: [{ id: "session_2_2", revision: "3", type: "session" }],
+            kind: "records",
+          },
+        ]);
+        yield* settle;
+        yield* TestClock.adjust("200 millis");
+        yield* settle;
+        const state = yield* cockpit.current;
+        assert.equal(state.attention[0]?.sessionId, "session_1_1");
+        assert.equal(state.attention[0]?.reason, "waiting-approval");
+        assert.equal(
+          node.calls.filter((call) => call === "session.show").length,
+          1,
+        );
+        assert.equal(
+          node.calls.filter((call) => call === "session.list").length,
+          listsBefore,
+        );
+        yield* Queue.offer(queue, { kind: "resync" });
+        yield* settle;
+        yield* TestClock.adjust("200 millis");
+        yield* settle;
+        assert.equal(
+          node.calls.filter((call) => call === "session.list").length,
+          listsBefore * 2,
+        );
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("limits mark the copy truncated instead of presenting it as complete", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { cockpit } = yield* setup({
+          projects: 4,
+          sessions: 100,
+          workspaces: 100,
+        });
+        const state = yield* ready(cockpit);
+        assert.equal(state.index.coverage, "truncated");
+        assert.equal(state.index.projects.size, 4);
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("runtime health is read once per interval for the whole Node", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { cockpit, node } = yield* setup();
+        node.observe.set("session_3_2", {
+          activity: {
+            declinedRequests: 0,
+            eventCount: 4,
+            idleMilliseconds: 200_000,
+          },
+          health: "stalled",
+          runtime: "codex-cli",
+          runtimeThreadId: "thread_one",
+          startedAt: "2026-10-02T09:00:00.000Z",
+        });
+        yield* ready(cockpit);
+        assert.equal(
+          (yield* cockpit.current).attention.some(
+            (item) => item.reason === "stalled",
+          ),
+          true,
+        );
+        const observed = node.calls.filter(
+          (call) => call === "session.observe",
+        ).length;
+        yield* TestClock.adjust("10 seconds");
+        yield* settle;
+        assert.equal(
+          node.calls.filter((call) => call === "session.observe").length,
+          observed + 1,
+        );
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("an uncertain stop is reconciled with the same command, never a second stop", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { cockpit, node } = yield* setup();
+        yield* ready(cockpit);
+        const request = yield* cockpit.prepareStop("session_2_1");
+        assert.equal(request.expectedRevision, "3");
+        node.failNext("session.stop", "outcome_unknown");
+        const unknown = yield* Effect.flip(cockpit.stop(request));
+        assert.equal(unknown.reason, "outcome_unknown");
+        const stopped = yield* cockpit.stop(request);
+        assert.equal(stopped.delivery, "new");
+        assert.equal(stopped.session.state, "stopped");
+        const again = yield* cockpit.stop(request);
+        assert.equal(again.delivery, "duplicate");
+        assert.equal(again.receipt.commandId, request.commandId);
+        const shown = (yield* cockpit.current).index.sessions.get(
+          "session_2_1",
+        );
+        assert.equal(shown?.state, "stopped");
+        node.failNext("session.stop", "saturated");
+        const refused = yield* Effect.flip(
+          cockpit.stop(yield* cockpit.prepareStop("session_2_2")),
+        );
+        assert.deepEqual(
+          [refused.reason, refused.code],
+          ["refused", "saturated"],
+        );
+        const missing = yield* Effect.flip(cockpit.prepareStop("session_none"));
+        assert.equal(missing.reason, "invalid");
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("closing the scope stops the feed and the runtime reads", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { node, observed } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const context = yield* setup();
+          yield* ready(context.cockpit);
+          return {
+            node: context.node,
+            observed: context.node.calls.filter(
+              (call) => call === "session.observe",
+            ).length,
+          };
+        }),
+      );
+      yield* TestClock.adjust("1 minute");
+      yield* settle;
+      assert.equal(
+        node.calls.filter((call) => call === "session.observe").length,
+        observed,
+      );
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));

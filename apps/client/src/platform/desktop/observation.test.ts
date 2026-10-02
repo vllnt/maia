@@ -87,7 +87,11 @@ void test("relays committed Session changes and ends on a terminal frame", async
   ]);
   assert.ok(Exit.isSuccess(exit));
   assert.deepEqual(exit.value, [
-    { aggregateTypes: ["session"], kind: "records" },
+    {
+      aggregateTypes: ["session"],
+      changed: [{ id: "session_one", revision: "5", type: "session" }],
+      kind: "records",
+    },
   ]);
 });
 

@@ -1,0 +1,354 @@
+import type { SessionStopResult } from "@maiaos/sdk";
+import {
+  Duration,
+  Effect,
+  Schedule,
+  type Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+
+import { nextCompactId } from "../id-generator/index.js";
+import type { NodeRegistry } from "../node-registry/index.js";
+import { type NodeChange, NodeChanges } from "../presentation/index.js";
+
+import {
+  type AttentionItem,
+  deriveAttention,
+  type SessionRuntime,
+} from "./attention.js";
+import {
+  type CockpitClient,
+  CockpitError,
+  type CockpitErrorReason,
+  mutate,
+  read,
+} from "./client.js";
+import {
+  applySessions,
+  DEFAULT_PORTFOLIO_LIMITS,
+  emptyPortfolioIndex,
+  holdsRevision,
+  loadPortfolioIndex,
+  type PortfolioIndex,
+  type PortfolioLimits,
+} from "./portfolio-index.js";
+
+/**
+ * Everything the cockpit shows, from one Node. `runtimeCoverage` is
+ * `partial` when the Node reported its observation cap, so a missing
+ * runtime row is not proof that a Session is idle.
+ */
+export type CockpitState = {
+  readonly attention: readonly AttentionItem[];
+  readonly error?: CockpitErrorReason;
+  readonly index: PortfolioIndex;
+  readonly observedAt?: string;
+  readonly runtimeCoverage: "complete" | "partial";
+  readonly runtimes: ReadonlyMap<string, SessionRuntime>;
+  readonly status: "error" | "loading" | "ready";
+  /** Increments on every published change, for cheap view memoization. */
+  readonly version: number;
+};
+
+export type CockpitDependencies = {
+  readonly client: CockpitClient;
+  /** The answering Node process instance, from `node.status`. */
+  readonly instance: Effect.Effect<string, CockpitError>;
+  readonly limits?: PortfolioLimits;
+  readonly nodeId: string;
+  readonly registry: NodeRegistry;
+};
+
+/** A stop bound to the exact Session revision a person saw. */
+export type StopRequest = {
+  readonly commandId: string;
+  readonly expectedRevision: string;
+  readonly sessionId: string;
+};
+
+export type StopResult = SessionStopResult;
+
+export type Cockpit = {
+  readonly changes: Stream.Stream<CockpitState>;
+  readonly current: Effect.Effect<CockpitState>;
+  /** Prepares a stop at the revision the cockpit shows now. */
+  readonly prepareStop: (
+    sessionId: string,
+  ) => Effect.Effect<StopRequest, CockpitError>;
+  readonly reload: Effect.Effect<void>;
+  /**
+   * Stops a Session. After `outcome_unknown`, call again with the same
+   * request: the Node answers the original command, never a second stop.
+   */
+  readonly stop: (
+    request: StopRequest,
+  ) => Effect.Effect<StopResult, CockpitError>;
+};
+
+/** Observation cap of `session.observe` without IDs (protocol policy). */
+const OBSERVE_CAP = 64;
+const BUSY_OBSERVE_EVERY = Duration.seconds(2);
+const IDLE_OBSERVE_EVERY = Duration.seconds(10);
+const COALESCE_WITHIN = Duration.millis(150);
+const MAX_TARGETED_READS = 64;
+const RESUBSCRIBE_AFTER = Duration.seconds(2);
+
+type Ref = SubscriptionRef.SubscriptionRef<CockpitState>;
+
+const initialState = (nodeId: string): CockpitState => ({
+  attention: [],
+  index: emptyPortfolioIndex(nodeId),
+  runtimeCoverage: "complete",
+  runtimes: new Map(),
+  status: "loading",
+  version: 0,
+});
+
+/** Every change recomputes attention from the same index and runtimes. */
+const publish = (ref: Ref, change: (state: CockpitState) => CockpitState) =>
+  SubscriptionRef.update(ref, (state) => {
+    const next = change(state);
+    return {
+      ...next,
+      attention: deriveAttention(next.index.sessions.values(), next.runtimes),
+      version: state.version + 1,
+    };
+  });
+
+const recorded = <TValue>(
+  deps: CockpitDependencies,
+  effect: Effect.Effect<TValue, CockpitError>,
+) =>
+  effect.pipe(
+    Effect.tap(() => Effect.ignore(deps.registry.recordContact(deps.nodeId))),
+    Effect.tapError((error) =>
+      Effect.ignore(
+        deps.registry.recordFailure(deps.nodeId, error.code ?? error.reason),
+      ),
+    ),
+  );
+
+const observeOnce = (deps: CockpitDependencies, ref: Ref) =>
+  recorded(
+    deps,
+    read("session.observe", (options) =>
+      deps.client.observeSessions({}, options),
+    ),
+  ).pipe(
+    Effect.flatMap((result) =>
+      publish(ref, (state) => ({
+        ...state,
+        observedAt: result.observedAt,
+        runtimeCoverage:
+          result.items.length >= OBSERVE_CAP ? "partial" : "complete",
+        runtimes: new Map(
+          result.items.flatMap((item) =>
+            item.runtime === undefined
+              ? []
+              : [[item.sessionId, item.runtime] as const],
+          ),
+        ),
+      })),
+    ),
+    Effect.catch(() => Effect.void),
+  );
+
+const loadIndex = (deps: CockpitDependencies, ref: Ref) =>
+  recorded(
+    deps,
+    loadPortfolioIndex(
+      deps.client,
+      deps.nodeId,
+      deps.limits ?? DEFAULT_PORTFOLIO_LIMITS,
+    ),
+  ).pipe(
+    Effect.matchEffect({
+      onFailure: (error) =>
+        publish(ref, (state) => ({
+          ...state,
+          error: error.reason,
+          status: "error",
+        })),
+      onSuccess: (index) =>
+        publish(ref, ({ error: _error, ...state }) => ({
+          ...state,
+          index,
+          status: "ready",
+        })),
+    }),
+    Effect.andThen(observeOnce(deps, ref)),
+  );
+
+/** Session IDs a batch changed past the revisions the index holds. */
+const changedSessions = (
+  index: PortfolioIndex,
+  batch: readonly NodeChange[],
+) => [
+  ...new Set(
+    batch.flatMap((change) =>
+      change.kind === "records"
+        ? (change.changed ?? [])
+            .filter(
+              (aggregate) =>
+                aggregate.type === "session" &&
+                !holdsRevision(index, aggregate.id, aggregate.revision),
+            )
+            .map((aggregate) => aggregate.id)
+        : [],
+    ),
+  ),
+];
+
+const needsReload = (batch: readonly NodeChange[]): boolean =>
+  batch.some(
+    (change) =>
+      change.kind === "resync" ||
+      change.aggregateTypes.some(
+        (type) => type === "container" || type === "project",
+      ),
+  );
+
+const readChanged = (
+  deps: CockpitDependencies,
+  ref: Ref,
+  ids: readonly string[],
+) =>
+  Effect.forEach(
+    ids,
+    (sessionId) =>
+      read("session.show", (options) =>
+        deps.client.showSession({ sessionId }, options),
+      ).pipe(
+        Effect.map((result) => [result.session]),
+        Effect.catch(() => Effect.succeed([])),
+      ),
+    { concurrency: 4 },
+  ).pipe(
+    Effect.flatMap((found) =>
+      publish(ref, (state) => ({
+        ...state,
+        index: applySessions(state.index, found.flat()),
+      })),
+    ),
+  );
+
+/**
+ * Applies one coalesced batch of committed changes: targeted `session.show`
+ * reads for the Sessions it touched, or one reload when the Workspace or
+ * Project tree changed, the feed resynced or the batch is too large.
+ */
+const applyBatch = (
+  deps: CockpitDependencies,
+  ref: Ref,
+  batch: readonly NodeChange[],
+) =>
+  Effect.gen(function* () {
+    const state = yield* SubscriptionRef.get(ref);
+    const ids = changedSessions(state.index, batch);
+    if (needsReload(batch) || ids.length > MAX_TARGETED_READS)
+      return yield* loadIndex(deps, ref);
+    if (ids.length > 0) yield* readChanged(deps, ref, ids);
+    if (batch.some((change) => change.kind === "records"))
+      yield* observeOnce(deps, ref);
+  });
+
+/** One change feed for the whole Node, resubscribed after a loss. */
+const followChanges = (deps: CockpitDependencies, ref: Ref) =>
+  Effect.gen(function* () {
+    const changes = yield* NodeChanges;
+    const instanceId = yield* deps.instance;
+    yield* changes.watch(instanceId).pipe(
+      Stream.retry(Schedule.spaced(RESUBSCRIBE_AFTER)),
+      Stream.repeat(Schedule.spaced(RESUBSCRIBE_AFTER)),
+      Stream.groupedWithin(512, COALESCE_WITHIN),
+      Stream.runForEach((batch) => applyBatch(deps, ref, batch)),
+    );
+  }).pipe(Effect.catch(() => Effect.void));
+
+/** Runtime health has no committed event, so one call per interval reads it. */
+const followRuntimes = (deps: CockpitDependencies, ref: Ref) =>
+  Effect.forever(
+    SubscriptionRef.get(ref).pipe(
+      Effect.flatMap((state) =>
+        Effect.sleep(
+          [...state.runtimes.values()].some(
+            (runtime) => runtime.turn !== undefined,
+          )
+            ? BUSY_OBSERVE_EVERY
+            : IDLE_OBSERVE_EVERY,
+        ),
+      ),
+      Effect.andThen(observeOnce(deps, ref)),
+    ),
+  );
+
+const prepareStop =
+  (ref: Ref) =>
+  (sessionId: string): Effect.Effect<StopRequest, CockpitError> =>
+    Effect.gen(function* () {
+      const session = (yield* SubscriptionRef.get(ref)).index.sessions.get(
+        sessionId,
+      );
+      if (session === undefined)
+        return yield* new CockpitError({
+          message: "This Session is not in the current view.",
+          operation: "session.stop",
+          reason: "invalid",
+        });
+      return {
+        commandId: yield* nextCompactId("command"),
+        expectedRevision: session.revision,
+        sessionId,
+      };
+    });
+
+const stop =
+  (deps: CockpitDependencies, ref: Ref) =>
+  (request: StopRequest): Effect.Effect<StopResult, CockpitError> =>
+    mutate("session.stop", (options) =>
+      deps.client.stopSession(request, options),
+    ).pipe(
+      Effect.tap((result) =>
+        publish(ref, (state) => ({
+          ...state,
+          index: applySessions(state.index, [result.session]),
+        })),
+      ),
+    );
+
+/**
+ * Starts the cockpit for one Node inside the caller's scope: one bounded
+ * index load, one change feed and one runtime read per interval, whatever the number
+ * of Workspaces, Projects and Sessions it shows. Closing the scope stops
+ * all three.
+ */
+export const makeCockpit = (
+  deps: CockpitDependencies,
+): Effect.Effect<Cockpit, never, NodeChanges | Scope.Scope> =>
+  Effect.gen(function* () {
+    const ref = yield* SubscriptionRef.make(initialState(deps.nodeId));
+    const changes = yield* NodeChanges;
+    yield* Effect.forkScoped(
+      loadIndex(deps, ref).pipe(
+        Effect.andThen(
+          Effect.all(
+            [
+              followChanges(deps, ref).pipe(
+                Effect.provideService(NodeChanges, changes),
+              ),
+              followRuntimes(deps, ref),
+            ],
+            { concurrency: "unbounded", discard: true },
+          ),
+        ),
+      ),
+    );
+    return {
+      changes: SubscriptionRef.changes(ref),
+      current: SubscriptionRef.get(ref),
+      prepareStop: prepareStop(ref),
+      reload: loadIndex(deps, ref),
+      stop: stop(deps, ref),
+    };
+  });

@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+
+import {
+  type CreationDraft,
+  type CreationOutcome,
+  makeSessionCreation,
+  MAX_CREATION_BATCH,
+  previewDigest,
+} from "./creation.js";
+import { makeFakeNode } from "./testing/fake-node.js";
+
+const fixture = {
+  connections: 2,
+  projectsPerWorkspace: 1,
+  sessionsPerProject: 0,
+  workspaces: 4,
+};
+
+const draft = (
+  text: string,
+  extra: Partial<CreationDraft> = {},
+): CreationDraft => ({
+  executor: "codex-cli",
+  mode: "bulk",
+  projectId: "project_3",
+  text,
+  workspaceId: "workspace_3",
+  ...extra,
+});
+
+const collect = () => {
+  const reports: (readonly CreationOutcome[])[] = [];
+  return {
+    report: (outcomes: readonly CreationOutcome[]) =>
+      Effect.sync(() => {
+        reports.push(outcomes);
+      }),
+    reports,
+  };
+};
+
+void test("a preview is the exact bounded list of tasks with fixed command IDs", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode(fixture);
+      const creation = yield* makeSessionCreation(node.client);
+      const lines = [
+        "  fix the flaky test  ",
+        "",
+        "x".repeat(16 * 1024 + 1),
+        ...Array.from(
+          { length: MAX_CREATION_BATCH + 1 },
+          (_, index) => `task ${String(index)}`,
+        ),
+      ].join("\n");
+      const preview = yield* creation.preview(draft(lines));
+      assert.equal(preview.items.length, MAX_CREATION_BATCH);
+      assert.equal(preview.items[0]?.task, "fix the flaky test");
+      assert.deepEqual(preview.refusals, [
+        { line: 3, reason: "too_long" },
+        // "fix" plus 33 numbered tasks: the last two exceed the batch.
+        { line: 3 + MAX_CREATION_BATCH, reason: "over_batch_limit" },
+        { line: 4 + MAX_CREATION_BATCH, reason: "over_batch_limit" },
+      ]);
+      assert.equal(preview.dispatch, "sessions");
+      const ids = preview.items.flatMap((item) => Object.values(item.commands));
+      assert.equal(new Set(ids).size, ids.length);
+      // The account read is the one request that reached the Node.
+      assert.deepEqual(node.calls, ["connection.list"]);
+      const empty = yield* Effect.flip(creation.preview(draft("\n  \n")));
+      assert.equal(empty.reason, "invalid");
+      const wrong = yield* Effect.flip(
+        creation.preview(draft("a", { connectionId: "connection_1" })),
+      );
+      assert.equal(wrong.reason, "invalid");
+      assert.notEqual(previewDigest("a"), previewDigest("b"));
+    }),
+  ));
+
+void test("one confirmation runs every item to a receipt and reports refusals per item", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode(fixture);
+      const creation = yield* makeSessionCreation(node.client);
+      const preview = yield* creation.preview(
+        draft("one\ntwo\nthree", { connectionId: "connection_0" }),
+      );
+      assert.match(preview.warnings.join(","), /at most 2 Sessions at once/u);
+      const { report, reports } = collect();
+      const outcomes = yield* creation.confirm(preview, preview, report);
+      const stages = outcomes.map((outcome) => outcome.stage);
+      assert.deepEqual(stages.toSorted(), ["refused", "sent", "sent"]);
+      const refused = outcomes.find((outcome) => outcome.stage === "refused");
+      assert.deepEqual(
+        [refused?.error?.code, refused?.error?.operation],
+        ["saturated", "session.start"],
+      );
+      const sent = outcomes.find((outcome) => outcome.stage === "sent");
+      assert.deepEqual(
+        sent?.receipts.map((receipt) => receipt.method),
+        ["session.create", "session.start", "turn.send"],
+      );
+      assert.equal(node.turns.size, 2);
+      assert.ok(reports.length > 3);
+      assert.ok(reports[0]?.every((outcome) => outcome.stage === "pending"));
+      const twice = yield* Effect.flip(
+        creation.confirm(preview, preview, report),
+      );
+      assert.match(twice.message, /already confirmed/u);
+    }),
+  ));
+
+void test("confirmation binds to the exact preview and expires", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode(fixture);
+      const creation = yield* makeSessionCreation(node.client);
+      const preview = yield* creation.preview(draft("one\ntwo"));
+      const { report } = collect();
+      const tampered = { ...preview, items: preview.items.slice(0, 1) };
+      const mismatch = yield* Effect.flip(
+        creation.confirm(tampered, preview, report),
+      );
+      assert.match(mismatch.message, /does not match/u);
+      const otherBinding = yield* Effect.flip(
+        creation.confirm(
+          preview,
+          { digest: "0", previewId: preview.previewId },
+          report,
+        ),
+      );
+      assert.match(otherBinding.message, /does not match/u);
+      yield* TestClock.adjust("6 minutes");
+      const expired = yield* Effect.flip(
+        creation.confirm(preview, preview, report),
+      );
+      assert.match(expired.message, /expired/u);
+      assert.equal(node.sessions.size, 0);
+      const early = yield* Effect.flip(creation.retry(preview, [], report));
+      assert.match(early.message, /Confirm this preview/u);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("a retry replays the same commands and never creates a second Session", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode(fixture);
+      const creation = yield* makeSessionCreation(node.client);
+      const preview = yield* creation.preview(draft("only task"));
+      node.failNext("turn.send", "outcome_unknown");
+      const { report } = collect();
+      const first = yield* creation.confirm(preview, preview, report);
+      assert.equal(first[0]?.stage, "unknown");
+      assert.equal(node.sessions.size, 1);
+      const second = yield* creation.retry(preview, first, report);
+      assert.equal(second[0]?.stage, "sent");
+      assert.equal(node.sessions.size, 1);
+      const deliveries = second[0]?.receipts.map(
+        (receipt) => `${receipt.method}:${receipt.delivery}`,
+      );
+      assert.deepEqual(deliveries, [
+        "session.create:new",
+        "session.start:new",
+        "session.create:duplicate",
+        "session.start:duplicate",
+        "turn.send:new",
+      ]);
+      assert.equal(
+        second[0]?.receipts.at(-1)?.commandId,
+        preview.items[0]?.commands.send,
+      );
+      // A retry leaves a settled item alone.
+      const third = yield* creation.retry(preview, second, report);
+      assert.equal(third[0]?.receipts.length, 5);
+    }),
+  ));

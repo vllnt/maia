@@ -1,0 +1,135 @@
+import { type CommandId, COMMANDS } from "../commands/index.js";
+
+import type { PortfolioIndex } from "./portfolio-index.js";
+import { type CockpitScope, scopeProjects } from "./portfolio-list.js";
+
+/**
+ * One launcher choice, bound to an exact ID, never a display name. Choosing
+ * a Workspace or Project narrows the cockpit; it changes no execution focus.
+ */
+export type LauncherResult =
+  | {
+      readonly commandId: CommandId;
+      readonly detail: string;
+      readonly kind: "command";
+      readonly title: string;
+      readonly unavailable?: string;
+    }
+  | {
+      readonly detail: string;
+      readonly kind: "project";
+      readonly projectId: string;
+      readonly title: string;
+    }
+  | {
+      readonly detail: string;
+      readonly kind: "session";
+      readonly projectId: string;
+      readonly sessionId: string;
+      readonly title: string;
+    }
+  | {
+      readonly detail: string;
+      readonly kind: "workspace";
+      readonly title: string;
+      readonly workspaceId: string;
+    };
+
+export const MAX_LAUNCHER_RESULTS = 50;
+
+const KIND_ORDER: readonly LauncherResult["kind"][] = [
+  "command",
+  "workspace",
+  "project",
+  "session",
+];
+
+const commandResults = (): readonly LauncherResult[] =>
+  COMMANDS.map((command) => ({
+    commandId: command.id,
+    detail: `Command · ${command.section}`,
+    kind: "command",
+    title: command.title,
+    ...(command.unavailable === undefined
+      ? {}
+      : { unavailable: command.unavailable }),
+  }));
+
+const portfolioResults = (index: PortfolioIndex): readonly LauncherResult[] => [
+  ...[...index.workspaces.values()].map((workspace): LauncherResult => ({
+    detail: `Workspace · ${String(workspace.projectIds.length)} Projects`,
+    kind: "workspace",
+    title: workspace.name,
+    workspaceId: workspace.id,
+  })),
+  ...[...index.projects.values()].map((project): LauncherResult => ({
+    detail: `Project · ${project.workspaceIds
+      .map((id) => index.workspaces.get(id)?.name ?? id)
+      .join(", ")}`,
+    kind: "project",
+    projectId: project.id,
+    title: project.name,
+  })),
+];
+
+const sessionResults = (
+  index: PortfolioIndex,
+  scope: CockpitScope,
+): readonly LauncherResult[] => {
+  const projects = scopeProjects(index, scope);
+  return [...index.sessions.values()]
+    .filter(
+      (session) => projects === undefined || projects.has(session.projectId),
+    )
+    .map((session) => ({
+      detail: `Session · ${index.projects.get(session.projectId)?.name ?? session.projectId} · ${session.state}`,
+      kind: "session",
+      projectId: session.projectId,
+      sessionId: session.id,
+      title: session.id,
+    }));
+};
+
+/** 3 for a title prefix, 2 for a word prefix, 1 for a substring, else 0. */
+const score = (result: LauncherResult, query: string): number => {
+  const title = result.title.toLowerCase();
+  if (title.startsWith(query)) return 3;
+  if (title.split(/[\s._-]+/u).some((word) => word.startsWith(query))) return 2;
+  return `${title} ${result.detail.toLowerCase()}`.includes(query) ? 1 : 0;
+};
+
+/**
+ * Ranked choices for a query. A leading `>` searches commands alone, and a
+ * Session search stays inside the current scope. Searching reads the
+ * client's copy of the index and sends nothing to the Node.
+ */
+export const searchLauncher = (
+  index: PortfolioIndex,
+  scope: CockpitScope,
+  input: string,
+): readonly LauncherResult[] => {
+  const commandsOnly = input.startsWith(">");
+  const query = (commandsOnly ? input.slice(1) : input).trim().toLowerCase();
+  const candidates = commandsOnly
+    ? commandResults()
+    : [
+        ...commandResults(),
+        ...portfolioResults(index),
+        ...(query === "" ? [] : sessionResults(index, scope)),
+      ];
+  return candidates
+    .map((result) => ({
+      result,
+      score: query === "" ? 1 : score(result, query),
+    }))
+    .filter((entry) => entry.score > 0)
+    .toSorted(
+      (left, right) =>
+        right.score - left.score ||
+        KIND_ORDER.indexOf(left.result.kind) -
+          KIND_ORDER.indexOf(right.result.kind) ||
+        left.result.title.localeCompare(right.result.title),
+    )
+    .slice(0, MAX_LAUNCHER_RESULTS)
+    .map((entry) => entry.result);
+};
