@@ -116,9 +116,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // packed and 1,097,028 unpacked bytes and the standalone by 5,916 bytes.
 // S14 (D-080): the node family, the SDK's SSH bridge client, frame codec and
 // ssh arguments and the remote Node schemas grow it to 382,582 packed and
-// 1,152,630 unpacked bytes and the standalone by 11,076 bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 382_582;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_152_630;
+// 1,152,630 unpacked bytes and the standalone by 11,076 bytes. Removing the
+// third-party workspace importer (D-081) shrinks it to 380,600 packed and
+// 1,146,802 unpacked bytes and the standalone by 1,228 bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 380_600;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_146_802;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -142,9 +144,9 @@ const STANDALONE_CEILING_BYTES = 320 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 326_532;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 325_304;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "3fb5c47f1f0c01df853ec1d6477dd90cfd07d332c501a39ee24bb7b6108f1ccf";
+  "893424cacca17e8e2e5ab7cbd418f4a9de493d559c11e94b36b4d28f10b86156";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -412,7 +414,7 @@ void test("keeps Node clients off the startup and help paths", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 160);
+  assert.equal(HELP_USAGE.length, 158);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -428,7 +430,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    160,
+    158,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),
