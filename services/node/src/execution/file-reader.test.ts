@@ -162,7 +162,7 @@ const makeServices = (
   };
 };
 
-const runRead = (services: ReturnType<typeof makeServices>["services"]) =>
+const runRead = (services: Parameters<typeof ExecutionFileReader.layer>[0]) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const reader = yield* ExecutionFileReader;
@@ -223,6 +223,36 @@ it("settles unknown when repository identity changes after the read", async () =
     code: "repository_invalid",
   });
   expect(fixture.settlements).toEqual([{ state: "outcome_unknown" }]);
+});
+
+it("surfaces a durability failure when the unknown settlement cannot persist", async () => {
+  const root = await makeRoot();
+  await writeFile(join(root, parameters.relativePath), "hello\n", "utf8");
+  let validations = 0;
+  const fixture = makeServices(await identityForRoot(root), {
+    revalidate: () => {
+      validations += 1;
+      return validations === 1
+        ? Effect.void
+        : Effect.fail(
+            makeNodeRuntimeError("repository_invalid", "Repository changed."),
+          );
+    },
+  });
+  const services = {
+    ...fixture.services,
+    database: {
+      ...fixture.services.database,
+      settleExecutionFileRead: () =>
+        Effect.fail(
+          makeNodeRuntimeError("storage_failed", "The read could not settle."),
+        ),
+    },
+  };
+
+  await expect(runRead(services)).rejects.toMatchObject({
+    code: "storage_failed",
+  });
 });
 
 it("propagates interruption and durably settles unknown", async () => {

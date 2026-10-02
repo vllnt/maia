@@ -3,11 +3,12 @@ import type {
   TurnInterruptResult,
   TurnResult,
 } from "@maiaos/protocol";
-import { Effect, Exit } from "effect";
+import { Effect } from "effect";
 
 import type { ExecutorRuntimes } from "../../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../../harness/pi-managed/index.js";
 import {
+  fenceUnknownOutcome,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
@@ -263,29 +264,6 @@ type ClaimedInterruptInput = {
   readonly services: TurnRequestServices;
 };
 
-/**
- * A failed or interrupted dispatch leaves the outcome unknown, so fence it
- * before failing. A fence that cannot persist is the failure the caller sees;
- * `Effect.onExit` would keep the dispatch failure ahead of it.
- */
-const fenceUnknownInterrupt = <TValue>(
-  database: TurnRequestDatabase,
-  commandId: string,
-  dispatch: Effect.Effect<TValue, NodeRuntimeError>,
-): Effect.Effect<TValue, NodeRuntimeError> =>
-  Effect.uninterruptibleMask((restore) =>
-    restore(dispatch).pipe(
-      Effect.exit,
-      Effect.flatMap((exit) =>
-        Exit.isSuccess(exit)
-          ? exit
-          : database
-              .fenceTurnInterruptUnknown(commandId)
-              .pipe(Effect.andThen(exit)),
-      ),
-    ),
-  );
-
 const dispatchClaimedTurnInterrupt = Effect.fn("Turn.interrupt.dispatch")(
   function* (
     input: ClaimedInterruptInput,
@@ -304,10 +282,12 @@ const dispatchClaimedTurnInterrupt = Effect.fn("Turn.interrupt.dispatch")(
         input.delivery,
       );
     });
-    return yield* fenceUnknownInterrupt(
-      input.services.database,
-      input.claim.commandId,
+    return yield* fenceUnknownOutcome(
       Effect.mapError(dispatched, () => unknownInterruptFailure()),
+      () =>
+        input.services.database.fenceTurnInterruptUnknown(
+          input.claim.commandId,
+        ),
     );
   },
 );

@@ -7,9 +7,10 @@ import {
   voiceManagedTurnPreviewResultSchema,
 } from "@maiaos/protocol/voice-orchestrator";
 import type { VoicePiRelayResult } from "@maiaos/protocol/voice-pi-relay";
-import { Effect, Exit } from "effect";
+import { Effect } from "effect";
 
 import {
+  fenceUnknownOutcome,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
@@ -121,12 +122,8 @@ export const executeVoicePiRelayRequest = Effect.fn("VoicePiRelay.execute")(
       relay,
       request,
     });
-    return yield* Effect.onExit(dispatched, (exit) =>
-      Exit.isSuccess(exit)
-        ? Effect.void
-        : database
-            .fenceVoicePiRelayOutcomeUnknown(request.parameters.commandId)
-            .pipe(Effect.asVoid),
+    return yield* fenceUnknownOutcome(dispatched, () =>
+      database.fenceVoicePiRelayOutcomeUnknown(request.parameters.commandId),
     );
   },
 );

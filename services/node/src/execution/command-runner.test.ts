@@ -242,4 +242,28 @@ it("fails before claim when the registered repository identity changed", async (
   ).rejects.toMatchObject({ code: "repository_invalid" });
   expect(claimed).toBe(false);
   expect(fixture.processes.size).toBe(0);
+  await expect(
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const runner = yield* ExecutionCommandRunner;
+        return yield* runner.run(input);
+      }).pipe(
+        Effect.provide(
+          ExecutionCommandRunner.layer({
+            ...services,
+            database: {
+              ...services.database,
+              settleExecutionCommand: () =>
+                Effect.fail(
+                  makeNodeRuntimeError(
+                    "storage_failed",
+                    "The command could not settle.",
+                  ),
+                ),
+            },
+          }),
+        ),
+      ),
+    ),
+  ).rejects.toMatchObject({ code: "storage_failed" });
 });

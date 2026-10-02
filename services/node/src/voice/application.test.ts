@@ -1778,6 +1778,39 @@ describe("voice Pi relay application", () => {
       Effect.runPromise(database.getReceipt(request.parameters.commandId)),
     ).rejects.toMatchObject({ code: "resource_not_found" });
   });
+
+  it("surfaces a durability failure when the unknown fence cannot persist", async () => {
+    if (database === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const request = requestFor(authority, "command_voice_relay_fence_fail");
+    await storePreview(database, authority, request.parameters.commandId);
+    await expect(
+      Effect.runPromise(
+        executeVoicePiRelayRequest(
+          {
+            ...database,
+            fenceVoicePiRelayOutcomeUnknown: () =>
+              Effect.fail(
+                makeNodeRuntimeError(
+                  "storage_failed",
+                  "The voice relay could not be fenced.",
+                ),
+              ),
+          },
+          {
+            dispatch: () =>
+              Effect.fail(
+                makeNodeRuntimeError("transport_failed", "Relay failed."),
+              ),
+          },
+          request,
+        ),
+      ),
+    ).rejects.toMatchObject({
+      code: "storage_failed",
+      message: "The voice relay could not be fenced.",
+    });
+  });
 });
 
 const readyStatus = {

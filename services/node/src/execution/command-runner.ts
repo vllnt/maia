@@ -6,10 +6,11 @@ import {
   type ExecutionCommandRunResult,
   MAX_EXECUTION_COMMAND_OUTPUT_BYTES,
 } from "@maiaos/protocol/execution-candidate";
-import { Context, Effect, Exit, Layer, Stream } from "effect";
+import { Context, Effect, Layer, Stream } from "effect";
 
 import type { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
+  fenceUnknownOutcome,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
@@ -260,12 +261,9 @@ const runExecutionCommand = Effect.fn("ExecutionCommand.run")(function* (
     requestDigest: executionCommandRunRequestDigest(parameters),
   });
   if (prepared.operation.state !== "prepared") return prepared;
-  return yield* Effect.onExit(
+  return yield* fenceUnknownOutcome(
     dispatchPreparedCommand(services, parameters, prepared),
-    (exit) =>
-      Exit.isSuccess(exit)
-        ? Effect.void
-        : settleUnknown(services, prepared).pipe(Effect.asVoid),
+    () => settleUnknown(services, prepared),
   );
 });
 
