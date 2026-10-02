@@ -25,6 +25,7 @@ import {
   migrationFortySevenSql,
   sessionExecutorBindingModelSql,
 } from "../../storage/migrations/v040-v049/index.js";
+import { migrationFiftyThreeSql } from "../../storage/migrations/v050-v059/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   sessionCreateRequestDigest,
@@ -451,7 +452,8 @@ describe("session activation application recovery", () => {
               sessionExecutorBindingModelSql +
               migrationFortyFourSql +
               migrationFortySevenSql +
-              migrationFortyEightSql,
+              migrationFortyEightSql +
+              migrationFiftyThreeSql,
           );
         } finally {
           fixtureSchema.close();

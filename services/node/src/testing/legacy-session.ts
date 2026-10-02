@@ -13,6 +13,7 @@ import {
   migrationFortySevenSql,
   sessionExecutorBindingModelSql,
 } from "../storage/migrations/v040-v049/index.js";
+import { migrationFiftyThreeSql } from "../storage/migrations/v050-v059/index.js";
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -37,7 +38,8 @@ export const prepareLegacySessionFixture = (path: string) =>
       sessionExecutorBindingModelSql +
       migrationFortyFourSql +
       migrationFortySevenSql +
-      migrationFortyEightSql,
+      migrationFortyEightSql +
+      migrationFiftyThreeSql,
   );
 
 // Restore the historical shape so the real startup migrations remain under test.
