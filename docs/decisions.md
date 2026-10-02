@@ -12,7 +12,7 @@ decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
-and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
+and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041, D-087); home,
 release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
@@ -2108,3 +2108,34 @@ coordinator`, and the Node admits the coordinator tool operations and
   denies it. The CLI standalone ceiling rises to 332 KiB.
 - **Links:** [vendor executors](./maia-swarm/external-executors.md#approvals-and-worker-questions),
   [CLI reference](./reference/cli.md), [roadmap S1 and S4b](../ROADMAP.md).
+
+## D-087 Coding Sessions get the maia-worker Skill at launch without the skills CLI (2026-10-03) — status: accepted
+
+- **Decision:** owner request (3 Oct 2026): every agent Session Maia
+  launches knows how to use the `maia` CLI. Before each launch of a coding
+  Session the Node writes the reviewed `maia-worker` Skill into the worktree's
+  `.agents/skills/maia-worker/`, ignored through the repository's
+  `.git/info/exclude` (Codex, Pi and Cursor read it there), and passes it to
+  Claude Code as a Node-owned launch plugin (`--plugin-dir-no-mcp`) with the
+  `Skill` tool limited to it. Migration 53 records what each launch injected
+  (`worktree.skills` in `session show`); `.maia/worktree.json`
+  `"workerSkills": false` turns it off per Project. Reading Sessions, which
+  have no shell, get none.
+- **Why:** Claude Code under the worker profile (`settingSources: []`) reads
+  no `CLAUDE_CONFIG_DIR/skills` or `.claude/skills`, so only a launch plugin
+  reaches it; Codex's sandbox cannot read a Skill in an account root under
+  the home folder, so only the worktree copy is usable. Nothing touches the
+  user's `~/.claude`, `~/.codex` or `~/.agents`.
+- **Rejected:** running `npx skills@1.7.0` at each launch (network or npm
+  cache on every launch, no digest pin through `npx`, lock files written
+  into the worktree and the home folder, a Claude target workers do not
+  read; [D-040](#d-040) keeps it for `config.apply`); widening the Claude
+  worker profile to project settings (it would load the Project's hooks and
+  settings); writing into Maia-managed account roots (unreadable from the
+  Codex sandbox, and absent for system-default Connections).
+- **Consequences:** on macOS no worker sandbox can run `maia` or reach the
+  Node origin yet: a real Codex worker found the Skill, ran its command and
+  was refused (S18c). The Skill teaches only what a Session credential
+  reaches today; the other worker Skills stay in S22.
+- **Links:** [worker Skill at launch](./maia-node/harness-configuration.md#worker-skill-at-launch),
+  [D-040](#d-040), [D-074](#d-074), [D-075](#d-075).

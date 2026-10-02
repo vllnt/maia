@@ -128,7 +128,8 @@ projects Skills separately only for harnesses that do not read
 
 ## Worker Skill at launch
 
-Status: source candidate (S22). Every coding Session (S5) gets the
+Status: source candidate (S22, [decision](../decisions.md#d-087)). Every
+coding Session (S5) gets the
 `maia-worker` Skill before each launch, whatever its Connection
 (Maia-managed, system default or gateway); reading Sessions have no shell, so
 they get none. The reviewed copy is
