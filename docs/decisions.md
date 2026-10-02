@@ -1925,7 +1925,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   paths unredacted, as D-077 accepted.
 - **Consequences:** `maia session attach` streams Claude Code Sessions,
   showing that Claude thought and how much, never what. With
-  thinking display `omitted` a turn has no reasoning item. The Pi adapters
-  wait for S23.
+  thinking display `omitted` a turn has no reasoning item. Subagent frames
+  wait for S39 child Sessions, and the Pi adapters for S23.
 - **Links:** [roadmap S12](../ROADMAP.md#swarm-coordination-slices),
   [D-077](#d-077), [Claude Code executor](./maia-swarm/external-executors.md#claude-code-executor).
