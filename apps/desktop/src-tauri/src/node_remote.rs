@@ -1106,6 +1106,31 @@ mod tests {
         }
     }
 
+    /// The local Node's registry through Desktop's own credential.
+    #[test]
+    #[ignore = "requires an externally started disposable built Maia Node and MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR"]
+    #[cfg(unix)]
+    fn built_node_registry_resolves_only_registered_names() {
+        let descriptor = PathBuf::from(
+            std::env::var_os("MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR").expect("descriptor"),
+        );
+        let listed = tauri::async_runtime::block_on(read_local_node(
+            &descriptor,
+            "desktop_remote_node_list",
+            "node.remote.list",
+        ))
+        .expect("native registry read");
+        assert_eq!(listed["payload"]["ok"], true, "{listed}");
+        assert!(listed["payload"]["result"]["nodes"].is_array());
+        let error = tauri::async_runtime::block_on(resolve_remote(&descriptor, "not-registered"))
+            .expect_err("unregistered");
+        assert_eq!(error.reason, BridgeErrorReason::NodeUnreachable);
+        assert_eq!(
+            error.detail(),
+            Some("No remote Node has this name; see maia node list.")
+        );
+    }
+
     #[test]
     fn ssh_arguments_match_the_sdk_bridge_command() {
         let target = RemoteTarget {
@@ -1245,6 +1270,59 @@ mod tests {
             assert!(alive(&pid_file));
             remotes.shutdown();
             assert!(eventually(|| !alive(&pid_file)), "shutdown stops ssh");
+        }
+
+        /// The real `maia-node bridge` behind the fake ssh: the frame codec,
+        /// greeting and profile check against a running disposable Node.
+        #[test]
+        #[ignore = "requires MAIA_DESKTOP_REMOTE_LAUNCHER (runs maia-node bridge for a disposable Node) and MAIA_DESKTOP_REMOTE_PROFILE"]
+        fn built_node_bridge_answers_reads_over_the_ssh_words() {
+            let launcher = std::env::var("MAIA_DESKTOP_REMOTE_LAUNCHER").expect("launcher");
+            assert!(Path::new(&launcher).is_absolute());
+            let profile = std::env::var("MAIA_DESKTOP_REMOTE_PROFILE").expect("profile");
+            let host = FakeHost::new(&format!("#!/bin/sh\nexec {}\n", shell_quote(&launcher)));
+            let remotes = host.remotes(Duration::from_secs(10));
+            let target = RemoteTarget {
+                profile,
+                ..host.target()
+            };
+            for (id, method, parameters) in [
+                ("msg_containers", "container.list", json!({"limit": 20})),
+                ("msg_connections", "connection.list", json!({"limit": 20})),
+                ("msg_observe", "session.observe", json!({})),
+            ] {
+                let (admission, _registry) = admitted(&format!("renderer_{id}"), "remote:vps");
+                let envelope = json!({
+                    "kind": "request", "messageId": id,
+                    "payload": { "method": method, "parameters": parameters },
+                    "protocolVersion": "maia.protocol/v1alpha1"
+                });
+                let response = tauri::async_runtime::block_on(remotes.dispatch(
+                    target.clone(),
+                    envelope,
+                    admission,
+                    Instant::now() + Duration::from_secs(20),
+                ))
+                .expect("bridged read");
+                assert_eq!(response["correlationId"], id);
+                assert_eq!(response["payload"]["ok"], true, "{response}");
+                assert_eq!(response["payload"]["result"]["method"], method);
+            }
+            let wrong = RemoteTarget {
+                profile: "not-this-profile".to_owned(),
+                revision: "9".to_owned(),
+                ..target
+            };
+            let (admission, _registry) = admitted("renderer_msg_wrong", "remote:vps");
+            let error = tauri::async_runtime::block_on(remotes.dispatch(
+                wrong,
+                request("msg_wrong"),
+                admission,
+                Instant::now() + Duration::from_secs(20),
+            ))
+            .expect_err("another profile");
+            assert_eq!(error.reason, BridgeErrorReason::NodeUnreachable);
+            remotes.shutdown();
         }
 
         #[test]
