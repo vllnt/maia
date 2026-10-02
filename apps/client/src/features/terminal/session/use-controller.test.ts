@@ -73,17 +73,26 @@ void test("a controller request reports one bounded failure but nothing once its
       ]);
 
       const resources = controlledResources();
+      const request = { interrupted: false };
       const aborted = recordingSession({
         resources,
         run,
         service: {
           ...unavailableTerminalClient,
-          requestController: () => Effect.never,
+          requestController: () =>
+            Effect.never.pipe(
+              Effect.onInterrupt(() =>
+                Effect.sync(() => {
+                  request.interrupted = true;
+                }),
+              ),
+            ),
         },
       });
       takeTerminalControl(aborted.input);
       resources.abort?.abort();
       yield* TestClock.adjust("10 seconds");
+      assert.equal(request.interrupted, true);
       assert.deepEqual(aborted.events, ["controllerRequested"]);
       assert.deepEqual(aborted.details, [
         "Waiting for node-owned input control…",
