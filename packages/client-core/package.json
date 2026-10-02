@@ -9,6 +9,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./boot": {
+      "types": "./dist/boot/index.d.ts",
+      "import": "./dist/boot/index.js"
+    },
     "./cockpit": {
       "types": "./dist/cockpit/index.d.ts",
       "import": "./dist/cockpit/index.js"
@@ -24,6 +28,10 @@
     "./interaction": {
       "types": "./dist/interaction/interaction.d.ts",
       "import": "./dist/interaction/interaction.js"
+    },
+    "./navigation": {
+      "types": "./dist/navigation/index.d.ts",
+      "import": "./dist/navigation/index.js"
     },
     "./node-registry": {
       "types": "./dist/node-registry/index.d.ts",
