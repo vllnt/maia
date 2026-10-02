@@ -915,6 +915,42 @@ const inventoryRows = [
     "attachWorkspaceRepository",
     "maia [--json] [--profile <name>] workspace repo add <workspace-id> <repository> --expected-revision <revision> [--name <name>] [--command-id <id>]",
   ],
+  [
+    1,
+    "discovery.sessions.list",
+    "listDiscoveredSessions",
+    "maia [--json] [--profile <name>] import scan [--source claude,codex,t3] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
+  ],
+  [
+    1,
+    "import.t3.preview",
+    "previewT3Import",
+    "maia [--json] [--profile <name>] import scan [--source claude,codex,t3] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
+  ],
+  [
+    1,
+    "import.t3.confirm",
+    "confirmT3Import",
+    "maia [--json] [--profile <name>] import apply <preview-id>",
+  ],
+  [
+    1,
+    "session.adopt.preview",
+    "previewSessionAdopt",
+    "maia [--json] [--profile <name>] session adopt <claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>]",
+  ],
+  [
+    1,
+    "session.adopt.confirm",
+    "confirmSessionAdopt",
+    "maia [--json] [--profile <name>] import apply <preview-id>",
+  ],
+  [
+    1,
+    "session.history.read",
+    "readSessionHistory",
+    "maia [--json] [--profile <name>] session history <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]",
+  ],
 ] as const satisfies readonly InventoryRow[];
 
 type RegisteredProtocolMethod = (typeof inventoryRows)[number][1];

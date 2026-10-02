@@ -7,6 +7,7 @@ import {
   connectionModelsListParametersSchema,
   connectionShowParametersSchema,
   connectionUsageShowParametersSchema,
+  discoverySessionsListParametersSchema,
   portLeaseAcquireParametersSchema,
   portLeaseListParametersSchema,
   portLeaseReleaseParametersSchema,
@@ -25,6 +26,7 @@ import {
   sessionCreateParametersSchema,
   sessionDiffParametersSchema,
   sessionEventsListParametersSchema,
+  sessionHistoryReadParametersSchema,
   sessionListParametersSchema,
   sessionObserveParametersSchema,
   sessionResumeParametersSchema,
@@ -112,6 +114,14 @@ export const COORDINATOR_CALLS: ReadonlyMap<
       connectionUsageShowParametersSchema,
       (client, parameters, options) =>
         client.showConnectionUsage(parameters, options),
+    ),
+  ],
+  [
+    "discovery.sessions.list",
+    validated(
+      discoverySessionsListParametersSchema,
+      (client, parameters, options) =>
+        client.listDiscoveredSessions(parameters, options),
     ),
   ],
   ["node.status", status],
@@ -231,6 +241,14 @@ export const COORDINATOR_CALLS: ReadonlyMap<
       sessionEventsListParametersSchema,
       (client, parameters, options) =>
         client.listSessionEvents(parameters, options),
+    ),
+  ],
+  [
+    "session.history.read",
+    validated(
+      sessionHistoryReadParametersSchema,
+      (client, parameters, options) =>
+        client.readSessionHistory(parameters, options),
     ),
   ],
   [

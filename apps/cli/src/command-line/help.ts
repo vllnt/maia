@@ -28,6 +28,7 @@ export const HELP_FAMILY_NAMES = [
   "login",
   "port",
   "hold",
+  "import",
 ] as const;
 
 type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -94,7 +95,8 @@ type HelpFamily =
   | 21
   | 22
   | 23
-  | 24;
+  | 24
+  | 25;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -164,6 +166,22 @@ const HELP_USAGE_ROWS = [
   [candidate, 24, "hold place-confirm --input-stdin"],
   [candidate, 24, "hold release-preview --input-stdin"],
   [candidate, 24, "hold release-confirm --input-stdin"],
+  [
+    candidate,
+    25,
+    "import scan [--source claude,codex,t3] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
+  ],
+  [candidate, 25, "import apply <preview-id>"],
+  [
+    candidate,
+    6,
+    "session adopt <claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>]",
+  ],
+  [
+    candidate,
+    6,
+    "session history <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]",
+  ],
   [candidate, 17, "interaction create --input-stdin"],
   [
     candidate,
@@ -598,6 +616,7 @@ const HELP_SUMMARIES = [
   "Worker accounts and model providers.",
   "Advisory port leases.",
   "Emergency holds.",
+  "Find, adopt and import sessions.",
 ] as const;
 
 export const createHelpRegistryDigest = (

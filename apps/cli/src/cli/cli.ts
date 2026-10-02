@@ -147,6 +147,10 @@ const PRODUCT_COMMANDS = {
     () => import("../hold/index.js"),
     (module) => module.runHoldCommand,
   ),
+  import: lazyCommand(
+    () => import("../import/index.js"),
+    (module) => module.runImportCommand,
+  ),
   integration: lazyCommand(
     () => import("../integration/index.js"),
     (module) => module.runIntegrationCommand,
@@ -302,6 +306,7 @@ const NODE_BACKED_COMMANDS = new Set([
   "context",
   "execution",
   "hold",
+  "import",
   "integration",
   "interaction",
   "login",
@@ -421,6 +426,7 @@ const loadStatus = () => import("../status/index.js");
 const loadContext = () => import("../context/index.js");
 const loadContainer = () => import("../container/index.js");
 const loadHold = () => import("../hold/index.js");
+const loadImport = () => import("../import/index.js");
 const loadInteraction = () => import("../interaction/index.js");
 const loadConnection = () => import("../connection/index.js");
 const loadIntegration = () => import("../integration/index.js");
@@ -545,6 +551,21 @@ const makeDefaultCliDependencies = (
         "confirmContainerCreate",
         "previewContainerRename",
         "confirmContainerRename",
+      ],
+    },
+  ),
+  ...lazyDependencies(
+    loadImport,
+    (module, node) => module.makeDiscoveryClient(node),
+    {
+      ...binding,
+      names: [
+        "listDiscoveredSessions",
+        "readSessionHistory",
+        "previewSessionAdopt",
+        "confirmSessionAdopt",
+        "previewT3Import",
+        "confirmT3Import",
       ],
     },
   ),

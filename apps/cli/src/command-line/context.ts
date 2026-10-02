@@ -93,6 +93,7 @@ import type {
 } from "../connection/index.js";
 import type { ContainerCliDependencies } from "../container/index.js";
 import type { HoldCliDependencies } from "../hold/index.js";
+import type { DiscoveryCliDependencies } from "../import/index.js";
 import type { IntegrationCliDependencies } from "../integration/index.js";
 import type { InteractionCliDependencies } from "../interaction/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
@@ -151,6 +152,7 @@ export type CliDependencies = Partial<
   ConnectionCliDependencies &
     ContainerCliDependencies &
     HoldCliDependencies &
+    DiscoveryCliDependencies &
     IntegrationCliDependencies &
     PresentationCliDependencies &
     McpCliDependencies &

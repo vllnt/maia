@@ -630,11 +630,25 @@ const runSessionMessage = (
   throw new CliArgumentError("Usage: maia session message send");
 };
 
+/** History and adoption load with their first use, like a command family. */
+const runSessionDiscovery = (
+  subcommand: "adopt" | "history",
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.promise(() => import("../import/index.js")).pipe(
+    Effect.flatMap((module) =>
+      module.runSessionDiscoveryCommand(subcommand, tokens, context),
+    ),
+  );
+
 export const runSessionCommand = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect => {
   const [subcommand, ...rest] = tokens;
+  if (subcommand === "adopt" || subcommand === "history")
+    return runSessionDiscovery(subcommand, rest, context);
   if (subcommand === "agent-permission")
     return runAgentPermissionCommand(rest, context);
   if (subcommand === "archive") return runSessionArchive(rest, context);
@@ -657,6 +671,6 @@ export const runSessionCommand = (
   if (subcommand === "start") return runSessionStart(rest, context);
   if (subcommand === "stop") return runSessionStop(rest, context);
   throw new CliArgumentError(
-    "Usage: maia session <archive|create|diff|events|inbox|list|message|observe|resume|show|start|stop>",
+    "Usage: maia session <adopt|archive|create|diff|events|history|inbox|list|message|observe|resume|show|start|stop>",
   );
 };
