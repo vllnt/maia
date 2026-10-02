@@ -3,9 +3,9 @@ import console from "node:console";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
 import process from "node:process";
-import { URL } from "node:url";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { fetchGitHubJson, repositoryApiUrl } from "../lib/github-api.mjs";
 import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 
 /**
@@ -55,7 +55,7 @@ import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 /** @typedef {Readonly<{ error: string } | { paths: ReadonlyArray<string> }>} ChangedPaths */
 
 /**
- * @typedef {(url: URL, token: string) => Promise<unknown>} FetchJson
+ * @typedef {import("../lib/github-api.mjs").FetchJson} FetchJson
  * @typedef {Readonly<{ base: string; url: string } | { reason: string }>} GreenBase
  */
 
@@ -668,10 +668,7 @@ const workflowFile = (environment) => {
  * @param {Readonly<NodeJS.ProcessEnv>} environment @param {string} file @param {string} branch
  */
 const runsUrl = (environment, file, branch) => {
-  const api = environment.GITHUB_API_URL ?? "https://api.github.com";
-  const url = new URL(
-    `${api}/repos/${environment.GITHUB_REPOSITORY ?? ""}/actions/workflows/${file}/runs`,
-  );
+  const url = repositoryApiUrl(environment, `actions/workflows/${file}/runs`);
   url.searchParams.set("branch", branch);
   url.searchParams.set("event", "push");
   url.searchParams.set("exclude_pull_requests", "true");
@@ -746,20 +743,6 @@ export const findGreenBase = async ({ environment, fetchJson }) => {
       reason: `the GitHub API failed: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
-};
-
-/** @type {FetchJson} */
-const fetchGitHubJson = async (url, token) => {
-  const response = await globalThis.fetch(url, {
-    headers: {
-      ["Accept"]: "application/vnd.github+json",
-      ["Authorization"]: `Bearer ${token}`,
-      ["X-GitHub-Api-Version"]: "2022-11-28",
-    },
-    signal: globalThis.AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) throw new Error(`HTTP ${String(response.status)}`);
-  return /** @type {unknown} */ (await response.json());
 };
 
 /**
