@@ -38,6 +38,8 @@ export const HANG_MARKER = "[hang]";
 
 export type Swarm = {
   readonly database: NodeDatabaseResource;
+  /** The SQLite file, for a second connection that inspects or sabotages it. */
+  readonly databasePath: string;
   readonly executors: ExecutorRuntimes;
   /** Sessions whose executor fails to open, so their launch fails. */
   readonly failingSessions: Set<string>;
@@ -156,11 +158,18 @@ export const withSwarm = <TValue>(
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const database = yield* openDatabase(yield* temporaryProfile);
+        const paths = yield* temporaryProfile;
+        const database = yield* openDatabase(paths);
         const prompts: string[] = [];
         const failingSessions = new Set<string>();
         const executors = yield* makeFakeExecutors(prompts, failingSessions);
-        return yield* use({ database, executors, failingSessions, prompts });
+        return yield* use({
+          database,
+          databasePath: paths.databasePath,
+          executors,
+          failingSessions,
+          prompts,
+        });
       }),
     ),
   );
@@ -312,15 +321,19 @@ export const sessionRevision = (swarm: Swarm, sessionId: string) =>
     (value) => value.session.revision,
   );
 
-/** One Run ledger request as the authenticated operator sends it. */
+/**
+ * One Run ledger request as the authenticated operator sends it, to a Node
+ * with the fake executors or, with `executors: false`, without any runtime.
+ */
 export const ledger = (
   swarm: Swarm,
   request: RunLedgerRequest,
+  options: { readonly executors?: false } = {},
 ): Effect.Effect<RunLedgerResult, NodeRuntimeError> =>
   executeRunLedgerRequest(
     {
       database: swarm.database,
-      executors: swarm.executors,
+      ...(options.executors === false ? {} : { executors: swarm.executors }),
       profile: "default",
     },
     request,

@@ -7,7 +7,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import { wakeSessionTurns } from "../session/index.js";
+import { selectSessionTurnRuntime, wakeQueuedTurn } from "../session/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import type {
@@ -82,13 +82,22 @@ export const executeRunLedgerRequest = Effect.fn("RunLedger.executeRequest")(
       return yield* Effect.fail(operatorRequired());
     const store = services.database.runLedger;
     if (!isMutation(request)) return yield* store.read(request);
+    // Like turn.send: a Node that cannot run the Session's turn refuses the
+    // dispatch before it records anything.
+    const runtime =
+      request.method === "run.ledger.task.dispatch"
+        ? yield* selectSessionTurnRuntime(
+            services,
+            request.parameters.sessionId,
+          )
+        : undefined;
     const result = yield* store.mutate({
       actorId: client.actorId,
       ids: yield* identifiersFor(request),
       request,
     });
-    if (result.method === "run.ledger.task.dispatch")
-      yield* wakeSessionTurns(services, result.turn.sessionId);
+    if (runtime !== undefined && result.method === "run.ledger.task.dispatch")
+      yield* wakeQueuedTurn(runtime, result.turn.sessionId);
     return result;
   },
 );

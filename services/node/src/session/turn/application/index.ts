@@ -1,5 +1,5 @@
 export {
   executeTurnRequest,
+  selectSessionTurnRuntime,
   wakeQueuedTurn,
-  wakeSessionTurns,
 } from "./requests.js";

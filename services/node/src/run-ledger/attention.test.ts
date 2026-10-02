@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   createConnection,
   createExecutorSession,
+  HANG_MARKER,
   launchSession,
   ledger,
   registerWorkspace,
@@ -11,6 +12,7 @@ import {
   sessionRevision,
   startExecutorSession,
   type Swarm,
+  turnRequest,
   unique,
   waitAnyTurn,
   withSwarm,
@@ -37,19 +39,28 @@ const askQuestion = (
   input: { readonly projectId: string; readonly sessionId: string },
 ) =>
   Effect.gen(function* () {
-    yield* swarm.database.executeInteractionRequest("actor_local_user", {
-      method: "interaction.create",
-      parameters: {
-        body: "Which branch should the fix target?",
-        commandId: unique("command_interaction"),
-        expectedSessionRevision: yield* sessionRevision(swarm, input.sessionId),
-        kind: "question",
-        origin: { kind: "external-cli" },
-        projectId: input.projectId,
-        sessionId: input.sessionId,
-        subject: "Branch",
+    const created = yield* swarm.database.executeInteractionRequest(
+      "actor_local_user",
+      {
+        method: "interaction.create",
+        parameters: {
+          body: "Which branch should the fix target?",
+          commandId: unique("command_interaction"),
+          expectedSessionRevision: yield* sessionRevision(
+            swarm,
+            input.sessionId,
+          ),
+          kind: "question",
+          origin: { kind: "external-cli" },
+          projectId: input.projectId,
+          sessionId: input.sessionId,
+          subject: "Branch",
+        },
       },
-    });
+    );
+    if (created.method !== "interaction.create")
+      return yield* Effect.die("interaction.create");
+    return created.interaction.interactionId;
   });
 
 describe("session.observe attention from durable Session state", () => {
@@ -135,6 +146,109 @@ describe("session.observe attention from durable Session state", () => {
       [asked]: "question",
       [broken]: "failed",
       [quiet]: undefined,
+      [worker]: undefined,
+    });
+  });
+});
+
+describe("session.observe attention clears when nothing needs a person", () => {
+  it("ignores answered and cancelled questions and a settled dispatch with a later turn pending", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { projectId, workspaceId } = yield* registerWorkspace(
+          swarm,
+          unique("attention"),
+        );
+        const connectionId = yield* createConnection(swarm, "claude-code");
+        const worker = yield* startExecutorSession(swarm, {
+          connectionId,
+          workspaceId,
+        });
+        const [answered, cancelled] = yield* Effect.all([
+          createExecutorSession(swarm, { connectionId, workspaceId }),
+          createExecutorSession(swarm, { connectionId, workspaceId }),
+        ]);
+        const answeredId = yield* askQuestion(swarm, {
+          projectId,
+          sessionId: answered,
+        });
+        const cancelledId = yield* askQuestion(swarm, {
+          projectId,
+          sessionId: cancelled,
+        });
+        yield* launchSession(swarm, answered);
+        yield* launchSession(swarm, cancelled);
+        const asked = yield* observe(swarm, [answered, cancelled]);
+        yield* swarm.database.executeInteractionRequest("actor_local_user", {
+          method: "interaction.respond",
+          parameters: {
+            answer: { kind: "text", value: "Target main." },
+            commandId: unique("command_answer"),
+            expectedRevision: "1",
+            interactionId: answeredId,
+          },
+        });
+        yield* swarm.database.executeInteractionRequest("actor_local_user", {
+          method: "interaction.cancel",
+          parameters: {
+            commandId: unique("command_cancel"),
+            expectedRevision: "1",
+            interactionId: cancelledId,
+          },
+        });
+        const created = yield* ledger(swarm, {
+          method: "run.ledger.create",
+          parameters: {
+            commandId: unique("command_create"),
+            tasks: [{ clientKey: "only", dependsOn: [], objective: "Build." }],
+            workspaceId,
+          },
+        });
+        if (created.method !== "run.ledger.create")
+          return yield* Effect.die("run.ledger.create");
+        const task = created.tasks[0];
+        if (task === undefined) return yield* Effect.die("task");
+        const sent = yield* ledger(swarm, {
+          method: "run.ledger.task.dispatch",
+          parameters: {
+            commandId: unique("command_dispatch"),
+            expectedSessionRevision: yield* sessionRevision(swarm, worker),
+            expectedTaskRevision: task.revision,
+            runId: created.run.id,
+            sessionId: worker,
+            taskId: task.id,
+          },
+        });
+        if (sent.method !== "run.ledger.task.dispatch")
+          return yield* Effect.die("run.ledger.task.dispatch");
+        yield* waitAnyTurn(swarm, [sent.turn.id]);
+        const settled = yield* observe(swarm, [worker]);
+        yield* turnRequest(swarm, {
+          method: "turn.send",
+          parameters: {
+            commandId: unique("command_turn"),
+            expectedRevision: yield* sessionRevision(swarm, worker),
+            input: { text: `Keep going ${HANG_MARKER}`, type: "text" },
+            sessionId: worker,
+          },
+        });
+        return {
+          asked,
+          ids: { answered, cancelled, worker },
+          resolved: yield* observe(swarm, [answered, cancelled, worker]),
+          settled,
+        };
+      }),
+    );
+    const { answered, cancelled, worker } = outcome.ids;
+    expect(outcome.asked).toEqual({
+      [answered]: "question",
+      [cancelled]: "question",
+    });
+    expect(outcome.settled).toEqual({ [worker]: "settled_unreviewed" });
+    expect(outcome.resolved).toEqual({
+      [answered]: undefined,
+      [cancelled]: undefined,
       [worker]: undefined,
     });
   });

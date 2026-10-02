@@ -42,8 +42,8 @@ export {
 } from "./storage/index.js";
 export {
   executeTurnRequest,
+  selectSessionTurnRuntime,
   wakeQueuedTurn,
-  wakeSessionTurns,
 } from "./turn/application/index.js";
 export {
   acknowledgeTurnInterrupt,

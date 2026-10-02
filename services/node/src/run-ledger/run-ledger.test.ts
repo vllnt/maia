@@ -1,6 +1,9 @@
-import type {
-  RunLedgerTaskDispatchParameters,
-  RunLedgerTaskSettleParameters,
+import { DatabaseSync } from "node:sqlite";
+
+import {
+  RUN_LEDGER_TASK_AGGREGATE_TYPE,
+  type RunLedgerTaskDispatchParameters,
+  type RunLedgerTaskSettleParameters,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -330,6 +333,249 @@ describe("Run ledger dispatch", () => {
   });
 });
 
+const turnSendReceipts = (swarm: Swarm) =>
+  Effect.map(
+    swarm.database.listReceipts({ limit: 32, method: "turn.send" }),
+    (receipts) => receipts.items.length,
+  );
+
+const dispatchParameters = (
+  swarm: Swarm,
+  input: { readonly runId: string; readonly sessionId: string },
+  clientKey = "a",
+) =>
+  Effect.gen(function* () {
+    const task = yield* taskByKey(swarm, input.runId, clientKey);
+    return {
+      commandId: unique("command_dispatch"),
+      expectedSessionRevision: yield* sessionRevision(swarm, input.sessionId),
+      expectedTaskRevision: task.revision,
+      runId: input.runId,
+      sessionId: input.sessionId,
+      taskId: task.id,
+    };
+  });
+
+/** A second connection to the Node file, closed with the scope. */
+const sideConnection = (swarm: Swarm) =>
+  Effect.acquireRelease(
+    Effect.sync(() => new DatabaseSync(swarm.databasePath)),
+    (database) =>
+      Effect.sync(() => {
+        database.close();
+      }),
+  );
+
+describe("Run ledger dispatch failure paths", () => {
+  it("refuses a dispatch the Node cannot run before recording anything", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { connectionId, workspaceId } = yield* setUp(swarm);
+        const sessionId = yield* startExecutorSession(swarm, {
+          connectionId,
+          workspaceId,
+        });
+        const run = yield* createRun(swarm, { workspaceId });
+        const parameters = yield* dispatchParameters(swarm, {
+          runId: run.run.id,
+          sessionId,
+        });
+        const refused = yield* errorCode(
+          ledger(
+            swarm,
+            { method: "run.ledger.task.dispatch", parameters },
+            { executors: false },
+          ),
+        );
+        const after = {
+          receipts: yield* turnSendReceipts(swarm),
+          sessionRevision: yield* sessionRevision(swarm, sessionId),
+          task: yield* taskByKey(swarm, run.run.id, "a"),
+        };
+        const retried = yield* dispatch(swarm, parameters);
+        return { after, parameters, refused, retried };
+      }),
+    );
+    expect(outcome.refused).toBe("command_not_implemented");
+    expect(outcome.after).toMatchObject({
+      receipts: 0,
+      sessionRevision: outcome.parameters.expectedSessionRevision,
+      task: { dispatches: [], revision: "1", state: "ready" },
+    });
+    expect(outcome.retried).toMatchObject({
+      delivery: "new",
+      task: { revision: "2", state: "active" },
+    });
+  });
+
+  it("admits one of two racing dispatches of a Task and one turn for a racing retry", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { connectionId, workspaceId } = yield* setUp(swarm);
+        const sessions = yield* Effect.all([
+          startExecutorSession(swarm, { connectionId, workspaceId }),
+          startExecutorSession(swarm, { connectionId, workspaceId }),
+        ]);
+        const run = yield* createRun(swarm, {
+          tasks: diamond({ a: `Hold ${HANG_MARKER}` }),
+          workspaceId,
+        });
+        const runId = run.run.id;
+        const racing = yield* Effect.forEach(sessions, (sessionId) =>
+          dispatchParameters(swarm, { runId, sessionId }),
+        );
+        const raced = yield* Effect.forEach(
+          racing,
+          (parameters) => Effect.result(dispatch(swarm, parameters)),
+          { concurrency: "unbounded" },
+        );
+        const winners = raced.flatMap((result) =>
+          result._tag === "Success" ? [result.success] : [],
+        );
+        const losers = raced.flatMap((result) =>
+          result._tag === "Failure" ? [result.failure.code] : [],
+        );
+        const free = sessions.find(
+          (sessionId) => sessionId !== winners[0]?.turn.sessionId,
+        );
+        if (free === undefined) return yield* Effect.die("free Session");
+        const retry = yield* dispatchParameters(
+          swarm,
+          { runId, sessionId: free },
+          "e",
+        );
+        const retried = yield* Effect.all(
+          [dispatch(swarm, retry), dispatch(swarm, retry)],
+          { concurrency: "unbounded" },
+        );
+        return {
+          a: yield* taskByKey(swarm, runId, "a"),
+          losers,
+          receipts: yield* turnSendReceipts(swarm),
+          retried,
+          winners,
+        };
+      }),
+    );
+    expect(outcome.winners).toHaveLength(1);
+    expect(outcome.losers).toEqual(["run_task_not_ready"]);
+    expect(outcome.a.dispatches).toHaveLength(1);
+    const [first, second] = outcome.retried;
+    expect([first?.delivery, second?.delivery].toSorted()).toEqual([
+      "duplicate",
+      "new",
+    ]);
+    expect(first?.dispatch.id).toBe(second?.dispatch.id);
+    expect(first?.turn.id).toBe(second?.turn.id);
+    expect(outcome.receipts).toBe(2);
+  });
+
+  it("rolls the queued turn back when recording the dispatch fails", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { connectionId, workspaceId } = yield* setUp(swarm);
+        const sessionId = yield* startExecutorSession(swarm, {
+          connectionId,
+          workspaceId,
+        });
+        const run = yield* createRun(swarm, { workspaceId });
+        const parameters = yield* dispatchParameters(swarm, {
+          runId: run.run.id,
+          sessionId,
+        });
+        const side = yield* sideConnection(swarm);
+        yield* Effect.sync(() => {
+          side.exec(`CREATE TRIGGER test_refuse_dispatch
+            BEFORE INSERT ON run_ledger_dispatches
+            BEGIN SELECT RAISE(ABORT, 'refused by test'); END`);
+        });
+        const failed = yield* errorCode(dispatch(swarm, parameters));
+        const after = {
+          receipts: yield* turnSendReceipts(swarm),
+          sessionRevision: yield* sessionRevision(swarm, sessionId),
+          task: yield* taskByKey(swarm, run.run.id, "a"),
+          turns: yield* Effect.sync(
+            () =>
+              side
+                .prepare(
+                  "SELECT COUNT(*) AS turns FROM session_turns WHERE session_id = ?",
+                )
+                .get(sessionId)?.turns,
+          ),
+        };
+        yield* Effect.sync(() => {
+          side.exec("DROP TRIGGER test_refuse_dispatch");
+        });
+        return {
+          after,
+          failed,
+          parameters,
+          retried: yield* dispatch(swarm, parameters),
+        };
+      }),
+    );
+    expect(outcome.failed).toBe("storage_failed");
+    expect(outcome.after).toEqual({
+      receipts: 0,
+      sessionRevision: outcome.parameters.expectedSessionRevision,
+      task: expect.objectContaining({ dispatches: [], revision: "1" }),
+      turns: 0,
+    });
+    expect(outcome.retried.delivery).toBe("new");
+  });
+
+  it("wakes the Session on a retry when the first answer never woke it", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { connectionId, workspaceId } = yield* setUp(swarm);
+        const sessionId = yield* startExecutorSession(swarm, {
+          connectionId,
+          workspaceId,
+        });
+        const run = yield* createRun(swarm, { workspaceId });
+        const parameters = yield* dispatchParameters(swarm, {
+          runId: run.run.id,
+          sessionId,
+        });
+        const request = {
+          method: "run.ledger.task.dispatch" as const,
+          parameters,
+        };
+        // The store commits without the wake the request path adds, as when
+        // the Node stops between the commit and the wake.
+        const committed = yield* Effect.map(
+          swarm.database.runLedger.mutate({
+            actorId: "actor_local_user",
+            ids: {
+              dispatchId: `dispatch_${"0".repeat(32)}`,
+              runId: `run_${"0".repeat(32)}`,
+              taskIds: [],
+            },
+            request,
+          }),
+          (result) => expectMethod(result, "run.ledger.task.dispatch"),
+        );
+        const promptsBefore = [...swarm.prompts];
+        const retried = expectMethod(
+          yield* ledger(swarm, request),
+          "run.ledger.task.dispatch",
+        );
+        yield* waitAnyTurn(swarm, [retried.turn.id]);
+        return {
+          committed,
+          prompts: [...swarm.prompts],
+          promptsBefore,
+          retried,
+        };
+      }),
+    );
+    expect(outcome.committed.delivery).toBe("new");
+    expect(outcome.promptsBefore).toEqual([]);
+    expect(outcome.retried.delivery).toBe("duplicate");
+    expect(outcome.prompts).toEqual(["Task a."]);
+  });
+});
+
 describe("Run ledger settlement", () => {
   it("records outcome, Session, turn and evidence and stops a Task after three failed dispatches", async () => {
     const outcome = await withSwarm((swarm) =>
@@ -374,8 +620,12 @@ describe("Run ledger settlement", () => {
           };
           const settled = yield* settle(swarm, parameters);
           const replayed = yield* settle(swarm, parameters);
+          const reused = yield* errorCode(
+            settle(swarm, { ...parameters, evidence: "Another story." }),
+          );
           return {
             replayed,
+            reused,
             settled,
             succeededOnFailure,
             turnId: sent.turn.id,
@@ -383,12 +633,35 @@ describe("Run ledger settlement", () => {
         });
         const attempts = [yield* attempt, yield* attempt, yield* attempt];
         const a = yield* taskByKey(swarm, runId, "a");
+        const side = yield* sideConnection(swarm);
+        // The Task row and the journal revision of the Task never drift.
+        const revisionDrift = yield* Effect.sync(() =>
+          side
+            .prepare(
+              `SELECT t.task_id FROM run_ledger_tasks t
+               JOIN aggregate_revisions r
+                 ON r.aggregate_type = ? AND r.aggregate_id = t.task_id
+               WHERE t.run_id = ? AND r.revision != t.revision`,
+            )
+            .all(RUN_LEDGER_TASK_AGGREGATE_TYPE, runId),
+        );
+        const journaledTasks = yield* Effect.sync(
+          () =>
+            side
+              .prepare(
+                `SELECT COUNT(*) AS tasks FROM aggregate_revisions
+                 WHERE aggregate_type = ? AND aggregate_id IN
+                   (SELECT task_id FROM run_ledger_tasks WHERE run_id = ?)`,
+              )
+              .get(RUN_LEDGER_TASK_AGGREGATE_TYPE, runId)?.tasks,
+        );
         return {
           a,
           attempts,
           fourth: yield* errorCode(
             dispatchKey(swarm, { clientKey: "a", runId, sessionId }),
           ),
+          journaledTasks,
           notActive: yield* errorCode(
             settle(swarm, {
               commandId: unique("command_settle"),
@@ -400,6 +673,7 @@ describe("Run ledger settlement", () => {
               taskId: a.id,
             }),
           ),
+          revisionDrift,
           shown: expectMethod(
             yield* ledger(swarm, {
               method: "run.ledger.task.show",
@@ -419,6 +693,7 @@ describe("Run ledger settlement", () => {
     });
     expect(first?.replayed.delivery).toBe("duplicate");
     expect(first?.replayed.task.revision).toBe("3");
+    expect(first?.reused).toBe("storage_conflict");
     expect(second?.settled.task.state).toBe("ready");
     expect(third?.settled.task).toMatchObject({
       failedDispatches: 3,
@@ -426,6 +701,8 @@ describe("Run ledger settlement", () => {
       state: "stopped",
     });
     expect(outcome.fourth).toBe("run_task_not_ready");
+    expect(outcome.revisionDrift).toEqual([]);
+    expect(outcome.journaledTasks).toBe(5);
     expect(outcome.notActive).toBe("run_task_not_active");
     expect(outcome.shown.task.dispatches).toEqual(
       outcome.attempts.map((attempt, index): unknown =>
