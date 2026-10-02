@@ -20,6 +20,8 @@ import { checkSourceOrganizationBaseline } from "../eslint/source-organization/a
 import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
+import { inspectTestGit } from "./test-git-policy.mjs";
+
 const configPattern = /(?:^|\/)eslint\.config\.(?:[cm]?[jt]s)$/u;
 const sourcePattern = /\.(?:[cm]?[jt]sx?)$/u;
 const manifestPattern = /^(?:apps|packages|services)\/[^/]+\/package\.json$/u;
@@ -348,6 +350,7 @@ const inspectSource = ({ content, path }) => [
   ...inspectWorkspaceSourceDependencies({ content, path }),
   ...inspectProtocolRuntimeSource({ content, path }),
   ...inspectClientArchitecture({ content, path }),
+  ...inspectTestGit({ content, path }),
 ];
 
 /** @param {string} content */

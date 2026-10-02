@@ -183,13 +183,16 @@ workflow; see [release](./release.md).
 - **A check you expected did not run in `check:changed`:** run it with
   `--dry-run` to see the scope, add the missing input to `turbo.json`, or run
   `pnpm check`.
-- **Tests and `MAIA_HOME`:** Turborepo passes `MAIA_HOME` to tasks, so
-  `MAIA_HOME=$(mktemp -d) pnpm test` isolates package tests from `~/.maia`.
-- **Tests inside a Git hook:** a hook exports `GIT_DIR`, `GIT_INDEX_FILE` and
-  similar variables. `pnpm test:tooling` preloads
-  `scripts/lib/tooling-test-environment.mjs`, which drops them, so tooling
-  tests act on their own fixture repositories; a bare `node --test` of one
-  file does not.
+- **Tests, `MAIA_HOME` and Git hooks:** every `node:test` suite
+  (`pnpm test:tooling` and the package test scripts) preloads
+  `scripts/lib/test-environment.mjs`. It drops every `GIT_*` variable, which
+  a hook exports (`GIT_DIR`, `GIT_INDEX_FILE`), so tests act on their own
+  fixture repositories, and points `MAIA_HOME` at a throwaway directory. A
+  bare `node --test` of one file skips it. The Vitest suites (Node,
+  protocol) do not preload it yet; Turborepo passes `MAIA_HOME` to them, so
+  `MAIA_HOME=$(mktemp -d) pnpm test` isolates them from `~/.maia`. Tests run
+  Git only through `runIsolatedGit` or `initializeFixtureRepository`
+  (`scripts/lib/process.mjs`); `pnpm lint:policy` rejects other Git spawns.
 - **Linux Desktop builds:** install the `webkit2gtk-4.1` and `openssl`
   development packages.
 - **Pi RPC tests fail with `invalid_request` on Linux:** the checkout's
