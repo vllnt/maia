@@ -15,7 +15,7 @@ accounts (D-014–D-025); orchestration and CLI (D-026–D-034); agent, context
 and retention (D-035–D-038); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
-(D-057–D-059, D-061–D-064); execution authorizations (D-060).
+(D-057–D-059, D-061–D-065); execution authorizations (D-060).
 
 <a id="d-001"></a>
 
@@ -1139,3 +1139,45 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 - **Links:** [benchmarks](./benchmarks.md),
   [roadmap](../ROADMAP.md#m0--continuous-measurement),
   [development](./development.md#measure-performance).
+
+<a id="d-065"></a>
+
+## D-065 First R0b dependency wave: 7-day release age, Effect 4.0.0, Pi 0.87.1 (2026-10-02) — status: accepted
+
+- **Decision:** owner-approved on 2 October 2026.
+  - A dependency version installs only after 7 days
+    (`minimumReleaseAge: 10080`); pnpm re-checks every lockfile entry, fails
+    without a terminal (CI) and asks in one before adding an exclusion.
+    Exempt: the Claude Agent SDK ([D-016](#d-016)), `effect` and `@effect/*`,
+    and the operator's `@vllnt/*` packages. An exact `ws@8.22.0` entry, which
+    `@effect/platform-node-shared` 4.0.0 requires, awaits operator
+    confirmation; it has no effect after 3 October 2026, 15:01 UTC.
+  - Effect 4.0.0 stable, not a release candidate, with Vitest 5.0.1, which
+    `@effect/vitest` 4.0.0 requires; its `vite` peer (8.2.1, already
+    installed) is now declared where Vitest runs. The coordinator and voice
+    tool JSON Schemas stay closed, a failed unknown-outcome fence still wins
+    over the dispatch failure, and the client's Babel workaround for the
+    Effect `Context` getter is removed. The CLI standalone ceiling rises from
+    256 KiB to 277 KiB: Effect 4.0.0 grows the executable from 259,700 to
+    279,060 bytes.
+  - Pi follows the newest release outside the 7-day window that adds no
+    built-in extension: 0.87.1, with Pi's prompt-cache warming off on the SDK
+    paths and in the Node's RPC sessions. Pi 0.99 and later wait for a test
+    that proves their built-in MCP, codemode and llama.cpp extensions stay off
+    on the SDK paths.
+  - Removed: `typebox` (agent; `Type` comes from `@earendil-works/pi-ai`),
+    `@tailwindcss/typography`, `@mdx-js/react`, `postcss` and `autoprefixer`
+    (site), and `lucide-react-native` (client; six local `react-native-svg`
+    glyphs, with Lucide's notice in `third-party/lucide`).
+- **Why:** owner direction for R0b: Effect everywhere and only the
+  dependencies the product strictly needs.
+- **Rejected:** pnpm's one-day default; Effect 4.0.0-rc.118; Pi 1.0.0 now;
+  overriding `ws` below the range Effect declares; keeping the Babel
+  workaround after its negative control stopped failing.
+- **Consequences:** a Pi upgrade re-checks the `Type` re-export and the
+  built-in extensions; the release-age exclusions need a dated operator
+  approval. Deferred: `jsonc-parser` and the unwired Node configuration code,
+  the React Native peer-only packages (native build check), `yaml` and
+  `xstate`.
+- **Links:** [roadmap](../ROADMAP.md#r0b--effect-everywhere-minimal-dependencies-and-robust-tests),
+  [release](./release.md#cicd), [CLI rules](../apps/cli/AGENTS.md).

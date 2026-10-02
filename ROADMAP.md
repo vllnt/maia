@@ -332,14 +332,32 @@ mechanical check, not a document.
 
 | Phase                                         | Deliverable                                                                                                                                                                                                            | Acceptance                                                                                                                                         |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **EF0 — Effect 4.0.0 / Next**                 | Move `effect` and `@effect/*` from `4.0.0-beta.106` to `4.0.0` stable after the TypeScript 7 upgrade and SO6g land; the owner approved the release-age exception for Effect.                                           | Every package builds and tests green; registry parity 0 findings; public export snapshots unchanged unless a documented Effect change requires it. |
+| **EF0 — Effect 4.0.0 / Done**                 | Move `effect` and `@effect/*` from `4.0.0-beta.106` to `4.0.0` stable after the TypeScript 7 upgrade and SO6g land; the owner approved the release-age exception for Effect.                                           | Every package builds and tests green; registry parity 0 findings; public export snapshots unchanged unless a documented Effect change requires it. |
 | **EF1 — Effect adoption audit / In progress** | Per-package inventory of non-Effect orchestration, timers, retries, validation, configuration, logging, HTTP, process and file access outside named boundary adapters.                                                 | Counts per package and an allow-list of boundary adapters, recorded beside the rules.                                                              |
 | **EF2 — Effect everywhere / Dependent**       | Migrate each package to Effect services, layers, `Config`, `Schema` and platform modules; React rendering and native, Tauri, Expo and Pi adapters stay thin boundaries.                                                | Gap count 0 outside the allow-list, enforced by lint rules at error severity with a shrink-only baseline like SO1c.                                |
 | **DEP0 — dependency review / In progress**    | Inventory every dependency with its real use, weight and an Effect or built-in replacement.                                                                                                                            | Owner decision list in the [decision log](./docs/decisions.md).                                                                                    |
-| **DEP1 — dependency minimum / Dependent**     | Remove or replace each approved candidate, one commit per package.                                                                                                                                                     | Dependency and lockfile package counts fall; a policy check fails on any new dependency outside the allow-list without a decision entry.           |
+| **DEP1 — dependency minimum / In progress**   | Remove or replace each approved candidate, one commit per package.                                                                                                                                                     | Dependency and lockfile package counts fall; a policy check fails on any new dependency outside the allow-list without a decision entry.           |
 | **TQ0 — test baseline / Next**                | Measure line and branch coverage per package, inventory mocks of owned code, and list timing-sensitive tests.                                                                                                          | Published numbers per package; every flaky test named with its cause.                                                                              |
 | **TQ1 — real-boundary tests / Dependent**     | Replace mocks of owned code with real SQLite, loopback HTTP, temporary processes and directories, and Effect test layers (`TestClock`); fixtures only for third-party vendor APIs; contract tests for every operation. | Mocks of owned code at 0 outside an allow-list; timing tests deterministic.                                                                        |
 | **TQ2 — coverage and test-strength gates**    | Coverage floors per package that only rise, and a mutation-testing pilot on the protocol and SDK to find assertions that cannot fail.                                                                                  | Floors enforced in CI; pilot report with surviving mutants triaged.                                                                                |
+
+**EF0, done 2 October 2026 ([D-065](./docs/decisions.md#d-065)).** `effect`,
+`@effect/platform-node-shared` and `@effect/vitest` are 4.0.0, with Vitest
+5.0.1. Every package builds and tests green, registry parity has 0 findings
+and the protocol public export snapshot is unchanged. The CLI standalone grows
+from 259,700 to 279,060 bytes under a ceiling raised to 277 KiB, the Node
+executable from 3,006,405 to 3,036,859 bytes, and the client web entry by
+81,447 bytes (62,090 after the Lucide removal below).
+
+**DEP1, first wave (2 October 2026).** Removed `typebox` (agent),
+`@tailwindcss/typography`, `@mdx-js/react`, `postcss` and `autoprefixer`
+(site) and `lucide-react-native` (client), together with Effect 4.0.0's
+runtime dependencies and the Pi 0.87.1 update. Direct external dependencies go
+from 60 to 55, lockfile package versions from 1,478 to 1,472 (package names
+from 1,349 to 1,308; Pi 0.87.1 pins its own esbuild 0.28.2 beside the
+repository's 0.28.1), and a clean install from 1,627 to 1,586 MiB. Next:
+`jsonc-parser` and the unwired Node configuration code, the React Native
+peer-only packages after a native build check, `yaml` and `xstate`.
 
 ### M0 — continuous measurement
 

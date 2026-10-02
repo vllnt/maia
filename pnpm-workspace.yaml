@@ -68,7 +68,9 @@ allowBuilds:
 
 # Approved by the operator (2 Oct 2026): a dependency version installs only
 # after it has been published for 7 days (in minutes). pnpm re-checks every
-# lockfile entry on install, and strict mode fails instead of falling back.
+# lockfile entry on install. Without a terminal, as in CI, a younger version
+# fails the install; in a terminal pnpm asks before adding it below, which
+# still needs a dated operator approval.
 minimumReleaseAge: 10080
 
 minimumReleaseAgeExclude:
