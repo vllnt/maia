@@ -73,6 +73,19 @@ void test("a chord resolves only in its surface or globally", () => {
     resolveIn(keymap, press("enter", { mod: true }), "list"),
     undefined,
   );
+  // Dictation keys act in the composer field and nowhere else.
+  assert.equal(
+    resolveIn(keymap, press("D", { mod: true, shift: true }), "editor"),
+    "composer.dictate",
+  );
+  assert.equal(
+    resolveIn(keymap, press("d", { mod: true, shift: true }), "list"),
+    undefined,
+  );
+  assert.equal(
+    resolveIn(keymap, press("escape"), "editor"),
+    "composer.cancelDictation",
+  );
 });
 
 void test("rebinding rejects conflicts and unknown keys and keeps the old map", () =>

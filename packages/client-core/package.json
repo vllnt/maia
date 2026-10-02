@@ -17,6 +17,10 @@
       "types": "./dist/commands/index.d.ts",
       "import": "./dist/commands/index.js"
     },
+    "./dictation": {
+      "types": "./dist/dictation/index.d.ts",
+      "import": "./dist/dictation/index.js"
+    },
     "./interaction-view": {
       "types": "./dist/interaction/view.d.ts",
       "import": "./dist/interaction/view.js"

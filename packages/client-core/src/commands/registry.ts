@@ -13,6 +13,8 @@ export type CommandId =
   | "attention.next"
   | "attention.open"
   | "attention.previous"
+  | "composer.cancelDictation"
+  | "composer.dictate"
   | "composer.send"
   | "detail.close"
   | "help.toggle"
@@ -197,6 +199,20 @@ export const COMMANDS: readonly CommandDefinition[] = [
     operation: "session.create",
     section: "Create",
     title: "Create many Sessions from task lines",
+  },
+  {
+    context: "editor",
+    defaultChords: ["mod+shift+d"],
+    id: "composer.dictate",
+    section: "Compose",
+    title: "Start or stop on-device dictation",
+  },
+  {
+    context: "editor",
+    defaultChords: ["escape"],
+    id: "composer.cancelDictation",
+    section: "Compose",
+    title: "Cancel dictation and keep the draft",
   },
   {
     context: "editor",

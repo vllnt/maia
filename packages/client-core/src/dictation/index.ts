@@ -1,0 +1,27 @@
+export type {
+  Dictation,
+  DictationCommit,
+  DictationEngine,
+  DictationErrorReason,
+  DictationEvent,
+  DictationInput,
+  DictationLocale,
+  DictationOrigin,
+  DictationPhase,
+  DictationState,
+  TextSelection,
+} from "./dictation.js";
+export {
+  applyTranscript,
+  boundTranscript,
+  DICTATION_LOCALES,
+  DictationError,
+  dictationField,
+  dictationLocaleName,
+  dictationStatus,
+  makeDictation,
+  MAX_DICTATION_TEXT_BYTES,
+  nextDictationLocale,
+  transition,
+  unavailableDictationEngine,
+} from "./dictation.js";
