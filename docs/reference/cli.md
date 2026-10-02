@@ -152,7 +152,7 @@ stands for `maia [--json] [--profile <name>]`.
 … workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … workspace show <workspace-id>
 … workspace repo add <workspace-id> <repository> --expected-revision <revision> [--name <name>] [--command-id <id>]
-… session create <workspace-id> [--command-id <id>] [--connection <connection-id> | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]
+… session create <workspace-id> [--command-id <id>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]
 … session list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … session show <session-id>
 … session events <session-id> [--limit <1..32>] [--after <session-cursor>]
@@ -175,7 +175,9 @@ Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-
 - `project context` stores user-authored notes that outlive Sessions
   ([coordinator](../coordinator.md)).
 - `session create` options `--connection`, `--executor` and the Agent
-  definition flags are mutually exclusive.
+  definition flags are mutually exclusive, except that a gateway
+  `--connection` takes `--executor` (required) and `--model` (optional, an id
+  from `connection models`).
   - `--connection` binds one account; `--executor` lets the Node pick the
     least-used account that can take the Session
     ([rules](../maia-swarm/external-executors.md#account-selection),
@@ -218,6 +220,8 @@ catalog itself is planned with R10
 … connection disable <connection-id> --expected-revision <revision> [--command-id <id>]
 … connection limit <connection-id> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]
 … connection usage <connection-id> [--refresh]
+… login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>]
+… connection models <connection-id>
 … integration <codex|claude-code> plan
 … integration <codex|claude-code> status
 … integration <codex|claude-code> apply <plan-id> [--command-id <id>]
@@ -249,6 +253,12 @@ catalog itself is planned with R10
   windows (percent used, reset time) and reset credits. `--refresh` reads the
   vendor now. `connection signin` asks the Node to start a Codex sign-in, for a
   Node on another machine.
+- `login gateway` stores a [gateway Connection](../maia-swarm/external-executors.md#gateway-connections):
+  the base URL (`https://`, or `http://` to a loopback host, without
+  credentials, query or trailing slash) and the API key read from stdin. The
+  key never appears in output. `connection models` lists the model ids the
+  gateway serves. A gateway has no usage or sign-in; `connection disable`
+  removes it reversibly.
 - `integration <codex|claude-code> plan` records the exact executable path,
   identity and SHA-256 that `apply` makes active. A changed binary fails closed
   until planned and applied again. For Claude Code, `plan` approves a

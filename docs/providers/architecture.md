@@ -53,6 +53,15 @@ Maia's key checks.
   root: `<node state>/accounts/<connection-id>` (mode `0700`), or the user's
   normal vendor login for a system-default account. Sessions set or unset
   `CODEX_HOME` or `CLAUDE_CONFIG_DIR` explicitly.
+- **Gateway** (`maia login gateway --name <name> --base-url <url>
+--api-key-stdin`). A [gateway Connection](../maia-swarm/external-executors.md#gateway-connections)
+  is an AI gateway's base URL and API key that Claude Code and Codex Sessions
+  can use instead of a vendor account; the gateway keeps its own accounts,
+  models and quotas. The Node stores the key in an owner-only file in the
+  Connection's root and hands it to a worker in one environment variable.
+  API-key gateways such as Vercel AI Gateway are the default; a subscription
+  proxy such as Tool7 can breach provider terms, so the owner decides
+  per gateway.
 - **Model provider** (`maia login <model-provider>`). Pi's own subscription or
   API-key sign-in stores one credential per provider in `$MAIA_HOME/auth.json`
   (default `~/.maia/auth.json`); a new sign-in replaces the old one. Users: the
@@ -83,9 +92,11 @@ Rules that hold today:
 - `login` acquires credentials, `connection` manages safe account metadata,
   and `model` reads catalog data; their fields do not overlap. There are no
   provider command trees such as `cursor`, `codex-pool` or `gateway`; vendor
-  names appear only as arguments (`login codex`, `integration claude-code`).
+  names and `gateway` appear only as arguments (`login codex`,
+  `login gateway`, `integration claude-code`).
 - Source candidates today: `maia login`, the `maia connection` family
-  (create, list, show, login, signin, enable, disable, limit, usage),
+  (create, list, show, login, signin, enable, disable, limit, usage,
+  models),
   `maia provider list` (provider pools) and `maia integration` for Codex and
   Claude Code (approval of the exact vendor executable).
 - Target vocabulary without a roadmap slice:
@@ -99,9 +110,11 @@ Rules that hold today:
 
 ## Worker accounts (Connections)
 
-A Connection is one named vendor account (`maia.connection/v1`): executor
-kind, config root, state, slot cap, `limitedUntil`, the last vendor-reported
-usage snapshot and revision. Records are disabled, never deleted. Owners:
+A Connection is one named vendor account or AI gateway
+(`maia.connection/v1`): executor kind (`gateway` for a gateway), config root,
+state, slot cap, `limitedUntil`, the last vendor-reported usage snapshot and
+revision. Records are disabled, never deleted; disabling is how a gateway is
+removed. Owners:
 
 - record and operations: the
   [connection protocol README](../../packages/protocol/src/connection/README.md);

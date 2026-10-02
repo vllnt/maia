@@ -5,22 +5,24 @@ decision record is [External brain and vendor executors](../../../../docs/maia-s
 
 ## Operations
 
-| Method                    | Kind     | Exposure    | Receipt |
-| ------------------------- | -------- | ----------- | ------- |
-| `connection.create`       | mutation | human-only  | yes     |
-| `connection.list`         | read     | unsupported | no      |
-| `connection.show`         | read     | unsupported | no      |
-| `connection.state.set`    | mutation | human-only  | yes     |
-| `connection.capacity.set` | mutation | human-only  | yes     |
-| `connection.usage.show`   | read     | unsupported | no      |
-| `connection.login.start`  | mutation | human-only  | yes     |
+| Method                      | Kind     | Exposure    | Receipt |
+| --------------------------- | -------- | ----------- | ------- |
+| `connection.create`         | mutation | human-only  | yes     |
+| `connection.list`           | read     | unsupported | no      |
+| `connection.show`           | read     | unsupported | no      |
+| `connection.state.set`      | mutation | human-only  | yes     |
+| `connection.capacity.set`   | mutation | human-only  | yes     |
+| `connection.usage.show`     | read     | unsupported | no      |
+| `connection.login.start`    | mutation | human-only  | yes     |
+| `connection.gateway.create` | mutation | human-only  | yes     |
+| `connection.models.list`    | read     | unsupported | no      |
 
 Exposure is Agent-definition eligibility, not a grant. Only an authenticated
 operator without an Invocation attachment may call these operations.
 
 ## Record
 
-- `executor` is `codex-cli` or `claude-code`.
+- `executor` is `codex-cli`, `claude-code` or `gateway` (below).
 - `configRoot` is `{ kind: "maia-managed", path }` or `{ kind: "system-default" }`.
   Callers choose only the kind; Node derives the managed path under its private
   state directory, so a client can never point an account at an arbitrary path.
@@ -52,6 +54,27 @@ operator without an Invocation attachment may call these operations.
   Today only `codex-cli` supports it. A Claude Code account signs in with
   `claude auth login` run for its own config root, which keeps one Keychain
   login per root; Maia never stores or reads a vendor credential.
+
+## Gateway Connections
+
+- `executor: "gateway"` marks an AI gateway (an OpenAI- or Anthropic-compatible
+  API with its own accounts and models) that any executor can use. The record
+  adds `gateway: { baseUrl }`, always has a Maia-managed root, and never has
+  `limitedUntil` or `usage`: the gateway keeps its own quotas.
+- `baseUrl` is `https://`, or `http://` to a loopback host (`localhost`,
+  `127.x.x.x`, `[::1]`), in canonical form: no credentials, query, fragment,
+  dot segments, default port or trailing slash; at most 2048 characters.
+- `connection.gateway.create` takes `name`, `baseUrl`, the `apiKey` (one line
+  of 8 to 4096 printable ASCII characters) and an optional
+  `maxConcurrentSessions`. The key is a creation input only: no record,
+  result, event or receipt carries it, and the request digest excludes it.
+- `connection.models.list` reads the gateway's `/v1/models` now, in OpenAI or
+  Anthropic form, and returns at most 512 model ids (`truncated` and `omitted`
+  report what it left out). A model id matches
+  `^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,255}$`.
+- A Session on a gateway names `connectionId`, the `executor` kind and
+  optionally a `model`; `session.executor.model` records it. A vendor account
+  refuses a `model` or another executor kind.
 
 ## Compatibility
 

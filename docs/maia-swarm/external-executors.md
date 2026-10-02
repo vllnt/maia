@@ -72,6 +72,12 @@ process belongs to Maia's process manager
   `failed/runtime_failed`. The Session also reads the plan's 5-hour and weekly
   usage (the CLI's own `/usage`) at start and after each turn.
 
+A Session on a [gateway Connection](#gateway-connections) gets its own
+`CLAUDE_CONFIG_DIR` (`<node state>/harness/claude/<session-id>/config`) and,
+added to the list above, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` (sent as
+a bearer token) and `ANTHROPIC_MODEL` when the Session fixed a model. It needs
+no subscription and records no usage or limit window.
+
 ## Codex executor
 
 - `codex app-server --stdio` with owner kind `codex-session`, `CODEX_HOME` set
@@ -83,6 +89,38 @@ process belongs to Maia's process manager
 - A usage limit (`usageLimitExceeded`) fails the turn as
   `failed/runtime_failed`; Maia then reads `account/rateLimits/read` and marks
   the account `limitedUntil` its reset.
+
+- On a [gateway Connection](#gateway-connections), `CODEX_HOME` is an empty
+  per-Session root (`<node state>/harness/codex/<session-id>/home`), so no
+  user configuration mixes in. Maia adds `-c` overrides for a `maia-gateway`
+  `model_provider` (`base_url` = `<gateway>/v1`, `env_key` =
+  `MAIA_GATEWAY_API_KEY`, `wire_api = "responses"`) and the Session's
+  `model`, and passes the key in `MAIA_GATEWAY_API_KEY` alone. Maia writes no
+  `config.toml`, so the key reaches no file Codex reads.
+
+## Gateway Connections
+
+A gateway Connection (S24, [decision](../decisions.md#d-nnn)) points every
+executor at one AI gateway, such as Vercel AI Gateway or a self-hosted
+Tool7, that holds its own accounts and models.
+
+- `maia login gateway --name <name> --base-url <url> --api-key-stdin` stores
+  it. The Node keeps the key in `<root>/gateway-key` (regular file, mode
+  `0600`, one hard link, read without following a symbolic link) inside the
+  Connection's Maia-managed root; the database, journal, receipts, events,
+  logs and command output never carry it.
+- `maia connection models <connection>` (MCP `connection_models_list`) reads
+  `/v1/models` once, at most 1 MiB in 10 seconds, without following a
+  redirect, and accepts the OpenAI and Anthropic list forms.
+- `session create <workspace> --connection <gateway> --executor
+<claude-code|codex-cli> [--model <id>]` binds the gateway. Slot caps, holds,
+  receipts and `disable` apply as for a vendor account; a disabled gateway or
+  an unreadable key fails the launch closed. Gateways never take part in
+  `--executor`-only account selection.
+- Pi and the Maia agent do not use gateway Connections yet: Pi Sessions bind a
+  provider pool, not a Connection. That wiring is an S24 follow-up.
+- A subscription proxy can breach a provider's terms. API-key gateways are the
+  default recommendation; the owner decides per gateway.
 
 ## Coordinator plugin and `maia mcp`
 
@@ -163,7 +201,8 @@ both caps only from measurements.
 
 ### Account selection
 
-`session create --connection <id>` binds one account;
+`session create --connection <id>` binds one account (a gateway also takes
+`--executor` and `--model`);
 `session create --executor <codex-cli|claude-code>` (MCP `session_create`
 with `executor`) lets the Node pick one
 ([decision](../decisions.md#d-021)). The Node

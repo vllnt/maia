@@ -1432,3 +1432,49 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 - **Links:** [usability audit](./maia-swarm/usability-audit.md),
   [vendor executors](./maia-swarm/external-executors.md#coordinator-plugin-and-maia-mcp),
   [roadmap S4a](../ROADMAP.md#v1-external-brain-and-vendor-executors).
+
+<a id="d-nnn"></a>
+
+## D-NNN Gateway Connections: an AI gateway's URL and key for every executor (2026-10-02) — status: accepted
+
+- **Decision:** owner request of 2 October 2026 (S24, swarm fast track step 1).
+  - A Connection may be a `gateway`: a base URL (`https://`, or `http://` to a
+    loopback host, canonical, without credentials, query or fragment) and an
+    API key. The gateway, not Maia, holds the provider accounts, models and
+    quotas; the Node keeps Session caps, holds, receipts and `disable`.
+  - The key is stored the way the Node treats `auth.json` (D-010): one
+    `gateway-key` file, mode `0600`, one hard link, opened without following
+    a symbolic link, inside the Connection's Maia-managed root. It never
+    reaches `.maia`, the database, the journal, receipts, events, logs,
+    output or a process argument; the request digest excludes it. The CLI
+    reads it from stdin only.
+  - Launch adds exact variables in one place
+    (`services/node/src/harness/gateway`): Claude Code gets
+    `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` (bearer) and
+    `ANTHROPIC_MODEL` with a per-Session `CLAUDE_CONFIG_DIR`; Codex gets a
+    `maia-gateway` `model_provider` (`wire_api = "responses"`, `env_key =
+MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
+    `CODEX_HOME`, and the key in `MAIA_GATEWAY_API_KEY`.
+  - `connection.models.list` reads `/v1/models` once (1 MiB, 10 seconds, no
+    redirects) in OpenAI or Anthropic form; the coordinator MCP may call it.
+    Creating a gateway is human-only.
+  - Schema v45 marks a gateway with a `connection_gateways` row beside a
+    `connections` row whose stored executor is an inert placeholder, because
+    the v38 CHECK cannot be rebuilt while Sessions reference the table
+    (D-012). Session bindings gain an optional `model`.
+- **Why:** the owner wants to use models from one gateway through Codex and
+  the Claude Agent SDK without adding provider accounts to Maia.
+- **Rejected:** a `config.toml` in the Codex home (a file write for values
+  that `-c` already carries); `ANTHROPIC_API_KEY` for Claude (gateways
+  generally accept the bearer form); following redirects for the model list
+  (the key could reach another origin); Pi and Maia agent wiring now (Pi
+  Sessions bind provider pools, not Connections, and S23 is paused by the
+  owner).
+- **Consequences:** a subscription proxy such as Tool7 can breach the
+  provider's terms. API-key gateways such as Vercel AI Gateway are the default
+  recommendation, and the owner decides per gateway. Gateways take no part in
+  `--executor`-only account selection and record no vendor usage or limit
+  window. Secret storage beyond the owner-only file stays pending with D-010.
+- **Links:** [executors](./maia-swarm/external-executors.md#gateway-connections),
+  [providers](./providers/architecture.md#one-sign-in),
+  [connection protocol](../packages/protocol/src/connection/README.md#gateway-connections).

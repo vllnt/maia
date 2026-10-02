@@ -91,6 +91,11 @@ maia login claude              # add or re-sign a Claude Code account
 maia login codex [--name codex-2] [--device-code]
 maia login vercel-ai-gateway   # a model provider from Pi's catalog
 maia connection usage codex-1 [--refresh]
+printf %s "$AI_GATEWAY_API_KEY" | maia login gateway --name vercel \
+  --base-url https://ai-gateway.vercel.sh --api-key-stdin
+maia connection models vercel
+maia session create <workspace-id> --connection vercel \
+  --executor claude-code --model anthropic/claude-sonnet-4.5
 ```
 
 `maia login claude` and `maia login codex` run the vendor's own sign-in for a
@@ -98,11 +103,14 @@ Maia-managed account root; Maia never reads or stores that credential. Model
 providers store one credential per provider in Maia's `auth.json`. On a server,
 Codex signs in with a device code and Claude Code with a link and a pasted
 code. A person approves vendor executables with `maia integration
-<codex|claude-code> plan` and `apply <plan-id>`.
+<codex|claude-code> plan` and `apply <plan-id>`. A gateway Connection lets
+Claude Code and Codex Sessions use an AI gateway's models with its API key,
+which the CLI reads from stdin and never prints; a subscription proxy can
+breach provider terms, so prefer an API-key gateway.
 
 ## Coordinator MCP server
 
-`maia mcp` serves 25 coordinator tools over stdio (MCP protocol 2025-06-18),
+`maia mcp` serves 26 coordinator tools over stdio (MCP protocol 2025-06-18),
 such as `session_create`, `turn_send`, `turn_wait`, `port_lease_acquire` and
 `receipt_get`. Their input schemas are generated from `@maiaos/protocol`, so
 they never drift from the JSON commands. Accounts, integrations, confirmations

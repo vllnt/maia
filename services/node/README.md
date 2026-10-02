@@ -66,7 +66,10 @@ at a canary build.
 - **Accounts.** A Connection is a named Codex or Claude Code account, either a
   Maia-managed account root or the system default login. The vendor CLI keeps
   custody of the credential; Maia never reads it. Vendor usage-limit signals
-  mark an account `limited` until its reset time.
+  mark an account `limited` until its reset time. A gateway Connection is an
+  AI gateway's base URL with its API key in an owner-only `gateway-key` file;
+  Claude Code and Codex Sessions on it receive the URL and key through their
+  launch environment.
 - **Process hosts.** On macOS a native helper owns each worker's process groups,
   limits and cleanup proof (cooperative, not a sandbox). On Linux a helper puts
   each process tree in its own cgroup v2 directory and confines it with
