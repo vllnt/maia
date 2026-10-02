@@ -148,8 +148,9 @@ maia-node remote uninstall <ssh-host> [--purge]
 ```
 
 Each command takes `--root`, `--profile` and `--json`. SSH runs with your own
-configuration and keys, `BatchMode`, agent, X11 and port forwarding off, and
-its own connection (never a shared `ControlMaster`). Every remote script
+configuration and keys, `BatchMode`, agent, X11 and port forwarding,
+tunnels, local commands and GSSAPI credential delegation off, and its own
+connection (never a shared `ControlMaster`). Every remote script
 travels base64 behind one fixed `sh -c` bootstrap, so no host, path or value
 reaches the remote login shell as code; a script too large for one remote
 argument (120 KiB) fails locally before anything runs. Human output replaces
@@ -190,7 +191,9 @@ them.
   manifest before it moves anything into place. It then writes the launcher, unit and
   manifest (which keeps listing what pruning will drop until pruning removes
   it), reloads systemd only when the unit changed, restarts the unit
-  only when it changed or is not running, and waits until systemd reports it
+  only when it changed or is not running (a changed unit leaves
+  `.restart-pending` in the profile directory until a restart succeeds, so a
+  retry after a failed reload still restarts the Node), and waits until systemd reports it
   active and the Node that answers `node.status` over the bridge is the
   unit's `MainPID`, ready, with hard containment, behind a bridge of the
   planned version. A release that runs but never becomes ready stays
@@ -201,8 +204,9 @@ them.
   `UMask=0077`, `LimitCORE=0`, `LockPersonality=yes`, `RestrictRealtime=yes`,
   `RestrictSUIDSGID=yes`, `SystemCallArchitectures=native`,
   `KillMode=control-group`, `Restart=on-failure` and
-  `UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS` (the bridge
-  launcher and the version check drop them too). `MAIA_HOME=<root>`,
+  `UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS
+MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT` (the bridge launcher and
+  the version check drop them too). `MAIA_HOME=<root>`,
   `XDG_STATE_HOME=<root>/profiles/<profile>/state` and
   `XDG_RUNTIME_DIR=<root>/run` keep the Node's state, runtime files and any
   sign-in on that Node under the root; the Node still listens on `127.0.0.1`
@@ -215,10 +219,12 @@ them.
   it before anything goes), then removes what `install.json` lists; a symbolic link where a
   listed directory belongs stops it. Rollback and uninstall require the same
   plain root inside the remote home as install. It keeps
-  the profile's state (database and sign-ins) with a manifest that lists no
-  release, so a later install of that profile adopts it. `--purge` removes the
-  profile too, and the root when the install created it and nothing else
-  remains.
+  the profile's state (its database) with a manifest that lists no release,
+  so a later install of that profile adopts it. `--purge` removes the profile
+  too, and the root when the install created it and nothing else remains.
+  Sign-ins made on that Node live under the root (`auth.json`, `agent/`), are
+  not Maia-installed files and stay even with `--purge`; uninstall lists them
+  as remaining.
 - **Credentials** never move between Nodes: each Node signs in its own
   accounts.
 
