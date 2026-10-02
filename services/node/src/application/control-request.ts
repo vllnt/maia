@@ -19,6 +19,7 @@ import {
   executeConnectionRequest,
   type GatewayModelsService,
   isConnectionRequest,
+  type VendorCliService,
 } from "../connection/index.js";
 import {
   type DiscoveryServices,
@@ -257,6 +258,8 @@ export type ControlServices = {
   readonly stateDirectory?: string;
   readonly status?: Effect.Effect<LocalNodeStatusResult, NodeRuntimeError>;
   readonly terminal: LiveTerminalRuntimeService;
+  /** The installed vendor CLIs; absent in Nodes built without vendors. */
+  readonly vendorCli?: VendorCliService;
   readonly voiceOrchestrator?: VoiceOrchestratorService;
   readonly voicePiRelay?: VoicePiRelayEffect["Service"];
 };
@@ -1060,6 +1063,33 @@ const executeRemoteNodeControlRequest = (
     invocationCredential,
   );
 
+/** Setup approves executables through the same integration path as `maia integration`. */
+const connectionServices = (services: ControlServices) => {
+  const vendorCli = services.vendorCli;
+  if (vendorCli === undefined) return services;
+  return {
+    ...services,
+    systemSetup: {
+      integration: (
+        request: Parameters<typeof executeIntegrationControlRequest>[1],
+        commandId: string,
+      ) => executeIntegrationControlRequest(services, request, commandId),
+      vendorCli,
+    },
+  };
+};
+
+const executeConnectionControlRequest = (
+  services: ControlServices,
+  request: ConnectionRequest,
+  invocationCredential?: Uint8Array,
+) =>
+  executeConnectionRequest(
+    connectionServices(services),
+    request,
+    invocationCredential,
+  );
+
 /** Operator record domains share one authentication gate before storage. */
 const executeOperatorRecordRequest = (
   services: ControlServices,
@@ -1087,7 +1117,7 @@ const executeOperatorRecordRequest = (
       invocationCredential,
     );
   return isConnectionRequest(request)
-    ? executeConnectionRequest(services, request, invocationCredential)
+    ? executeConnectionControlRequest(services, request, invocationCredential)
     : executeInteractionRequest(services, request, invocationCredential);
 };
 

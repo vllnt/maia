@@ -16,6 +16,12 @@ import {
   readGatewayAccess,
   storeGatewayKey,
 } from "./gateway/index.js";
+import {
+  confirmSystemConnections,
+  detectSystemConnections,
+  previewSystemConnections,
+  type SystemSetupServices,
+} from "./system/index.js";
 import type { ConnectionUsageService } from "./usage/index.js";
 
 type Services = {
@@ -25,6 +31,8 @@ type Services = {
   /** Gateway model lists; absent where the Node reaches no gateway. */
   readonly gatewayModels?: GatewayModelsService;
   readonly profile: string;
+  /** Detection and `maia setup`; absent where the Node launches no vendor. */
+  readonly systemSetup?: Omit<SystemSetupServices, "database">;
 };
 type GatewayCreateRequest = Extract<
   ConnectionRequest,
@@ -213,11 +221,51 @@ const listModels = Effect.fn("Connection.listModels")(function* (
   });
 });
 
+type SystemRequest = Extract<
+  ConnectionRequest,
+  {
+    readonly method:
+      | "connection.detect"
+      | "connection.system.confirm"
+      | "connection.system.preview";
+  }
+>;
+
+const isSystemRequest = (
+  request: ConnectionRequest,
+): request is SystemRequest =>
+  request.method === "connection.detect" ||
+  request.method === "connection.system.confirm" ||
+  request.method === "connection.system.preview";
+
+/** The installed vendor CLIs as they are: detect, then preview and confirm their use. */
+const executeSystemRequest = (
+  services: Services,
+  actorId: string,
+  request: SystemRequest,
+): Effect.Effect<ConnectionResult, NodeRuntimeError> => {
+  if (services.systemSetup === undefined)
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "This Node cannot detect vendor CLIs.",
+      ),
+    );
+  const setup = { ...services.systemSetup, database: services.database };
+  if (request.method === "connection.detect")
+    return detectSystemConnections(setup);
+  return request.method === "connection.system.preview"
+    ? previewSystemConnections(setup, actorId, request.parameters)
+    : confirmSystemConnections(setup, actorId, request.parameters);
+};
+
 const dispatch = (
   services: Services,
   actorId: string,
   request: ConnectionRequest,
 ): Effect.Effect<ConnectionResult, NodeRuntimeError> => {
+  if (isSystemRequest(request))
+    return executeSystemRequest(services, actorId, request);
   if (request.method === "connection.gateway.create")
     return createGateway(services, actorId, request);
   if (request.method === "connection.models.list")

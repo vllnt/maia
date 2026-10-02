@@ -66,6 +66,7 @@ import {
 import {
   migrationFiftyOneSql,
   migrationFiftySql,
+  migrationFiftyThreeSql,
   migrationFiftyTwoSql,
 } from "../migrations/v050-v059/index.js";
 
@@ -1025,6 +1026,12 @@ const migrations: readonly Migration[] = [
     name: "adoption-previews-only",
     sql: migrationFiftyTwoSql,
     version: 52,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftyThreeSql),
+    name: "connection-setup-previews",
+    sql: migrationFiftyThreeSql,
+    version: 53,
   },
 ];
 

@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type {
   Connection,
+  ConnectionExecutor,
   ConnectionLoginStartResult,
   ConnectionUsage,
 } from "@maiaos/protocol";
@@ -14,8 +15,20 @@ import { wrapStoreWrite } from "../storage/journal/index.js";
 import type { ConnectionRequest, ConnectionResult } from "./contract.js";
 import { type ConnectionLimitInput, recordConnectionLimit } from "./limit.js";
 import { replayConnectionMutation } from "./mutations.js";
-import { requireStoredConnection } from "./records.js";
+import {
+  readSystemSetupState,
+  requireStoredConnection,
+  type SystemSetupState,
+} from "./records.js";
 import { executeConnectionStoreRequest } from "./store.js";
+import {
+  type IssuedSetupPreview,
+  issueSetupPreview,
+  readSetupPreview,
+  recordSetupResult,
+  type SetupBinding,
+  type SetupPreviewState,
+} from "./system/index.js";
 import { writeConnectionUsage } from "./usage-store.js";
 
 type LoginStartRequest = Extract<
@@ -48,6 +61,24 @@ export type ConnectionDatabaseOperations = {
     actorId: string,
     request: LoginStartRequest,
   ) => Effect.Effect<ConnectionResult | undefined, NodeRuntimeError>;
+  /** `maia setup`: system-default records and the proofs that bind a confirmation. */
+  readonly systemSetup: SystemSetupOperations;
+};
+
+export type SystemSetupOperations = {
+  readonly issuePreview: (
+    binding: SetupBinding,
+  ) => Effect.Effect<IssuedSetupPreview, NodeRuntimeError>;
+  readonly readPreview: (
+    check: SetupBinding & { readonly proof: string },
+  ) => Effect.Effect<SetupPreviewState, NodeRuntimeError>;
+  readonly recordResult: (
+    proof: string,
+    resultJson: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly state: (
+    executor: ConnectionExecutor,
+  ) => Effect.Effect<SystemSetupState, NodeRuntimeError>;
 };
 
 export type ConnectionDatabaseInput = {
@@ -118,10 +149,33 @@ const observationOperations = (
     }),
 });
 
+const systemSetupOperations = (input: StoreInput): SystemSetupOperations => ({
+  issuePreview: (binding) =>
+    wrapStoreWrite(input.semaphore, Effect.void, (now) =>
+      issueSetupPreview(input.database, binding, now),
+    ),
+  readPreview: (check) =>
+    wrapStoreWrite(input.semaphore, Effect.void, (now) =>
+      readSetupPreview(input.database, check, now),
+    ),
+  recordResult: (proof, resultJson) =>
+    wrapStoreWrite(input.semaphore, Effect.void, () => {
+      recordSetupResult(input.database, proof, resultJson);
+    }),
+  state: (executor) =>
+    wrapStoreWrite(input.semaphore, Effect.void, () =>
+      readSystemSetupState(input.database, executor),
+    ),
+});
+
 export const makeConnectionDatabaseOperations = ({
   makeId = newConnectionId,
   ...rest
 }: ConnectionDatabaseInput): ConnectionDatabaseOperations => {
   const input: StoreInput = { ...rest, makeId };
-  return { ...requestOperations(input), ...observationOperations(input) };
+  return {
+    ...requestOperations(input),
+    ...observationOperations(input),
+    systemSetup: systemSetupOperations(input),
+  };
 };

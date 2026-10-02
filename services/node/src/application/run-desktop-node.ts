@@ -47,6 +47,8 @@ import {
   type GatewayModelsService,
   makeConnectionUsageService,
   makeGatewayModelsService,
+  makeVendorCliService,
+  type VendorCliService,
 } from "../connection/index.js";
 import {
   claudeConfigRoot,
@@ -276,6 +278,7 @@ type LocalRuntimeResources = {
   readonly sessionStreams: SessionStreamHub;
   readonly sessionWorktrees: SessionWorktreeService;
   readonly terminal: LiveTerminalRuntimeService;
+  readonly vendorCli: VendorCliService;
   readonly voiceOrchestrator: VoiceOrchestratorService;
 };
 type LocalRuntimePrerequisites = Omit<LocalRuntimeResources, "nodeApi"> & {
@@ -666,10 +669,12 @@ type NodeApiResources = {
   readonly sessionCredentials: SessionCredentials;
   readonly sessionWorktrees: SessionWorktreeService;
   readonly terminal: LiveTerminalRuntimeService;
+  readonly vendorCli: VendorCliService;
   readonly voiceOrchestrator: VoiceOrchestratorService;
 };
 
 const optionalControlServices = (resources: NodeApiResources) => ({
+  vendorCli: resources.vendorCli,
   ...(resources.discovery === undefined
     ? {}
     : { discovery: resources.discovery }),
@@ -1337,6 +1342,17 @@ const acquireRemoteNodes = (base: LocalPrerequisites) =>
     ),
   );
 
+/**
+ * Reads the installed Claude Code and Codex CLIs for `connection.detect` and
+ * `maia setup`: their own `--version` and status commands, run with the
+ * Node's PATH and a Session's inherited variables, outside the process
+ * resource manager like ssh, each bounded by a short timeout.
+ */
+const acquireVendorCli = (input: RuntimeInput, base: LocalPrerequisites) =>
+  makeVendorCliService({
+    environment: executorBase(input, base).environment,
+  }).pipe(Effect.provide(remotePlatformLayer));
+
 const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
   Effect.all({
     connectionUsage: acquireConnectionUsage(input, base),
@@ -1346,6 +1362,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
       Effect.provide(gatewayHttpClientLayer),
     ),
     remoteNodes: acquireRemoteNodes(base),
+    vendorCli: acquireVendorCli(input, base),
   });
 
 const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(

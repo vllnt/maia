@@ -34,6 +34,24 @@ const decodeRequest = (request: ConnectionRequest): ConnectionRequest => {
   );
 };
 
+/** Requests the application answers from a gateway or a vendor CLI. */
+const readsVendor = (
+  request: ConnectionRequest,
+): request is Extract<
+  ConnectionRequest,
+  {
+    readonly method:
+      | "connection.detect"
+      | "connection.models.list"
+      | "connection.system.confirm"
+      | "connection.system.preview";
+  }
+> =>
+  request.method === "connection.models.list" ||
+  request.method === "connection.detect" ||
+  request.method === "connection.system.confirm" ||
+  request.method === "connection.system.preview";
+
 export const executeConnectionStoreRequest = (
   context: ConnectionStoreContext,
   input: ConnectionRequest,
@@ -47,10 +65,10 @@ export const executeConnectionStoreRequest = (
       return showConnection(context, request.parameters.connectionId);
     if (request.method === "connection.usage.show")
       return showConnectionUsage(context, request.parameters.connectionId);
-    if (request.method === "connection.models.list")
+    if (readsVendor(request))
       throw makeNodeRuntimeError(
         "command_not_implemented",
-        "A gateway model list reads the gateway, not the store.",
+        "This connection request reads a vendor, not the store.",
       );
     return mutateConnection(context, request, login);
   } catch (error) {

@@ -144,3 +144,29 @@ export const listStoredExecutorConnections = (
     )
     .all(executor)
     .map((row) => decodeStoredConnection(row).connection);
+
+/** The system-default Connection of one executor and the default name a new one would take. */
+export type SystemSetupState = {
+  readonly existing?: Connection;
+  readonly freeName?: string;
+};
+
+const defaultNames = (executor: Connection["executor"]): readonly string[] =>
+  executor === "claude-code"
+    ? ["claude", "claude-system"]
+    : ["codex", "codex-system"];
+
+export const readSystemSetupState = (
+  database: DatabaseSync,
+  executor: Connection["executor"],
+): SystemSetupState => {
+  const existing = listStoredExecutorConnections(database, executor).find(
+    (connection) => connection.configRoot.kind === "system-default",
+  );
+  if (existing !== undefined) return { existing };
+  const taken = database.prepare("SELECT 1 FROM connections WHERE name = ?");
+  const freeName = defaultNames(executor).find(
+    (name) => taken.get(name) === undefined,
+  );
+  return freeName === undefined ? {} : { freeName };
+};

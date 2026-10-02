@@ -1,0 +1,243 @@
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import * as NodePath from "@effect/platform-node-shared/NodePath";
+import { it } from "@effect/vitest";
+import { Duration, Effect, Layer, Schedule } from "effect";
+import { describe, expect } from "vitest";
+
+import {
+  type VendorFakes,
+  vendorFakes,
+  writeFake,
+  writeHomeFile,
+} from "./testing/vendor-fakes.js";
+import { makeVendorCliService } from "./vendor-cli.js";
+
+const platform = Layer.mergeAll(
+  NodeFileSystem.layer,
+  NodeChildProcessSpawner.layer.pipe(
+    Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+  ),
+);
+
+/** The Node's own environment, with every vendor variable a Session must not see. */
+const nodeEnvironment = (
+  fakes: VendorFakes,
+  path = `${fakes.bin}:/usr/bin:/bin`,
+) => ({
+  ["ANTHROPIC_API_KEY"]: "ambient-anthropic-key",
+  ["ANTHROPIC_BASE_URL"]: "https://ambient.example",
+  ["CLAUDE_CONFIG_DIR"]: "/ambient/claude",
+  ["CODEX_HOME"]: "/ambient/codex",
+  ["HOME"]: fakes.home,
+  ["LANG"]: "en_US.UTF-8",
+  ["OPENAI_API_KEY"]: "ambient-openai-key",
+  ["PATH"]: path,
+  ["USER"]: "person",
+});
+
+const detector = (
+  fakes: VendorFakes,
+  options: { readonly path?: string; readonly timeout?: Duration.Input } = {},
+) =>
+  makeVendorCliService({
+    environment: nodeEnvironment(fakes, options.path),
+    ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+  }).pipe(Effect.provide(platform));
+
+const recorded = (fakes: VendorFakes, file: string) =>
+  Effect.promise(() => readFile(join(fakes.records, file), "utf8"));
+
+const environmentKeys = (text: string): readonly string[] =>
+  text
+    .split("\n")
+    .filter((line) => line.includes("="))
+    .map((line) => line.slice(0, line.indexOf("=")));
+
+/** What `/bin/sh` adds itself; everything else came from Maia. */
+const SHELL_KEYS = new Set([
+  "OLDPWD",
+  "PWD",
+  "SHLVL",
+  "_",
+  "__CF_USER_TEXT_ENCODING",
+]);
+
+describe("installed vendor CLI detection", () => {
+  it.effect(
+    "reports a signed-in Claude Code and Codex with no account identity",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        const claudePath = yield* writeFake(fakes, "claude", {
+          state: "signed-in",
+        });
+        yield* writeFake(fakes, "codex", { state: "signed-in" });
+        const cli = yield* detector(fakes);
+        const claude = yield* cli.detect("claude-code");
+        const codex = yield* cli.detect("codex-cli");
+        expect(claude).toEqual({
+          accountKind: "claude.ai",
+          auth: "vendor-login",
+          binary: {
+            found: true,
+            onNodePath: true,
+            path: claudePath,
+            version: "2.1.287",
+          },
+        });
+        expect(codex).toMatchObject({
+          accountKind: "chatgpt",
+          auth: "vendor-login",
+          binary: { found: true, onNodePath: true, version: "0.160.0" },
+        });
+        expect(JSON.stringify(claude)).not.toMatch(
+          /person@example\.com|org_secret/u,
+        );
+        expect(
+          (yield* recorded(fakes, "claude.arguments"))
+            .trim()
+            .split("\n")
+            .toSorted(),
+        ).toEqual(["--version", "auth status --json"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "runs each CLI with a Session's variables and no vendor root or key",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        yield* writeFake(fakes, "claude", { state: "signed-in" });
+        yield* writeFake(fakes, "codex", { state: "signed-out" });
+        const cli = yield* detector(fakes);
+        expect((yield* cli.detect("codex-cli")).auth).toBe("none");
+        yield* cli.detect("claude-code");
+        const texts = yield* Effect.forEach(
+          ["claude.auth.env", "claude.--version.env", "codex.login.env"],
+          (file) => recorded(fakes, file),
+        );
+        expect(texts).toHaveLength(3);
+        texts.forEach((text) => {
+          const fromMaia = environmentKeys(text).filter(
+            (key) => !SHELL_KEYS.has(key),
+          );
+          expect(fromMaia.toSorted()).toEqual(["HOME", "LANG", "PATH", "USER"]);
+          expect(text).toContain(`HOME=${fakes.home}\n`);
+          expect(text).toContain(`PATH=${fakes.bin}:/usr/bin:/bin\n`);
+          expect(text).not.toMatch(/ambient|CLAUDE_CONFIG_DIR|CODEX_HOME/u);
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("reports a missing CLI without running anything", () =>
+    Effect.gen(function* () {
+      const fakes = yield* vendorFakes;
+      const cli = yield* detector(fakes, { path: "/nonexistent-maia-bin" });
+      expect(yield* cli.detect("claude-code")).toEqual({
+        auth: "unknown",
+        binary: { found: false },
+      });
+      expect(yield* Effect.promise(() => readdir(fakes.records))).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("finds a CLI in ~/.local/bin that the Node's PATH misses", () =>
+    Effect.gen(function* () {
+      const fakes = yield* vendorFakes;
+      const path = yield* writeFake(fakes, "codex", {
+        directory: join(fakes.home, ".local", "bin"),
+        state: "signed-in",
+      });
+      const cli = yield* detector(fakes, { path: "/nonexistent-maia-bin" });
+      expect((yield* cli.detect("codex-cli")).binary).toEqual({
+        found: true,
+        onNodePath: false,
+        path,
+        version: "0.160.0",
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("bounds a hanging status command and ends its process", () =>
+    Effect.gen(function* () {
+      const fakes = yield* vendorFakes;
+      yield* writeFake(fakes, "claude", { state: "hang" });
+      const cli = yield* detector(fakes, { timeout: Duration.millis(400) });
+      const started = Date.now();
+      const claude = yield* cli.detect("claude-code");
+      expect(Date.now() - started).toBeLessThan(2500);
+      expect(claude).toMatchObject({
+        auth: "unknown",
+        binary: { found: true, version: "2.1.287" },
+      });
+      const pid = Number((yield* recorded(fakes, "claude.pid")).trim());
+      const alive = () => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const ended = yield* Effect.sync(alive).pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced(Duration.millis(50)),
+          times: 40,
+          until: (running) => !running,
+        }),
+      );
+      expect(ended).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "reads custom endpoints from config without running their helpers",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        yield* writeFake(fakes, "claude", { state: "signed-out" });
+        yield* writeFake(fakes, "codex", { state: "signed-out" });
+        const marker = join(fakes.records, "helper-ran");
+        yield* writeHomeFile(
+          fakes,
+          [".claude", "settings.json"],
+          JSON.stringify({
+            apiKeyHelper: `touch ${marker}`,
+            env: {
+              ["ANTHROPIC_AUTH_TOKEN"]: "settings-token",
+              ["ANTHROPIC_BASE_URL"]: "https://proxy.example.host26",
+            },
+          }),
+        );
+        yield* writeHomeFile(
+          fakes,
+          [".codex", "config.toml"],
+          [
+            'model_provider = "tool6"',
+            "[model_providers.tool6]",
+            'base_url = "https://proxy.example.host26/v1"',
+            'wire_api = "responses"',
+            "[model_providers.tool6.auth]",
+            `command = "touch ${marker}"`,
+          ].join("\n"),
+        );
+        const cli = yield* detector(fakes);
+        const claude = yield* cli.detect("claude-code");
+        const codex = yield* cli.detect("codex-cli");
+        [claude, codex].forEach((detected) => {
+          expect(detected).toMatchObject({
+            auth: "custom-endpoint",
+            endpoint: { credential: "helper", host: "proxy.example.host26" },
+          });
+          expect(JSON.stringify(detected)).not.toMatch(/settings-token|touch/u);
+        });
+        expect(
+          yield* Effect.promise(() => readdir(fakes.records)),
+        ).not.toContain("helper-ran");
+      }).pipe(Effect.scoped),
+  );
+});

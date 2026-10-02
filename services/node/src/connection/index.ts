@@ -6,6 +6,7 @@ export { type ConnectionRequest, isConnectionRequest } from "./contract.js";
 export {
   type ConnectionDatabaseOperations,
   makeConnectionDatabaseOperations,
+  type SystemSetupOperations,
 } from "./database-operations.js";
 export {
   type GatewayAccess,
@@ -17,7 +18,13 @@ export {
 export {
   listStoredExecutorConnections,
   readStoredConnection,
+  type SystemSetupState,
 } from "./records.js";
+export {
+  makeVendorCliService,
+  type SystemIntegration,
+  type VendorCliService,
+} from "./system/index.js";
 export {
   type ConnectionUsageService,
   makeConnectionUsageService,
