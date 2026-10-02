@@ -21,7 +21,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     primitives: ["receipt"],
     projections: {
       agent: false,
-      cli: "maia [--json] [--profile <name>] session create <workspace-id> [--command-id <id>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]",
+      cli: "maia [--json] [--profile <name>] session create <workspace-id> [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]",
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
