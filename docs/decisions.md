@@ -15,7 +15,7 @@ accounts (D-014–D-025); orchestration and CLI (D-026–D-034); agent, context
 and retention (D-035–D-038); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
-(D-057–D-059, D-061–D-067); execution authorizations (D-060).
+(D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
 <a id="d-001"></a>
 
@@ -1069,7 +1069,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   `effect`, and a tooling test locks the public export names. Only the
   declarations stay Effect-free: importing the `./feature-registry` subpath
   loads Effect at runtime (26 protocol modules, tens of milliseconds cold).
-- **Links:** [source organization](./source-organization.md#protocol-effect-schema-entries),
+- **Links:** [source organization](./source-organization.md#private-effect-entries),
   [protocol rules](../packages/protocol/AGENTS.md), [D-061](#d-061).
 
 <a id="d-063"></a>
@@ -1288,3 +1288,44 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 - **Links:** [Agent architecture](./maia-agent/architecture.md#resource-loading),
   [roadmap](../ROADMAP.md#r0b--effect-everywhere-minimal-dependencies-and-robust-tests),
   [release](./release.md#cicd).
+
+<a id="d-068"></a>
+
+## D-068 An Effect-native SDK core behind the Promise API, with one Effect entry (2026-10-02) — status: accepted
+
+- **Decision:** owner-approved on 2 October 2026 (R0b EF2).
+  - Every SDK operation is an Effect value first: request validation,
+    transport, correlation and response checks run in Effect and fail with
+    `MaiaClientError`. The public Promise API (`LocalNodeClient`, the
+    `make*Client` factories, `createMaiaClient` and `@maiaos/sdk/node`) keeps
+    its declarations and behavior as a thin facade that runs each operation
+    once.
+  - Each SDK scope keeps its Effect-native operations in one private
+    `effect.ts` entry, which other scopes and the scope's facade import and no
+    `index.ts` does, so the root, `./node` and voice declarations never reach
+    `effect` (D-062's private entry, extended to the SDK).
+  - One new subpath, `@maiaos/sdk/node/effect`, exports what an Effect program
+    on Node.js needs: `connectNodeApiEffect`, the four attached Session and
+    context operations, `createLocalNodeEffectClient` and their types. Its
+    declarations reach `effect`. The Effect discovery and attached operations
+    take the `Crypto` service from their caller for message identifiers; the
+    Promise facade provides one built on `node:crypto`.
+- **Why:** owner direction: Effect callers (the CLI now, the clients later)
+  stay in Effect end to end, with typed errors and interruption that reaches
+  the HTTP request, while third parties keep the Promise API. A subpath is the
+  smallest option that lets the CLI use the surface: the CLI's published
+  library entry imports it, so it must exist in the published package too.
+- **Rejected:** Effect types in the existing public declarations; an export
+  removed on publish (the published CLI library would import a missing
+  subpath); a platform-neutral `@maiaos/sdk/effect` now (no consumer yet, and
+  Node discovery stays under `./node`); an Effect surface derived from the
+  Promise client (Promise stays the core, so interruption never reaches the
+  transport).
+- **Consequences:** `@maiaos/sdk/node/effect` is a public subpath with the same
+  canary status as the others, listed in the release contract. A browser or
+  mobile Effect consumer adds a neutral entry when it needs one. The
+  `fetch` default of `NodeApiTransportOptions` is one allow-listed module.
+- **Links:** [SDK](../packages/sdk/README.md),
+  [SDK rules](../packages/sdk/AGENTS.md),
+  [source organization](./source-organization.md#private-effect-entries),
+  [Effect boundaries](./effect.md#boundary-adapters).
