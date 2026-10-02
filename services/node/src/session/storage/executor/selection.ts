@@ -139,6 +139,52 @@ const waitingClears = new Set<ExecutorExclusion>([
   "limited",
 ]);
 
+const exclusionText = (
+  candidate: ExecutorCandidate,
+  reason: ExecutorExclusion | undefined,
+): string => {
+  if (reason === "full")
+    return `full ${String(candidate.load)}/${String(candidate.connection.maxConcurrentSessions)}`;
+  return reason === "signed_out" ? "signed out" : (reason ?? "free");
+};
+
+const MAX_NAMED_ACCOUNTS = 4;
+
+/** Each account and why it cannot take the Session, so the caller can act on the right one. */
+const accountStates = (
+  candidates: readonly ExecutorCandidate[],
+  reasons: readonly (ExecutorExclusion | undefined)[],
+): string => {
+  const named = candidates
+    .slice(0, MAX_NAMED_ACCOUNTS)
+    .map(
+      (candidate, index) =>
+        `${candidate.connection.name}: ${exclusionText(candidate, reasons[index])}`,
+    );
+  const more = candidates.length - named.length;
+  return [...named, ...(more > 0 ? [`${String(more)} more`] : [])].join(", ");
+};
+
+/** Waiting clears at least one account: name each one's state and the next step. */
+const saturatedError = (
+  kind: SessionExecutor["kind"],
+  candidates: readonly ExecutorCandidate[],
+  now: string,
+) => {
+  const reasons = candidates.map((candidate) =>
+    executorExclusion(candidate, now),
+  );
+  const release = firstRelease(candidates, now);
+  const full = reasons.includes("full")
+    ? ` Stop a finished Session, add an account with 'maia login ${vendorCommand(kind)} --name <name>', or raise a cap with 'maia connection limit'.`
+    : "";
+  return makeNodeRuntimeError(
+    "saturated",
+    `Every ${kind} account is busy, limited or used up (${accountStates(candidates, reasons)})${release === undefined ? "" : `; the first frees up at ${release}`}.${full}`,
+    true,
+  );
+};
+
 const noCandidate = (
   kind: SessionExecutor["kind"],
   candidates: readonly ExecutorCandidate[],
@@ -160,12 +206,7 @@ const noCandidate = (
       "configuration_invalid",
       `Every ${kind} account is disabled or signed out: sign one in with 'maia login ${vendor} --name <name>', or reread its usage with 'maia connection usage <name> --refresh'.`,
     );
-  const release = firstRelease(candidates, now);
-  return makeNodeRuntimeError(
-    "saturated",
-    `Every ${kind} account is busy, limited or used up${release === undefined ? "" : `; the first frees up at ${release}`}.`,
-    true,
-  );
+  return saturatedError(kind, candidates, now);
 };
 
 /** A hold on an account keeps new Sessions off it; when every account has one, the error names it. */

@@ -207,7 +207,13 @@ describe("vendor executor Session bindings", () => {
       expect(second.session.executor?.connectionId).toBe(busy.connectionId);
       await expect(
         autoCreate(database, workspaceId, "command_auto_3"),
-      ).rejects.toMatchObject({ code: "saturated", retryable: true });
+      ).rejects.toMatchObject({
+        code: "saturated",
+        message: expect.stringContaining(
+          "(codex-busy: full 1/1, codex-light: full 1/1, codex-out: signed out). Stop a finished Session, add an account with 'maia login codex --name <name>', or raise a cap with 'maia connection limit'.",
+        ),
+        retryable: true,
+      });
       await expect(
         createSession(database, {
           commandId: "command_auto_claude",
