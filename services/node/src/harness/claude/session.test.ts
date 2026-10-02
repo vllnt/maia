@@ -679,6 +679,62 @@ describe("Claude Code Session item stream", () => {
   });
 });
 
+describe("Claude Code Session with unreadable frames", () => {
+  it("drops frames it cannot read and still settles the turn and its stream", async () => {
+    const context = await setup({
+      beforeResult: [
+        sdkMessage([["type", "assistant"]]),
+        sdkMessage([
+          ["message", Object.fromEntries([["content", [JSON.parse("null")]]])],
+          ["type", "assistant"],
+        ]),
+        sdkMessage([
+          ["message", {}],
+          ["type", "user"],
+        ]),
+        sdkMessage([
+          ["event", Object.fromEntries([["type", "message_start"]])],
+          ["type", "stream_event"],
+        ]),
+      ],
+      subscriptionType: "Claude Max",
+    });
+    const records = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const hub = yield* makeSessionStreamHub({
+            epoch: "instance_claude",
+            store: makeSessionStreamDatabaseOperations(
+              makeSessionTestDatabase(),
+              yield* Semaphore.make(1),
+            ),
+          });
+          const viewer = yield* hub.attach("session_claude");
+          const ingest = yield* hub.openIngest("session_claude");
+          const conversation = yield* openClaudeConversation({
+            activation: activation(context.root),
+            dependencies: context.dependencies,
+            items: ingest.items,
+          });
+          ingest.turnStarted("turn_claude");
+          const settled = yield* settle(conversation, "hi");
+          expect(settled).toMatchObject({
+            success: { responseText: "echo: hi" },
+          });
+          ingest.turnCompleted("completed");
+          return yield* throughTurnEnd(viewer.take);
+        }),
+      ).pipe(Effect.timeout("10 seconds")),
+    );
+    expect(sessionStreamOrderingViolations(records)).toEqual([]);
+    expect(
+      records.flatMap((record) =>
+        record.type === "item.completed" ? [record.item.kind] : [],
+      ),
+    ).toEqual(["message", "usage"]);
+  });
+});
+
 describe("Claude Code Session on a gateway Connection", () => {
   let fake: FakeGateway | undefined;
   afterAll(async () => {

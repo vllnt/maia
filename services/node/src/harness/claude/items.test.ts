@@ -1,3 +1,4 @@
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionStreamRecord, SessionTurnStatus } from "@maiaos/protocol";
 import { Effect, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
@@ -20,11 +21,18 @@ import {
 } from "./testing/agent-sdk.js";
 import { ClaudeTurns } from "./turns.js";
 
+/** Fixture fields no record may keep: hidden or raw content, or detail Maia drops. */
 const SENTINELS = [
-  "SIGNATURE-SENTINEL",
+  "ORIGINAL-FILE-SENTINEL",
+  "OLD-STRING-SENTINEL",
+  "PARTIAL-JSON-SENTINEL",
+  "PERMISSION-DENIALS-SENTINEL",
   "REDACTED-THINKING-SENTINEL",
+  "SIGNATURE-SENTINEL",
   "SUBAGENT-SENTINEL",
+  "THINKING-SENTINEL",
 ];
+const THINKING = { kind: "reasoning", text: "Thinking…" };
 const SESSION = "session_claude";
 
 const takeTurn = (
@@ -107,6 +115,9 @@ const completedItems = (records: readonly SessionStreamRecord[]) =>
     record.type === "item.completed" ? [record] : [],
   );
 
+const kinds = (records: readonly SessionStreamRecord[]) =>
+  completedItems(records).map((record) => record.item.kind);
+
 const deltaText = (records: readonly SessionStreamRecord[], itemId: string) =>
   records
     .flatMap((record) =>
@@ -130,7 +141,25 @@ describe("Claude Agent SDK item adapter (synthetic fixtures)", () => {
     );
   });
 
-  it("keeps a streamed answer and the thinking summary, never signatures, redacted thinking or subagents", async () => {
+  it("keeps no hidden or dropped content in any record of any fixture", async () => {
+    const replays = await Promise.all(
+      SCENARIOS.map(async (scenario) =>
+        replay(await loadFixture(scenario), "completed"),
+      ),
+    );
+    const kept = replays
+      .flatMap(({ durable, viewed }) => [JSON.stringify(viewed), ...durable])
+      .join("\n");
+    expect(SENTINELS.filter((sentinel) => kept.includes(sentinel))).toEqual([]);
+    replays.forEach(({ durable, viewed }) => {
+      expect(sessionStreamOrderingViolations(viewed)).toEqual([]);
+      expect(durable).toHaveLength(
+        viewed.filter((record) => record.type !== "item.delta").length,
+      );
+    });
+  });
+
+  it("streams the answer and shows thinking as a marker with its length, never its text", async () => {
     const { durable, viewed } = await replay(
       await loadFixture("message"),
       "completed",
@@ -141,7 +170,6 @@ describe("Claude Agent SDK item adapter (synthetic fixtures)", () => {
       "item.started:message",
       "item.completed:message",
       "item.started:reasoning",
-      "item.delta",
       "item.completed:reasoning",
       "item.started:message",
       "item.delta",
@@ -156,9 +184,10 @@ describe("Claude Agent SDK item adapter (synthetic fixtures)", () => {
       role: "user",
       text: "Say hello.",
     });
-    expect(summary?.item).toEqual({
-      kind: "reasoning",
-      text: "**Reading** the README",
+    expect(summary?.item).toEqual(THINKING);
+    expect(summary?.extension).toEqual({
+      data: { characters: 44, itemType: "thinking" },
+      namespace: "claude",
     });
     expect(answer?.item).toEqual({
       kind: "message",
@@ -178,11 +207,7 @@ describe("Claude Agent SDK item adapter (synthetic fixtures)", () => {
       reasoningOutputTokens: 0,
       totalTokens: 138,
     });
-    expect(durable).toHaveLength(
-      viewed.filter((record) => record.type !== "item.delta").length,
-    );
-    const kept = [JSON.stringify(viewed), ...durable].join("\n");
-    expect(SENTINELS.filter((sentinel) => kept.includes(sentinel))).toEqual([]);
+    expect(durable.join("\n")).not.toContain("README");
   });
 
   it("maps Bash to commands, the editors to file changes and other tools to calls", async () => {
@@ -311,7 +336,7 @@ describe("Claude Agent SDK item adapter (synthetic fixtures)", () => {
     });
   });
 
-  it("reports a whole answer when Claude sends no partial messages", async () => {
+  it("reports each whole block of one message, one frame per block, when Claude sends no partial messages", async () => {
     const recording = await loadFixture("message");
     const { viewed } = await replay(
       {
@@ -323,13 +348,69 @@ describe("Claude Agent SDK item adapter (synthetic fixtures)", () => {
       "completed",
     );
     expect(sessionStreamOrderingViolations(viewed)).toEqual([]);
-    expect(completedItems(viewed).map((record) => record.item)).toEqual([
+    const completed = completedItems(viewed);
+    expect(completed.map((record) => record.item)).toEqual([
       { kind: "message", role: "user", text: "Say hello." },
-      { kind: "reasoning", text: "**Reading** the README" },
+      THINKING,
       { kind: "message", role: "assistant", text: "Hello from Claude." },
       expect.objectContaining({ kind: "usage" }),
     ]);
+    expect(new Set(completed.map((record) => record.itemId)).size).toBe(4);
     expect(JSON.stringify(viewed)).not.toContain("SENTINEL");
+  });
+
+  it("reports no whole block again once the turn streams, whatever its message ids", async () => {
+    const recording = await loadFixture("message");
+    const renamed = recording.messages.map((message) =>
+      message.type === "assistant"
+        ? { ...message, message: { ...message.message, id: "msg_gateway" } }
+        : message,
+    );
+    const { viewed } = await replay(
+      { ...recording, messages: renamed },
+      "completed",
+    );
+    expect(completedItems(viewed).map((record) => record.item.kind)).toEqual([
+      "message",
+      "reasoning",
+      "message",
+      "usage",
+    ]);
+  });
+
+  it("drops a frame it cannot read and keeps streaming the turn", async () => {
+    const malformed = [
+      { type: "assistant" },
+      { message: {}, type: "assistant" },
+      { message: { content: [JSON.parse("null")] }, type: "assistant" },
+      { message: {}, type: "user" },
+      { event: { type: "message_start" }, type: "stream_event" },
+      {
+        event: { index: 0, type: "content_block_start" },
+        type: "stream_event",
+      },
+    ].map((frame) => Object.fromEntries<unknown>(Object.entries(frame)));
+    const recording = await loadFixture("message");
+    const { viewed } = await streamTurn((items) =>
+      Effect.sync(() => {
+        const stream = new ClaudeItemStream(items);
+        malformed.forEach((frame) => {
+          expect(() => {
+            stream.observe(frame as unknown as SDKMessage);
+          }).not.toThrow();
+        });
+        recording.messages.forEach((message) => {
+          stream.observe(message);
+        });
+        return "completed" as const;
+      }),
+    );
+    expect(sessionStreamOrderingViolations(viewed)).toEqual([]);
+    expect(completedItems(viewed).map((record) => record.item.kind)).toEqual([
+      "reasoning",
+      "message",
+      "usage",
+    ]);
   });
 });
 
@@ -344,7 +425,36 @@ const guardEvent = (toolUseId: string): Record<string, unknown> =>
     ["transcript_path", ""],
   ]);
 
+const interruptedTurn = (failed: boolean) =>
+  streamTurn((items) =>
+    Effect.promise(async () => {
+      const recording = await loadFixture("interrupt");
+      const turns = new ClaudeTurns(new ClaudeItemStream(items));
+      turns.start("claude.turn.1", "Write a long answer.");
+      expect(turns.markInterrupted("claude.turn.1")).toBe(true);
+      if (failed) turns.interruptFailed("claude.turn.1");
+      recording.messages.forEach((message) => {
+        turns.observe(message);
+      });
+      return "interrupted" as const;
+    }),
+  );
+
 describe("Claude turns with the item stream", () => {
+  it("shows no error for a turn Maia interrupted, and one when the interrupt failed", async () => {
+    const [interrupted, failed] = await Promise.all([
+      interruptedTurn(false),
+      interruptedTurn(true),
+    ]);
+    expect(kinds(interrupted.viewed)).toEqual(["message", "usage", "message"]);
+    expect(kinds(failed.viewed)).toEqual([
+      "message",
+      "error",
+      "usage",
+      "message",
+    ]);
+  });
+
   it("streams the prompt and declines the call Maia's guard refuses", async () => {
     const recording = await loadFixture("declined");
     const { viewed } = await streamTurn((items) =>

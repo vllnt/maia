@@ -143,6 +143,11 @@ export class ClaudeTurns {
     };
   }
 
+  /** Claude did not acknowledge the interrupt; the item stream stops expecting one. */
+  interruptFailed(requestId: string): void {
+    if (this.#active?.requestId === requestId) this.items?.interruptFailed();
+  }
+
   markInterrupted(requestId: string): boolean {
     if (this.#active?.requestId !== requestId) return false;
     this.#active.interrupted = true;

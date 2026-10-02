@@ -163,38 +163,49 @@ const resultError = (result: ResultMessage): string | undefined => {
   return texts.length === 0 ? result.subtype : texts.join("\n");
 };
 
-const extension = (itemType: string, tool?: string): SessionItemExtension => ({
-  data: tool === undefined ? { itemType } : { itemType, tool },
+const extension = (
+  itemType: string,
+  detail: Readonly<Record<string, number | string>> = {},
+): SessionItemExtension => ({
+  data: { itemType, ...detail },
   namespace: "claude",
 });
 
-type TextBlock = {
+/**
+ * What a thinking block shows: Claude may return its full thinking, so a
+ * record keeps this marker and the text's length, never the text.
+ */
+const THINKING: SessionItem = { kind: "reasoning", text: "Thinking…" };
+
+const thinkingExtension = (characters: number) =>
+  extension("thinking", { characters });
+
+type OpenBlock = {
+  characters: number;
   readonly key: string;
   readonly kind: "message" | "reasoning";
   started: boolean;
 };
 
-const emptyItem = (kind: TextBlock["kind"]): SessionItem =>
-  kind === "message"
-    ? { kind: "message", role: "assistant", text: "" }
-    : { kind: "reasoning", text: "" };
+const ANSWER: SessionItem = { kind: "message", role: "assistant", text: "" };
 
 /**
  * Reads one Claude Agent SDK conversation's messages and reports its items,
- * with their deltas, to the Session's stream. Thinking keeps the text Claude
- * shows (its summary) and nothing more: signatures and redacted thinking
- * never reach the stream. Maia's workers have no agent tool, so the stream
- * ignores subagent frames.
+ * with their deltas, to the Session's stream. A thinking block becomes a
+ * marker without its text; signatures and redacted thinking never reach the
+ * stream. Maia's workers have no agent tool, so the stream ignores subagent
+ * frames. It drops a frame it cannot read: the stream never affects a turn.
  */
 export class ClaudeItemStream {
-  #blocks = new Map<number, TextBlock>();
+  #blocks = new Map<number, OpenBlock>();
   readonly #declined = new Set<string>();
   #errors = 0;
   #interrupted = false;
-  #messageId = "";
+  #messages = 0;
+  /** This turn streams partial messages, so whole blocks repeat them. */
+  #partial = false;
   #prompts = 0;
-  /** Messages whose text arrived as partial stream events. */
-  readonly #streamed = new Set<string>();
+  #results = 0;
   readonly #tools = new Map<
     string,
     { readonly item: SessionItem; readonly name: string }
@@ -212,6 +223,11 @@ export class ClaudeItemStream {
     this.#interrupted = true;
   }
 
+  /** Claude did not take the interrupt, so the turn's result counts again. */
+  interruptFailed(): void {
+    this.#interrupted = false;
+  }
+
   /** The prompt Maia sent for the current turn. */
   prompted(text: string): void {
     this.#prompts += 1;
@@ -223,6 +239,14 @@ export class ClaudeItemStream {
   }
 
   observe(message: SDKMessage): void {
+    try {
+      this.#observe(message);
+    } catch {
+      /* A malformed frame loses its items, never the turn. */
+    }
+  }
+
+  #observe(message: SDKMessage): void {
     if ("parent_tool_use_id" in message && message.parent_tool_use_id !== null)
       return;
     switch (message.type) {
@@ -260,25 +284,28 @@ export class ClaudeItemStream {
       this.#declined.add(message.tool_use_id);
   }
 
-  /** An API error's stand-in answer is no answer: the result reports it. */
+  /**
+   * Claude sends one assistant frame per finished block, sharing the message
+   * id, so a whole block takes its frame's key. An API error's stand-in
+   * answer is no answer: the result reports it.
+   */
   #assistant(message: AssistantMessage): void {
     if (message.error !== undefined) return;
-    const { content, id } = message.message;
-    const streamed = this.#streamed.has(id);
-    content.forEach((block, index) => {
+    message.message.content.forEach((block, index) => {
       if (block.type === "tool_use") {
         const item = toolItem(block.name, block.input);
         this.#tools.set(block.id, { item, name: block.name });
         this.sink.itemStarted({
-          extension: extension("tool_use", block.name),
+          extension: extension("tool_use", { tool: block.name }),
           item,
           key: block.id,
         });
-      } else if (!streamed) this.#wholeBlock(`${id}.${String(index)}`, block);
+      } else if (!this.#partial)
+        this.#wholeBlock(`${message.uuid}.${String(index)}`, block);
     });
   }
 
-  /** Text or a thinking summary that arrived without partial messages. */
+  /** Text or thinking that arrived without partial messages. */
   #wholeBlock(
     key: string,
     block: AssistantMessage["message"]["content"][number],
@@ -287,17 +314,17 @@ export class ClaudeItemStream {
       this.#once(
         key,
         { kind: "message", role: "assistant", text: block.text },
-        "text",
+        extension("text"),
       );
     if (block.type === "thinking" && block.thinking.length > 0)
-      this.#once(key, { kind: "reasoning", text: block.thinking }, "thinking");
+      this.#once(key, THINKING, thinkingExtension(block.thinking.length));
   }
 
   #streamEvent(event: StreamEvent): void {
     switch (event.type) {
       case "message_start":
-        this.#messageId = event.message.id;
-        this.#streamed.add(event.message.id);
+        this.#partial = true;
+        this.#messages += 1;
         this.#blocks = new Map();
         return;
       case "content_block_start":
@@ -317,13 +344,14 @@ export class ClaudeItemStream {
   #blockStart(index: number, type: string): void {
     if (type === "text" || type === "thinking")
       this.#blocks.set(index, {
-        key: `${this.#messageId}.${String(index)}`,
+        characters: 0,
+        key: `claude.stream.${String(this.#messages)}.${String(index)}`,
         kind: type === "text" ? "message" : "reasoning",
         started: false,
       });
   }
 
-  /** Text and thinking summaries stream; signatures and tool input do not. */
+  /** Text streams and thinking counts; signatures and tool input never stream. */
   #blockDelta(
     index: number,
     delta: Extract<StreamEvent, { type: "content_block_delta" }>["delta"],
@@ -337,26 +365,29 @@ export class ClaudeItemStream {
     this.#blocks.delete(index);
     if (block?.started !== true) return;
     this.sink.itemCompleted({
-      extension: extension(block.kind === "message" ? "text" : "thinking"),
-      item: emptyItem(block.kind),
+      ...(block.kind === "message"
+        ? { extension: extension("text"), item: ANSWER }
+        : { extension: thinkingExtension(block.characters), item: THINKING }),
       key: block.key,
       status: "completed",
     });
   }
 
-  /** A block starts with its first visible text: an omitted summary shows nothing. */
+  /** A block starts with its first visible text: omitted thinking shows nothing. */
   #delta(index: number, text: string): void {
     const block = this.#blocks.get(index);
     if (block === undefined || text.length === 0) return;
     if (!block.started) {
       block.started = true;
       this.sink.itemStarted({
-        extension: extension(block.kind === "message" ? "text" : "thinking"),
-        item: emptyItem(block.kind),
+        ...(block.kind === "message"
+          ? { extension: extension("text"), item: ANSWER }
+          : { extension: extension("thinking"), item: THINKING }),
         key: block.key,
       });
     }
-    this.sink.itemDelta({ key: block.key, text });
+    if (block.kind === "reasoning") block.characters += text.length;
+    else this.sink.itemDelta({ key: block.key, text });
   }
 
   /** A message carrying one result carries that result's structure too. */
@@ -372,7 +403,7 @@ export class ClaudeItemStream {
       this.#tools.delete(block.tool_use_id);
       const status = this.#toolStatus(block.tool_use_id, block.is_error);
       this.sink.itemCompleted({
-        extension: extension("tool_use", tool.name),
+        extension: extension("tool_use", { tool: tool.name }),
         item: completedToolItem(
           tool.item,
           toolResultText(block.content),
@@ -395,11 +426,15 @@ export class ClaudeItemStream {
   #result(result: ResultMessage): void {
     const error = this.#interrupted ? undefined : resultError(result);
     if (error !== undefined) this.#error(error, false);
-    this.#once("claude.usage", usageItem(Reflect.get(result, "usage")));
+    this.#results += 1;
+    this.#once(
+      `claude.usage.${String(this.#results)}`,
+      usageItem(Reflect.get(result, "usage")),
+    );
     this.#blocks = new Map();
     this.#declined.clear();
     this.#interrupted = false;
-    this.#streamed.clear();
+    this.#partial = false;
     this.#tools.clear();
   }
 
@@ -413,10 +448,9 @@ export class ClaudeItemStream {
   }
 
   /** Reports an item that is whole the moment Claude reports it. */
-  #once(key: string, item: SessionItem, itemType?: string): void {
-    const tagged =
-      itemType === undefined ? {} : { extension: extension(itemType) };
-    this.sink.itemStarted({ ...tagged, item, key });
-    this.sink.itemCompleted({ ...tagged, item, key, status: "completed" });
+  #once(key: string, item: SessionItem, tagged?: SessionItemExtension): void {
+    const tag = tagged === undefined ? {} : { extension: tagged };
+    this.sink.itemStarted({ ...tag, item, key });
+    this.sink.itemCompleted({ ...tag, item, key, status: "completed" });
   }
 }

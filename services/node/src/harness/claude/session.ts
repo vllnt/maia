@@ -365,9 +365,16 @@ const pump = (query: Query, turns: ClaudeTurns) =>
       makeNodeRuntimeError("transport_failed", "The Claude process failed."),
     ),
     (message) =>
-      Effect.sync(() => {
-        turns.observe(message);
-      }),
+      Effect.try({
+        catch: () => "frame_unreadable" as const,
+        try: () => {
+          turns.observe(message);
+        },
+      }).pipe(
+        Effect.catch(() =>
+          Effect.logWarning("maia.node.claude_session_frame_dropped"),
+        ),
+      ),
   ).pipe(
     Effect.matchEffect({
       onFailure: (error) =>
@@ -444,7 +451,14 @@ const interruptTurn = (context: PromptContext, requestId: string) =>
               "Claude did not acknowledge the interrupt.",
             ),
           try: () => context.started.query.interrupt(),
-        }).pipe(Effect.asVoid)
+        }).pipe(
+          Effect.asVoid,
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              context.started.turns.interruptFailed(requestId);
+            }),
+          ),
+        )
       : Effect.void,
   );
 
