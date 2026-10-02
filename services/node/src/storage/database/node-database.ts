@@ -71,21 +71,21 @@ import { Context, DateTime, Effect, Layer, Semaphore } from "effect";
 import {
   type AgentPermissionDatabaseOperations,
   makeAgentPermissionDatabaseOperations,
-} from "../../agent/permission-database-operations.js";
-import { receiptResultFromCommand } from "../../command-receipt/storage/codec.js";
-import { listPersistedReceipts } from "../../command-receipt/storage/list.js";
+} from "../../agent/index.js";
+import {
+  listPersistedReceipts,
+  receiptResultFromCommand,
+} from "../../command-receipt/storage/index.js";
 import {
   type ConnectionDatabaseOperations,
   makeConnectionDatabaseOperations,
-} from "../../connection/database-operations.js";
+} from "../../connection/index.js";
 import {
   type ExecutionDatabaseOperations,
   makeExecutionDatabaseOperations,
-} from "../../execution/storage/database-operations.js";
-import {
   makePlacementDatabaseOperations,
   type PlacementDatabaseOperations,
-} from "../../execution/storage/placement-database-operations.js";
+} from "../../execution/storage/index.js";
 import { recoverPiRpcAuthorizationStorage } from "../../harness/pi-rpc/authorization/index.js";
 import {
   type ActiveHoldMatch,
@@ -95,120 +95,106 @@ import {
 import {
   type InteractionDatabaseOperations,
   makeInteractionDatabaseOperations,
-} from "../../interaction/database-operations.js";
-import {
-  cancelOrchestrationQuestion,
-  openOrchestrationQuestion,
-  replyOrchestrationQuestion,
-  settleOrchestrationDispatchTerminal,
-} from "../../orchestration/mutations.js";
+} from "../../interaction/index.js";
 import {
   acknowledgeOrchestrationDelivery,
+  cancelOrchestrationQuestion,
   checkOrchestrationInbox,
   createOrchestrationRun,
   listOrchestrationRuns,
   listOrchestrationTasks,
+  openOrchestrationQuestion,
+  replyOrchestrationQuestion,
+  settleOrchestrationDispatchTerminal,
   showOrchestrationDispatch,
   showOrchestrationRun,
   showOrchestrationTask,
-} from "../../orchestration/storage.js";
+} from "../../orchestration/index.js";
 import {
   makePortLeaseStore,
   type PortLeaseStore,
-} from "../../port-lease/store.js";
+} from "../../port-lease/index.js";
 import {
   makeProjectWorkspaceDatabaseOperations,
   type ProjectWorkspaceDatabaseOperations,
-} from "../../project-workspace/storage/database-operations.js";
+} from "../../project-workspace/storage/index.js";
 import {
   makeProviderCredentialLeaseAuthority,
   type ProviderCredentialLeaseAuthority,
-} from "../../provider/lease-authority.js";
-import type { ProviderPoolStore } from "../../provider/pool-store.js";
+  type ProviderPoolStore,
+} from "../../provider/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import type {
   AuthorizationProjection,
   CodexIntegrationPlanRecord,
   CodexIntegrationPlanTarget,
   CodexPolicyRevisionSnapshot,
 } from "../../runtime/process/resource/integration-authorization/index.js";
-import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
 import {
   claimQueuedSessionActivation,
   claimReadySessionRecovery,
   completeSessionActivation,
-  failSessionActivation,
-  listSessionActivations,
-  type SessionActivationFailureReason,
-  type SessionPiProviderSelection,
-  type SessionRuntimeActivation,
-  startSession,
-} from "../../session/storage/activation.js";
-import {
   createSession,
   type CreateSessionInput,
-} from "../../session/storage/create.js";
-import { listSessionEvents } from "../../session/storage/events.js";
-import { stopSessionForHold } from "../../session/storage/lifecycle-command.js";
-import {
+  failSessionActivation,
+  listSessionActivations,
+  listSessionEvents,
   makeSessionLifecycleDatabaseOperations,
+  type SessionActivationFailureReason,
   type SessionLifecycleDatabaseOperations,
-} from "../../session/storage/lifecycle-operations.js";
+  type SessionPiProviderSelection,
+  type SessionRuntimeActivation,
+  spawnSession,
+  type SpawnSessionInput,
+  startSession,
+  stopSessionForHold,
+} from "../../session/storage/index.js";
 import {
   makeSessionMailboxDatabaseOperations,
   type SessionMailboxDatabaseOperations,
-} from "../../session/storage/mailbox/operations.js";
-import type { PersistedSessionIdentity } from "../../session/storage/projection/persisted-session.js";
+} from "../../session/storage/mailbox/index.js";
+import type { PersistedSessionIdentity } from "../../session/storage/projection/index.js";
 import {
   findSessionHold,
   listHoldFenceSessions,
-} from "../../session/storage/record/hold-admission.js";
-import {
   listSessions,
+  readSession,
+  sessionRuntimeProfile,
   showSession,
-} from "../../session/storage/record/queries.js";
-import { readSession } from "../../session/storage/record/record.js";
-import { sessionRuntimeProfile } from "../../session/storage/record/runtime-profile.js";
-import {
-  spawnSession,
-  type SpawnSessionInput,
-} from "../../session/storage/spawn.js";
+} from "../../session/storage/record/index.js";
 import {
   acknowledgeTurnInterrupt,
+  claimNextQueuedTurn,
   claimPreparedTurnInterrupt,
+  completeTurn,
+  failPendingSessionTurns,
+  failPendingSessionTurnsForRepositoryChange,
+  failTurn,
   fenceTurnInterruptUnknown,
+  interruptTurn,
+  listManagedPiHistory,
+  markTurnRunning,
   prepareTurnInterrupt,
   readTurnInterrupt,
   reconcileInFlightTurnInterrupts,
+  reconcileInFlightTurns,
+  sendTurn,
   settleRuntimeTurnInterrupt,
   settleTurnInterrupt,
+  showTurn,
+  type TurnFailureReason,
+  type TurnFailureState,
   type TurnInterruptClaim,
   type TurnInterruptCommand,
   type TurnInterruptParameters,
   type TurnInterruptResult,
   type TurnInterruptRuntimeSettlement,
-} from "../../session/turn/storage/interrupt.js";
-import {
-  claimNextQueuedTurn,
-  completeTurn,
-  failPendingSessionTurns,
-  failPendingSessionTurnsForRepositoryChange,
-  failTurn,
-  interruptTurn,
-  markTurnRunning,
-  reconcileInFlightTurns,
-  type TurnFailureReason,
-  type TurnFailureState,
-} from "../../session/turn/storage/lifecycle.js";
-import {
-  listManagedPiHistory,
-  showTurn,
-} from "../../session/turn/storage/queries.js";
-import { sendTurn } from "../../session/turn/storage/send.js";
+} from "../../session/turn/storage/index.js";
 import {
   acknowledgeLiveTerminalCreate,
   acknowledgeLiveTerminalNativeMutation,
@@ -228,12 +214,15 @@ import {
   releaseLiveTerminalController,
   requestLiveTerminalController,
   showLiveTerminalControllerRequest,
-} from "../../terminal/storage/commands/commands.js";
+} from "../../terminal/storage/commands/index.js";
 import {
   createTerminal,
   type TerminalPlatform,
-} from "../../terminal/storage/create.js";
+} from "../../terminal/storage/index.js";
 import {
+  appendLiveTerminalOutput,
+  type AppendLiveTerminalOutputInput,
+  type AppendLiveTerminalOutputResult,
   claimLiveTerminalMutationDispatch,
   type LiveTerminalMutationIdentity,
   type LiveTerminalMutationRecord,
@@ -241,19 +230,14 @@ import {
   prepareLiveTerminalRestart,
   type PrepareLiveTerminalRestartInput,
   recordLiveTerminalRestartSourceCleanup,
-} from "../../terminal/storage/live/mutations.js";
+} from "../../terminal/storage/live/index.js";
 import {
-  appendLiveTerminalOutput,
-  type AppendLiveTerminalOutputInput,
-  type AppendLiveTerminalOutputResult,
-} from "../../terminal/storage/live/retention.js";
-import { listTerminalEvents } from "../../terminal/storage/record/events.js";
-import { readLiveTerminalSession } from "../../terminal/storage/record/live-record.js";
-import {
+  listTerminalEvents,
   listTerminals,
+  readLiveTerminalSession,
   readTerminalChunks,
   showTerminal,
-} from "../../terminal/storage/record/queries.js";
+} from "../../terminal/storage/record/index.js";
 import {
   acquireObservationCommits,
   commitCommand,

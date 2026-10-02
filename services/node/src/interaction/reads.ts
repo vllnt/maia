@@ -9,8 +9,8 @@ import {
   MAX_INTERACTION_RESULT_BYTES,
 } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
-import { statementWithBigInts } from "../session/storage/record/record.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { statementWithBigInts } from "../session/storage/record/index.js";
 
 import { type InteractionStoreContext, nullValue } from "./contract.js";
 import {

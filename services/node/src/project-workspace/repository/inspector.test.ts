@@ -22,7 +22,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 import type {
   ManagedProcess,
   ManagedProcessExit,
@@ -30,10 +30,12 @@ import type {
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
   ResourceValue,
-} from "../../runtime/process/resource/contract/contract.js";
-import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/health.js";
-import { ProcessResourceManager } from "../../runtime/process/resource/service.js";
-import { OwnedProcessTreeTermination } from "../../runtime/process/resource/tree/owned-tree.js";
+} from "../../runtime/process/resource/contract/index.js";
+import {
+  ProcessResourceManager,
+  unavailableProcessResourceManagerHealth,
+} from "../../runtime/process/resource/index.js";
+import { OwnedProcessTreeTermination } from "../../runtime/process/resource/tree/index.js";
 
 import {
   RepositoryInspector,

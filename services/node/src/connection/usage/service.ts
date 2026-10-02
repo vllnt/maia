@@ -9,16 +9,18 @@ import {
 } from "@maiaos/protocol";
 import { DateTime, Effect, Exit, Scope } from "effect";
 
-import { CodexSessionChannel } from "../../harness/codex/session-channel.js";
-import { codexSessionEnvironment } from "../../harness/codex/session-launch.js";
-import { requireSupportedCodexVersion } from "../../harness/codex/session-protocol.js";
-import { acquireCodexSessionProcess } from "../../harness/codex/transport/transport.js";
-import { codexUsageFromResponses } from "../../harness/codex/usage.js";
+import {
+  CodexSessionChannel,
+  codexSessionEnvironment,
+  codexUsageFromResponses,
+  requireSupportedCodexVersion,
+} from "../../harness/codex/index.js";
+import { acquireCodexSessionProcess } from "../../harness/codex/transport/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
+} from "../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
 
 import { superviseCodexLogin } from "./codex-login.js";
 

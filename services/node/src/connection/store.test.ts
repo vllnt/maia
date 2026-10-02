@@ -8,7 +8,7 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/schema/migrations.js";
+} from "../storage/schema/index.js";
 
 import type { ConnectionRequest } from "./contract.js";
 import { makeConnectionDatabaseOperations } from "./database-operations.js";

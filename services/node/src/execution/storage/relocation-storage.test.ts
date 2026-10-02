@@ -3,8 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { LOCAL_HOST_PROFILE_ID } from "@maiaos/protocol";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { createSession } from "../../session/storage/create.js";
-import { sessionCreateRequestDigest } from "../../session/storage/record/request-digest.js";
+import { createSession } from "../../session/storage/index.js";
+import { sessionCreateRequestDigest } from "../../session/storage/record/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,

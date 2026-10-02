@@ -9,12 +9,12 @@ import { describe, expect, it } from "vitest";
 import {
   buildPiRpcLaunchPlan,
   type PiRpcLaunchPlan,
-} from "../../../harness/pi-rpc/contract/contract.js";
-import { probeAuthorizedPiRpcNoModel } from "../../../harness/pi-rpc/probe.js";
+} from "../../../harness/pi-rpc/contract/index.js";
 import {
   makeAuthorizedPiRpcSessionOpener,
+  probeAuthorizedPiRpcNoModel,
   resolveBundledPiRpcArtifact,
-} from "../../../harness/pi-rpc/session-open.js";
+} from "../../../harness/pi-rpc/index.js";
 import {
   fixture,
   managerLayer,

@@ -22,15 +22,15 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/codec.js";
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
+  advanceSignedSqliteInteger,
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal/journal.js";
-import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer.js";
+} from "../../storage/journal/index.js";
 
 const workspaceRowSchema = Schema.Struct({
   createdAt: Schema.String,

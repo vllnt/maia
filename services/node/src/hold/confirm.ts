@@ -7,13 +7,13 @@ import {
   type HoldSession,
 } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
+  advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/journal.js";
-import { advanceSignedSqliteInteger } from "../storage/journal/sqlite-integer.js";
+} from "../storage/journal/index.js";
 
 import {
   consumePreview,

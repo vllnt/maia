@@ -6,7 +6,7 @@ import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
-} from "../storage/journal/journal.js";
+} from "../storage/journal/index.js";
 
 import {
   CONNECTION_AGGREGATE_TYPE,

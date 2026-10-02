@@ -8,18 +8,18 @@ import {
 } from "@maiaos/protocol/execution-candidate";
 import { Context, Effect, Exit, Layer, Stream } from "effect";
 
-import type { RepositoryInspector } from "../project-workspace/repository/inspector.js";
+import type { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 import type {
   ManagedProcess,
   ProcessCleanupOutcome,
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
-} from "../runtime/process/resource/contract/contract.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+} from "../runtime/process/resource/contract/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import { executionCommandRunRequestDigest } from "./request-digest.js";
 import type {

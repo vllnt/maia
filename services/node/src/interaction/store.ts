@@ -1,6 +1,9 @@
 import { localNodeRequestPayloadSchema } from "@maiaos/protocol";
 
-import { asNodeRuntimeError, makeNodeRuntimeError } from "../runtime/errors.js";
+import {
+  asNodeRuntimeError,
+  makeNodeRuntimeError,
+} from "../runtime/errors/index.js";
 
 import {
   type InteractionRequest,

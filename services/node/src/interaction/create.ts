@@ -4,7 +4,7 @@ import {
   interactionSchema,
 } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import { type InteractionStoreContext, nullValue } from "./contract.js";
 import { initializeInteractionCursorSecret } from "./cursor.js";

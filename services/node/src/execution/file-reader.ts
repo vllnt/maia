@@ -11,9 +11,9 @@ import {
 } from "@maiaos/protocol/execution-candidate";
 import { Context, Effect, Exit, Layer } from "effect";
 
-import type { RepositoryInspector } from "../project-workspace/repository/inspector.js";
-import type { NodeRuntimeError } from "../runtime/errors.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+import type { RepositoryInspector } from "../project-workspace/repository/index.js";
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import { executionFileReadRequestDigest } from "./request-digest.js";
 import type {

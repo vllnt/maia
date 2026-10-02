@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
+import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/database/node-database.js";
+} from "../../storage/database/index.js";
 
 import { projectWorkspaceRequestDigest } from "./request-digest.js";
 

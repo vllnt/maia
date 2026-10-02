@@ -46,18 +46,20 @@ import {
 } from "@maiaos/protocol/execution-candidate";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/codec.js";
-import { repositoryPathKey } from "../../project-workspace/repository/inspector.js";
-import { insertInitialWorkspaceContext } from "../../project-workspace/storage/context.js";
-import { showWorkspace } from "../../project-workspace/storage/store.js";
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { repositoryPathKey } from "../../project-workspace/repository/index.js";
 import {
+  insertInitialWorkspaceContext,
+  showWorkspace,
+} from "../../project-workspace/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
   commitCommandWithReceiptMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal/journal.js";
-import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer.js";
+} from "../../storage/journal/index.js";
 
 import type { ImportedWorktreeIdentity } from "./worktree-observation-storage.js";
 

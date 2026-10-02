@@ -15,14 +15,14 @@ import {
   connectionStateSetResultSchema,
 } from "@maiaos/protocol";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/journal.js";
+} from "../storage/journal/index.js";
 
 import {
   CONNECTION_AGGREGATE_TYPE,

@@ -7,14 +7,14 @@ import { Context, Effect, Layer, Option, Semaphore, Stream } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 import type {
   ManagedOrdinaryProcess,
   ManagedProcess,
   ProcessResourceManagerService,
   ProcessResourceOwner,
-} from "../../runtime/process/resource/contract/contract.js";
-import { ProcessResourceManager } from "../../runtime/process/resource/service.js";
+} from "../../runtime/process/resource/contract/index.js";
+import { ProcessResourceManager } from "../../runtime/process/resource/index.js";
 
 const GIT_DEADLINE_MS = 5000;
 const MAX_GIT_OUTPUT_BYTES = 64 * 1024;

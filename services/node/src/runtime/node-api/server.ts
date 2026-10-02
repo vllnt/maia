@@ -37,7 +37,7 @@ import {
   Semaphore,
 } from "effect";
 
-import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,

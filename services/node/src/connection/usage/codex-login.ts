@@ -15,11 +15,11 @@ import {
 import {
   type CodexSessionChannel,
   codexTurnBudget,
-} from "../../harness/codex/session-channel.js";
+} from "../../harness/codex/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 
 type ConnectionLogin = ConnectionLoginStartResult["login"];
 

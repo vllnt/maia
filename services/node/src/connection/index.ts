@@ -14,4 +14,4 @@ export {
 export {
   type ConnectionUsageService,
   makeConnectionUsageService,
-} from "./usage/service.js";
+} from "./usage/index.js";

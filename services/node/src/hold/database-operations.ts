@@ -2,8 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect, type Semaphore } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors.js";
-import { wrapStoreWrite } from "../storage/journal/store-effect.js";
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import { wrapStoreWrite } from "../storage/journal/index.js";
 
 import type { HoldRequest, HoldResult } from "./contract.js";
 import type { HoldSessionFence } from "./preview.js";

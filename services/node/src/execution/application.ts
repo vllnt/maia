@@ -20,7 +20,7 @@ import { Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 import type { ExecutionCommandRunner } from "./command-runner.js";
 import type { ExecutionFileReader } from "./file-reader.js";

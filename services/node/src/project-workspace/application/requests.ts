@@ -9,8 +9,8 @@ import { Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
-import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
+} from "../../runtime/errors/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type {
   ContainerRequest,
   ProjectMetadataRequest,

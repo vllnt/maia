@@ -2,13 +2,13 @@ import type { DatabaseSync } from "node:sqlite";
 
 import {
   type Connection,
+  CONNECTION_SCHEMA_VERSION,
   connectionSchema,
   connectionUsageSchema,
 } from "@maiaos/protocol";
-import { CONNECTION_SCHEMA_VERSION } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import { nullValue } from "./contract.js";
 

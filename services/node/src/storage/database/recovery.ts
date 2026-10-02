@@ -5,17 +5,17 @@ import { DateTime, Effect } from "effect";
 import {
   recoverExecutionCommandOperations,
   recoverExecutionFileReadOperations,
+  recoverExecutionRelocationOperations,
   recoverExecutionWorktreeCheckpoints,
   recoverExecutionWorktreeOperations,
-} from "../../execution/storage/database-operations.js";
-import { recoverExecutionRelocationOperations } from "../../execution/storage/relocation-database-operations.js";
-import { revokeActiveInvocationSessionAttachments } from "../../invocation-context/attachment-storage.js";
+} from "../../execution/storage/index.js";
+import { revokeActiveInvocationSessionAttachments } from "../../invocation-context/index.js";
 import {
   asNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
-import { recoverLiveTerminalAuthorityAfterNodeRestart } from "../../terminal/storage/live/recovery.js";
-import { reconcileInFlightVoicePiRelays } from "../../voice/storage.js";
+} from "../../runtime/errors/index.js";
+import { recoverLiveTerminalAuthorityAfterNodeRestart } from "../../terminal/storage/live/index.js";
+import { reconcileInFlightVoicePiRelays } from "../../voice/index.js";
 
 const recoverLiveTerminalStorage = Effect.fn(
   "NodeDatabase.recoverLiveTerminalStorage",

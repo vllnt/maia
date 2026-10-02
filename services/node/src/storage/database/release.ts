@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 
-import { asNodeRuntimeError } from "../../runtime/errors.js";
+import { asNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import { ensureOwnedRegularFile } from "./files.js";
 

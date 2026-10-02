@@ -7,7 +7,7 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/migrations.js";
+} from "../../storage/schema/index.js";
 import { seedSessionTestProject } from "../../testing/database.js";
 
 import { readExecutionInstanceLaunchIdentity } from "./instance-storage.js";

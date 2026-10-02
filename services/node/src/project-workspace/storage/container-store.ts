@@ -4,14 +4,14 @@ import type { DatabaseSync } from "node:sqlite";
 import { type Container, containerSchema } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/codec.js";
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
+  advanceSignedSqliteInteger,
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal/journal.js";
-import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer.js";
+} from "../../storage/journal/index.js";
 import {
   type ContainerRequest,
   type ContainerResult,

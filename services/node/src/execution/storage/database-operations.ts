@@ -34,11 +34,8 @@ import { DateTime, Effect, type Semaphore } from "effect";
 import {
   asNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
-import {
-  wrapStoreRead,
-  wrapStoreWrite,
-} from "../../storage/journal/store-effect.js";
+} from "../../runtime/errors/index.js";
+import { wrapStoreRead, wrapStoreWrite } from "../../storage/journal/index.js";
 
 import {
   claimPreparedExecutionFileRead,

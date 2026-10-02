@@ -15,7 +15,7 @@ import { DateTime, Effect, type Semaphore } from "effect";
 import {
   asNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 
 import {
   applyExecutionRelocation,

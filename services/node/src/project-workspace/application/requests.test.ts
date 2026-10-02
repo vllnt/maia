@@ -6,7 +6,7 @@ import type {
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import { RepositoryInspector } from "../repository/index.js";
 import { projectWorkspaceRequestDigest } from "../storage/index.js";
 

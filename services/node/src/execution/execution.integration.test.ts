@@ -24,10 +24,12 @@ import { connectNodeApi } from "@maiaos/sdk/node";
 import * as Predicate from "effect/Predicate";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { createOrchestrationRun } from "../orchestration/storage.js";
-import { configureDatabase } from "../storage/schema/migrations.js";
-import { createTerminal } from "../terminal/storage/create.js";
-import { terminalCreateRequestDigest } from "../terminal/storage/request-digest.js";
+import { createOrchestrationRun } from "../orchestration/index.js";
+import { configureDatabase } from "../storage/schema/index.js";
+import {
+  createTerminal,
+  terminalCreateRequestDigest,
+} from "../terminal/storage/index.js";
 
 const NODE_BIN_PATH = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),

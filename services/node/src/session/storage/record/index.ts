@@ -1,5 +1,7 @@
 export {
+  findSessionHold,
   HOLD_FENCED_SESSION_STATES,
+  listHoldFenceSessions,
   requireSessionAdmission,
 } from "./hold-admission.js";
 export { listSessions, showSession } from "./queries.js";

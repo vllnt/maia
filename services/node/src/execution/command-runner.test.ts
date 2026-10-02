@@ -11,9 +11,9 @@ import type {
 import { Effect } from "effect";
 import { afterEach, expect, it } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
-import type { ProcessResourceLaunchRequest } from "../runtime/process/resource/contract/contract.js";
-import { makeTestProcessResourceManager } from "../runtime/process/resource/testing.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import type { ProcessResourceLaunchRequest } from "../runtime/process/resource/contract/index.js";
+import { makeTestProcessResourceManager } from "../runtime/process/resource/index.js";
 
 import { ExecutionCommandRunner } from "./command-runner.js";
 

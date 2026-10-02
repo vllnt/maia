@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { ResolvedProfilePaths } from "../../../runtime/profile-paths.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,

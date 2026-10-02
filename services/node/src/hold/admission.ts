@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 /** The exact Project and account (Connection) a new piece of work would use. */
 export type HoldSubject = {

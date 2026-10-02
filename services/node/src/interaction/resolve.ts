@@ -5,7 +5,7 @@ import {
   interactionSchema,
 } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import {
   type InteractionMutationRequest,

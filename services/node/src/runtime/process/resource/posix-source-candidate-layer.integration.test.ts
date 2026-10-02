@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { RepositoryInspector } from "../../../project-workspace/repository/inspector.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
 import {
   execFilePromise,
   fixture,

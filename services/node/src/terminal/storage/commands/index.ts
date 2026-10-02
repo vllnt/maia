@@ -3,6 +3,7 @@ export {
   acknowledgeLiveTerminalNativeMutation,
   acquireLiveTerminalController,
   liveTerminalCommandRequestDigest,
+  type LiveTerminalLaunchContext,
   type LiveTerminalNativeMutationResult,
   type LiveTerminalNativePreparation,
   type LiveTerminalProcessSettlement,

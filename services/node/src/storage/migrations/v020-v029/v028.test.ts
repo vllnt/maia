@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { reconcileVoicePiRelay } from "../../../voice/storage.js";
+import { reconcileVoicePiRelay } from "../../../voice/index.js";
 import {
   applyMigrations,
   configureDatabase,

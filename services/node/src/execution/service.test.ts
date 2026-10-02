@@ -12,13 +12,13 @@ import {
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { RepositoryInspector } from "../project-workspace/repository/inspector.js";
-import { makeNodeRuntimeError } from "../runtime/errors.js";
-import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
+import type { RepositoryInspector } from "../project-workspace/repository/index.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../runtime/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../storage/database/node-database.js";
+} from "../storage/database/index.js";
 import { seedSessionTestProject } from "../testing/database.js";
 
 import {

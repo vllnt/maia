@@ -3,7 +3,7 @@ import { DateTime, Effect, type Semaphore } from "effect";
 import {
   asNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 
 export const wrapStoreRead = <TValue>(
   operation: () => TValue,

@@ -3,35 +3,33 @@ import type { DatabaseSync } from "node:sqlite";
 import type { HoldTarget } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,
-  startSession,
-} from "../session/storage/activation.js";
-import { createSession } from "../session/storage/create.js";
-import { listSessionEvents } from "../session/storage/events.js";
-import {
+  createSession,
+  listSessionEvents,
   resumeSession,
+  spawnSession,
+  startSession,
   stopSessionForHold,
-} from "../session/storage/lifecycle-command.js";
-import { listHoldFenceSessions } from "../session/storage/record/hold-admission.js";
-import { showSession } from "../session/storage/record/queries.js";
+} from "../session/storage/index.js";
 import {
+  listHoldFenceSessions,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionSpawnRequestDigest,
   sessionStartRequestDigest,
-} from "../session/storage/record/request-digest.js";
-import { spawnSession } from "../session/storage/spawn.js";
+  showSession,
+} from "../session/storage/record/index.js";
 import {
   claimNextQueuedTurn,
   markTurnRunning,
-} from "../session/turn/storage/lifecycle.js";
-import { showTurn } from "../session/turn/storage/queries.js";
-import { turnSendRequestDigest } from "../session/turn/storage/request-digest.js";
-import { sendTurn } from "../session/turn/storage/send.js";
-import { listEvents } from "../storage/journal/journal.js";
+  sendTurn,
+  showTurn,
+  turnSendRequestDigest,
+} from "../session/turn/storage/index.js";
+import { listEvents } from "../storage/journal/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,

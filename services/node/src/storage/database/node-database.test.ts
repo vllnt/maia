@@ -8,9 +8,9 @@ import { DatabaseSync } from "node:sqlite";
 import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
-import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
+import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../journal/index.js";
 import {
   configureDatabase,

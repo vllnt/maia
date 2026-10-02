@@ -5,17 +5,17 @@ import { join } from "node:path";
 import type { HoldPlacePreviewResult, HoldTarget } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
-import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
+import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
+import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../../session/storage/record/request-digest.js";
-import { turnSendRequestDigest } from "../../session/turn/storage/request-digest.js";
+} from "../../session/storage/record/index.js";
+import { turnSendRequestDigest } from "../../session/turn/storage/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/database/node-database.js";
+} from "../../storage/database/index.js";
 import {
   executeHoldRequest,
   type HoldRequestServices,

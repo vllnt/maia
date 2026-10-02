@@ -25,11 +25,8 @@ import type {
 } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors.js";
-import {
-  wrapStoreRead,
-  wrapStoreWrite,
-} from "../../storage/journal/store-effect.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { wrapStoreRead, wrapStoreWrite } from "../../storage/journal/index.js";
 import type {
   ContainerRequest,
   ContainerResult,

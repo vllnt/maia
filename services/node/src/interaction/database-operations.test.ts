@@ -7,7 +7,7 @@ import { Effect, FileSystem, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
-import { configureDatabase } from "../storage/schema/migrations.js";
+import { configureDatabase } from "../storage/schema/index.js";
 import {
   answerRequest,
   cancelRequest,

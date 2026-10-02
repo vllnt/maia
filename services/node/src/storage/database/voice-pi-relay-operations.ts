@@ -7,7 +7,7 @@ import type {
 } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   acknowledgeVoicePiRelay,
   claimPreparedVoicePiRelay,
@@ -21,7 +21,7 @@ import {
   reconcileVoicePiRelay,
   type VoicePiRelayClaim,
   type VoicePiRelayCommand,
-} from "../../voice/storage.js";
+} from "../../voice/index.js";
 import { wrapStoreRead, wrapStoreWrite } from "../journal/index.js";
 
 export type VoicePiRelayDatabaseOperations = {

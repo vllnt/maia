@@ -7,16 +7,18 @@ import { DatabaseSync } from "node:sqlite";
 import type { OrchestrationRunCreateParameters } from "@maiaos/protocol";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { createOrchestrationRun } from "../../orchestration/storage.js";
-import { createSession } from "../../session/storage/create.js";
-import { sessionCreateRequestDigest } from "../../session/storage/record/request-digest.js";
+import { createOrchestrationRun } from "../../orchestration/index.js";
+import { createSession } from "../../session/storage/index.js";
+import { sessionCreateRequestDigest } from "../../session/storage/record/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/migrations.js";
-import { createTerminal } from "../../terminal/storage/create.js";
-import { terminalCreateRequestDigest } from "../../terminal/storage/request-digest.js";
+} from "../../storage/schema/index.js";
+import {
+  createTerminal,
+  terminalCreateRequestDigest,
+} from "../../terminal/storage/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,

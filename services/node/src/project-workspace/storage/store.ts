@@ -37,17 +37,17 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/codec.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 import {
+  advanceSignedSqliteInteger,
   commitCommandWithMutation,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal/journal.js";
-import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer.js";
+} from "../../storage/journal/index.js";
 import {
   type InspectedRepository,
   repositoryPathKey,

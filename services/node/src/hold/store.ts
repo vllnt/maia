@@ -1,11 +1,11 @@
 import type { HoldListResult } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
+import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import {
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/journal.js";
+} from "../storage/journal/index.js";
 
 import {
   commitPlace,

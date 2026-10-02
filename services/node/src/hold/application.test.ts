@@ -10,25 +10,23 @@ import {
   makeConversationRuntimeService,
   type SessionConversation,
 } from "../harness/conversation/index.js";
-import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
+import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
-import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
-import {
-  reconcileSessionActivations,
-  scheduleNewSessionActivation,
-} from "../session/application/activation.js";
+} from "../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../runtime/index.js";
 import {
   endStoppedSessionRuntime,
   executeSessionRequest,
-} from "../session/application/requests.js";
-import { executeTurnRequest } from "../session/turn/application/requests.js";
+  reconcileSessionActivations,
+  scheduleNewSessionActivation,
+} from "../session/application/index.js";
+import { executeTurnRequest } from "../session/turn/application/index.js";
 import type {
   NodeDatabaseResource,
   PersistedEvent,
-} from "../storage/database/node-database.js";
+} from "../storage/database/index.js";
 
 import { executeHoldRequest, type HoldRequestServices } from "./application.js";
 import {

@@ -19,15 +19,15 @@ import {
   commitCommand,
   getAggregateRevision,
   listObservationRecords,
+  makeObservationCommitSignal,
+  MAX_SIGNED_SQLITE_INTEGER,
   readEventJournalSnapshot,
-} from "../../storage/journal/journal.js";
-import { makeObservationCommitSignal } from "../../storage/journal/observation-commits.js";
-import { MAX_SIGNED_SQLITE_INTEGER } from "../../storage/journal/sqlite-integer.js";
-import { wrapStoreRead } from "../../storage/journal/store-effect.js";
+  wrapStoreRead,
+} from "../../storage/journal/index.js";
 import {
   applyMigrations,
   LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/migrations.js";
+} from "../../storage/schema/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,

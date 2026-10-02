@@ -23,13 +23,13 @@ import type { Readable, Writable } from "node:stream";
 import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { runCodexHandshake } from "../../../harness/codex/transport/transport.js";
-import { RepositoryInspector } from "../../../project-workspace/repository/inspector.js";
+import { runCodexHandshake } from "../../../harness/codex/transport/index.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../../storage/schema/migrations.js";
+} from "../../../storage/schema/index.js";
 import {
   adapterLayer,
   codexFixtureTarget,

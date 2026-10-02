@@ -27,16 +27,16 @@ import {
   type RepositoryInspector,
   repositoryInspectorInternals,
   repositoryPathKey,
-} from "../project-workspace/repository/inspector.js";
+} from "../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 import type {
   ProcessResourceManagerService,
   ProcessResourceOwner,
-} from "../runtime/process/resource/contract/contract.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+} from "../runtime/process/resource/contract/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import {
   executionWorktreeCheckpointRequestDigest,

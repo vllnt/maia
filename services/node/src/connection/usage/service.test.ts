@@ -2,7 +2,7 @@ import type { Connection } from "@maiaos/protocol";
 import { Effect, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import { makeConnectionUsageService } from "./service.js";
 

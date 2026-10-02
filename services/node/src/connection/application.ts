@@ -3,15 +3,15 @@ import { mkdir } from "node:fs/promises";
 import type { Connection } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { showAuthenticatedClientContext } from "../invocation-context/application.js";
+import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 import type { ConnectionRequest, ConnectionResult } from "./contract.js";
 import type { ConnectionDatabaseOperations } from "./database-operations.js";
-import type { ConnectionUsageService } from "./usage/service.js";
+import type { ConnectionUsageService } from "./usage/index.js";
 
 type Services = {
   /** Vendor probes and sign-in; absent where the Node launches no vendor. */

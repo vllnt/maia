@@ -8,8 +8,8 @@ import type {
 } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors.js";
-import { wrapStoreWrite } from "../storage/journal/store-effect.js";
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import { wrapStoreWrite } from "../storage/journal/index.js";
 
 import type { ConnectionRequest, ConnectionResult } from "./contract.js";
 import { type ConnectionLimitInput, recordConnectionLimit } from "./limit.js";
