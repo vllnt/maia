@@ -177,7 +177,11 @@ const rootUsable = (facts: HostFacts): boolean =>
   facts.root.startsWith(`${facts.home}/`) &&
   socketPathBytes(facts.root) <= MAX_SOCKET_PATH_BYTES;
 
-const rootBlockers = (facts: HostFacts): readonly Blocker[] =>
+/**
+ * The root must be a plain directory inside the remote home that is absent,
+ * empty or Maia's own; install, rollback and uninstall all require it.
+ */
+export const assessRoot = (facts: HostFacts): readonly Blocker[] =>
   rootUsable(facts)
     ? when(
         facts.rootState === "foreign" || facts.rootState === "symlink",
@@ -252,6 +256,6 @@ export const assessHost = (
 ): readonly Blocker[] => [
   ...platformBlockers(facts),
   ...linuxBlockers(facts),
-  ...rootBlockers(facts),
+  ...assessRoot(facts),
   ...manifestBlockers(facts, profile),
 ];

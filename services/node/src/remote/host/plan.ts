@@ -80,9 +80,23 @@ export type ServiceDefinition = {
   readonly workingDirectory: string;
 };
 
+/**
+ * What the lock step checks under the lock: `install.json` must still be the
+ * one the probe read, or, on a first install, absent; then the seed is
+ * written so a failed first install stays resumable and removable.
+ */
+export type InstallLock = {
+  readonly probedManifest?: string;
+  readonly seed?: InstallManifest;
+};
+
 export type InstallPlan = {
+  /** The manifest while the new release runs, before pruning drops any. */
+  readonly activeManifest: InstallManifest;
   readonly checks: readonly string[];
   readonly host: string;
+  readonly lock: InstallLock;
+  /** The final manifest, after pruning. */
   readonly manifest: InstallManifest;
   readonly mode: "install" | "reinstall" | "upgrade";
   readonly profile: string;
@@ -107,6 +121,8 @@ export type InstallPlan = {
   };
   readonly schema: typeof PLAN_SCHEMA;
   readonly service: ServiceDefinition;
+  /** The manifest once the new release is in place, before it runs. */
+  readonly stagedManifest: InstallManifest;
   readonly uploadBytes: number;
 };
 
@@ -145,6 +161,10 @@ export const releaseIdFor = (artifacts: ReleaseArtifacts): string =>
 
 export const runtimeIdFor = (runtime: ArtifactFile): string =>
   `node-${runtime.sha256.slice(0, 12)}`;
+
+/** The maia-node version a release id names (`<version>-<12 hex digits>`). */
+export const releaseVersionOf = (releaseId: string): string =>
+  releaseId.replace(/-[a-f0-9]{12}$/u, "");
 
 /** Where a profile's unit, launcher and state live, whatever release runs. */
 export type ServiceLocation = Pick<
@@ -217,33 +237,43 @@ const previousFor = (
 ): string | undefined =>
   current?.active === releaseId ? current.previous : current?.active;
 
+/** A first install's manifest: no release yet, the root's ownership recorded. */
+const seedManifest = (facts: HostFacts, profile: string): InstallManifest => ({
+  createdRoot: facts.rootState === "absent",
+  profile,
+  releases: [],
+  schema: MANIFEST_SCHEMA,
+  unit: unitNameFor(profile),
+});
+
+/** `base` with `installed` recorded last; which release runs stays the same. */
+const stagedFrom = (
+  base: InstallManifest,
+  installed: InstalledRelease,
+): InstallManifest => ({
+  ...base,
+  releases: [
+    ...base.releases.filter((release) => release.id !== installed.id),
+    installed,
+  ],
+});
+
 const nextManifest = (input: {
   readonly current?: InstallManifest;
-  readonly facts: HostFacts;
   readonly installed: InstalledRelease;
   readonly keep: number;
-  readonly profile: string;
+  readonly staged: InstallManifest;
 }): InstallManifest => {
   const previous = previousFor(input.current, input.installed.id);
-  const releases = retained({
-    keep: input.keep,
-    pinned: new Set([input.installed.id, previous ?? input.installed.id]),
-    releases: [
-      ...(input.current?.releases ?? []).filter(
-        (release) => release.id !== input.installed.id,
-      ),
-      input.installed,
-    ],
-  });
   return {
+    ...input.staged,
     active: input.installed.id,
-    createdRoot:
-      input.current?.createdRoot ?? input.facts.rootState === "absent",
     ...(previous === undefined ? {} : { previous }),
-    profile: input.profile,
-    releases,
-    schema: MANIFEST_SCHEMA,
-    unit: unitNameFor(input.profile),
+    releases: retained({
+      keep: input.keep,
+      pinned: new Set([input.installed.id, previous ?? input.installed.id]),
+      releases: input.staged.releases,
+    }),
   };
 };
 
@@ -266,6 +296,7 @@ export const pruneBetween = (
 };
 
 const PLAN_CHECKS = [
+  "Under the install lock, install.json is still the one the probe read (compare-and-set).",
   "The host checks each uploaded file's SHA-256 before moving it into place.",
   "Activation re-checks every release and runtime file against its SHA256SUMS.",
   "The pinned runtime runs the bundle (maia-node --json version) and reports the release version.",
@@ -405,6 +436,43 @@ const serviceFor = (
     runtimeId: identity.runtimeId,
   });
 
+const lockFor = (
+  facts: HostFacts,
+  current: InstallManifest | undefined,
+  profile: string,
+): InstallLock =>
+  current === undefined || facts.manifest === undefined
+    ? { seed: seedManifest(facts, profile) }
+    : { probedManifest: facts.manifest };
+
+/** The staged manifest and the final one that replaces `current`. */
+const manifestsFor = (input: {
+  readonly current?: InstallManifest;
+  readonly facts: HostFacts;
+  readonly identity: Identity;
+  readonly request: InstallRequest;
+}) => {
+  const installed = {
+    id: input.identity.releaseId,
+    runtime: input.identity.runtimeId,
+  };
+  const staged = stagedFrom(
+    input.current ?? seedManifest(input.facts, input.request.profile),
+    installed,
+  );
+  const manifest = nextManifest({
+    ...(input.current === undefined ? {} : { current: input.current }),
+    installed,
+    keep: input.request.keepReleases,
+    staged,
+  });
+  return {
+    active: { ...manifest, releases: staged.releases },
+    manifest,
+    staged,
+  };
+};
+
 const buildPlan = (input: {
   readonly artifacts: ReleaseArtifacts;
   readonly facts: HostFacts;
@@ -413,16 +481,15 @@ const buildPlan = (input: {
 }): InstallPlan => {
   const { artifacts, facts, identity, request } = input;
   const current = currentManifest(facts);
-  const manifest = nextManifest({
+  const { active, manifest, staged } = manifestsFor({
+    ...input,
     ...(current === undefined ? {} : { current }),
-    facts,
-    installed: { id: identity.releaseId, runtime: identity.runtimeId },
-    keep: request.keepReleases,
-    profile: request.profile,
   });
   return {
+    activeManifest: active,
     checks: PLAN_CHECKS,
     host: request.host,
+    lock: lockFor(facts, current, request.profile),
     manifest,
     mode: planMode(current, identity.releaseId),
     profile: request.profile,
@@ -432,6 +499,7 @@ const buildPlan = (input: {
     runtime: runtimePlan(facts, identity, artifacts.runtime),
     schema: PLAN_SCHEMA,
     service: serviceFor(facts, identity, request.profile),
+    stagedManifest: staged,
     uploadBytes: uploadSize(identity, artifacts),
   };
 };

@@ -1,5 +1,6 @@
 export {
   assessHost,
+  assessRoot,
   type Blocker,
   type BlockerCode,
   currentManifest,
@@ -17,8 +18,10 @@ export { type InstallManifest, readInstallManifest } from "./manifest.js";
 export {
   type AgentPackage,
   type ArtifactFile,
+  checksumLines,
   DEFAULT_KEEP_RELEASES,
   HELPER_FILE,
+  type InstallLock,
   type InstallPlan,
   type InstallRequest,
   MAX_KEEP_RELEASES,
@@ -29,6 +32,7 @@ export {
   type PlanOutcome,
   planRollback,
   type ReleaseArtifacts,
+  releaseVersionOf,
   type ServiceDefinition,
   serviceDefinition,
   type ServiceLocation,
@@ -37,11 +41,15 @@ export {
 } from "./plan.js";
 export {
   bootstrapArguments,
+  encodedScriptBytes,
+  hasControlCharacter,
   PROFILE_PATTERN,
   remoteCommandWords,
   SSH_HOST_PATTERN,
+  withoutTerminalControls,
 } from "./quote.js";
 export {
+  type LockedStep,
   REMOTE_REFUSAL_EXIT,
   renderActivateScript,
   renderBridgeScript,

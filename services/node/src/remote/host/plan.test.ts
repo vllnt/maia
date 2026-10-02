@@ -50,6 +50,9 @@ const ready = (facts: HostFacts, release = artifacts()): InstallPlan => {
   return outcome.plan;
 };
 
+const ids = (manifest: InstallManifest) =>
+  manifest.releases.map((release) => release.id);
+
 const installed = (manifest: InstallManifest): HostFacts =>
   supportedFacts({
     manifest: writeInstallManifest(manifest),
@@ -128,6 +131,37 @@ describe("install plan", () => {
       releases: [first.manifest.active],
       runtimes: [],
     });
+  });
+
+  it("records a release before it runs and drops one only after pruning", () => {
+    const first = ready(supportedFacts({ root }));
+    expect(first.lock).toEqual({
+      seed: {
+        createdRoot: true,
+        profile: "dev-s10",
+        releases: [],
+        schema: "maia.remote-install/v1",
+        unit: "maia-node-dev-s10.service",
+      },
+    });
+    const second = ready(installed(first.manifest), artifacts("0.1.0"));
+    const facts = installed(second.manifest);
+    const third = ready(facts, artifacts("0.2.0"));
+    expect(third.lock).toEqual({ probedManifest: facts.manifest });
+    expect(third.stagedManifest.active).toBe(second.manifest.active);
+    expect(ids(third.stagedManifest)).toEqual([
+      first.manifest.active,
+      second.manifest.active,
+      third.manifest.active,
+    ]);
+    expect(third.activeManifest).toEqual({
+      ...third.manifest,
+      releases: third.stagedManifest.releases,
+    });
+    expect(ids(third.manifest)).toEqual([
+      second.manifest.active,
+      third.manifest.active,
+    ]);
   });
 
   it("adopts the kept state of an uninstalled profile", () => {

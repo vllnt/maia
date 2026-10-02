@@ -17,6 +17,34 @@ export const PATH_SEGMENT_PATTERN = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,128}$/u;
 /** A version or runtime directory name. */
 export const RELEASE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 
+/** C0 (below 32), DEL (127) and C1 (128-159): controls a terminal may act on. */
+const isControlCode = (code: number): boolean =>
+  code < 32 || (code >= 127 && code <= 159);
+
+const TAB = 9;
+const NEWLINE = 10;
+
+/** Each position's code point; a pair's second half reads as a surrogate, never a control. */
+const codeUnits = (text: string): readonly number[] =>
+  Array.from(
+    { length: text.length },
+    (_, index) => text.codePointAt(index) ?? 0,
+  );
+
+/** True when `text` holds any C0, DEL or C1 control. */
+export const hasControlCharacter = (text: string): boolean =>
+  codeUnits(text).some((code) => isControlCode(code));
+
+/** `text` with every control but tab and newline replaced by `?`. */
+export const withoutTerminalControls = (text: string): string =>
+  codeUnits(text)
+    .map((code, index) =>
+      code !== TAB && code !== NEWLINE && isControlCode(code)
+        ? "?"
+        : text.charAt(index),
+    )
+    .join("");
+
 const ABSOLUTE_PATH_PATTERN = /^\/[A-Za-z0-9._/-]{1,512}$/u;
 
 /** POSIX single-quoting: the value becomes one literal word. */
@@ -41,6 +69,10 @@ export const REMOTE_BOOTSTRAP = 'eval "$(printf %s "$1" | base64 -d)"';
 
 const encodeScript = (script: string): string =>
   Buffer.from(script, "utf8").toString("base64");
+
+/** The size of the base64 argument that carries `script`. */
+export const encodedScriptBytes = (script: string): number =>
+  Math.ceil(Buffer.byteLength(script, "utf8") / 3) * 4;
 
 /** Arguments that make a local `sh` run `script` through the bootstrap. */
 export const bootstrapArguments = (script: string): readonly string[] => [

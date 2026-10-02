@@ -16,11 +16,17 @@ import {
 
 import {
   bootstrapArguments,
+  encodedScriptBytes,
   remoteCommandWords,
   SSH_HOST_PATTERN,
 } from "../host/index.js";
 
 const MAX_STDOUT_BYTES = 1024 * 1024;
+/**
+ * The script travels as one base64 argument, and Linux caps one argument at
+ * 128 KiB (MAX_ARG_STRLEN); the bound leaves room for the bootstrap.
+ */
+export const MAX_ENCODED_SCRIPT_BYTES = 120 * 1024;
 const MAX_STDERR_BYTES = 64 * 1024;
 const DEFAULT_DEADLINE = Duration.minutes(2);
 
@@ -32,7 +38,11 @@ export type RemoteScriptResult = {
 
 export class RemoteCommandError extends Data.TaggedError("RemoteCommandError")<{
   readonly message: string;
-  readonly reason: "deadline_exceeded" | "output_too_large" | "spawn_failed";
+  readonly reason:
+    | "deadline_exceeded"
+    | "output_too_large"
+    | "script_too_large"
+    | "spawn_failed";
 }> {}
 
 export type RemoteRunOptions = {
@@ -56,7 +66,8 @@ type RemoteCommandService = {
 
 /**
  * Runs POSIX scripts on one host. The SSH layer reaches a remote host
- * through `ssh` with the user's own configuration and keys; the local layer
+ * through `ssh` with the user's own configuration and keys, on a connection
+ * of its own (never a shared ControlMaster); the local layer
  * runs the same bootstrap and script with `sh` on this machine (tests use it
  * with a temporary HOME). Neither forwards agents, ports or credentials.
  */
@@ -140,29 +151,57 @@ const collectRun = (handle: ChildProcessHandle, target: string) =>
     })),
   );
 
-const makeService = (target: string, factory: CommandFactory) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner;
-    const spawn = (command: ChildProcess.Command) =>
-      spawner.spawn(command).pipe(Effect.mapError(spawnFailure(target)));
-    const run = (script: string, options: RemoteRunOptions = {}) =>
-      spawn(
-        factory(script, {
+/** Refuses, before anything runs, a script the remote shell could not receive. */
+const boundedScript = (
+  script: string,
+): Effect.Effect<string, RemoteCommandError> =>
+  encodedScriptBytes(script) > MAX_ENCODED_SCRIPT_BYTES
+    ? Effect.fail(
+        new RemoteCommandError({
+          message: `A remote script needs ${String(encodedScriptBytes(script))} bytes as one argument; the limit is ${String(MAX_ENCODED_SCRIPT_BYTES)}.`,
+          reason: "script_too_large",
+        }),
+      )
+    : Effect.succeed(script);
+
+type Spawn = (
+  command: ChildProcess.Command,
+) => Effect.Effect<ChildProcessHandle, RemoteCommandError, Scope.Scope>;
+
+/** Runs one script to its end, within its deadline, keeping bounded output. */
+const runScript =
+  (target: string, factory: CommandFactory, spawn: Spawn) =>
+  (script: string, options: RemoteRunOptions = {}) =>
+    boundedScript(script).pipe(
+      Effect.map((bounded) =>
+        factory(bounded, {
           compress: options.compress ?? false,
           stdin: options.stdin ?? "ignore",
         }),
-      ).pipe(
-        Effect.flatMap((handle) => collectRun(handle, target)),
-        Effect.scoped,
-        Effect.timeoutOrElse({
-          duration: options.deadline ?? DEFAULT_DEADLINE,
-          orElse: () => Effect.fail(deadlineExceeded(target)),
-        }),
-      );
+      ),
+      Effect.flatMap(spawn),
+      Effect.flatMap((handle) => collectRun(handle, target)),
+      Effect.scoped,
+      Effect.timeoutOrElse({
+        duration: options.deadline ?? DEFAULT_DEADLINE,
+        orElse: () => Effect.fail(deadlineExceeded(target)),
+      }),
+    );
+
+const makeService = (target: string, factory: CommandFactory) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner;
+    const spawn: Spawn = (command) =>
+      spawner.spawn(command).pipe(Effect.mapError(spawnFailure(target)));
     return RemoteCommand.of({
-      run,
+      run: runScript(target, factory, spawn),
       spawn: (script) =>
-        spawn(factory(script, { compress: false, stdin: "pipe" })),
+        boundedScript(script).pipe(
+          Effect.map((bounded) =>
+            factory(bounded, { compress: false, stdin: "pipe" }),
+          ),
+          Effect.flatMap(spawn),
+        ),
       target,
     });
   });
@@ -182,6 +221,10 @@ const SSH_OPTIONS = [
   "ForwardX11=no",
   "-o",
   "ClearAllForwardings=yes",
+  "-o",
+  "ControlMaster=no",
+  "-o",
+  "ControlPath=none",
   "-T",
 ] as const;
 

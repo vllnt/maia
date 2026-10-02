@@ -22,14 +22,21 @@ import {
   RELEASE_ID_PATTERN,
   shellQuote,
 } from "./quote.js";
-import { renderLauncher, renderUnit } from "./unit.js";
+import { renderLauncher, renderUnit, UNSET_NODE_ENVIRONMENT } from "./unit.js";
 
 /** Exit status of a remote script that refused to continue. */
 export const REMOTE_REFUSAL_EXIT = 65;
 
+/** Every script these steps run below `<root>` holds the caller's lock. */
+export type LockedStep = {
+  readonly nonce: string;
+  readonly root: string;
+};
+
 const LOCK = ".install-lock";
 const HEREDOC_DELIMITER = "MAIA_REMOTE_EOF";
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
+const NONCE_PATTERN = /^[a-f0-9]{32}$/u;
 
 type Kind = "runtime" | "versions";
 
@@ -43,10 +50,26 @@ const prologue = (root: string): readonly string[] => {
     "export LC_ALL=C",
     `root=${shellQuote(root)}`,
     `fail() { printf 'maia-remote: %s\\n' "$*" >&2; exit ${String(REMOTE_REFUSAL_EXIT)}; }`,
-    `digest() { sha256sum "$1" | cut -d ' ' -f 1; }`,
     `no_link() { for path; do [ ! -L "$path" ] || fail "$path is a symbolic link."; done; }`,
   ];
 };
+
+const lockLines = (nonce: string): readonly string[] => {
+  if (!NONCE_PATTERN.test(nonce)) throw new TypeError("Invalid lock nonce.");
+  return [`lock="$root/${LOCK}"`, `nonce=${shellQuote(nonce)}`];
+};
+
+/** The prologue of a step that runs while this caller holds the lock, and refuses otherwise. */
+const lockedPrologue = (step: LockedStep): readonly string[] => [
+  ...prologue(step.root),
+  ...lockLines(step.nonce),
+  'no_link "$root" "$lock" "$lock/owner"',
+  '[ "$(cat "$lock/owner" 2>/dev/null)" = "$nonce" ] || fail "This install does not hold $lock."',
+  'no_link "$root/versions" "$root/runtime" "$root/profiles" "$root/run"',
+];
+
+const RELEASE_LOCK =
+  'if [ -f "$lock/owner" ] && [ "$(cat "$lock/owner")" = "$nonce" ]; then rm -f "$lock/owner"; rmdir "$lock"; fi';
 
 /** A here-document whose body can neither cut it short nor expand. */
 const hereDocument = (
@@ -69,37 +92,71 @@ const writeFile = (path: string, content: string): readonly string[] => [
   ...hereDocument(`cat > ${path} <<`, content),
 ];
 
-const lockLines = (nonce: string): readonly string[] => {
-  if (!/^[a-f0-9]{32}$/u.test(nonce)) {
-    throw new TypeError("Invalid lock nonce.");
-  }
-  return [`lock="$root/${LOCK}"`, `nonce=${shellQuote(nonce)}`];
-};
+const manifestLine = (manifest: InstallManifest): string =>
+  `${writeInstallManifest(manifest)}\n`;
 
-const RELEASE_LOCK =
-  'if [ -f "$lock/owner" ] && [ "$(cat "$lock/owner")" = "$nonce" ]; then rm -f "$lock/owner"; rmdir "$lock"; fi';
+/** Replaces `install.json` in one rename. */
+const writeManifest = (manifest: InstallManifest): readonly string[] => [
+  ...writeFile('"$root/install.json.maia-new"', manifestLine(manifest)),
+  'mv -f "$root/install.json.maia-new" "$root/install.json"',
+];
 
 /**
- * Creates the root when missing and takes the install lock. The lock
- * directory holds the caller's nonce, and the release step checks it.
+ * Under the lock, `install.json` must still be what the probe read, so the
+ * plan built from it holds (compare-and-set). A first install finds none and
+ * writes `seed`, which keeps the root resumable and removable if a later
+ * step fails.
  */
-export const renderLockScript = (root: string, nonce: string): string =>
+const expectManifest = (
+  probed: string | undefined,
+  seed: InstallManifest | undefined,
+): readonly string[] => {
+  const changed = `fail "$root/install.json changed since the probe; run the command again."`;
+  if (probed !== undefined) {
+    return [
+      'no_link "$root/install.json"',
+      ...hereDocument(
+        `cmp -s - "$root/install.json" << || ${changed}`,
+        `${probed}\n`,
+      ),
+    ];
+  }
+  return [
+    `if [ -e "$root/install.json" ] || [ -L "$root/install.json" ]; then ${changed}; fi`,
+    ...(seed === undefined ? [] : writeManifest(seed)),
+  ];
+};
+
+/**
+ * Creates the root when missing and takes the install lock under the
+ * caller's nonce, then checks `install.json` against the probe. A refusal
+ * after this script holds the lock releases it on exit.
+ */
+export const renderLockScript = (
+  step: LockedStep & {
+    readonly probedManifest?: string;
+    readonly seed?: InstallManifest;
+  },
+): string =>
   [
-    ...prologue(root),
-    ...lockLines(nonce),
+    ...prologue(step.root),
+    ...lockLines(step.nonce),
     '[ ! -L "$root" ] || fail "$root is a symbolic link."',
     'if [ -e "$root" ] && [ ! -f "$root/install.json" ] && [ -n "$(ls -A "$root" 2>/dev/null)" ]; then fail "$root holds files a Maia install did not create."; fi',
     'mkdir -p "$root"',
     'chmod 700 "$root"',
     'mkdir "$lock" 2>/dev/null || fail "Another install holds $lock; remove it if no install is running."',
+    `trap '${RELEASE_LOCK}' EXIT`,
     'printf %s "$nonce" > "$lock/owner"',
+    ...expectManifest(step.probedManifest, step.seed),
     'no_link "$root/versions" "$root/runtime" "$root/profiles" "$root/run"',
     'mkdir -p "$root/versions" "$root/runtime"',
+    "trap - EXIT",
   ].join("\n");
 
 /** Releases the lock when it still holds this caller's nonce. */
-export const renderUnlockScript = (root: string, nonce: string): string =>
-  [...prologue(root), ...lockLines(nonce), RELEASE_LOCK].join("\n");
+export const renderUnlockScript = (step: LockedStep): string =>
+  [...prologue(step.root), ...lockLines(step.nonce), RELEASE_LOCK].join("\n");
 
 const releaseDirectory = (kind: Kind, id: string, prefix = ""): string => {
   if (!RELEASE_ID_PATTERN.test(id)) throw new TypeError("Invalid release id.");
@@ -113,29 +170,29 @@ const stagingDirectory = (kind: Kind, id: string): string =>
  * Receives one file on standard input into the staging directory and moves
  * it into place after its SHA-256 matches the plan.
  */
-export const renderUploadScript = (input: {
-  readonly file: PlannedFile;
-  readonly id: string;
-  readonly kind: Kind;
-  readonly root: string;
-}): string => {
+export const renderUploadScript = (
+  step: LockedStep & {
+    readonly file: PlannedFile;
+    readonly id: string;
+    readonly kind: Kind;
+  },
+): string => {
   if (
-    !PATH_SEGMENT_PATTERN.test(input.file.name) ||
-    !SHA256_PATTERN.test(input.file.sha256)
+    !PATH_SEGMENT_PATTERN.test(step.file.name) ||
+    !SHA256_PATTERN.test(step.file.sha256)
   ) {
     throw new TypeError("The planned file is invalid.");
   }
-  const staging = stagingDirectory(input.kind, input.id);
-  const target = `${staging}/${shellQuote(input.file.name)}`;
+  const staging = stagingDirectory(step.kind, step.id);
+  const target = `${staging}/${shellQuote(step.file.name)}`;
   return [
-    ...prologue(input.root),
-    `[ -d "$root/${LOCK}" ] || fail "The install lock is missing."`,
-    `no_link "$root"/${input.kind} ${staging}`,
+    ...lockedPrologue(step),
+    `no_link "$root"/${step.kind} ${staging}`,
     `mkdir -p ${staging}`,
     `rm -f ${target}.partial`,
     `cat > ${target}.partial`,
-    `if [ "$(digest ${target}.partial)" != ${shellQuote(input.file.sha256)} ]; then rm -f ${target}.partial; fail ${shellQuote(`The uploaded ${input.file.name} does not match its SHA-256.`)}; fi`,
-    `chmod ${input.file.mode} ${target}.partial`,
+    `if [ "$(sha256sum ${target}.partial | cut -d ' ' -f 1)" != ${shellQuote(step.file.sha256)} ]; then rm -f ${target}.partial; fail ${shellQuote(`The uploaded ${step.file.name} does not match its SHA-256.`)}; fi`,
+    `chmod ${step.file.mode} ${target}.partial`,
     `mv -f ${target}.partial ${target}`,
   ].join("\n");
 };
@@ -162,24 +219,22 @@ const requirePlainFiles = (
  * Receives a tar of the managed worker package on standard input, unpacks
  * it into the staging release and checks every file against the plan.
  */
-export const renderPackageUploadScript = (input: {
-  readonly agent: AgentPackage;
-  readonly id: string;
-  readonly root: string;
-}): string => {
-  requirePlainFiles(input.agent.files);
-  const staging = stagingDirectory("versions", input.id);
+export const renderPackageUploadScript = (
+  step: LockedStep & { readonly agent: AgentPackage; readonly id: string },
+): string => {
+  requirePlainFiles(step.agent.files);
+  const staging = stagingDirectory("versions", step.id);
   const target = `${staging}/${AGENT_DIRECTORY}`;
   return [
-    ...prologue(input.root),
-    `[ -d "$root/${LOCK}" ] || fail "The install lock is missing."`,
+    ...lockedPrologue(step),
     `no_link "$root"/versions ${staging} ${staging}/node_modules ${staging}/node_modules/@maiaos`,
     `rm -rf -- ${target}`,
     `mkdir -p ${target}`,
     `tar -xf - -C ${target} --no-same-owner`,
-    ...writeFile(`${target}.sums`, checksumLines(input.agent.files)),
-    `(cd ${target} && sha256sum -c --quiet ../agent.sums >&2) || fail "The uploaded @maiaos/agent package does not match its SHA-256 sums."`,
-    `rm -f ${target}.sums`,
+    ...hereDocument(
+      `(cd ${target} && sha256sum -c --quiet - >&2) << || fail "The uploaded @maiaos/agent package does not match its SHA-256 sums."`,
+      checksumLines(step.agent.files),
+    ),
   ].join("\n");
 };
 
@@ -192,13 +247,24 @@ type CommitInput = {
   readonly kind: Kind;
 };
 
+/**
+ * Holds the SHA256SUMS the plan expects in `$expected`: the script carries
+ * one copy of the list and uses it twice.
+ */
+const expectChecksums = (input: CommitInput): readonly string[] => [
+  ...hereDocument("expected=$(cat <<", input.checksums),
+  ")",
+];
+
 const placeStaging = (input: CommitInput): readonly string[] => {
   const staging = stagingDirectory(input.kind, input.id);
   return [
     `if [ ! -d ${releaseDirectory(input.kind, input.id)} ]; then`,
+    `no_link ${staging}`,
     `[ -d ${staging} ] || fail ${shellQuote(`Nothing arrived for ${input.id}.`)}`,
     ...input.arrange,
-    ...writeFile(`${staging}/${CHECKSUM_FILE}`, input.checksums),
+    `rm -f ${staging}/${CHECKSUM_FILE}`,
+    `printf '%s\\n' "$expected" > ${staging}/${CHECKSUM_FILE}`,
     `chmod 700 ${staging}`,
     `mv ${staging} ${releaseDirectory(input.kind, input.id)}`,
     "fi",
@@ -210,28 +276,21 @@ const verifyPlaced = (input: CommitInput): readonly string[] => {
   const final = releaseDirectory(input.kind, input.id);
   return [
     `no_link ${final} ${final}/${CHECKSUM_FILE}`,
-    ...hereDocument(
-      `cmp -s - ${final}/${CHECKSUM_FILE} << || fail ${shellQuote(`${input.id} holds different SHA256SUMS than the plan.`)}`,
-      input.checksums,
-    ),
+    `printf '%s\\n' "$expected" | cmp -s - ${final}/${CHECKSUM_FILE} || fail ${shellQuote(`${input.id} holds different SHA256SUMS than the plan.`)}`,
     `(cd ${final} && sha256sum -c --quiet ${CHECKSUM_FILE} >&2) || fail ${shellQuote(`A file of ${input.id} does not match its SHA-256.`)}`,
   ];
 };
 
 const releaseCommit = (plan: InstallPlan): CommitInput => {
-  requirePlainFiles(
-    plan.release.files.map((file) => ({
-      path: file.name,
-      sha256: file.sha256,
-    })),
-  );
+  const files = plan.release.files.map((file) => ({
+    path: file.name,
+    sha256: file.sha256,
+  }));
+  requirePlainFiles(files);
   return {
     arrange: [],
     checksums: checksumLines([
-      ...plan.release.files.map((file) => ({
-        path: file.name,
-        sha256: file.sha256,
-      })),
+      ...files,
       ...plan.release.agent.files.map((file) => ({
         path: `${AGENT_DIRECTORY}/${file.path}`,
         sha256: file.sha256,
@@ -246,6 +305,7 @@ const runtimeCommit = (plan: InstallPlan): CommitInput => {
   const staging = stagingDirectory("runtime", plan.runtime.id);
   return {
     arrange: [
+      `no_link ${staging}/bin`,
       `mkdir -p ${staging}/bin`,
       `mv -f ${staging}/${RUNTIME_FILE} ${staging}/bin/${RUNTIME_FILE}`,
     ],
@@ -257,19 +317,27 @@ const runtimeCommit = (plan: InstallPlan): CommitInput => {
   };
 };
 
+/** Runs a pinned program, in a subshell, with no inherited Node.js options. */
+const cleanEnvironment = (command: string): string =>
+  `${UNSET_NODE_ENVIRONMENT}; ${command}`;
+
 /**
  * Moves verified staging directories into place (or re-verifies the ones
- * already there) and proves the pinned runtime runs the bundle.
+ * already there), records them in the manifest before anything runs them,
+ * and proves the pinned runtime runs the bundle.
  */
-export const renderCommitScript = (plan: InstallPlan): string =>
+export const renderCommitScript = (
+  step: LockedStep & { readonly plan: InstallPlan },
+): string =>
   [
-    ...prologue(plan.root),
-    `[ -d "$root/${LOCK}" ] || fail "The install lock is missing."`,
-    ...[releaseCommit(plan), runtimeCommit(plan)].flatMap((input) => [
+    ...lockedPrologue(step),
+    ...[releaseCommit(step.plan), runtimeCommit(step.plan)].flatMap((input) => [
+      ...expectChecksums(input),
       ...placeStaging(input),
       ...verifyPlaced(input),
     ]),
-    `version=$(${shellQuote(`${plan.runtime.directory}/bin/${RUNTIME_FILE}`)} ${shellQuote(`${plan.release.directory}/${BUNDLE_FILE}`)} --json version) || fail "The pinned runtime cannot run the bundle."`,
+    ...writeManifest(step.plan.stagedManifest),
+    `version=$(${cleanEnvironment(`${shellQuote(`${step.plan.runtime.directory}/bin/${RUNTIME_FILE}`)} ${shellQuote(`${step.plan.release.directory}/${BUNDLE_FILE}`)} --json version`)}) || fail "The pinned runtime cannot run the bundle."`,
     `printf 'version=%s\\n' "$version"`,
   ].join("\n");
 
@@ -332,22 +400,20 @@ const START_SERVICE = [
  * It restarts the unit when the unit changed or is not running, so a second
  * run with the same release changes nothing.
  */
-export const renderActivateScript = (input: {
-  readonly description: string;
-  readonly manifest: InstallManifest;
-  readonly root: string;
-  readonly service: ServiceDefinition;
-}): string =>
+export const renderActivateScript = (
+  step: LockedStep & {
+    readonly description: string;
+    readonly manifest: InstallManifest;
+    readonly service: ServiceDefinition;
+  },
+): string =>
   [
-    ...prologue(input.root),
-    ...verifyInstalled(activeRelease(input.manifest)),
-    ...writeLauncher(input.service),
-    ...writeUnit(input.service, input.description),
-    ...writeFile(
-      '"$root/install.json.maia-new"',
-      `${writeInstallManifest(input.manifest)}\n`,
-    ),
-    'mv -f "$root/install.json.maia-new" "$root/install.json"',
+    ...lockedPrologue(step),
+    ...verifyInstalled(activeRelease(step.manifest)),
+    ...unitLocation(step.service),
+    ...writeLauncher(step.service),
+    ...writeUnit(step.service, step.description),
+    ...writeManifest(step.manifest),
     ...START_SERVICE,
   ].join("\n");
 
@@ -379,22 +445,32 @@ const removeListed = (kind: Kind, ids: readonly string[]): readonly string[] =>
     return `if [ -L ${path} ]; then fail ${shellQuote(`${kind}/${id} is a symbolic link.`)}; elif [ -d ${path} ]; then rm -rf -- ${path}; printf 'removed=%s\\n' ${shellQuote(`${kind}/${id}`)}; fi`;
   });
 
+/** Leftovers of interrupted uploads, which carry Maia's staging prefix. */
+const REMOVE_STAGING =
+  'for staging in "$root"/versions/.staging-* "$root"/runtime/.staging-*; do if [ -L "$staging" ]; then rm -f -- "$staging"; elif [ -d "$staging" ]; then rm -rf -- "$staging"; fi; done';
+
 /**
- * Removes releases and runtimes the manifest no longer lists, and leftovers
- * of interrupted uploads; nothing else in the root.
+ * Removes releases and runtimes the final manifest drops, and leftovers of
+ * interrupted uploads, then writes that manifest; nothing else in the root.
+ * Until it ends, the manifest still lists what it removes.
  */
-export const renderPruneScript = (plan: InstallPlan): string =>
+export const renderPruneScript = (
+  step: LockedStep & { readonly plan: InstallPlan },
+): string =>
   [
-    ...prologue(plan.root),
-    ...removeListed("versions", plan.prune.releases),
-    ...removeListed("runtime", plan.prune.runtimes),
-    `rm -rf -- ${stagingDirectory("versions", plan.release.id)} ${stagingDirectory("runtime", plan.runtime.id)}`,
+    ...lockedPrologue(step),
+    ...removeListed("versions", step.plan.prune.releases),
+    ...removeListed("runtime", step.plan.prune.runtimes),
+    REMOVE_STAGING,
+    ...writeManifest(step.plan.manifest),
   ].join("\n");
 
+/** Stops the unit and refuses to touch its files while it still runs. */
 const removeUnit = (service: ServiceLocation): readonly string[] => [
   ...unitLocation(service),
   'if [ -e "$unit_path" ]; then',
   '  systemctl --user disable --now "$unit" 2>&1 || true',
+  '  if systemctl --user is-active --quiet "$unit"; then fail "$unit is still running; stop it before uninstalling."; fi',
   '  rm -f "$unit_path"',
   "  systemctl --user daemon-reload",
   '  systemctl --user reset-failed "$unit" 2>/dev/null || true',
@@ -405,10 +481,10 @@ const removeUnit = (service: ServiceLocation): readonly string[] => [
 const removeProfile = (service: ServiceLocation): readonly string[] => {
   const directory = shellQuote(service.workingDirectory);
   return [
-    'rm -f "$root/install.json"',
-    `if [ -L ${directory} ]; then fail "The profile directory is a symbolic link."; fi`,
+    `no_link "$root/profiles" ${directory}`,
     `if [ -d ${directory} ]; then rm -rf -- ${directory}; printf 'removed=%s\\n' ${directory}; fi`,
     'rmdir "$root/profiles" 2>/dev/null || true',
+    'rm -f "$root/install.json"',
   ];
 };
 
@@ -416,19 +492,14 @@ const removeProfile = (service: ServiceLocation): readonly string[] => {
  * The manifest that stays with the kept state: no active release and no
  * releases, the same profile, unit and root ownership.
  */
-const keepManifest = (manifest: InstallManifest): readonly string[] => [
-  ...writeFile(
-    '"$root/install.json.maia-new"',
-    `${writeInstallManifest({
-      createdRoot: manifest.createdRoot,
-      profile: manifest.profile,
-      releases: [],
-      schema: manifest.schema,
-      unit: manifest.unit,
-    })}\n`,
-  ),
-  'mv -f "$root/install.json.maia-new" "$root/install.json"',
-];
+const keepManifest = (manifest: InstallManifest): readonly string[] =>
+  writeManifest({
+    createdRoot: manifest.createdRoot,
+    profile: manifest.profile,
+    releases: [],
+    schema: manifest.schema,
+    unit: manifest.unit,
+  });
 
 const removeRoot = (manifest: InstallManifest): readonly string[] => [
   ...(manifest.createdRoot
@@ -438,35 +509,36 @@ const removeRoot = (manifest: InstallManifest): readonly string[] => [
 ];
 
 /**
- * Stops and removes the unit, then removes what the manifest lists. The
- * profile's state (the Node database and anything signed in on this Node)
- * stays with a manifest that records it, unless the caller purges; the root
- * goes when Maia created it and nothing else remains in it.
+ * Stops and removes the unit, then removes what the manifest lists and
+ * upload leftovers. The profile's state (the Node database and anything
+ * signed in on this Node) stays with a manifest that records it, unless the
+ * caller purges; the root goes when Maia created it and nothing else remains
+ * in it.
  */
-export const renderUninstallScript = (input: {
-  readonly location: ServiceLocation;
-  readonly manifest: InstallManifest;
-  readonly nonce: string;
-  readonly purge: boolean;
-  readonly root: string;
-}): string =>
+export const renderUninstallScript = (
+  step: LockedStep & {
+    readonly location: ServiceLocation;
+    readonly manifest: InstallManifest;
+    readonly purge: boolean;
+  },
+): string =>
   [
-    ...prologue(input.root),
-    ...lockLines(input.nonce),
-    ...removeUnit(input.location),
+    ...lockedPrologue(step),
+    ...removeUnit(step.location),
     ...removeListed(
       "versions",
-      input.manifest.releases.map((release) => release.id),
+      step.manifest.releases.map((release) => release.id),
     ),
     ...removeListed("runtime", [
-      ...new Set(input.manifest.releases.map((release) => release.runtime)),
+      ...new Set(step.manifest.releases.map((release) => release.runtime)),
     ]),
-    `rm -f ${shellQuote(input.location.launcherPath)}`,
+    REMOVE_STAGING,
+    `rm -f ${shellQuote(step.location.launcherPath)}`,
     'rm -rf -- "$root/run"',
     'rmdir "$root/versions" "$root/runtime" 2>/dev/null || true',
-    ...(input.purge
-      ? removeProfile(input.location)
-      : keepManifest(input.manifest)),
+    ...(step.purge
+      ? removeProfile(step.location)
+      : keepManifest(step.manifest)),
     RELEASE_LOCK,
-    ...removeRoot(input.manifest),
+    ...removeRoot(step.manifest),
   ].join("\n");

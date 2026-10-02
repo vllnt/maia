@@ -7,6 +7,7 @@ import { Effect, FileSystem, Schema, Stream } from "effect";
 import {
   type AgentPackage,
   type ArtifactFile,
+  checksumLines,
   HELPER_FILE,
   packageDigest,
   type ReleaseArtifacts,
@@ -118,6 +119,11 @@ const helperDigest = (manifest: ReleaseManifest) =>
 
 const MANAGED_WORKER_ENTRY = "dist/managed-worker/main.js";
 const MAX_PACKAGE_FILES = 4096;
+/**
+ * The commit and package-upload scripts embed the package's checksum list,
+ * and a remote script travels as one argument of at most 120 KiB in base64.
+ */
+const MAX_PACKAGE_CHECKSUM_BYTES = 48 * 1024;
 
 const packageRootOf = (bundlePath: string) =>
   Effect.gen(function* () {
@@ -156,7 +162,15 @@ const packageFiles = (root: string) =>
     const files = yield* Effect.forEach(candidates, (path) =>
       packageFile(root, path),
     );
-    return files.filter((file) => file !== undefined);
+    const regular = files.filter((file) => file !== undefined);
+    return Buffer.byteLength(checksumLines(regular)) >
+      MAX_PACKAGE_CHECKSUM_BYTES
+      ? yield* Effect.fail(
+          invalid(
+            "The @maiaos/agent package lists too many files for one remote install script.",
+          ),
+        )
+      : regular;
   });
 
 const packageFile = (root: string, path: string) =>

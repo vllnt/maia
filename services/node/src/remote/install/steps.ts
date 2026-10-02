@@ -20,6 +20,7 @@ import {
 import {
   type AgentPackage,
   type HostFacts,
+  type InstallLock,
   parseProbeOutput,
   renderBridgeScript,
   renderJournalScript,
@@ -119,26 +120,29 @@ export const lockNonce = Effect.forEach(Array.from({ length: 32 }), () =>
 );
 
 /**
- * Runs `use` while holding the root's install lock. The unlock step checks
- * the lock's nonce, and runs after failure or interruption too.
+ * Runs `use` while holding the root's install lock under a fresh nonce,
+ * which every locked step checks. Taking the lock fails when `install.json`
+ * is no longer what the probe read. The unlock step checks the nonce too,
+ * and runs after failure or interruption.
  */
 export const withInstallLock = <TValue, TError, TContext>(
-  root: string,
-  use: (owner: string) => Effect.Effect<TValue, TError, TContext>,
+  lock: InstallLock & { readonly root: string },
+  use: (nonce: string) => Effect.Effect<TValue, TError, TContext>,
 ): Effect.Effect<
   TValue,
   RemoteInstallError | TError,
   RemoteCommand | TContext
 > =>
   lockNonce.pipe(
-    Effect.flatMap((owner) =>
+    Effect.flatMap((nonce) =>
       Effect.acquireUseRelease(
-        runStep("Lock", renderLockScript(root, owner)),
-        () => use(owner),
+        runStep("Lock", renderLockScript({ ...lock, nonce })),
+        () => use(nonce),
         () =>
-          runStep("Unlock", renderUnlockScript(root, owner)).pipe(
-            Effect.ignore,
-          ),
+          runStep(
+            "Unlock",
+            renderUnlockScript({ nonce, root: lock.root }),
+          ).pipe(Effect.ignore),
       ),
     ),
   );
@@ -288,7 +292,7 @@ const failedUnit = (unitName: string) =>
     ),
   );
 
-const attemptReady = (service: ServiceDefinition) =>
+const attemptReady = (service: ServiceDefinition, version: string) =>
   Effect.gen(function* () {
     const state = yield* readServiceState(service.unitName);
     if (state.activeState === "failed") {
@@ -300,6 +304,14 @@ const attemptReady = (service: ServiceDefinition) =>
       );
     }
     const hello = yield* greet(service.launcherPath);
+    if (hello.version !== version) {
+      return yield* Effect.fail(
+        new RemoteInstallError({
+          code: "not_ready",
+          message: `The bridge serves maia-node ${hello.version}, not ${version}.`,
+        }),
+      );
+    }
     return hello.status.pid === state.mainPid &&
       hello.status.lifecycle === "ready"
       ? { hello, service: state }
@@ -338,12 +350,13 @@ const readyTimeout = (unitName: string) =>
 /**
  * Waits until systemd reports the unit active and the Node that answers
  * node.status through the SSH bridge is that unit's main process, ready and
- * under hard containment.
+ * under hard containment, with a bridge of the expected maia-node version.
  */
 export const awaitNodeReady = (
   service: ServiceDefinition,
+  version: string,
 ): Effect.Effect<ReadyReport, RemoteInstallError, RemoteCommand> =>
-  attemptReady(service).pipe(
+  attemptReady(service, version).pipe(
     Effect.retry({
       schedule: Schedule.spaced(Duration.seconds(1)),
       while: (error) => error._tag === "NotReadyYet",

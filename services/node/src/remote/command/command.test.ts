@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+
 import { Effect, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -10,6 +12,7 @@ import {
 
 import {
   localRemoteCommand,
+  MAX_ENCODED_SCRIPT_BYTES,
   RemoteCommand,
   sshRemoteCommand,
 } from "./command.js";
@@ -82,6 +85,18 @@ describe("local remote command", () => {
       ),
     );
     expect(error.reason).toBe("deadline_exceeded");
+  });
+
+  it("refuses a script too large for one remote argument before running it", async () => {
+    const marker = `${home.home}/ran`;
+    const script = `touch '${marker}'\n# ${"x".repeat(MAX_ENCODED_SCRIPT_BYTES)}`;
+    const error = await local(
+      Effect.flatMap(RemoteCommand, (command) =>
+        command.run(script).pipe(Effect.flip),
+      ),
+    );
+    expect(error.reason).toBe("script_too_large");
+    expect(existsSync(marker)).toBe(false);
   });
 });
 

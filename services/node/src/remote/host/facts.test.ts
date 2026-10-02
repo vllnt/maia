@@ -64,6 +64,10 @@ describe("probe output", () => {
       VPS_PROBE_OUTPUT.replace("user=ubuntu", "user=ub\u001Bu"),
     ],
     [
+      "a C1 control character",
+      VPS_PROBE_OUTPUT.replace("distro=", "distro=\u009B31m"),
+    ],
+    [
       "an unknown root state",
       VPS_PROBE_OUTPUT.replace("root_state=absent", "root_state=odd"),
     ],

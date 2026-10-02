@@ -2,10 +2,12 @@ import { Effect } from "effect";
 
 import type { RemoteCommand } from "../command/index.js";
 import {
+  assessRoot,
   currentManifest,
   type HostFacts,
   type InstallManifest,
   planRollback,
+  releaseVersionOf,
   renderActivateScript,
   renderUninstallScript,
   type RootSpec,
@@ -45,12 +47,30 @@ type Installed = {
 const notInstalled = (facts: HostFacts, message: string) =>
   new RemoteInstallError({ code: "not_installed", facts, message });
 
-/** Probes the host and requires a readable install of this profile. */
+const requireUsableRoot = (facts: HostFacts) => {
+  const blockers = assessRoot(facts);
+  return blockers.length === 0
+    ? Effect.succeed(facts)
+    : Effect.fail(
+        new RemoteInstallError({
+          blockers,
+          code: "blocked",
+          facts,
+          message: `${facts.root} is not a usable Maia root.`,
+        }),
+      );
+};
+
+/**
+ * Probes the host and requires a usable root inside the remote home that
+ * holds a readable install of this profile.
+ */
 const probeInstalled = (input: {
   readonly profile: string;
   readonly root: RootSpec;
 }): Effect.Effect<Installed, RemoteInstallError, RemoteCommand> =>
   probeHost(input).pipe(
+    Effect.flatMap(requireUsableRoot),
     Effect.flatMap((facts) => {
       const manifest = currentManifest(facts);
       if (manifest === undefined) {
@@ -75,16 +95,32 @@ const activateTarget = (
     readonly manifest: InstallManifest;
     readonly service: ServiceDefinition;
   },
-) =>
-  runStep(
+  nonce: string,
+) => {
+  const active = target.manifest.active ?? "";
+  return runStep(
     "Activate",
     renderActivateScript({
-      description: `Maia Node ${target.manifest.profile} ${target.manifest.active ?? ""}`,
+      description: `Maia Node ${target.manifest.profile} ${active}`,
       manifest: target.manifest,
+      nonce,
       root: installed.facts.root,
       service: target.service,
     }),
-  ).pipe(Effect.andThen(timed(awaitNodeReady(target.service))));
+  ).pipe(
+    Effect.andThen(
+      timed(awaitNodeReady(target.service, releaseVersionOf(active))),
+    ),
+  );
+};
+
+/** The lock for a step that changes an existing install: compare-and-set. */
+const lockOf = (installed: Installed) => ({
+  ...(installed.facts.manifest === undefined
+    ? {}
+    : { probedManifest: installed.facts.manifest }),
+  root: installed.facts.root,
+});
 
 /**
  * Points the service back at the previous release (its files stay installed
@@ -102,8 +138,9 @@ export const rollbackRemoteNode = (input: {
     if (target._tag === "Blocked") {
       return yield* Effect.fail(notInstalled(installed.facts, target.message));
     }
-    const [ready, readyMs] = yield* withInstallLock(installed.facts.root, () =>
-      activateTarget(installed, target),
+    const [ready, readyMs] = yield* withInstallLock(
+      lockOf(installed),
+      (nonce) => activateTarget(installed, target, nonce),
     );
     return {
       from: target.manifest.previous ?? "",
@@ -131,19 +168,20 @@ export const uninstallRemoteNode = (input: {
   readonly root: RootSpec;
 }): Effect.Effect<UninstallReport, RemoteInstallError, RemoteCommand> =>
   Effect.gen(function* () {
-    const { facts, manifest } = yield* probeInstalled(input);
+    const installed = yield* probeInstalled(input);
+    const { facts, manifest } = installed;
     const location = serviceLocation({
       home: facts.home,
       profile: manifest.profile,
       root: facts.root,
     });
-    const result = yield* withInstallLock(facts.root, (owner) =>
+    const result = yield* withInstallLock(lockOf(installed), (nonce) =>
       runStep(
         "Uninstall",
         renderUninstallScript({
           location,
           manifest,
-          nonce: owner,
+          nonce,
           purge: input.purge,
           root: facts.root,
         }),

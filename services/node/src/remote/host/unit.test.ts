@@ -34,6 +34,7 @@ describe("systemd user unit", () => {
         "LimitCORE=0",
         "KillMode=control-group",
         "Restart=on-failure",
+        "UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS",
         "WantedBy=default.target",
       ]),
     );
@@ -70,6 +71,7 @@ describe("bridge launcher", () => {
     expect(launcher.split("\n")).toEqual([
       "#!/bin/sh",
       `${MANAGED_HEADER}: the SSH stdio bridge to this Node.`,
+      "unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS",
       "export MAIA_HOME='/home/ubuntu/.maia'",
       "export PATH='/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin:/usr/local/bin:/usr/bin:/bin'",
       "export XDG_RUNTIME_DIR='/home/ubuntu/.maia/run'",

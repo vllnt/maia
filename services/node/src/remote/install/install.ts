@@ -87,13 +87,13 @@ const pendingUploads = (plan: InstallPlan): readonly Upload[] => [
 ];
 
 /** Uploads what the host lacks; the host checks each file on arrival. */
-export const uploadRelease = (plan: InstallPlan) =>
+export const uploadRelease = (plan: InstallPlan, nonce: string) =>
   Effect.forEach(
     pendingUploads(plan),
     (upload) =>
       uploadFile(
         `Upload ${upload.file.name}`,
-        renderUploadScript({ ...upload, root: plan.root }),
+        renderUploadScript({ ...upload, nonce, root: plan.root }),
         upload.file.source,
       ),
     { discard: true },
@@ -105,6 +105,7 @@ export const uploadRelease = (plan: InstallPlan) =>
             renderPackageUploadScript({
               agent: plan.release.agent,
               id: plan.release.id,
+              nonce,
               root: plan.root,
             }),
             plan.release.agent,
@@ -113,9 +114,12 @@ export const uploadRelease = (plan: InstallPlan) =>
     ),
   );
 
-/** Moves the upload into place and proves the runtime runs this bundle. */
-export const verifyRelease = (plan: InstallPlan) =>
-  runStep("Verify", renderCommitScript(plan)).pipe(
+/**
+ * Moves the upload into place, records it in the staged manifest, and
+ * proves the runtime runs this bundle.
+ */
+export const verifyRelease = (plan: InstallPlan, nonce: string) =>
+  runStep("Verify", renderCommitScript({ nonce, plan, root: plan.root })).pipe(
     Effect.flatMap((result) => {
       const output = Option.getOrUndefined(
         decodeVersionOutput(keyValues(result.stdout).get("version")),
@@ -131,13 +135,17 @@ export const verifyRelease = (plan: InstallPlan) =>
     }),
   );
 
-/** Writes launcher, unit and manifest, then starts or restarts the unit when needed. */
-export const activateRelease = (plan: InstallPlan) =>
+/**
+ * Writes launcher, unit and the active manifest (which still lists what
+ * pruning drops), then starts or restarts the unit when needed.
+ */
+export const activateRelease = (plan: InstallPlan, nonce: string) =>
   runStep(
     "Activate",
     renderActivateScript({
       description: `Maia Node ${plan.profile} ${plan.release.id}`,
-      manifest: plan.manifest,
+      manifest: plan.activeManifest,
+      nonce,
       root: plan.root,
       service: plan.service,
     }),
@@ -152,19 +160,42 @@ export const activateRelease = (plan: InstallPlan) =>
   );
 
 /** Removes the releases the plan drops and upload leftovers; returns what went. */
-export const pruneReleases = (plan: InstallPlan) =>
-  runStep("Prune", renderPruneScript(plan)).pipe(
+export const pruneReleases = (plan: InstallPlan, nonce: string) =>
+  runStep("Prune", renderPruneScript({ nonce, plan, root: plan.root })).pipe(
     Effect.map((result) => listedValues(result.stdout, "removed")),
   );
 
+/** How to recover from a release that runs but never became ready. */
+const recoveryFor = (plan: InstallPlan): string => {
+  const target = `${plan.host} --root ${plan.root} --profile ${plan.profile}`;
+  return plan.manifest.previous === undefined
+    ? `${plan.service.unitName} stays enabled on ${plan.release.id}; maia-node remote uninstall ${target} removes it.`
+    : `${plan.service.unitName} stays enabled on ${plan.release.id}; maia-node remote rollback ${target} returns to ${plan.manifest.previous}.`;
+};
+
+const awaitActivated = (plan: InstallPlan) =>
+  awaitNodeReady(plan.service, plan.release.maiaVersion).pipe(
+    Effect.mapError(
+      (error) =>
+        new RemoteInstallError({
+          code: error.code,
+          ...(error.detail === undefined ? {} : { detail: error.detail }),
+          message: error.message,
+          remedy: recoveryFor(plan),
+        }),
+    ),
+  );
+
 const applyPlan = (plan: InstallPlan) =>
-  withInstallLock(plan.root, () =>
+  withInstallLock({ ...plan.lock, root: plan.root }, (nonce) =>
     Effect.gen(function* () {
-      const [, uploadMs] = yield* timed(uploadRelease(plan));
-      const [, verifyMs] = yield* timed(verifyRelease(plan));
-      const [activation, activateMs] = yield* timed(activateRelease(plan));
-      const [ready, readyMs] = yield* timed(awaitNodeReady(plan.service));
-      const pruned = yield* pruneReleases(plan);
+      const [, uploadMs] = yield* timed(uploadRelease(plan, nonce));
+      const [, verifyMs] = yield* timed(verifyRelease(plan, nonce));
+      const [activation, activateMs] = yield* timed(
+        activateRelease(plan, nonce),
+      );
+      const [ready, readyMs] = yield* timed(awaitActivated(plan));
+      const pruned = yield* pruneReleases(plan, nonce);
       return {
         ...activation,
         pruned,

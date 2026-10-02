@@ -1,4 +1,5 @@
 import {
+  hasControlCharacter,
   PATH_SEGMENT_PATTERN,
   RELEASE_ID_PATTERN,
   shellQuote,
@@ -129,7 +130,7 @@ const SERVICE_LINES = [
   `p systemd_version "$(systemctl --version 2>/dev/null | sed -n '1s/^systemd \\([0-9][0-9]*\\).*/\\1/p')"`,
   'p systemd_user "$(systemctl --user is-system-running 2>/dev/null | head -n 1)"',
   'p linger "$(loginctl show-user "$uid" -p Linger --value 2>/dev/null | head -n 1)"',
-  'missing=""; for tool in base64 sha256sum mkdir mv rm cat chmod cmp systemctl; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done',
+  'missing=""; for tool in base64 sha256sum mkdir mv rm rmdir cat chmod cmp cut grep head ls tar tr systemctl; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done',
   'p missing_tools "${missing# }"',
   `p maia_units "$(systemctl --user list-units --all --plain --no-legend 'maia*' 2>/dev/null | awk '{ print $1 }' | tr '\\n' ' ')"`,
 ];
@@ -177,9 +178,6 @@ export const renderProbeScript = (input: {
     `root=${rootWord(input.root)}`,
     ...ROOT_LINES,
   ].join("\n");
-
-const hasControlCharacter = (value: string): boolean =>
-  Buffer.from(value, "utf8").some((byte) => byte < 0x20 || byte === 127);
 
 const addLine = (
   values: Map<string, string> | string,

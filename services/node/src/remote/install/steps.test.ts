@@ -104,7 +104,7 @@ describe("readiness over the bridge", () => {
   ).pipe(Effect.provide(platformLayer));
 
   it.live(
-    "accepts the unit's own Node and fails closed without hard containment",
+    "accepts the unit's own Node of the planned version and fails closed without hard containment",
     () =>
       Effect.gen(function* () {
         const hello = (yield* observedMode).hello;
@@ -125,8 +125,19 @@ describe("readiness over the bridge", () => {
             String(hello.status.pid),
           );
         });
+        const wrongVersion = yield* Effect.flip(
+          awaitNodeReady(service, "9.9.9").pipe(
+            Effect.provide(localHostLayer(home)),
+          ),
+        );
+        expect(wrongVersion).toMatchObject({
+          code: "not_ready",
+          message: `The bridge serves maia-node ${hello.version}, not 9.9.9.`,
+        });
         const outcome = yield* Effect.result(
-          awaitNodeReady(service).pipe(Effect.provide(localHostLayer(home))),
+          awaitNodeReady(service, hello.version).pipe(
+            Effect.provide(localHostLayer(home)),
+          ),
         );
         const mode = hello.status.processResources.capability.mode;
         if (mode === "hard_containment") {
@@ -176,7 +187,9 @@ describe("readiness over the bridge", () => {
           },
         };
         const error = yield* Effect.flip(
-          awaitNodeReady(service).pipe(Effect.provide(localHostLayer(failing))),
+          awaitNodeReady(service, "0.0.0").pipe(
+            Effect.provide(localHostLayer(failing)),
+          ),
         );
         expect(error).toMatchObject({
           code: "not_ready",

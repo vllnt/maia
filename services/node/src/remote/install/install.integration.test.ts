@@ -4,6 +4,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -52,14 +53,17 @@ const ROOT = { kind: "home", segments: [".maia"] } as const;
 let home: TestHome;
 let helperA: string;
 let helperB: string;
+let helperC: string;
 let maiaVersion: string;
 
 beforeAll(async () => {
   home = await makeTestHome();
   helperA = join(home.home, "helper-a");
   helperB = join(home.home, "helper-b");
+  helperC = join(home.home, "helper-c");
   await writeFile(helperA, "helper release A\n");
   await writeFile(helperB, "helper release B\n");
+  await writeFile(helperC, "helper release C\n");
   const manifest = await readFile(join(BIN, "maia-node.release.json"), "utf8");
   maiaVersion = /"version": "([^"]+)"/u.exec(manifest)?.[1] ?? "";
 });
@@ -110,13 +114,52 @@ const planFor = (helper: string) =>
       : yield* Effect.die(new Error(JSON.stringify(outcome.blockers)));
   });
 
+const lockOf = (plan: InstallPlan) => ({ ...plan.lock, root: plan.root });
+
 const stageAndActivate = (plan: InstallPlan) =>
-  withInstallLock(plan.root, () =>
-    uploadRelease(plan).pipe(
-      Effect.andThen(verifyRelease(plan)),
-      Effect.andThen(activateRelease(plan)),
+  withInstallLock(lockOf(plan), (nonce) =>
+    uploadRelease(plan, nonce).pipe(
+      Effect.andThen(verifyRelease(plan, nonce)),
+      Effect.andThen(activateRelease(plan, nonce)),
     ),
   );
+
+/** The whole install under one lock, as installRemoteNode runs it. */
+const installAndPrune = (plan: InstallPlan) =>
+  withInstallLock(lockOf(plan), (nonce) =>
+    uploadRelease(plan, nonce).pipe(
+      Effect.andThen(verifyRelease(plan, nonce)),
+      Effect.andThen(activateRelease(plan, nonce)),
+      Effect.andThen(Effect.promise(readManifest)),
+      Effect.flatMap((active: unknown) =>
+        pruneReleases(plan, nonce).pipe(
+          Effect.map((pruned) => ({ active, pruned })),
+        ),
+      ),
+    ),
+  );
+
+const readManifest = async (): Promise<unknown> =>
+  JSON.parse(await readFile(join(rootPath(), "install.json"), "utf8"));
+
+/** A tampered upload of `plan`'s helper, under the plan's own lock. */
+const uploadTampered = (plan: InstallPlan, source: string) => {
+  const file = plan.release.files[1];
+  if (file === undefined) throw new TypeError("missing helper");
+  return withInstallLock(lockOf(plan), (nonce) =>
+    uploadFile(
+      "Upload tampered",
+      renderUploadScript({
+        file,
+        id: plan.release.id,
+        kind: "versions",
+        nonce,
+        root: plan.root,
+      }),
+      source,
+    ),
+  ).pipe(Effect.flip);
+};
 
 const resetSystemctlLog = () => writeFile(join(home.home, "systemctl.log"), "");
 
@@ -131,6 +174,27 @@ const sha256 = (bytes: Buffer) =>
 describe("remote install steps on a local host", () => {
   let first: InstallPlan;
 
+  it("keeps a failed first install resumable with a seed manifest", async () => {
+    const plan = await run(planFor(helperA));
+    const seed = {
+      createdRoot: true,
+      profile: PROFILE,
+      releases: [],
+      schema: "maia.remote-install/v1",
+      unit: UNIT,
+    };
+    expect(plan.lock).toEqual({ seed });
+    expect(await run(uploadTampered(plan, helperB))).toMatchObject({
+      code: "step_failed",
+    });
+    expect(await readManifest()).toEqual(seed);
+    const facts = await run(factsNow());
+    expect(facts.rootState).toBe("maia");
+    const again = await run(planFor(helperA));
+    expect(again.mode).toBe("install");
+    expect(again.lock).toEqual({ probedManifest: facts.manifest });
+  });
+
   it("installs, verifies and starts a release, and records it", async () => {
     first = await run(planFor(helperA));
     expect(first.mode).toBe("install");
@@ -139,9 +203,8 @@ describe("remote install steps on a local host", () => {
       changed: true,
       restarted: true,
     });
-    expect(
-      JSON.parse(await readFile(join(rootPath(), "install.json"), "utf8")),
-    ).toEqual(first.manifest);
+    expect(await readManifest()).toEqual(first.activeManifest);
+    expect(first.activeManifest).toEqual(first.manifest);
     const unit = await readFile(first.service.unitPath, "utf8");
     expect(unit.split("\n")[0]).toBe(MANAGED_HEADER);
     expect(unit).toContain(`ExecStart=${first.service.execStart.join(" ")}`);
@@ -182,19 +245,7 @@ describe("remote install steps on a local host", () => {
 
   it("refuses an upload whose bytes do not match the plan", async () => {
     const plan = await run(planFor(helperB));
-    const file = plan.release.files[1];
-    if (file === undefined) throw new TypeError("missing helper");
-    const script = renderUploadScript({
-      file,
-      id: plan.release.id,
-      kind: "versions",
-      root: plan.root,
-    });
-    const error = await run(
-      withInstallLock(plan.root, () =>
-        uploadFile("Upload tampered", script, helperA),
-      ).pipe(Effect.flip),
-    );
+    const error = await run(uploadTampered(plan, helperA));
     expect(error).toMatchObject({ code: "step_failed" });
     expect(error.detail).toContain("does not match its SHA-256");
     const staging = join(rootPath(), "versions", `.staging-${plan.release.id}`);
@@ -210,17 +261,7 @@ describe("remote install steps on a local host", () => {
     await mkdir(elsewhere, { recursive: true });
     await rm(staging, { force: true, recursive: true });
     await symlink(elsewhere, staging);
-    const script = renderUploadScript({
-      file,
-      id: plan.release.id,
-      kind: "versions",
-      root: plan.root,
-    });
-    const error = await run(
-      withInstallLock(plan.root, () =>
-        uploadFile("Upload into a link", script, helperB),
-      ).pipe(Effect.flip),
-    );
+    const error = await run(uploadTampered(plan, helperB));
     expect(error.detail).toContain("is a symbolic link");
     expect(await readdir(elsewhere)).toEqual([]);
     await rm(staging);
@@ -230,21 +271,62 @@ describe("remote install steps on a local host", () => {
     const second = await run(planFor(helperB));
     expect(second.mode).toBe("upgrade");
     expect(second.runtime.upload).toBe(false);
-    await run(stageAndActivate(second));
-    expect(await run(pruneReleases(second))).toEqual([]);
-    const rollback = planRollback(await run(factsNow()));
+    const { pruned } = await run(installAndPrune(second));
+    expect(pruned).toEqual([]);
+    const facts = await run(factsNow());
+    const rollback = planRollback(facts);
     if (rollback._tag !== "Ready") throw new TypeError(rollback.message);
     expect(rollback.manifest.active).toBe(first.release.id);
-    const script = renderActivateScript({
-      description: "rollback",
-      manifest: rollback.manifest,
-      root: second.root,
-      service: rollback.service,
-    });
-    await run(withInstallLock(second.root, () => runStep("Rollback", script)));
+    await run(
+      withInstallLock(
+        { probedManifest: facts.manifest ?? "", root: second.root },
+        (nonce) =>
+          runStep(
+            "Rollback",
+            renderActivateScript({
+              description: "rollback",
+              manifest: rollback.manifest,
+              nonce,
+              root: second.root,
+              service: rollback.service,
+            }),
+          ),
+      ),
+    );
     expect(await readFile(second.service.unitPath, "utf8")).toContain(
       `/versions/${first.release.id}/maia-node.mjs`,
     );
+  });
+
+  it("lists a dropped release until pruning removes it", async () => {
+    const third = await run(planFor(helperC));
+    expect(third.manifest.previous).toBe(first.release.id);
+    expect(third.prune.releases).toHaveLength(1);
+    const [dropped] = third.prune.releases;
+    const { active, pruned } = await run(installAndPrune(third));
+    expect(active).toEqual(third.activeManifest);
+    expect(
+      third.activeManifest.releases.map((release) => release.id),
+    ).toContain(dropped);
+    expect(pruned).toEqual([`versions/${dropped ?? ""}`]);
+    expect(await readManifest()).toEqual(third.manifest);
+    expect(await readdir(join(rootPath(), "versions"))).not.toContain(dropped);
+  });
+
+  it("refuses to take the lock when install.json changed since the probe", async () => {
+    const plan = await run(planFor(helperA));
+    const before = await readFile(join(rootPath(), "install.json"), "utf8");
+    const changed = { ...JSON.parse(before), previous: undefined };
+    await writeFile(
+      join(rootPath(), "install.json"),
+      `${JSON.stringify(changed)}\n`,
+    );
+    const error = await run(
+      withInstallLock(lockOf(plan), () => Effect.void).pipe(Effect.flip),
+    );
+    expect(error.detail).toContain("changed since the probe");
+    expect(await readdir(rootPath())).not.toContain(".install-lock");
+    await writeFile(join(rootPath(), "install.json"), before);
   });
 
   it("never overwrites a unit file Maia does not manage", async () => {
@@ -252,22 +334,45 @@ describe("remote install steps on a local host", () => {
     const original = await readFile(plan.service.unitPath, "utf8");
     const foreign = "[Service]\nExecStart=/bin/true\n";
     await writeFile(plan.service.unitPath, foreign);
+    const launcher = await readFile(plan.service.launcherPath, "utf8");
     const error = await run(
-      withInstallLock(plan.root, () => activateRelease(plan)).pipe(Effect.flip),
+      withInstallLock(lockOf(plan), (nonce) =>
+        activateRelease(plan, nonce),
+      ).pipe(Effect.flip),
     );
     expect(error.detail).toContain("has no Maia header");
     expect(await readFile(plan.service.unitPath, "utf8")).toBe(foreign);
+    expect(await readFile(plan.service.launcherPath, "utf8")).toBe(launcher);
     await writeFile(plan.service.unitPath, original);
   });
 
   it("refuses a second install while the lock is held", async () => {
+    const plan = await run(planFor(helperA));
     const error = await run(
-      withInstallLock(first.root, () =>
-        withInstallLock(first.root, () => Effect.void),
+      withInstallLock(lockOf(plan), () =>
+        withInstallLock(lockOf(plan), () => Effect.void),
       ).pipe(Effect.flip),
     );
     expect(error.detail).toContain("Another install holds");
     expect(await readdir(rootPath())).not.toContain(".install-lock");
+  });
+
+  it("refuses to uninstall through a linked versions directory", async () => {
+    const versions = join(rootPath(), "versions");
+    const moved = join(home.home, "versions-moved");
+    await rename(versions, moved);
+    await symlink(moved, versions);
+    const error = await run(
+      uninstallRemoteNode({ profile: PROFILE, purge: false, root: ROOT }).pipe(
+        Effect.flip,
+      ),
+    );
+    expect(error.detail).toContain("versions is a symbolic link");
+    const kept = await readdir(moved);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(await readdir(rootPath())).not.toContain(".install-lock");
+    await rm(versions);
+    await rename(moved, versions);
   });
 
   it("uninstalls what it installed and keeps the state and foreign files", async () => {

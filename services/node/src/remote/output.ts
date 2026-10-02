@@ -10,6 +10,7 @@ import {
   type InstallPlan,
   planInstall,
   type RootSpec,
+  withoutTerminalControls,
 } from "./host/index.js";
 import {
   installRemoteNode,
@@ -51,6 +52,12 @@ type ReplyEffect = Effect.Effect<
   RemoteInstallError,
   ChildProcessSpawner | FileSystem.FileSystem | RemoteCommand
 >;
+
+/**
+ * Human text may quote what a remote host printed, so every control
+ * character but tab and newline becomes `?` before it reaches a terminal.
+ */
+const printable = withoutTerminalControls;
 
 const mebibytes = (bytes: number): string =>
   `${(bytes / 1_048_576).toFixed(1)} MiB`;
@@ -220,7 +227,7 @@ export const writeReply = (
   io.stdout(
     json
       ? `${JSON.stringify({ ok: reply.code === EXIT_OK, result: reply.result })}\n`
-      : reply.human,
+      : printable(reply.human),
   );
   return reply.code;
 };
@@ -243,6 +250,7 @@ const failureJson = (error: RemoteInstallError, code: number): string =>
     ...(error.blockers === undefined ? {} : { blockers: error.blockers }),
     ...(error.detail === undefined ? {} : { detail: error.detail }),
     ...(error.facts === undefined ? {} : { facts: error.facts }),
+    ...(error.remedy === undefined ? {} : { remedy: error.remedy }),
   })}\n`;
 
 const failureText = (error: RemoteInstallError): string =>
@@ -252,6 +260,7 @@ const failureText = (error: RemoteInstallError): string =>
     ...(error.detail === undefined || error.detail === ""
       ? []
       : [error.detail]),
+    ...(error.remedy === undefined ? [] : [error.remedy]),
     "",
   ].join("\n");
 
@@ -262,6 +271,6 @@ export const writeFailure = (
   error: RemoteInstallError,
 ): number => {
   const code = exitCodeFor(error);
-  io.stderr(json ? failureJson(error, code) : failureText(error));
+  io.stderr(json ? failureJson(error, code) : printable(failureText(error)));
   return code;
 };

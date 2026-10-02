@@ -17,4 +17,6 @@ export class RemoteInstallError extends Data.TaggedError("RemoteInstallError")<{
   readonly detail?: string;
   readonly facts?: HostFacts;
   readonly message: string;
+  /** The command that recovers, when the step changed the host before it failed. */
+  readonly remedy?: string;
 }> {}

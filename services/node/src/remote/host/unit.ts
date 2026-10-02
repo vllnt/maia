@@ -2,6 +2,12 @@ import { MANAGED_HEADER } from "./facts.js";
 import type { ServiceDefinition } from "./plan.js";
 import { isPlainAbsolutePath, PROFILE_PATTERN, shellQuote } from "./quote.js";
 
+/** Node.js variables a login or user-manager environment could inject. */
+const NODE_ENVIRONMENT = ["NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS"];
+
+/** The shell line that drops them before the pinned runtime runs. */
+export const UNSET_NODE_ENVIRONMENT = `unset ${NODE_ENVIRONMENT.join(" ")}`;
+
 /**
  * Directives for the user service. `Delegate=yes` with `DelegateSubgroup=node`
  * hands the Node a cgroup subtree for its process host, as the Linux host
@@ -25,6 +31,7 @@ const SERVICE_DIRECTIVES = [
   "RestrictRealtime=yes",
   "RestrictSUIDSGID=yes",
   "SystemCallArchitectures=native",
+  `UnsetEnvironment=${NODE_ENVIRONMENT.join(" ")}`,
 ] as const;
 
 const ENVIRONMENT_NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/u;
@@ -87,7 +94,8 @@ export const renderUnit = (
 /**
  * `profiles/<name>/bridge`: the remote end of the SSH stdio bridge. It runs
  * the same runtime, release and environment as the unit, so it reads the
- * running Node's own descriptor and credential; neither leaves the host.
+ * running Node's own descriptor and credential; neither leaves the host. It
+ * drops the Node.js variables the SSH login may set.
  */
 export const renderLauncher = (service: ServiceDefinition): string => {
   requireRenderable(service);
@@ -97,6 +105,7 @@ export const renderLauncher = (service: ServiceDefinition): string => {
   return [
     "#!/bin/sh",
     `${MANAGED_HEADER}: the SSH stdio bridge to this Node.`,
+    UNSET_NODE_ENVIRONMENT,
     ...service.environment.map(
       ([name, value]) => `export ${name}=${shellQuote(value)}`,
     ),
