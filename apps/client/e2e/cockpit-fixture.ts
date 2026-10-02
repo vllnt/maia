@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 import type { Page } from "@playwright/test";
@@ -44,13 +45,34 @@ export const DOUBLE_FIXTURE: CockpitFixture = {
 const browser = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({ catch: (error) => error, try: run });
 
-/** Installs the inert synthetic Node before the exported client loads. */
+/** The operations the Desktop bridge admits, read from its Rust table. */
+const exposedByBridge = browser(() =>
+  readFile(
+    new URL("../../desktop/src-tauri/src/node_methods.rs", import.meta.url),
+    "utf8",
+  ),
+).pipe(
+  Effect.map((source) =>
+    [...source.matchAll(/\("([a-z][a-z0-9.-]+)", DesktopRisk::/gu)].map(
+      (match) => match[1] ?? "",
+    ),
+  ),
+);
+
+/**
+ * Installs the inert synthetic Node before the exported client loads. Like
+ * the bridge, it refuses any operation the bridge does not expose.
+ */
 export const installCockpitFixture = (page: Page, fixture: CockpitFixture) =>
   Effect.gen(function* () {
+    const exposed = yield* exposedByBridge;
     yield* browser(() =>
-      page.addInitScript((config) => {
-        Reflect.set(globalThis, "__COCKPIT_FIXTURE__", config);
-      }, fixture),
+      page.addInitScript(
+        (config) => {
+          Reflect.set(globalThis, "__COCKPIT_FIXTURE__", config);
+        },
+        { ...fixture, exposed },
+      ),
     );
     yield* browser(() =>
       page.addInitScript({

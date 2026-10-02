@@ -187,3 +187,20 @@ void test("choosing a launcher result narrows, opens or runs, and closes the lau
   });
   assert.deepEqual(command.overlay, { kind: "new" });
 });
+
+void test("a running batch keeps its sheet: nothing closes or replaces it", () => {
+  const busy = run([
+    { command: "session.bulkCreate", ids, type: "command" },
+    { busy: true, type: "creation-busy" },
+    { command: "overlay.close", ids, type: "command" },
+    { command: "launcher.open", ids, type: "command" },
+    { type: "overlay" },
+  ]);
+  assert.deepEqual(busy.overlay, { kind: "bulk" });
+  assert.match(busy.notice ?? "", /stays open until every item settles/u);
+  const settled = reduceCockpitUi(
+    reduceCockpitUi(busy, { busy: false, type: "creation-busy" }),
+    { command: "overlay.close", ids, type: "command" },
+  );
+  assert.equal(settled.overlay, undefined);
+});

@@ -86,17 +86,21 @@ function CoordinatorChat({ children }: { readonly children: ReactNode }) {
   );
 }
 
+const ignoreEscape = (): undefined => undefined;
+
 function CompactDrawer({
   accessibilityLabel,
   align,
   children,
   closeLabel,
+  escapeCloses = true,
   onClose,
 }: {
   readonly accessibilityLabel: string;
   readonly align: "end" | "full" | "start";
   readonly children: ReactNode;
   readonly closeLabel: string;
+  readonly escapeCloses?: boolean;
   readonly onClose: () => void;
 }) {
   const dismiss = <View flex={1} />;
@@ -114,7 +118,7 @@ function CompactDrawer({
     <Modal
       {...semanticLabelProps(accessibilityLabel)}
       animationType="fade"
-      onRequestClose={onClose}
+      onRequestClose={escapeCloses ? onClose : ignoreEscape}
       transparent
       visible
     >
@@ -162,12 +166,14 @@ function WorkToggle({
   );
 }
 
+/** Escape stays with the cockpit (back from a Session); the button closes. */
 function WorkSheet({ onClose }: { readonly onClose: () => void }) {
   return (
     <CompactDrawer
       accessibilityLabel="Work"
       align="full"
       closeLabel="Close work"
+      escapeCloses={false}
       onClose={onClose}
     >
       <View flex={1} minHeight={0} width="100%">

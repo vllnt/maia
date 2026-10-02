@@ -4,7 +4,7 @@
 // every request in `globalThis.__COCKPIT__.calls`. Never part of the product.
 /** @typedef {Record<string, unknown>} CockpitParameters */
 /** @typedef {{ messageId: string, payload: { method: string, parameters: CockpitParameters } }} CockpitEnvelope */
-/** @typedef {{ connections: number, failEvery: number, maxConcurrent: number, projectsPerWorkspace: number, sessionsPerProject: number, turnsPerSession: number, workspaces: number }} CockpitConfig */
+/** @typedef {{ connections: number, exposed: string[], failEvery: number, maxConcurrent: number, projectsPerWorkspace: number, sessionsPerProject: number, turnsPerSession: number, workspaces: number }} CockpitConfig */
 /** @typedef {{ createdAt: string, executor: { connectionId: string, kind: string }, id: string, projectId: string, revision: string, schemaVersion: number, state: string, updatedAt: string, workspaceId: string, workspaceRevision: string }} CockpitSession */
 /** @typedef {{ createdAt: string, id: string, input: { text: string, type: string }, responseText?: string, revision: string, schemaVersion: number, sessionId: string, sessionRevision: string, state: string, updatedAt: string }} CockpitTurn */
 (() => {
@@ -558,8 +558,14 @@
       if (accepted.has(command)) return Promise.resolve(true);
       if (command === "node_status")
         return Promise.resolve(status(parameters.envelope));
-      if (command === "terminal_request" || command === "node_request")
+      if (command === "terminal_request" || command === "node_request") {
+        const { method } = parameters.envelope.payload;
+        if (!config.exposed.includes(method))
+          return Promise.reject(
+            new Error(`request_denied: ${method} is not exposed.`),
+          );
         return Promise.resolve(answer(parameters.envelope));
+      }
       return Promise.reject(new Error("Synthetic unavailable"));
     },
     transformCallback: () => {

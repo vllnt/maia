@@ -94,7 +94,10 @@ test("@desktop keyboard triage walks attention by exact ID and confirms a stop",
   const confirm = page.getByRole("dialog", { name: "Stop Session" });
   await expect(
     confirm.getByText(
-      new RegExp(`Stop ${sessionId} in Project \\d+ at revision 3\\.`, "u"),
+      new RegExp(
+        `Stop ${sessionId} in Project \\d+ at revision 3 \\(command command_[0-9a-f]+\\)\\.`,
+        "u",
+      ),
     ),
   ).toBeVisible();
   expect(await mutations(page)).toEqual([]);
@@ -174,9 +177,6 @@ test("@desktop bulk create previews the exact list, confirms once and reports ea
     name: "Create Sessions from task lines",
   });
   await sheet.getByRole("button", { exact: true, name: "Project 1" }).click();
-  await expect(
-    sheet.getByText(/Execution Workspace: workspace_1\./u),
-  ).toBeVisible();
   await sheet
     .getByRole("button", { name: /^account-0 \(enabled, max 2\)$/u })
     .click();
@@ -189,6 +189,19 @@ test("@desktop bulk create previews the exact list, confirms once and reports ea
   ).toBeVisible();
   await expect(
     sheet.getByText(/runs at most 2 Sessions at once/u),
+  ).toBeVisible();
+  await Promise.all(
+    [
+      "Project: Project 1 (project_1)",
+      "Execution Workspace: main (workspace_1)",
+      "Executor: Codex",
+      "Account: account-0 (connection_0)",
+    ].map((line) =>
+      expect(sheet.getByText(line, { exact: true })).toBeVisible(),
+    ),
+  );
+  await expect(
+    sheet.getByText(/^Confirm before .+; the preview expires then\.$/u),
   ).toBeVisible();
   await expect(sheet.getByText("2. Update docs")).toBeVisible();
   expect(await mutations(page)).toEqual([]);
@@ -308,5 +321,33 @@ test("@mobile the work sheet triages by touch and opens a Session", async ({
   await sheet.getByRole("button", { exact: true, name: "Back" }).click();
   await sheet.getByRole("button", { exact: true, name: "Close work" }).click();
   await expect(sheet).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("@desktop keyboard triage works inside the compact Work sheet", async ({
+  page,
+}) => {
+  await run(page);
+  const errors = watchErrors(page);
+  await page.setViewportSize({ height: 900, width: 900 });
+  await page.goto("/");
+  await page.getByRole("button", { exact: true, name: "Work" }).click();
+  const sheet = page.getByRole("dialog", { name: "Work" });
+  const attention = sheet.getByRole("button", {
+    name: /^Needs attention \d+$/u,
+  });
+  await attention.click();
+  await page.keyboard.press("j");
+  const row = sheet.locator('[aria-label$=", selected"]');
+  await expect(row).toBeFocused();
+  const label = (await row.getAttribute("aria-label")) ?? "";
+  const sessionId = /(session_\d+_\d+)/u.exec(label)?.[1] ?? "";
+  await page.keyboard.press("Enter");
+  await expect(sheet.getByRole("heading", { level: 3 })).toBeFocused();
+  await expect(
+    sheet.getByText(new RegExp(`^${sessionId} · revision`, "u")),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet.locator(`[aria-label="${label}"]`)).toBeFocused();
   expect(errors).toEqual([]);
 });
