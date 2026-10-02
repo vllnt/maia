@@ -162,6 +162,41 @@ export const portLeaseSamples = (context) => {
 };
 
 /**
+ * One cold start of the managed Pi worker, spawn to `initialized`, from the
+ * Node package's `benchmark:pi-worker-start` script.
+ * @param {RunContext} context @returns {ReadonlyArray<Sample>}
+ */
+export const piWorkerStartSamples = (context) => {
+  const metric = "agent.worker.cold_start.ms";
+  const worker = join(
+    context.root,
+    "packages/agent/dist/managed-worker/main.js",
+  );
+  if (!existsSync(worker))
+    return [
+      unavailable(
+        metric,
+        "packages/agent/dist is missing; run pnpm build, or pass --build",
+      ),
+    ];
+  const { output } = timed(context, {
+    arguments: ["run", "benchmark:pi-worker-start"],
+    command: "pnpm",
+    cwd: join(context.root, "services/node"),
+    timeout: 3 * minute,
+  });
+  const value = jsonLines(output).find((line) => line.metric === metric)?.value;
+  return [
+    typeof value === "number"
+      ? { metric, value }
+      : unavailable(
+          metric,
+          `benchmark:pi-worker-start printed no value: ${lastLine(output)}`,
+        ),
+  ];
+};
+
+/**
  * S20: the hold scope's tests print their admission and fence latencies, in
  * process and over HTTP from the built CLI.
  * @param {RunContext} context @returns {ReadonlyArray<Sample>}

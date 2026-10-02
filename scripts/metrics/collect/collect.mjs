@@ -24,7 +24,13 @@ import {
 import { summarize } from "../statistics/index.mjs";
 import { renderSnapshotTable } from "../verdict/index.mjs";
 
-import { baselineCounts, dependencyCounts, testCounts } from "./health.mjs";
+import { coverageMeasurements } from "./coverage.mjs";
+import {
+  baselineCounts,
+  dependencyCounts,
+  ledgerCounts,
+  testCounts,
+} from "./health.mjs";
 import {
   isInterruption,
   throwIfInterrupted,
@@ -36,6 +42,7 @@ import {
   holdSamples,
   nodeStartupSamples,
   observationSamples,
+  piWorkerStartSamples,
   portLeaseSamples,
 } from "./runtime.mjs";
 import {
@@ -70,12 +77,14 @@ import {
 
 /** @type {Readonly<Record<Suite, ReadonlyArray<Collector>>>} */
 export const suiteCollectors = Object.freeze({
+  coverage: [{ exact: coverageMeasurements }],
   dx: [{ runs: 1, sample: developerLoopSamples, warmup: false }],
   health: [
     {
       exact: ({ root, workspaces }) => [
         ...dependencyCounts(root, workspaces),
         ...baselineCounts(root),
+        ...ledgerCounts(root, workspaces),
         ...testCounts(root, workspaces),
       ],
     },
@@ -84,6 +93,7 @@ export const suiteCollectors = Object.freeze({
     { runs: 1, sample: nodeStartupSamples, warmup: false },
     { runs: 1, sample: portLeaseSamples, warmup: false },
     { runs: 1, sample: holdSamples, warmup: false },
+    { runs: 3, sample: piWorkerStartSamples, warmup: false },
   ],
   observation: [{ runs: 1, sample: observationSamples, warmup: false }],
   size: [

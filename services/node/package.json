@@ -43,6 +43,7 @@
     "node": "24.19.0"
   },
   "scripts": {
+    "benchmark:pi-worker-start": "node scripts/pi-worker-cold-start.mjs",
     "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node scripts/build-executable.mjs",
     "lint": "eslint src scripts --max-warnings 0",
     "test": "vitest run --maxWorkers=2 src scripts",

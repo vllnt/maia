@@ -10,7 +10,7 @@
  */
 
 /**
- * @typedef {"dx" | "health" | "node" | "observation" | "size" | "startup"} Suite
+ * @typedef {"coverage" | "dx" | "health" | "node" | "observation" | "size" | "startup"} Suite
  * @typedef {"bytes" | "count" | "min" | "ms" | "percent" | "s"} Unit
  * @typedef {"higher" | "lower"} Direction
  * @typedef {"exact" | "timing"} Noise
@@ -49,6 +49,7 @@ export const suites = Object.freeze([
   "startup",
   "node",
   "observation",
+  "coverage",
   "dx",
 ]);
 
@@ -59,9 +60,11 @@ export const defaultSuites = Object.freeze(
 
 /** @type {Readonly<Record<Suite, string>>} */
 export const suiteDescriptions = Object.freeze({
+  coverage:
+    "line and branch coverage per package (every test suite, several minutes)",
   dx: "developer loop durations (check:quality, tooling tests, typecheck per package)",
   health: "codebase health counts (dependencies, baselines, tests)",
-  node: "existing Node benchmarks (startup budget, port lease, hold admission)",
+  node: "existing Node benchmarks (startup budget, port lease, hold admission, Pi worker start)",
   observation: "the S12a observation benchmark (about four minutes)",
   size: "artifact, package, bundle, declaration and install sizes",
   startup: "CLI cold start",
@@ -255,23 +258,32 @@ const healthMetrics = [
     status: "planned",
   }),
   count("tests.owned_mocks", {
-    description: "Mocks of owned code outside the allow-list (R0b TQ0, TQ1)",
+    description:
+      "Owned-module mocks and owned double casts in the test-quality baseline (R0b TQ0, TQ1)",
     owner: owners,
-    status: "planned",
     subject: "package",
   }),
   count("effect.gaps", {
-    description: "Non-Effect orchestration outside boundary adapters (R0b EF1)",
+    description:
+      "Effect-boundary baseline occurrences outside the adapter allow-list (R0b EF2)",
     owner: owners,
-    status: "planned",
     subject: "package",
   }),
   count("coverage.lines", {
-    description: "Line coverage per package (R0b TQ0, TQ2)",
+    description: "Line coverage of the files a package's tests load (R0b TQ0)",
     direction: "higher",
     owner: owners,
-    status: "planned",
     subject: "package",
+    suite: "coverage",
+    unit: "percent",
+  }),
+  count("coverage.branches", {
+    description:
+      "Branch coverage of the files a package's tests load (R0b TQ0)",
+    direction: "higher",
+    owner: owners,
+    subject: "package",
+    suite: "coverage",
     unit: "percent",
   }),
 ];
@@ -334,6 +346,12 @@ const runtimeMetrics = [
   timing("hold.fence.p95.ms", {
     description: "S20 stop fence including runtime end, p95 of 30 trials",
     owner: node,
+  }),
+  timing("agent.worker.cold_start.ms", {
+    description:
+      "Managed Pi worker spawn to its initialized event, median of 3 cold starts",
+    owner: "packages/agent",
+    warn: durationTiming,
   }),
   timing("observation.commit_to_subscriber.p95.ms", {
     description: "S12a commit to subscriber after idle gaps, p95 of 100",

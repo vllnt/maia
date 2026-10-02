@@ -16,6 +16,7 @@ the policy that fails or warns is the same locally and in CI.
 ```sh
 pnpm metrics                                # size, health, startup -> .artifacts/metrics/<sha>.json
 pnpm metrics --suite node,observation       # the existing Node benchmarks (minutes)
+pnpm coverage                               # line and branch coverage per package (minutes)
 pnpm metrics --suite all --build            # every suite, after building
 pnpm metrics:compare                        # HEAD against its merge base with origin/main, same machine
 pnpm metrics:compare --base origin/main~3 --runs 20
@@ -81,21 +82,20 @@ change is also significant (p < 0.01) on one machine, and never fails.
 
 ### Suite `health`
 
-| Metric                                 | Measures                                                               | Owner           | Unit    | Better | Noise | Warn       | Fail |
-| -------------------------------------- | ---------------------------------------------------------------------- | --------------- | ------- | ------ | ----- | ---------- | ---- |
-| `dependencies.production` per package  | dependencies and optionalDependencies of a package                     | package owners  | count   | lower  | exact | +1         | +1   |
-| `dependencies.development` per package | devDependencies of a package                                           | package owners  | count   | lower  | exact | +1         | +1   |
-| `source.baseline.entries`              | (rule, path) entries in the source-organization baseline               | quality tooling | count   | lower  | exact | +1         | +1   |
-| `source.baseline.occurrences`          | Violations the source-organization baseline suppresses                 | quality tooling | count   | lower  | exact | +1         | +1   |
-| `lint.baseline.findings`               | Legacy lint-policy findings in the baseline                            | quality tooling | count   | lower  | exact | +1         | +1   |
-| `tests.files` per package              | Test files of a package                                                | package owners  | count   | higher | exact | +1         |      |
-| `tests.declared` per package           | Test cases declared in source (test( and it( calls)                    | package owners  | count   | higher | exact | +1         |      |
-| `tests.skipped` per package            | Skipped and todo tests declared in source                              | package owners  | count   | lower  | exact | +1         |      |
-| `tests.conditional` per package        | Tests that run under a condition (runIf, skipIf, skip: <expression>)   | package owners  | count   | lower  | exact | +1         |      |
-| `tests.flaky.known`                    | Tests named as flaky with their cause (R0b TQ0) (planned)              | package owners  | count   | lower  | exact | +1         |      |
-| `tests.owned_mocks` per package        | Mocks of owned code outside the allow-list (R0b TQ0, TQ1) (planned)    | package owners  | count   | lower  | exact | +1         |      |
-| `effect.gaps` per package              | Non-Effect orchestration outside boundary adapters (R0b EF1) (planned) | package owners  | count   | lower  | exact | +1         |      |
-| `coverage.lines` per package           | Line coverage per package (R0b TQ0, TQ2) (planned)                     | package owners  | percent | higher | exact | +1 percent |      |
+| Metric                                 | Measures                                                                              | Owner           | Unit  | Better | Noise | Warn | Fail |
+| -------------------------------------- | ------------------------------------------------------------------------------------- | --------------- | ----- | ------ | ----- | ---- | ---- |
+| `dependencies.production` per package  | dependencies and optionalDependencies of a package                                    | package owners  | count | lower  | exact | +1   | +1   |
+| `dependencies.development` per package | devDependencies of a package                                                          | package owners  | count | lower  | exact | +1   | +1   |
+| `source.baseline.entries`              | (rule, path) entries in the source-organization baseline                              | quality tooling | count | lower  | exact | +1   | +1   |
+| `source.baseline.occurrences`          | Violations the source-organization baseline suppresses                                | quality tooling | count | lower  | exact | +1   | +1   |
+| `lint.baseline.findings`               | Legacy lint-policy findings in the baseline                                           | quality tooling | count | lower  | exact | +1   | +1   |
+| `tests.files` per package              | Test files of a package                                                               | package owners  | count | higher | exact | +1   |      |
+| `tests.declared` per package           | Test cases declared in source (test( and it( calls)                                   | package owners  | count | higher | exact | +1   |      |
+| `tests.skipped` per package            | Skipped and todo tests declared in source                                             | package owners  | count | lower  | exact | +1   |      |
+| `tests.conditional` per package        | Tests that run under a condition (runIf, skipIf, skip: <expression>)                  | package owners  | count | lower  | exact | +1   |      |
+| `tests.flaky.known`                    | Tests named as flaky with their cause (R0b TQ0) (planned)                             | package owners  | count | lower  | exact | +1   |      |
+| `tests.owned_mocks` per package        | Owned-module mocks and owned double casts in the test-quality baseline (R0b TQ0, TQ1) | package owners  | count | lower  | exact | +1   |      |
+| `effect.gaps` per package              | Effect-boundary baseline occurrences outside the adapter allow-list (R0b EF2)         | package owners  | count | lower  | exact | +1   |      |
 
 ### Suite `startup`
 
@@ -106,18 +106,19 @@ change is also significant (p < 0.01) on one machine, and never fails.
 
 ### Suite `node`
 
-| Metric                           | Measures                                                                            | Owner         | Unit | Better | Noise  | Warn                       | Fail |
-| -------------------------------- | ----------------------------------------------------------------------------------- | ------------- | ---- | ------ | ------ | -------------------------- | ---- |
-| `node.start.bootstrap.p95.ms`    | Node process start to bootstrap, p95 of 30 starts (startup budget)                  | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `node.start.readiness.p95.ms`    | Node start to authenticated readiness, p95 of 30 starts                             | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `node.start.database.p95.ms`     | The `database` startup phase (SQLite open and migrate), p95 of 30 starts            | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `node.request.status.p95.ms`     | Authenticated loopback status read through the SDK, p95                             | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `node.request.cli_status.p95.ms` | `maia status` against a running Node, p95                                           | apps/cli      | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `node.request.mutation.p95.ms`   | An accepted authenticated loopback mutation, p95 (needs a Node benchmark) (planned) | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `port_lease.acquire.p95.ms`      | S16 port lease grant on a file database, p95 of 1,000 cycles                        | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `hold.admission.p95.ms`          | S20 held admission rejection in process, p95 of 30 trials                           | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `hold.admission_http.p95.ms`     | S20 held admission rejection over authenticated HTTP from the built CLI, p95 of 20  | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `hold.fence.p95.ms`              | S20 stop fence including runtime end, p95 of 30 trials                              | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| Metric                           | Measures                                                                            | Owner          | Unit | Better | Noise  | Warn                       | Fail |
+| -------------------------------- | ----------------------------------------------------------------------------------- | -------------- | ---- | ------ | ------ | -------------------------- | ---- |
+| `node.start.bootstrap.p95.ms`    | Node process start to bootstrap, p95 of 30 starts (startup budget)                  | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.start.readiness.p95.ms`    | Node start to authenticated readiness, p95 of 30 starts                             | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.start.database.p95.ms`     | The `database` startup phase (SQLite open and migrate), p95 of 30 starts            | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.request.status.p95.ms`     | Authenticated loopback status read through the SDK, p95                             | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.request.cli_status.p95.ms` | `maia status` against a running Node, p95                                           | apps/cli       | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.request.mutation.p95.ms`   | An accepted authenticated loopback mutation, p95 (needs a Node benchmark) (planned) | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `port_lease.acquire.p95.ms`      | S16 port lease grant on a file database, p95 of 1,000 cycles                        | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `hold.admission.p95.ms`          | S20 held admission rejection in process, p95 of 30 trials                           | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `hold.admission_http.p95.ms`     | S20 held admission rejection over authenticated HTTP from the built CLI, p95 of 20  | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `hold.fence.p95.ms`              | S20 stop fence including runtime end, p95 of 30 trials                              | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `agent.worker.cold_start.ms`     | Managed Pi worker spawn to its initialized event, median of 3 cold starts           | packages/agent | ms   | lower  | timing | +1 ms and +10%, p < 0.01   |      |
 
 ### Suite `observation`
 
@@ -125,6 +126,23 @@ change is also significant (p < 0.01) on one machine, and never fails.
 | ----------------------------------------- | ------------------------------------------------------------------------- | ------------- | ------- | ------ | ------ | ------------------------------- | ---- |
 | `observation.commit_to_subscriber.p95.ms` | S12a commit to subscriber after idle gaps, p95 of 100                     | services/node | ms      | lower  | timing | +0.5 ms and +10%, p < 0.01      |      |
 | `observation.idle_cpu.percent`            | S12a Node CPU over 60 idle seconds with every observation slot subscribed | services/node | percent | lower  | timing | +0.2 percent and +25%, p < 0.01 |      |
+
+### Suite `coverage`
+
+| Metric                          | Measures                                                      | Owner          | Unit    | Better | Noise | Warn       | Fail |
+| ------------------------------- | ------------------------------------------------------------- | -------------- | ------- | ------ | ----- | ---------- | ---- |
+| `coverage.lines` per package    | Line coverage of the files a package's tests load (R0b TQ0)   | package owners | percent | higher | exact | +1 percent |      |
+| `coverage.branches` per package | Branch coverage of the files a package's tests load (R0b TQ0) | package owners | percent | higher | exact | +1 percent |      |
+
+`pnpm coverage` builds the measured packages, then runs every package's own
+`test` script with coverage turned on, one package at a time, and records a
+snapshot. Each suite writes `coverage/lcov.info`: Node's built-in coverage
+(`--experimental-test-coverage`, source-mapped for the compiled suites) for
+the `node:test` packages, `@vitest/coverage-v8` for protocol and the Node
+([decision](./decisions.md#d-066)). A suite that fails reports its package as
+unavailable, not as a lower number. No floor gates coverage yet, and CI does
+not run it: it costs one full test run per package (3 min 22 s on a 12-core
+laptop, build included), so it adds no CI minutes.
 
 ### Suite `dx`
 
@@ -272,6 +290,11 @@ feedback as fast as before.
 
 - Test counts are static: a `test.each` table counts once, a test built in a
   loop not at all. They trend; they never fail.
+- Coverage counts only the files a package's tests load, so a module no test
+  imports does not lower it. Node's test coverage is still experimental
+  (stability 1); a Node upgrade can change its numbers.
+- `effect.gaps` and `tests.owned_mocks` read the rule ledgers, which the lint
+  rules keep exact; they cost no extra scan.
 - `test:startup-budget:built` keeps its own wall-time budgets, so a loaded
   machine can fail it (authenticated readiness p95 above 200 ms) while it
   still writes the evidence the `node` suite reads. Its Node bundle ceiling is

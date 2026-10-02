@@ -57,10 +57,10 @@ repository or a non-loopback network.
 
 ## Contracts and assertions
 
-Every callable operation has a protocol schema test, an SDK request test over
-a transport, a Node handler test on real SQLite and, where the CLI or SDK
-exposes it, a built-boundary test (`scripts/quality/registry-parity.mjs`).
-Assert outcomes (returned values, rows, receipts, events, emitted bytes); keep
+Every callable operation needs a protocol schema test, an SDK request test
+over a transport, a Node handler test on real SQLite and, where the CLI or SDK
+exposes it, a built-boundary test; `scripts/quality/registry-parity.mjs`
+checks that the registry, SDK and CLI agree. Assert outcomes (returned values, rows, receipts, events, emitted bytes); keep
 call assertions for "must not happen" guards.
 
 ## Fixtures, snapshots and flakes
@@ -72,9 +72,10 @@ working day, or record it with its cause, owner and exit date.
 
 ## Coverage
 
-Planned: line and branch coverage per package, measured and not gated:
-Node's built-in coverage for the `node:test` suites and `@vitest/coverage-v8`
-for protocol and Node. A bug fix includes a test that fails without the fix.
+`pnpm coverage` measures line and branch coverage per package: Node's built-in
+coverage for the `node:test` suites and `@vitest/coverage-v8` for protocol and
+Node. The [metrics](./benchmarks.md) `coverage` suite records it; no floor
+gates it yet. A bug fix includes a test that fails without the fix.
 
 ## Baseline
 

@@ -91,6 +91,58 @@ export const baselineCounts = (root) => {
   ];
 };
 
+/**
+ * The ledger occurrences a metric counts per package: every Effect-boundary
+ * entry, and the test-quality entries of the rules that reject mocks of
+ * owned code.
+ */
+const ledgerMetrics = [
+  {
+    metric: "effect.gaps",
+    rules: (/** @type {string} */ rule) => rule.startsWith("maia-effect/"),
+    section: "effectBoundaries",
+  },
+  {
+    metric: "tests.owned_mocks",
+    rules: (/** @type {string} */ rule) =>
+      rule === "maia-test/owned-module-mock" ||
+      rule === "maia-test/owned-double-cast",
+    section: "testQuality",
+  },
+];
+
+/**
+ * Occurrences per workspace package from the rule ledgers of the lint-policy
+ * baseline; a package without entries counts 0.
+ * @param {string} root @param {ReadonlyArray<WorkspacePackage>} workspaces
+ * @returns {ReadonlyArray<Measurement>}
+ */
+export const ledgerCounts = (root, workspaces) => {
+  const path = join(root, baselinePath);
+  const baseline = existsSync(path) ? readJsonRecord(path) : undefined;
+  return ledgerMetrics.flatMap(({ metric, rules, section }) => {
+    const ledger = baseline?.[section];
+    if (!isRecord(ledger))
+      return [unavailable(metric, `${baselinePath} has no ${section} section`)];
+    const entries = Object.entries(ledger)
+      .filter(([rule]) => rules(rule))
+      .flatMap(([, paths]) => (isRecord(paths) ? Object.entries(paths) : []));
+    return workspaces.map(({ name, path: directory }) =>
+      measured(
+        metric,
+        entries
+          .filter(([key]) => key.startsWith(`${directory}/`))
+          .reduce(
+            (total, [, count]) =>
+              total + (typeof count === "number" ? count : 0),
+            0,
+          ),
+        name,
+      ),
+    );
+  });
+};
+
 const testFilePattern = /\.(?:spec|test)\.[cm]?[jt]sx?$/u;
 const skippedDirectories = new Set([
   ".artifacts",

@@ -15,6 +15,7 @@ import {
   baselineCounts,
   countTests,
   dependencyCounts,
+  ledgerCounts,
   testCounts,
 } from "./health.mjs";
 
@@ -94,6 +95,46 @@ void test("counts the lint-policy and source-organization baselines", (context) 
     { metric: "source.baseline.entries", value: 3 },
     { metric: "source.baseline.occurrences", value: 54 },
     { metric: "lint.baseline.findings", value: 2 },
+  ]);
+});
+
+const ledgers = {
+  effectBoundaries: {
+    ["maia-effect/ambient-reads"]: {
+      ["packages/sdk-extra/src/a.ts"]: 9,
+      ["services/node/src/a.ts"]: 2,
+    },
+    ["maia-effect/promise-orchestration"]: {
+      ["services/node/src/b.ts"]: 5,
+    },
+  },
+  testQuality: {
+    ["maia-test/owned-double-cast"]: { ["packages/sdk/src/a.test.ts"]: 3 },
+    ["maia-test/test-sleep"]: { ["packages/sdk/src/b.test.ts"]: 4 },
+  },
+};
+
+void test("counts Effect gaps and owned mocks per package from the rule ledgers", (context) => {
+  const root = createRoot(context);
+  const workspaces = [
+    { name: "@maiaos/sdk", path: "packages/sdk" },
+    { name: "@maiaos/node", path: "services/node" },
+  ];
+  assert.ok(
+    ledgerCounts(root, workspaces).every(
+      (measurement) => "status" in measurement,
+    ),
+  );
+  put(
+    root,
+    "scripts/quality/lint-policy-baseline.json",
+    JSON.stringify(ledgers),
+  );
+  assert.deepEqual(ledgerCounts(root, workspaces), [
+    { metric: "effect.gaps", subject: "@maiaos/sdk", value: 0 },
+    { metric: "effect.gaps", subject: "@maiaos/node", value: 7 },
+    { metric: "tests.owned_mocks", subject: "@maiaos/sdk", value: 3 },
+    { metric: "tests.owned_mocks", subject: "@maiaos/node", value: 0 },
   ]);
 });
 

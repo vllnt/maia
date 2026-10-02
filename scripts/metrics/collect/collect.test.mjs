@@ -111,6 +111,7 @@ void test("measures exact metrics once per side", () => {
 
 void test("collects every suite of the catalog", () => {
   assert.deepEqual(Object.keys(suiteCollectors).toSorted(), [
+    "coverage",
     "dx",
     "health",
     "node",

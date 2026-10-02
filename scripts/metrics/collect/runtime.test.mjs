@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   cliStartSamples,
   jsonLines,
+  piWorkerStartSamples,
   startupEvidenceSamples,
   typecheckSamples,
 } from "./runtime.mjs";
@@ -56,6 +57,28 @@ void test("times the built CLI with a throwaway home, or says how to build it", 
   samples.forEach((sample) => {
     assert.ok("value" in sample && sample.value > 0);
   });
+});
+
+void test("times a Pi worker start from the Node package script, or says how to build it", (context) => {
+  const root = createRoot(context);
+  const [missing] = piWorkerStartSamples({ home: root, root });
+  assert.ok(missing && "status" in missing);
+  const worker = join(root, "packages/agent/dist/managed-worker/main.js");
+  mkdirSync(dirname(worker), { recursive: true });
+  writeFileSync(worker, "");
+  mkdirSync(join(root, "services/node"), { recursive: true });
+  writeFileSync(
+    join(root, "services/node/package.json"),
+    JSON.stringify({
+      scripts: {
+        ["benchmark:pi-worker-start"]:
+          "node -e \"console.log(JSON.stringify({ metric: 'agent.worker.cold_start.ms', value: process.env.MAIA_HOME === '/fixture-home' ? 245 : 0 }))\"",
+      },
+    }),
+  );
+  assert.deepEqual(piWorkerStartSamples({ home: "/fixture-home", root }), [
+    { metric: "agent.worker.cold_start.ms", value: 245 },
+  ]);
 });
 
 /** @param {number} p95Ms */
