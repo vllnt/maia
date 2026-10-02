@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { interactiveAccessibilityProps } from "./interactive-frame-accessibility.ts";
+import {
+  controlVisualState,
+  interactiveAccessibilityProps,
+} from "./interactive-frame-accessibility.ts";
 
 void test("interactive atoms project native Pressable accessibility semantics", () => {
   assert.deepEqual(
@@ -38,5 +41,45 @@ void test("interactive atoms project native Pressable accessibility semantics", 
       accessibilityState: { disabled: false, selected: true },
       disabled: false,
     },
+  );
+});
+
+const rest = { disabled: false, hovered: false, pressed: false } as const;
+
+void test("controls tint, dim or flatten by kind and state", () => {
+  assert.equal(controlVisualState({ ...rest, kind: "surface" }), "rest");
+  assert.equal(
+    controlVisualState({ ...rest, hovered: true, kind: "surface" }),
+    "hover",
+  );
+  assert.equal(
+    controlVisualState({
+      ...rest,
+      hovered: true,
+      kind: "quiet",
+      pressed: true,
+    }),
+    "pressed",
+  );
+  assert.equal(
+    controlVisualState({ ...rest, kind: "filled", pressed: true }),
+    "filled",
+  );
+  assert.equal(
+    controlVisualState({ ...rest, kind: "quiet", toggled: true }),
+    "toggled",
+  );
+  assert.equal(
+    controlVisualState({
+      ...rest,
+      disabled: true,
+      hovered: true,
+      kind: "filled",
+    }),
+    "disabled",
+  );
+  assert.equal(
+    controlVisualState({ ...rest, disabled: true, kind: "quiet" }),
+    "rest",
   );
 });

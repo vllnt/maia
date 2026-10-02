@@ -48,7 +48,10 @@ export const OVERVIEW_GROUP_STATES: Readonly<
   settled: ["idle", "stopped"],
 };
 
-/** Rows each overview group shows before its "All" link. */
+/**
+ * Rows each overview group shows before its "All" link; the link lists the
+ * same group unbounded, so its rows always match the total.
+ */
 export const OVERVIEW_PREVIEW_ROWS = 5;
 
 export type OverviewInput = {

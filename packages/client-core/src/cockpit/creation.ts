@@ -128,7 +128,8 @@ export type CreationOutcome = {
 
 /** One batch never exceeds what `session.observe` can follow by ID. */
 export const MAX_CREATION_BATCH = 32;
-const MAX_TASK_BYTES = 16 * 1024;
+/** The largest task one Session takes, in UTF-8 bytes. */
+export const MAX_TASK_BYTES = 16 * 1024;
 const PREVIEW_LIFETIME = Duration.minutes(5);
 const ITEM_CONCURRENCY = 4;
 const READY_DEADLINE = Duration.seconds(120);

@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import {
   type AttentionItem,
   attentionLabel,
+  type OverviewRow,
   type PortfolioIndex,
   type PortfolioRow,
 } from "@maiaos/client-core/cockpit";
@@ -15,6 +16,8 @@ import { space } from "../../../ui/theme";
 
 import {
   attentionTone,
+  overviewLabel,
+  overviewStatus,
   rowDetail,
   stateGlyph,
   stateLabel,
@@ -179,6 +182,58 @@ export function PortfolioList({
                 label: stateLabel(item.state),
                 tone: stateTone(item.state),
               }}
+              title={item.projectName}
+            />
+          </Slot>
+        );
+      }}
+      rowHeight={LIST_ROW_PITCH}
+    />
+  );
+}
+
+/** One overview group listed whole, in the overview's order and wording. */
+export function GroupList({
+  focusRequest,
+  onOpen,
+  rows,
+  selectedId,
+}: {
+  readonly focusRequest: number;
+  readonly onOpen: (sessionId: string) => void;
+  readonly rows: readonly OverviewRow[];
+  readonly selectedId?: string;
+}) {
+  const selectedIndex = rows.findIndex((row) => row.sessionId === selectedId);
+  const { list, register } = useSelectedRow(rows, {
+    focusRequest,
+    index: selectedIndex,
+    ...(selectedId === undefined ? {} : { id: selectedId }),
+  });
+  return (
+    <VirtualList
+      contentContainerStyle={listPadding}
+      data={rows}
+      keyExtractor={(row) => row.sessionId}
+      listRef={list}
+      renderItem={({ item }) => {
+        const selected = item.sessionId === selectedId;
+        return (
+          <Slot>
+            <ListRow
+              detail={rowDetail(item)}
+              focusRef={register(item.sessionId)}
+              glyph={
+                item.reason === undefined
+                  ? stateGlyph(item.state)
+                  : "circleAlert"
+              }
+              label={overviewLabel(item, selected)}
+              onPress={() => {
+                onOpen(item.sessionId);
+              }}
+              selected={selected}
+              status={overviewStatus(item)}
               title={item.projectName}
             />
           </Slot>

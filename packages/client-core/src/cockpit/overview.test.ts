@@ -4,7 +4,7 @@ import test from "node:test";
 import type { Session } from "@maiaos/sdk";
 
 import { deriveAttention, type SessionRuntime } from "./attention.js";
-import { OVERVIEW_GROUP_STATES, projectOverview } from "./overview.js";
+import { projectOverview } from "./overview.js";
 import { applySessions, emptyPortfolioIndex } from "./portfolio-index.js";
 import { initialPortfolioList, reducePortfolioList } from "./portfolio-list.js";
 
@@ -128,13 +128,21 @@ void test("applies the list scope and text to every group", () => {
   assert.equal(projectOverview({ ...input, list: text }).total, 1);
 });
 
-void test("an All link narrows the list to its group's exact states", () => {
-  const narrowed = reducePortfolioList(
-    { ...initialPortfolioList, page: 3 },
-    { states: OVERVIEW_GROUP_STATES.active, type: "states" },
-  );
-  assert.deepEqual(narrowed, {
-    ...initialPortfolioList,
-    states: ["starting", "running", "stopping"],
+void test("an unbounded preview lists exactly the rows each total counts", () => {
+  const overview = projectOverview({
+    ...input,
+    list: initialPortfolioList,
+    previewRows: Number.POSITIVE_INFINITY,
   });
+  assert.ok(
+    overview.groups.every((group) => group.rows.length === group.total),
+  );
+  assert.equal(
+    new Set(
+      overview.groups.flatMap((group) =>
+        group.rows.map((row) => row.sessionId),
+      ),
+    ).size,
+    overview.total,
+  );
 });

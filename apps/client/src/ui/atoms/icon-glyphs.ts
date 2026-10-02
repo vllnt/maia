@@ -33,10 +33,6 @@ export const iconGlyphs = {
     { d: "M12 8v4", kind: "path" },
     { d: "M12 16h.01", kind: "path" },
   ],
-  circleCheck: [
-    { cx: 12, cy: 12, kind: "circle", r: 10 },
-    { d: "m9 12 2 2 4-4", kind: "path" },
-  ],
   circleSlash: [
     { cx: 12, cy: 12, kind: "circle", r: 10 },
     { d: "M22 2 2 22", kind: "path" },
@@ -51,16 +47,6 @@ export const iconGlyphs = {
   clock: [
     { cx: 12, cy: 12, kind: "circle", r: 10 },
     { d: "M12 6v6h4.5", kind: "path" },
-  ],
-  ellipsis: [
-    { cx: 12, cy: 12, kind: "circle", r: 1 },
-    { cx: 19, cy: 12, kind: "circle", r: 1 },
-    { cx: 5, cy: 12, kind: "circle", r: 1 },
-  ],
-  listFilter: [
-    { d: "M3 6h18", kind: "path" },
-    { d: "M7 12h10", kind: "path" },
-    { d: "M10 18h4", kind: "path" },
   ],
   listPlus: [
     { d: "M11 12H3", kind: "path" },

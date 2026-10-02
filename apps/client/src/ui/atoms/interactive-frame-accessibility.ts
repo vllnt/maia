@@ -20,3 +20,27 @@ export function interactiveAccessibilityProps(input: {
     disabled,
   };
 }
+
+/** What a control shows over its variant as a person points, presses or waits. */
+export type ControlVisualState =
+  "disabled" | "filled" | "hover" | "pressed" | "rest" | "toggled";
+
+/**
+ * Filled controls dim on hover and press; surface and quiet ones tint. A
+ * disabled filled or surface control flattens to the disabled fill, while a
+ * disabled quiet one stays transparent and its label dims.
+ */
+export const controlVisualState = (state: {
+  readonly disabled: boolean;
+  readonly hovered: boolean;
+  readonly kind: "filled" | "quiet" | "surface";
+  readonly pressed: boolean;
+  readonly toggled?: boolean;
+}): ControlVisualState => {
+  if (state.disabled) return state.kind === "quiet" ? "rest" : "disabled";
+  if (state.hovered || state.pressed) {
+    if (state.kind === "filled") return "filled";
+    return state.pressed ? "pressed" : "hover";
+  }
+  return state.toggled === true ? "toggled" : "rest";
+};

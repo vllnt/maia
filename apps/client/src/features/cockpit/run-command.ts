@@ -8,7 +8,7 @@ import type { InputFieldHandle } from "../../ui/atoms";
 
 import type { KeyPress } from "./keyboard-port";
 import type { SessionDetailControls } from "./session";
-import type { CockpitUiAction } from "./ui.model";
+import type { CockpitUiAction, CockpitView } from "./ui.model";
 
 export type CommandTargets = {
   readonly controls: RefObject<SessionDetailControls | undefined>;
@@ -19,6 +19,7 @@ export type CommandTargets = {
   /** The shell owns the layout; the cockpit asks it to maximize. */
   readonly onToggleMaximized?: () => void;
   readonly selectedId?: string;
+  readonly view: CockpitView;
 };
 
 /**
@@ -29,13 +30,13 @@ export const commandAvailable = (
   targets: Omit<CommandTargets, "dispatch" | "filterRef">,
   command: CommandId,
 ): boolean => {
-  const { focused, ids, onToggleMaximized, selectedId } = targets;
+  const { focused, ids, onToggleMaximized, selectedId, view } = targets;
   const rules: Partial<Record<CommandId, boolean>> = {
     ["attention.next"]: focused === undefined && ids.length > 0,
     ["attention.open"]: focused === undefined && selectedId !== undefined,
     ["attention.previous"]: focused === undefined && ids.length > 0,
     ["composer.send"]: focused !== undefined,
-    ["detail.close"]: focused !== undefined,
+    ["detail.close"]: focused !== undefined || view !== "overview",
     ["launcher.open"]: false,
     ["overlay.close"]: false,
     ["session.stop"]: focused !== undefined || selectedId !== undefined,
@@ -78,7 +79,7 @@ export const runCommand = (
   command: CommandId,
   press?: KeyPress,
 ): boolean => {
-  const { dispatch, filterRef, ids, onToggleMaximized } = targets;
+  const { dispatch, filterRef, ids, onToggleMaximized, view } = targets;
   const always = command === "launcher.open" || command === "overlay.close";
   if (!always && !commandAvailable(targets, command)) {
     const { unavailable } = commandDefinition(command);
@@ -92,7 +93,10 @@ export const runCommand = (
     return true;
   }
   if (command === "list.filter") {
-    dispatch({ type: "view", view: "portfolio" });
+    // The overview and the all-Sessions list own a filter field; the
+    // others switch to the all-Sessions list first.
+    if (view !== "overview" && view !== "portfolio")
+      dispatch({ type: "view", view: "portfolio" });
     filterRef.current?.focus();
     return true;
   }

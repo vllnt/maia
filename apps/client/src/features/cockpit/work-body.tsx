@@ -13,6 +13,7 @@ import type { InputFieldHandle } from "../../ui/atoms";
 import { keyboardSurface } from "./keyboard-port";
 import {
   AttentionList,
+  GroupList,
   OverviewBody,
   PortfolioControls,
   PortfolioList,
@@ -30,7 +31,7 @@ type Props = {
   readonly filterRef: RefObject<InputFieldHandle | null>;
   readonly node?: NodeView;
   readonly onControls: (controls?: SessionDetailControls) => void;
-  readonly overview: CockpitOverview;
+  readonly overview?: CockpitOverview;
   readonly page?: PortfolioListPage;
   readonly scopeName?: string;
   readonly state: CockpitState;
@@ -146,10 +147,29 @@ function PortfolioView({ dispatch, filterRef, page, scopeName, ui }: Props) {
   );
 }
 
+function GroupView({ dispatch, overview, ui }: Props) {
+  const rows =
+    overview?.groups.find((group) => group.id === ui.group)?.rows ?? [];
+  return (
+    <GroupList
+      focusRequest={ui.focusRequest}
+      onOpen={(sessionId) => {
+        dispatch({ sessionId, type: "focus" });
+      }}
+      rows={rows}
+      {...(ui.selection.selectedId === undefined
+        ? {}
+        : { selectedId: ui.selection.selectedId })}
+    />
+  );
+}
+
 function ListViews(props: Props) {
   const { dispatch, filterRef, overview, scopeName, ui, wide } = props;
   if (ui.view === "attention") return <AttentionView {...props} />;
   if (ui.view === "portfolio") return <PortfolioView {...props} />;
+  if (ui.view === "group") return <GroupView {...props} />;
+  if (overview === undefined) return null;
   return (
     <OverviewBody
       filterRef={filterRef}
@@ -197,6 +217,7 @@ export function WorkBody(props: Props) {
         dispatch={dispatch}
         state={state}
         view={ui.view}
+        {...(ui.group === undefined ? {} : { group: ui.group })}
         {...(node === undefined ? {} : { node })}
         {...(scopeName === undefined ? {} : { scopeName })}
       />

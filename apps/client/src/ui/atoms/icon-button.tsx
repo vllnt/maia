@@ -7,6 +7,7 @@ import { elevation, icon } from "../theme";
 import { Icon } from "./icon";
 import type { IconGlyph } from "./icon-glyphs";
 import { InteractiveFrame } from "./interactive-frame";
+import { controlVisualState } from "./interactive-frame-accessibility";
 
 /**
  * `quiet` sits flat in a toolbar, `surface` is a raised 44 px square, and
@@ -71,22 +72,11 @@ const IconButtonFrame = styled(View, {
   width: "$controlDefault",
 });
 
-const visualStateFor = (
-  variant: IconButtonVariant,
-  state: {
-    readonly disabled: boolean;
-    readonly hovered: boolean;
-    readonly pressed: boolean;
-    readonly toggled: boolean;
-  },
-) => {
-  if (state.disabled) return "disabled";
-  if (state.hovered || state.pressed) {
-    if (variant === "primary") return "filled";
-    return state.pressed ? "pressed" : "hover";
-  }
-  return state.toggled ? "toggled" : "rest";
-};
+const KINDS = {
+  primary: "filled",
+  quiet: "quiet",
+  surface: "surface",
+} as const satisfies Record<IconButtonVariant, "filled" | "quiet" | "surface">;
 
 /** A 44 px icon control; the label names it for every assistive technology. */
 export function IconButton({
@@ -118,9 +108,10 @@ export function IconButton({
       {({ focused, hovered, pressed }) => (
         <IconButtonFrame
           variant={variant}
-          visualState={visualStateFor(variant, {
+          visualState={controlVisualState({
             disabled,
             hovered,
+            kind: KINDS[variant],
             pressed,
             toggled: toggled === true,
           })}

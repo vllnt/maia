@@ -2,6 +2,7 @@ import type { TimelineTurn } from "@maiaos/client-core/session-view";
 import { Text, View } from "@tamagui/core";
 
 import { Badge } from "../../../ui/atoms";
+import { codeLabel } from "../lists";
 
 const tone = (state: TimelineTurn["state"]) => {
   if (state === "completed") return "positive" as const;
@@ -29,7 +30,7 @@ function Message({
           {author}
         </Text>
         {status === undefined ? undefined : (
-          <Badge tone={tone(status)}>{status}</Badge>
+          <Badge tone={tone(status)}>{codeLabel(status)}</Badge>
         )}
       </View>
       <Text

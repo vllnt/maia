@@ -1,4 +1,7 @@
-import type { CockpitState } from "@maiaos/client-core/cockpit";
+import type {
+  CockpitState,
+  OverviewGroupId,
+} from "@maiaos/client-core/cockpit";
 import type { CommandId } from "@maiaos/client-core/commands";
 import type { NodeView } from "@maiaos/client-core/node-registry";
 import { Text, View } from "@tamagui/core";
@@ -12,6 +15,7 @@ import {
 } from "../../ui/atoms";
 import { ViewHeader } from "../../ui/molecules";
 
+import { GROUP_TITLES } from "./lists";
 import type { CockpitUiAction, CockpitView } from "./ui.model";
 
 type Dispatch = (action: CockpitUiAction) => void;
@@ -48,9 +52,21 @@ const COMPACT_TOOLS = 1;
 
 const VIEW_TITLES: Readonly<Record<CockpitView, string | undefined>> = {
   attention: "Needs attention",
+  group: undefined,
   overview: undefined,
   portfolio: "All Sessions",
 };
+
+/** A group view takes its group's title; the overview, its scope's. */
+const viewTitle = (
+  view: CockpitView,
+  group?: OverviewGroupId,
+  scopeName?: string,
+) =>
+  VIEW_TITLES[view] ??
+  (view === "group" && group !== undefined ? GROUP_TITLES[group] : undefined) ??
+  scopeName ??
+  "Work";
 
 function ViewTabs({
   attention,
@@ -134,6 +150,7 @@ function Tools({
 export function WorkHeader({
   compact,
   dispatch,
+  group,
   node,
   scopeName,
   state,
@@ -142,6 +159,8 @@ export function WorkHeader({
   /** Narrow panels move Node health below the title and keep search. */
   readonly compact: boolean;
   readonly dispatch: Dispatch;
+  /** The overview group a `group` view lists. */
+  readonly group?: OverviewGroupId;
   readonly node?: NodeView;
   /** The narrowed Workspace or Project, if any. */
   readonly scopeName?: string;
@@ -159,7 +178,7 @@ export function WorkHeader({
                 dispatch({ type: "view", view: "overview" });
               },
             })}
-        title={VIEW_TITLES[view] ?? scopeName ?? "Work"}
+        title={viewTitle(view, group, scopeName)}
       >
         {compact ? undefined : (
           <NodeBadge {...(node === undefined ? {} : { node })} />

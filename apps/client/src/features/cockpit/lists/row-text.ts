@@ -1,7 +1,9 @@
-import type {
-  AttentionItem,
-  OverviewGroupId,
-  PortfolioRow,
+import {
+  type AttentionItem,
+  attentionLabel,
+  type OverviewGroupId,
+  type OverviewRow,
+  type PortfolioRow,
 } from "@maiaos/client-core/cockpit";
 
 import type { BadgeTone, IconGlyph } from "../../../ui/atoms";
@@ -21,11 +23,13 @@ export const stateTone = (state: PortfolioRow["state"]): BadgeTone => {
   return "neutral";
 };
 
+/** A state code as a phrase: `outcome-unknown` is "Outcome unknown". */
+export const codeLabel = (code: string): string =>
+  `${code.charAt(0).toUpperCase()}${code.slice(1).replaceAll("-", " ")}`;
+
 /** The Node-reported state as a word; the state code stays the source. */
-export const stateLabel = (state: PortfolioRow["state"]): string => {
-  if (state === "waiting-approval") return "Needs approval";
-  return `${state.charAt(0).toUpperCase()}${state.slice(1)}`;
-};
+export const stateLabel = (state: PortfolioRow["state"]): string =>
+  state === "waiting-approval" ? "Needs approval" : codeLabel(state);
 
 /** The row's leading glyph repeats its state's text, never replaces it. */
 export const stateGlyph = (state: PortfolioRow["state"]): IconGlyph => {
@@ -35,6 +39,18 @@ export const stateGlyph = (state: PortfolioRow["state"]): IconGlyph => {
   if (state === "stopped") return "circleStop";
   return "circleAlert";
 };
+
+/** An overview row's state word and tone: its attention reason, else its state. */
+export const overviewStatus = (
+  row: OverviewRow,
+): { readonly label: string; readonly tone: BadgeTone } =>
+  row.reason === undefined
+    ? { label: stateLabel(row.state), tone: stateTone(row.state) }
+    : { label: attentionLabel(row.reason), tone: attentionTone(row.reason) };
+
+/** An overview row's accessible name, in the triage lists' wording. */
+export const overviewLabel = (row: OverviewRow, selected: boolean): string =>
+  `${row.reason === undefined ? row.state : attentionLabel(row.reason)}: ${row.projectName}, ${row.sessionId}${selected ? ", selected" : ""}`;
 
 export const GROUP_TITLES: Readonly<Record<OverviewGroupId, string>> = {
   active: "Active & queued",

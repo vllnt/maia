@@ -22,7 +22,6 @@ export type PortfolioListAction =
   | { readonly page: number; readonly type: "page" }
   | { readonly scope: CockpitScope; readonly type: "scope" }
   | { readonly state: SessionState; readonly type: "toggle-state" }
-  | { readonly states: readonly SessionState[]; readonly type: "states" }
   | { readonly text: string; readonly type: "text" };
 
 export type PortfolioRow = {
@@ -63,8 +62,6 @@ export const reducePortfolioList = (
       return { ...state, page: Math.max(0, action.page) };
     case "scope":
       return { ...state, page: 0, scope: action.scope };
-    case "states":
-      return { ...state, page: 0, states: action.states };
     case "text":
       return { ...state, page: 0, text: action.text };
     case "toggle-state":

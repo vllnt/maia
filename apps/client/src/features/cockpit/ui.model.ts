@@ -3,7 +3,6 @@ import {
   initialPortfolioList,
   type LauncherResult,
   moveSelection,
-  OVERVIEW_GROUP_STATES,
   type OverviewGroupId,
   type PortfolioListAction,
   type PortfolioListState,
@@ -14,10 +13,11 @@ import {
 import type { CommandContext, CommandId } from "@maiaos/client-core/commands";
 
 /**
- * `overview` groups every Session by attention, active and settled; the
- * other two are the full attention list and the paged list of all Sessions.
+ * `overview` groups every Session by attention, active and settled; `group`
+ * lists one of those groups whole; the other two are the full attention
+ * list and the paged list of all Sessions.
  */
-export type CockpitView = "attention" | "overview" | "portfolio";
+export type CockpitView = "attention" | "group" | "overview" | "portfolio";
 
 export type CockpitOverlay =
   | { readonly kind: "bulk" }
@@ -34,6 +34,8 @@ export type CockpitUiState = {
   readonly focused?: string;
   /** Bumped when keyboard focus should move to the selected row. */
   readonly focusRequest: number;
+  /** The overview group the `group` view lists. */
+  readonly group?: OverviewGroupId;
   readonly list: PortfolioListState;
   /** A short status, for example why a key changed nothing. */
   readonly notice?: string;
@@ -102,27 +104,17 @@ const withoutOverlay = ({
   ...state
 }: CockpitUiState): CockpitUiState => state;
 
-/** Switching views clears selection; the all-Sessions view drops states. */
 const showView = (state: CockpitUiState, view: CockpitView) => ({
   ...withoutFocus(state),
-  ...(view === "portfolio"
-    ? { list: reducePortfolioList(state.list, { states: [], type: "states" }) }
-    : {}),
   selection: emptySelection,
   view,
 });
 
-/** An overview group's "All" link: the attention list or exact states. */
-const showGroup = (state: CockpitUiState, group: OverviewGroupId) =>
-  group === "attention"
-    ? showView(state, "attention")
-    : {
-        ...showView(state, "portfolio"),
-        list: reducePortfolioList(state.list, {
-          states: OVERVIEW_GROUP_STATES[group],
-          type: "states",
-        }),
-      };
+/** An overview group's "All" link lists that same group, unbounded. */
+const showGroup = (state: CockpitUiState, group: OverviewGroupId) => ({
+  ...showView(state, "group"),
+  group,
+});
 
 /** Back closes the open Session, else returns a full list to the overview. */
 const back = (state: CockpitUiState) =>

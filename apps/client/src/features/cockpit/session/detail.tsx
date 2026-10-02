@@ -14,7 +14,7 @@ import {
   semanticLabelProps,
 } from "../../../ui/atoms";
 import { ViewHeader } from "../../../ui/molecules";
-import { stateTone } from "../lists";
+import { stateLabel, stateTone } from "../lists";
 import { ConfirmAction } from "../overlays";
 
 import { Composer, type ComposerActions, SessionActions } from "./composer";
@@ -224,7 +224,7 @@ export function SessionDetail({
       >
         {state?.session === undefined ? undefined : (
           <Badge tone={stateTone(state.session.state)}>
-            {state.session.state}
+            {stateLabel(state.session.state)}
           </Badge>
         )}
       </ViewHeader>

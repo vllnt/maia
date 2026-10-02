@@ -40,37 +40,55 @@ type Ready = Extract<CockpitPlatform, { availability: "desktop-local" }>;
 const WIDE_PANEL = 960;
 
 /**
+ * The open view's projection, computed for that view alone: the overview
+ * (bounded groups, or one group whole) or one page of all Sessions.
+ */
+const useProjection = (state: CockpitState, ui: CockpitUiState) => {
+  const page = useMemo(
+    () =>
+      ui.view === "portfolio"
+        ? projectPortfolioList(state.index, state.runtimes, ui.list)
+        : undefined,
+    [state.index, state.runtimes, ui.list, ui.view],
+  );
+  const grouped = ui.view === "overview" || ui.view === "group";
+  const overview = useMemo(
+    () =>
+      grouped
+        ? projectOverview({
+            attention: state.attention,
+            index: state.index,
+            list: ui.list,
+            ...(ui.view === "group"
+              ? { previewRows: Number.POSITIVE_INFINITY }
+              : {}),
+            runtimes: state.runtimes,
+          })
+        : undefined,
+    [grouped, state.attention, state.index, state.runtimes, ui.list, ui.view],
+  );
+  return { overview, page };
+};
+
+/**
  * The IDs the keyboard walks, in display order: the overview's shown rows,
- * the attention items or the visible page. The selection follows them as
- * the Node reorders the list.
+ * one group, the attention items or the visible page. The selection
+ * follows them as the Node reorders the list.
  */
 function useVisible(
   state: CockpitState,
   ui: CockpitUiState,
   dispatch: (action: CockpitUiAction) => void,
 ) {
-  const page = useMemo(
-    () => projectPortfolioList(state.index, state.runtimes, ui.list),
-    [state.index, state.runtimes, ui.list],
-  );
-  const overview = useMemo(
-    () =>
-      projectOverview({
-        attention: state.attention,
-        index: state.index,
-        list: ui.list,
-        runtimes: state.runtimes,
-      }),
-    [state.attention, state.index, state.runtimes, ui.list],
-  );
+  const { overview, page } = useProjection(state, ui);
   const ids = useMemo(() => {
     if (ui.view === "attention")
       return state.attention.map((item) => item.sessionId);
-    if (ui.view === "portfolio") return page.rows.map((row) => row.sessionId);
-    return overview.groups.flatMap((group) =>
-      group.rows.map((row) => row.sessionId),
-    );
-  }, [overview, page, state.attention, ui.view]);
+    if (page !== undefined) return page.rows.map((row) => row.sessionId);
+    return (overview?.groups ?? [])
+      .filter((group) => ui.view !== "group" || group.id === ui.group)
+      .flatMap((group) => group.rows.map((row) => row.sessionId));
+  }, [overview, page, state.attention, ui.group, ui.view]);
   useEffect(() => {
     dispatch({ ids, type: "reconcile" });
   }, [dispatch, ids]);
@@ -101,12 +119,16 @@ const scopeName = (state: CockpitState, ui: CockpitUiState) => {
 const uiTargets = (
   ui: CockpitUiState,
   onToggleMaximized?: () => void,
-): Pick<CommandTargets, "focused" | "onToggleMaximized" | "selectedId"> => ({
+): Pick<
+  CommandTargets,
+  "focused" | "onToggleMaximized" | "selectedId" | "view"
+> => ({
   ...(ui.focused === undefined ? {} : { focused: ui.focused }),
   ...(onToggleMaximized === undefined ? {} : { onToggleMaximized }),
   ...(ui.selection.selectedId === undefined
     ? {}
     : { selectedId: ui.selection.selectedId }),
+  view: ui.view,
 });
 
 type ReadyProps = {
@@ -160,8 +182,8 @@ function ReadyCockpit({
         onControls={(next) => {
           controls.current = next;
         }}
-        overview={overview}
-        page={page}
+        {...(overview === undefined ? {} : { overview })}
+        {...(page === undefined ? {} : { page })}
         {...(node === undefined ? {} : { node })}
         {...(scope === undefined ? {} : { scopeName: scope })}
         state={state}

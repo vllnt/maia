@@ -1,31 +1,18 @@
 import type {
   CockpitOverview,
   OverviewGroupId,
-  OverviewRow,
 } from "@maiaos/client-core/cockpit";
-import { attentionLabel } from "@maiaos/client-core/cockpit";
-import { View } from "@tamagui/core";
+import { Text, View } from "@tamagui/core";
 
 import { ListRow, ListSection } from "../../../ui/molecules";
 
 import {
-  attentionTone,
   GROUP_TITLES,
+  overviewLabel,
+  overviewStatus,
   stateGlyph,
-  stateLabel,
-  stateTone,
 } from "./row-text";
 import { useRowFocus } from "./session-rows";
-
-/** The row's state word and tone: the attention reason, else its state. */
-const rowStatus = (row: OverviewRow) =>
-  row.reason === undefined
-    ? { label: stateLabel(row.state), tone: stateTone(row.state) }
-    : { label: attentionLabel(row.reason), tone: attentionTone(row.reason) };
-
-/** The accessible name; attention rows keep the triage list's wording. */
-const rowLabel = (row: OverviewRow, selected: boolean) =>
-  `${row.reason === undefined ? row.state : attentionLabel(row.reason)}: ${row.projectName}, ${row.sessionId}${selected ? ", selected" : ""}`;
 
 /**
  * The grouped overview: each group's first rows under a flat heading with
@@ -63,6 +50,11 @@ export function OverviewSections({
           title={GROUP_TITLES[group.id]}
           total={group.total}
         >
+          {group.total === 0 ? (
+            <Text color="$mutedForeground" fontSize="$meta">
+              None
+            </Text>
+          ) : undefined}
           {group.rows.map((row) => {
             const selected = row.sessionId === selectedId;
             return (
@@ -75,12 +67,12 @@ export function OverviewSections({
                     : "circleAlert"
                 }
                 key={row.sessionId}
-                label={rowLabel(row, selected)}
+                label={overviewLabel(row, selected)}
                 onPress={() => {
                   onOpen(row.sessionId);
                 }}
                 selected={selected}
-                status={rowStatus(row)}
+                status={overviewStatus(row)}
                 title={row.projectName}
               />
             );

@@ -207,18 +207,8 @@ void test("a running batch keeps its sheet: nothing closes or replaces it", () =
 
 void test("the overview opens first; an All link opens its group and back returns", () => {
   assert.equal(initialCockpitUi.view, "overview");
-  const attention = run([{ group: "attention", type: "show-group" }]);
-  assert.deepEqual([attention.view, attention.list.states], ["attention", []]);
-  const active = run([
-    { action: { page: 2, type: "page" }, type: "list" },
-    { group: "active", type: "show-group" },
-  ]);
-  assert.deepEqual(
-    [active.view, active.list.states, active.list.page],
-    ["portfolio", ["starting", "running", "stopping"], 0],
-  );
-  const all = reduceCockpitUi(active, { type: "view", view: "portfolio" });
-  assert.deepEqual(all.list.states, []);
+  const active = run([{ group: "active", type: "show-group" }]);
+  assert.deepEqual([active.view, active.group], ["group", "active"]);
   const detail = reduceCockpitUi(active, {
     sessionId: "session_b",
     type: "focus",
@@ -228,7 +218,7 @@ void test("the overview opens first; an All link opens its group and back return
     ids,
     type: "command",
   });
-  assert.deepEqual([closed.view, closed.focused], ["portfolio", undefined]);
+  assert.deepEqual([closed.view, closed.focused], ["group", undefined]);
   const overview = reduceCockpitUi(closed, {
     command: "detail.close",
     ids,

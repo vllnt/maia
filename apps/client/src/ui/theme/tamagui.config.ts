@@ -69,7 +69,8 @@ export const lightColors = {
   focusRing: palette.neutral950,
   foreground: palette.neutral950,
   hover: palette.neutral100,
-  input: "#0000001F",
+  /** Opaque, so a field's boundary keeps 3:1 against every surface. */
+  input: palette.neutral500,
   muted: palette.neutral200,
   mutedForeground: palette.neutral600,
   overlayScrim: "rgba(0, 0, 0, 0.32)",
@@ -120,7 +121,7 @@ export const darkColors: ColorTokens = {
   focusRing: palette.white,
   foreground: palette.white,
   hover: palette.neutral850,
-  input: "#FFFFFF33",
+  input: palette.neutral500,
   muted: palette.neutral800,
   mutedForeground: palette.neutral300,
   overlayScrim: "rgba(0, 0, 0, 0.72)",
@@ -229,12 +230,10 @@ export const elevation = {
   d3: "0px 1px 3px #0000000D, 0px 16px 40px #00000029",
 } as const;
 
-/** Glyph sizes: 16 compact, 20 standard, 24 emphasis and 32 feature. */
+/** Glyph sizes: 16 compact, 20 standard and 24 large (the design's emphasis). */
 export const icon = {
   compact: 16,
   default: 20,
-  emphasis: 24,
-  feature: 32,
   large: 24,
   strokeWidth: 2,
 } as const;

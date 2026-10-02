@@ -42,6 +42,7 @@ export {
   listExecutorConnections,
   makeSessionCreation,
   MAX_CREATION_BATCH,
+  MAX_TASK_BYTES,
   previewCreation,
   previewDigest,
 } from "./creation.js";
@@ -54,11 +55,7 @@ export type {
   OverviewInput,
   OverviewRow,
 } from "./overview.js";
-export {
-  OVERVIEW_GROUP_STATES,
-  OVERVIEW_PREVIEW_ROWS,
-  projectOverview,
-} from "./overview.js";
+export { OVERVIEW_PREVIEW_ROWS, projectOverview } from "./overview.js";
 export type {
   IndexedProject,
   IndexedWorkspace,

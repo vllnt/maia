@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { MAX_TASK_BYTES } from "@maiaos/client-core/cockpit";
+
 import { semanticLabelProps } from "../../../ui/atoms";
 import { CommandDock } from "../../../ui/molecules";
 
@@ -22,6 +24,7 @@ export function TaskDock({
     <CommandDock
       field={{
         ...semanticLabelProps("Describe a task for a new Session"),
+        maxLength: MAX_TASK_BYTES,
         onChangeText: setText,
         onSubmitEditing: submit,
         placeholder: "Describe a task…",

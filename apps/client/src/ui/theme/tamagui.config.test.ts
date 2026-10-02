@@ -123,3 +123,27 @@ void test("semantic text roles meet WCAG AA contrast in both themes", async () =
   );
   assert.deepEqual(failures, []);
 });
+
+// Non-text boundaries a person must see to find a control (WCAG 1.4.11).
+const boundaryPairs = [
+  ["input", "card"],
+  ["input", "background"],
+  ["focusRing", "card"],
+  ["focusRing", "background"],
+] as const;
+
+void test("field boundaries and the focus ring keep 3:1 contrast in both themes", async () => {
+  const themes = await readThemes();
+  const failures = Object.entries(themes).flatMap(([themeName, theme]) =>
+    boundaryPairs.flatMap(([boundary, surface]) => {
+      const ratio = contrast(
+        theme.get(boundary) ?? "",
+        theme.get(surface) ?? "",
+      );
+      return ratio >= 3
+        ? []
+        : [`${themeName} ${boundary}/${surface} ${ratio.toFixed(2)}:1`];
+    }),
+  );
+  assert.deepEqual(failures, []);
+});

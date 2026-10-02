@@ -10,6 +10,7 @@ import {
   InteractiveFrame,
   type InteractiveFrameProps,
 } from "./interactive-frame";
+import { controlVisualState } from "./interactive-frame-accessibility";
 
 type ButtonSize = "compact" | "default";
 type ButtonVariant = "danger" | "ghost" | "primary" | "secondary";
@@ -83,6 +84,7 @@ const ButtonFrame = styled(View, {
       hover: { backgroundColor: "$hover" },
       pressed: { backgroundColor: "$pressed" },
       rest: {},
+      toggled: { backgroundColor: "$accent" },
     },
     withFocus: {
       true: { borderColor: "$focusRing", borderWidth: 2 },
@@ -117,22 +119,12 @@ const ButtonLabel = styled(Text, {
   } as const,
 });
 
-const FILLED = new Set<ButtonVariant>(["danger", "primary"]);
-
-/** What a hovered, pressed or disabled button shows over its variant. */
-const visualStateFor = (
-  variant: ButtonVariant,
-  state: {
-    readonly disabled: boolean;
-    readonly hovered: boolean;
-    readonly pressed: boolean;
-  },
-) => {
-  if (state.disabled) return "disabled";
-  if (!state.hovered && !state.pressed) return "rest";
-  if (FILLED.has(variant)) return "filled";
-  return state.pressed ? "pressed" : "hover";
-};
+const KINDS = {
+  danger: "filled",
+  ghost: "quiet",
+  primary: "filled",
+  secondary: "surface",
+} as const satisfies Record<ButtonVariant, "filled" | "quiet" | "surface">;
 
 export function Button({
   accessibilityLabel,
@@ -173,9 +165,10 @@ export function Button({
         <ButtonFrame
           size={size}
           variant={variant}
-          visualState={visualStateFor(variant, {
+          visualState={controlVisualState({
             disabled: isDisabled,
             hovered,
+            kind: KINDS[variant],
             pressed,
           })}
           withFocus={focused}
