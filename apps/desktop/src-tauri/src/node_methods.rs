@@ -1,0 +1,140 @@
+//! The reviewed Desktop renderer allowlist and its registry risk classes.
+//!
+//! `scripts/quality/registry-parity.mjs` checks this table against every
+//! protocol feature descriptor with `desktop: "reviewed-renderer-local-node"`:
+//! the method sets and each risk class must match exactly.
+
+/// A descriptor risk class; consequential and destructive requests need a
+/// native confirmation before dispatch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum DesktopRisk {
+    Read,
+    Reversible,
+    Consequential,
+    Destructive,
+}
+
+impl DesktopRisk {
+    pub(crate) fn requires_native_confirmation(self) -> bool {
+        matches!(self, Self::Consequential | Self::Destructive)
+    }
+}
+
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 60] = [
+    ("connection.list", DesktopRisk::Read),
+    ("connection.usage.show", DesktopRisk::Read),
+    ("container.list", DesktopRisk::Read),
+    ("container.show", DesktopRisk::Read),
+    ("interaction.cancel", DesktopRisk::Reversible),
+    ("interaction.list", DesktopRisk::Read),
+    ("interaction.respond", DesktopRisk::Consequential),
+    ("interaction.show", DesktopRisk::Read),
+    ("presentation.catalog.show", DesktopRisk::Read),
+    ("presentation.project-list.show", DesktopRisk::Read),
+    ("presentation.session-list.show", DesktopRisk::Read),
+    ("presentation.workspace-directory.show", DesktopRisk::Read),
+    ("project.create.confirm", DesktopRisk::Consequential),
+    ("project.create.preview", DesktopRisk::Reversible),
+    ("project.list", DesktopRisk::Read),
+    ("project.register", DesktopRisk::Reversible),
+    ("project.show", DesktopRisk::Read),
+    ("receipt.get", DesktopRisk::Read),
+    ("receipt.list", DesktopRisk::Read),
+    ("run.dispatch.show", DesktopRisk::Read),
+    ("run.list", DesktopRisk::Read),
+    ("run.show", DesktopRisk::Read),
+    ("run.task.list", DesktopRisk::Read),
+    ("run.task.show", DesktopRisk::Read),
+    ("session.create", DesktopRisk::Reversible),
+    ("session.events.list", DesktopRisk::Read),
+    ("session.list", DesktopRisk::Read),
+    ("session.observe", DesktopRisk::Read),
+    ("session.resume", DesktopRisk::Reversible),
+    ("session.show", DesktopRisk::Read),
+    ("session.start", DesktopRisk::Reversible),
+    ("session.stop", DesktopRisk::Reversible),
+    ("terminal.controller.acquire", DesktopRisk::Reversible),
+    ("terminal.controller.release", DesktopRisk::Reversible),
+    ("terminal.controller.request", DesktopRisk::Reversible),
+    ("terminal.controller.request.show", DesktopRisk::Read),
+    ("terminal.create", DesktopRisk::Reversible),
+    ("terminal.events.list", DesktopRisk::Read),
+    ("terminal.input.write", DesktopRisk::Consequential),
+    ("terminal.list", DesktopRisk::Read),
+    ("terminal.read", DesktopRisk::Read),
+    ("terminal.session.close", DesktopRisk::Destructive),
+    ("terminal.session.resize", DesktopRisk::Reversible),
+    ("terminal.session.signal", DesktopRisk::Destructive),
+    ("terminal.show", DesktopRisk::Read),
+    ("turn.interrupt", DesktopRisk::Reversible),
+    ("turn.send", DesktopRisk::Consequential),
+    ("turn.show", DesktopRisk::Read),
+    ("turn.wait", DesktopRisk::Read),
+    ("voice.managed-turn.confirm", DesktopRisk::Consequential),
+    ("voice.managed-turn.preview", DesktopRisk::Reversible),
+    ("voice.orchestrator.context.show", DesktopRisk::Read),
+    ("voice.orchestrator.tool.call", DesktopRisk::Reversible),
+    ("voice.pi.relay", DesktopRisk::Consequential),
+    ("voice.pi.relay.preview", DesktopRisk::Reversible),
+    ("voice.pi.relay.reconcile", DesktopRisk::Read),
+    ("workspace.context.show", DesktopRisk::Read),
+    ("workspace.list", DesktopRisk::Read),
+    ("workspace.select", DesktopRisk::Reversible),
+    ("workspace.show", DesktopRisk::Read),
+];
+
+/// The reviewed risk class of an allowed method, or `None` when denied.
+pub(crate) fn desktop_method_risk(method: &str) -> Option<DesktopRisk> {
+    DESKTOP_NODE_METHODS
+        .iter()
+        .find(|(candidate, _)| *candidate == method)
+        .map(|(_, risk)| *risk)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn methods_are_unique_sorted_and_confirmation_follows_risk() {
+        assert!(DESKTOP_NODE_METHODS
+            .windows(2)
+            .all(|pair| pair[0].0 < pair[1].0));
+        let confirmed = DESKTOP_NODE_METHODS
+            .iter()
+            .filter(|(_, risk)| risk.requires_native_confirmation())
+            .map(|(method, _)| *method)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            confirmed,
+            [
+                "interaction.respond",
+                "project.create.confirm",
+                "terminal.input.write",
+                "terminal.session.close",
+                "terminal.session.signal",
+                "turn.send",
+                "voice.managed-turn.confirm",
+                "voice.pi.relay",
+            ]
+        );
+        for denied in [
+            "node.status",
+            "node.shutdown",
+            "session.spawn",
+            "session.message.send",
+            "terminal.controller.renew",
+            "terminal.observer.attach",
+            "terminal.observer.resync",
+            "connection.create",
+            "workspace.repository.attach",
+            "",
+        ] {
+            assert_eq!(desktop_method_risk(denied), None, "{denied}");
+        }
+        assert_eq!(
+            desktop_method_risk("turn.send"),
+            Some(DesktopRisk::Consequential)
+        );
+    }
+}

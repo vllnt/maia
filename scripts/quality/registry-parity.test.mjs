@@ -471,7 +471,7 @@ const featureOperationFixture = `
     {
       method: "voice.orchestrator.tool.call",
       nodeHandler: "voice",
-      policy: { releaseQualified: false },
+      policy: { releaseQualified: false, risk: "reversible" },
       projections: {
         agent: false,
         cli: false,
@@ -497,6 +497,7 @@ void test("parses compile-time feature operations", () => {
       mobile: false,
       nodeHandler: "voice",
       releaseQualified: false,
+      risk: "reversible",
       sdkClient: "voice-orchestrator",
       sdkOperation: "callVoiceOrchestratorTool",
       voice: true,
@@ -546,14 +547,48 @@ void test("parses compile-time SDK and Node feature bindings", () => {
   );
 });
 
-void test("parses the Desktop reviewed method projection", () => {
+void test("parses every catalog feature operation constant and its risk", () => {
+  const source = featureOperationFixture
+    .replace("VOICE_FEATURE_OPERATIONS", "PROJECT_WORKSPACE_FEATURE_OPERATIONS")
+    .replace('nodeHandler: "voice"', 'nodeHandler: "projectWorkspace"');
+  assert.equal(
+    parseFeatureOperations(source)[0]?.nodeHandler,
+    "projectWorkspace",
+  );
+  assert.deepEqual(
+    parseFeatureOperations(
+      source.replace('risk: "reversible"', 'risk: "safe"'),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    parseNodeFeatureHandlers(`
+      export const NODE_FEATURE_HANDLERS = {
+        projectWorkspace: projectWorkspaceOperations,
+        terminalLive: liveTerminalOperations,
+      } as const satisfies Record<MaiaFeatureNodeHandler, unknown>;
+    `),
+    ["projectWorkspace", "terminalLive"],
+  );
+});
+
+void test("parses the Desktop reviewed method table with its risk classes", () => {
   assert.deepEqual(
     parseDesktopReviewedMethods(`
-      const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 1] = [
-        "voice.orchestrator.tool.call",
+      const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 3] = [
+          ("session.list", DesktopRisk::Read),
+          ("session.stop", DesktopRisk::Reversible),
+          ("turn.send", DesktopRisk::Consequential),
+          ("terminal.session.close", DesktopRisk::Destructive),
+          ("turn.wait", DesktopRisk::Unknown),
       ];
     `),
-    ["voice.orchestrator.tool.call"],
+    [
+      { method: "session.list", risk: "read" },
+      { method: "session.stop", risk: "reversible" },
+      { method: "turn.send", risk: "consequential" },
+      { method: "terminal.session.close", risk: "destructive" },
+    ],
   );
 });
 
@@ -582,7 +617,7 @@ void test("ignores commented-out cross-surface feature wiring", () => {
   );
   assert.deepEqual(
     parseDesktopReviewedMethods(
-      '/* const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 1] = ["voice.orchestrator.tool.call"]; */',
+      '/* const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 1] = [("turn.send", DesktopRisk::Read)]; */',
     ),
     [],
   );

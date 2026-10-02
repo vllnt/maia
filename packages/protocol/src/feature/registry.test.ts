@@ -28,30 +28,36 @@ const operation = (
   return found;
 };
 
-test("registers the proven voice slice as static compile-time metadata", () => {
+test("registers the reviewed feature slices as static compile-time metadata", () => {
   assert.equal(
     MAIA_FEATURE_REGISTRY_SCHEMA_VERSION,
     "maia.feature-registry/v1",
   );
   assert.equal(VOICE_FEATURE_SCHEMA_VERSION, "maia.feature/voice/v1");
-  assert.deepEqual(MAIA_FEATURE_REGISTRY, [VOICE_FEATURE, PORTFOLIO_FEATURE]);
   assert.deepEqual(
-    MAIA_FEATURE_OPERATIONS.map((entry) => entry.method),
+    MAIA_FEATURE_REGISTRY.map(({ id }) => id),
     [
-      "voice.orchestrator.context.show",
-      "voice.orchestrator.tool.call",
-      "voice.pi.relay.preview",
-      "voice.pi.relay",
-      "voice.pi.relay.reconcile",
-      "voice.managed-turn.preview",
-      "voice.managed-turn.confirm",
-      "container.list",
-      "container.show",
-      "session.list",
-      "session.show",
+      "voice",
+      "portfolio",
+      "session",
+      "receipt",
+      "project-workspace",
+      "connection",
+      "interaction",
+      "run",
+      "presentation",
+      "terminal",
     ],
   );
-  assert.equal(new Set(MAIA_FEATURE_REGISTRY.map(({ id }) => id)).size, 2);
+  assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
+  assert.equal(MAIA_FEATURE_REGISTRY[1], PORTFOLIO_FEATURE);
+  assert.deepEqual(
+    MAIA_FEATURE_OPERATIONS.map((entry) => entry.method),
+    MAIA_FEATURE_REGISTRY.flatMap(({ operations }) =>
+      operations.map(({ method }) => method),
+    ),
+  );
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 60);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -61,6 +67,38 @@ test("registers the proven voice slice as static compile-time metadata", () => {
       LOCAL_NODE_REQUEST_METHODS.includes(method),
     ),
     true,
+  );
+  assert.equal(
+    MAIA_FEATURE_REGISTRY.every(
+      ({ id, schemaVersion }) => schemaVersion === `maia.feature/${id}/v1`,
+    ),
+    true,
+  );
+});
+
+test("requires native confirmation exactly for consequential and destructive risks", () => {
+  assert.equal(
+    MAIA_FEATURE_OPERATIONS.every(({ policy }) =>
+      policy.risk === "consequential" || policy.risk === "destructive"
+        ? policy.confirmation === "trusted-client-required"
+        : policy.confirmation === "none",
+    ),
+    true,
+  );
+  assert.deepEqual(
+    MAIA_FEATURE_OPERATIONS.flatMap(({ method, policy }) =>
+      policy.confirmation === "none" ? [] : [method],
+    ),
+    [
+      "voice.pi.relay",
+      "voice.managed-turn.confirm",
+      "turn.send",
+      "project.create.confirm",
+      "interaction.respond",
+      "terminal.input.write",
+      "terminal.session.signal",
+      "terminal.session.close",
+    ],
   );
 });
 

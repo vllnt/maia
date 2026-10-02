@@ -1,4 +1,5 @@
 mod interaction_request;
+mod node_methods;
 mod observation_bridge;
 mod os_microphone;
 mod presentation_request;

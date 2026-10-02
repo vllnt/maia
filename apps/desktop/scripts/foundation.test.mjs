@@ -121,43 +121,9 @@ const readPlatformAdapters = () => ({
   voice: readRepositorySource("apps/client/src/platform/desktop/voice.ts"),
 });
 
-const REVIEWED_RENDERER_LOCAL_NODE_METHODS = [
-  "container.list",
-  "container.show",
-  "interaction.list",
-  "interaction.show",
-  "interaction.respond",
-  "presentation.catalog.show",
-  "presentation.workspace-directory.show",
-  "presentation.project-list.show",
-  "presentation.session-list.show",
-  "receipt.get",
-  "session.list",
-  "session.show",
-  "turn.show",
-  "terminal.create",
-  "terminal.list",
-  "terminal.show",
-  "terminal.events.list",
-  "terminal.read",
-  "terminal.controller.request",
-  "terminal.controller.request.show",
-  "terminal.controller.acquire",
-  "terminal.controller.release",
-  "terminal.input.write",
-  "terminal.session.resize",
-  "terminal.session.signal",
-  "terminal.session.close",
-  "voice.orchestrator.context.show",
-  "voice.orchestrator.tool.call",
-  "voice.pi.relay",
-  "voice.pi.relay.preview",
-  "voice.pi.relay.reconcile",
-  "voice.managed-turn.preview",
-  "voice.managed-turn.confirm",
-  "workspace.context.show",
-  "workspace.select",
-];
+/** The reviewed allowlist; `registry-parity.mjs` checks it against descriptors. */
+const readDesktopNodeMethods = () =>
+  readFileSync(resolve(tauriRoot, "src/node_methods.rs"), "utf8");
 
 void test("managed result read reuses registered read-only SDK operation and bounded Node output", () => {
   const methods = readRepositorySource(
@@ -177,7 +143,10 @@ void test("managed result read reuses registered read-only SDK operation and bou
   assert.match(schema, /method: Schema.Literal\("turn.show"\)/u);
   assert.match(schema, /responseText: turnResponseTextEffectSchema/u);
   assert.match(sdk, /showTurn:/u);
-  assert.ok(REVIEWED_RENDERER_LOCAL_NODE_METHODS.includes("turn.show"));
+  assert.match(
+    readDesktopNodeMethods(),
+    /\("turn\.show", DesktopRisk::Read\)/u,
+  );
 });
 
 void test("native presentation admission matches the protocol catalog", () => {
@@ -205,13 +174,10 @@ void test("native presentation admission matches the protocol catalog", () => {
 
 /** @param {string} rustSources */
 const assertReviewedRendererLocalNodeMethods = (rustSources) => {
-  const reviewedMethods =
-    /const REVIEWED_RENDERER_LOCAL_NODE_METHODS:[\s\S]*?\];/u.exec(
-      rustSources,
-    )?.[0] ?? "";
-  assert.deepEqual(
-    [...reviewedMethods.matchAll(/"([a-z.-]+)"/gu)].map((match) => match[1]),
-    REVIEWED_RENDERER_LOCAL_NODE_METHODS,
+  assert.match(rustSources, /\.and_then\(desktop_method_risk\)/u);
+  assert.match(
+    readDesktopNodeMethods(),
+    /const DESKTOP_NODE_METHODS: \[\(&str, DesktopRisk\); \d+\] = \[/u,
   );
 };
 

@@ -1,0 +1,59 @@
+import {
+  defineMaiaFeature,
+  type MaiaFeatureOperationDescriptor,
+} from "../descriptor/index.js";
+
+/** Command receipt reads for reconciling consequential work. */
+export const RECEIPT_FEATURE_OPERATIONS = [
+  {
+    method: "receipt.get",
+    nodeHandler: "projectWorkspace",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read", "receipt"],
+    projections: {
+      agent: false,
+      cli: "maia [--json] [--profile <name>] receipt show <command-id>",
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "getReceipt" },
+  },
+  {
+    method: "receipt.list",
+    nodeHandler: "projectWorkspace",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read", "receipt"],
+    projections: {
+      agent: false,
+      cli: "maia [--json] [--profile <name>] receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]",
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "listReceipts" },
+  },
+] as const satisfies readonly MaiaFeatureOperationDescriptor[];
+
+export const RECEIPT_FEATURE = defineMaiaFeature({
+  contributions: { routines: [], rules: [], schedules: [], skills: [] },
+  id: "receipt",
+  operations: RECEIPT_FEATURE_OPERATIONS,
+  schemaVersion: "maia.feature/receipt/v1",
+});

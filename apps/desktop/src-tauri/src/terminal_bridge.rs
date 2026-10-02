@@ -21,6 +21,7 @@ use std::{
 };
 use tauri::{State, WebviewWindow};
 
+use crate::node_methods::desktop_method_risk;
 use crate::renderer_origin::is_trusted_renderer_window;
 
 #[cfg(test)]
@@ -60,44 +61,6 @@ const REQUEST_PRE_DISPATCH: u8 = 0;
 const REQUEST_DISPATCHED: u8 = 1;
 const REQUEST_CANCELLED_BEFORE_DISPATCH: u8 = 2;
 const REQUEST_CANCELLED_AFTER_DISPATCH: u8 = 3;
-
-const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 35] = [
-    "container.list",
-    "container.show",
-    "interaction.list",
-    "interaction.show",
-    "interaction.respond",
-    "presentation.catalog.show",
-    "presentation.workspace-directory.show",
-    "presentation.project-list.show",
-    "presentation.session-list.show",
-    "receipt.get",
-    "session.list",
-    "session.show",
-    "turn.show",
-    "terminal.create",
-    "terminal.list",
-    "terminal.show",
-    "terminal.events.list",
-    "terminal.read",
-    "terminal.controller.request",
-    "terminal.controller.request.show",
-    "terminal.controller.acquire",
-    "terminal.controller.release",
-    "terminal.input.write",
-    "terminal.session.resize",
-    "terminal.session.signal",
-    "terminal.session.close",
-    "voice.orchestrator.context.show",
-    "voice.orchestrator.tool.call",
-    "voice.pi.relay",
-    "voice.pi.relay.preview",
-    "voice.pi.relay.reconcile",
-    "voice.managed-turn.preview",
-    "voice.managed-turn.confirm",
-    "workspace.context.show",
-    "workspace.select",
-];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -1446,7 +1409,8 @@ fn validate_envelope(envelope: &Value) -> Result<(), BridgeError> {
     if envelope.get("kind").and_then(Value::as_str) != Some("request")
         || envelope.get("messageId").and_then(Value::as_str).is_none()
         || !method
-            .is_some_and(|candidate| REVIEWED_RENDERER_LOCAL_NODE_METHODS.contains(&candidate))
+            .and_then(desktop_method_risk)
+            .is_some_and(|risk| !risk.requires_native_confirmation())
     {
         return Err(BridgeError::new(
             BridgeErrorReason::RequestDenied,
@@ -3004,7 +2968,6 @@ mod tests {
             "terminal.read",
             "voice.orchestrator.context.show",
             "voice.orchestrator.tool.call",
-            "voice.pi.relay",
             "voice.pi.relay.preview",
             "voice.pi.relay.reconcile",
             "workspace.context.show",
@@ -3019,6 +2982,7 @@ mod tests {
             assert!(validate_envelope(&envelope).is_ok(), "denied {accepted}");
         }
         for denied in [
+            "voice.pi.relay",
             "node.status",
             "terminal.controller.renew",
             "terminal.observer.attach",
@@ -3027,24 +2991,13 @@ mod tests {
             "terminal.session.restart",
             "terminal.mutation.reconcile",
             "workspace.create",
-            "workspace.list",
-            "workspace.show",
             "workspace.update",
             "workspace.delete",
             "workspace.context.update",
-            "project.list",
-            "project.show",
             "project.create",
-            "run.list",
-            "run.show",
             "run.create",
-            "session.create",
-            "session.start",
             "interaction.create",
-            "interaction.cancel",
-            "session.events.list",
             "turn.send",
-            "turn.interrupt",
             "turn.list",
             "turn.create",
         ] {
@@ -3113,10 +3066,6 @@ mod tests {
                 "interaction.show",
                 json!({"interactionId":"interaction_01"}),
             ),
-            (
-                "interaction.respond",
-                json!({"commandId":"command_01","interactionId":"interaction_01","expectedRevision":"1","answer":{"kind":"text","value":"Record only"}}),
-            ),
         ] {
             let envelope = json!({"kind":"request","messageId":"request_interaction","payload":{"method":method,"parameters":parameters}});
             assert!(validate_envelope(&envelope).is_ok());
@@ -3155,7 +3104,7 @@ mod tests {
             "sessionId":"session_1", "systemPromptSha256":format!("sha256:{}", "a".repeat(64)),
             "toolCallId":"call_1", "utterance":"hello"
         });
-        for method in ["voice.managed-turn.preview", "voice.managed-turn.confirm"] {
+        for method in ["voice.managed-turn.preview"] {
             let mut parameters = base.clone();
             if method.ends_with("confirm") {
                 parameters["confirmation"] = json!({"action":"turn.send", "commandId":"command_1",

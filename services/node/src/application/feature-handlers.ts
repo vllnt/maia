@@ -4,29 +4,102 @@ import type {
   MaiaFeatureNodeHandlerMethod,
 } from "@maiaos/protocol/feature-registry";
 
-import { executeProjectWorkspaceContainerRequest } from "../project-workspace/application/index.js";
+import { executeConnectionRequest } from "../connection/index.js";
+import { executeInteractionRequest } from "../interaction/index.js";
+import { executeOrchestrationRequest } from "../orchestration/index.js";
+import { executePresentationRequest } from "../presentation/index.js";
+import {
+  executeProjectMetadataRequest,
+  executeProjectWorkspaceContainerRequest,
+  executeProjectWorkspaceRequest,
+} from "../project-workspace/application/index.js";
 import { executeSessionRequest } from "../session/application/index.js";
+import { executeTurnRequest } from "../session/turn/application/index.js";
+import {
+  executeLiveTerminalRequest,
+  executeTerminalRequest,
+} from "../terminal/application/index.js";
 import { executeVoiceRequest } from "../voice/index.js";
 
-// Read projections narrow existing executors; they register no new authority.
-const containerReads = (
-  services: Parameters<typeof executeProjectWorkspaceContainerRequest>[0],
-  request: Extract<
-    Parameters<typeof executeProjectWorkspaceContainerRequest>[1],
-    { readonly method: "container.list" | "container.show" }
+type Executor = (...arguments_: never[]) => unknown;
+type ExecutorServices<TExecutor extends Executor> = Parameters<TExecutor>[0];
+/** The executor's requests narrowed to the methods its feature registers. */
+type FeatureRequest<
+  TExecutor extends Executor,
+  THandler extends MaiaFeatureNodeHandler,
+> = Extract<
+  Parameters<TExecutor>[1],
+  { readonly method: MaiaFeatureNodeHandlerMethod<THandler> }
+>;
+
+// Each projection narrows one authoritative executor and registers no new
+// authority; the exactness check below compares it with the registry.
+const containerOperations = (
+  services: ExecutorServices<typeof executeProjectWorkspaceContainerRequest>,
+  request: FeatureRequest<
+    typeof executeProjectWorkspaceContainerRequest,
+    "container"
   >,
 ) => executeProjectWorkspaceContainerRequest(services, request);
-const sessionReads = (
-  services: Parameters<typeof executeSessionRequest>[0],
-  request: Extract<
-    Parameters<typeof executeSessionRequest>[1],
-    { readonly method: "session.list" | "session.show" }
-  >,
+const sessionOperations = (
+  services: ExecutorServices<typeof executeSessionRequest>,
+  request: FeatureRequest<typeof executeSessionRequest, "session">,
 ) => executeSessionRequest(services, request);
+const turnOperations = (
+  services: ExecutorServices<typeof executeTurnRequest>,
+  request: FeatureRequest<typeof executeTurnRequest, "turn">,
+) => executeTurnRequest(services, request);
+const projectWorkspaceOperations = (
+  services: ExecutorServices<typeof executeProjectWorkspaceRequest>,
+  request: FeatureRequest<
+    typeof executeProjectWorkspaceRequest,
+    "projectWorkspace"
+  >,
+) => executeProjectWorkspaceRequest(services, request);
+const projectMetadataOperations = (
+  services: ExecutorServices<typeof executeProjectMetadataRequest>,
+  request: FeatureRequest<
+    typeof executeProjectMetadataRequest,
+    "projectMetadata"
+  >,
+) => executeProjectMetadataRequest(services, request);
+const connectionOperations = (
+  services: ExecutorServices<typeof executeConnectionRequest>,
+  request: FeatureRequest<typeof executeConnectionRequest, "connection">,
+) => executeConnectionRequest(services, request);
+const interactionOperations = (
+  services: ExecutorServices<typeof executeInteractionRequest>,
+  request: FeatureRequest<typeof executeInteractionRequest, "interaction">,
+) => executeInteractionRequest(services, request);
+const runOperations = (
+  services: ExecutorServices<typeof executeOrchestrationRequest>,
+  request: FeatureRequest<typeof executeOrchestrationRequest, "run">,
+) => executeOrchestrationRequest(services, request);
+const presentationOperations = (
+  services: ExecutorServices<typeof executePresentationRequest>,
+  request: FeatureRequest<typeof executePresentationRequest, "presentation">,
+) => executePresentationRequest(services, request);
+const terminalOperations = (
+  services: ExecutorServices<typeof executeTerminalRequest>,
+  request: FeatureRequest<typeof executeTerminalRequest, "terminal">,
+) => executeTerminalRequest(services, request);
+const liveTerminalOperations = (
+  services: ExecutorServices<typeof executeLiveTerminalRequest>,
+  request: FeatureRequest<typeof executeLiveTerminalRequest, "terminalLive">,
+) => executeLiveTerminalRequest(services, request);
 
 export const NODE_FEATURE_HANDLERS = {
-  container: containerReads,
-  session: sessionReads,
+  connection: connectionOperations,
+  container: containerOperations,
+  interaction: interactionOperations,
+  presentation: presentationOperations,
+  projectMetadata: projectMetadataOperations,
+  projectWorkspace: projectWorkspaceOperations,
+  run: runOperations,
+  session: sessionOperations,
+  terminal: terminalOperations,
+  terminalLive: liveTerminalOperations,
+  turn: turnOperations,
   voice: executeVoiceRequest,
 } as const satisfies Record<MaiaFeatureNodeHandler, unknown>;
 

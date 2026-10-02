@@ -11,8 +11,17 @@ import {
 test("binds every registered feature handler to an authoritative Node executor", () => {
   assert.equal(NODE_FEATURE_HANDLER_METHODS_ARE_EXACT, true);
   assert.deepEqual(Object.keys(NODE_FEATURE_HANDLERS), [
+    "connection",
     "container",
+    "interaction",
+    "presentation",
+    "projectMetadata",
+    "projectWorkspace",
+    "run",
     "session",
+    "terminal",
+    "terminalLive",
+    "turn",
     "voice",
   ]);
   assert.deepEqual(

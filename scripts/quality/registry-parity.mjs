@@ -44,13 +44,11 @@ const SOURCE_PATHS = {
   compactStatus: "apps/cli/src/status/output/compact.ts",
   compactTerminal: "apps/cli/src/terminal/output/compact-list.ts",
   contract: "packages/protocol/src/local-node/contract.ts",
-  desktopBridge: "apps/desktop/src-tauri/src/terminal_bridge.rs",
-  feature: "packages/protocol/src/voice/feature.ts",
+  desktopBridge: "apps/desktop/src-tauri/src/node_methods.rs",
   help: "apps/cli/src/command-line/help.ts",
   inventory: "apps/cli/src/testing/node-operation-registry.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
-  portfolioFeature: "packages/protocol/src/container/portfolio-feature.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",
   sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
   sdkConnection: "packages/sdk/src/connection/connection.ts",
@@ -72,6 +70,20 @@ const SOURCE_PATHS = {
   sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
+
+/** Every compile-time feature descriptor source of the protocol registry. */
+const FEATURE_SOURCE_PATHS = [
+  "packages/protocol/src/voice/feature.ts",
+  "packages/protocol/src/container/portfolio-feature.ts",
+  "packages/protocol/src/feature/catalog/session.ts",
+  "packages/protocol/src/feature/catalog/receipt.ts",
+  "packages/protocol/src/feature/catalog/project-workspace.ts",
+  "packages/protocol/src/feature/catalog/connection.ts",
+  "packages/protocol/src/feature/catalog/interaction.ts",
+  "packages/protocol/src/feature/catalog/run.ts",
+  "packages/protocol/src/feature/catalog/presentation.ts",
+  "packages/protocol/src/feature/catalog/terminal.ts",
+];
 
 const EXPECTED_COMPACT_FILES = [
   SOURCE_PATHS.compactReceipt,
@@ -219,6 +231,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   mobile: string | false;
  *   nodeHandler: string;
  *   releaseQualified: boolean;
+ *   risk: string;
  *   sdkClient: string;
  *   sdkOperation: string;
  *   voice: boolean;
@@ -231,6 +244,13 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   method: string;
  *   operation: string;
  * }>} SdkFeatureBinding
+ */
+
+/**
+ * @typedef {Readonly<{
+ *   method: string;
+ *   risk: string;
+ * }>} DesktopMethod
  */
 
 /**
@@ -304,12 +324,11 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  * @typedef {Readonly<{
  *   contract: RequiredSource;
  *   desktopBridge: RequiredSource;
- *   feature: RequiredSource;
+ *   features: ReadonlyArray<RequiredSource>;
  *   help: RequiredSource;
  *   inventory: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
- *   portfolioFeature: RequiredSource;
  *   sdk: RequiredSource;
  *   sdkAgentPermission: RequiredSource;
  *   sdkContainer: RequiredSource;
@@ -345,7 +364,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   compactFiles: ReadonlyArray<string>;
  *   compactSources: Readonly<Record<string, string>>;
  *   contractMethods: ReadonlyArray<string>;
- *   desktopMethods: ReadonlyArray<string>;
+ *   desktopMethods: ReadonlyArray<DesktopMethod>;
  *   featureOperations: ReadonlyArray<FeatureOperation>;
  *   helpRows: ReadonlyArray<HelpUsageRow>;
  *   inventory: ReadonlyArray<InventoryRow>;
@@ -371,7 +390,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 /**
  * @typedef {Readonly<{
  *   contractMethods: ReadonlyArray<string>;
- *   desktopMethods: ReadonlyArray<string>;
+ *   desktopMethods: ReadonlyArray<DesktopMethod>;
  *   families: ReadonlyArray<string>;
  *   featureOperations: ReadonlyArray<FeatureOperation>;
  *   helpRows: ReadonlyArray<HelpUsageRow>;
@@ -769,22 +788,34 @@ const parseFeatureProjections = (source) => {
 };
 
 /** @param {string} source */
+const parseFeatureRisk = (source) =>
+  /\brisk:\s*"(read|reversible|consequential|destructive)"/u.exec(source)?.[1];
+
+/** @param {string} source */
+const parseFeatureSdk = (source) => {
+  const sdk =
+    /\bsdk:\s*\{\s*client:\s*"([a-z][a-z0-9-]*)",\s*operation:\s*"([A-Za-z][A-Za-z0-9]*)",?\s*\}/u.exec(
+      source,
+    );
+  return { sdkClient: sdk?.[1], sdkOperation: sdk?.[2] };
+};
+
+/** @param {string} source */
 const parseFeatureOperationFields = (source) => {
-  const nodeHandler = /\bnodeHandler:\s*"([a-z][a-z0-9-]*)"/u.exec(source)?.[1];
+  const nodeHandler = /\bnodeHandler:\s*"([a-z][A-Za-z0-9]*)"/u.exec(
+    source,
+  )?.[1];
+  const risk = parseFeatureRisk(source);
   const releaseQualified = /\breleaseQualified:\s*(true|false)/u.exec(
     source,
   )?.[1];
   const projectionSource =
     /\bprojections:\s*\{([\s\S]*?)\n\s*\},\s*\n\s*sdk:/u.exec(source)?.[1];
-  const sdk =
-    /\bsdk:\s*\{\s*client:\s*"([a-z][a-z0-9-]*)",\s*operation:\s*"([A-Za-z][A-Za-z0-9]*)",?\s*\}/u.exec(
-      source,
-    );
-  const sdkClient = sdk?.[1];
-  const sdkOperation = sdk?.[2];
+  const { sdkClient, sdkOperation } = parseFeatureSdk(source);
   if (
     nodeHandler === undefined ||
     releaseQualified === undefined ||
+    risk === undefined ||
     projectionSource === undefined ||
     sdkClient === undefined ||
     sdkOperation === undefined
@@ -794,6 +825,7 @@ const parseFeatureOperationFields = (source) => {
     nodeHandler,
     projectionSource,
     releaseQualified,
+    risk,
     sdkClient,
     sdkOperation,
   };
@@ -811,6 +843,7 @@ const parseFeatureOperation = (method, source) => {
       method,
       nodeHandler: fields.nodeHandler,
       releaseQualified: fields.releaseQualified === "true",
+      risk: fields.risk,
       sdkClient: fields.sdkClient,
       sdkOperation: fields.sdkOperation,
     },
@@ -823,7 +856,7 @@ const parseFeatureOperation = (method, source) => {
  */
 export const parseFeatureOperations = (source) => {
   const block =
-    /export const (?:VOICE|PORTFOLIO)_FEATURE_OPERATIONS = \[([\s\S]*?)\] as const satisfies readonly MaiaFeatureOperationDescriptor\[\];/u.exec(
+    /export const [A-Z][A-Z_]*_FEATURE_OPERATIONS = \[([\s\S]*?)\] as const satisfies readonly MaiaFeatureOperationDescriptor\[\];/u.exec(
       stripSourceComments(source),
     );
   if (block === null) return [];
@@ -867,18 +900,25 @@ export const parseNodeFeatureHandlers = (source) => {
     );
   return block === null
     ? []
-    : quotedMatches(block[1] ?? "", /\b([a-z][a-z0-9-]*):\s*[A-Za-z]/gu);
+    : quotedMatches(block[1] ?? "", /\b([a-z][A-Za-z0-9]*):\s*[A-Za-z]/gu);
 };
 
-/** @param {string} source @returns {ReadonlyArray<string>} */
+/** @param {string} source @returns {ReadonlyArray<DesktopMethod>} */
 export const parseDesktopReviewedMethods = (source) => {
-  const block =
-    /const REVIEWED_RENDERER_LOCAL_NODE_METHODS:[\s\S]*?=\s*\[([\s\S]*?)\];/u.exec(
-      stripSourceComments(source),
-    );
-  return block === null
-    ? []
-    : quotedMatches(block[1] ?? "", /"([a-z][a-z0-9.-]*)"/gu);
+  const block = /const DESKTOP_NODE_METHODS:[\s\S]*?=\s*\[([\s\S]*?)\];/u.exec(
+    stripSourceComments(source),
+  );
+  if (block === null) return [];
+  return [
+    ...(block[1] ?? "").matchAll(
+      /\(\s*"([a-z][a-z0-9.-]*)",\s*DesktopRisk::(Read|Reversible|Consequential|Destructive),?\s*\)/gu,
+    ),
+  ].flatMap((match) => {
+    const method = match[1];
+    const risk = match[2];
+    if (method === undefined || risk === undefined) return [];
+    return [{ method, risk: risk.toLowerCase() }];
+  });
 };
 
 /** @param {string} usage @param {string} flag */
@@ -1143,13 +1183,17 @@ const inspectVoiceToolBindings = (sources) => {
   ];
 };
 
-/** @type {Readonly<Record<string, string>>} */
-const portfolioCliClassifications = {
-  ["container.list"]: "callable_source_candidate_release_disabled",
-  ["container.show"]: "callable_source_candidate_release_disabled",
-  ["session.list"]: "callable_foundation",
-  ["session.show"]: "callable_foundation",
-};
+const CALLABLE_CLI_CLASSIFICATIONS = new Set([
+  "callable_foundation",
+  "callable_source_candidate_release_disabled",
+]);
+
+/** @param {FeatureOperation} operation @param {InventoryRow | undefined} inventory */
+const featureCliClassificationMatches = (operation, inventory) =>
+  operation.cli === false
+    ? inventory?.classification ===
+      "internal_test_only_source_candidate_release_disabled"
+    : CALLABLE_CLI_CLASSIFICATIONS.has(inventory?.classification ?? "");
 
 /** @param {FeatureOperation} operation @param {InventoryRow | undefined} inventory */
 const featureCliProjectionMatches = (operation, inventory) =>
@@ -1179,12 +1223,7 @@ const featureOperationChecks = ({
   [sdk?.client === operation.sdkClient, "SDK client binding"],
   [sdk?.operation === operation.sdkOperation, "SDK operation binding"],
   [inventory?.sdkOperation === operation.sdkOperation, "CLI inventory"],
-  [
-    inventory?.classification ===
-      (portfolioCliClassifications[operation.method] ??
-        "internal_test_only_source_candidate_release_disabled"),
-    "CLI classification",
-  ],
+  [featureCliClassificationMatches(operation, inventory), "CLI classification"],
   [featureCliProjectionMatches(operation, inventory), "CLI projection"],
   [operation.voice === hasVoiceBinding, "voice projection"],
   [operation.agent === false, "Agent denial"],
@@ -1247,18 +1286,24 @@ const inspectFeatureNodeCatalog = (sources) => {
 
 /** @param {CatalogSources} sources */
 const inspectFeatureDesktopCatalog = (sources) => {
-  const methods = new Set(
-    sources.featureOperations.map(({ method }) => method),
-  );
   const registered = sources.featureOperations.flatMap(({ desktop, method }) =>
     desktop === false ? [] : [method],
   );
-  const reviewed = sources.desktopMethods.filter((method) =>
-    methods.has(method),
-  );
+  const reviewed = sources.desktopMethods.map(({ method }) => method);
   return [
+    ...(new Set(reviewed).size === reviewed.length
+      ? []
+      : ["Desktop reviewed renderer methods are not unique"]),
     ...inspectPair("Desktop reviewed renderer methods", registered, reviewed),
     ...inspectPair("feature registry Desktop projection", reviewed, registered),
+    ...sources.desktopMethods.flatMap(({ method, risk }) => {
+      const operation = sources.featureOperations.find(
+        (candidate) => candidate.method === method,
+      );
+      return operation === undefined || operation.risk === risk
+        ? []
+        : [`Desktop reviewed risk class drifted for ${method}`];
+    }),
   ];
 };
 
@@ -1762,12 +1807,11 @@ const loadRegistrySources = (root) => {
     ...loadSdkSources(read),
     contract: read(SOURCE_PATHS.contract),
     desktopBridge: read(SOURCE_PATHS.desktopBridge),
-    feature: read(SOURCE_PATHS.feature),
+    features: FEATURE_SOURCE_PATHS.map(read),
     help: read(SOURCE_PATHS.help),
     inventory: read(SOURCE_PATHS.inventory),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
-    portfolioFeature: read(SOURCE_PATHS.portfolioFeature),
     voicePolicy: read(SOURCE_PATHS.voicePolicy),
   };
 };
@@ -1777,12 +1821,11 @@ const requiredSourceFindings = (sources) =>
   [
     sources.contract,
     sources.desktopBridge,
-    sources.feature,
+    ...sources.features,
     sources.help,
     sources.inventory,
     sources.methods,
     sources.nodeFeatureHandlers,
-    sources.portfolioFeature,
     sources.sdk,
     sources.sdkAgentPermission,
     sources.sdkConnection,
@@ -1808,12 +1851,11 @@ const requiredSourceFindings = (sources) =>
 const sourcesAreComplete = (sources) =>
   sources.contract.content !== false &&
   sources.desktopBridge.content !== false &&
-  sources.feature.content !== false &&
+  sources.features.every(({ content }) => content !== false) &&
   sources.help.content !== false &&
   sources.inventory.content !== false &&
   sources.methods.content !== false &&
   sources.nodeFeatureHandlers.content !== false &&
-  sources.portfolioFeature.content !== false &&
   sources.sdk.content !== false &&
   sources.sdkAgentPermission.content !== false &&
   sources.sdkConnection.content !== false &&
@@ -1938,10 +1980,9 @@ const parseLoadedSources = (required) => ({
     requiredText(required.desktopBridge),
   ),
   families: parseHelpFamilyNames(requiredText(required.help)),
-  featureOperations: [
-    ...parseFeatureOperations(requiredText(required.feature)),
-    ...parseFeatureOperations(requiredText(required.portfolioFeature)),
-  ],
+  featureOperations: required.features.flatMap((source) =>
+    parseFeatureOperations(requiredText(source)),
+  ),
   helpRows: parseHelpUsageRows(requiredText(required.help)),
   inventory: parseCliInventory(requiredText(required.inventory)),
   nodeFeatureHandlers: parseNodeFeatureHandlers(
