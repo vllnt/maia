@@ -72,15 +72,17 @@ void test("locks the current public inventory from source registries", () => {
   assert.equal(report.helpCandidateCount, EXPECTED_HELP_CANDIDATE_COUNT);
   assert.equal(report.helpFamilyCount, EXPECTED_HELP_FAMILY_COUNT);
   assert.equal(report.registryDigest, EXPECTED_REGISTRY_DIGEST);
-  assert.equal(report.cases.length, 160);
+  assert.equal(report.cases.length, 162);
 });
 
 void test("accounts for every operation added since the stale 107 count", () => {
   const { report } = currentReport();
   // The old 107 count missed project.context.{list,record,show} and session.spawn
   // in 0183124. Accepted containers add six; confirmed Project metadata adds
-  // four; advisory port leases add four.
+  // four; advisory port leases add four; gateway Connections add two.
   [
+    "connection.gateway.create",
+    "connection.models.list",
     "project.context.list",
     "project.context.record",
     "project.context.show",
