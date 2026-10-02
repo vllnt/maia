@@ -201,6 +201,31 @@ describe("remote install steps on a local host", () => {
     expect(await readdir(staging)).toEqual([]);
   });
 
+  it("never writes through a link planted where staging belongs", async () => {
+    const plan = await run(planFor(helperB));
+    const file = plan.release.files[1];
+    if (file === undefined) throw new TypeError("missing helper");
+    const staging = join(rootPath(), "versions", `.staging-${plan.release.id}`);
+    const elsewhere = join(home.home, "elsewhere");
+    await mkdir(elsewhere, { recursive: true });
+    await rm(staging, { force: true, recursive: true });
+    await symlink(elsewhere, staging);
+    const script = renderUploadScript({
+      file,
+      id: plan.release.id,
+      kind: "versions",
+      root: plan.root,
+    });
+    const error = await run(
+      withInstallLock(plan.root, () =>
+        uploadFile("Upload into a link", script, helperB),
+      ).pipe(Effect.flip),
+    );
+    expect(error.detail).toContain("is a symbolic link");
+    expect(await readdir(elsewhere)).toEqual([]);
+    await rm(staging);
+  });
+
   it("upgrades with the previous release kept, then rolls back to it", async () => {
     const second = await run(planFor(helperB));
     expect(second.mode).toBe("upgrade");

@@ -44,20 +44,30 @@ const prologue = (root: string): readonly string[] => {
     `root=${shellQuote(root)}`,
     `fail() { printf 'maia-remote: %s\\n' "$*" >&2; exit ${String(REMOTE_REFUSAL_EXIT)}; }`,
     `digest() { sha256sum "$1" | cut -d ' ' -f 1; }`,
+    `no_link() { for path; do [ ! -L "$path" ] || fail "$path is a symbolic link."; done; }`,
   ];
 };
 
-/** A here-document whose body cannot end it or expand. */
-const writeFile = (path: string, content: string): readonly string[] => {
+/** A here-document whose body can neither cut it short nor expand. */
+const hereDocument = (
+  commandLine: string,
+  content: string,
+): readonly string[] => {
   if (content.split("\n").includes(HEREDOC_DELIMITER)) {
     throw new TypeError("The file content contains the here-document marker.");
   }
   return [
-    `cat > ${path} <<'${HEREDOC_DELIMITER}'`,
+    commandLine.replace("<<", `<<'${HEREDOC_DELIMITER}'`),
     content.endsWith("\n") ? content.slice(0, -1) : content,
     HEREDOC_DELIMITER,
   ];
 };
+
+/** Writes a fresh file: a planted link at the path goes first, never followed. */
+const writeFile = (path: string, content: string): readonly string[] => [
+  `rm -f ${path}`,
+  ...hereDocument(`cat > ${path} <<`, content),
+];
 
 const lockLines = (nonce: string): readonly string[] => {
   if (!/^[a-f0-9]{32}$/u.test(nonce)) {
@@ -83,6 +93,7 @@ export const renderLockScript = (root: string, nonce: string): string =>
     'chmod 700 "$root"',
     'mkdir "$lock" 2>/dev/null || fail "Another install holds $lock; remove it if no install is running."',
     'printf %s "$nonce" > "$lock/owner"',
+    'no_link "$root/versions" "$root/runtime" "$root/profiles" "$root/run"',
     'mkdir -p "$root/versions" "$root/runtime"',
   ].join("\n");
 
@@ -119,7 +130,9 @@ export const renderUploadScript = (input: {
   return [
     ...prologue(input.root),
     `[ -d "$root/${LOCK}" ] || fail "The install lock is missing."`,
+    `no_link "$root"/${input.kind} ${staging}`,
     `mkdir -p ${staging}`,
+    `rm -f ${target}.partial`,
     `cat > ${target}.partial`,
     `if [ "$(digest ${target}.partial)" != ${shellQuote(input.file.sha256)} ]; then rm -f ${target}.partial; fail ${shellQuote(`The uploaded ${input.file.name} does not match its SHA-256.`)}; fi`,
     `chmod ${input.file.mode} ${target}.partial`,
@@ -155,10 +168,12 @@ export const renderPackageUploadScript = (input: {
   readonly root: string;
 }): string => {
   requirePlainFiles(input.agent.files);
-  const target = `${stagingDirectory("versions", input.id)}/${AGENT_DIRECTORY}`;
+  const staging = stagingDirectory("versions", input.id);
+  const target = `${staging}/${AGENT_DIRECTORY}`;
   return [
     ...prologue(input.root),
     `[ -d "$root/${LOCK}" ] || fail "The install lock is missing."`,
+    `no_link "$root"/versions ${staging} ${staging}/node_modules ${staging}/node_modules/@maiaos`,
     `rm -rf -- ${target}`,
     `mkdir -p ${target}`,
     `tar -xf - -C ${target} --no-same-owner`,
@@ -193,12 +208,12 @@ const placeStaging = (input: CommitInput): readonly string[] => {
 /** The directory's SHA256SUMS must equal the plan's, and every file must match it. */
 const verifyPlaced = (input: CommitInput): readonly string[] => {
   const final = releaseDirectory(input.kind, input.id);
-  const expected = `"$root"/.expected-${input.kind}-sums`;
   return [
-    `[ ! -L ${final} ] || fail ${shellQuote(`${input.id} is a symbolic link.`)}`,
-    ...writeFile(expected, input.checksums),
-    `cmp -s ${expected} ${final}/${CHECKSUM_FILE} || fail ${shellQuote(`${input.id} holds different SHA256SUMS than the plan.`)}`,
-    `rm -f ${expected}`,
+    `no_link ${final} ${final}/${CHECKSUM_FILE}`,
+    ...hereDocument(
+      `cmp -s - ${final}/${CHECKSUM_FILE} << || fail ${shellQuote(`${input.id} holds different SHA256SUMS than the plan.`)}`,
+      input.checksums,
+    ),
     `(cd ${final} && sha256sum -c --quiet ${CHECKSUM_FILE} >&2) || fail ${shellQuote(`A file of ${input.id} does not match its SHA-256.`)}`,
   ];
 };
@@ -278,6 +293,7 @@ const verifyInstalled = (release: InstalledRelease): readonly string[] =>
   );
 
 const writeLauncher = (service: ServiceDefinition): readonly string[] => [
+  `no_link "$root/profiles" ${shellQuote(service.workingDirectory)} ${shellQuote(`${service.workingDirectory}/state`)} "$root/run"`,
   `mkdir -p ${shellQuote(`${service.workingDirectory}/state`)} "$root/run"`,
   `chmod 700 ${shellQuote(service.workingDirectory)} "$root/run"`,
   `launcher=${shellQuote(service.launcherPath)}`,
