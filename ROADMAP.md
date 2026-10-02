@@ -426,7 +426,7 @@ runs as an Effect program on one runtime at the process entry, with `Config`,
 `Crypto`, `Stdio`, `FileSystem` and `ChildProcess` services; its tests build
 the real Effect SDK client over a scripted transport instead of 19 owned
 casts. Coverage: SDK 90.49/91.05% (from 91.17/90.30%), CLI 88.34/86.74%
-(from 88.17/86.25%). The CLI standalone grows from 279,060 to 290,940 bytes
+(from 88.17/86.25%). The CLI standalone grows from 279,060 to 291,324 bytes
 under a ceiling raised to 288 KiB, and the cold start of `help` from 73 to 90
 ms (`pnpm metrics:compare`, load average 60).
 

@@ -161,7 +161,10 @@ pnpm --filter @maiaos/cli test
 ```
 
 The release entry is a standalone, tree-shaken executable with a 288 KiB hard
-ceiling; `src/bin/maia.test.ts` locks the packed contents and size.
+ceiling; `src/bin/maia.test.ts` locks the packed contents and size. The
+package's library entry exports `makeCli` and `runCli`, which return an Effect
+of the exit code ([D-068](../../docs/decisions.md#d-068)); the `maia` binary
+runs that Effect on one runtime per process.
 
 ## Documentation
 

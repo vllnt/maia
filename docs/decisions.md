@@ -1330,7 +1330,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   canary status as the others, listed in the release contract. A browser or
   mobile Effect consumer adds a neutral entry when it needs one. The
   `fetch` default of `NodeApiTransportOptions` is one allow-listed module.
-  The CLI standalone grows from 279,060 to 290,940 bytes, mostly Effect's
+  The CLI standalone grows from 279,060 to 291,324 bytes, mostly Effect's
   Node child-process spawner and file system for the vendor sign-in, so its
   ceiling rises from 277 to 288 KiB, and Node's startup budget, which
   mirrors it, moves with it. Starting the Effect runtime before every command
