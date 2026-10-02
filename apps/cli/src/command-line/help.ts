@@ -29,6 +29,7 @@ export const HELP_FAMILY_NAMES = [
   "port",
   "hold",
   "import",
+  "node",
 ] as const;
 
 type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -96,7 +97,8 @@ type HelpFamily =
   | 22
   | 23
   | 24
-  | 25;
+  | 25
+  | 26;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -166,6 +168,13 @@ const HELP_USAGE_ROWS = [
   [candidate, 24, "hold place-confirm --input-stdin"],
   [candidate, 24, "hold release-preview --input-stdin"],
   [candidate, 24, "hold release-confirm --input-stdin"],
+  [
+    candidate,
+    26,
+    `node add <host> --release <maia-node.release.json> --node-runtime <node> [--name <name>] [--root <dir>] [--profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--yes]${commandIdOption}`,
+  ],
+  [candidate, 26, "node list [--all]"],
+  [candidate, 26, `node remove <name> [--purge] [--yes]${commandIdOption}`],
   [candidate, 17, "interaction create --input-stdin"],
   [
     candidate,
@@ -629,6 +638,7 @@ const HELP_SUMMARIES = [
   "Advisory port leases.",
   "Emergency holds.",
   "Find, adopt and import sessions.",
+  "Remote Nodes over SSH; maia --node <name> <command> runs a command on one.",
 ] as const;
 
 export const createHelpRegistryDigest = (

@@ -1,0 +1,414 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { Connection } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+
+import { type CliIo, makeCli } from "../index.js";
+import {
+  type ScriptedAnswer,
+  scriptedConnection,
+  scriptedConnector,
+  scriptedDependencies,
+  scriptedTransport,
+} from "../testing/scripted-node.js";
+
+import { nameFromHost } from "./commands.js";
+import { remoteSignInScript } from "./connector.js";
+
+const at = "2026-10-02T12:00:00.000Z";
+const later = "2026-10-02T12:02:00.000Z";
+const digest = `sha256:${"b".repeat(64)}`;
+const proof = "p".repeat(43);
+const record = {
+  createdAt: at,
+  executors: [
+    {
+      executor: "codex-cli",
+      interpreter: { path: "/home/u/.nvm/bin/node", sha256: "e".repeat(64) },
+      path: "/home/u/.nvm/bin/codex",
+      realPath: "/home/u/.nvm/lib/node_modules/@openai/codex/bin/codex.js",
+      sha256: "a".repeat(64),
+      source: "discovered",
+      state: "available",
+    },
+    {
+      executor: "claude-code",
+      reason: "not found",
+      source: "discovered",
+      state: "unavailable",
+    },
+  ],
+  host: "vps-master",
+  launcherPath: "/home/u/.maia/profiles/default/bridge",
+  maiaVersion: "0.1.0",
+  name: "vps-master",
+  profile: "default",
+  releaseId: "0.1.0-abcdefabcdef",
+  revision: "1",
+  root: "/home/u/.maia",
+  schemaVersion: "maia.remote-node/v1",
+  state: "installing",
+  unitName: "maia-node-default.service",
+  updatedAt: at,
+} as const;
+const receipt = (method: string) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId: "command_01",
+  createdAt: at,
+  eventCursor: "1",
+  method,
+  receiptId: "receipt_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "vps-master", type: "remote_node" },
+  updatedAt: at,
+});
+const ready = {
+  actorId: "actor_local_user",
+  commandId: "command_01",
+  expiresAt: later,
+  inputDigest: digest,
+  issuedAt: at,
+  method: "node.remote.install.preview",
+  name: "vps-master",
+  plan: {
+    executorChanges: [],
+    executors: record.executors,
+    keep: 3,
+    launcherPath: record.launcherPath,
+    maiaVersion: "0.1.0",
+    mode: "install",
+    path: "/home/u/.nvm/bin:/home/u/.maia/runtime/node-a/bin:/usr/local/bin:/usr/bin:/bin",
+    profile: "default",
+    prune: { releases: [], runtimes: [] },
+    releaseId: record.releaseId,
+    root: record.root,
+    runtimeId: "node-abcdefabcdef",
+    unitName: record.unitName,
+    uploadBytes: 1_048_576,
+  },
+  planDigest: digest,
+  proof,
+  state: "ready",
+};
+const confirmed = (state: string) => ({
+  actorId: "actor_local_user",
+  commandId: "command_01",
+  delivery: "new",
+  inputDigest: digest,
+  method: "node.remote.install.confirm",
+  node: { ...record, revision: state === "ready" ? "2" : "1", state },
+  receipt: receipt("node.remote.install.confirm"),
+});
+
+type Call = { readonly method: string; readonly parameters: unknown };
+
+/** A local Node that answers each method from its queue, the last answer repeating. */
+const scriptedNode = (
+  answers: readonly (readonly [string, readonly unknown[]])[] = [],
+) => {
+  const queues = new Map(answers);
+  const calls: Call[] = [];
+  const counts = new Map<string, number>();
+  const answer = (payload: unknown): ScriptedAnswer => {
+    const call = payload as Call;
+    calls.push(call);
+    const queue = queues.get(call.method) ?? [];
+    const index = counts.get(call.method) ?? 0;
+    counts.set(call.method, index + 1);
+    return { ok: true, result: queue[Math.min(index, queue.length - 1)] };
+  };
+  return { calls, connection: scriptedConnection(scriptedTransport(answer)) };
+};
+
+const runCli = (
+  argv: readonly string[],
+  node: ReturnType<typeof scriptedNode>,
+  io: Partial<CliIo> = {},
+) => {
+  const out: string[] = [];
+  const error: string[] = [];
+  const cli = makeCli(scriptedDependencies(scriptedConnector(node.connection)));
+  return Effect.runPromise(
+    cli(argv, "0.0.0-test", {
+      stderr: (text) => error.push(text),
+      stdout: (text) => out.push(text),
+      ...io,
+    }),
+  ).then((code) => ({ code, stderr: error.join(""), stdout: out.join("") }));
+};
+
+const ADD = [
+  "node",
+  "add",
+  "vps-master",
+  "--release",
+  "/stage/maia-node.release.json",
+  "--node-runtime",
+  "/stage/node",
+  "--command-id",
+  "command_01",
+];
+
+void test("node add previews until the probe settles, confirms once and waits for readiness", async () => {
+  const node = scriptedNode([
+    [
+      "node.remote.install.confirm",
+      [confirmed("installing"), confirmed("ready")],
+    ],
+    [
+      "node.remote.install.preview",
+      [
+        {
+          commandId: "command_01",
+          method: "node.remote.install.preview",
+          state: "probing",
+        },
+        ready,
+      ],
+    ],
+  ]);
+  const result = await runCli([...ADD, "--yes"], node);
+  assert.equal(result.code, 0);
+  assert.match(result.stdout, /Plan \(install\) for vps-master/u);
+  assert.match(
+    result.stdout,
+    /codex +\/home\/u\/\.nvm\/bin\/codex sha256:aaaaaaaaaaaa \(node \/home\/u\/\.nvm\/bin\/node\)/u,
+  );
+  assert.match(result.stdout, /claude +unavailable: not found/u);
+  assert.match(
+    result.stdout,
+    /vps-master is ready: maia-node 0\.1\.0 on vps-master\./u,
+  );
+  const confirms = node.calls.filter(
+    (call) => call.method === "node.remote.install.confirm",
+  );
+  assert.equal(confirms.length, 2);
+  assert.deepEqual(confirms[0], confirms[1]);
+  assert.deepEqual(confirms[0]?.parameters, {
+    commandId: "command_01",
+    host: "vps-master",
+    inputDigest: digest,
+    keep: 3,
+    name: "vps-master",
+    nodeRuntime: "/stage/node",
+    planDigest: digest,
+    profile: "default",
+    proof,
+    release: "/stage/maia-node.release.json",
+    root: "~/.maia",
+    waitMs: 3500,
+  });
+});
+
+void test("node add needs a person or --yes, and a blocked host changes nothing", async () => {
+  const node = scriptedNode([["node.remote.install.preview", [ready]]]);
+  const refused = await runCli([...ADD, "--json"], node);
+  assert.equal(refused.code, 64);
+  assert.match(refused.stderr, /Confirm with --yes/u);
+  assert.equal(
+    node.calls.some((call) => call.method === "node.remote.install.confirm"),
+    false,
+  );
+  const blocked = await runCli(
+    ADD,
+    scriptedNode([
+      [
+        "node.remote.install.preview",
+        [
+          {
+            blockers: [
+              {
+                code: "linger_disabled",
+                message: "Lingering is off for u.",
+                remedy: "An administrator runs: sudo loginctl enable-linger u",
+              },
+            ],
+            commandId: "command_01",
+            facts: {
+              arch: "x86_64",
+              distro: "Ubuntu 25.10",
+              home: "/home/u",
+              kernel: "6.17.0",
+              linger: "no",
+              os: "Linux",
+              root: "/home/u/.maia",
+              rootState: "absent",
+              user: "u",
+            },
+            method: "node.remote.install.preview",
+            state: "blocked",
+          },
+        ],
+      ],
+    ]),
+  );
+  assert.equal(blocked.code, 69);
+  assert.match(blocked.stdout, /linger_disabled: Lingering is off/u);
+});
+
+void test("node list reports a Node that is not ready as not checked", async () => {
+  const node = scriptedNode([
+    [
+      "node.remote.list",
+      [
+        {
+          method: "node.remote.list",
+          nodes: [
+            {
+              ...record,
+              error: { code: "not_ready", message: "The unit failed." },
+              state: "install_failed",
+            },
+          ],
+        },
+      ],
+    ],
+  ]);
+  const result = await runCli(["--json", "node", "list"], node);
+  assert.equal(result.code, 0);
+  const output = JSON.parse(result.stdout) as {
+    readonly result: {
+      readonly result: { readonly nodes: readonly { reachability: unknown }[] };
+    };
+  };
+  assert.deepEqual(output.result.result.nodes[0]?.reachability, {
+    reason: "it is install_failed",
+    state: "not_checked",
+  });
+});
+
+void test("node remove previews the exact revision and purge, then confirms it", async () => {
+  const removing = {
+    ...confirmed("removing"),
+    commandId: "command_02",
+    method: "node.remote.remove.confirm",
+    receipt: {
+      ...receipt("node.remote.remove.confirm"),
+      commandId: "command_02",
+    },
+  };
+  const node = scriptedNode([
+    [
+      "node.remote.list",
+      [
+        {
+          method: "node.remote.list",
+          nodes: [{ ...record, revision: "2", state: "ready" }],
+        },
+      ],
+    ],
+    [
+      "node.remote.remove.confirm",
+      [
+        removing,
+        {
+          ...removing,
+          node: {
+            ...removing.node,
+            remaining: ["auth.json"],
+            state: "removed",
+          },
+        },
+      ],
+    ],
+    [
+      "node.remote.remove.preview",
+      [
+        {
+          actorId: "actor_local_user",
+          commandId: "command_02",
+          expectedRevision: "2",
+          expiresAt: later,
+          host: "vps-master",
+          inputDigest: digest,
+          issuedAt: at,
+          method: "node.remote.remove.preview",
+          name: "vps-master",
+          profile: "default",
+          proof,
+          purge: true,
+          root: record.root,
+          unitName: record.unitName,
+        },
+      ],
+    ],
+  ]);
+  const result = await runCli(
+    [
+      "node",
+      "remove",
+      "vps-master",
+      "--purge",
+      "--yes",
+      "--command-id",
+      "command_02",
+    ],
+    node,
+  );
+  assert.equal(result.code, 0);
+  assert.match(result.stdout, /Kept on the host: auth\.json/u);
+  assert.deepEqual(
+    node.calls.find((call) => call.method === "node.remote.remove.preview")
+      ?.parameters,
+    {
+      commandId: "command_02",
+      expectedRevision: "2",
+      name: "vps-master",
+      purge: true,
+    },
+  );
+});
+
+void test("--node names a registered Node for Node-backed commands only", async () => {
+  const node = scriptedNode();
+  const cases = [
+    ["--node", "vps", "node", "list"],
+    ["--node", "Bad_Name", "status"],
+    ["--node", "vps", "version"],
+    ["--node", "vps", "--node", "other", "status"],
+  ];
+  const codes = await Promise.all(
+    cases.map((argv) => runCli(argv, node).then((result) => result.code)),
+  );
+  assert.deepEqual(codes, [64, 64, 64, 64]);
+  assert.deepEqual(node.calls, []);
+});
+
+void test("names come from hosts, and a remote sign-in quotes every value", () => {
+  assert.equal(nameFromHost("ubuntu@10.0.0.5"), "10-0-0-5");
+  assert.equal(nameFromHost("VPS-Master"), "vps-master");
+  assert.throws(() => nameFromHost("@"), /--name/u);
+  const connection = {
+    configRoot: {
+      kind: "maia-managed",
+      path: "/home/u/.maia/connections/it's",
+    },
+    connectionId: "connection_01",
+    createdAt: at,
+    executor: "codex-cli",
+    limitedUntil: JSON.parse("null") as null,
+    maxConcurrentSessions: 2,
+    name: "codex-1",
+    revision: "1",
+    schemaVersion: "maia.connection/v1",
+    state: "enabled",
+    updatedAt: at,
+  } as const satisfies Connection;
+  assert.equal(
+    remoteSignInScript({ ...record, state: "ready" }, connection),
+    "exec env PATH='/home/u/.nvm/bin:/home/u/.nvm/bin:/usr/local/bin:/usr/bin:/bin' CODEX_HOME='/home/u/.maia/connections/it'\\''s' '/home/u/.nvm/bin/codex' login --device-auth",
+  );
+  assert.equal(
+    remoteSignInScript(
+      { ...record, state: "ready" },
+      {
+        ...connection,
+        executor: "claude-code",
+      },
+    ),
+    undefined,
+  );
+});

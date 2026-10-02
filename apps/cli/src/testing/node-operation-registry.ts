@@ -416,6 +416,36 @@ const inventoryRows = [
     "maia [--json] [--profile <name>] execution placement show session <session-id>",
     "maia [--json] [--profile <name>] execution placement show attempt <attempt-id>",
   ],
+  [
+    1,
+    "node.remote.install.preview",
+    "previewRemoteNodeInstall",
+    "maia [--json] [--profile <name>] node add <host> --release <maia-node.release.json> --node-runtime <node> [--name <name>] [--root <dir>] [--profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--yes] [--command-id <id>]",
+  ],
+  [
+    1,
+    "node.remote.install.confirm",
+    "confirmRemoteNodeInstall",
+    "maia [--json] [--profile <name>] node add <host> --release <maia-node.release.json> --node-runtime <node> [--name <name>] [--root <dir>] [--profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--yes] [--command-id <id>]",
+  ],
+  [
+    1,
+    "node.remote.list",
+    "listRemoteNodes",
+    "maia [--json] [--profile <name>] node list [--all]",
+  ],
+  [
+    1,
+    "node.remote.remove.preview",
+    "previewRemoteNodeRemove",
+    "maia [--json] [--profile <name>] node remove <name> [--purge] [--yes] [--command-id <id>]",
+  ],
+  [
+    1,
+    "node.remote.remove.confirm",
+    "confirmRemoteNodeRemove",
+    "maia [--json] [--profile <name>] node remove <name> [--purge] [--yes] [--command-id <id>]",
+  ],
   [2, "node.shutdown", "shutdown"],
   [
     0,

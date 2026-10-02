@@ -1,0 +1,236 @@
+import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import * as NodePath from "@effect/platform-node-shared/NodePath";
+import {
+  type Connection,
+  type LocalNodeStatusResult,
+  MaiaClientError,
+  type RemoteNodeRecord,
+} from "@maiaos/sdk";
+import {
+  bridgeScript,
+  type LocalNodeEffectClient,
+  type NodeApiEffectDiscoveryOptions,
+  openNodeBridge,
+  shellQuote,
+  sshCommandArguments,
+} from "@maiaos/sdk/node/effect";
+import type * as Crypto from "effect/Crypto";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+
+import {
+  type CliNodeConnection,
+  type CliNodeConnector,
+  connectLocalNode,
+  discoveryOptionsFor,
+  newCliIdentifier,
+} from "../local-node/index.js";
+
+const spawner = NodeChildProcessSpawner.layer.pipe(
+  Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+);
+
+const BRIDGE_DEADLINE = Duration.seconds(30);
+
+/** A failure the CLI reports as the remote Node's own, never as the local Node's. */
+const unreachable = (name: string, reason: string) =>
+  new MaiaClientError("transport_failure", reason, {
+    remoteError: {
+      code: "node_unavailable",
+      message: `Remote Node ${name}: ${reason}`,
+      retryable: true,
+    },
+  });
+
+/** The registry's record of `name`, from the local Node. */
+export const readRemoteNode = (
+  connector: CliNodeConnector,
+  options: NodeApiEffectDiscoveryOptions,
+  name: string,
+) =>
+  Effect.gen(function* () {
+    const local = yield* connector(options);
+    const messageId = yield* newCliIdentifier("request");
+    const listed = yield* local.client.listRemoteNodes({}, { messageId });
+    const node = listed.nodes.find((candidate) => candidate.name === name);
+    if (node === undefined)
+      return yield* Effect.fail(
+        unreachable(name, "no Node has this name; see maia node list."),
+      );
+    return node;
+  });
+
+export type RemoteBridge = {
+  readonly client: LocalNodeEffectClient;
+  readonly closed: Effect.Effect<boolean>;
+  readonly status: LocalNodeStatusResult;
+  readonly version: string;
+};
+
+/** `ssh` with the user's own configuration runs the profile's launcher. */
+const spawnBridge = (node: RemoteNodeRecord) =>
+  ChildProcess.make(
+    "ssh",
+    sshCommandArguments({
+      host: node.host,
+      script: bridgeScript(node.launcherPath),
+    }),
+    { stderr: "ignore", stdin: "pipe", stdout: "pipe" },
+  );
+
+/**
+ * Opens the SSH stdio bridge to a ready Node in `scope`: `ssh` with the
+ * user's own configuration runs the profile's launcher, and the bridge must
+ * greet as that profile. Anything else fails closed; nothing falls back to
+ * the local Node.
+ */
+export const openRemoteBridge = (
+  node: RemoteNodeRecord,
+  scope: Scope.Scope,
+): Effect.Effect<RemoteBridge, MaiaClientError> =>
+  Effect.gen(function* () {
+    if (node.state !== "ready")
+      return yield* Effect.fail(
+        unreachable(node.name, `it is ${node.state}, not ready.`),
+      );
+    const handle = yield* spawnBridge(node);
+    const bridge = yield* openNodeBridge(handle, {
+      helloDeadline: BRIDGE_DEADLINE,
+    });
+    const { client, closed, hello } = bridge;
+    return hello.status.profile === node.profile
+      ? { client, closed, status: hello.status, version: hello.version }
+      : yield* Effect.fail(
+          unreachable(node.name, "the bridge answers for another profile."),
+        );
+  }).pipe(
+    Effect.provide(spawner),
+    Effect.provideService(Scope.Scope, scope),
+    Effect.mapError((error) =>
+      error instanceof MaiaClientError
+        ? error
+        : unreachable(node.name, `${error.message}.`),
+    ),
+  );
+
+/**
+ * Routes a command to a registered Node: the local Node names its host and
+ * launcher, and one bridge serves every request of this invocation; a
+ * closed bridge reopens on the next request.
+ */
+export const makeRemoteNodeConnector = (input: {
+  readonly local?: CliNodeConnector;
+  readonly name: string;
+  readonly scope: Scope.Scope;
+}): CliNodeConnector => {
+  const local = input.local ?? connectLocalNode;
+  const lock = Semaphore.makeUnsafe(1);
+  const cache: { bridge?: RemoteBridge } = {};
+  const open = (options: NodeApiEffectDiscoveryOptions) =>
+    Effect.gen(function* () {
+      const cached = cache.bridge;
+      if (cached !== undefined && !(yield* cached.closed)) return cached;
+      const node = yield* readRemoteNode(local, options, input.name);
+      const bridge = yield* openRemoteBridge(node, input.scope);
+      cache.bridge = bridge;
+      return bridge;
+    });
+  return (options): Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =>
+    lock
+      .withPermits(1)(open(options))
+      .pipe(
+        Effect.map((bridge) => ({
+          client: bridge.client,
+          status: bridge.status,
+        })),
+      );
+};
+
+const vendorCommand = (
+  executor: Connection["executor"],
+): { readonly arguments_: string; readonly variable: string } =>
+  executor === "codex-cli"
+    ? { arguments_: "login --device-auth", variable: "CODEX_HOME" }
+    : { arguments_: "auth login", variable: "CLAUDE_CONFIG_DIR" };
+
+const directoryOf = (path: string): string =>
+  path.slice(0, Math.max(1, path.lastIndexOf("/")));
+
+/**
+ * The vendor's own sign-in on the remote host, in this terminal (`ssh -t`):
+ * the pinned binary writes the credential under the remote Node's account
+ * root, and nothing crosses back. Codex uses its device code there.
+ */
+export const remoteSignInScript = (
+  node: RemoteNodeRecord,
+  connection: Connection,
+): string | undefined => {
+  const pinned = node.executors.find(
+    (executor) => executor.executor === connection.executor,
+  );
+  if (pinned?.state !== "available" || pinned.path === undefined)
+    return undefined;
+  const vendor = vendorCommand(connection.executor);
+  const path = [
+    directoryOf(pinned.path),
+    ...(pinned.interpreter === undefined
+      ? []
+      : [directoryOf(pinned.interpreter.path)]),
+    "/usr/local/bin",
+    "/usr/bin",
+    "/bin",
+  ].join(":");
+  const account =
+    connection.configRoot.kind === "maia-managed"
+      ? `${vendor.variable}=${shellQuote(connection.configRoot.path)} `
+      : "";
+  return `exec env PATH=${shellQuote(path)} ${account}${shellQuote(pinned.path)} ${vendor.arguments_}`;
+};
+
+/** Runs the vendor's sign-in on the host in this terminal; its exit status, 1 on a signal. */
+const signInOver = (node: RemoteNodeRecord, connection: Connection) =>
+  Effect.gen(function* () {
+    const script = remoteSignInScript(node, connection);
+    if (script === undefined)
+      return yield* Effect.fail(
+        unreachable(
+          node.name,
+          `no pinned ${connection.executor} binary is available there.`,
+        ),
+      );
+    const handle = yield* ChildProcess.make(
+      "ssh",
+      sshCommandArguments({ host: node.host, script, terminal: true }),
+      { stderr: "inherit", stdin: "inherit", stdout: "inherit" },
+    );
+    return yield* handle.exitCode.pipe(
+      Effect.map(Number),
+      Effect.orElseSucceed(() => 1),
+    );
+  });
+
+export const remoteVendorLogin =
+  (input: {
+    readonly connector?: CliNodeConnector;
+    readonly name: string;
+    readonly profile?: string;
+  }) =>
+  (connection: Connection): Effect.Effect<number, unknown> =>
+    Effect.gen(function* () {
+      const options = yield* discoveryOptionsFor(input.profile);
+      const node = yield* readRemoteNode(
+        input.connector ?? connectLocalNode,
+        options,
+        input.name,
+      );
+      return yield* signInOver(node, connection);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(spawner, NodeCrypto.layer)),
+    );

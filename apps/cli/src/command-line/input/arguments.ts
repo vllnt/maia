@@ -11,6 +11,8 @@ const DEFAULT_PAGE_SIZE = 2;
 export type ParsedArguments = {
   readonly json: boolean;
   readonly jsonFlagCount: number;
+  /** The registered remote Node that `--node` addresses, if any. */
+  readonly node?: string;
   readonly profile?: string;
   readonly tokens: readonly string[];
 };
@@ -41,44 +43,62 @@ export const argumentsAreBounded = (arguments_: readonly string[]): boolean =>
   ) <= MAX_ARGUMENT_BYTES;
 
 const PROFILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
+const NODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/u;
+type LeadingOption = "--node" | "--profile";
 
-const readLeadingProfile = (prefix: readonly string[]): string | undefined => {
+const patternFor = (option: LeadingOption): RegExp =>
+  option === "--node" ? NODE_PATTERN : PROFILE_PATTERN;
+
+const isLeadingOption = (token: string | undefined): token is LeadingOption =>
+  token === "--node" || token === "--profile";
+
+const readLeadingOption = (
+  prefix: readonly string[],
+  option: LeadingOption,
+): string | undefined => {
   const indexes = prefix.flatMap((token, index) =>
-    token === "--profile" ? [index] : [],
+    token === option ? [index] : [],
   );
   if (indexes.length > 1) {
-    throw new CliArgumentError("Option '--profile' may be used only once.");
+    throw new CliArgumentError(`Option '${option}' may be used only once.`);
   }
   const index = indexes[0];
   if (index === undefined) return undefined;
   const value = prefix[index + 1];
   if (value === undefined || value.startsWith("--")) {
-    throw new CliArgumentError("Option '--profile' requires a value.");
+    throw new CliArgumentError(`Option '${option}' requires a value.`);
   }
-  if (!PROFILE_PATTERN.test(value)) {
-    throw new CliArgumentError("Option '--profile' is invalid.");
+  if (!patternFor(option).test(value)) {
+    throw new CliArgumentError(`Option '${option}' is invalid.`);
   }
   return value;
 };
 
-const extractLeadingProfile = (
+/** `--json`, `--profile <name>` and `--node <name>` before the command. */
+const extractLeadingOptions = (
   arguments_: readonly string[],
-): { readonly profile?: string; readonly tokens: readonly string[] } => {
+): {
+  readonly node?: string;
+  readonly profile?: string;
+  readonly tokens: readonly string[];
+} => {
   const commandIndex = arguments_.findIndex(
     (token, index) =>
       token !== "--json" &&
-      token !== "--profile" &&
-      arguments_[index - 1] !== "--profile",
+      !isLeadingOption(token) &&
+      !isLeadingOption(arguments_[index - 1]),
   );
   const prefixEnd = commandIndex === -1 ? arguments_.length : commandIndex;
   const prefix = arguments_.slice(0, prefixEnd);
-  const profile = readLeadingProfile(prefix);
+  const node = readLeadingOption(prefix, "--node");
+  const profile = readLeadingOption(prefix, "--profile");
   return {
+    ...(node === undefined ? {} : { node }),
     ...(profile === undefined ? {} : { profile }),
     tokens: [
       ...prefix.filter(
         (token, index) =>
-          token !== "--profile" && prefix[index - 1] !== "--profile",
+          !isLeadingOption(token) && !isLeadingOption(prefix[index - 1]),
       ),
       ...arguments_.slice(prefixEnd),
     ],
@@ -91,13 +111,14 @@ export const parseArguments = (
   if (arguments_[0] === "agent") {
     return { json: false, jsonFlagCount: 0, tokens: arguments_ };
   }
-  const extracted = extractLeadingProfile(arguments_);
+  const extracted = extractLeadingOptions(arguments_);
   const jsonFlagCount = extracted.tokens.filter(
     (argument) => argument === "--json",
   ).length;
   return {
     json: jsonFlagCount > 0,
     jsonFlagCount,
+    ...(extracted.node === undefined ? {} : { node: extracted.node }),
     ...(extracted.profile === undefined ? {} : { profile: extracted.profile }),
     tokens: extracted.tokens.filter((argument) => argument !== "--json"),
   };

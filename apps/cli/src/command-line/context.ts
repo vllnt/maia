@@ -120,6 +120,7 @@ import type {
   RunExecutionCommandInput,
   SelectWorkspaceInput,
 } from "../project-workspace/index.js";
+import type { RemoteNodeCliDependencies } from "../remote-node/index.js";
 import type { RunLedgerCliDependencies } from "../run-ledger/index.js";
 import type {
   ApplyExecutionRelocationInput,
@@ -162,6 +163,7 @@ export type CliDependencies = Partial<
     PortLeaseCliDependencies &
     ProjectGuardCliDependencies &
     ProjectMetadataCliDependencies &
+    RemoteNodeCliDependencies &
     RunLedgerCliDependencies
 > & {
   readonly acknowledgeAttachedSessionDelivery?: (

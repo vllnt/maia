@@ -30,8 +30,11 @@ export type CliNodeResult<TValue> =
     }
   | { readonly ok: true; readonly value: TValue };
 
-/** What a command's operations use of a Node connection: its client and proven status. */
-type CliNodeConnection = Pick<
+/**
+ * What a command needs of a Node: its client and status. A local Node also
+ * has a descriptor; a remote Node reached over the SSH bridge has none.
+ */
+export type CliNodeConnection = Pick<
   DiscoveredNodeApiEffectConnection,
   "client" | "status"
 >;
@@ -39,7 +42,7 @@ type CliNodeConnection = Pick<
 /** Opens the Node a command addresses; the SDK's Effect discovery by default. */
 export type CliNodeConnector = (
   options: NodeApiEffectDiscoveryOptions,
-) => Effect.Effect<DiscoveredNodeApiEffectConnection, unknown, Crypto.Crypto>;
+) => Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto>;
 
 /** A CLI identifier from the Crypto service: `<prefix>_` and 32 hexadecimal digits. */
 export const newCliIdentifier = (
@@ -94,7 +97,8 @@ const cliDiscoveryOptions: Effect.Effect<
     : yield* Effect.fail(testRuntimeRootMissing());
 });
 
-const connectNode: CliNodeConnector = (options) =>
+/** The SDK's discovery of this machine's Node. */
+export const connectLocalNode: CliNodeConnector = (options) =>
   Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
     Effect.flatMap((sdk) => sdk.connectNodeApiEffect(options)),
   );
@@ -399,7 +403,7 @@ export const makeCliNodeOperations = (
   options: CliNodeOperationsOptions = {},
 ): CliNodeOperations => {
   const discoveryOptions = discoveryOptionsOf(options.discoveryOptions);
-  const connector = options.connector ?? connectNode;
+  const connector = options.connector ?? connectLocalNode;
   const connect: Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =
     asSessionOr(Effect.flatMap(discoveryOptions, connector), connectSession);
   const runNodeClientOperation = nodeClientOperation(connect);
@@ -418,6 +422,15 @@ export const makeCliNodeOperations = (
 };
 
 /** Loads a command module on first use and runs one of its Node operations. */
+/** Discovery options of a command: the CLI's environment and its `--profile`. */
+export const discoveryOptionsFor = (
+  profile: string | undefined,
+): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> =>
+  Effect.map(cliDiscoveryOptions, (options) => ({
+    ...options,
+    ...(profile === undefined ? {} : { profile }),
+  }));
+
 export const runLazyNodeDependency = <TModule, TClient>(
   input: LazyNodeDependencyInput<TModule, TClient>,
 ): Effect.Effect<unknown, unknown, Crypto.Crypto> =>
@@ -428,10 +441,7 @@ export const runLazyNodeDependency = <TModule, TClient>(
         clientModule,
         makeCliNodeOperations({
           ...(connector === undefined ? {} : { connector }),
-          discoveryOptions: Effect.map(cliDiscoveryOptions, (options) => ({
-            ...options,
-            ...(profile === undefined ? {} : { profile }),
-          })),
+          discoveryOptions: discoveryOptionsFor(profile),
         }),
       );
       const operation = client[input.name] as (

@@ -1,6 +1,7 @@
 import type { ProtocolError } from "@maiaos/sdk";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 
 import {
   argumentsAreBounded,
@@ -167,6 +168,10 @@ const PRODUCT_COMMANDS = {
     () => import("../mcp/index.js"),
     (module) => module.runMcpCommand,
   ),
+  node: lazyCommand(
+    () => import("../remote-node/index.js"),
+    (module) => module.runNodeCommand,
+  ),
   port: lazyCommand(
     () => import("../port-lease/index.js"),
     (module) => module.runPortCommand,
@@ -248,8 +253,15 @@ const runCommand: PlainCommand = (tokens, context) => {
   );
 };
 
+/** The registered remote Node `--node` names, and the invocation's scope for its bridge. */
+export type CliRemoteNode = {
+  readonly name: string;
+  readonly scope: Scope.Scope;
+};
+
 export type CliDependencyResolver = (
   profile: string | undefined,
+  remote?: CliRemoteNode,
 ) => CliDependencies;
 
 type CliDependencySource = CliDependencies | CliDependencyResolver;
@@ -312,6 +324,7 @@ const NODE_BACKED_COMMANDS = new Set([
   "login",
   "mcp",
   "monitor",
+  "node",
   "port",
   "presentation",
   "project",
@@ -325,11 +338,26 @@ const NODE_BACKED_COMMANDS = new Set([
   "workspace",
 ]);
 
+/** `--node` reaches another Node's own commands; `maia node` manages this Node's registry. */
+const requireRemoteCommand = (parsed: ParsedArguments): void => {
+  const command = parsed.tokens[0];
+  if (command === "node")
+    throw new CliArgumentError(
+      "Option '--node' does not apply to maia node, which manages this Node's registry.",
+    );
+  if (command === undefined || !NODE_BACKED_COMMANDS.has(command))
+    throw new CliArgumentError(
+      "Option '--node' is supported only by Node-backed commands.",
+    );
+};
+
 const resolveInvocationDependencies = (
   source: CliDependencySource,
   parsed: ParsedArguments,
+  scope?: Scope.Scope,
 ): CliDependencies => {
-  if (parsed.profile !== undefined) {
+  if (parsed.node !== undefined) requireRemoteCommand(parsed);
+  if (parsed.profile !== undefined || parsed.node !== undefined) {
     const command = parsed.tokens[0];
     if (command === undefined || !NODE_BACKED_COMMANDS.has(command)) {
       throw new CliArgumentError(
@@ -338,18 +366,26 @@ const resolveInvocationDependencies = (
     }
     if (typeof source !== "function") {
       throw new CliArgumentError(
-        "This CLI dependency binding does not support '--profile'.",
+        "This CLI dependency binding does not support '--profile' or '--node'.",
       );
     }
   }
-  return typeof source === "function" ? source(parsed.profile) : source;
+  if (typeof source !== "function") return source;
+  return parsed.node === undefined || scope === undefined
+    ? source(parsed.profile)
+    : source(parsed.profile, { name: parsed.node, scope });
 };
 
 const commandContext = (
   input: CliInvocation,
   parsed: ParsedArguments,
+  scope?: Scope.Scope,
 ): CommandContext => ({
-  dependencies: resolveInvocationDependencies(input.dependencies, parsed),
+  dependencies: resolveInvocationDependencies(
+    input.dependencies,
+    parsed,
+    scope,
+  ),
   io: input.io,
   json: parsed.json,
   ...(parsed.profile === undefined ? {} : { profile: parsed.profile }),
@@ -375,10 +411,11 @@ const reportFailure = (error: unknown, context: ErrorContext): number =>
 const runInvocation = (
   input: CliInvocation,
   parsed: ParsedArguments,
+  scope?: Scope.Scope,
 ): Effect.Effect<number> => {
   const errorContext = { io: input.io, json: parsed.json };
   return Effect.suspend(() =>
-    runCommand(parsed.tokens, commandContext(input, parsed)),
+    runCommand(parsed.tokens, commandContext(input, parsed, scope)),
   ).pipe(
     Effect.catchDefect((defect) =>
       defect instanceof CliArgumentError
@@ -396,9 +433,15 @@ const runInvocation = (
 const executeCli = (input: CliInvocation): Effect.Effect<number> =>
   Effect.suspend(() => {
     const invocation = parseInvocation(input);
-    return invocation.ok
-      ? runInvocation(input, invocation.parsed)
-      : Effect.succeed(invocation.exitCode);
+    if (!invocation.ok) return Effect.succeed(invocation.exitCode);
+    const { parsed } = invocation;
+    return parsed.node === undefined
+      ? runInvocation(input, parsed)
+      : Effect.scoped(
+          Effect.flatMap(Effect.scope, (scope) =>
+            runInvocation(input, parsed, scope),
+          ),
+        );
   });
 
 /** The CLI over a dependency binding: one Effect per invocation, failing never. */
@@ -433,6 +476,7 @@ const loadIntegration = () => import("../integration/index.js");
 const loadPresentation = () => import("../presentation/index.js");
 const loadMcp = () => import("../mcp/index.js");
 const loadPortLease = () => import("../port-lease/index.js");
+const loadRemoteNode = () => import("../remote-node/index.js");
 const loadRunLedger = () => import("../run-ledger/index.js");
 const loadProjectGuard = () => import("../project-guard/index.js");
 
@@ -752,6 +796,20 @@ const makeDefaultCliDependencies = (
       names: ["confirmProjectGuard", "previewProjectGuard", "showProjectGuard"],
     },
   ),
+  ...lazyDependencies(
+    loadRemoteNode,
+    (module, node) => module.makeRemoteNodeClient(node),
+    {
+      ...binding,
+      names: [
+        "confirmRemoteNodeInstall",
+        "confirmRemoteNodeRemove",
+        "listRemoteNodes",
+        "previewRemoteNodeInstall",
+        "previewRemoteNodeRemove",
+      ],
+    },
+  ),
   ...lazyDependencies(loadMcp, (module, node) => module.makeMcpClient(node), {
     ...binding,
     names: ["serveMcp"],
@@ -768,12 +826,54 @@ const makeDefaultCliDependencies = (
  * connector replaces the SDK's Node discovery; tests use one to reach a
  * scripted Node.
  */
+/** A connector to `remote`, loaded with its first request; one bridge per invocation. */
+const remoteConnector = (
+  remote: CliRemoteNode,
+  local: CliNodeConnector | undefined,
+): CliNodeConnector => {
+  const cache: { connector?: CliNodeConnector } = {};
+  return (options) =>
+    Effect.promise(loadRemoteNode).pipe(
+      Effect.flatMap((module) => {
+        cache.connector ??= module.makeRemoteNodeConnector({
+          ...(local === undefined ? {} : { local }),
+          name: remote.name,
+          scope: remote.scope,
+        });
+        return cache.connector(options);
+      }),
+    );
+};
+
+/** The vendor sign-in runs on the remote host (`ssh -t`), never here. */
+const remoteSignIn =
+  (
+    remote: CliRemoteNode,
+    binding: CliNodeBinding,
+  ): NonNullable<CliDependencies["runVendorLogin"]> =>
+  (connection) =>
+    Effect.promise(loadRemoteNode).pipe(
+      Effect.flatMap((module) =>
+        module.remoteVendorLogin({ ...binding, name: remote.name })(connection),
+      ),
+    );
+
 export const makeCliDependencies =
   (connector?: CliNodeConnector): CliDependencyResolver =>
-  (profile) =>
-    makeDefaultCliDependencies({
+  (profile, remote) => {
+    const binding = {
       ...(connector === undefined ? {} : { connector }),
       ...(profile === undefined ? {} : { profile }),
-    });
+    };
+    return remote === undefined
+      ? makeDefaultCliDependencies(binding)
+      : {
+          ...makeDefaultCliDependencies({
+            ...binding,
+            connector: remoteConnector(remote, connector),
+          }),
+          runVendorLogin: remoteSignIn(remote, binding),
+        };
+  };
 
 export const runCli = makeCli(makeCliDependencies());
