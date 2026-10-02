@@ -116,6 +116,39 @@ void test("one confirmation runs every item to a receipt and reports refusals pe
     }),
   ));
 
+void test("a base ref gives each Session its own worktree; a model needs a gateway", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode(fixture);
+      const creation = yield* makeSessionCreation(node.client);
+      const preview = yield* creation.preview(
+        draft("one", { baseRef: " release/1.2 ", mode: "single" }),
+      );
+      assert.equal(preview.baseRef, "release/1.2");
+      const plain = yield* creation.preview(draft("one", { mode: "single" }));
+      assert.notEqual(plain.digest, preview.digest);
+      const { report } = collect();
+      const [outcome] = yield* creation.confirm(preview, preview, report);
+      assert.deepEqual(outcome?.sent.create?.worktree, {
+        baseRef: "release/1.2",
+      });
+      assert.equal(outcome?.sent.create?.model, undefined);
+      const refusals = yield* Effect.forEach(
+        [
+          { baseRef: "../escape" },
+          { baseRef: "-option" },
+          { model: "gpt-5" },
+          { connectionId: "connection_0", model: "gpt-5" },
+        ],
+        (extra) =>
+          Effect.flip(creation.preview(draft("one", extra))).pipe(
+            Effect.map((error) => error.reason),
+          ),
+      );
+      assert.deepEqual(refusals, ["invalid", "invalid", "invalid", "invalid"]);
+    }),
+  ));
+
 void test("confirmation binds to the exact preview and expires", () =>
   Effect.runPromise(
     Effect.gen(function* () {

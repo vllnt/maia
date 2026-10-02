@@ -45,9 +45,19 @@ void test("ranks commands, scopes, Projects and in-scope Sessions by exact ID", 
         commands[0]?.kind === "command" && commands[0].commandId,
         "session.new",
       );
-      // Commands that cannot run on this Node or here stay hidden.
+      // Commands that cannot run here stay hidden.
       assert.deepEqual(
-        searchLauncher(index, { kind: "all" }, { input: ">archive" }),
+        searchLauncher(index, { kind: "all" }, { input: ">archive" }).map(
+          (result) => result.kind === "command" && result.commandId,
+        ),
+        ["session.archive"],
+      );
+      assert.deepEqual(
+        searchLauncher(
+          index,
+          { kind: "all" },
+          { available: (id) => id !== "session.archive", input: ">archive" },
+        ),
         [],
       );
       assert.deepEqual(

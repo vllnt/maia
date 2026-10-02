@@ -210,15 +210,15 @@ void test("an uncertain stop is reconciled with the same command, never a second
       Effect.gen(function* () {
         const { cockpit, node } = yield* setup();
         yield* ready(cockpit);
-        const request = yield* cockpit.prepareStop("session_2_1");
+        const request = yield* cockpit.prepareLifecycle("stop", "session_2_1");
         assert.equal(request.expectedRevision, "3");
         node.failNext("session.stop", "outcome_unknown");
-        const unknown = yield* Effect.flip(cockpit.stop(request));
+        const unknown = yield* Effect.flip(cockpit.lifecycle(request));
         assert.equal(unknown.reason, "outcome_unknown");
-        const stopped = yield* cockpit.stop(request);
+        const stopped = yield* cockpit.lifecycle(request);
         assert.equal(stopped.delivery, "new");
         assert.equal(stopped.session.state, "stopped");
-        const again = yield* cockpit.stop(request);
+        const again = yield* cockpit.lifecycle(request);
         assert.equal(again.delivery, "duplicate");
         assert.equal(again.receipt.commandId, request.commandId);
         const shown = (yield* cockpit.current).index.sessions.get(
@@ -227,14 +227,60 @@ void test("an uncertain stop is reconciled with the same command, never a second
         assert.equal(shown?.state, "stopped");
         node.failNext("session.stop", "saturated");
         const refused = yield* Effect.flip(
-          cockpit.stop(yield* cockpit.prepareStop("session_2_2")),
+          cockpit.lifecycle(
+            yield* cockpit.prepareLifecycle("stop", "session_2_2"),
+          ),
         );
         assert.deepEqual(
           [refused.reason, refused.code],
           ["refused", "saturated"],
         );
-        const missing = yield* Effect.flip(cockpit.prepareStop("session_none"));
+        const missing = yield* Effect.flip(
+          cockpit.prepareLifecycle("stop", "session_none"),
+        );
         assert.equal(missing.reason, "invalid");
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("resume and archive run at the shown revision and update the index", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { cockpit, node } = yield* setup();
+        yield* ready(cockpit);
+        const stop = yield* cockpit.prepareLifecycle("stop", "session_2_1");
+        yield* cockpit.lifecycle(stop);
+        const resume = yield* cockpit.prepareLifecycle("resume", "session_2_1");
+        assert.deepEqual(
+          [resume.action, resume.expectedRevision],
+          ["resume", "4"],
+        );
+        const resumed = yield* cockpit.lifecycle(resume);
+        assert.equal(resumed.session.state, "running");
+        const archive = yield* cockpit.prepareLifecycle(
+          "archive",
+          "session_2_1",
+        );
+        const archived = yield* cockpit.lifecycle(archive);
+        assert.equal(archived.receipt.method, "session.archive");
+        assert.equal(archived.session.state, "stopped");
+        assert.equal(
+          (yield* cockpit.current).index.sessions.get("session_2_1")?.revision,
+          archived.session.revision,
+        );
+        assert.deepEqual(
+          node.calls.filter((call) =>
+            ["session.archive", "session.resume", "session.stop"].includes(
+              call,
+            ),
+          ),
+          ["session.stop", "session.resume", "session.archive"],
+        );
+        const stale = yield* Effect.flip(
+          cockpit.lifecycle({ ...archive, commandId: "command_stale" }),
+        );
+        assert.equal(stale.reason, "refused");
       }),
     ).pipe(Effect.provide(TestClock.layer())),
   ));

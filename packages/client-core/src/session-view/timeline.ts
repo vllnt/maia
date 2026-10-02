@@ -11,7 +11,7 @@ import {
 export type TimelineTurn = {
   readonly failureReason?: string;
   readonly inputText: string;
-  /** The final reply; streamed items arrive with the S12b source. */
+  /** The final reply; streamed items come from the live attach view. */
   readonly responseText?: string;
   readonly revision: string;
   readonly state: Turn["state"];
@@ -21,11 +21,9 @@ export type TimelineTurn = {
 
 /**
  * Where a Session's turns come from. `final-text` reads turn IDs from
- * `session.events.list` and each settled reply from `turn.show`. S12b adds
- * an `attached-items` source that folds `session.attach` frames with the
- * SDK's `reduceSessionAttach` (its `SessionViewTurn` maps onto
- * `TimelineTurn` plus items); the Session view consumes either through
- * this one type and needs no other change.
+ * `session.events.list` and each settled reply from `turn.show`; it keeps
+ * each turn's prompt, state and revision, which interrupt binds to. The
+ * live item stream (`session.attach`) adds the items beside it.
  */
 export type TimelineSource = {
   readonly kind: "final-text";

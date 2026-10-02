@@ -62,30 +62,39 @@ export type CockpitDependencies = {
   readonly registry: NodeRegistry;
 };
 
-/** A stop bound to the exact Session revision a person saw. */
-export type StopRequest = {
+/** Session lifecycle actions the cockpit runs at a revision a person saw. */
+export type LifecycleAction = "archive" | "resume" | "stop";
+
+/** One lifecycle action bound to the exact Session revision a person saw. */
+export type LifecycleRequest = {
+  readonly action: LifecycleAction;
   readonly commandId: string;
   readonly expectedRevision: string;
   readonly sessionId: string;
 };
 
-export type StopResult = SessionStopResult;
+/** What every lifecycle answer shares: the Session after it and its receipt. */
+export type LifecycleResult = Pick<
+  SessionStopResult,
+  "delivery" | "receipt" | "session"
+>;
 
 export type Cockpit = {
   readonly changes: Stream.Stream<CockpitState>;
   readonly current: Effect.Effect<CockpitState>;
-  /** Prepares a stop at the revision the cockpit shows now. */
-  readonly prepareStop: (
-    sessionId: string,
-  ) => Effect.Effect<StopRequest, CockpitError>;
-  readonly reload: Effect.Effect<void>;
   /**
-   * Stops a Session. After `outcome_unknown`, call again with the same
-   * request: the Node answers the original command, never a second stop.
+   * Runs a lifecycle action. After `outcome_unknown`, call again with the
+   * same request: the Node answers the original command, never a second one.
    */
-  readonly stop: (
-    request: StopRequest,
-  ) => Effect.Effect<StopResult, CockpitError>;
+  readonly lifecycle: (
+    request: LifecycleRequest,
+  ) => Effect.Effect<LifecycleResult, CockpitError>;
+  /** Prepares a lifecycle action at the revision the cockpit shows now. */
+  readonly prepareLifecycle: (
+    action: LifecycleAction,
+    sessionId: string,
+  ) => Effect.Effect<LifecycleRequest, CockpitError>;
+  readonly reload: Effect.Effect<void>;
 };
 
 /** Observation cap of `session.observe` without IDs (protocol policy). */
@@ -300,9 +309,18 @@ const followRuntimes = (deps: CockpitDependencies, ref: Ref) =>
     ),
   );
 
-const prepareStop =
+const OPERATION = {
+  archive: "session.archive",
+  resume: "session.resume",
+  stop: "session.stop",
+} as const;
+
+const prepareLifecycle =
   (ref: Ref) =>
-  (sessionId: string): Effect.Effect<StopRequest, CockpitError> =>
+  (
+    action: LifecycleAction,
+    sessionId: string,
+  ): Effect.Effect<LifecycleRequest, CockpitError> =>
     Effect.gen(function* () {
       const session = (yield* SubscriptionRef.get(ref)).index.sessions.get(
         sessionId,
@@ -310,22 +328,41 @@ const prepareStop =
       if (session === undefined)
         return yield* new CockpitError({
           message: "This Session is not in the current view.",
-          operation: "session.stop",
+          operation: OPERATION[action],
           reason: "invalid",
         });
       return {
+        action,
         commandId: yield* nextCompactId("command"),
         expectedRevision: session.revision,
         sessionId,
       };
     });
 
-const stop =
+const send = (
+  client: CockpitDependencies["client"],
+  { action, ...parameters }: LifecycleRequest,
+): Effect.Effect<LifecycleResult, CockpitError> => {
+  switch (action) {
+    case "archive":
+      return mutate("session.archive", (options) =>
+        client.archiveSession(parameters, options),
+      );
+    case "resume":
+      return mutate("session.resume", (options) =>
+        client.resumeSession(parameters, options),
+      );
+    case "stop":
+      return mutate("session.stop", (options) =>
+        client.stopSession(parameters, options),
+      );
+  }
+};
+
+const lifecycle =
   (deps: CockpitDependencies, ref: Ref) =>
-  (request: StopRequest): Effect.Effect<StopResult, CockpitError> =>
-    mutate("session.stop", (options) =>
-      deps.client.stopSession(request, options),
-    ).pipe(
+  (request: LifecycleRequest): Effect.Effect<LifecycleResult, CockpitError> =>
+    send(deps.client, request).pipe(
       Effect.tap((result) =>
         publish(ref, (state) => ({
           ...state,
@@ -364,8 +401,8 @@ export const makeCockpit = (
     return {
       changes: SubscriptionRef.changes(ref),
       current: SubscriptionRef.get(ref),
-      prepareStop: prepareStop(ref),
+      lifecycle: lifecycle(deps, ref),
+      prepareLifecycle: prepareLifecycle(ref),
       reload: loadIndex(deps, ref),
-      stop: stop(deps, ref),
     };
   });

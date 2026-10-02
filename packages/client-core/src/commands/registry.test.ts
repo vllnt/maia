@@ -86,10 +86,10 @@ void test("rebinding rejects conflicts and unknown keys and keeps the old map", 
       ]);
       // A global chord clashes with every surface.
       const global = yield* Effect.flip(
-        rebind(defaultKeymap(), "work.toggleMaximized", ["x"]),
+        rebind(defaultKeymap(), "launcher.open", ["x"]),
       );
       assert.deepEqual(global.conflicts[0]?.commands, [
-        "work.toggleMaximized",
+        "launcher.open",
         "session.stop",
       ]);
       const unknown = yield* Effect.flip(

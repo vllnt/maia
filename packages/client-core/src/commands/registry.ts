@@ -162,10 +162,9 @@ export const COMMANDS: readonly CommandDefinition[] = [
     context: "list",
     defaultChords: ["a"],
     id: "session.archive",
+    operation: "session.archive",
     section: "Session",
     title: "Archive the selected Session",
-    unavailable:
-      "Session archive is not an operation on this Node yet (S5); nothing was changed.",
   },
   {
     context: "list",

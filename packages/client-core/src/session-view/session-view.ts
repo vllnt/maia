@@ -1,9 +1,11 @@
 import type {
   Session,
+  SessionDiffResult,
   TurnInterruptParameters,
   TurnSendParameters,
 } from "@maiaos/sdk";
 import {
+  Clock,
   Effect,
   Fiber,
   Option,
@@ -23,6 +25,12 @@ import {
 } from "../cockpit/index.js";
 import { nextCompactId } from "../id-generator/index.js";
 
+import {
+  followLive,
+  initialLiveState,
+  type LiveState,
+  type SessionAttach,
+} from "./live.js";
 import type { TimelineSource, TimelineTurn } from "./timeline.js";
 
 /** What the last composer action left behind, for an honest status line. */
@@ -44,9 +52,18 @@ export type SessionViewNotice =
  */
 export type SessionViewState = {
   readonly busy?: "interrupt" | "load" | "send";
+  /** The account's name, read once; the summary falls back to its ID. */
+  readonly connectionName?: string;
+  /** What a coding Session changed against its base (`session.diff --stat`). */
+  readonly diff?: SessionDiffResult;
+  readonly diffError?: CockpitErrorReason;
   readonly draft: string;
   readonly error?: CockpitErrorReason;
+  /** The live item stream, when this client has an attach transport. */
+  readonly live?: LiveState;
   readonly notice?: SessionViewNotice;
+  /** When the view last heard from the Node, in epoch milliseconds. */
+  readonly observedAt?: number;
   /** An interrupt prepared for confirmation, bound to one turn revision. */
   readonly pendingInterrupt?: TurnInterruptParameters;
   readonly session?: Session;
@@ -61,6 +78,11 @@ export type SessionView = {
   readonly cancelInterrupt: Effect.Effect<void>;
   readonly changes: Stream.Stream<SessionViewState>;
   readonly current: Effect.Effect<SessionViewState>;
+  /**
+   * Follows the live item stream until interrupted; it returns at once
+   * when the view has no attach transport.
+   */
+  readonly follow: Effect.Effect<void>;
   /** Runs the prepared interrupt, the exact request a person confirmed. */
   readonly interrupt: Effect.Effect<void>;
   /** Prepares the interrupt of the newest open turn, if there is one. */
@@ -79,6 +101,7 @@ const WAIT_TURNS = 16;
 
 type Ref = SubscriptionRef.SubscriptionRef<SessionViewState>;
 type Context = {
+  readonly attach?: SessionAttach;
   readonly client: CockpitClient;
   readonly gate: Semaphore.Semaphore;
   readonly ref: Ref;
@@ -100,6 +123,56 @@ const failed = (
 const openTurns = (state: SessionViewState) =>
   state.turns.filter((turn) => OPEN_STATES.has(turn.state));
 
+const observed = (context: Context) =>
+  Effect.flatMap(Clock.currentTimeMillis, (observedAt) =>
+    SubscriptionRef.update(context.ref, (state) => ({ ...state, observedAt })),
+  );
+
+/** One page of accounts names the Session's own; a miss keeps the ID. */
+const readConnectionName = (context: Context, session: Session) =>
+  Effect.gen(function* () {
+    const connectionId = session.executor?.connectionId;
+    const state = yield* SubscriptionRef.get(context.ref);
+    if (connectionId === undefined || state.connectionName !== undefined)
+      return;
+    const page = yield* read("connection.list", (options) =>
+      context.client.listConnections({ limit: 100 }, options),
+    );
+    const name = page.items.find(
+      (connection) => connection.connectionId === connectionId,
+    )?.name;
+    if (name !== undefined)
+      yield* SubscriptionRef.update(context.ref, (current) => ({
+        ...current,
+        connectionName: name,
+      }));
+  }).pipe(Effect.ignore);
+
+/** The changed files of a coding Session; a reading Session has no worktree. */
+const readDiff = (context: Context, session: Session) =>
+  session.worktree === undefined
+    ? Effect.void
+    : read("session.diff", (options) =>
+        context.client.diffSession(
+          { sessionId: context.sessionId, stat: true },
+          options,
+        ),
+      ).pipe(
+        Effect.match({
+          onFailure: (error) => (state: SessionViewState) => ({
+            ...state,
+            diffError: error.reason,
+          }),
+          onSuccess:
+            (diff) =>
+            ({
+              diffError: _error,
+              ...state
+            }: SessionViewState): SessionViewState => ({ ...state, diff }),
+        }),
+        Effect.flatMap((change) => SubscriptionRef.update(context.ref, change)),
+      );
+
 const refresh = (context: Context) =>
   Effect.gen(function* () {
     const shown = yield* read("session.show", (options) =>
@@ -114,6 +187,14 @@ const refresh = (context: Context) =>
         turns,
       }),
     );
+    yield* observed(context);
+    yield* Effect.all(
+      [
+        readDiff(context, shown.session),
+        readConnectionName(context, shown.session),
+      ],
+      { concurrency: 2, discard: true },
+    );
   }).pipe(
     Effect.catch((error) =>
       SubscriptionRef.update(context.ref, (state) => ({
@@ -122,6 +203,24 @@ const refresh = (context: Context) =>
       })),
     ),
   );
+
+/** Folds the live stream into the view; a started or settled turn rereads it. */
+const follow = (context: Context) =>
+  context.attach === undefined
+    ? Effect.void
+    : followLive({
+        attach: context.attach,
+        onTurns: Effect.forkDetach(refresh(context)).pipe(Effect.asVoid),
+        read: SubscriptionRef.get(context.ref).pipe(
+          Effect.map((state) => state.live ?? initialLiveState),
+        ),
+        sessionId: context.sessionId,
+        update: (change) =>
+          SubscriptionRef.update(context.ref, (state) => ({
+            ...state,
+            live: change(state.live ?? initialLiveState),
+          })).pipe(Effect.andThen(observed(context))),
+      });
 
 /** Runs one action at a time and clears `busy` whatever happens. */
 const exclusive = (
@@ -319,6 +418,7 @@ const viewOf = (context: Context): SessionView => ({
   cancelInterrupt: cancelInterrupt(context),
   changes: SubscriptionRef.changes(context.ref),
   current: SubscriptionRef.get(context.ref),
+  follow: follow(context),
   interrupt: exclusive(context, "interrupt", interrupt(context)),
   prepareInterrupt: prepareInterrupt(context),
   refresh: exclusive(context, "load", refresh(context)),
@@ -336,6 +436,8 @@ const viewOf = (context: Context): SessionView => ({
  * operation. Actions run one at a time.
  */
 export const makeSessionView = (input: {
+  /** The live item stream's transport; without it the timeline is final text. */
+  readonly attach?: SessionAttach;
   readonly client: CockpitClient;
   readonly sessionId: string;
   readonly timeline: TimelineSource;
@@ -343,6 +445,7 @@ export const makeSessionView = (input: {
   Effect.gen(function* () {
     const ref = yield* SubscriptionRef.make<SessionViewState>({
       draft: "",
+      ...(input.attach === undefined ? {} : { live: initialLiveState }),
       source: input.timeline.kind,
       turns: [],
     });

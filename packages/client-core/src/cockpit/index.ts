@@ -18,8 +18,9 @@ export type {
   Cockpit,
   CockpitDependencies,
   CockpitState,
-  StopRequest,
-  StopResult,
+  LifecycleAction,
+  LifecycleRequest,
+  LifecycleResult,
 } from "./cockpit.js";
 export { makeCockpit } from "./cockpit.js";
 export type {

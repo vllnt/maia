@@ -1,9 +1,11 @@
-import type {
-  Connection,
-  SessionCreateParameters,
-  SessionStartParameters,
-  TurnSendParameters,
-  Workspace,
+import {
+  type Connection,
+  connectionModelIdSchema,
+  sessionBaseRefSchema,
+  type SessionCreateParameters,
+  type SessionStartParameters,
+  type TurnSendParameters,
+  type Workspace,
 } from "@maiaos/sdk";
 import {
   Clock,
@@ -33,10 +35,17 @@ export type ExecutorKind = "claude-code" | "codex-cli";
  * sends the whole text, if any, as its first turn.
  */
 export type CreationDraft = {
-  /** A named account; without it the Node picks one for the executor. */
+  /**
+   * A branch, tag or commit: each Session codes in its own worktree from
+   * it. Without one, Sessions run in the execution Workspace itself.
+   */
+  readonly baseRef?: string;
+  /** A named account or gateway; without it the Node picks an account. */
   readonly connectionId?: string;
   readonly executor: ExecutorKind;
   readonly mode: "bulk" | "single";
+  /** A model the gateway serves; a vendor account refuses one. */
+  readonly model?: string;
   readonly projectId: string;
   readonly text: string;
   /** A ready execution Workspace of the Project; the main checkout by default. */
@@ -67,7 +76,12 @@ export type LineRefusal = {
 
 export type ConnectionSummary = Pick<
   Connection,
-  "connectionId" | "limitedUntil" | "maxConcurrentSessions" | "name" | "state"
+  | "connectionId"
+  | "executor"
+  | "limitedUntil"
+  | "maxConcurrentSessions"
+  | "name"
+  | "state"
 >;
 
 /**
@@ -75,12 +89,14 @@ export type ConnectionSummary = Pick<
  * and command ID, so a confirmation binds to this list and nothing else.
  */
 export type CreationPreview = {
+  readonly baseRef?: string;
   readonly connection?: ConnectionSummary;
   readonly digest: string;
   readonly dispatch: CreationDispatch;
   readonly executor: ExecutorKind;
   readonly expiresAt: number;
   readonly items: readonly CreationItem[];
+  readonly model?: string;
   readonly previewId: string;
   readonly projectId: string;
   readonly refusals: readonly LineRefusal[];
@@ -173,6 +189,8 @@ const canonical = (preview: Omit<CreationPreview, "digest">): string =>
     preview.workspaceName,
     preview.executor,
     preview.connection?.connectionId ?? "",
+    preview.model ?? "",
+    preview.baseRef ?? "",
     preview.expiresAt,
     preview.items.map((item) => [item.index, item.task ?? "", item.commands]),
   ]);
@@ -203,12 +221,16 @@ const splitLines = (draft: CreationDraft) => {
   };
 };
 
+/** A gateway serves every executor; a vendor account serves its own. */
 const readConnections = (client: CockpitClient, executor: ExecutorKind) =>
   read("connection.list", (options) =>
     client.listConnections({ limit: 50 }, options),
   ).pipe(
     Effect.map((page) =>
-      page.items.filter((connection) => connection.executor === executor),
+      page.items.filter(
+        (connection) =>
+          connection.executor === executor || connection.executor === "gateway",
+      ),
     ),
   );
 
@@ -217,7 +239,7 @@ export type ExecutorConnection = Connection;
 /** A Project checkout a Session runs in. */
 export type ExecutionWorkspace = Workspace;
 
-/** The accounts that can run `executor`, for the creation sheet. */
+/** The accounts and gateways that can run `executor`, for the creation sheet. */
 export const listExecutorConnections = (
   client: CockpitClient,
   executor: ExecutorKind,
@@ -283,12 +305,38 @@ const chooseConnection = (
     : Effect.succeed(
         Option.some({
           connectionId: found.connectionId,
+          executor: found.executor,
           limitedUntil: found.limitedUntil,
           maxConcurrentSessions: found.maxConcurrentSessions,
           name: found.name,
           state: found.state,
         }),
       );
+};
+
+/**
+ * The model and base ref, checked against the protocol before a preview:
+ * a model needs a gateway Connection, and a base ref is a safe Git name.
+ */
+const chooseOptions = (
+  draft: CreationDraft,
+  connection?: ConnectionSummary,
+): Effect.Effect<
+  { readonly baseRef?: string; readonly model?: string },
+  CockpitError
+> => {
+  const model = draft.model?.trim() ?? "";
+  const baseRef = draft.baseRef?.trim() ?? "";
+  if (model !== "" && connection?.executor !== "gateway")
+    return Effect.fail(invalid("Only a gateway Connection takes a model."));
+  if (model !== "" && !connectionModelIdSchema.safeParse(model).success)
+    return Effect.fail(invalid("That is not a model ID the gateway accepts."));
+  if (baseRef !== "" && !sessionBaseRefSchema.safeParse(baseRef).success)
+    return Effect.fail(invalid("That is not a branch, tag or commit name."));
+  return Effect.succeed({
+    ...(baseRef === "" ? {} : { baseRef }),
+    ...(model === "" ? {} : { model }),
+  });
 };
 
 const makeItems = (
@@ -325,6 +373,16 @@ const chooseWorkspace = (client: CockpitClient, draft: CreationDraft) =>
       : Effect.succeed(chosen);
   });
 
+/** The named account or gateway, with the model and base ref it allows. */
+const chooseAccount = (client: CockpitClient, draft: CreationDraft) =>
+  Effect.gen(function* () {
+    const connections = yield* readConnections(client, draft.executor);
+    const connection = Option.getOrUndefined(
+      yield* chooseConnection(connections, draft),
+    );
+    return { connection, options: yield* chooseOptions(draft, connection) };
+  });
+
 /**
  * Builds the exact, bounded batch to confirm. Nothing reaches the Node
  * except the `connection.list` and `workspace.list` reads; this step chooses every command ID, so a
@@ -339,12 +397,10 @@ export const previewCreation = (
     if (accepted.length === 0)
       return yield* invalid("Add at least one task line.");
     const workspace = yield* chooseWorkspace(client, draft);
-    const connections = yield* readConnections(client, draft.executor);
-    const connection = Option.getOrUndefined(
-      yield* chooseConnection(connections, draft),
-    );
+    const { connection, options } = yield* chooseAccount(client, draft);
     const now = yield* Clock.currentTimeMillis;
     const unsigned = {
+      ...options,
       ...(connection === undefined ? {} : { connection }),
       dispatch: "sessions" as const,
       executor: draft.executor,
@@ -400,6 +456,13 @@ const createParameters = (
   ...(preview.connection === undefined
     ? { executor: preview.executor }
     : { connectionId: preview.connection.connectionId }),
+  ...(preview.connection?.executor === "gateway"
+    ? { executor: preview.executor }
+    : {}),
+  ...(preview.model === undefined ? {} : { model: preview.model }),
+  ...(preview.baseRef === undefined
+    ? {}
+    : { worktree: { baseRef: preview.baseRef } }),
 });
 
 const createStep = (context: ItemContext, item: CreationItem) =>

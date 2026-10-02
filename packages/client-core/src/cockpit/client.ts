@@ -6,8 +6,10 @@ import { nextCompactId } from "../id-generator/index.js";
 /** The SDK operations the cockpit, creation, Session detail and onboarding use. */
 export type CockpitClient = Pick<
   LocalNodeClient,
+  | "archiveSession"
   | "confirmSessionAdopt"
   | "createSession"
+  | "diffSession"
   | "getReceipt"
   | "interruptTurn"
   | "listConnections"
@@ -19,6 +21,7 @@ export type CockpitClient = Pick<
   | "observeSessions"
   | "previewSessionAdopt"
   | "registerProject"
+  | "resumeSession"
   | "sendTurn"
   | "showContainer"
   | "showSession"
@@ -41,10 +44,13 @@ export const COCKPIT_OPERATIONS = [
   "project.register",
   "session.adopt.confirm",
   "session.adopt.preview",
+  "session.archive",
   "session.create",
+  "session.diff",
   "session.events.list",
   "session.list",
   "session.observe",
+  "session.resume",
   "session.show",
   "session.start",
   "session.stop",

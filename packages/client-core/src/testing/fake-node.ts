@@ -264,6 +264,66 @@ const stop = (state: State, parameters: Parameters) =>
     ),
   );
 
+const resume = (state: State, parameters: Parameters) =>
+  once(state, parameters, () =>
+    sessionResult(
+      "session.resume",
+      parameters,
+      commit(state, bump(atRevision(state, parameters), "running")),
+    ),
+  );
+
+const BASE_REVISION = "a".repeat(40);
+
+/** Every fake Session codes on `maia/<id>` from `main`. */
+const worktreeOf = (session: Session, worktree: "active" | "archived") => ({
+  baseRef: "main",
+  baseRevision: BASE_REVISION,
+  branch: `maia/${session.id}`,
+  setup: "none" as const,
+  state: worktree,
+});
+
+const archive = (state: State, parameters: Parameters) =>
+  once(state, parameters, () => {
+    const current = atRevision(state, parameters);
+    const session = commit(state, {
+      ...bump(current, "stopped"),
+      executor: current.executor ?? {
+        connectionId: "connection_0",
+        kind: "codex-cli",
+      },
+      worktree: worktreeOf(current, "archived"),
+    });
+    return {
+      ...sessionResult("session.archive", parameters, session),
+      archive: {
+        branch: `maia/${session.id}`,
+        branchRevision: "b".repeat(40),
+        pruneAfter: at,
+        snapshot: "committed",
+      },
+    };
+  });
+
+/** Two changed files against `main`; a fixed stat for every Session. */
+const diff = (state: State, parameters: Parameters) => {
+  const session = sessionAt(state, parameters);
+  return {
+    baseRevision: BASE_REVISION,
+    branch: `maia/${session.id}`,
+    deletions: 3,
+    files: [
+      { deletions: 2, insertions: 10, path: "src/app.ts", status: "modified" },
+      { deletions: 1, insertions: 0, path: "README.md", status: "modified" },
+    ],
+    insertions: 10,
+    method: "session.diff",
+    sessionId: session.id,
+    totalFiles: 2,
+  };
+};
+
 const inputText = (parameters: Parameters): string => {
   const input = parameters.input;
   return typeof input === "object" && input !== null
@@ -451,10 +511,13 @@ const handlers = new Map<string, Handler>([
     }),
   ],
   ["container.show", showContainer],
+  ["session.archive", archive],
   ["session.create", create],
+  ["session.diff", diff],
   ["session.events.list", listEvents],
   ["session.list", listSessions],
   ["session.observe", observeSessions],
+  ["session.resume", resume],
   [
     "session.show",
     (state, parameters) => ({

@@ -1,0 +1,292 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { SessionAttachFrame } from "@maiaos/sdk";
+import { Effect, Fiber, Stream } from "effect";
+import { TestClock } from "effect/testing";
+
+import { CockpitError } from "../cockpit/index.js";
+import {
+  attachedFrame,
+  errorFrame,
+  everyItemKind,
+  recordFields,
+  recordsFrame,
+  resyncFrame,
+  synchronizedFrame,
+} from "../testing/attach-frames.js";
+import { makeFakeNode } from "../testing/fake-node.js";
+
+import type { SessionAttach, SessionAttachRequest } from "./live.js";
+import { makeSessionView } from "./session-view.js";
+import { finalTextTimeline } from "./timeline.js";
+
+const SESSION = "session_0_1";
+const TURN = "turn_live";
+
+/** Lets forked fibers and resolved SDK promises run under the TestClock. */
+const settle = Effect.forEach(
+  Array.from({ length: 20 }),
+  () =>
+    Effect.promise(
+      () =>
+        new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        }),
+    ).pipe(Effect.andThen(Effect.yieldNow)),
+  { discard: true },
+);
+
+type Script = Stream.Stream<SessionAttachFrame, CockpitError>;
+
+/** Answers each attachment with the next script and records its request. */
+const scriptedAttach = (scripts: readonly Script[]) => {
+  const requests: SessionAttachRequest[] = [];
+  const attach: SessionAttach = (request) => {
+    requests.push(request);
+    return scripts[requests.length - 1] ?? Stream.never;
+  };
+  return { attach, requests };
+};
+
+const lost = (reason: CockpitError["reason"]) =>
+  Stream.fail(
+    new CockpitError({
+      message: "The relay closed.",
+      operation: "session.attach",
+      reason,
+    }),
+  );
+
+const setup = (scripts: readonly Script[]) =>
+  Effect.gen(function* () {
+    const node = makeFakeNode({
+      projectsPerWorkspace: 1,
+      sessionsPerProject: 2,
+      workspaces: 1,
+    });
+    const session = node.sessions.get(SESSION);
+    assert.ok(session);
+    node.sessions.set(SESSION, { ...session, state: "running" });
+    const { attach, requests } = scriptedAttach(scripts);
+    const view = yield* makeSessionView({
+      attach,
+      client: node.client,
+      sessionId: SESSION,
+      timeline: finalTextTimeline(node.client),
+    });
+    return { node, requests, view };
+  });
+
+void test("the live view folds every item kind, reattaches after a resync and stops at an error", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const first = Stream.fromIterable([
+        attachedFrame(SESSION),
+        recordsFrame(...everyItemKind(SESSION, TURN)),
+        synchronizedFrame(19, [
+          {
+            itemId: "item_17",
+            kind: "message",
+            sequence: 19,
+            text: "The test **fails** because `app` is 1.",
+            turnId: TURN,
+          },
+        ]),
+        resyncFrame(),
+      ]);
+      const second = Stream.fromIterable([
+        attachedFrame(SESSION),
+        // The reducer drops a replayed record the view already holds.
+        recordsFrame({
+          ...recordFields({ sequence: 19, sessionId: SESSION, turnId: TURN }),
+          delta: " duplicated",
+          itemId: "item_17",
+          type: "item.delta",
+        }),
+        recordsFrame(
+          {
+            ...recordFields({ sequence: 20, sessionId: SESSION, turnId: TURN }),
+            item: {
+              kind: "message",
+              role: "assistant",
+              text: "The test fails because `app` is 1.",
+            },
+            itemId: "item_17",
+            status: "interrupted",
+            type: "item.completed",
+          },
+          {
+            ...recordFields({ sequence: 21, sessionId: SESSION, turnId: TURN }),
+            status: "interrupted",
+            type: "turn.completed",
+          },
+        ),
+        synchronizedFrame(21),
+        errorFrame("not_found", "The Session is gone."),
+      ]);
+      const { node, requests, view } = yield* setup([first, second]);
+      yield* view.follow;
+      const state = yield* view.current;
+      assert.deepEqual(requests, [
+        { sessionId: SESSION },
+        { after: { epoch: "instance_one", sequence: 19 }, sessionId: SESSION },
+      ]);
+      assert.equal(state.live?.status, "ended");
+      assert.equal(state.live?.failure, "The Session is gone.");
+      assert.equal(state.live?.reattaches, 1);
+      const turn = state.live?.view.turns[0];
+      assert.equal(turn?.status, "interrupted");
+      assert.deepEqual(
+        turn?.items.map(({ item, status }) => [item.kind, status]),
+        [
+          ["message", "completed"],
+          ["reasoning", "completed"],
+          ["tool_call", "completed"],
+          ["command", "completed"],
+          ["file_change", "completed"],
+          ["error", "completed"],
+          ["usage", "completed"],
+          ["approval_request", "open"],
+          ["message", "interrupted"],
+        ],
+      );
+      assert.equal(
+        turn?.items.at(-1)?.text,
+        "The test fails because `app` is 1.",
+      );
+      assert.equal(turn?.items[3]?.text, "1 failing");
+      // A started and a settled turn each reread the Session and its turns.
+      yield* settle;
+      assert.ok(
+        node.calls.filter((call) => call === "session.show").length >= 2,
+      );
+    }),
+  ));
+
+void test("a lost relay reattaches after the cursor with backoff and goes live", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const replay = Stream.fromIterable([
+        attachedFrame(SESSION),
+        recordsFrame({
+          ...recordFields({ sequence: 1, sessionId: SESSION, turnId: TURN }),
+          type: "turn.started",
+        }),
+      ]).pipe(Stream.concat(lost("offline")));
+      const recovered = Stream.fromIterable([
+        attachedFrame(SESSION),
+        synchronizedFrame(1),
+      ]).pipe(Stream.concat(Stream.never));
+      const { requests, view } = yield* setup([replay, recovered]);
+      const fiber = yield* Effect.forkChild(view.follow);
+      yield* settle;
+      assert.equal((yield* view.current).live?.status, "reconnecting");
+      assert.equal(requests.length, 1);
+      yield* TestClock.adjust("250 millis");
+      yield* settle;
+      const state = yield* view.current;
+      assert.equal(state.live?.status, "live");
+      assert.deepEqual(requests[1], {
+        after: { epoch: "instance_one", sequence: 1 },
+        sessionId: SESSION,
+      });
+      assert.equal(state.live?.view.turns[0]?.turnId, TURN);
+      yield* Fiber.interrupt(fiber);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("a new epoch restarts the view from its snapshot", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const before = Stream.fromIterable([
+        attachedFrame(SESSION),
+        recordsFrame(...everyItemKind(SESSION, TURN)),
+        synchronizedFrame(19),
+        resyncFrame(),
+      ]);
+      const restarted = Stream.fromIterable([
+        attachedFrame(SESSION, "snapshot", "instance_two"),
+        recordsFrame({
+          ...recordFields({
+            epoch: "instance_two",
+            sequence: 3,
+            sessionId: SESSION,
+            turnId: "turn_after",
+          }),
+          type: "turn.started",
+        }),
+        synchronizedFrame(3),
+        errorFrame("unavailable", "The Node is shutting down."),
+      ]);
+      const { view } = yield* setup([before, restarted]);
+      yield* view.follow;
+      const live = (yield* view.current).live;
+      assert.deepEqual(
+        live?.view.turns.map((turn) => turn.turnId),
+        ["turn_after"],
+      );
+      assert.equal(live?.view.epoch, "instance_two");
+      assert.equal(live?.view.sequence, 3);
+    }),
+  ));
+
+void test("without an attach transport the view stays on final text", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { requests, view } = yield* setup([lost("unavailable")]);
+      yield* view.follow;
+      const state = yield* view.current;
+      assert.equal(state.live?.status, "unavailable");
+      assert.equal(requests.length, 1);
+      const node = makeFakeNode({
+        projectsPerWorkspace: 1,
+        sessionsPerProject: 2,
+        workspaces: 1,
+      });
+      const plain = yield* makeSessionView({
+        client: node.client,
+        sessionId: SESSION,
+        timeline: finalTextTimeline(node.client),
+      });
+      yield* plain.follow;
+      assert.equal((yield* plain.current).live, undefined);
+    }),
+  ));
+
+void test("refresh reads the diff of a coding Session and names its account", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { node, view } = yield* setup([]);
+      yield* view.refresh;
+      const reading = yield* view.current;
+      assert.equal(reading.diff, undefined);
+      assert.ok(!node.calls.includes("session.diff"));
+      const session = node.sessions.get(SESSION);
+      assert.ok(session);
+      node.sessions.set(SESSION, {
+        ...session,
+        executor: { connectionId: "connection_0", kind: "codex-cli" },
+        worktree: {
+          baseRef: "main",
+          baseRevision: "a".repeat(40),
+          branch: `maia/${SESSION}`,
+          setup: "none",
+          state: "active",
+        },
+      });
+      yield* view.refresh;
+      const coding = yield* view.current;
+      assert.deepEqual(
+        coding.diff?.files.map((file) => file.path),
+        ["src/app.ts", "README.md"],
+      );
+      assert.equal(coding.connectionName, "account-0");
+      assert.ok(coding.observedAt !== undefined);
+      node.failNext("session.diff", "not_found");
+      yield* view.refresh;
+      const failed = yield* view.current;
+      assert.equal(failed.diffError, "refused");
+      assert.equal(failed.diff?.totalFiles, 2);
+    }),
+  ));
