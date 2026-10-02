@@ -73,6 +73,16 @@ describe("migration 52: adoption previews only", () => {
     expect(() =>
       insert(database, { digest: "e", kind: "adopt", state: "used" }),
     ).toThrow();
+    expect(() =>
+      database
+        .prepare(
+          `INSERT INTO discovery_previews(preview_digest, kind, actor_id,
+             command_id, preview_json, expires_at, state)
+           VALUES (?, 'adopt', 'actor', 'command_a', '{}', ?, 'open')`,
+        )
+        .run("g".repeat(64), now),
+    ).toThrow();
+    expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     insert(database, { digest: "f", kind: "adopt", state: "open" });
     expect(
       database
