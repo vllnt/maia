@@ -283,6 +283,10 @@ feedback as fast as before.
   scripts for them.
 - The observation benchmark builds the Node's dependencies itself and takes
   about four minutes.
+- `repository.install.bytes` reads `node_modules/.pnpm` as it is. A
+  long-lived checkout keeps packages an older lockfile installed (pnpm does
+  not prune them on a frozen install), so compare it from fresh installs: CI
+  always installs fresh, and so does the base side of `pnpm metrics:compare`.
 
 ## Open decisions
 
