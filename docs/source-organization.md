@@ -5,10 +5,9 @@ Status: approved plan for R0a
 [roadmap](../ROADMAP.md#r0a--scope-first-organization-and-architecture-remediation)
 owns the delivery order. Implemented: every package was moved into owned scopes
 on 2026-09-29, and the `maia-source` ESLint rules enforce the contract below
-at error severity. Violations that predate the 2026-10-01 rules sit in a
-shrink-only [baseline](#legacy-baseline).
-Planned: the open SO1a tooling gaps, the SO6 migrations, and the behavior work
-in SO3–SO5 and SO7.
+at error severity. The SO6 migrations removed every violation that predated
+the 2026-10-01 rules, so the shrink-only [baseline](#legacy-baseline) is empty.
+Planned: the open SO1a tooling gaps and the behavior work in SO3–SO5 and SO7.
 
 [Repository rules](../AGENTS.md) keep the authority, Effect, dependency and
 verification requirements. Component READMEs own current implementation status.
@@ -192,13 +191,17 @@ Create these only with the work that needs them. `container.*` and execution
   `voice/` into `orchestrator/`, `managed-turn/` and `pi-relay/`. Preserve the
   voice subpaths and package declarations, and keep authored request-specific
   binding checks when consolidating mutation-uncertainty handling.
-- **Node:** move the flat `runtime/node-api-*` files into `runtime/node-api/`
-  with `http/`, `observation/` and `admission/`; split `storage/` into
-  `database/`, `journal/` and `migrations/`. Domain persistence lives with its
-  domain; database ownership, transactions, the journal and migrations stay
-  central. Never split an atomic write for folder symmetry, never change
-  historical migration contents, and never make a runtime scope request-scoped
-  because its handler moved.
+- **Node:** done in SO6g. The Node API lives in `runtime/node-api/` with
+  `http/`, `observation/` and `request/`, and `storage/` holds `database/`,
+  `journal/`, `schema/` (the migration registry and SQLite policy) and
+  `migrations/` (`vNNN.ts` files in ranges of at most 12). Domain persistence
+  lives with its domain; database ownership, transactions, the journal and
+  migrations stay central. Shared lower layers, such as the journal, the
+  Session record and the process resource contract, have their own scopes so
+  that no scope entry loads a module that imports back into its importer.
+  Never split an atomic write for folder symmetry, never change historical
+  migration contents, and never make a runtime scope request-scoped because its
+  handler moved.
 - **Client:** done in SO6c. It keeps `app/`, `features/`, `platform/` and
   `ui/`; large features are split by behavior (`features/voice/` into
   `capture/`, `connection/`, `realtime/`, `managed-turn/`, `session/` and
@@ -284,7 +287,8 @@ and fails when a violation is missing from the baseline or an entry exceeds its
 current count; a tooling test runs the same check. After a migration, run
 `node scripts/eslint/source-organization/audit/audit.mjs --prune`, which lowers or
 removes entries and never adds one (it refuses while a directory is unreadable),
-and commit the smaller file.
+and commit the smaller file. Since SO6g the `sourceOrganization` section is
+empty: every source-organization violation fails at once.
 
 Limits: the rules check names, paths, siblings and import specifiers. They do
 not prove that a scope is meaningful, a test covers its sibling, an
