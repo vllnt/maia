@@ -2,13 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  type LocalNodeClient,
   MaiaClientError,
   type WorkspaceContextShowResult,
   type WorkspaceSelectParameters,
+  workspaceSelectParametersSchema,
   type WorkspaceSelectResult,
 } from "@maiaos/sdk";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
+
+import {
+  type ScriptedAnswer,
+  scriptedClient,
+} from "../testing/scripted-client.js";
 
 import {
   makeWorkspaceScopeService,
@@ -116,6 +121,19 @@ const selectResult = (
   };
 };
 
+/** Answers `workspace.context.show` with `show` and `workspace.select` with `select`. */
+const workspaceNode = (answers: {
+  readonly select?: ScriptedAnswer;
+  readonly show?: ScriptedAnswer;
+}) =>
+  scriptedClient((request) => {
+    const answer =
+      request.method === "workspace.select" ? answers.select : answers.show;
+    return answer === undefined
+      ? Effect.die(new Error(`Unexpected ${request.method} request.`))
+      : answer(request);
+  });
+
 const parameters: WorkspaceSelectParameters = {
   commandId: "command_01",
   expectedActiveContextRevision: "2",
@@ -131,19 +149,24 @@ void test("refresh derives one frozen deterministic scope from exact authoritati
   let passedParameters: unknown;
   let passedMessageId = "";
   const result = showResult("2");
-  const service = makeWorkspaceScopeService({
-    showWorkspaceContext: (input, options) => {
-      passedParameters = input;
-      passedMessageId = options.messageId;
-      return Promise.resolve(result);
-    },
-  } as LocalNodeClient);
+  const service = makeWorkspaceScopeService(
+    workspaceNode({
+      show: (request) => {
+        passedParameters = request.parameters;
+        passedMessageId = request.messageId;
+        return Effect.succeed(result);
+      },
+    }),
+  );
 
   const first = await Effect.runPromise(service.refresh());
   const active = await Effect.runPromise(service.active());
   assert.strictEqual(active, first);
   assert.deepEqual(passedParameters, {});
-  assert.match(passedMessageId, /^workspace_scope_workspace_context_show_/u);
+  assert.match(
+    passedMessageId,
+    /^workspace_scope_workspace_context_show_[0-9a-f]{32}$/u,
+  );
   assert.deepEqual(
     first.context.systemPromptInput,
     result.context.systemPromptInput,
@@ -168,14 +191,16 @@ void test("refresh derives one frozen deterministic scope from exact authoritati
 });
 
 void test("selection atomically replaces the prior scope only with its matching authoritative receipt", async () => {
-  let selectedParameters: undefined | WorkspaceSelectParameters;
-  const service = makeWorkspaceScopeService({
-    selectWorkspace: (input: WorkspaceSelectParameters) => {
-      selectedParameters = input;
-      return Promise.resolve(selectResult("3"));
-    },
-    showWorkspaceContext: () => Promise.resolve(showResult("2")),
-  } as unknown as LocalNodeClient);
+  let selectedParameters: unknown;
+  const service = makeWorkspaceScopeService(
+    workspaceNode({
+      select: (request) => {
+        selectedParameters = request.parameters;
+        return Effect.succeed(selectResult("3"));
+      },
+      show: () => Effect.succeed(showResult("2")),
+    }),
+  );
 
   const before = await Effect.runPromise(service.refresh());
   const selected = await Effect.runPromise(service.select(parameters));
@@ -194,13 +219,15 @@ void test("selection atomically replaces the prior scope only with its matching 
 
 void test("failed or mismatched selection fences the prior scope until reconciliation", async () => {
   let mode: "fail" | "mismatch" = "fail";
-  const service = makeWorkspaceScopeService({
-    selectWorkspace: () =>
-      mode === "fail"
-        ? Promise.reject(new MaiaClientError("transport_failure", "secret"))
-        : Promise.resolve(selectResult("3", { commandId: "command_other" })),
-    showWorkspaceContext: () => Promise.resolve(showResult("2")),
-  } as unknown as LocalNodeClient);
+  const service = makeWorkspaceScopeService(
+    workspaceNode({
+      select: () =>
+        mode === "fail"
+          ? Effect.fail(new MaiaClientError("transport_failure", "secret"))
+          : Effect.succeed(selectResult("3", { commandId: "command_other" })),
+      show: () => Effect.succeed(showResult("2")),
+    }),
+  );
 
   const before = await Effect.runPromise(service.refresh());
   const failed = await Effect.runPromise(
@@ -231,26 +258,32 @@ void test("failed or mismatched selection fences the prior scope until reconcili
 });
 
 void test("selection requests serialize without aborting an uncertain mutation", async () => {
-  const pending = new Map<string, (result: WorkspaceSelectResult) => void>();
+  const pending = new Map<string, Deferred.Deferred<WorkspaceSelectResult>>();
   const signals = new Map<string, AbortSignal>();
-  const service = makeWorkspaceScopeService({
-    selectWorkspace: (
-      input: WorkspaceSelectParameters,
-      options: { readonly signal?: AbortSignal },
-    ) =>
-      new Promise<WorkspaceSelectResult>((resolve) => {
-        pending.set(input.commandId, resolve);
-        if (options.signal !== undefined)
-          signals.set(input.commandId, options.signal);
-      }),
-    showWorkspaceContext: () => Promise.resolve(showResult("2")),
-  } as unknown as LocalNodeClient);
+  const dispatched = Effect.runSync(Deferred.make<boolean>());
+  const service = makeWorkspaceScopeService(
+    workspaceNode({
+      select: (request) =>
+        Effect.gen(function* () {
+          const { commandId } = workspaceSelectParametersSchema.parse(
+            request.parameters,
+          );
+          const result = yield* Deferred.make<WorkspaceSelectResult>();
+          pending.set(commandId, result);
+          if (request.signal !== undefined)
+            signals.set(commandId, request.signal);
+          yield* Deferred.succeed(dispatched, true);
+          return yield* Deferred.await(result);
+        }),
+      show: () => Effect.succeed(showResult("2")),
+    }),
+  );
   await Effect.runPromise(service.refresh());
 
   const older = Effect.runPromise(service.select(parameters));
   const newerParameters = { ...parameters, commandId: "command_02" };
   const newer = Effect.runPromise(service.select(newerParameters));
-  await Promise.resolve();
+  await Effect.runPromise(Deferred.await(dispatched));
   const unavailableDuringSelection = await Effect.runPromise(
     Effect.flip(service.active()),
   );
@@ -262,7 +295,9 @@ void test("selection requests serialize without aborting an uncertain mutation",
   );
   assert.equal(signals.has("command_02"), false);
 
-  pending.get("command_01")?.(selectResult("3"));
+  const first = pending.get("command_01");
+  assert.ok(first !== undefined);
+  await Effect.runPromise(Deferred.succeed(first, selectResult("3")));
   const selected = await older;
   const stale = await newer.catch((error: unknown) => error);
 
@@ -281,23 +316,25 @@ void test("selection forwards an independently fenced target Workspace", async (
     expectedWorkspaceRevision: "7",
     workspaceId: "workspace_cross_workspace",
   };
-  let selectedParameters: undefined | WorkspaceSelectParameters;
-  const service = makeWorkspaceScopeService({
-    selectWorkspace: (input: WorkspaceSelectParameters) => {
-      selectedParameters = input;
-      return Promise.resolve(
-        selectResult("8", {
-          commandId: input.commandId,
-          focus: {
-            projectId: input.projectId,
-            repositoryId: input.repositoryId,
-          },
-          workspaceId: input.workspaceId,
-        }),
-      );
-    },
-    showWorkspaceContext: () => Promise.resolve(showResult("2")),
-  } as unknown as LocalNodeClient);
+  let selectedParameters: unknown;
+  const service = makeWorkspaceScopeService(
+    workspaceNode({
+      select: (request) => {
+        selectedParameters = request.parameters;
+        return Effect.succeed(
+          selectResult("8", {
+            commandId: target.commandId,
+            focus: {
+              projectId: target.projectId,
+              repositoryId: target.repositoryId,
+            },
+            workspaceId: target.workspaceId,
+          }),
+        );
+      },
+      show: () => Effect.succeed(showResult("2")),
+    }),
+  );
   await Effect.runPromise(service.refresh());
 
   const selected = await Effect.runPromise(service.select(target));
@@ -312,13 +349,15 @@ void test("selection forwards an independently fenced target Workspace", async (
 
 void test("selection rejects a stale active pointer before I/O", async () => {
   let calls = 0;
-  const service = makeWorkspaceScopeService({
-    selectWorkspace: () => {
-      calls += 1;
-      return Promise.resolve(selectResult("3"));
-    },
-    showWorkspaceContext: () => Promise.resolve(showResult("2")),
-  } as unknown as LocalNodeClient);
+  const service = makeWorkspaceScopeService(
+    workspaceNode({
+      select: () => {
+        calls += 1;
+        return Effect.succeed(selectResult("3"));
+      },
+      show: () => Effect.succeed(showResult("2")),
+    }),
+  );
   const before = await Effect.runPromise(service.refresh());
   await Promise.all(
     [
@@ -336,7 +375,7 @@ void test("selection rejects a stale active pointer before I/O", async () => {
 });
 
 void test("active scope and unavailable implementation fail closed", async () => {
-  const empty = makeWorkspaceScopeService({} as LocalNodeClient);
+  const empty = makeWorkspaceScopeService(workspaceNode({}));
   const effects = [
     empty.active(),
     unavailableWorkspaceScopeService.active(),

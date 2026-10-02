@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  type LocalNodeClient,
-  type LocalNodeStatusResult,
-  MaiaClientError,
-} from "@maiaos/sdk";
+import { localNodeStatusResultSchema, MaiaClientError } from "@maiaos/sdk";
 import { Effect } from "effect";
+
+import { answerWith, scriptedClient } from "../testing/scripted-client.js";
 
 import {
   makeNodeStatusClientService,
@@ -15,7 +13,14 @@ import {
   unavailableNodeStatusClient,
 } from "./node-status.js";
 
-const status = {
+const unobserved = (budget: string) => ({
+  availableTrees: 0,
+  budget,
+  state: "unavailable",
+  unavailableTrees: 1,
+  warningTrees: 0,
+});
+const statusResult = {
   instanceId: "instance_client_status",
   lifecycle: "ready",
   method: "node.status",
@@ -29,9 +34,29 @@ const status = {
       state: "available",
       usedTrees: 1,
     },
+    capability: {
+      hardLimitEnforcement: "unavailable",
+      metricSampling: "host_sampled",
+      mode: "macos_cooperative",
+      observedPressureTermination: "disabled",
+      releaseQualified: false,
+      sourceCandidate: true,
+    },
     cleanupUnknownTrees: 0,
+    fencedTrees: 0,
     nextStep: "none",
+    observations: {
+      cpuTimeMilliseconds: unobserved("declared_per_tree_limit"),
+      fileDescriptorCount: unobserved("unavailable_not_declared"),
+      ioReadBytes: unobserved("unavailable_not_declared"),
+      ioWriteBytes: unobserved("unavailable_not_declared"),
+      observedPeakRssBytes: unobserved("declared_per_tree_limit"),
+      processCount: unobserved("declared_per_tree_limit"),
+      rssBytes: unobserved("declared_per_tree_limit"),
+      treeCount: 1,
+    },
     pressure: "healthy",
+    supervision: { trackedTrees: 1, watcherFibers: 1 },
   },
   profile: "default",
   startedAt: "2026-08-21T00:00:00.000Z",
@@ -41,7 +66,8 @@ const status = {
     schemaTag: "maia.node-storage/v28",
     schemaVersion: 28,
   },
-} as unknown as LocalNodeStatusResult;
+};
+const status = localNodeStatusResultSchema.parse(statusResult);
 
 void test("node status projects only bounded point-in-time client fields", () => {
   assert.deepEqual(projectNodeStatus(status), {
@@ -65,22 +91,32 @@ void test("node status projects only bounded point-in-time client fields", () =>
   );
 });
 
+void test("node status reads its projection through the SDK request", async () => {
+  const requests: { readonly messageId: string; readonly method: string }[] =
+    [];
+  const snapshot = await Effect.runPromise(
+    makeNodeStatusClientService(
+      scriptedClient((request) => {
+        requests.push(request);
+        return answerWith(statusResult)(request);
+      }),
+    ).read(),
+  );
+  assert.deepEqual(snapshot, projectNodeStatus(status));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.method, "node.status");
+  assert.match(
+    requests[0]?.messageId ?? "",
+    /^desktop_node_status_[0-9a-f]{32}$/u,
+  );
+});
+
 void test("node status interruption reaches the SDK request signal", async () => {
   let observedSignal: AbortSignal | undefined;
-  const client = {
-    status: (options) => {
-      observedSignal = options.signal;
-      return new Promise((_resolve, reject) => {
-        options.signal?.addEventListener(
-          "abort",
-          () => {
-            reject(new Error("cancelled"));
-          },
-          { once: true },
-        );
-      });
-    },
-  } as LocalNodeClient;
+  const client = scriptedClient((request) => {
+    observedSignal = request.signal;
+    return Effect.never;
+  });
   const controller = new AbortController();
   const result = Effect.runPromiseExit(
     makeNodeStatusClientService(client).read(),
@@ -93,16 +129,15 @@ void test("node status interruption reaches the SDK request signal", async () =>
 });
 
 void test("node status maps native failures without exposing native detail", async () => {
-  const client = {
-    status: () =>
-      Promise.reject(
-        new MaiaClientError("transport_failure", "must not escape", {
-          cause: Object.assign(new Error("must not escape"), {
-            reason: "request_denied",
-          }),
+  const client = scriptedClient(() =>
+    Effect.fail(
+      new MaiaClientError("transport_failure", "must not escape", {
+        cause: Object.assign(new Error("must not escape"), {
+          reason: "request_denied",
         }),
-      ),
-  } as unknown as LocalNodeClient;
+      }),
+    ),
+  );
   const error = await Effect.runPromise(
     Effect.flip(makeNodeStatusClientService(client).read()),
   );

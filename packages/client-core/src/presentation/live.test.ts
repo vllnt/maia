@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { NodeApiObservationFrame } from "@maiaos/sdk";
-import { Effect, Fiber, Layer, Queue, Stream } from "effect";
+import {
+  MAIA_PROTOCOL_VERSION,
+  NODE_API_SCHEMA_VERSION,
+  nodeApiObservationFrameSchema,
+  PRESENTATION_CATALOG_DIGEST,
+  PRESENTATION_CATALOG_VERSION,
+  type PresentationSessionListResult,
+} from "@maiaos/sdk";
+import { Deferred, Effect, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -12,11 +19,16 @@ import {
   NodeChanges,
   watchSessionList,
 } from "./live.js";
-import type { SessionListState, SessionListView } from "./session-view.js";
+import {
+  PresentationApi,
+  PresentationError,
+  type SessionListRequest,
+} from "./service.js";
+import { makeSessionListView, type SessionListState } from "./session-view.js";
 
 const checkpoint = {
   coverage: "complete",
-  cursor: "cursor_1",
+  cursor: `scur_${"c".repeat(48)}`,
   eventCursor: "9",
   instanceId: "instance_one",
   policyRevision: "1",
@@ -27,8 +39,8 @@ const frameBase = {
   checkpoint,
   correlationId: "message_one",
   operationId: "observe.events",
-  protocolVersion: "maia.protocol/v1alpha1",
-  schemaVersion: "maia.node-api/v1",
+  protocolVersion: MAIA_PROTOCOL_VERSION,
+  schemaVersion: NODE_API_SCHEMA_VERSION,
   sequence: "1",
   streamId: "stream_one",
   terminal: false,
@@ -48,7 +60,7 @@ void test("only committed events and snapshots become change signals", () => {
     { ...frameBase, data: { records: [record] }, kind: "event" },
     { ...frameBase, data: { aggregates: [] }, kind: "snapshot", sequence: "0" },
     { ...frameBase, data: {}, kind: "heartbeat" },
-  ] as unknown as NodeApiObservationFrame[];
+  ].map((frame) => nodeApiObservationFrameSchema.parse(frame));
   assert.deepEqual(frames.map(changeFromFrame), [
     { aggregateTypes: ["session"], kind: "records" },
     { kind: "resync" },
@@ -56,35 +68,117 @@ void test("only committed events and snapshots become change signals", () => {
   ]);
 });
 
-const liveState = (turn: boolean): SessionListState =>
-  ({
-    generation: 1,
-    page: {
-      nodeInstanceId: "instance_one",
-      observations: {
-        items: [
-          {
-            sessionId: "session_one",
-            ...(turn
-              ? { runtime: { turn: { turnId: "turn_one" } } }
-              : { runtime: {} }),
-          },
-        ],
+const target = {
+  containerId: "container_one",
+  containerRevision: "2",
+  membershipCursor: "cursor_membership",
+  projectId: "project_one",
+  projectRevision: "3",
+};
+const runtime = {
+  activity: {
+    declinedRequests: 0,
+    eventCount: 12,
+    idleMilliseconds: 800,
+    lastEventAt: "2026-09-20T00:00:04.000Z",
+    lastEventKind: "stream:content_block_delta",
+  },
+  health: "working",
+  runtime: "claude-code",
+  runtimeThreadId: "887b31e7-0000-4000-8000-000000000000",
+  startedAt: "2026-09-20T00:00:01.000Z",
+  turn: {
+    elapsedMilliseconds: 3000,
+    runtimeTurnId: "claude.turn.1",
+    startedAt: "2026-09-20T00:00:02.000Z",
+    turnId: "turn_one",
+  },
+} as const;
+const page = (
+  input: SessionListRequest,
+  turn: boolean,
+): PresentationSessionListResult => ({
+  authority: "operator-local",
+  catalogDigest: PRESENTATION_CATALOG_DIGEST,
+  catalogVersion: PRESENTATION_CATALOG_VERSION,
+  generation: input.generation,
+  method: "presentation.session-list.show",
+  nodeInstanceId: "instance_one",
+  observations: {
+    items: [{ sessionId: "session_one", ...(turn ? { runtime } : {}) }],
+    observedAt: "2026-09-20T00:00:05.000Z",
+    stallAfterSeconds: 180,
+  },
+  releaseQualified: false,
+  resources: {
+    items: [
+      {
+        createdAt: "2026-09-20T00:00:00.000Z",
+        id: "session_one",
+        projectId: input.target.projectId,
+        revision: "4",
+        schemaVersion: 4,
+        state: "idle",
+        updatedAt: "2026-09-20T00:00:00.000Z",
+        workspaceId: "workspace_one",
+        workspaceRevision: "1",
+      },
+    ],
+    method: "session.list",
+  },
+  spec: {
+    elements: {
+      ["session_0"]: {
+        children: [],
+        props: { revision: "4", sessionId: "session_one" },
+        type: "SessionReference",
+      },
+      sessions: {
+        children: ["session_0"],
+        props: {
+          containerId: input.target.containerId,
+          containerRevision: input.target.containerRevision,
+          projectId: input.target.projectId,
+          projectRevision: input.target.projectRevision,
+        },
+        type: "SessionList",
       },
     },
-    status: "ready",
-  }) as unknown as SessionListState;
+    root: "sessions",
+  },
+  target: { ...input.target },
+  viewId: input.viewId,
+});
 
-const fakeView = (state: { current: SessionListState }) => {
+/** Presentation reads whose Session runs a turn while `turn.current` holds. */
+const presentation = (turn: { current: boolean }) =>
+  Layer.succeed(PresentationApi, {
+    directory: () => Effect.fail(new PresentationError("unavailable")),
+    identifier: Effect.succeed("view_one"),
+    projects: () => Effect.fail(new PresentationError("unavailable")),
+    sessions: (input) => Effect.sync(() => page(input, turn.current)),
+  });
+
+/** A loaded Session list view whose refreshes the test counts. */
+const loadedView = Effect.gen(function* () {
+  const ready = yield* Deferred.make<SessionListState>();
+  const view = yield* makeSessionListView(target, (state) => {
+    if (state.status === "ready")
+      Effect.runSync(Deferred.succeed(ready, state));
+  });
+  yield* view.load();
+  yield* Deferred.await(ready);
   const refreshes: number[] = [];
-  const view = {
-    read: Effect.sync(() => state.current),
-    refresh: Effect.sync(() => {
-      refreshes.push(refreshes.length);
-    }),
-  } as unknown as SessionListView;
-  return { refreshes, view };
-};
+  return {
+    refreshes,
+    view: {
+      ...view,
+      refresh: Effect.sync(() => {
+        refreshes.push(refreshes.length);
+      }).pipe(Effect.andThen(view.refresh)),
+    },
+  };
+});
 
 const withChanges = (queue: Queue.Queue<NodeChange>) =>
   Layer.succeed(NodeChanges, {
@@ -98,7 +192,7 @@ void test("rereads once per burst of Session changes and ignores other aggregate
   Effect.runPromise(
     Effect.gen(function* () {
       const queue = yield* Queue.unbounded<NodeChange>();
-      const { refreshes, view } = fakeView({ current: liveState(false) });
+      const { refreshes, view } = yield* loadedView;
       const fiber = yield* Effect.forkChild(
         watchSessionList(view).pipe(Effect.provide(withChanges(queue))),
       );
@@ -117,25 +211,35 @@ void test("rereads once per burst of Session changes and ignores other aggregate
       yield* TestClock.adjust("500 millis");
       assert.equal(refreshes.length, 1);
       yield* Fiber.interrupt(fiber);
-    }).pipe(Effect.provide(TestClock.layer())),
+    }).pipe(
+      Effect.provide(presentation({ current: false })),
+      Effect.scoped,
+      Effect.provide(TestClock.layer()),
+    ),
   ));
 
-void test("polls every two seconds only while a turn runs", () =>
-  Effect.runPromise(
+void test("polls every two seconds only while a turn runs", () => {
+  const turn = { current: true };
+  return Effect.runPromise(
     Effect.gen(function* () {
       const queue = yield* Queue.unbounded<NodeChange>();
-      const state = { current: liveState(true) };
-      const { refreshes, view } = fakeView(state);
+      const { refreshes, view } = yield* loadedView;
+      assert.equal(hasRunningTurn(yield* view.read), true);
       const fiber = yield* Effect.forkChild(
         watchSessionList(view).pipe(Effect.provide(withChanges(queue))),
       );
       yield* TestClock.adjust("4500 millis");
       const whileRunning = refreshes.length;
       assert.ok(whileRunning >= 2, `refreshed ${String(whileRunning)} times`);
-      state.current = liveState(false);
+      turn.current = false;
       yield* TestClock.adjust("6 seconds");
       assert.ok(refreshes.length <= whileRunning + 1);
-      assert.equal(hasRunningTurn(state.current), false);
+      assert.equal(hasRunningTurn(yield* view.read), false);
       yield* Fiber.interrupt(fiber);
-    }).pipe(Effect.provide(TestClock.layer())),
-  ));
+    }).pipe(
+      Effect.provide(presentation(turn)),
+      Effect.scoped,
+      Effect.provide(TestClock.layer()),
+    ),
+  );
+});
