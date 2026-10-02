@@ -61,7 +61,6 @@ import {
 const MAX_TOOL_CALLS = 35;
 const MAX_TOOL_RESULT_BYTES = 2048;
 const MAX_TOOL_LIST_BYTES = 40_960;
-const POLL_ATTEMPTS = 50;
 
 const nodeBundle = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),
@@ -216,56 +215,55 @@ const succeeded = (result: CoordinatorToolResult): unknown => {
 
 type Mcp = Effect.Success<ReturnType<typeof startCoordinatorMcp>>;
 
+/** Hang guard of one poll: far above a slow Session start, never an assertion. */
+const POLL_DEADLINE = "30 seconds";
+const POLL_PAUSE = "20 millis";
+
 /** Re-reads a Session, as the Skill says, until it runs; returns its revision. */
-const untilRunning = (
-  mcp: Mcp,
-  sessionId: string,
-  attempt = 1,
-): Effect.Effect<string, unknown> =>
-  Effect.gen(function* () {
+const untilRunning = (mcp: Mcp, sessionId: string) => {
+  const read: Effect.Effect<string, unknown> = Effect.gen(function* () {
     const { session } = sessionShowResultSchema.parse(
       succeeded(yield* mcp.call("session_show", { sessionId })),
     );
     if (session.state === "running") return session.revision;
-    expect(attempt).toBeLessThan(POLL_ATTEMPTS);
-    return yield* untilRunning(mcp, sessionId, attempt + 1);
+    yield* Effect.sleep(POLL_PAUSE);
+    return yield* read;
   });
+  return read.pipe(Effect.timeout(POLL_DEADLINE));
+};
 
 /** Re-reads a turn until it runs; returns the Session revision an interrupt takes. */
-const untilTurnRuns = (
-  mcp: Mcp,
-  turnId: string,
-  attempt = 1,
-): Effect.Effect<string, unknown> =>
-  Effect.gen(function* () {
+const untilTurnRuns = (mcp: Mcp, turnId: string) => {
+  const read: Effect.Effect<string, unknown> = Effect.gen(function* () {
     const { turn } = turnShowResultSchema.parse(
       succeeded(yield* mcp.call("turn_show", { turnId })),
     );
     if (turn.state === "running") return turn.sessionRevision;
-    expect(attempt).toBeLessThan(POLL_ATTEMPTS);
-    return yield* untilTurnRuns(mcp, turnId, attempt + 1);
+    yield* Effect.sleep(POLL_PAUSE);
+    return yield* read;
   });
+  return read.pipe(Effect.timeout(POLL_DEADLINE));
+};
 
 /** Joins turns with bounded MCP waits, as the Skill tells a brain to; returns their states. */
-const join = (
-  mcp: Mcp,
-  turnIds: readonly string[],
-  attempt = 1,
-): Effect.Effect<readonly string[], unknown> =>
-  Effect.gen(function* () {
-    const waited = turnWaitResultSchema.parse(
-      succeeded(
-        yield* mcp.call("turn_wait", {
-          mode: "all",
-          turnIds,
-          waitMilliseconds: 4000,
-        }),
-      ),
-    );
-    if (waited.satisfied) return waited.turns.map((turn) => turn.state);
-    expect(attempt).toBeLessThan(POLL_ATTEMPTS);
-    return yield* join(mcp, turnIds, attempt + 1);
-  });
+const join = (mcp: Mcp, turnIds: readonly string[]) => {
+  const wait: Effect.Effect<readonly string[], unknown> = Effect.gen(
+    function* () {
+      const waited = turnWaitResultSchema.parse(
+        succeeded(
+          yield* mcp.call("turn_wait", {
+            mode: "all",
+            turnIds,
+            waitMilliseconds: 4000,
+          }),
+        ),
+      );
+      if (waited.satisfied) return waited.turns.map((turn) => turn.state);
+      return yield* wait;
+    },
+  );
+  return wait.pipe(Effect.timeout(POLL_DEADLINE));
+};
 
 const send = (
   mcp: Mcp,
