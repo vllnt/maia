@@ -45,6 +45,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
     "@vllnt/eslint-config": "catalog:",
     "@vllnt/typescript": "catalog:",
     "effect": "catalog:",

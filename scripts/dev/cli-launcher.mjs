@@ -135,7 +135,7 @@ export const cliNeedsRebuild = (root) => {
 
 /** @param {string} root */
 export const rebuildCli = (root) => {
-  const tsc = join(root, "node_modules/typescript/bin/tsc");
+  const tsc = join(root, "node_modules/@typescript/native/bin/tsc");
   BUILD_PROJECTS.forEach((project) => {
     runChecked({
       arguments: [tsc, "--project", join(root, project)],

@@ -87,6 +87,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
     "@vllnt/typescript": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",

@@ -21,6 +21,7 @@
   "devDependencies": {
     "@tauri-apps/cli": "2.11.4",
     "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
     "@vllnt/typescript": "catalog:",
     "typescript": "catalog:"
   }
