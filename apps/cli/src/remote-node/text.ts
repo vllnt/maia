@@ -7,9 +7,10 @@ import type {
 
 import type { Reachability } from "./reachability.js";
 
-const CONTROL = /[\p{Cc}‎‏‪-‮⁦-⁩]/gu;
+/** C0, DEL and C1 controls but tab and newline, and the bidirectional controls. */
+const CONTROL = /[^\P{Cc}\t\n]|[‎‏‪-‮⁦-⁩]/gu;
 
-/** Host-supplied text never moves the terminal: every control becomes `?`. */
+/** Host-supplied text never moves the terminal: every control but tab and newline becomes `?`. */
 const printable = (text: string): string => text.replaceAll(CONTROL, "?");
 
 const mebibytes = (bytes: number): string =>

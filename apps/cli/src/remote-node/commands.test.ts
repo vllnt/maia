@@ -412,3 +412,27 @@ void test("names come from hosts, and a remote sign-in quotes every value", () =
     undefined,
   );
 });
+
+void test("text output keeps lines and replaces terminal controls a host printed", async () => {
+  const node = scriptedNode([
+    [
+      "node.remote.list",
+      [
+        {
+          method: "node.remote.list",
+          nodes: [
+            {
+              ...record,
+              error: { code: "not_ready", message: "boom\u001B[2J" },
+              state: "install_failed",
+            },
+          ],
+        },
+      ],
+    ],
+  ]);
+  const result = await runCli(["node", "list"], node);
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout.endsWith("\n"), true);
+  assert.equal(result.stdout.includes("\u001B"), false);
+});

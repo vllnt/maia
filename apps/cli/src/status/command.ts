@@ -1,6 +1,7 @@
-import type { ProtocolError } from "@maiaos/sdk";
+import { type ProtocolError, protocolErrorSchema } from "@maiaos/sdk";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 
 import {
   type CommandContext,
@@ -16,6 +17,17 @@ const createUnavailableError = (): ProtocolError => ({
   retryable: true,
 });
 
+/** A remote Node that `--node` names reports why nothing answered. */
+const unavailableError = (cause: Cause.Cause<unknown>): ProtocolError => {
+  const error = Cause.squash(cause);
+  const remote = Predicate.hasProperty(error, "remoteError")
+    ? protocolErrorSchema.safeParse(error.remoteError)
+    : undefined;
+  return remote?.success === true && remote.data.code === "node_unavailable"
+    ? remote.data
+    : createUnavailableError();
+};
+
 /** Any failure to read or report status is an unavailable Node (exit 69). */
 export const runStatusCommand = (context: CommandContext): CommandEffect =>
   Effect.suspend(() => context.dependencies.readStatus()).pipe(
@@ -28,6 +40,6 @@ export const runStatusCommand = (context: CommandContext): CommandEffect =>
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause)
         ? Effect.interrupt
-        : Effect.sync(() => reportError(createUnavailableError(), context)),
+        : Effect.sync(() => reportError(unavailableError(cause), context)),
     ),
   );

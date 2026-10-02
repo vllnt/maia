@@ -5,9 +5,9 @@ import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChild
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { createLocalNodeClient } from "@maiaos/sdk";
+import { openNodeBridge } from "@maiaos/sdk/node/effect";
 import { Clock, Console, Effect, Layer } from "effect";
 
-import { openNodeBridge } from "../dist/remote/bridge/index.js";
 import {
   RemoteCommand,
   sshRemoteCommand,
