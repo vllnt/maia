@@ -15,7 +15,7 @@ accounts (D-014–D-025); orchestration and CLI (D-026–D-034); agent, context
 and retention (D-035–D-038); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
-(D-057–D-059, D-061–D-066); execution authorizations (D-060).
+(D-057–D-059, D-061–D-067); execution authorizations (D-060).
 
 <a id="d-001"></a>
 
@@ -1223,3 +1223,68 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 - **Links:** [Effect boundaries](./effect.md),
   [testing policy](./testing.md),
   [roadmap](../ROADMAP.md#r0b--effect-everywhere-minimal-dependencies-and-robust-tests).
+
+<a id="d-067"></a>
+
+## D-067 Pi 1.0.0 with its built-in extensions held off (2026-10-02) — status: accepted
+
+- **Decision:** owner-approved on 2 October 2026.
+  - `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` move from
+    0.87.1 to 1.0.0, published on 1 October 2026.
+  - Release age: official Pi packages (`@earendil-works/pi-*`) install as
+    soon as they are published. `@earendil-works/chord`, which
+    pi-coding-agent 1.0.0 requires as `^1.0.0` but never imports, has one
+    exact `@earendil-works/chord@1.0.0` exclusion, removed after 8 October
+    2026, 19:13 UTC. Third-party packages keep the 7-day wait; none needed an
+    exclusion.
+  - Pi's built-in codemode, llama.cpp, MCP and tool-search extensions stay off
+    on every Maia path. SDK sessions (local `maia agent`, the managed worker)
+    load a built-in only when the caller registers it; Maia registers none,
+    passes `noExtensions`, and an explicit `builtin:<name>` path fails to
+    load. Node's Pi RPC sessions pass `--no-extensions`, which alone keeps
+    them off; the Node-written `settings.json` also disables all four by
+    name, which holds while `--no-approve` keeps the project untrusted. The
+    installed-Pi runtime probe relies on the same flags, which the launch
+    authority requires.
+  - Tests pin the exact extension, tool and command lists on each path, with
+    controls where the built-ins do load: Pi's SDK with its built-ins opted
+    in (it starts the configured MCP servers, follows a hostile
+    `~/.pi/agent/models.json` and reads the profile) and an RPC session
+    without either guard. Local `maia agent` and both managed worker modes,
+    run in that hostile profile, read nothing under `~/.pi`.
+  - Two older ambient reads are closed: the managed worker's `session.show`
+    projection read `~/.pi/agent/models.json`, which could redirect the
+    leased credential's provider endpoint, because it never bound Pi's agent
+    directory; and SDK sessions took the working directory's
+    `.pi/SYSTEM.md` and `.pi/APPEND_SYSTEM.md` into the system prompt.
+  - On 0.87.1 the Node's RPC sessions still loaded the llama.cpp built-in
+    (`/llama`) despite `--no-extensions`; 1.0.0 drops it.
+  - Both Node Pi launches drop the Anthropic workload-identity variables Pi
+    reads since 0.99.2 (`ANTHROPIC_FEDERATION_RULE_ID`,
+    `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_IDENTITY_TOKEN_FILE`): the RPC
+    environment is a fixed allow-list, the managed worker gets only `LANG`
+    and `LC_ALL`, and the process manager refuses a launch that carries one.
+  - Kept: prompt-cache warming off on every path, and Node's compile cache
+    off in RPC sessions (Pi 1.0.0 still enables it). Persistent RPC sessions
+    require the exact 1.0.0 package; the session file format stays version 3. Pi now writes a new session file at the first user message rather
+    than the first reply, which the Node needs no change for.
+  - The retained Pi license moves to `third-party/pi/1.0.0` (unchanged bytes
+    at the v1.0.0 gitHead `a13d35a7`) and now also covers pi-mcp and
+    pi-codemode, which reach the Node executable; pi-mcp adds its MCP
+    TypeScript SDK notice.
+- **Why:** owner request to take Pi 1.0.0; [D-065](#d-065) held 0.99 and later
+  until the built-in extensions were proven off.
+- **Rejected:** one exact exclusion per Pi package (the owner chose the
+  name-level rule); `@earendil-works/*`, wider than needed; a pnpm override
+  that removes chord from Pi's dependencies; waiting until 8 October.
+- **Consequences:** local `maia agent` opens Pi 1.0.0's fullscreen terminal
+  UI by default; `/settings` switches it for the session. Sign in with
+  ChatGPT, new on the `openai` provider, needs a stable device ID that Maia
+  does not store yet, so `maia login openai` with OAuth fails before any
+  network request; the API key works. Pi still checks whether a Google
+  application-default credential file exists under `~/.config/gcloud`. A
+  later Pi upgrade re-runs the built-in extension tests and re-checks this
+  notice set.
+- **Links:** [Agent architecture](./maia-agent/architecture.md#resource-loading),
+  [roadmap](../ROADMAP.md#r0b--effect-everywhere-minimal-dependencies-and-robust-tests),
+  [release](./release.md#cicd).

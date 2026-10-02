@@ -395,6 +395,18 @@ grows by 7,203 bytes (0.21%). The protocol's two `process.env`
 reads in `local-node/profile-location.ts` remain: removing them without a
 behavior change needs the SDK and Node callers to pass those values.
 
+**DEP1, Pi 1.0.0 (2 October 2026, [D-067](./docs/decisions.md#d-067)).** Pi
+moves from 0.87.1 to 1.0.0 under a name-level release-age exclusion for
+official `@earendil-works/pi-*` packages and one exact
+`@earendil-works/chord@1.0.0` entry, removed after 8 October 2026, 19:13 UTC.
+Pi's built-in codemode, llama.cpp, MCP and tool-search extensions are proven
+off on every Maia path, and two older ambient reads of the user's Pi profile
+and project prompt files are closed. Lockfile package versions go from 1,480
+to 1,473 and a clean install grows by 117,855 bytes (0.01%). The agent npm
+pack grows by 116,916 bytes (4.25%; the managed worker bundles Pi), the Node
+executable by 91 bytes, and a cold managed worker start is unchanged (261 ms
+before, 264 ms after, p = 0.67).
+
 ### M0 — continuous measurement
 
 **Owner direction (2 October 2026).** Measure the whole ecosystem on every
