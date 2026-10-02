@@ -38,7 +38,10 @@ third-party Promise once, in its adapter, with `Effect.tryPromise` (or
 function. The Expo client has no single entry: its React hooks, event
 handlers and vendor callbacks start programs only through the runtime bridge
 in `apps/client/src/platform/runtime`, which returns a canceller for effect
-cleanup and reports every exit.
+cleanup and reports every exit. The CLI runs one program per process through
+`runProcessMain` in `apps/cli/src/bootstrap`; its startup path loads Effect
+Schema, `Stream` and Node's `Stdio` through local dynamic imports on first
+use, because evaluating them costs every `help` and `--version`.
 
 ## Restricted imports
 

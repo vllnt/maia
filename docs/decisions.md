@@ -1310,6 +1310,11 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
     declarations reach `effect`. The Effect discovery and attached operations
     take the `Crypto` service from their caller for message identifiers; the
     Promise facade provides one built on `node:crypto`.
+  - The CLI runs every command as an Effect program on one runtime at the
+    process entry (`runProcessMain`). Its library entry's `makeCli` and
+    `runCli` return an `Effect` of the exit code; usage errors are the typed
+    `CliArgumentError`, and exit codes, JSON output and help text stay as
+    they were.
 - **Why:** owner direction: Effect callers (the CLI now, the clients later)
   stay in Effect end to end, with typed errors and interruption that reaches
   the HTTP request, while third parties keep the Promise API. A subpath is the
@@ -1325,6 +1330,13 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   canary status as the others, listed in the release contract. A browser or
   mobile Effect consumer adds a neutral entry when it needs one. The
   `fetch` default of `NodeApiTransportOptions` is one allow-listed module.
+  The CLI standalone grows from 279,060 to 290,940 bytes, mostly Effect's
+  Node child-process spawner and file system for the vendor sign-in, so its
+  ceiling rises from 277 to 288 KiB, and Node's startup budget, which
+  mirrors it, moves with it. Starting the Effect runtime before every command
+  adds about 15 ms to the cold start of `help` and `--version`; Effect
+  Schema, `Stream` and Node's `Stdio` load on first use, because on the
+  startup path they would add about 28 ms more.
 - **Links:** [SDK](../packages/sdk/README.md),
   [SDK rules](../packages/sdk/AGENTS.md),
   [source organization](./source-organization.md#private-effect-entries),

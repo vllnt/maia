@@ -417,6 +417,19 @@ grows by 7,203 bytes (0.21%). The protocol's two `process.env`
 reads in `local-node/profile-location.ts` remain: removing them without a
 behavior change needs the SDK and Node callers to pass those values.
 
+**EF2 and TQ1 for the SDK and the CLI (2 October 2026,
+[D-068](./docs/decisions.md#d-068)).** Both packages reach 0 in the
+`maia-effect` and `maia-test` baselines (the SDK 21 and 0, the CLI 230 and
+19). Every SDK operation is an Effect value behind the unchanged Promise API,
+and `@maiaos/sdk/node/effect` is the one public Effect entry. Every CLI command
+runs as an Effect program on one runtime at the process entry, with `Config`,
+`Crypto`, `Stdio`, `FileSystem` and `ChildProcess` services; its tests build
+the real Effect SDK client over a scripted transport instead of 19 owned
+casts. Coverage: SDK 90.49/91.05% (from 91.17/90.30%), CLI 88.34/86.74%
+(from 88.17/86.25%). The CLI standalone grows from 279,060 to 290,940 bytes
+under a ceiling raised to 288 KiB, and the cold start of `help` from 73 to 90
+ms (`pnpm metrics:compare`, load average 60).
+
 **DEP1, Pi 1.0.0 (2 October 2026, [D-067](./docs/decisions.md#d-067)).** Pi
 moves from 0.87.1 to 1.0.0 under a name-level release-age exclusion for
 official `@earendil-works/pi-*` packages and one exact
