@@ -6,12 +6,23 @@ import type {
   SessionStartParameters,
 } from "@maiaos/protocol";
 
-/** A named account, an executor kind the Node resolves, or a Maia agent. */
+/**
+ * A named account, an executor kind the Node resolves, or a Maia agent. A
+ * gateway's executor kind and model extend the named-account part, so a
+ * request without them keeps its earlier digest.
+ */
 const selectionDigestPart = (
   parameters: SessionCreateParameters,
 ): readonly string[] | string => {
   if (parameters.connectionId !== undefined)
-    return ["executor", parameters.connectionId];
+    return [
+      "executor",
+      parameters.connectionId,
+      ...(parameters.executor === undefined
+        ? []
+        : ["executor-kind", parameters.executor]),
+      ...(parameters.model === undefined ? [] : ["model", parameters.model]),
+    ];
   return parameters.executor === undefined
     ? "pi"
     : ["executor-kind", parameters.executor];

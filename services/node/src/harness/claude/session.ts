@@ -21,11 +21,13 @@ import {
   type ExecutorSessionActivationInput,
   type SessionConversation,
 } from "../conversation/index.js";
+import { type GatewayLaunch, resolveGatewayLaunch } from "../gateway/index.js";
 
 import { ClaudeProcessBridge } from "./process-bridge.js";
 import { connectClaudeProcess } from "./process-connection.js";
 import {
   claudeLaunchEnvironment,
+  claudeSessionConfigDirectory,
   claudeSessionEnvironment,
   claudeSessionLaunchRequest,
   claudeSessionOptions,
@@ -93,22 +95,36 @@ const privateDirectory = (path: string) =>
     try: () => mkdir(path, { mode: 0o700, recursive: true }),
   });
 
+/**
+ * The Session's Claude Code account, or its gateway with the key read for
+ * this launch. A disabled Connection, of either kind, fails closed.
+ */
 const requireClaudeConnection = Effect.fn("ClaudeSession.requireConnection")(
   function* (input: OpenInput) {
     const connection = yield* input.dependencies.readConnection(
       input.activation.executor.connectionId,
     );
-    if (connection.executor !== "claude-code" || connection.state !== "enabled")
+    if (
+      (connection.executor !== "claude-code" &&
+        connection.executor !== "gateway") ||
+      connection.state !== "enabled"
+    )
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "configuration_invalid",
           "The Session's Claude Code connection is not enabled.",
         ),
       );
+    const gateway = yield* resolveGatewayLaunch(
+      connection,
+      input.activation.executor.model,
+    );
     yield* privateDirectory(claudeSessionTemporaryDirectory(input.activation));
-    if (connection.configRoot.kind === "maia-managed")
+    if (gateway !== undefined)
+      yield* privateDirectory(claudeSessionConfigDirectory(input.activation));
+    else if (connection.configRoot.kind === "maia-managed")
       yield* privateDirectory(connection.configRoot.path);
-    return connection;
+    return { connection, gateway };
   },
 );
 
@@ -120,6 +136,8 @@ const sessionUuidFor = (activation: ExecutorSessionActivationInput): string =>
 type Started = {
   readonly bridge: ClaudeProcessBridge;
   readonly connection: Connection;
+  /** Set for a gateway Session: no subscription, no vendor usage or limits. */
+  readonly gateway?: GatewayLaunch;
   readonly query: Query;
   readonly sessionUuid: string;
   readonly turns: ClaudeTurns;
@@ -127,7 +145,11 @@ type Started = {
 
 /** Maia's planned variables, with `MAIA_PORTS` when the Session already leases ports. */
 const plannedEnvironment = Effect.fn("ClaudeSession.plannedEnvironment")(
-  function* (input: OpenInput, connection: Connection) {
+  function* (
+    input: OpenInput,
+    connection: Connection,
+    gateway: GatewayLaunch | undefined,
+  ) {
     const leasedPorts = yield* input.dependencies.leasedPorts?.(
       input.activation.sessionId,
     ) ?? Effect.succeed([]);
@@ -136,35 +158,62 @@ const plannedEnvironment = Effect.fn("ClaudeSession.plannedEnvironment")(
       base: input.dependencies.environment,
       clientApp: `maia/${input.dependencies.maiaVersion}`,
       connection,
+      ...(gateway === undefined ? {} : { gateway }),
       leasedPorts,
     });
   },
 );
 
+/** Maia's read profile around the planned environment and the bridge's spawner. */
+const queryOptions = (
+  input: OpenInput,
+  launch: {
+    readonly bridge: ClaudeProcessBridge;
+    readonly environment: Record<string, string>;
+    readonly executable: string;
+    readonly sessionUuid: string;
+    readonly turns: ClaudeTurns;
+  },
+) => {
+  const worktree = realpath(input.activation.workingDirectory);
+  return claudeSessionOptions({
+    activation: input.activation,
+    environment: launch.environment,
+    executable: launch.executable,
+    guard: launch.turns.guard({
+      realpath,
+      worktree: worktree ?? input.activation.workingDirectory,
+    }),
+    sessionUuid: launch.sessionUuid,
+    spawn: (request) => launch.bridge.capture(request),
+  });
+};
+
 /** Creates the SDK query; the SDK asks the bridge for its process at once. */
 const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
   input: OpenInput,
 ) {
-  const connection = yield* requireClaudeConnection(input);
+  const { connection, gateway } = yield* requireClaudeConnection(input);
   const { executable } = yield* input.dependencies.resolveExecutable();
-  const environment = yield* plannedEnvironment(input, connection);
-  const bridge = new ClaudeProcessBridge();
-  const turns = new ClaudeTurns();
-  const sessionUuid = sessionUuidFor(input.activation);
-  const worktree = realpath(input.activation.workingDirectory);
-  const options = claudeSessionOptions({
-    activation: input.activation,
-    environment,
+  const launch = {
+    bridge: new ClaudeProcessBridge(),
+    environment: yield* plannedEnvironment(input, connection, gateway),
     executable,
-    guard: turns.guard({
-      realpath,
-      worktree: worktree ?? input.activation.workingDirectory,
-    }),
-    sessionUuid,
-    spawn: (request) => bridge.capture(request),
+    sessionUuid: sessionUuidFor(input.activation),
+    turns: new ClaudeTurns(),
+  };
+  const options = queryOptions(input, launch);
+  const query = input.dependencies.query({
+    options,
+    prompt: launch.turns.prompts,
   });
-  const query = input.dependencies.query({ options, prompt: turns.prompts });
-  return { bridge, connection, executable, options, query, sessionUuid, turns };
+  return {
+    ...launch,
+    connection,
+    ...(gateway === undefined ? {} : { gateway }),
+    options,
+    query,
+  };
 });
 
 /** Launches the exact approved `claude` through the process manager. */
@@ -198,8 +247,11 @@ const launchClaude = Effect.fn("ClaudeSession.launch")(function* (
   return process_;
 });
 
-/** Claude answers initialize with its account; Maia runs subscription logins. */
-const requireSubscription = (query: Query) =>
+/**
+ * Claude answers initialize with its account; Maia runs subscription logins.
+ * A gateway Session has no subscription: the gateway checks its key.
+ */
+const requireSubscription = (query: Query, gateway: boolean) =>
   Effect.tryPromise({
     catch: () =>
       makeNodeRuntimeError(
@@ -219,7 +271,7 @@ const requireSubscription = (query: Query) =>
         ),
     }),
     Effect.flatMap(({ account }) =>
-      account.subscriptionType === undefined
+      !gateway && account.subscriptionType === undefined
         ? Effect.fail(
             makeNodeRuntimeError(
               "authentication_failed",
@@ -260,11 +312,13 @@ const USAGE_READ_DEADLINE = "20 seconds";
 
 /**
  * Asks the running Claude for its plan usage (the CLI's own `/usage`) and
- * stores it for the account. Best effort: a failed read changes nothing.
+ * stores it for the account. Best effort: a failed read changes nothing. A
+ * gateway Session has no plan.
  */
-const recordPlanUsage = (input: OpenInput, query: Query) => {
+const recordPlanUsage = (input: OpenInput, started: Started) => {
   const record = input.dependencies.recordUsage;
-  if (record === undefined) return Effect.void;
+  if (record === undefined || started.gateway !== undefined) return Effect.void;
+  const { query } = started;
   return Effect.tryPromise({
     catch: () =>
       makeNodeRuntimeError("transport_failed", "Claude did not report usage."),
@@ -288,11 +342,14 @@ const recordPlanUsage = (input: OpenInput, query: Query) => {
   );
 };
 
-/** Marks the account limited when Claude rejected its subscription window. */
+/**
+ * Marks the account limited when Claude rejected its subscription window; a
+ * gateway keeps its own quotas, so its Connection records none.
+ */
 const recordRejectedWindow = (context: PromptContext) =>
   Effect.suspend(() => {
     const { limitedUntil } = context.started.turns;
-    return limitedUntil === undefined
+    return limitedUntil === undefined || context.started.gateway !== undefined
       ? Effect.void
       : context.input.dependencies.recordLimit({
           connectionId: context.input.activation.executor.connectionId,
@@ -335,9 +392,7 @@ const prompt = Effect.fn("ClaudeSession.prompt")(function* (
     settled: Deferred.await(deferred).pipe(
       Effect.tapError(() => recordRejectedWindow(context)),
       Effect.ensuring(
-        Effect.forkDetach(
-          recordPlanUsage(context.input, context.started.query),
-        ),
+        Effect.forkDetach(recordPlanUsage(context.input, context.started)),
       ),
     ),
   };
@@ -358,9 +413,9 @@ const runClaude = Effect.fn("ClaudeSession.run")(function* (input: OpenInput) {
   const started = yield* startQuery(input);
   yield* Effect.addFinalizer(() => closeQuery(started));
   const process_ = yield* launchClaude(input, started);
-  yield* requireSubscription(started.query);
+  yield* requireSubscription(started.query, started.gateway !== undefined);
   yield* Effect.forkScoped(pump(started.query, started.turns));
-  yield* Effect.forkScoped(recordPlanUsage(input, started.query));
+  yield* Effect.forkScoped(recordPlanUsage(input, started));
   yield* Effect.addFinalizer(() => closeQuery(started));
   return { process_, started };
 });

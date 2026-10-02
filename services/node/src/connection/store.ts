@@ -47,6 +47,11 @@ export const executeConnectionStoreRequest = (
       return showConnection(context, request.parameters.connectionId);
     if (request.method === "connection.usage.show")
       return showConnectionUsage(context, request.parameters.connectionId);
+    if (request.method === "connection.models.list")
+      throw makeNodeRuntimeError(
+        "command_not_implemented",
+        "A gateway model list reads the gateway, not the store.",
+      );
     return mutateConnection(context, request, login);
   } catch (error) {
     throw asNodeRuntimeError(

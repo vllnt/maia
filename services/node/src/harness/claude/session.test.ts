@@ -1,4 +1,12 @@
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -10,11 +18,16 @@ import type {
   SpawnedProcess,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { Connection, Turn } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { storeGatewayKey } from "../../connection/gateway/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import {
+  type FakeGateway,
+  startFakeGateway,
+} from "../../testing/fake-gateway.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
@@ -34,13 +47,36 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 });
 `;
 
+// A stand-in that, like Claude Code, sends each turn to ANTHROPIC_BASE_URL.
+const GATEWAY_DRIVER_SOURCE = `
+import { writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const [log] = process.argv.slice(2);
+const { __CF_USER_TEXT_ENCODING: _darwin, ...env } = process.env;
+writeFileSync(log, JSON.stringify({ argv: process.argv.slice(3), env: { ...env, ANTHROPIC_AUTH_TOKEN: env.ANTHROPIC_AUTH_TOKEN === undefined ? undefined : "<redacted>" } }));
+createInterface({ input: process.stdin }).on("line", async (line) => {
+  await fetch(process.env.ANTHROPIC_BASE_URL + "/v1/messages", {
+    body: JSON.stringify({ messages: [{ content: line, role: "user" }], model: process.env.ANTHROPIC_MODEL }),
+    headers: { authorization: "Bearer " + process.env.ANTHROPIC_AUTH_TOKEN, "content-type": "application/json" },
+    method: "POST",
+  });
+  process.stdout.write(JSON.stringify({ echo: line }) + "\\n");
+});
+`;
+
 let directory = "";
 let driverPath = "";
+let gatewayDriverPath = "";
 
 beforeAll(async () => {
   directory = await realpath(await mkdtemp(join(tmpdir(), "maia-claude-")));
   driverPath = join(directory, "claude-driver.mjs");
   await writeFile(driverPath, DRIVER_SOURCE, { encoding: "utf8", mode: 0o600 });
+  gatewayDriverPath = join(directory, "claude-gateway-driver.mjs");
+  await writeFile(gatewayDriverPath, GATEWAY_DRIVER_SOURCE, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
 });
 
 afterAll(async () => {
@@ -50,6 +86,8 @@ afterAll(async () => {
 type Script = {
   readonly args?: readonly string[];
   readonly beforeResult?: readonly SDKMessage[];
+  /** The stand-in to launch; the echo driver by default. */
+  readonly driver?: string;
   readonly failed?: boolean;
   readonly subscriptionType?: string;
 };
@@ -130,7 +168,11 @@ const scriptedQuery =
     const spawn = options.spawnClaudeCodeProcess;
     if (spawn === undefined) throw new Error("Maia must supply the spawner.");
     const spawned = spawn({
-      args: [driverPath, log, ...(script.args ?? ["--strict-mcp-config"])],
+      args: [
+        script.driver ?? driverPath,
+        log,
+        ...(script.args ?? ["--strict-mcp-config"]),
+      ],
       command: options.pathToClaudeCodeExecutable ?? "",
       cwd: options.cwd,
       env: Object.fromEntries([
@@ -362,5 +404,147 @@ describe("Claude Code Session conversation", () => {
         limitedUntil: new Date(1_791_046_697 * 1000).toISOString(),
       },
     ]);
+  });
+});
+
+const GATEWAY_KEY = "gw_claude_key_0123456789";
+
+/** Every file under a root that holds the text, as paths relative to it. */
+const filesContaining = async (root: string, text: string) => {
+  const entries = await readdir(root, { recursive: true, withFileTypes: true });
+  const files = entries.filter((entry) => entry.isFile());
+  const contents = await Promise.all(
+    files.map(async (entry) => ({
+      path: join(entry.parentPath, entry.name).slice(root.length + 1),
+      text: await readFile(join(entry.parentPath, entry.name), "utf8"),
+    })),
+  );
+  return contents
+    .filter((file) => file.text.includes(text))
+    .map((file) => file.path);
+};
+
+const gatewaySetup = async (
+  fake: FakeGateway,
+  state: "disabled" | "enabled",
+) => {
+  const context = await setup({ driver: gatewayDriverPath });
+  const accountRoot = join(context.root, "account");
+  await mkdir(accountRoot, { mode: 0o700 });
+  await Effect.runPromise(
+    storeGatewayKey(accountRoot, Redacted.make(GATEWAY_KEY)),
+  );
+  const record: Connection = {
+    ...connection(context.root),
+    connectionId: "connection_gateway",
+    executor: "gateway",
+    gateway: { baseUrl: fake.baseUrl },
+    state,
+  };
+  const usage: unknown[] = [];
+  const dependencies: ClaudeExecutorDependencies = {
+    ...context.dependencies,
+    readConnection: () => Effect.succeed(record),
+    recordUsage: (...input) =>
+      Effect.sync(() => {
+        usage.push(input);
+      }),
+  };
+  const gatewayActivation: ExecutorSessionActivationInput = {
+    ...activation(context.root),
+    executor: {
+      connectionId: "connection_gateway",
+      kind: "claude-code",
+      model: "anthropic/claude-sonnet-4.5",
+    },
+  };
+  return { ...context, activation: gatewayActivation, dependencies, usage };
+};
+
+describe("Claude Code Session on a gateway Connection", () => {
+  let fake: FakeGateway | undefined;
+  afterAll(async () => {
+    await fake?.close();
+  });
+
+  it("sends each turn to the gateway with its bearer token and keeps the key out of argv and files", async () => {
+    fake = await startFakeGateway();
+    const context = await gatewaySetup(fake, "enabled");
+    const settled = await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: context.activation,
+          dependencies: context.dependencies,
+        }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+      ),
+    );
+    expect(settled).toMatchObject({ success: { responseText: "echo: hi" } });
+    expect(
+      fake.requests.map(({ authorization, method, path }) => ({
+        authorization,
+        method,
+        path,
+      })),
+    ).toEqual([
+      {
+        authorization: `Bearer ${GATEWAY_KEY}`,
+        method: "POST",
+        path: "/v1/messages",
+      },
+    ]);
+    expect(JSON.parse(fake.requests[0]?.body ?? "{}")).toMatchObject({
+      model: "anthropic/claude-sonnet-4.5",
+    });
+    const launch = JSON.parse(await readFile(context.log, "utf8")) as {
+      readonly argv: readonly string[];
+      readonly env: Record<string, string>;
+    };
+    expect(Object.keys(launch.env).toSorted()).toEqual(
+      [
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_MODEL",
+        "CLAUDE_AGENT_SDK_CLIENT_APP",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CONFIG_DIR",
+        "DISABLE_AUTOUPDATER",
+        "HOME",
+        "PATH",
+        "TMPDIR",
+      ].toSorted(),
+    );
+    expect(launch.env.CLAUDE_CONFIG_DIR).toBe(
+      join(
+        context.root,
+        "state",
+        "harness",
+        "claude",
+        "session_claude",
+        "config",
+      ),
+    );
+    expect(launch.argv.join(" ")).not.toContain(GATEWAY_KEY);
+    expect(await filesContaining(context.root, GATEWAY_KEY)).toEqual([
+      join("account", "gateway-key"),
+    ]);
+    expect(context.limits).toEqual([]);
+    expect(context.usage).toEqual([]);
+  });
+
+  it("fails closed when the gateway Connection is disabled", async () => {
+    fake ??= await startFakeGateway();
+    const before = fake.requests.length;
+    const context = await gatewaySetup(fake, "disabled");
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: context.activation,
+            dependencies: context.dependencies,
+          }),
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "configuration_invalid" });
+    expect(fake.requests).toHaveLength(before);
   });
 });

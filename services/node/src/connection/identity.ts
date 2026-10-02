@@ -2,6 +2,22 @@ import { createHash } from "node:crypto";
 
 import { type ConnectionMutationRequest, nullValue } from "./contract.js";
 
+/**
+ * A gateway creation without its API key: the journal keeps no derivative of
+ * the key, so a retried command id replays the first result.
+ */
+const gatewayCreationInput = (
+  value: Extract<
+    ConnectionMutationRequest,
+    { readonly method: "connection.gateway.create" }
+  >["parameters"],
+): readonly unknown[] => [
+  value.commandId,
+  value.name,
+  value.baseUrl,
+  value.maxConcurrentSessions ?? nullValue,
+];
+
 const canonicalInput = (
   request: ConnectionMutationRequest,
 ): readonly unknown[] => {
@@ -15,6 +31,8 @@ const canonicalInput = (
       value.maxConcurrentSessions ?? nullValue,
     ];
   }
+  if (request.method === "connection.gateway.create")
+    return gatewayCreationInput(request.parameters);
   const value = request.parameters;
   const common = [value.commandId, value.connectionId, value.expectedRevision];
   switch (request.method) {

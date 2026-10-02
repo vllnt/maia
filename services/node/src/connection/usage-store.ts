@@ -2,19 +2,26 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { type ConnectionUsage, connectionUsageSchema } from "@maiaos/protocol";
 
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+
 import { requireStoredConnection } from "./records.js";
 
 /**
  * Stores Node's latest observation of a vendor account beside the record.
  * The record's revision does not move: usage is a report, not a change an
- * operator made.
+ * operator made. A gateway reports no account usage, so it stores none.
  */
 export const writeConnectionUsage = (
   database: DatabaseSync,
   connectionId: string,
   usage: ConnectionUsage,
 ): void => {
-  requireStoredConnection(database, connectionId);
+  const { connection } = requireStoredConnection(database, connectionId);
+  if (connection.executor === "gateway")
+    throw makeNodeRuntimeError(
+      "configuration_invalid",
+      "A gateway connection keeps no account usage.",
+    );
   const json = JSON.stringify(connectionUsageSchema.parse(usage));
   database
     .prepare(

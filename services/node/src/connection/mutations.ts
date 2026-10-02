@@ -7,6 +7,8 @@ import {
   connectionCapacitySetResultSchema,
   type ConnectionCreateParameters,
   connectionCreateResultSchema,
+  type ConnectionGatewayCreateParameters,
+  connectionGatewayCreateResultSchema,
   type ConnectionLoginStartParameters,
   type ConnectionLoginStartResult,
   connectionLoginStartResultSchema,
@@ -48,7 +50,10 @@ type Prepared = {
 
 const requireUniqueCreation = (
   context: ConnectionStoreContext,
-  input: ConnectionCreateParameters,
+  input: Pick<
+    ConnectionCreateParameters,
+    "configRootKind" | "executor" | "name"
+  >,
 ): void => {
   const clash = context.database
     .prepare(
@@ -122,6 +127,68 @@ const prepareCreation = (
     apply: () => {
       requireUniqueCreation(context, input);
       insertConnection(context, connection);
+    },
+    connection,
+    eventType: "connection.created",
+    expectedRevision: 0n,
+  };
+};
+
+/** A gateway row: placeholder executor, Maia-managed root for its key (v45). */
+const insertGateway = (
+  context: ConnectionStoreContext,
+  connection: Connection,
+): void => {
+  insertConnection(context, { ...connection, executor: "codex-cli" });
+  context.database
+    .prepare(
+      `INSERT INTO connection_gateways(connection_id, base_url, created_at)
+       VALUES (?, ?, ?)`,
+    )
+    .run(
+      connection.connectionId,
+      connection.gateway?.baseUrl ?? "",
+      connection.createdAt,
+    );
+};
+const gatewayRecord = (
+  context: ConnectionStoreContext,
+  input: ConnectionGatewayCreateParameters,
+): Connection => {
+  const connectionId = context.newConnectionId();
+  return connectionSchema.parse({
+    configRoot: {
+      kind: "maia-managed",
+      path: join(context.accountsDirectory, connectionId),
+    },
+    connectionId,
+    createdAt: context.now,
+    executor: "gateway",
+    gateway: { baseUrl: input.baseUrl },
+    limitedUntil: nullValue,
+    maxConcurrentSessions:
+      input.maxConcurrentSessions ?? DEFAULT_CONNECTION_SESSIONS,
+    name: input.name,
+    revision: "1",
+    schemaVersion: CONNECTION_SCHEMA_VERSION,
+    state: "enabled",
+    updatedAt: context.now,
+  });
+};
+/** Gateway names share the Maia-managed placeholder row's uniqueness. */
+const gatewayUniqueness = (name: string) =>
+  ({ configRootKind: "maia-managed", executor: "codex-cli", name }) as const;
+const prepareGatewayCreation = (
+  context: ConnectionStoreContext,
+  input: ConnectionGatewayCreateParameters,
+): Prepared => {
+  const unique = gatewayUniqueness(input.name);
+  requireUniqueCreation(context, unique);
+  const connection = gatewayRecord(context, input);
+  return {
+    apply: () => {
+      requireUniqueCreation(context, unique);
+      insertGateway(context, connection);
     },
     connection,
     eventType: "connection.created",
@@ -246,6 +313,8 @@ const prepare = (
       return prepareCapacityChange(context, request.parameters);
     case "connection.create":
       return prepareCreation(context, request.parameters);
+    case "connection.gateway.create":
+      return prepareGatewayCreation(context, request.parameters);
     case "connection.login.start":
       return prepareLoginStart(context, request.parameters, login);
     case "connection.state.set":
@@ -304,7 +373,7 @@ type MutationCommon = {
 const revisionedResult = (
   request: Exclude<
     ConnectionMutationRequest,
-    { readonly method: "connection.create" }
+    { readonly method: "connection.create" | "connection.gateway.create" }
   >,
   common: MutationCommon,
 ) => {
@@ -325,10 +394,19 @@ const revisionedResult = (
 const mutationResult = (
   request: ConnectionMutationRequest,
   common: MutationCommon,
-) =>
-  request.method === "connection.create"
-    ? connectionCreateResultSchema.parse({ ...common, method: request.method })
+) => {
+  if (request.method === "connection.create")
+    return connectionCreateResultSchema.parse({
+      ...common,
+      method: request.method,
+    });
+  return request.method === "connection.gateway.create"
+    ? connectionGatewayCreateResultSchema.parse({
+        ...common,
+        method: request.method,
+      })
     : revisionedResult(request, common);
+};
 
 const resultFromCommand = (
   request: ConnectionMutationRequest,

@@ -222,10 +222,13 @@ const persistSessionAndMailbox = (
   // The deferred foreign key lets the binding admit the reserved runtime pair.
   if (session.executor !== undefined)
     insertSessionExecutorBinding(database, {
-      executor: requireBindableConnection(
-        database,
-        session.executor.connectionId,
-      ),
+      executor: requireBindableConnection(database, {
+        connectionId: session.executor.connectionId,
+        executor: session.executor.kind,
+        ...(session.executor.model === undefined
+          ? {}
+          : { model: session.executor.model }),
+      }),
       recordedAt,
       sessionId: session.id,
     });
@@ -274,7 +277,7 @@ export const persistSessionDefinition = (
     .run(sessionId, JSON.stringify(snapshot));
 };
 
-/** A named account, or the account the Node picks for an executor kind. */
+/** A named account (a gateway with its executor and model), or the account the Node picks for an executor kind. */
 const executorFor = (
   database: DatabaseSync,
   parameters: SessionCreateParameters,
@@ -282,7 +285,13 @@ const executorFor = (
 ): { readonly executor?: SessionExecutor } => {
   if (parameters.connectionId !== undefined)
     return {
-      executor: requireBindableConnection(database, parameters.connectionId),
+      executor: requireBindableConnection(database, {
+        connectionId: parameters.connectionId,
+        ...(parameters.executor === undefined
+          ? {}
+          : { executor: parameters.executor }),
+        ...(parameters.model === undefined ? {} : { model: parameters.model }),
+      }),
     };
   return parameters.executor === undefined
     ? {}

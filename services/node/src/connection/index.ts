@@ -8,6 +8,13 @@ export {
   makeConnectionDatabaseOperations,
 } from "./database-operations.js";
 export {
+  type GatewayAccess,
+  gatewayHttpClientLayer,
+  type GatewayModelsService,
+  makeGatewayModelsService,
+  readGatewayAccess,
+} from "./gateway/index.js";
+export {
   listStoredExecutorConnections,
   readStoredConnection,
 } from "./records.js";

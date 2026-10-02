@@ -104,16 +104,18 @@ const createSession = (
     readonly commandId: string;
     readonly connectionId?: string;
     readonly executor?: "claude-code" | "codex-cli";
+    readonly model?: string;
     readonly workspaceId: string;
   },
 ) => {
-  const { commandId, connectionId, executor, workspaceId } = input;
+  const { commandId, connectionId, executor, model, workspaceId } = input;
   const parameters = {
     commandId,
     expectedRevision: "0" as const,
     workspaceId,
     ...(connectionId === undefined ? {} : { connectionId }),
     ...(executor === undefined ? {} : { executor }),
+    ...(model === undefined ? {} : { model }),
   };
   return run(
     database.createSession({
@@ -535,6 +537,130 @@ describe("vendor executor Session bindings", () => {
       } finally {
         raw.close();
       }
+    });
+  });
+});
+
+const createGateway = async (database: NodeDatabaseResource) => {
+  const result = await run(
+    database.executeConnectionRequest(actorId, {
+      method: "connection.gateway.create",
+      parameters: {
+        apiKey: "gw_binding_key_0123456789",
+        baseUrl: "https://gateway.example.com",
+        commandId: "command_gateway",
+        maxConcurrentSessions: 1,
+        name: "gateway",
+      },
+    }),
+  );
+  if (!("connection" in result)) throw new Error("Connection missing.");
+  return result.connection;
+};
+
+describe("gateway Connection Session bindings", () => {
+  it("binds the named executor and model, never auto-selects a gateway, and keeps the cap", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const gateway = await createGateway(database);
+      expect(gateway).toMatchObject({
+        executor: "gateway",
+        gateway: { baseUrl: "https://gateway.example.com" },
+      });
+      await expect(
+        createSession(database, {
+          commandId: "command_gw_no_kind",
+          connectionId: gateway.connectionId,
+          workspaceId,
+        }),
+      ).rejects.toMatchObject({
+        code: "configuration_invalid",
+        message: expect.stringContaining("--executor"),
+      });
+      const input = {
+        commandId: "command_gw_claude",
+        connectionId: gateway.connectionId,
+        executor: "claude-code",
+        model: "anthropic/claude-sonnet-4.5",
+        workspaceId,
+      } as const;
+      const created = await createSession(database, input);
+      expect(created.session.executor).toEqual({
+        connectionId: gateway.connectionId,
+        kind: "claude-code",
+        model: "anthropic/claude-sonnet-4.5",
+      });
+      const shown = await run(database.showSession(created.session.id));
+      expect(shown.session.executor).toEqual(created.session.executor);
+      const replay = await createSession(database, input);
+      expect(replay.delivery).toBe("duplicate");
+      await expect(
+        createSession(database, { ...input, model: "openai/gpt-5" }),
+      ).rejects.toMatchObject({ code: "storage_conflict" });
+      const codex = await createSession(database, {
+        commandId: "command_gw_codex",
+        connectionId: gateway.connectionId,
+        executor: "codex-cli",
+        workspaceId,
+      });
+      expect(codex.session.executor).toEqual({
+        connectionId: gateway.connectionId,
+        kind: "codex-cli",
+      });
+      await expect(
+        autoCreate(database, workspaceId, "command_gw_auto"),
+      ).rejects.toMatchObject({ code: "resource_not_found" });
+      await startSession(database, created.session.id, "command_gw_start");
+      await expect(
+        startSession(database, codex.session.id, "command_gw_start_2"),
+      ).rejects.toMatchObject({ code: "saturated" });
+      const activations = await run(
+        database.listSessionActivations("queued", 8),
+      );
+      expect(activations[0]?.executor).toEqual(created.session.executor);
+    });
+  });
+
+  it("refuses a model or another executor on a vendor account and a disabled gateway", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const vendor = await createConnection(database);
+      await expect(
+        createSession(database, {
+          commandId: "command_vendor_model",
+          connectionId: vendor.connectionId,
+          model: "gpt-5",
+          workspaceId,
+        }),
+      ).rejects.toMatchObject({ code: "configuration_invalid" });
+      await expect(
+        createSession(database, {
+          commandId: "command_vendor_kind",
+          connectionId: vendor.connectionId,
+          executor: "claude-code",
+          workspaceId,
+        }),
+      ).rejects.toMatchObject({ code: "configuration_invalid" });
+      const gateway = await createGateway(database);
+      await run(
+        database.executeConnectionRequest(actorId, {
+          method: "connection.state.set",
+          parameters: {
+            commandId: "command_gw_disable",
+            connectionId: gateway.connectionId,
+            expectedRevision: "1",
+            state: "disabled",
+          },
+        }),
+      );
+      await expect(
+        createSession(database, {
+          commandId: "command_gw_disabled",
+          connectionId: gateway.connectionId,
+          executor: "codex-cli",
+          workspaceId,
+        }),
+      ).rejects.toMatchObject({ code: "storage_conflict" });
     });
   });
 });

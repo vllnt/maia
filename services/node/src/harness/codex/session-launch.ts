@@ -4,6 +4,11 @@ import type { Connection } from "@maiaos/protocol";
 
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import {
+  codexGatewayArguments,
+  codexGatewayEnvironment,
+  type GatewayLaunch,
+} from "../gateway/index.js";
 
 import type { CodexSessionLaunch } from "./transport/index.js";
 
@@ -68,10 +73,29 @@ export const codexWorkerArguments = (
 
 const inheritedKeys = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
 
+/**
+ * The account entries: a vendor account's Maia-managed root, or for a
+ * gateway Session its own empty `CODEX_HOME` and the key's variable.
+ */
+const accountEntries = (input: {
+  readonly connection: Connection;
+  readonly gateway?: { readonly home: string; readonly launch: GatewayLaunch };
+}) => {
+  if (input.gateway !== undefined)
+    return [
+      ["CODEX_HOME", input.gateway.home] as const,
+      ...codexGatewayEnvironment(input.gateway.launch),
+    ];
+  return input.connection.configRoot.kind === "maia-managed"
+    ? [["CODEX_HOME", input.connection.configRoot.path] as const]
+    : [];
+};
+
 /** Environment for one Session: explicit account root, private temp, no ambient CODEX_HOME. */
 export const codexSessionEnvironment = (input: {
   readonly base: Readonly<NodeJS.ProcessEnv>;
   readonly connection: Connection;
+  readonly gateway?: { readonly home: string; readonly launch: GatewayLaunch };
   readonly temporaryDirectory: string;
 }): NodeJS.ProcessEnv => {
   const inherited = inheritedKeys.flatMap((key) => {
@@ -81,17 +105,17 @@ export const codexSessionEnvironment = (input: {
   return Object.fromEntries([
     ...inherited,
     ["TMPDIR", input.temporaryDirectory],
-    ...(input.connection.configRoot.kind === "maia-managed"
-      ? [["CODEX_HOME", input.connection.configRoot.path] as const]
-      : []),
+    ...accountEntries(input),
   ]);
 };
 
+type SessionPaths = Pick<
+  ExecutorSessionActivationInput,
+  "nodePrivateRoot" | "sessionId"
+>;
+
 export const codexSessionTemporaryDirectory = (
-  activation: Pick<
-    ExecutorSessionActivationInput,
-    "nodePrivateRoot" | "sessionId"
-  >,
+  activation: SessionPaths,
 ): string =>
   join(
     activation.nodePrivateRoot,
@@ -101,38 +125,65 @@ export const codexSessionTemporaryDirectory = (
     "tmp",
   );
 
+/** A gateway Session's own `CODEX_HOME`, kept across resumes. */
+export const codexSessionHomeDirectory = (activation: SessionPaths): string =>
+  join(
+    activation.nodePrivateRoot,
+    "harness",
+    "codex",
+    activation.sessionId,
+    "home",
+  );
+
 const appServerArguments = (
   prefix: readonly string[],
   disabledMcpServers: readonly string[],
+  gateway: GatewayLaunch | undefined,
 ): readonly string[] => [
   ...prefix,
   "app-server",
   "--stdio",
   ...codexWorkerArguments(disabledMcpServers),
+  ...(gateway === undefined ? [] : codexGatewayArguments(gateway)),
 ];
 
-export const codexSessionLaunch = (input: {
+type LaunchInput = {
   readonly activation: ExecutorSessionActivationInput;
   readonly base: Readonly<NodeJS.ProcessEnv>;
   readonly connection: Connection;
   readonly disabledMcpServers: readonly string[];
   readonly executable: string;
+  /** Set for a Session on a gateway Connection. */
+  readonly gateway?: GatewayLaunch;
   /** Ports the Session already leases, announced as `MAIA_PORTS`. */
   readonly leasedPorts?: readonly number[];
   readonly prefixArguments: readonly string[];
-}): CodexSessionLaunch => ({
+};
+
+const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
+  ...codexSessionEnvironment({
+    base: input.base,
+    connection: input.connection,
+    ...(input.gateway === undefined
+      ? {}
+      : {
+          gateway: {
+            home: codexSessionHomeDirectory(input.activation),
+            launch: input.gateway,
+          },
+        }),
+    temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
+  }),
+  ...leasedPortsEnvironment(input.leasedPorts ?? []),
+});
+
+export const codexSessionLaunch = (input: LaunchInput): CodexSessionLaunch => ({
   arguments_: appServerArguments(
     input.prefixArguments,
     input.disabledMcpServers,
+    input.gateway,
   ),
-  environment: {
-    ...codexSessionEnvironment({
-      base: input.base,
-      connection: input.connection,
-      temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
-    }),
-    ...leasedPortsEnvironment(input.leasedPorts ?? []),
-  },
+  environment: launchEnvironment(input),
   executable: input.executable,
   owner: {
     commandId: input.activation.commandId,

@@ -41,7 +41,10 @@ import {
 } from "../agent/index.js";
 import {
   type ConnectionUsageService,
+  gatewayHttpClientLayer,
+  type GatewayModelsService,
   makeConnectionUsageService,
+  makeGatewayModelsService,
 } from "../connection/index.js";
 import {
   ExecutionCommandRunner,
@@ -613,6 +616,7 @@ type NodeApiResources = {
   readonly executionFileReader?: ExecutionFileReader["Service"];
   readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
   readonly executors: ExecutorRuntimes;
+  readonly gatewayModels?: GatewayModelsService;
   readonly input: RuntimeInput;
   readonly inspector: RepositoryInspector["Service"];
   readonly installedHarnesses: InstalledHarnessScanner["Service"];
@@ -646,6 +650,7 @@ const controlServices = (resources: NodeApiResources) =>
     execution: resources.execution,
     executionWorktree: resources.executionWorktree,
     executors: resources.executors,
+    gatewayModels: resources.gatewayModels,
     installedHarnesses: resources.installedHarnesses,
     maiaVersion: resources.input.options.version ?? "0.0.0",
     manager: resources.manager,
@@ -1093,12 +1098,18 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
   Effect.all({
     connectionUsage: acquireConnectionUsage(input, base),
     executors: acquireExecutors(input, base),
+    gatewayModels: makeGatewayModelsService().pipe(
+      Effect.provide(gatewayHttpClientLayer),
+    ),
   });
 
 const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
     const { pi, providerPools } = yield* acquirePiExtensions(base);
-    const { connectionUsage, executors } = yield* acquireVendors(input, base);
+    const { connectionUsage, executors, gatewayModels } = yield* acquireVendors(
+      input,
+      base,
+    );
     const terminal = yield* acquireLiveTerminal(base);
     const executionCandidates = yield* acquireExecutionCandidates(input, base);
     const monitor = yield* acquireMonitor(input, {
@@ -1112,6 +1123,7 @@ const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
     return Object.assign(executionCandidates, {
       connectionUsage,
       executors,
+      gatewayModels,
       monitor,
       pi,
       providerPools: providerPools.service,

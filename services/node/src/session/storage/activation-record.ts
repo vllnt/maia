@@ -24,6 +24,8 @@ export type SessionRuntimeActivation = {
   readonly executor?: {
     readonly connectionId: string;
     readonly kind: "claude-code" | "codex-cli";
+    /** The model a gateway Session fixed at creation. */
+    readonly model?: string;
   };
   readonly failureReason?: SessionActivationFailureReason;
   readonly profile: "codex" | "pi-rpc";
@@ -51,6 +53,7 @@ const activationRowSchema = Schema.Struct({
   executableVersion: Schema.NullOr(Schema.String),
   executorConnectionId: Schema.NullOr(Schema.String),
   executorKind: Schema.NullOr(Schema.Literals(["claude-code", "codex-cli"])),
+  executorModel: Schema.NullOr(Schema.String),
   failureReason: Schema.NullOr(
     Schema.Literals([
       "activation_failed",
@@ -160,6 +163,9 @@ const executorFromRow = (
         executor: {
           connectionId: value.executorConnectionId,
           kind: value.executorKind,
+          ...(value.executorModel === null
+            ? {}
+            : { model: value.executorModel }),
         },
       };
 
@@ -205,6 +211,7 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   activation.failure_reason AS failureReason,
   binding.executor AS executorKind,
   binding.connection_id AS executorConnectionId,
+  binding.model AS executorModel,
   activation.created_at AS createdAt, activation.updated_at AS updatedAt,
   repositories.root_device AS rootDevice,
   repositories.root_inode AS rootInode,

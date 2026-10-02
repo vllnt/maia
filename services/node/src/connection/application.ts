@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 
 import type { Connection } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Option, Redacted } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
@@ -11,14 +11,29 @@ import {
 
 import type { ConnectionRequest, ConnectionResult } from "./contract.js";
 import type { ConnectionDatabaseOperations } from "./database-operations.js";
+import {
+  type GatewayModelsService,
+  readGatewayAccess,
+  storeGatewayKey,
+} from "./gateway/index.js";
 import type { ConnectionUsageService } from "./usage/index.js";
 
 type Services = {
   /** Vendor probes and sign-in; absent where the Node launches no vendor. */
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: ConnectionDatabaseOperations;
+  /** Gateway model lists; absent where the Node reaches no gateway. */
+  readonly gatewayModels?: GatewayModelsService;
   readonly profile: string;
 };
+type GatewayCreateRequest = Extract<
+  ConnectionRequest,
+  { readonly method: "connection.gateway.create" }
+>;
+type ModelsRequest = Extract<
+  ConnectionRequest,
+  { readonly method: "connection.models.list" }
+>;
 type LoginRequest = Extract<
   ConnectionRequest,
   { readonly method: "connection.login.start" }
@@ -67,6 +82,10 @@ const requireLoginTarget = (
         true,
       ),
     );
+  if (connection.executor === "gateway")
+    return refuse(
+      "A gateway connection signs in with its API key: run 'maia login gateway' for a new one.",
+    );
   if (connection.state !== "enabled")
     return refuse("Enable the connection before signing in.");
   if (connection.configRoot.kind !== "maia-managed")
@@ -112,11 +131,15 @@ const showUsage = Effect.fn("Connection.showUsage")(function* (
   actorId: string,
   request: UsageRequest,
 ) {
+  const connection = yield* services.database.readConnection(
+    request.parameters.connectionId,
+  );
+  if (connection.executor === "gateway")
+    return yield* refuse(
+      "A gateway connection reports no account usage; the gateway keeps its own quotas.",
+    );
   const usage = services.connectionUsage;
   if (request.parameters.refresh === true && usage !== undefined) {
-    const connection = yield* services.database.readConnection(
-      request.parameters.connectionId,
-    );
     const snapshot = yield* usage.refresh(connection);
     yield* services.database.recordConnectionUsage(
       connection.connectionId,
@@ -126,11 +149,73 @@ const showUsage = Effect.fn("Connection.showUsage")(function* (
   return yield* services.database.executeConnectionRequest(actorId, request);
 });
 
+/**
+ * Journals the gateway record without its key, then stores the key in the
+ * record's owner-private root. A retry with the same command id replays the
+ * record and stores the key if the first attempt stopped before it.
+ */
+const createGateway = Effect.fn("Connection.createGateway")(function* (
+  services: Services,
+  actorId: string,
+  request: GatewayCreateRequest,
+) {
+  const result = yield* services.database.executeConnectionRequest(
+    actorId,
+    request,
+  );
+  yield* ensureConnectionConfigRoot(result);
+  if (
+    "connection" in result &&
+    result.connection.configRoot.kind === "maia-managed"
+  )
+    yield* storeGatewayKey(
+      result.connection.configRoot.path,
+      Redacted.make(request.parameters.apiKey),
+    );
+  return result;
+});
+
+/** A bounded read of the gateway's model list with its stored key. */
+const listModels = Effect.fn("Connection.listModels")(function* (
+  services: Services,
+  request: ModelsRequest,
+) {
+  const connection = yield* services.database.readConnection(
+    request.parameters.connectionId,
+  );
+  if (connection.executor !== "gateway")
+    return yield* refuse(
+      "A vendor account has no gateway model list; it uses the vendor's catalog.",
+    );
+  if (connection.state !== "enabled")
+    return yield* refuse(
+      "Enable the gateway connection before listing models.",
+    );
+  const models = services.gatewayModels;
+  if (models === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "This Node cannot reach gateways.",
+      ),
+    );
+  const access = yield* readGatewayAccess(connection);
+  if (Option.isNone(access)) return yield* refuse("Not a gateway connection.");
+  return yield* models.list({
+    ...access.value,
+    connectionId: connection.connectionId,
+  });
+});
+
 const dispatch = (
   services: Services,
   actorId: string,
   request: ConnectionRequest,
 ): Effect.Effect<ConnectionResult, NodeRuntimeError> => {
+  if (request.method === "connection.gateway.create")
+    return createGateway(services, actorId, request);
+  if (request.method === "connection.models.list")
+    return listModels(services, request);
   if (request.method === "connection.login.start")
     return startLogin(services, actorId, request);
   if (request.method === "connection.usage.show")

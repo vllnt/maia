@@ -17,6 +17,10 @@ import type {
   ProcessResourceOwner,
 } from "../../runtime/process/resource/contract/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import {
+  claudeGatewayEnvironment,
+  type GatewayLaunch,
+} from "../gateway/index.js";
 
 import { READ_ONLY_TOOLS } from "./policy.js";
 
@@ -53,15 +57,47 @@ export const claudeSessionTemporaryDirectory = (
     "tmp",
   );
 
+/** A gateway Session keeps Claude's state in its own Maia-managed root. */
+export const claudeSessionConfigDirectory = (
+  activation: Pick<
+    ExecutorSessionActivationInput,
+    "nodePrivateRoot" | "sessionId"
+  >,
+): string =>
+  join(
+    activation.nodePrivateRoot,
+    "harness",
+    "claude",
+    activation.sessionId,
+    "config",
+  );
+
+const accountEntries = (input: {
+  readonly activation: ExecutorSessionActivationInput;
+  readonly connection: Connection;
+  readonly gateway?: GatewayLaunch;
+}) => {
+  if (input.gateway !== undefined)
+    return [
+      ["CLAUDE_CONFIG_DIR", claudeSessionConfigDirectory(input.activation)],
+      ...claudeGatewayEnvironment(input.gateway),
+    ] as const;
+  return input.connection.configRoot.kind === "maia-managed"
+    ? [["CLAUDE_CONFIG_DIR", input.connection.configRoot.path] as const]
+    : [];
+};
+
 /**
  * Environment the SDK passes on to Claude: explicit account root, private
- * temp, no ambient API key, no auto-update inside a worker.
+ * temp, no ambient API key, no auto-update inside a worker. A gateway
+ * Session adds its base URL, token and model, and nothing else.
  */
 export const claudeSessionEnvironment = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly base: Readonly<NodeJS.ProcessEnv>;
   readonly clientApp: string;
   readonly connection: Connection;
+  readonly gateway?: GatewayLaunch;
   /** Ports the Session already leases, announced as `MAIA_PORTS`. */
   readonly leasedPorts?: readonly number[];
 }): Record<string, string> =>
@@ -74,9 +110,7 @@ export const claudeSessionEnvironment = (input: {
     ["CLAUDE_AGENT_SDK_CLIENT_APP", input.clientApp],
     ["DISABLE_AUTOUPDATER", "1"],
     ["TMPDIR", claudeSessionTemporaryDirectory(input.activation)],
-    ...(input.connection.configRoot.kind === "maia-managed"
-      ? [["CLAUDE_CONFIG_DIR", input.connection.configRoot.path] as const]
-      : []),
+    ...accountEntries(input),
   ]);
 
 /**

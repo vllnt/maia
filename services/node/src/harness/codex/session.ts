@@ -15,6 +15,7 @@ import {
   type ExecutorSessionActivationInput,
   type SessionConversation,
 } from "../conversation/index.js";
+import { resolveGatewayLaunch } from "../gateway/index.js";
 
 import {
   type CodexRpcRecord,
@@ -22,6 +23,7 @@ import {
   codexTurnBudget,
 } from "./session-channel.js";
 import {
+  codexSessionHomeDirectory,
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
 } from "./session-launch.js";
@@ -77,22 +79,36 @@ const privateDirectory = (path: string) =>
     try: () => mkdir(path, { mode: 0o700, recursive: true }),
   });
 
+/**
+ * The Session's Codex account, or its gateway with the key read for this
+ * launch. A disabled Connection, of either kind, fails closed.
+ */
 const requireCodexConnection = Effect.fn("CodexSession.requireConnection")(
   function* (input: OpenInput) {
     const connection = yield* input.dependencies.readConnection(
       input.activation.executor.connectionId,
     );
-    if (connection.executor !== "codex-cli" || connection.state !== "enabled")
+    if (
+      (connection.executor !== "codex-cli" &&
+        connection.executor !== "gateway") ||
+      connection.state !== "enabled"
+    )
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "configuration_invalid",
           "The Session's Codex connection is not enabled.",
         ),
       );
+    const gateway = yield* resolveGatewayLaunch(
+      connection,
+      input.activation.executor.model,
+    );
     yield* privateDirectory(codexSessionTemporaryDirectory(input.activation));
-    if (connection.configRoot.kind === "maia-managed")
+    if (gateway !== undefined)
+      yield* privateDirectory(codexSessionHomeDirectory(input.activation));
+    else if (connection.configRoot.kind === "maia-managed")
       yield* privateDirectory(connection.configRoot.path);
-    return connection;
+    return { connection, gateway };
   },
 );
 
@@ -224,10 +240,12 @@ type PromptContext = {
   readonly activation: ExecutorSessionActivationInput;
   readonly channel: CodexSessionChannel;
   readonly dependencies: CodexExecutorDependencies;
+  /** A gateway keeps its own quotas, so its Connection records no limit. */
+  readonly gateway: boolean;
   readonly threadId: string;
 };
 
-const recordLimit = (context: PromptContext) =>
+const recordAccountLimit = (context: PromptContext) =>
   context.channel
     .request({ method: "account/rateLimits/read", params: {} })
     .pipe(
@@ -242,6 +260,9 @@ const recordLimit = (context: PromptContext) =>
       }),
       Effect.catch(() => Effect.void),
     );
+
+const recordLimit = (context: PromptContext) =>
+  context.gateway ? Effect.void : recordAccountLimit(context);
 
 const startTurn = (
   context: PromptContext,
@@ -319,7 +340,7 @@ const discoverMcpServers = (input: OpenInput, launchFor: LaunchFor) =>
 const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   input: OpenInput,
 ) {
-  const connection = yield* requireCodexConnection(input);
+  const { connection, gateway } = yield* requireCodexConnection(input);
   const resolved = yield* input.dependencies.resolveExecutable();
   const leasedPorts = yield* input.dependencies.leasedPorts?.(
     input.activation.sessionId,
@@ -331,21 +352,23 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
       connection,
       disabledMcpServers,
       executable: resolved.executable,
+      ...(gateway === undefined ? {} : { gateway }),
       leasedPorts,
       prefixArguments: resolved.prefixArguments,
     });
   const mcpServers = yield* discoverMcpServers(input, launchFor);
-  return yield* acquireCodexSessionProcess(
+  const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
     launchFor(mcpServers),
   );
+  return { gateway: gateway !== undefined, owned };
 });
 
 /** Opens one Codex app-server thread for a durable Maia Session. */
 export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   input: OpenInput,
 ): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
-  const owned = yield* launchCodexProcess(input);
+  const { gateway, owned } = yield* launchCodexProcess(input);
   const channel = new CodexSessionChannel(owned.transport);
   const executableVersion = yield* handshake(
     channel,
@@ -353,7 +376,7 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   );
   const threadId = yield* openThread(channel, input.activation);
   channel.startIdle();
-  const context = { ...input, channel, threadId };
+  const context = { ...input, channel, gateway, threadId };
   return {
     binding: { runtimeSessionId: threadId, runtimeThreadId: threadId },
     executableVersion,

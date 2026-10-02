@@ -18,6 +18,7 @@ const connectionRowSchema = Schema.Struct({
   connectionId: Schema.String,
   createdAt: Schema.String,
   executor: Schema.Literals(["claude-code", "codex-cli"]),
+  gatewayBaseUrl: Schema.NullOr(Schema.String),
   limitedUntil: Schema.NullOr(Schema.String),
   maxConcurrentSessions: Schema.Number,
   name: Schema.String,
@@ -45,15 +46,26 @@ export const connectionColumns = [
   "connections.created_at AS createdAt",
   "connections.updated_at AS updatedAt",
   "connection_usage.usage_json AS usageJson",
+  "connection_gateways.base_url AS gatewayBaseUrl",
 ].join(", ");
-/** The record joined to Node's latest usage snapshot of the account, if any. */
-export const connectionTable =
-  "connections LEFT JOIN connection_usage USING (connection_id)";
+/**
+ * The record joined to Node's latest usage snapshot of the account, if any,
+ * and to the gateway marker that makes a row a gateway Connection.
+ */
+export const connectionTable = `connections
+  LEFT JOIN connection_usage USING (connection_id)
+  LEFT JOIN connection_gateways USING (connection_id)`;
 
 export type StoredConnection = {
   readonly connection: Connection;
   readonly sequence: number;
 };
+
+/** A gateway row's stored executor is a placeholder (v45); the marker decides. */
+const kindFields = (row: typeof connectionRowSchema.Type) =>
+  row.gatewayBaseUrl === null
+    ? { executor: row.executor }
+    : { executor: "gateway", gateway: { baseUrl: row.gatewayBaseUrl } };
 
 const projectRow = (row: typeof connectionRowSchema.Type): Connection =>
   connectionSchema.parse({
@@ -63,7 +75,7 @@ const projectRow = (row: typeof connectionRowSchema.Type): Connection =>
         : { kind: "system-default" },
     connectionId: row.connectionId,
     createdAt: row.createdAt,
-    executor: row.executor,
+    ...kindFields(row),
     limitedUntil: row.limitedUntil ?? nullValue,
     maxConcurrentSessions: row.maxConcurrentSessions,
     name: row.name,
@@ -119,7 +131,7 @@ export const readStoredConnection = (
   connectionId: string,
 ): Connection => requireStoredConnection(database, connectionId).connection;
 
-/** Every account of one executor kind, oldest first, with its usage snapshot. */
+/** Every vendor account of one executor kind, oldest first, with its usage snapshot; never a gateway. */
 export const listStoredExecutorConnections = (
   database: DatabaseSync,
   executor: Connection["executor"],
@@ -127,7 +139,8 @@ export const listStoredExecutorConnections = (
   database
     .prepare(
       `SELECT ${connectionColumns} FROM ${connectionTable}
-       WHERE connections.executor = ? ORDER BY connections.sequence`,
+       WHERE connections.executor = ? AND connection_gateways.connection_id IS NULL
+       ORDER BY connections.sequence`,
     )
     .all(executor)
     .map((row) => decodeStoredConnection(row).connection);

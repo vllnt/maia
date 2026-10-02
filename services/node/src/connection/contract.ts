@@ -15,6 +15,7 @@ export type ConnectionMutationRequest = Extract<
     readonly method:
       | "connection.capacity.set"
       | "connection.create"
+      | "connection.gateway.create"
       | "connection.login.start"
       | "connection.state.set";
   }

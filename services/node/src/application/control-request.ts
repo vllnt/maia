@@ -16,6 +16,7 @@ import {
   type ConnectionRequest,
   type ConnectionUsageService,
   executeConnectionRequest,
+  type GatewayModelsService,
   isConnectionRequest,
 } from "../connection/index.js";
 import {
@@ -208,6 +209,7 @@ type ControlServices = {
   readonly executionFileReader?: ExecutionFileReader["Service"];
   readonly executionWorktree?: ExecutionWorktreeGitAdapter["Service"];
   readonly executors?: ExecutorRuntimes;
+  readonly gatewayModels?: GatewayModelsService;
   readonly installedHarnesses: InstalledHarnessScannerService;
   readonly invocationAttachment?: InvocationAttachmentResolver;
   readonly invocationAttachmentContext?: InvocationAttachmentContextResolver;

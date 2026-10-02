@@ -52,6 +52,7 @@ import {
   migrationThirtyTwoSql,
 } from "../migrations/v030-v039/index.js";
 import {
+  migrationFortyFiveSql,
   migrationFortyFourSql,
   migrationFortyOneSql,
   migrationFortySql,
@@ -967,6 +968,12 @@ const migrations: readonly Migration[] = [
     name: "emergency-holds",
     sql: migrationFortyFourSql,
     version: 44,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyFiveSql),
+    name: "gateway-connections",
+    sql: migrationFortyFiveSql,
+    version: 45,
   },
 ];
 
