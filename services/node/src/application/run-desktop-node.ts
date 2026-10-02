@@ -103,6 +103,12 @@ import {
   makeProviderPoolStore,
   type ProviderPoolService,
 } from "../provider/index.js";
+import { sshRemoteCommand } from "../remote/command/index.js";
+import { remotePlatformLayer } from "../remote/index.js";
+import {
+  makeRemoteNodeJobs,
+  type RemoteNodeJobs,
+} from "../remote/registry/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
@@ -264,6 +270,7 @@ type LocalRuntimeResources = {
   readonly pi: PiManagedRuntimeService;
   readonly portLeases: PortLeaseService;
   readonly providerPools: ProviderPoolService;
+  readonly remoteNodes: RemoteNodeJobs;
   readonly secret: LocalCredentialResource;
   readonly sessionCredentials: SessionCredentials;
   readonly sessionStreams: SessionStreamHub;
@@ -654,6 +661,7 @@ type NodeApiResources = {
   readonly pi: PiManagedRuntimeService;
   readonly portLeases: PortLeaseService;
   readonly providerPools: ProviderPoolService;
+  readonly remoteNodes: RemoteNodeJobs;
   readonly secret: LocalCredentialResource;
   readonly sessionCredentials: SessionCredentials;
   readonly sessionWorktrees: SessionWorktreeService;
@@ -693,6 +701,7 @@ const controlServices = (resources: NodeApiResources) =>
     portLeases: resources.portLeases,
     profile: resources.input.paths.profile,
     providerPools: resources.providerPools,
+    remoteNodes: resources.remoteNodes,
     runtimeDirectory: resources.input.paths.runtimeDirectory,
     sessionWorktrees: resources.sessionWorktrees,
     stateDirectory: resources.input.paths.stateDirectory,
@@ -1319,6 +1328,18 @@ const acquireDiscovery = Effect.fn("DesktopNode.acquireDiscovery")(function* (
       : { t3Home: join(home, ".t3") }),
   } satisfies Omit<DiscoveryServices, "database">;
 });
+/** Remote installs run over the user's ssh; a job a restart cut short ends failed. */
+const acquireRemoteNodes = (base: LocalPrerequisites) =>
+  base.storage.database.remoteNodes.interruptJobs.pipe(
+    Effect.ignore,
+    Effect.andThen(
+      makeRemoteNodeJobs({
+        hostLayer: sshRemoteCommand,
+        platform: remotePlatformLayer,
+        store: base.storage.database.remoteNodes,
+      }),
+    ),
+  );
 
 const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
   Effect.all({
@@ -1328,12 +1349,13 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
     gatewayModels: makeGatewayModelsService().pipe(
       Effect.provide(gatewayHttpClientLayer),
     ),
+    remoteNodes: acquireRemoteNodes(base),
   });
 
 const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
     const { pi, providerPools } = yield* acquirePiExtensions(base);
-    const { connectionUsage, discovery, executors, gatewayModels } =
+    const { connectionUsage, discovery, executors, gatewayModels, remoteNodes } =
       yield* acquireVendors(input, base);
     const terminal = yield* acquireLiveTerminal(base);
     const executionCandidates = yield* acquireExecutionCandidates(input, base);
@@ -1353,6 +1375,7 @@ const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
       monitor,
       pi,
       providerPools: providerPools.service,
+      remoteNodes,
       terminal,
       voiceOrchestrator,
     });

@@ -1,4 +1,10 @@
 import {
+  type ExecutableOverrides,
+  type ExecutorFacts,
+  parseExecutorFacts,
+  renderExecutorProbeLines,
+} from "./executors.js";
+import {
   hasControlCharacter,
   PATH_SEGMENT_PATTERN,
   RELEASE_ID_PATTERN,
@@ -29,6 +35,8 @@ export type HostFacts = {
   readonly delegatedOwner?: number;
   readonly diskAvailableBytes?: number;
   readonly distro: string;
+  /** Where `codex` and `claude` sit and whether each passed the checks. */
+  readonly executors: ExecutorFacts;
   readonly home: string;
   readonly kernel: string;
   /** 0 when the kernel answers without Landlock; absent when unknown. */
@@ -51,6 +59,8 @@ export type HostFacts = {
     readonly file: UnitFileState;
     readonly load: string;
     readonly name: string;
+    /** A Maia unit's PATH, which holds the executor directories it pinned. */
+    readonly path?: string;
     /** A Maia unit's `WorkingDirectory=`: the root and profile it serves. */
     readonly workingDirectory?: string;
   };
@@ -74,7 +84,7 @@ const UNIT_FILE_STATES: readonly UnitFileState[] = [
   "foreign",
   "maia",
 ];
-const MAX_PROBE_LINES = 64;
+const MAX_PROBE_LINES = 96;
 const MAX_VALUE_LENGTH = 1024;
 const MAX_MANIFEST_LENGTH = 16_384;
 
@@ -143,7 +153,7 @@ const unitLines = (unit: string): readonly string[] => [
   'p unit_load "$(systemctl --user show -p LoadState --value "$unit" 2>/dev/null | head -n 1)"',
   'p unit_active "$(systemctl --user show -p ActiveState --value "$unit" 2>/dev/null | head -n 1)"',
   'unit_path="$HOME/.config/systemd/user/$unit"',
-  `if [ -L "$unit_path" ]; then p unit_file foreign; elif [ -e "$unit_path" ]; then if head -n 1 "$unit_path" | grep -qxF ${shellQuote(MANAGED_HEADER)}; then p unit_file maia; p unit_working_directory "$(sed -n 's/^WorkingDirectory=//p' "$unit_path" | head -n 1)"; else p unit_file foreign; fi; else p unit_file absent; fi`,
+  `if [ -L "$unit_path" ]; then p unit_file foreign; elif [ -e "$unit_path" ]; then if head -n 1 "$unit_path" | grep -qxF ${shellQuote(MANAGED_HEADER)}; then p unit_file maia; p unit_working_directory "$(sed -n 's/^WorkingDirectory=//p' "$unit_path" | head -n 1)"; p unit_path_env "$(sed -n 's/^Environment=PATH=//p' "$unit_path" | head -n 1)"; else p unit_file foreign; fi; else p unit_file absent; fi`,
 ];
 
 const ROOT_LINES = [
@@ -169,6 +179,7 @@ const ROOT_LINES = [
  * (`landlock_create_ruleset` with the version flag) when python3 exists.
  */
 export const renderProbeScript = (input: {
+  readonly executables?: ExecutableOverrides;
   readonly root: RootSpec;
   readonly unit: string;
 }): string =>
@@ -177,6 +188,7 @@ export const renderProbeScript = (input: {
     ...CONTAINMENT_LINES,
     ...SERVICE_LINES,
     ...unitLines(input.unit),
+    ...renderExecutorProbeLines(input.executables ?? {}),
     `root=${rootWord(input.root)}`,
     ...ROOT_LINES,
   ].join("\n");
@@ -251,11 +263,13 @@ const unitFacts = (
   file: UnitFileState,
 ): HostFacts["unit"] => {
   const workingDirectory = values.get("unit_working_directory");
+  const path = values.get("unit_path_env");
   return {
     active: values.get("unit_active") ?? "unknown",
     file,
     load: values.get("unit_load") ?? "unknown",
     name: values.get("unit_name") ?? "",
+    ...(file === "maia" && path !== undefined && path !== "" ? { path } : {}),
     ...(file === "maia" && workingDirectory !== undefined
       ? { workingDirectory }
       : {}),
@@ -267,6 +281,7 @@ const requiredFacts = (values: ReadonlyMap<string, string>) => ({
   cgroupMagic: values.get("cgroup_magic") ?? "unknown",
   cgroupOutsideSys: values.get("cgroup_outside_sys") ?? "",
   distro: values.get("distro") ?? "",
+  executors: parseExecutorFacts(values),
   kernel: values.get("kernel") ?? "unknown",
   landlockLsm: landlockLsm(values.get("landlock_lsm")),
   linger: values.get("linger") ?? "unknown",

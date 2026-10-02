@@ -128,6 +128,10 @@ import {
   type ProviderPoolStore,
 } from "../../provider/index.js";
 import {
+  makeRemoteNodeStore,
+  type RemoteNodeStore,
+} from "../../remote/registry/index.js";
+import {
   makeRunLedgerStore,
   type RunLedgerStore,
 } from "../../run-ledger/index.js";
@@ -618,6 +622,8 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
       readonly parameters: LiveTerminalControllerReleaseParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<LiveTerminalControllerReleaseResult, NodeRuntimeError>;
+    /** The remote Nodes this Node installed over SSH (S14). */
+    readonly remoteNodes: RemoteNodeStore;
     readonly replyOrchestrationQuestion: (input: {
       readonly actorId: string;
       readonly parameters: OrchestrationQuestionReplyParameters;
@@ -1916,6 +1922,10 @@ const resourceStores = (input: ResourceCoreInput) => ({
       semaphore: input.semaphore,
       store,
     }),
+  remoteNodes: makeRemoteNodeStore({
+    database: input.database,
+    semaphore: input.semaphore,
+  }),
   runLedger: makeRunLedgerStore({
     database: input.database,
     semaphore: input.semaphore,

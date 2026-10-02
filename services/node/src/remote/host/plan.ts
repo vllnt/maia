@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 
 import { assessHost, type Blocker, currentManifest } from "./assessment.js";
+import {
+  pinnedDirectoriesFromPath,
+  type PinnedExecutor,
+  planExecutors,
+  SYSTEM_PATH,
+} from "./executors.js";
 import type { HostFacts } from "./facts.js";
 import {
   type InstalledRelease,
@@ -95,6 +101,8 @@ export type InstallPlan = {
   /** The manifest while the new release runs, before pruning drops any. */
   readonly activeManifest: InstallManifest;
   readonly checks: readonly string[];
+  /** The vendor executors the unit's PATH pins, and the ones it lacks. */
+  readonly executors: readonly PinnedExecutor[];
   readonly host: string;
   readonly lock: InstallLock;
   /** The final manifest, after pruning. */
@@ -188,21 +196,32 @@ export const serviceLocation = (input: {
   };
 };
 
-/** The unit and launcher for one installed release; rollback reuses it. */
+export const runtimeBinFor = (root: string, runtimeId: string): string =>
+  `${root}/runtime/${runtimeId}/bin`;
+
+/**
+ * The unit and launcher for one installed release; rollback reuses it. Its
+ * PATH holds the pinned executor directories, the release's runtime and the
+ * system directories, never the user's login PATH.
+ */
 export const serviceDefinition = (input: {
   readonly home: string;
+  readonly pathDirectories?: readonly string[];
   readonly profile: string;
   readonly releaseId: string;
   readonly root: string;
   readonly runtimeId: string;
 }): ServiceDefinition => {
   const location = serviceLocation(input);
-  const runtimeBin = `${input.root}/runtime/${input.runtimeId}/bin`;
+  const runtimeBin = runtimeBinFor(input.root, input.runtimeId);
+  const path = [
+    ...new Set([...(input.pathDirectories ?? []), runtimeBin, ...SYSTEM_PATH]),
+  ].join(":");
   return {
     ...location,
     environment: [
       ["MAIA_HOME", input.root],
-      ["PATH", `${runtimeBin}:/usr/local/bin:/usr/bin:/bin`],
+      ["PATH", path],
       ["XDG_RUNTIME_DIR", `${input.root}/run`],
       ["XDG_STATE_HOME", `${location.workingDirectory}/state`],
     ],
@@ -456,17 +475,19 @@ const releasePlan = (
   upload: identity.uploadRelease,
 });
 
-const serviceFor = (
-  facts: HostFacts,
-  identity: Identity,
-  profile: string,
-): ServiceDefinition =>
+const serviceFor = (input: {
+  readonly facts: HostFacts;
+  readonly identity: Identity;
+  readonly pathDirectories: readonly string[];
+  readonly profile: string;
+}): ServiceDefinition =>
   serviceDefinition({
-    home: facts.home,
-    profile,
-    releaseId: identity.releaseId,
-    root: facts.root,
-    runtimeId: identity.runtimeId,
+    home: input.facts.home,
+    pathDirectories: input.pathDirectories,
+    profile: input.profile,
+    releaseId: input.identity.releaseId,
+    root: input.facts.root,
+    runtimeId: input.identity.runtimeId,
   });
 
 const lockFor = (
@@ -507,12 +528,34 @@ const manifestsFor = (input: {
   };
 };
 
-const buildPlan = (input: {
+type PlanInput = {
   readonly artifacts: ReleaseArtifacts;
   readonly facts: HostFacts;
   readonly identity: Identity;
   readonly request: InstallRequest;
-}): InstallPlan => {
+};
+
+/** What the plan installs: the release, its runtime, the pinned executors and the unit. */
+const installedParts = (input: PlanInput) => {
+  const { artifacts, facts, identity, request } = input;
+  const executors = planExecutors(facts.executors, {
+    bin: runtimeBinFor(facts.root, identity.runtimeId),
+    sha256: artifacts.runtime.sha256,
+  });
+  return {
+    executors: executors.executors,
+    release: releasePlan(facts, identity, artifacts),
+    runtime: runtimePlan(facts, identity, artifacts.runtime),
+    service: serviceFor({
+      facts,
+      identity,
+      pathDirectories: executors.pathDirectories,
+      profile: request.profile,
+    }),
+  };
+};
+
+const buildPlan = (input: PlanInput): InstallPlan => {
   const { artifacts, facts, identity, request } = input;
   const current = currentManifest(facts);
   const { active, manifest, staged } = manifestsFor({
@@ -520,6 +563,7 @@ const buildPlan = (input: {
     ...(current === undefined ? {} : { current }),
   });
   return {
+    ...installedParts(input),
     activeManifest: active,
     checks: PLAN_CHECKS,
     host: request.host,
@@ -528,11 +572,8 @@ const buildPlan = (input: {
     mode: planMode(current, identity.releaseId),
     profile: request.profile,
     prune: pruneBetween(current, manifest),
-    release: releasePlan(facts, identity, artifacts),
     root: facts.root,
-    runtime: runtimePlan(facts, identity, artifacts.runtime),
     schema: PLAN_SCHEMA,
-    service: serviceFor(facts, identity, request.profile),
     stagedManifest: staged,
     uploadBytes: uploadSize(identity, artifacts),
   };
@@ -604,6 +645,7 @@ export const planRollback = (facts: HostFacts): RollbackOutcome => {
     manifest: { ...current, active: target.id, previous: current.active },
     service: serviceDefinition({
       home: facts.home,
+      pathDirectories: pinnedDirectoriesFromPath(facts.unit.path, facts.root),
       profile: current.profile,
       releaseId: target.id,
       root: facts.root,

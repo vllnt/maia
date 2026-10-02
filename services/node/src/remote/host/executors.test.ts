@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  parseExecutorFacts,
+  pinnedDirectoriesFromPath,
+  planExecutors,
+  renderExecutorProbeLines,
+} from "./executors.js";
+
+const sha = (digit: string) => digit.repeat(64);
+const runtime = {
+  bin: "/home/u/.maia/runtime/node-aaaaaaaaaaaa/bin",
+  sha256: sha("f"),
+};
+const NVM = "/home/u/.nvm/versions/node/v22.1.0";
+
+const factsFrom = (lines: Readonly<Record<string, string>>) =>
+  parseExecutorFacts(new Map(Object.entries(lines)));
+
+const NPM_CODEX = {
+  ["exe_codex"]: `discovered;ok;${NVM}/bin/codex;${NVM}/lib/node_modules/@openai/codex/bin/codex.js;${sha("a")};env:node;codex,node;`,
+  ["exenode_codex"]: `ok;${NVM}/bin/node;${NVM}/bin/node;${sha("b")};`,
+};
+const NATIVE_CLAUDE = {
+  ["exe_claude"]: `discovered;ok;/home/u/.local/bin/claude;/home/u/.local/share/claude/versions/2.1.0;${sha("c")};none;claude;`,
+};
+
+describe("executor pins", () => {
+  it("pins an npm script with the node beside it and a native binary", () => {
+    const plan = planExecutors(
+      factsFrom({ ...NPM_CODEX, ...NATIVE_CLAUDE }),
+      runtime,
+    );
+    expect(plan.pathDirectories).toEqual([`${NVM}/bin`, "/home/u/.local/bin"]);
+    expect(plan.executors).toEqual([
+      {
+        executor: "codex-cli",
+        interpreter: { path: `${NVM}/bin/node`, sha256: sha("b") },
+        path: `${NVM}/bin/codex`,
+        realPath: `${NVM}/lib/node_modules/@openai/codex/bin/codex.js`,
+        sha256: sha("a"),
+        source: "discovered",
+        state: "available",
+      },
+      {
+        executor: "claude-code",
+        path: "/home/u/.local/bin/claude",
+        realPath: "/home/u/.local/share/claude/versions/2.1.0",
+        sha256: sha("c"),
+        source: "discovered",
+        state: "available",
+      },
+    ]);
+  });
+
+  it("runs an env-node script without a node beside it on the Maia runtime", () => {
+    const plan = planExecutors(
+      factsFrom({
+        ["exe_codex"]: `override;ok;/opt/codex/bin/codex;/opt/codex/bin/codex;${sha("a")};env:node;codex;`,
+      }),
+      runtime,
+    );
+    expect(plan.executors[0]).toMatchObject({
+      interpreter: { path: `${runtime.bin}/node`, sha256: runtime.sha256 },
+      source: "override",
+      state: "available",
+    });
+    expect(plan.executors[1]).toMatchObject({
+      reason: "not probed",
+      state: "unavailable",
+    });
+    expect(plan.pathDirectories).toEqual(["/opt/codex/bin"]);
+  });
+
+  it("marks a missing, unsafe or shadowed executor unavailable and adds no directory for it", () => {
+    const plan = planExecutors(
+      factsFrom({
+        ["exe_claude"]: `discovered;ok;/home/u/bin/claude;/home/u/bin/claude;${sha("c")};none;claude;`,
+        ["exe_codex"]: `discovered;ok;/home/u/tools/codex;/home/u/tools/codex;${sha("a")};none;codex,claude;`,
+      }),
+      runtime,
+    );
+    expect(plan.executors[0]?.state).toBe("available");
+    expect(plan.executors[1]).toMatchObject({
+      reason: "/home/u/tools/claude shadows it on the unit's PATH",
+      state: "unavailable",
+    });
+    expect(plan.pathDirectories).toEqual(["/home/u/tools"]);
+    const unsafe = planExecutors(
+      factsFrom({
+        ["exe_claude"]: "discovered;bad;;;;;;not found",
+        ["exe_codex"]:
+          "override;bad;/home/u/shared/codex;;;;;/home/u/shared is not a private canonical directory",
+      }),
+      runtime,
+    );
+    expect(unsafe.executors.map((executor) => executor.state)).toEqual([
+      "unavailable",
+      "unavailable",
+    ]);
+    expect(unsafe.executors[0]?.reason).toBe(
+      "/home/u/shared is not a private canonical directory",
+    );
+    expect(unsafe.pathDirectories).toEqual([]);
+  });
+
+  it("refuses a node interpreter that failed its checks and keeps system directories out of the pins", () => {
+    const plan = planExecutors(
+      factsFrom({
+        ["exe_claude"]: `discovered;ok;/usr/bin/claude;/usr/bin/claude;${sha("c")};none;claude;`,
+        ["exe_codex"]: `discovered;ok;${NVM}/bin/codex;${NVM}/bin/codex.js;${sha("a")};env:node;codex,node;`,
+        ["exenode_codex"]: `bad;${NVM}/bin/node;;;${NVM}/bin/node is writable by others or owned by another user`,
+        ["system_names"]: "/usr/local/bin: /usr/bin:claude /bin:",
+      }),
+      runtime,
+    );
+    expect(plan.executors[0]).toMatchObject({
+      reason: `its node interpreter is unsafe: ${NVM}/bin/node is writable by others or owned by another user`,
+      state: "unavailable",
+    });
+    expect(plan.executors[1]?.state).toBe("available");
+    expect(plan.pathDirectories).toEqual([]);
+  });
+
+  it("treats a path a unit cannot hold as unavailable", () => {
+    const plan = planExecutors(
+      factsFrom({
+        ["exe_codex"]: `discovered;ok;/home/u/my bin/codex;/home/u/my bin/codex;${sha("a")};none;codex;`,
+      }),
+      runtime,
+    );
+    expect(plan.executors[0]).toMatchObject({
+      reason: "/home/u/my bin/codex has characters a unit cannot hold",
+      state: "unavailable",
+    });
+  });
+
+  it("recovers the pinned directories from a unit PATH", () => {
+    expect(
+      pinnedDirectoriesFromPath(
+        `${NVM}/bin:/home/u/.maia/runtime/node-1/bin:/usr/local/bin:/usr/bin:/bin`,
+        "/home/u/.maia",
+      ),
+    ).toEqual([`${NVM}/bin`]);
+    expect(pinnedDirectoriesFromPath(undefined, "/home/u/.maia")).toEqual([]);
+  });
+
+  it("quotes overrides and refuses one that is not a plain path", () => {
+    const lines = renderExecutorProbeLines({ codex: "/opt/codex/bin/codex" });
+    expect(lines).toContain("probe_exe codex '/opt/codex/bin/codex'");
+    expect(lines).toContain("probe_exe claude ''");
+    expect(() => renderExecutorProbeLines({ claude: "/opt/$(id)" })).toThrow(
+      TypeError,
+    );
+  });
+});

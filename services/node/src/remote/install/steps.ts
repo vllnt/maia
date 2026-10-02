@@ -19,6 +19,7 @@ import {
 } from "../command/index.js";
 import {
   type AgentPackage,
+  type ExecutableOverrides,
   type HostFacts,
   type InstallLock,
   parseProbeOutput,
@@ -91,12 +92,19 @@ export const runStep = (
 
 /** The probe never creates or changes anything on the host. */
 export const probeHost = (input: {
+  readonly executables?: ExecutableOverrides;
   readonly profile: string;
   readonly root: RootSpec;
 }): Effect.Effect<HostFacts, RemoteInstallError, RemoteCommand> =>
   runStep(
     "Probe",
-    renderProbeScript({ root: input.root, unit: unitNameFor(input.profile) }),
+    renderProbeScript({
+      ...(input.executables === undefined
+        ? {}
+        : { executables: input.executables }),
+      root: input.root,
+      unit: unitNameFor(input.profile),
+    }),
     { deadline: Duration.seconds(60) },
   ).pipe(
     Effect.flatMap((result) => {

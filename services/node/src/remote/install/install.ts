@@ -3,6 +3,7 @@ import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import type { RemoteCommand } from "../command/index.js";
 import {
+  type ExecutableOverrides,
   type HostFacts,
   type InstallPlan,
   type InstallRequest,
@@ -227,25 +228,42 @@ const blocked = (
  * every blocker before any write; a second run with the same artifacts
  * uploads nothing and restarts nothing.
  */
-export const installRemoteNode = (input: {
+type InstallInput = {
+  /** Refuses the fresh plan before any write, e.g. when it differs from a confirmed one. */
+  readonly accept?: (
+    plan: InstallPlan,
+  ) => Effect.Effect<void, RemoteInstallError>;
   readonly artifacts: ReleaseArtifacts;
+  readonly executables?: ExecutableOverrides;
   readonly request: InstallRequest;
   readonly root: RootSpec;
-}): Effect.Effect<
+};
+
+const probeFor = (input: InstallInput) =>
+  probeHost({
+    ...(input.executables === undefined
+      ? {}
+      : { executables: input.executables }),
+    profile: input.request.profile,
+    root: input.root,
+  });
+
+export const installRemoteNode = (
+  input: InstallInput,
+): Effect.Effect<
   InstallReport,
   RemoteInstallError,
   ChildProcessSpawner | FileSystem.FileSystem | RemoteCommand
 > =>
   timed(
     Effect.gen(function* () {
-      const [facts, probeMs] = yield* timed(
-        probeHost({ profile: input.request.profile, root: input.root }),
-      );
+      const [facts, probeMs] = yield* timed(probeFor(input));
       const plan = yield* blocked(
         input.request.host,
         facts,
         planInstall({ ...input, facts }),
       );
+      if (input.accept !== undefined) yield* input.accept(plan);
       const applied = yield* applyPlan(plan);
       return { ...applied, facts, plan, probeMs };
     }),

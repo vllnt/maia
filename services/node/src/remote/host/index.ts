@@ -6,6 +6,11 @@ export {
   currentManifest,
 } from "./assessment.js";
 export {
+  type ExecutableOverrides,
+  type ExecutorName,
+  type PinnedExecutor,
+} from "./executors.js";
+export {
   type HostFacts,
   MANAGED_HEADER,
   parseProbeOutput,

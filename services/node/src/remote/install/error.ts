@@ -7,6 +7,7 @@ export type RemoteInstallErrorCode =
   | "blocked"
   | "not_installed"
   | "not_ready"
+  | "plan_changed"
   | "probe_failed"
   | "step_failed";
 

@@ -93,6 +93,12 @@ import {
   type ProviderPoolService,
 } from "../provider/index.js";
 import {
+  executeRemoteNodeRequest,
+  isRemoteNodeRequest,
+  type RemoteNodeJobs,
+  type RemoteNodeRequest,
+} from "../remote/registry/index.js";
+import {
   executeRunLedgerRequest,
   isRunLedgerRequest,
   type RunLedgerRequest,
@@ -245,6 +251,8 @@ export type ControlServices = {
   readonly portLeases?: PortLeaseService;
   readonly profile: string;
   readonly providerPools?: ProviderPoolService;
+  /** Remote installs and removals this Node runs; absent where it runs none. */
+  readonly remoteNodes?: RemoteNodeJobs;
   readonly runtimeDirectory: string;
   readonly sessionWorktrees?: SessionWorktreeService;
   readonly stateDirectory?: string;
@@ -520,6 +528,7 @@ type RegistryControlRequest = Exclude<
       | `connection.${string}`
       | `integration.${string}`
       | `interaction.${string}`
+      | `node.remote.${string}`
       | `port.lease.${string}`
       | `presentation.${string}`
       | `project.guard.${string}`
@@ -949,6 +958,7 @@ type NonContextControlRequest = Exclude<
       | "session.history.read"
       | `connection.${string}`
       | `interaction.${string}`
+      | `node.remote.${string}`
       | `port.lease.${string}`
       | `presentation.${string}`
       | `run.ledger.${string}`;
@@ -1045,6 +1055,7 @@ type OperatorRecordRequest =
   | DiscoveryControlRequest
   | InteractionRequest
   | PortLeaseRequest
+  | RemoteNodeRequest
   | RunLedgerRequest;
 
 const isOperatorRecordRequest = (
@@ -1054,6 +1065,7 @@ const isOperatorRecordRequest = (
   isInteractionRequest(request) ||
   isConnectionRequest(request) ||
   isPortLeaseRequest(request) ||
+  isRemoteNodeRequest(request) ||
   isRunLedgerRequest(request);
 
 /** Operator record domains share one authentication gate before storage. */
@@ -1076,6 +1088,18 @@ const executeOperatorRecordRequest = (
     return executePortLeaseRequest(services, request, invocationCredential);
   if (isRunLedgerRequest(request))
     return executeRunLedgerRequest(services, request, invocationCredential);
+  if (isRemoteNodeRequest(request))
+    return executeRemoteNodeRequest(
+      {
+        ...(services.remoteNodes === undefined
+          ? {}
+          : { jobs: services.remoteNodes }),
+        profile: services.profile,
+        store: services.database.remoteNodes,
+      },
+      request,
+      invocationCredential,
+    );
   return isConnectionRequest(request)
     ? executeConnectionRequest(services, request, invocationCredential)
     : executeInteractionRequest(services, request, invocationCredential);

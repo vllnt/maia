@@ -63,7 +63,10 @@ import {
   migrationFortyThreeSql,
   migrationFortyTwoSql,
 } from "../migrations/v040-v049/index.js";
-import { migrationFiftySql } from "../migrations/v050-v059/index.js";
+import {
+  migrationFiftyOneSql,
+  migrationFiftySql,
+} from "../migrations/v050-v059/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1009,6 +1012,12 @@ const migrations: readonly Migration[] = [
     name: "session-stream-records",
     sql: migrationFiftySql,
     version: 50,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftyOneSql),
+    name: "remote-nodes",
+    sql: migrationFiftyOneSql,
+    version: 51,
   },
 ];
 

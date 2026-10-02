@@ -1,0 +1,481 @@
+import { REMOTE_NODE_REAL_PATH_PATTERN } from "@maiaos/protocol";
+
+import { isPlainAbsolutePath, shellQuote } from "./quote.js";
+
+/**
+ * Vendor executors a remote Node runs: the probe finds each binary without
+ * changing anything, checks every directory and link on its way, and the
+ * plan pins what it found. The unit's PATH then holds the pinned
+ * directories, the Maia runtime and the system directories, never the
+ * user's login PATH.
+ */
+export type ExecutorName = "claude-code" | "codex-cli";
+
+export type ExecutableOverrides = {
+  readonly claude?: string;
+  readonly codex?: string;
+};
+
+type CommandName = "claude" | "codex";
+
+const COMMANDS: readonly (readonly [ExecutorName, CommandName])[] = [
+  ["codex-cli", "codex"],
+  ["claude-code", "claude"],
+];
+
+/** Directories every unit PATH ends with; the order mirrors Linux defaults. */
+export const SYSTEM_PATH: readonly string[] = [
+  "/usr/local/bin",
+  "/usr/bin",
+  "/bin",
+];
+
+const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
+const MAX_REASON_LENGTH = 512;
+
+/** A file the probe validated: its PATH entry, the file it runs, its digest. */
+export type ProbedFile = {
+  readonly path: string;
+  readonly real: string;
+  readonly sha256: string;
+};
+
+export type Shebang =
+  | { readonly kind: "absolute"; readonly path: string }
+  | { readonly kind: "env"; readonly name: string }
+  | { readonly kind: "none" }
+  | { readonly kind: "other" };
+
+type Checked<TValue> =
+  | { readonly error: string; readonly ok: false; readonly path?: string }
+  | ({ readonly ok: true } & TValue);
+
+/** What the probe reported for one executor, before the plan judges it. */
+export type ExecutableFacts = {
+  readonly binary?: Checked<
+    ProbedFile & {
+      readonly names: readonly string[];
+      readonly shebang: Shebang;
+    }
+  >;
+  /** An absolute shebang interpreter, checked like the binary. */
+  readonly interpreter?: Checked<ProbedFile>;
+  /** A `node` beside the binary's PATH entry, checked like the binary. */
+  readonly node?: Checked<ProbedFile>;
+  readonly source: "discovered" | "override";
+};
+
+export type ExecutorFacts = {
+  readonly executables: Readonly<Record<CommandName, ExecutableFacts>>;
+  /** Which of codex, claude and node each system PATH directory holds. */
+  readonly systemNames: Readonly<Record<string, readonly string[]>>;
+};
+
+/** One executor as the plan pins it; an unavailable one says why. */
+export type PinnedExecutor = {
+  readonly executor: ExecutorName;
+  readonly interpreter?: { readonly path: string; readonly sha256: string };
+  readonly path?: string;
+  readonly realPath?: string;
+  readonly reason?: string;
+  readonly sha256?: string;
+  readonly source: "discovered" | "override";
+  readonly state: "available" | "unavailable";
+};
+
+const PROBE_FUNCTIONS = [
+  'w_ok() { o=$(stat -c %u -- "$1" 2>/dev/null) && m=$(stat -c %a -- "$1" 2>/dev/null) || return 1; { [ "$o" = "$uid" ] || [ "$o" = 0 ]; } && [ $(( 0$m & 022 )) -eq 0 ]; }',
+  'safe_dir() { [ "$(readlink -f -- "$1" 2>/dev/null)" = "$1" ] || return 1; sd=$1; while :; do w_ok "$sd" || return 1; [ "$sd" = / ] && return 0; sd=$(dirname -- "$sd"); done; }',
+  [
+    "pin_file() {",
+    '  pf=$1; n=0; why=""; real=""; sha=""',
+    '  case $pf in /*) ;; *) why="not an absolute path"; return 1;; esac',
+    '  while [ -L "$pf" ]; do',
+    '    n=$((n + 1)); [ "$n" -le 8 ] || { why="more than 8 symbolic links"; return 1; }',
+    '    pd=$(dirname -- "$pf")',
+    '    safe_dir "$pd" || { why="$pd is not a private canonical directory"; return 1; }',
+    '    t=$(readlink -- "$pf") || { why="$pf is an unreadable link"; return 1; }',
+    '    case $t in /*) ;; *) t="$pd/$t";; esac',
+    '    pf=$(realpath -s -m -- "$t" 2>/dev/null) || { why="$t cannot be resolved"; return 1; }',
+    "  done",
+    '  [ -f "$pf" ] && [ -x "$pf" ] || { why="$pf is not an executable file"; return 1; }',
+    '  pd=$(dirname -- "$pf")',
+    '  safe_dir "$pd" || { why="$pd is not a private canonical directory"; return 1; }',
+    '  w_ok "$pf" || { why="$pf is writable by others or owned by another user"; return 1; }',
+    '  real=$pf; sha=$(sha256sum -- "$pf" | cut -d " " -f 1)',
+    "}",
+  ].join("\n"),
+  [
+    "shebang() {",
+    '  [ "$(head -c 2 -- "$1" 2>/dev/null)" = "#!" ] || { echo none; return; }',
+    '  set -f; set -- $(head -n 1 -- "$1" | cut -c 3-256); set +f',
+    "  case ${1:-} in",
+    '    /usr/bin/env|/bin/env) [ "${2:-}" = -S ] && shift; echo "env:${2:-}";;',
+    '    /*) echo "abs:$1";;',
+    "    *) echo other;;",
+    "  esac",
+    "}",
+  ].join("\n"),
+  'names_in() { nl=""; for nn in codex claude node; do [ -f "$1/$nn" ] && [ -x "$1/$nn" ] && nl="$nl,$nn"; done; echo "${nl#,}"; }',
+  [
+    "pin_line() {",
+    '  if pin_file "$2"; then p "$1" "ok;$2;$real;$sha;"; else p "$1" "bad;$2;;;$why"; fi',
+    "}",
+  ].join("\n"),
+  [
+    "probe_exe() {",
+    '  key=$1; source=discovered; found=""',
+    '  if [ -n "$2" ]; then source=override; found=$2',
+    "  else",
+    '    c=$(command -v "$key" 2>/dev/null || true); case $c in /*) found=$c;; esac',
+    '    if [ -z "$found" ]; then',
+    '      newest=$(ls -1d "$HOME"/.nvm/versions/node/*/bin/"$key" 2>/dev/null | sort -V | tail -n 1)',
+    '      for c in "$HOME/.local/bin/$key" "$HOME/.npm-global/bin/$key" "$HOME/.bun/bin/$key" "$newest" "$HOME/.claude/local/$key" "/usr/local/bin/$key" "/usr/bin/$key"; do',
+    '        [ -n "$c" ] && [ -f "$c" ] && [ -x "$c" ] && { found=$c; break; }',
+    "      done",
+    "    fi",
+    "  fi",
+    '  if [ -z "$found" ] || [ ! -e "$found" ]; then p "exe_$key" "$source;bad;$found;;;;;not found"; return; fi',
+    '  if ! pin_file "$found"; then p "exe_$key" "$source;bad;$found;;;;;$why"; return; fi',
+    '  fd=$(dirname -- "$found"); sb=$(shebang "$real")',
+    '  p "exe_$key" "$source;ok;$found;$real;$sha;$sb;$(names_in "$fd");"',
+    '  [ -f "$fd/node" ] && [ -x "$fd/node" ] && pin_line "exenode_$key" "$fd/node"',
+    '  case $sb in abs:*) pin_line "exeint_$key" "${sb#abs:}";; esac',
+    "}",
+  ].join("\n"),
+];
+
+/**
+ * Probe lines that find and check `codex` and `claude`: the override path
+ * when given and no other, else the SSH PATH, then the usual per-user and system
+ * locations. Every link, directory and file on the way must belong to the
+ * user or root and be writable by no one else, and every directory must be
+ * canonical. The lines print facts and change nothing.
+ */
+const overrideWord = (path: string | undefined): string => {
+  if (path !== undefined && !isPlainAbsolutePath(path)) {
+    throw new TypeError("An executor override is not a plain absolute path.");
+  }
+  return shellQuote(path ?? "");
+};
+
+export const renderExecutorProbeLines = (
+  overrides: ExecutableOverrides,
+): readonly string[] => [
+  ...PROBE_FUNCTIONS,
+  `probe_exe codex ${overrideWord(overrides.codex)}`,
+  `probe_exe claude ${overrideWord(overrides.claude)}`,
+  `p system_names "${SYSTEM_PATH.map((directory) => `${directory}:$(names_in ${directory})`).join(" ")}"`,
+];
+
+const reason = (text: string): string =>
+  text.length > MAX_REASON_LENGTH
+    ? `${text.slice(0, MAX_REASON_LENGTH - 1)}…`
+    : text;
+
+const plainFile = (
+  path: string,
+  real: string,
+  sha256: string,
+): ProbedFile | undefined =>
+  isPlainAbsolutePath(path) &&
+  REMOTE_NODE_REAL_PATH_PATTERN.test(real) &&
+  real.length <= 1024 &&
+  SHA256_PATTERN.test(sha256)
+    ? { path, real, sha256 }
+    : undefined;
+
+const parseShebang = (text: string): Shebang => {
+  if (text.startsWith("env:")) return { kind: "env", name: text.slice(4) };
+  if (text.startsWith("abs:") && isPlainAbsolutePath(text.slice(4)))
+    return { kind: "absolute", path: text.slice(4) };
+  return text === "none" ? { kind: "none" } : { kind: "other" };
+};
+
+const parsePinned = (
+  line: string | undefined,
+): Checked<ProbedFile> | undefined => {
+  if (line === undefined) return undefined;
+  const [state = "", path = "", real = "", sha = "", ...rest] = line.split(";");
+  const file = plainFile(path, real, sha);
+  if (state === "ok" && file !== undefined) return { ok: true, ...file };
+  return {
+    error: reason(
+      rest.join(";") || `${path} has characters a unit cannot hold`,
+    ),
+    ok: false,
+    ...(path === "" ? {} : { path }),
+  };
+};
+
+const NAMES = new Set(["claude", "codex", "node"]);
+
+const binaryFailure = (
+  line: string | undefined,
+  path: string,
+  rest: readonly string[],
+): ExecutableFacts["binary"] => ({
+  error: reason(
+    rest.join(";") ||
+      (line === undefined
+        ? "not probed"
+        : `${path} has characters a unit cannot hold`),
+  ),
+  ok: false,
+  ...(path === "" ? {} : { path }),
+});
+
+const parseBinary = (
+  line: string | undefined,
+): Pick<ExecutableFacts, "binary" | "source"> => {
+  const fields = (line ?? "").split(";");
+  const [source, state, path = "", real = "", sha = "", shebang = ""] = fields;
+  const origin = source === "override" ? "override" : "discovered";
+  const file = plainFile(path, real, sha);
+  const binary =
+    state === "ok" && file !== undefined
+      ? {
+          ...file,
+          names: (fields[6] ?? "").split(",").filter((name) => NAMES.has(name)),
+          ok: true as const,
+          shebang: parseShebang(shebang),
+        }
+      : binaryFailure(line, path, fields.slice(7));
+  return { binary, source: origin };
+};
+
+const parseSystemNames = (
+  line: string | undefined,
+): Readonly<Record<string, readonly string[]>> =>
+  Object.fromEntries(
+    (line ?? "")
+      .split(" ")
+      .map((entry) => entry.split(":"))
+      .filter(([directory = ""]) => SYSTEM_PATH.includes(directory))
+      .map(([directory = "", names = ""]) => [
+        directory,
+        names.split(",").filter((name) => NAMES.has(name)),
+      ]),
+  );
+
+const parseExecutable = (
+  values: ReadonlyMap<string, string>,
+  key: CommandName,
+): ExecutableFacts => {
+  const node = parsePinned(values.get(`exenode_${key}`));
+  const interpreter = parsePinned(values.get(`exeint_${key}`));
+  return {
+    ...parseBinary(values.get(`exe_${key}`)),
+    ...(node === undefined ? {} : { node }),
+    ...(interpreter === undefined ? {} : { interpreter }),
+  };
+};
+
+/** Reads the executor lines of a probe; missing lines read as not probed. */
+export const parseExecutorFacts = (
+  values: ReadonlyMap<string, string>,
+): ExecutorFacts => ({
+  executables: {
+    claude: parseExecutable(values, "claude"),
+    codex: parseExecutable(values, "codex"),
+  },
+  systemNames: parseSystemNames(values.get("system_names")),
+});
+
+const directoryOf = (path: string): string =>
+  path.slice(0, Math.max(1, path.lastIndexOf("/")));
+
+type Candidate = {
+  readonly command: CommandName;
+  readonly executor: ExecutorName;
+  readonly facts: ExecutableFacts;
+};
+
+const unavailable = (
+  candidate: Candidate,
+  why: string,
+  path?: string,
+): PinnedExecutor => ({
+  executor: candidate.executor,
+  reason: reason(why),
+  source: candidate.facts.source,
+  state: "unavailable",
+  ...(path === undefined ? {} : { path }),
+});
+
+const available = (candidate: Candidate) => {
+  const binary = candidate.facts.binary;
+  return binary?.ok === true ? binary : undefined;
+};
+
+/** What each directory of the planned PATH holds, as far as the probe saw. */
+const namesFor = (
+  facts: ExecutorFacts,
+  directory: string,
+): readonly string[] => {
+  const own = Object.values(facts.executables)
+    .map((executable) => executable.binary)
+    .find(
+      (binary) => binary?.ok === true && directoryOf(binary.path) === directory,
+    );
+  return own?.ok === true ? own.names : (facts.systemNames[directory] ?? []);
+};
+
+const isSystem = (directory: string): boolean =>
+  SYSTEM_PATH.includes(directory);
+
+const pinnedDirectories = (
+  candidates: readonly Candidate[],
+): readonly string[] => [
+  ...new Set(
+    candidates
+      .map((candidate) => available(candidate))
+      .filter((binary) => binary !== undefined)
+      .map((binary) => directoryOf(binary.path))
+      .filter((directory) => !isSystem(directory)),
+  ),
+];
+
+type Runtime = { readonly bin: string; readonly sha256: string };
+
+/** The probe's facts, the runtime and the planned PATH order a pin reads. */
+type PinContext = {
+  readonly facts: ExecutorFacts;
+  readonly order: readonly string[];
+  readonly runtime: Runtime;
+};
+
+const firstWith = (context: PinContext, name: string): string | undefined =>
+  context.order.find((directory) =>
+    directory === context.runtime.bin
+      ? name === "node"
+      : namesFor(context.facts, directory).includes(name),
+  );
+
+const nodeInterpreter = (
+  context: PinContext,
+): PinnedExecutor["interpreter"] | string => {
+  const { facts, runtime } = context;
+  const directory = firstWith(context, "node");
+  if (directory === runtime.bin)
+    return { path: `${runtime.bin}/node`, sha256: runtime.sha256 };
+  const owner = Object.values(facts.executables).find(
+    (executable) =>
+      executable.binary?.ok === true &&
+      directoryOf(executable.binary.path) === directory,
+  );
+  const node = owner?.node;
+  if (node?.ok === true) return { path: node.path, sha256: node.sha256 };
+  return node?.ok === false
+    ? `its node interpreter is unsafe: ${node.error}`
+    : "Maia found no node interpreter to pin for it";
+};
+
+const interpreterFor = (
+  candidate: Candidate,
+  context: PinContext,
+): PinnedExecutor["interpreter"] | string | undefined => {
+  const binary = available(candidate);
+  if (binary === undefined) return undefined;
+  if (binary.shebang.kind === "env" && binary.shebang.name === "node")
+    return nodeInterpreter(context);
+  if (binary.shebang.kind !== "absolute") return undefined;
+  const interpreter = candidate.facts.interpreter;
+  if (interpreter?.ok === true)
+    return { path: interpreter.path, sha256: interpreter.sha256 };
+  return `its interpreter ${binary.shebang.path} is unsafe: ${interpreter?.ok === false ? interpreter.error : "not checked"}`;
+};
+
+const pin = (candidate: Candidate, context: PinContext): PinnedExecutor => {
+  const binary = candidate.facts.binary;
+  if (!binary?.ok)
+    return unavailable(candidate, binary?.error ?? "not probed", binary?.path);
+  const first = firstWith(context, candidate.command);
+  if (first !== directoryOf(binary.path))
+    return unavailable(
+      candidate,
+      `${String(first)}/${candidate.command} shadows it on the unit's PATH`,
+      binary.path,
+    );
+  const interpreter = interpreterFor(candidate, context);
+  if (typeof interpreter === "string")
+    return unavailable(candidate, interpreter, binary.path);
+  return {
+    executor: candidate.executor,
+    path: binary.path,
+    realPath: binary.real,
+    sha256: binary.sha256,
+    source: candidate.facts.source,
+    state: "available",
+    ...(interpreter === undefined ? {} : { interpreter }),
+  };
+};
+
+export type ExecutorPlan = {
+  readonly executors: readonly PinnedExecutor[];
+  /** Directories the unit's PATH holds before the Maia runtime. */
+  readonly pathDirectories: readonly string[];
+};
+
+const candidatesOf = (facts: ExecutorFacts): readonly Candidate[] =>
+  COMMANDS.map(([executor, command]) => ({
+    command,
+    executor,
+    facts: facts.executables[command],
+  }));
+
+const contextFor = (
+  facts: ExecutorFacts,
+  runtime: Runtime,
+  directories: readonly string[],
+): PinContext => ({
+  facts,
+  order: [...directories, runtime.bin, ...SYSTEM_PATH],
+  runtime,
+});
+
+/**
+ * Pins each executor the probe validated. One whose name an earlier PATH
+ * directory shadows, or whose interpreter Maia cannot pin, is unavailable
+ * and adds no directory; the install still goes ahead without it.
+ */
+export const planExecutors = (
+  facts: ExecutorFacts,
+  runtime: Runtime,
+): ExecutorPlan => {
+  const candidates = candidatesOf(facts);
+  const first = candidates.map((candidate) =>
+    pin(candidate, contextFor(facts, runtime, pinnedDirectories(candidates))),
+  );
+  const kept = candidates.filter(
+    (_candidate, index) => first[index]?.state === "available",
+  );
+  const directories = pinnedDirectories(kept);
+  const executors = candidates.map((candidate, index) =>
+    kept.includes(candidate)
+      ? pin(candidate, contextFor(facts, runtime, directories))
+      : (first[index] ?? unavailable(candidate, "not probed")),
+  );
+  return {
+    executors,
+    pathDirectories: pinnedDirectories(
+      candidates.filter(
+        (_candidate, index) => executors[index]?.state === "available",
+      ),
+    ),
+  };
+};
+
+/** The pinned directories a unit's PATH holds, without the runtime and system ones. */
+export const pinnedDirectoriesFromPath = (
+  path: string | undefined,
+  root: string,
+): readonly string[] =>
+  (path ?? "")
+    .split(":")
+    .filter(
+      (directory) =>
+        isPlainAbsolutePath(directory) &&
+        !isSystem(directory) &&
+        !directory.startsWith(`${root}/runtime/`),
+    );
