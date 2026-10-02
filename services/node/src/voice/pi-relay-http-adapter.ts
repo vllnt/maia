@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 import type { VoicePiRelayDispatch } from "./effect.js";
 

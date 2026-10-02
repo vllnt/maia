@@ -8,12 +8,12 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   observeSessions,
   type SessionObserveServices,
-} from "../session/application/observe.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+} from "../session/application/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 type Database = Pick<
   NodeDatabaseResource,

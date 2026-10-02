@@ -2,9 +2,9 @@ import type { Session } from "@maiaos/protocol";
 import { agentPermissionPreflightSchema } from "@maiaos/protocol/agent-definition";
 import { Effect } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
-import type { SessionRuntimeActivation } from "../session/storage/activation.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import type { SessionRuntimeActivation } from "../session/storage/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 const captureDenial = (session: Session) =>
   Effect.try({

@@ -29,49 +29,51 @@ import {
 } from "effect";
 import { type ActorRefFrom, createActor } from "xstate";
 
-import { makeAdminMonitorSnapshotReader } from "../admin-monitor/application-projection.js";
-import { makeAdminMonitorApplicationReads } from "../admin-monitor/application-reads.js";
 import {
   type AdminMonitorService,
+  makeAdminMonitorApplicationReads,
   makeAdminMonitorService,
-} from "../admin-monitor/service.js";
-import { AgentDefinitionResolver } from "../agent/definition-resolver.js";
-import { SHIPPED_AGENT_DEFINITIONS } from "../agent/shipped-definitions.js";
+  makeAdminMonitorSnapshotReader,
+} from "../admin-monitor/index.js";
+import {
+  AgentDefinitionResolver,
+  SHIPPED_AGENT_DEFINITIONS,
+} from "../agent/index.js";
 import {
   type ConnectionUsageService,
   makeConnectionUsageService,
 } from "../connection/index.js";
-import { ExecutionCommandRunner } from "../execution/command-runner.js";
-import { ExecutionFileReader } from "../execution/file-reader.js";
-import { ExecutionSelection } from "../execution/service.js";
 import {
-  hasExecutionCommandSourceCandidateTestAuthority,
-  withExecutionCommandSourceCandidateTestAuthority,
-} from "../execution/source-candidate-authority.js";
-import {
+  ExecutionCommandRunner,
+  ExecutionFileReader,
+  ExecutionSelection,
   type ExecutionWorktreeGitAdapter,
+  hasExecutionCommandSourceCandidateTestAuthority,
   makeExecutionWorktreeGitAdapter,
-} from "../execution/worktree-git-adapter.js";
+  withExecutionCommandSourceCandidateTestAuthority,
+} from "../execution/index.js";
 import {
   authorizedClaudeExecutable,
   makeClaudeExecutorRuntime,
 } from "../harness/claude/index.js";
 import {
   authorizedCodexExecutable,
-  makeCodexExecutorRuntime,
-} from "../harness/codex/index.js";
-import {
   type CodexRuntimeProbeService,
+  makeCodexExecutorRuntime,
   makeCodexRuntimeProbeServiceForManager,
-} from "../harness/codex/service.js";
+} from "../harness/codex/index.js";
 import type { ExecutorRuntimes } from "../harness/conversation/index.js";
-import { InstalledHarnessScanner } from "../harness/installed/scan.js";
-import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
-import { resolveManagedPiWorkerArtifact } from "../harness/pi-managed/session-launch.js";
-import { makePiManagedRuntimeService } from "../harness/pi-managed/session-service.js";
-import { PI_RPC_SESSION_PACKAGE_VERSION } from "../harness/pi-rpc/contract/contract.js";
-import { makeAuthorizedPiRpcSessionOpener } from "../harness/pi-rpc/session-open.js";
-import { makePiRpcRuntimeService } from "../harness/pi-rpc/session-service.js";
+import { InstalledHarnessScanner } from "../harness/installed/index.js";
+import {
+  makePiManagedRuntimeService,
+  type PiManagedRuntimeService,
+  resolveManagedPiWorkerArtifact,
+} from "../harness/pi-managed/index.js";
+import { PI_RPC_SESSION_PACKAGE_VERSION } from "../harness/pi-rpc/contract/index.js";
+import {
+  makeAuthorizedPiRpcSessionOpener,
+  makePiRpcRuntimeService,
+} from "../harness/pi-rpc/index.js";
 import {
   describeNodeLifecycle,
   type NodeLifecycleEvent,
@@ -83,73 +85,71 @@ import {
   type PortLeaseService,
   systemPortProbe,
 } from "../port-lease/index.js";
-import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
-import { makeProviderPoolStore } from "../provider/pool-store.js";
+import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
   makeProviderPoolService,
+  makeProviderPoolStore,
   type ProviderPoolService,
-} from "../provider/service.js";
-import { LocalConnectionDescriptor } from "../runtime/connection-descriptor.js";
+} from "../provider/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 import {
   InstanceLock,
   type InstanceLockResource,
-} from "../runtime/instance-lock.js";
-import {
+  type LifecycleMetricState,
+  LocalConnectionDescriptor,
   LocalCredential,
   type LocalCredentialResource,
-} from "../runtime/local-credential.js";
-import {
-  makeLocalNodeRequestExecutor,
-  type NodeRequestExecutorInput,
-} from "../runtime/node-api/request/executor.js";
-import {
-  NodeApiServer,
-  type NodeApiServerResource,
-} from "../runtime/node-api/server.js";
-import {
-  type LifecycleMetricState,
   makeNodeObservability,
+  ProfilePaths,
   recordRuntimeStartupDuration,
   recordStart,
   recordStartupPhaseDurations,
   recordTransition,
-  type StartupPhase,
-} from "../runtime/observability.js";
-import { withCodexIntegrationAuthorization } from "../runtime/process/resource/integration-authorization-manager.js";
-import { readEmbeddedManagedPiWorkerReleaseIdentity } from "../runtime/process/resource/launch/managed-pi-artifact.js";
-import { nativeHostPlatformForTarget } from "../runtime/process/resource/native-host/artifact/platform.js";
-import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/release-identity.js";
-import { makePosixSourceCandidateLayer } from "../runtime/process/resource/posix-source-candidate-layer.js";
-import { ProcessResourceManager } from "../runtime/process/resource/service.js";
-import { makeTestRuntimeProcessResourceLayer } from "../runtime/process/resource/test-runtime-layer.js";
-import { makeWindowsSourceCandidateLayer } from "../runtime/process/resource/windows-source-candidate-layer.js";
-import {
-  ProfilePaths,
   type ResolvedProfilePaths,
-} from "../runtime/profile-paths.js";
+  type StartupPhase,
+} from "../runtime/index.js";
+import {
+  NodeApiServer,
+  type NodeApiServerResource,
+} from "../runtime/node-api/index.js";
+import {
+  makeLocalNodeRequestExecutor,
+  type NodeRequestExecutorInput,
+} from "../runtime/node-api/request/index.js";
+import {
+  makePosixSourceCandidateLayer,
+  makeTestRuntimeProcessResourceLayer,
+  makeWindowsSourceCandidateLayer,
+  ProcessResourceManager,
+  withCodexIntegrationAuthorization,
+} from "../runtime/process/resource/index.js";
+import { readEmbeddedManagedPiWorkerReleaseIdentity } from "../runtime/process/resource/launch/index.js";
+import {
+  nativeHostPlatformForTarget,
+  type NativeProcessHostReleaseIdentity,
+} from "../runtime/process/resource/native-host/artifact/index.js";
 import {
   reconcileSessionActivations,
   type SessionActivationServices,
-} from "../session/application/activation.js";
-import { makeSessionRuntimeAdmission } from "../session/runtime/admission.js";
+} from "../session/application/index.js";
+import { makeSessionRuntimeAdmission } from "../session/runtime/index.js";
 import {
   type DatabaseHealth,
   NodeDatabase,
   type NodeDatabaseResource,
-} from "../storage/database/node-database.js";
+} from "../storage/database/index.js";
 import {
   type LiveTerminalRuntimeService,
   makeLiveTerminalRuntime,
-} from "../terminal/live/service.js";
+} from "../terminal/live/index.js";
 import {
   makeVoiceOrchestratorService,
   type VoiceOrchestratorService,
-} from "../voice/orchestrator.js";
+} from "../voice/index.js";
 
 import {
   executeLocalControlRequest,

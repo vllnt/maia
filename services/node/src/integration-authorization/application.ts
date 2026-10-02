@@ -3,19 +3,19 @@ import { createHash } from "node:crypto";
 import type { CommandReceipt } from "@maiaos/protocol";
 import { Effect, Semaphore } from "effect";
 
-import type { InstalledHarnessScannerService } from "../harness/installed/scan.js";
+import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/contract.js";
+} from "../runtime/errors/index.js";
 import {
   type CodexAuthorizationCleanup,
   hasCodexAuthorizationRevocation,
   hasIntegrationAuthorizationRevocation,
   processResourceManagerRevokeCodexAuthorization,
   processResourceManagerRevokeIntegrationAuthorization,
-} from "../runtime/process/resource/contract/internal-spawn.js";
+  type ProcessResourceManagerService,
+} from "../runtime/process/resource/contract/index.js";
 import {
   type AuthorizationProjection,
   CLAUDE_CODE_OWNER_KINDS,
@@ -31,9 +31,9 @@ import {
   inspectDarwinVouchedTarget,
   retainDarwinVouchedAuthorizationTarget,
   verifyRetainedDarwinVouchedTargetPath,
-} from "../runtime/process/resource/launch/darwin-vouch-policy.js";
-import { currentNativeHostPlatform } from "../runtime/process/resource/native-host/artifact/platform.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+} from "../runtime/process/resource/launch/index.js";
+import { currentNativeHostPlatform } from "../runtime/process/resource/native-host/artifact/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import {
   type ClaudeCodeExecutableSource,

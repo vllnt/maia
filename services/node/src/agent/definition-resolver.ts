@@ -13,7 +13,7 @@ import { Context, Effect, Layer } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 // One explicitly supplied collection; no discovery, defaults, or registration.
 const MAX_DEFINITIONS = 32;

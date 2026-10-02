@@ -13,8 +13,8 @@ import { connectNodeApi } from "@maiaos/sdk/node";
 import { Deferred, Effect, Fiber, FileSystem, Metric } from "effect";
 import { expect, it, vi } from "vitest";
 
-import type { NodeRuntimeError } from "../runtime/errors.js";
-import { nodeDatabaseInternals } from "../storage/database/node-database.js";
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import { nodeDatabaseInternals } from "../storage/database/index.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
 

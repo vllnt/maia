@@ -10,7 +10,7 @@ import {
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 import { housekeep } from "./housekeeping.js";
 import {

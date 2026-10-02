@@ -18,19 +18,19 @@ import {
 } from "@maiaos/protocol/agent-definition";
 import * as Schema from "effect/Schema";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
-import { makeNodeRuntimeError } from "../runtime/errors.js";
-import { showSession } from "../session/storage/record/queries.js";
+import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   readDefinitionSnapshot,
   readSession,
+  showSession,
   statementWithBigInts,
-} from "../session/storage/record/record.js";
+} from "../session/storage/record/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/journal.js";
+} from "../storage/journal/index.js";
 
 const method = "session.agent-permission.confirm";
 const aggregateType = "session-agent-permission";

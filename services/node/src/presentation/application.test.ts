@@ -6,7 +6,7 @@ import {
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import {
   executePresentationRequest,

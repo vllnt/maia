@@ -3,7 +3,7 @@ import type { Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 export const ADMIN_MONITOR_SCHEMA_VERSION = "maia.admin-monitor/v1";
 export const ADMIN_MONITOR_MAX_REQUEST_BYTES = 4 * 1024;

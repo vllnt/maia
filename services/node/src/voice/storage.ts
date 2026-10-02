@@ -17,25 +17,29 @@ import {
 } from "@maiaos/protocol/voice-pi-relay";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
+import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import {
   readWorkspaceContext,
   showActiveWorkspaceContext,
-} from "../project-workspace/storage/context.js";
+} from "../project-workspace/storage/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
-import { requireSessionAdmission } from "../session/storage/record/hold-admission.js";
-import { readSession } from "../session/storage/record/record.js";
-import { turnSendRequestDigest } from "../session/turn/storage/request-digest.js";
-import { sendAuthorizedTurn } from "../session/turn/storage/send.js";
+} from "../runtime/errors/index.js";
+import {
+  readSession,
+  requireSessionAdmission,
+} from "../session/storage/record/index.js";
+import {
+  sendAuthorizedTurn,
+  turnSendRequestDigest,
+} from "../session/turn/storage/index.js";
 import {
   commitCommandWithMutation,
   getPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/journal.js";
+} from "../storage/journal/index.js";
 
 import { voicePiRelayBodyIntentDigest } from "./request-digest.js";
 

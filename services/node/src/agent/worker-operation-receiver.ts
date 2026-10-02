@@ -6,7 +6,7 @@ import {
 } from "@maiaos/protocol/agent-definition";
 import { Deferred, Effect, Option, Semaphore } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import type { AgentPermissionDatabaseOperations } from "./permission-database-operations.js";
 import type { AgentWorkerReadBinding } from "./permission-storage.js";

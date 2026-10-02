@@ -24,8 +24,8 @@ import { afterEach, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 15_000 });
 
-import type { NodeRuntimeError } from "../runtime/errors.js";
-import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/native-host/protocol/contract.js";
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/native-host/protocol/index.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
 import { waitForStartupPath } from "./testing/startup-path.js";

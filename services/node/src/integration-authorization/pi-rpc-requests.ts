@@ -12,7 +12,7 @@ import type { PiRpcAuthorizationProjection } from "../harness/pi-rpc/authorizati
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 import type { IntegrationAuthorizationApplication } from "./application.js";
 import {

@@ -9,16 +9,16 @@ import { Effect, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
-import { executeLocalControlRequest } from "../application/control-request.js";
-import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
-import { createSession } from "../session/storage/create.js";
-import { sessionCreateRequestDigest } from "../session/storage/record/request-digest.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+import { executeLocalControlRequest } from "../application/index.js";
+import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import { createSession } from "../session/storage/index.js";
+import { sessionCreateRequestDigest } from "../session/storage/record/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/schema/migrations.js";
+} from "../storage/schema/index.js";
 import {
   seedSessionTestWorkspace,
   sessionTestRecordedAt,

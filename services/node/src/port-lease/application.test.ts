@@ -9,8 +9,8 @@ import {
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { executeLocalControlRequest } from "../application/control-request.js";
-import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
+import { executeLocalControlRequest } from "../application/index.js";
+import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
   fakeProbe,
   insertSession,

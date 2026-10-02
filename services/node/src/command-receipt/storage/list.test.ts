@@ -3,15 +3,15 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { NodeRuntimeError } from "../../runtime/errors.js";
-import { commitCommand } from "../../storage/journal/journal.js";
+import { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { commitCommand } from "../../storage/journal/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
   readPragmaNumber,
   schemaTagForVersion,
-} from "../../storage/schema/migrations.js";
+} from "../../storage/schema/index.js";
 
 import { receiptListItemFromPersisted } from "./codec.js";
 import {

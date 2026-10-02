@@ -8,7 +8,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 /** Port leases are the `port` kind of the generic `leases` table. */
 export const PORT_LEASE_KIND = "port";

@@ -16,9 +16,9 @@ import {
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../runtime/errors.js";
-import { projectPersistedSession } from "../../session/storage/projection/persisted-session.js";
-import type { PersistedCommandResult } from "../../storage/journal/journal.js";
+} from "../../runtime/errors/index.js";
+import { projectPersistedSession } from "../../session/storage/projection/index.js";
+import type { PersistedCommandResult } from "../../storage/journal/index.js";
 
 export type PersistedReceiptListRow = {
   readonly actorId: string;

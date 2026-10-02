@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 
 import {
   type PersistedReceiptListRow,

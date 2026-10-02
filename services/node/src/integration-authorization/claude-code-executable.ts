@@ -16,12 +16,12 @@ import { join } from "node:path";
 
 import { Effect } from "effect";
 
-import { parseHarnessSearchPath } from "../harness/installed/resolver.js";
+import { parseHarnessSearchPath } from "../harness/installed/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 export type ClaudeCodeExecutableSource = {
   /** The node's PATH, searched in order for `claude`. */

@@ -1,6 +1,6 @@
 import { Effect, Exit, Fiber, FileSystem, Schedule } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 
 // Test observation: filesystem notifications need not report every change.
 // The startup owner, not this wait, owns the Node and its resources.

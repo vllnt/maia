@@ -7,8 +7,10 @@ import {
 import { Effect, Ref } from "effect";
 import { expect } from "vitest";
 
-import type { ExecutorRuntimeService } from "../harness/conversation/index.js";
-import type { RuntimeSessionObservation } from "../harness/conversation/observation.js";
+import type {
+  ExecutorRuntimeService,
+  RuntimeSessionObservation,
+} from "../harness/conversation/index.js";
 
 import { readSessionPresentation } from "./session-list.js";
 

@@ -28,13 +28,13 @@ import {
 } from "@maiaos/protocol/voice-pi-relay";
 import { Clock, Effect, SynchronizedRef } from "effect";
 
-import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
+import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
-import { wakeQueuedTurn } from "../session/turn/application/requests.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+} from "../runtime/errors/index.js";
+import { wakeQueuedTurn } from "../session/turn/application/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 const MAX_ACTIVE_VOICE_CONTEXTS = 4;

@@ -11,21 +11,21 @@ import { Effect } from "effect";
 import {
   executeExecutionRequest,
   type ExecutionRequestResult,
-} from "../execution/application.js";
-import { ExecutionSelection } from "../execution/service.js";
-import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
-import { executeOrchestrationRequest } from "../orchestration/application.js";
-import { executeProjectWorkspaceRequest } from "../project-workspace/application/requests.js";
-import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
+  ExecutionSelection,
+} from "../execution/index.js";
+import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
+import { executeOrchestrationRequest } from "../orchestration/index.js";
+import { executeProjectWorkspaceRequest } from "../project-workspace/application/index.js";
+import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 import {
   executeSessionRequest,
   type SessionRequestServices,
-} from "../session/application/requests.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+} from "../session/application/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import {
   type AdminMonitorApplicationReads,

@@ -2,7 +2,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { Effect, SynchronizedRef } from "effect";
 
-import { makeNodeRuntimeError, NodeRuntimeError } from "../runtime/errors.js";
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../runtime/errors/index.js";
 
 import { ADMIN_MONITOR_CONTENT_SECURITY_POLICY } from "./assets.js";
 import {

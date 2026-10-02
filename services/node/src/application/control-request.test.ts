@@ -6,12 +6,12 @@ import type {
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { InstalledHarnessInventoryObservation } from "../harness/installed/scan.js";
-import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
-import { makeNodeRuntimeError } from "../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/contract.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
-import type { LiveTerminalRuntimeService } from "../terminal/live/service.js";
+import type { InstalledHarnessInventoryObservation } from "../harness/installed/index.js";
+import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
+import type { LiveTerminalRuntimeService } from "../terminal/live/index.js";
 
 import { executeLocalControlRequest } from "./control-request.js";
 

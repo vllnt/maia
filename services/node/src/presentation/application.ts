@@ -20,13 +20,13 @@ import {
 import { Effect } from "effect";
 
 import type { ExecutorRuntimes } from "../harness/conversation/index.js";
-import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
-import { showAuthenticatedClientContext } from "../invocation-context/application.js";
+import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
+import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+} from "../runtime/errors/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import { readSessionPresentation } from "./session-list.js";
 

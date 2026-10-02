@@ -20,27 +20,29 @@ import { Deferred, Effect, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { makePiManagedRuntimeService } from "../harness/pi-managed/session-service.js";
-import { projectWorkspaceRequestDigest } from "../project-workspace/storage/request-digest.js";
-import { makeNodeRuntimeError } from "../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/contract.js";
-import { inspectManagedPiWorkerArtifact } from "../runtime/process/resource/launch/managed-pi-artifact.js";
-import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
+import { makePiManagedRuntimeService } from "../harness/pi-managed/index.js";
+import { projectWorkspaceRequestDigest } from "../project-workspace/storage/index.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../runtime/index.js";
+import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
+import { inspectManagedPiWorkerArtifact } from "../runtime/process/resource/launch/index.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../session/storage/record/request-digest.js";
-import { executeTurnRequest } from "../session/turn/application/requests.js";
-import { turnSendRequestDigest } from "../session/turn/storage/request-digest.js";
-import { sendTurn } from "../session/turn/storage/send.js";
+} from "../session/storage/record/index.js";
+import { executeTurnRequest } from "../session/turn/application/index.js";
+import {
+  sendTurn,
+  turnSendRequestDigest,
+} from "../session/turn/storage/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../storage/database/node-database.js";
+} from "../storage/database/index.js";
 import {
   applyMigrations,
   LATEST_SCHEMA_VERSION,
-} from "../storage/schema/migrations.js";
+} from "../storage/schema/index.js";
 import {
   prepareLegacySessionFixture,
   restoreLegacySessionFixture,

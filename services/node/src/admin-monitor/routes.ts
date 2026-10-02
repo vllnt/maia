@@ -3,7 +3,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { Effect, Option, type Semaphore, SynchronizedRef } from "effect";
 
-import { makeNodeRuntimeError, NodeRuntimeError } from "../runtime/errors.js";
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../runtime/errors/index.js";
 
 import { ADMIN_MONITOR_ASSETS, type AdminMonitorAsset } from "./assets.js";
 import {

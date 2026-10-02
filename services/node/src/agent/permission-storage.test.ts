@@ -14,16 +14,17 @@ import { Effect, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
-import { acquireManagedPiWorkerSession } from "../harness/pi-managed/session-launch.js";
-import { startSession } from "../session/storage/activation-command.js";
-import { createSession } from "../session/storage/create.js";
-import { showSession } from "../session/storage/record/queries.js";
-import { sessionCreateRequestDigest } from "../session/storage/record/request-digest.js";
+import { acquireManagedPiWorkerSession } from "../harness/pi-managed/index.js";
+import { createSession, startSession } from "../session/storage/index.js";
+import {
+  sessionCreateRequestDigest,
+  showSession,
+} from "../session/storage/record/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/schema/migrations.js";
+} from "../storage/schema/index.js";
 import {
   seedSessionTestWorkspace,
   sessionTestRecordedAt,

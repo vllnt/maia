@@ -1,10 +1,10 @@
 import { Effect } from "effect";
 
-import { showAuthenticatedClientContext } from "../invocation-context/application.js";
+import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 import type { PortLeaseRequest, PortLeaseResult } from "./contract.js";
 import type { PortLeaseService } from "./service.js";

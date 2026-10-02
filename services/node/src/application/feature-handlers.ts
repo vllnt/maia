@@ -4,9 +4,9 @@ import type {
   MaiaFeatureNodeHandlerMethod,
 } from "@maiaos/protocol/feature-registry";
 
-import { executeProjectWorkspaceContainerRequest } from "../project-workspace/application/requests.js";
-import { executeSessionRequest } from "../session/application/requests.js";
-import { executeVoiceRequest } from "../voice/application.js";
+import { executeProjectWorkspaceContainerRequest } from "../project-workspace/application/index.js";
+import { executeSessionRequest } from "../session/application/index.js";
+import { executeVoiceRequest } from "../voice/index.js";
 
 // Read projections narrow existing executors; they register no new authority.
 const containerReads = (

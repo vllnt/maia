@@ -5,7 +5,7 @@ import type { Socket } from "node:net";
 import type { MonitorBootstrapCreateResult } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors.js";
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
 
 import type { AdminMonitorSnapshotReader } from "./projection.js";
 

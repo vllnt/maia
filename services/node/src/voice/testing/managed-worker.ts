@@ -7,11 +7,11 @@ import { DateTime, Effect } from "effect";
 import type {
   ManagedPiWorkerRequest,
   ManagedPiWorkerSession,
-} from "../../harness/pi-managed/session-launch.js";
+} from "../../harness/pi-managed/index.js";
 import type {
   ProviderCredentialLease,
   ProviderCredentialLeaseAuthority,
-} from "../../provider/lease-authority.js";
+} from "../../provider/index.js";
 
 const requestWith = (
   events: readonly ManagedPiWorkerEvent[],

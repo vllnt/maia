@@ -64,7 +64,6 @@ export {
 export {
   makePosixNativeProcessHostBootstrap,
   nativeHostCapability,
-  NativeProcessHostAdapter,
   type NativeProcessHostAdapterService,
   type NativeProcessHostProcess,
 } from "./native-host/index.js";

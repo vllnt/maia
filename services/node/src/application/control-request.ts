@@ -10,8 +10,8 @@ import {
 import type { InvocationSessionAttachment } from "@maiaos/protocol/invocation-context-candidate";
 import { Effect } from "effect";
 
-import type { AdminMonitorService } from "../admin-monitor/service.js";
-import type { AgentDefinitionResolver } from "../agent/definition-resolver.js";
+import type { AdminMonitorService } from "../admin-monitor/index.js";
+import type { AgentDefinitionResolver } from "../agent/index.js";
 import {
   type ConnectionRequest,
   type ConnectionUsageService,
@@ -20,43 +20,45 @@ import {
 } from "../connection/index.js";
 import {
   executeExecutionRequest,
+  type ExecutionCommandRunner,
+  type ExecutionFileReader,
   type ExecutionRequest,
-} from "../execution/application.js";
-import type { ExecutionCommandRunner } from "../execution/command-runner.js";
-import type { ExecutionFileReader } from "../execution/file-reader.js";
-import { ExecutionSelection } from "../execution/service.js";
+  ExecutionSelection,
+  type ExecutionWorktreeGitAdapter,
+} from "../execution/index.js";
 import {
   attemptPlacementRequestDigest,
   sessionPlacementRequestDigest,
-} from "../execution/storage/placement-storage.js";
-import type { ExecutionWorktreeGitAdapter } from "../execution/worktree-git-adapter.js";
+} from "../execution/storage/index.js";
 import {
   executeHarnessRequest,
   type HarnessRequestServices,
-} from "../harness/application/requests.js";
-import type { CodexRuntimeProbeService } from "../harness/codex/service.js";
+} from "../harness/application/index.js";
+import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
 import type { ExecutorRuntimes } from "../harness/conversation/index.js";
-import type { InstalledHarnessScannerService } from "../harness/installed/scan.js";
-import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
-import { makePiRpcRuntimeProbeService } from "../harness/pi-rpc/runtime-probe.js";
+import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
+import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
+import { makePiRpcRuntimeProbeService } from "../harness/pi-rpc/index.js";
 import {
   executeHoldRequest,
   type HoldRequest,
   isHoldRequest,
 } from "../hold/index.js";
-import type { IntegrationAuthorizationApplication } from "../integration-authorization/application.js";
-import { executeIntegrationAuthorizationRequest } from "../integration-authorization/requests.js";
-import { executeInteractionRequest } from "../interaction/application.js";
 import {
+  executeIntegrationAuthorizationRequest,
+  type IntegrationAuthorizationApplication,
+} from "../integration-authorization/index.js";
+import {
+  executeInteractionRequest,
   type InteractionRequest,
   isInteractionRequest,
-} from "../interaction/contract.js";
+} from "../interaction/index.js";
 import {
   type InvocationAttachmentContextResolver,
   type InvocationAttachmentResolver,
   showAuthenticatedClientContext,
-} from "../invocation-context/application.js";
-import { executeOrchestrationRequest } from "../orchestration/application.js";
+} from "../invocation-context/index.js";
+import { executeOrchestrationRequest } from "../orchestration/index.js";
 import {
   executePortLeaseRequest,
   isPortLeaseRequest,
@@ -71,35 +73,41 @@ import {
   executeProjectMetadataRequest,
   executeProjectWorkspaceContainerRequest,
   executeProjectWorkspaceRequest,
-} from "../project-workspace/application/requests.js";
-import { isContainerRequest } from "../project-workspace/contract/container.js";
-import { isProjectMetadataRequest } from "../project-workspace/contract/project-metadata.js";
-import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
-import { executeProviderRequest } from "../provider/application.js";
-import type { ProviderPoolService } from "../provider/service.js";
+} from "../project-workspace/application/index.js";
+import {
+  isContainerRequest,
+  isProjectMetadataRequest,
+} from "../project-workspace/contract/index.js";
+import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import {
+  executeProviderRequest,
+  type ProviderPoolService,
+} from "../provider/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/contract.js";
+} from "../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
 import {
   endStoppedSessionRuntime,
   executeSessionRequest,
-} from "../session/application/requests.js";
+} from "../session/application/index.js";
 import {
   sessionInboxAckRequestDigest,
   sessionMessageRequestDigest,
-} from "../session/storage/mailbox/mailbox.js";
-import { executeTurnRequest } from "../session/turn/application/requests.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+} from "../session/storage/mailbox/index.js";
+import { executeTurnRequest } from "../session/turn/application/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 import {
   type ActivatedLiveTerminalRequest,
   executeLiveTerminalRequest,
-} from "../terminal/application/live-requests.js";
-import { executeTerminalRequest } from "../terminal/application/requests.js";
-import type { LiveTerminalRuntimeService } from "../terminal/live/service.js";
-import type { VoicePiRelayEffect } from "../voice/effect.js";
-import type { VoiceOrchestratorService } from "../voice/orchestrator.js";
+  executeTerminalRequest,
+} from "../terminal/application/index.js";
+import type { LiveTerminalRuntimeService } from "../terminal/live/index.js";
+import type {
+  VoiceOrchestratorService,
+  VoicePiRelayEffect,
+} from "../voice/index.js";
 
 import { NODE_FEATURE_HANDLERS } from "./feature-handlers.js";
 

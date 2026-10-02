@@ -1,6 +1,7 @@
 export { verifyProcessLaunchAuthority } from "./authority.js";
 export {
   type DarwinVouchedTargetExpectation,
+  type DarwinVouchedTargetIdentity,
   type DarwinVouchedTargetLease,
   inspectDarwinVouchedTarget,
   openDarwinVouchedTarget,

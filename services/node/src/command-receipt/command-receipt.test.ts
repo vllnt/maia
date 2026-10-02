@@ -6,14 +6,14 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { executeProjectWorkspaceRequest } from "../project-workspace/application/requests.js";
-import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
-import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
+import { executeProjectWorkspaceRequest } from "../project-workspace/application/index.js";
+import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import type { ResolvedProfilePaths } from "../runtime/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
   type PersistedCommand,
-} from "../storage/database/node-database.js";
+} from "../storage/database/index.js";
 
 const roots: string[] = [];
 

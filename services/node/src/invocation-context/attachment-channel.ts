@@ -10,9 +10,9 @@ import { Context, Effect, Layer } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
-import type { ProcessResourceOwner } from "../runtime/process/resource/contract/contract.js";
-import { invocationAttachmentProcessOwnerId } from "../runtime/process/resource/launch/invocation-attachment.js";
+} from "../runtime/errors/index.js";
+import type { ProcessResourceOwner } from "../runtime/process/resource/contract/index.js";
+import { invocationAttachmentProcessOwnerId } from "../runtime/process/resource/launch/index.js";
 
 type HandleAuthority = {
   readonly attachmentOwnerId: string;

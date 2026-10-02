@@ -11,7 +11,7 @@ import {
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import { waitForStartupPath } from "./startup-path.js";
 

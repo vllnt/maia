@@ -8,18 +8,18 @@ import type {
   PiRpcIntegrationPlanTarget,
 } from "../harness/pi-rpc/authorization/index.js";
 import {
+  PI_RPC_SESSION_PACKAGE_VERSION,
   type ResolvedPiRpcArtifact,
   resolvePiRpcArtifact,
-} from "../harness/pi-rpc/contract/artifact.js";
-import { PI_RPC_SESSION_PACKAGE_VERSION } from "../harness/pi-rpc/contract/contract.js";
+} from "../harness/pi-rpc/contract/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 import {
   hasPiRpcAuthorizationRevocation,
   processResourceManagerRevokePiRpcAuthorization,
-} from "../runtime/process/resource/contract/internal-spawn.js";
+} from "../runtime/process/resource/contract/index.js";
 
 import {
   type IntegrationAuthorizationApplication,

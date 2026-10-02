@@ -2,8 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { DateTime, Effect, type Semaphore } from "effect";
 
-import { asNodeRuntimeError } from "../runtime/errors.js";
-import { issuePreviewProof } from "../runtime/preview-proof.js";
+import { asNodeRuntimeError } from "../runtime/errors/index.js";
+import { issuePreviewProof } from "../runtime/index.js";
 
 import {
   type AgentWorkerReadBinding,

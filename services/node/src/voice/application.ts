@@ -12,9 +12,9 @@ import { Effect, Exit } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
-import { issuePreviewProof } from "../runtime/preview-proof.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+} from "../runtime/errors/index.js";
+import { issuePreviewProof } from "../runtime/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import type { VoicePiRelayEffect } from "./effect.js";
 import type { VoiceOrchestratorService } from "./orchestrator.js";

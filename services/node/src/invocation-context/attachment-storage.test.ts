@@ -2,10 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  applyMigrations,
-  configureDatabase,
-} from "../storage/schema/migrations.js";
+import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 import {
   expireInvocationSessionAttachments,

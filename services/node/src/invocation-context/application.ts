@@ -11,7 +11,7 @@ import { Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 import type { InvocationAttachmentStore } from "./attachment-channel.js";
 import { resolveAuthenticatedClientContext } from "./resolver.js";

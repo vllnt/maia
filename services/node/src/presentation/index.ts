@@ -1,4 +1,3 @@
-export type { PresentationRequest } from "./application.js";
 export {
   executePresentationRequest,
   isPresentationRequest,

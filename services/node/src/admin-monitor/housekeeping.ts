@@ -2,7 +2,7 @@ import type { ServerResponse } from "node:http";
 
 import { Effect, SynchronizedRef } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors.js";
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
 
 import type { AdminMonitorPolicy, Listener, MonitorState } from "./model.js";
 

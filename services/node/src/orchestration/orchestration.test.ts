@@ -4,9 +4,11 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, test } from "vitest";
 
-import { NodeRuntimeError } from "../runtime/errors.js";
-import { createTerminal } from "../terminal/storage/create.js";
-import { terminalCreateRequestDigest } from "../terminal/storage/request-digest.js";
+import { NodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  createTerminal,
+  terminalCreateRequestDigest,
+} from "../terminal/storage/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
 import { createOrchestrationRun } from "./storage.js";

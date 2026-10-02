@@ -5,8 +5,8 @@ import type {
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
-import { invocationAttachmentProcessOwnerId } from "../runtime/process/resource/launch/invocation-attachment.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { invocationAttachmentProcessOwnerId } from "../runtime/process/resource/launch/index.js";
 
 import {
   InvocationAttachmentChannel,

@@ -6,8 +6,8 @@ import { Clock, Effect, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
-import type { NodeDatabaseResource } from "../storage/database/node-database.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import { makeVoiceOrchestratorService } from "./orchestrator.js";
 

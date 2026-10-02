@@ -33,6 +33,7 @@ export {
   type VendorLaunchAuthorization,
 } from "./contract.js";
 export {
+  type CodexAuthorizationCleanup,
   hasAuthorizedSpawn,
   hasCodexAuthorizationRevocation,
   hasIntegrationAuthorizationRevocation,

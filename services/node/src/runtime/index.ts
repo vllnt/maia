@@ -30,4 +30,5 @@ export {
   recordTransition,
   type StartupPhase,
 } from "./observability.js";
+export { issuePreviewProof } from "./preview-proof.js";
 export { ProfilePaths, type ResolvedProfilePaths } from "./profile-paths.js";

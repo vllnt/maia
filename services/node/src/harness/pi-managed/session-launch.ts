@@ -84,7 +84,7 @@ export const resolveManagedPiWorkerArtifact = Effect.fn(
       ),
     try: async () => {
       const artifactModule =
-        await import("../../runtime/process/resource/launch/managed-pi-artifact.js");
+        await import("../../runtime/process/resource/launch/index.js");
       return artifactModule.inspectManagedPiWorkerArtifact({
         entryPath: fileURLToPath(
           import.meta.resolve("@maiaos/agent/managed-worker"),

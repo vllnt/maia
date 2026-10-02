@@ -1,4 +1,5 @@
 export {
+  type DatabaseHealth,
   NodeDatabase,
   nodeDatabaseInternals,
   type NodeDatabaseResource,

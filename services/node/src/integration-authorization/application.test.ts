@@ -13,13 +13,13 @@ import {
 import { Effect, Ref } from "effect";
 import { expect } from "vitest";
 
+import type { ResolvedProfilePaths } from "../runtime/index.js";
 import {
   processResourceManagerRevokeIntegrationAuthorization,
   type ProcessResourceManagerWithIntegrationRevocation,
-} from "../runtime/process/resource/contract/internal-spawn.js";
-import { unavailableProcessResourceManagerHealth } from "../runtime/process/resource/health.js";
-import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
-import { nodeDatabaseInternals } from "../storage/database/node-database.js";
+} from "../runtime/process/resource/contract/index.js";
+import { unavailableProcessResourceManagerHealth } from "../runtime/process/resource/index.js";
+import { nodeDatabaseInternals } from "../storage/database/index.js";
 
 import {
   applyVendorIntegration,

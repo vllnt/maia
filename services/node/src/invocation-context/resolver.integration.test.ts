@@ -4,12 +4,9 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
-import { invocationAttachmentProcessOwnerId } from "../runtime/process/resource/launch/invocation-attachment.js";
-import {
-  applyMigrations,
-  configureDatabase,
-} from "../storage/schema/migrations.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { invocationAttachmentProcessOwnerId } from "../runtime/process/resource/launch/index.js";
+import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 import { makeInvocationAttachmentContextResolver } from "./application.js";
 import { InvocationAttachmentChannel } from "./attachment-channel.js";

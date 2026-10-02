@@ -1,6 +1,6 @@
 import { Context, type Effect } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors.js";
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
 
 export type VoicePiRelayDispatch = {
   readonly body: string;
