@@ -346,8 +346,8 @@ mechanical check, not a document.
 5.0.1. Every package builds and tests green, registry parity has 0 findings
 and the protocol public export snapshot is unchanged. The CLI standalone grows
 from 259,700 to 279,060 bytes under a ceiling raised to 277 KiB, the Node
-executable from 3,006,405 to 3,036,859 bytes, and the client web entry by
-81,447 bytes (62,090 after the Lucide removal below).
+executable from 3,006,405 to 3,037,262 bytes, and the client web entry by
+81,447 bytes (62,147 after the Lucide removal below).
 
 **DEP1, first wave (2 October 2026).** Removed `typebox` (agent),
 `@tailwindcss/typography`, `@mdx-js/react`, `postcss` and `autoprefixer`
