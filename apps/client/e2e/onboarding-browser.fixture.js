@@ -42,9 +42,8 @@
     },
   ];
   const SUMMARY = {
-    bySource: { claude: 2, codex: 1, t3: 0 },
-    excluded: { maiaOwned: 1, outsideRoots: 0, subagent: 0, t3Unverified: 0 },
-    inSeveralSources: 0,
+    bySource: { claude: 2, codex: 1 },
+    excluded: { maiaOwned: 1, outsideRoots: 0, subagent: 0 },
     orphaned: 0,
     total: 3,
   };

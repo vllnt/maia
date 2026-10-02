@@ -25,7 +25,7 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       agent: false,
-      cli: "maia [--json] [--profile <name>] import scan [--source claude,codex,t3] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
+      cli: "maia [--json] [--profile <name>] import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

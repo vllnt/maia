@@ -116,9 +116,8 @@ const scan = (request: ScriptedRequest, registered: boolean) => {
     sourceErrors: [],
     sources: ["claude", "codex"],
     summary: {
-      bySource: { claude: 2, codex: 2, t3: 0 },
-      excluded: { maiaOwned: 1, outsideRoots: 0, subagent: 0, t3Unverified: 0 },
-      inSeveralSources: 0,
+      bySource: { claude: 2, codex: 2 },
+      excluded: { maiaOwned: 1, outsideRoots: 0, subagent: 0 },
       orphaned: 1,
       total: 4,
     },
