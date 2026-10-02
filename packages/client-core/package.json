@@ -56,6 +56,10 @@
     "./workspace-scope": {
       "types": "./dist/workspace-scope/index.d.ts",
       "import": "./dist/workspace-scope/index.js"
+    },
+    "./session-view": {
+      "types": "./dist/session-view/index.d.ts",
+      "import": "./dist/session-view/index.js"
     }
   },
   "files": [

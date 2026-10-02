@@ -3,9 +3,10 @@ import test from "node:test";
 
 import { Effect } from "effect";
 
+import { makeFakeNode } from "../testing/fake-node.js";
+
 import { searchLauncher } from "./launcher.js";
 import { loadPortfolioIndex } from "./portfolio-index.js";
-import { makeFakeNode } from "./testing/fake-node.js";
 
 void test("ranks commands, scopes, Projects and in-scope Sessions by exact ID", () =>
   Effect.runPromise(

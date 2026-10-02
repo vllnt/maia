@@ -3,13 +3,14 @@ import test from "node:test";
 
 import { Effect } from "effect";
 
+import { makeFakeNode } from "../testing/fake-node.js";
+
 import { loadPortfolioIndex } from "./portfolio-index.js";
 import {
   initialPortfolioList,
   projectPortfolioList,
   reducePortfolioList,
 } from "./portfolio-list.js";
-import { makeFakeNode } from "./testing/fake-node.js";
 
 void test("filters by scope, state and text and pages newest first", () =>
   Effect.runPromise(

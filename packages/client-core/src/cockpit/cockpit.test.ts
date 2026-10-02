@@ -6,9 +6,9 @@ import { TestClock } from "effect/testing";
 
 import { makeNodeRegistry } from "../node-registry/index.js";
 import { type NodeChange, NodeChanges } from "../presentation/index.js";
+import { makeFakeNode } from "../testing/fake-node.js";
 
 import { type CockpitState, makeCockpit } from "./cockpit.js";
-import { makeFakeNode } from "./testing/fake-node.js";
 
 const fixture = {
   projectsPerWorkspace: 2,

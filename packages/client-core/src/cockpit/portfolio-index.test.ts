@@ -3,8 +3,9 @@ import test from "node:test";
 
 import { Effect } from "effect";
 
+import { makeFakeNode } from "../testing/fake-node.js";
+
 import { applySessions, loadPortfolioIndex } from "./portfolio-index.js";
-import { makeFakeNode } from "./testing/fake-node.js";
 
 const fixture = {
   projectsPerWorkspace: 3,

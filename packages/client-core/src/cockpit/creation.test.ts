@@ -4,6 +4,8 @@ import test from "node:test";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 
+import { makeFakeNode } from "../testing/fake-node.js";
+
 import {
   type CreationDraft,
   type CreationOutcome,
@@ -11,7 +13,6 @@ import {
   MAX_CREATION_BATCH,
   previewDigest,
 } from "./creation.js";
-import { makeFakeNode } from "./testing/fake-node.js";
 
 const fixture = {
   connections: 2,

@@ -7,7 +7,7 @@ import {
   type Turn,
 } from "@maiaos/sdk";
 
-import type { NodeChange } from "../../presentation/index.js";
+import type { NodeChange } from "../presentation/index.js";
 
 export type FakeRuntime = NonNullable<SessionObservation["runtime"]>;
 
@@ -293,6 +293,84 @@ const send = (state: State, parameters: Parameters) =>
     };
   });
 
+const turnsOf = (state: State, sessionId: string): readonly Turn[] =>
+  [...state.turns.values()].filter((turn) => turn.sessionId === sessionId);
+
+const turnEvent = (turn: Turn, index: number) => ({
+  commandId: `command_${turn.id}`,
+  eventType: "turn.queued",
+  globalCursor: String(index + 1),
+  payload: { inputDigest: "a".repeat(64), turnId: turn.id },
+  recordedAt: at,
+  schemaVersion: 4,
+  sessionCursor: String(index + 1),
+  sessionId: turn.sessionId,
+});
+
+/** One `turn.queued` event per turn, at session cursors 1, 2, 3 and on. */
+const listEvents = (state: State, parameters: Parameters) => {
+  const sessionId = text(parameters, "sessionId");
+  const events = turnsOf(state, sessionId).map(turnEvent);
+  const after = Number(text(parameters, "afterSessionCursor"));
+  const items = events.slice(after, after + Number(parameters.limit));
+  const last = after + items.length;
+  return {
+    headSessionCursor: String(events.length),
+    items,
+    method: "session.events.list",
+    ...(last < events.length ? { nextSessionCursor: String(last) } : {}),
+    sessionId,
+  };
+};
+
+const turnAt = (state: State, parameters: Parameters): Turn => {
+  const turn = state.turns.get(text(parameters, "turnId"));
+  if (turn === undefined) throw new Refusal("not_found");
+  return turn;
+};
+
+const interruptTurn = (state: State, parameters: Parameters) =>
+  once(state, parameters, () => {
+    const turn = turnAt(state, parameters);
+    if (turn.revision !== parameters.expectedRevision)
+      throw new Refusal("storage_conflict");
+    const interrupted: Turn = {
+      ...turn,
+      revision: String(Number(turn.revision) + 1),
+      state: "interrupted",
+    };
+    state.turns.set(turn.id, interrupted);
+    const target = {
+      id: turn.id,
+      revision: interrupted.revision,
+      type: "turn",
+    };
+    return {
+      method: "turn.interrupt",
+      receipt: receiptFor(parameters, "turn.interrupt", target),
+      turn: interrupted,
+    };
+  });
+
+const waitTurns = (state: State, parameters: Parameters) => {
+  const ids = parameters.turnIds;
+  const turns = (Array.isArray(ids) ? ids : []).flatMap((id) => {
+    const turn = state.turns.get(String(id));
+    return turn === undefined ? [] : [turn];
+  });
+  return {
+    method: "turn.wait",
+    satisfied: turns.some((turn) => turn.state === "completed"),
+    turns: turns.map((turn) => ({
+      id: turn.id,
+      revision: turn.revision,
+      sessionId: turn.sessionId,
+      state: turn.state,
+      updatedAt: turn.updatedAt,
+    })),
+  };
+};
+
 const showContainer = (state: State, parameters: Parameters) => {
   const index = Number(text(parameters, "containerId").split("_")[1]);
   const { projectsPerWorkspace } = state.fixture;
@@ -348,6 +426,7 @@ const handlers = new Map<string, Handler>([
   ],
   ["container.show", showContainer],
   ["session.create", create],
+  ["session.events.list", listEvents],
   ["session.list", listSessions],
   ["session.observe", observeSessions],
   [
@@ -359,7 +438,16 @@ const handlers = new Map<string, Handler>([
   ],
   ["session.start", start],
   ["session.stop", stop],
+  ["turn.interrupt", interruptTurn],
   ["turn.send", send],
+  [
+    "turn.show",
+    (state, parameters) => ({
+      method: "turn.show",
+      turn: turnAt(state, parameters),
+    }),
+  ],
+  ["turn.wait", waitTurns],
 ]);
 
 const respond = (messageId: string, payload: unknown) => ({

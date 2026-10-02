@@ -9,7 +9,7 @@ export {
   MAX_ATTENTION_ITEMS,
 } from "./attention.js";
 export type { CockpitClient, CockpitErrorReason } from "./client.js";
-export { CockpitError } from "./client.js";
+export { CockpitError, mutate, read } from "./client.js";
 export type {
   Cockpit,
   CockpitDependencies,
