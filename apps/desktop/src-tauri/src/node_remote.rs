@@ -1,0 +1,1369 @@
+//! Remote Nodes over the SSH stdio bridge.
+//!
+//! The renderer names a remote Node only by its registered name. Rust reads
+//! the host, profile, root and launcher from the local Node's
+//! `node.remote.list`, runs `ssh` with the SDK's hardened options and speaks
+//! the protocol's bridge frames (`maia.node.stdio/v1`) over its standard
+//! streams, like `maia --node <name>`. Desktop stores no remote credential:
+//! `maia-node bridge` on the host adds the remote Node's own bearer. One
+//! bridge serves each Node; it opens on the first request and closes when
+//! idle.
+
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    io::{BufRead, BufReader, Read, Write},
+    path::{Path, PathBuf},
+    process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio},
+    sync::{mpsc, Arc, Condvar, Mutex, MutexGuard},
+    thread,
+    time::{Duration, Instant},
+};
+
+use crate::node_bridge::{
+    correlated_response_ok, outcome_unknown, read_local_node, remaining, valid_profile_name,
+    ActiveRequest, AdmittedRequest, BridgeError, BridgeErrorReason,
+};
+
+/// The system ssh, never one found on a renderer-influenced `PATH`.
+const SSH_PROGRAM: &str = "/usr/bin/ssh";
+const BRIDGE_PROTOCOL: &str = "maia.node.stdio/v1";
+/// One Node API body (1 MiB) plus the frame wrapper, as in the protocol.
+const MAX_BRIDGE_FRAME_BYTES: usize = 1_048_576 + 64 * 1_024;
+/// The bridge server's own admission limit.
+const MAX_BRIDGE_IN_FLIGHT: usize = 8;
+const HELLO_DEADLINE: Duration = Duration::from_secs(30);
+const IDLE_CLOSE: Duration = Duration::from_secs(300);
+/// A bridge that failed is not reopened sooner, so a dead host costs one
+/// ssh process per interval, whatever the renderer sends.
+const RETRY_AFTER: Duration = Duration::from_secs(5);
+const SUPERVISION_TICK: Duration = Duration::from_secs(1);
+const CANCEL_POLL: Duration = Duration::from_millis(100);
+const STDERR_TAIL_BYTES: usize = 512;
+const MAX_REASON_CHARS: usize = 240;
+const MAX_NAME_BYTES: usize = 63;
+const MAX_HOST_BYTES: usize = 253;
+const MAX_PATH_BYTES: usize = 513;
+const MAX_SEGMENT_BYTES: usize = 128;
+
+/// The SDK's `SSH_OPTIONS` (`@maiaos/sdk/node`): batch mode, a connection of
+/// its own and nothing forwarded, environment variables included.
+const SSH_OPTIONS: [&str; 26] = [
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=15",
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ServerAliveCountMax=4",
+    "-o",
+    "ForwardAgent=no",
+    "-o",
+    "ForwardX11=no",
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "GSSAPIDelegateCredentials=no",
+    "-o",
+    "PermitLocalCommand=no",
+    "-o",
+    "Tunnel=no",
+    "-o",
+    "ControlMaster=no",
+    "-o",
+    "ControlPath=none",
+    "-o",
+    "SendEnv=-*",
+];
+
+/// The SDK's `REMOTE_BOOTSTRAP`: whatever the login shell, it receives one
+/// single-quoted word and a base64 word it cannot reinterpret.
+const REMOTE_BOOTSTRAP: &str = r#"eval "$(printf %s "$1" | base64 -d)""#;
+
+/// Which Node one renderer request addresses.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum NodeTarget {
+    Local,
+    Remote(String),
+}
+
+impl NodeTarget {
+    /// `local` (or nothing) or `remote:<registered name>`; never a host.
+    pub(crate) fn parse(value: Option<&str>) -> Result<Self, BridgeError> {
+        match value {
+            None | Some("local") => Ok(Self::Local),
+            Some(value) => value
+                .strip_prefix("remote:")
+                .filter(|name| valid_node_name(name))
+                .map(|name| Self::Remote(name.to_owned()))
+                .ok_or_else(|| {
+                    BridgeError::new(
+                        BridgeErrorReason::RequestDenied,
+                        "The node bridge target must be local or a registered Node name.",
+                    )
+                }),
+        }
+    }
+
+    /// The key that bounds concurrent requests per Node.
+    pub(crate) fn key(&self) -> String {
+        match self {
+            Self::Local => "local".to_owned(),
+            Self::Remote(name) => format!("remote:{name}"),
+        }
+    }
+}
+
+/// A remote Node exactly as the local Node registered it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct RemoteTarget {
+    pub(crate) host: String,
+    pub(crate) launcher_path: String,
+    pub(crate) name: String,
+    pub(crate) profile: String,
+    pub(crate) revision: String,
+    pub(crate) root: String,
+}
+
+impl RemoteTarget {
+    /// How the native sheet names this Node.
+    pub(crate) fn label(&self) -> String {
+        format!(
+            "{} (over SSH to {}, profile {})",
+            self.name, self.host, self.profile
+        )
+    }
+
+    /// `ssh <options> -T -- <host> sh -c '<bootstrap>' maia-remote <base64>`,
+    /// the SDK's `sshCommandArguments` with `bridgeScript(launcherPath)`. The
+    /// host follows `--`, so it can never become an option.
+    fn ssh_arguments(&self) -> Vec<String> {
+        let script = format!("exec {}", shell_quote(&self.launcher_path));
+        SSH_OPTIONS
+            .iter()
+            .map(|option| (*option).to_owned())
+            .chain([
+                "-T".to_owned(),
+                "--".to_owned(),
+                self.host.clone(),
+                "sh".to_owned(),
+                "-c".to_owned(),
+                shell_quote(REMOTE_BOOTSTRAP),
+                "maia-remote".to_owned(),
+                base64(script.as_bytes()),
+            ])
+            .collect()
+    }
+}
+
+fn valid_node_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= MAX_NAME_BYTES
+        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-')
+}
+
+/// The protocol's SSH host grammar: no leading `-`, no space or shell syntax.
+fn valid_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= MAX_HOST_BYTES
+        && !host.starts_with('-')
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'@' | b'-'))
+}
+
+/// An absolute path whose segments are plain names (no `.`, `..` or `//`).
+fn plain_absolute_path(path: &str) -> bool {
+    path.len() <= MAX_PATH_BYTES
+        && path.strip_prefix('/').is_some_and(|rest| {
+            rest.split('/').all(|segment| {
+                !segment.is_empty()
+                    && segment.len() <= MAX_SEGMENT_BYTES
+                    && segment != "."
+                    && segment != ".."
+                    && segment.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+                    })
+            })
+        })
+}
+
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', r#"'\''"#))
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let value = chunk
+            .iter()
+            .enumerate()
+            .fold(0_u32, |value, (index, byte)| {
+                value | (u32::from(*byte) << (16 - 8 * index))
+            });
+        for index in 0..4 {
+            encoded.push(if index <= chunk.len() {
+                char::from(ALPHABET[((value >> (18 - 6 * index)) & 63) as usize])
+            } else {
+                '='
+            });
+        }
+    }
+    encoded
+}
+
+/// Printable ASCII only, bounded: ssh and host text reaches the renderer.
+fn plain_reason(text: &str) -> String {
+    text.trim()
+        .chars()
+        .take(MAX_REASON_CHARS)
+        .map(|character| {
+            if character == ' ' || character.is_ascii_graphic() {
+                character
+            } else {
+                '?'
+            }
+        })
+        .collect()
+}
+
+fn unreachable(reason: &str) -> BridgeError {
+    BridgeError::with_detail(
+        BridgeErrorReason::NodeUnreachable,
+        "The remote Maia Node is unreachable.",
+        plain_reason(reason),
+    )
+}
+
+fn transport_unavailable() -> BridgeError {
+    BridgeError::new(
+        BridgeErrorReason::TransportFailed,
+        "The remote node bridge state is unavailable.",
+    )
+}
+
+/// The registered Node `name`, from the local Node's `node.remote.list`
+/// response. Every field Rust uses is checked again here; a Node that is not
+/// `ready` is unreachable.
+pub(crate) fn select_remote(response: &Value, name: &str) -> Result<RemoteTarget, BridgeError> {
+    let payload = &response["payload"];
+    if payload["ok"] != Value::Bool(true) || payload["result"]["method"] != "node.remote.list" {
+        return Err(unreachable("The local Node did not list its remote Nodes."));
+    }
+    let record = payload["result"]["nodes"]
+        .as_array()
+        .and_then(|nodes| nodes.iter().find(|node| node["name"] == name))
+        .ok_or_else(|| unreachable("No remote Node has this name; see maia node list."))?;
+    let text = |key: &str| record[key].as_str().unwrap_or_default().to_owned();
+    let state = text("state");
+    if state != "ready" {
+        return Err(unreachable(&format!("It is {state}, not ready.")));
+    }
+    let target = RemoteTarget {
+        host: text("host"),
+        launcher_path: text("launcherPath"),
+        name: name.to_owned(),
+        profile: text("profile"),
+        revision: text("revision"),
+        root: text("root"),
+    };
+    let valid = valid_host(&target.host)
+        && plain_absolute_path(&target.launcher_path)
+        && plain_absolute_path(&target.root)
+        && valid_profile_name(&target.profile)
+        && !target.revision.is_empty()
+        && target.revision.bytes().all(|byte| byte.is_ascii_digit());
+    if !valid {
+        return Err(BridgeError::new(
+            BridgeErrorReason::DiscoveryInvalid,
+            "The registered remote Node record is invalid.",
+        ));
+    }
+    Ok(target)
+}
+
+/// Reads the registry of the local Node with Desktop's own credential.
+pub(crate) async fn resolve_remote(
+    descriptor_path: &Path,
+    name: &str,
+) -> Result<RemoteTarget, BridgeError> {
+    let response = read_local_node(
+        descriptor_path,
+        "desktop_remote_node_list",
+        "node.remote.list",
+    )
+    .await?;
+    select_remote(&response, name)
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Timing {
+    hello: Duration,
+    idle: Duration,
+    retry_after: Duration,
+    tick: Duration,
+}
+
+const TIMING: Timing = Timing {
+    hello: HELLO_DEADLINE,
+    idle: IDLE_CLOSE,
+    retry_after: RETRY_AFTER,
+    tick: SUPERVISION_TICK,
+};
+
+enum Phase {
+    Connecting,
+    Ready,
+    Closed {
+        at: Instant,
+        reason: String,
+        retry_later: bool,
+    },
+}
+
+enum FrameOutcome {
+    Failure {
+        code: String,
+        remote: Option<String>,
+    },
+    Response(Value),
+}
+
+type Pending = HashMap<String, mpsc::Sender<FrameOutcome>>;
+
+/// One ssh process speaking the bridge frames to one remote Node.
+struct Bridge {
+    changed: Condvar,
+    child: Mutex<Option<Child>>,
+    last_used: Mutex<Instant>,
+    opened_at: Instant,
+    pending: Mutex<Pending>,
+    phase: Mutex<Phase>,
+    stderr_tail: Mutex<String>,
+    stdin: Mutex<Option<ChildStdin>>,
+    target: RemoteTarget,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>, BridgeError> {
+    mutex.lock().map_err(|_| transport_unavailable())
+}
+
+impl Bridge {
+    fn new(target: RemoteTarget) -> Self {
+        Self {
+            changed: Condvar::new(),
+            child: Mutex::new(None),
+            last_used: Mutex::new(Instant::now()),
+            opened_at: Instant::now(),
+            pending: Mutex::new(HashMap::new()),
+            phase: Mutex::new(Phase::Connecting),
+            stderr_tail: Mutex::new(String::new()),
+            stdin: Mutex::new(None),
+            target,
+        }
+    }
+
+    /// Ends the bridge once: ssh is stopped and every waiting request learns
+    /// that its answer will not come.
+    fn close(&self, reason: &str, retry_later: bool) {
+        {
+            let Ok(mut phase) = self.phase.lock() else {
+                return;
+            };
+            if matches!(*phase, Phase::Closed { .. }) {
+                return;
+            }
+            *phase = Phase::Closed {
+                at: Instant::now(),
+                reason: plain_reason(reason),
+                retry_later,
+            };
+        }
+        self.changed.notify_all();
+        if let Ok(mut stdin) = self.stdin.lock() {
+            stdin.take();
+        }
+        if let Ok(mut child) = self.child.lock() {
+            if let Some(mut child) = child.take() {
+                stop_process_group(&mut child);
+            }
+        }
+        if let Ok(mut pending) = self.pending.lock() {
+            pending.clear();
+        }
+    }
+
+    fn is_closed(&self) -> bool {
+        self.phase
+            .lock()
+            .map_or(true, |phase| matches!(*phase, Phase::Closed { .. }))
+    }
+
+    /// Why a failed bridge may not reopen yet, if so.
+    fn refusal(&self, retry_after: Duration) -> Option<String> {
+        let phase = self.phase.lock().ok()?;
+        match &*phase {
+            Phase::Closed {
+                at,
+                reason,
+                retry_later: true,
+            } if at.elapsed() < retry_after => Some(reason.clone()),
+            _ => None,
+        }
+    }
+
+    /// Waits for the ready frame until `deadline`; a cancelled request stops
+    /// waiting within `CANCEL_POLL`.
+    fn await_ready(&self, deadline: Instant, active: &ActiveRequest) -> Result<(), BridgeError> {
+        let mut phase = locked(&self.phase)?;
+        loop {
+            match &*phase {
+                Phase::Ready => return Ok(()),
+                Phase::Closed { reason, .. } => return Err(unreachable(reason)),
+                Phase::Connecting => {}
+            }
+            active.ensure_before_dispatch()?;
+            let now = Instant::now();
+            if now >= deadline {
+                return Err(BridgeError::with_detail(
+                    BridgeErrorReason::NodeConnecting,
+                    "The remote Maia Node is still connecting.",
+                    plain_reason(&format!("Connecting to {} over SSH.", self.target.host)),
+                ));
+            }
+            phase = self
+                .changed
+                .wait_timeout(phase, (deadline - now).min(CANCEL_POLL))
+                .map_err(|_| transport_unavailable())?
+                .0;
+        }
+    }
+
+    fn reserve(&self, message_id: &str) -> Result<mpsc::Receiver<FrameOutcome>, BridgeError> {
+        if !matches!(*locked(&self.phase)?, Phase::Ready) {
+            return Err(unreachable("The bridge closed."));
+        }
+        let mut pending = locked(&self.pending)?;
+        if pending.contains_key(message_id) {
+            return Err(BridgeError::new(
+                BridgeErrorReason::RequestDenied,
+                "A bridged request with this message ID is already in flight.",
+            ));
+        }
+        if pending.len() >= MAX_BRIDGE_IN_FLIGHT {
+            return Err(BridgeError::new(
+                BridgeErrorReason::Saturated,
+                "The remote node bridge reached its concurrency bound.",
+            ));
+        }
+        let (sender, receiver) = mpsc::channel();
+        pending.insert(message_id.to_owned(), sender);
+        Ok(receiver)
+    }
+
+    fn forget(&self, message_id: &str) {
+        if let Ok(mut pending) = self.pending.lock() {
+            pending.remove(message_id);
+        }
+    }
+
+    fn touch(&self) {
+        if let Ok(mut last_used) = self.last_used.lock() {
+            *last_used = Instant::now();
+        }
+    }
+
+    /// Writes one request frame. Nothing written is a plain transport
+    /// failure; a broken write may have delivered the frame.
+    fn write_frame(&self, envelope: &Value) -> Result<(), BridgeError> {
+        let mut frame = serde_json::to_vec(&json!({ "envelope": envelope, "type": "request" }))
+            .map_err(|_| transport_unavailable())?;
+        frame.push(b'\n');
+        let mut stdin = locked(&self.stdin)?;
+        let Some(writer) = stdin.as_mut() else {
+            return Err(BridgeError::new(
+                BridgeErrorReason::TransportFailed,
+                "The remote node bridge closed before the request was sent.",
+            ));
+        };
+        if writer
+            .write_all(&frame)
+            .and_then(|()| writer.flush())
+            .is_err()
+        {
+            drop(stdin);
+            self.close("The bridge stopped accepting requests.", true);
+            return Err(outcome_unknown());
+        }
+        Ok(())
+    }
+
+    fn accept_frame(&self, line: &[u8]) -> Result<(), String> {
+        let frame: Value = serde_json::from_slice(line)
+            .map_err(|_| "The bridge sent an invalid frame.".to_owned())?;
+        let connecting = matches!(
+            *self.phase.lock().map_err(|_| String::new())?,
+            Phase::Connecting
+        );
+        if connecting {
+            self.accept_hello(&frame)?;
+            if let Ok(mut phase) = self.phase.lock() {
+                if matches!(*phase, Phase::Connecting) {
+                    *phase = Phase::Ready;
+                }
+            }
+            self.touch();
+            self.changed.notify_all();
+            return Ok(());
+        }
+        self.settle(&frame)
+    }
+
+    fn accept_hello(&self, frame: &Value) -> Result<(), String> {
+        if frame["protocol"] != BRIDGE_PROTOCOL {
+            return Err("The bridge speaks another protocol.".to_owned());
+        }
+        if frame["type"] == "unavailable" {
+            return Err(frame["message"]
+                .as_str()
+                .unwrap_or("The remote Node is unavailable.")
+                .to_owned());
+        }
+        let status = &frame["status"];
+        let greeted = frame["type"] == "ready"
+            && frame["version"]
+                .as_str()
+                .is_some_and(|version| !version.is_empty())
+            && status["method"] == "node.status"
+            && status["lifecycle"] == "ready"
+            && status["instanceId"]
+                .as_str()
+                .is_some_and(|id| !id.is_empty());
+        if !greeted {
+            return Err("The bridge greeted without a valid node.status.".to_owned());
+        }
+        if status["profile"] != self.target.profile.as_str() {
+            return Err("The bridge answers for another profile.".to_owned());
+        }
+        Ok(())
+    }
+
+    fn settle(&self, frame: &Value) -> Result<(), String> {
+        let (key, outcome) = match frame["type"].as_str() {
+            Some("response") => (
+                frame["envelope"]["correlationId"].as_str(),
+                FrameOutcome::Response(frame["envelope"].clone()),
+            ),
+            Some("failure") => (
+                frame["messageId"].as_str(),
+                FrameOutcome::Failure {
+                    code: frame["code"].as_str().unwrap_or_default().to_owned(),
+                    remote: frame["remoteError"]["code"].as_str().map(str::to_owned),
+                },
+            ),
+            _ => (None, FrameOutcome::Response(Value::Null)),
+        };
+        let key = key.ok_or_else(|| "The bridge sent an invalid frame.".to_owned())?;
+        let sender = self.pending.lock().map_err(|_| String::new())?.remove(key);
+        if let Some(sender) = sender {
+            let _ = sender.send(outcome);
+        }
+        Ok(())
+    }
+
+    /// The last line ssh or the host printed, if any.
+    fn stderr_reason(&self) -> Option<String> {
+        let tail = self.stderr_tail.lock().ok()?;
+        tail.lines()
+            .rev()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(plain_reason)
+    }
+}
+
+/// ssh runs in a process group of its own; the whole group stops, so no
+/// helper it started (a `ProxyCommand`, say) outlives the bridge. The child
+/// is not reaped before the signal, so its group ID cannot have been reused.
+fn stop_process_group(child: &mut Child) {
+    #[cfg(unix)]
+    if let Ok(group) = libc::pid_t::try_from(child.id()) {
+        // SAFETY: kill(2) with a negative ID signals our own unreaped child's group.
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn read_frames(bridge: &Bridge, stdout: ChildStdout, stderr_done: &mpsc::Receiver<()>) {
+    let mut reader = BufReader::new(stdout);
+    let failure = loop {
+        let mut line = Vec::new();
+        let limit = (MAX_BRIDGE_FRAME_BYTES + 1) as u64;
+        match Read::by_ref(&mut reader)
+            .take(limit)
+            .read_until(b'\n', &mut line)
+        {
+            Ok(0) | Err(_) => break None,
+            Ok(_) if !line.ends_with(b"\n") => {
+                break Some(if line.len() > MAX_BRIDGE_FRAME_BYTES {
+                    "The bridge sent an oversized frame.".to_owned()
+                } else {
+                    "The bridge ended inside a frame.".to_owned()
+                })
+            }
+            Ok(_) => {
+                if let Err(reason) = bridge.accept_frame(&line) {
+                    break Some(reason);
+                }
+            }
+        }
+    };
+    // ssh prints why it failed just before it exits.
+    let _ = stderr_done.recv_timeout(Duration::from_millis(500));
+    let reason = failure
+        .or_else(|| bridge.stderr_reason())
+        .unwrap_or_else(|| "The bridge closed.".to_owned());
+    bridge.close(&reason, true);
+}
+
+fn keep_stderr_tail(bridge: Arc<Bridge>, mut stderr: ChildStderr) -> mpsc::Receiver<()> {
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        let mut chunk = [0_u8; 512];
+        while let Ok(read) = stderr.read(&mut chunk) {
+            if read == 0 {
+                break;
+            }
+            if let Ok(mut tail) = bridge.stderr_tail.lock() {
+                tail.push_str(&String::from_utf8_lossy(&chunk[..read]));
+                let excess = tail.len().saturating_sub(STDERR_TAIL_BYTES);
+                let cut = (excess..=tail.len())
+                    .find(|index| tail.is_char_boundary(*index))
+                    .unwrap_or(tail.len());
+                tail.drain(..cut);
+            }
+        }
+        let _ = done.send(());
+    });
+    finished
+}
+
+/// Closes a bridge that never greeted, or one idle with nothing in flight.
+fn supervise(bridge: &Bridge, timing: Timing) {
+    loop {
+        thread::sleep(timing.tick);
+        let idle = bridge
+            .pending
+            .lock()
+            .is_ok_and(|pending| pending.is_empty())
+            && bridge
+                .last_used
+                .lock()
+                .is_ok_and(|used| used.elapsed() >= timing.idle);
+        let close = match bridge.phase.lock().as_deref() {
+            Ok(Phase::Closed { .. }) | Err(_) => return,
+            Ok(Phase::Connecting) => (bridge.opened_at.elapsed() >= timing.hello)
+                .then_some(("The bridge did not greet in time.", true)),
+            Ok(Phase::Ready) => idle.then_some(("Closed after being idle.", false)),
+        };
+        if let Some((reason, retry_later)) = close {
+            bridge.close(reason, retry_later);
+            return;
+        }
+    }
+}
+
+struct Supervisor {
+    bridges: Mutex<HashMap<String, Arc<Bridge>>>,
+    ssh_program: PathBuf,
+    timing: Timing,
+}
+
+impl Supervisor {
+    fn spawn(&self, target: RemoteTarget) -> Arc<Bridge> {
+        let bridge = Arc::new(Bridge::new(target));
+        let mut command = Command::new(&self.ssh_program);
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let spawned = command
+            .args(bridge.target.ssh_arguments())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        let mut child = match spawned {
+            Ok(child) => child,
+            Err(_) => {
+                bridge.close("ssh could not start.", true);
+                return bridge;
+            }
+        };
+        let (Some(stdin), Some(stdout), Some(stderr)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
+            stop_process_group(&mut child);
+            bridge.close("ssh could not start.", true);
+            return bridge;
+        };
+        if let (Ok(mut slot), Ok(mut process)) = (bridge.stdin.lock(), bridge.child.lock()) {
+            *slot = Some(stdin);
+            *process = Some(child);
+        }
+        let stderr_done = keep_stderr_tail(Arc::clone(&bridge), stderr);
+        let reader = Arc::clone(&bridge);
+        thread::spawn(move || read_frames(&reader, stdout, &stderr_done));
+        let watched = Arc::clone(&bridge);
+        let timing = self.timing;
+        thread::spawn(move || supervise(&watched, timing));
+        bridge
+    }
+
+    /// The open bridge to `target`, opening one if needed, once it greeted.
+    fn bridge(
+        &self,
+        target: &RemoteTarget,
+        deadline: Instant,
+        active: &ActiveRequest,
+    ) -> Result<Arc<Bridge>, BridgeError> {
+        let bridge = {
+            let mut bridges = locked(&self.bridges)?;
+            let current = bridges.get(&target.name).cloned();
+            match current {
+                Some(bridge) if bridge.target == *target && !bridge.is_closed() => bridge,
+                current => {
+                    if let Some(previous) = current {
+                        if previous.target == *target {
+                            if let Some(reason) = previous.refusal(self.timing.retry_after) {
+                                return Err(unreachable(&reason));
+                            }
+                        }
+                        previous.close("The registered Node changed.", false);
+                    }
+                    let bridge = self.spawn(target.clone());
+                    bridges.insert(target.name.clone(), Arc::clone(&bridge));
+                    bridge
+                }
+            }
+        };
+        bridge.await_ready(deadline, active)?;
+        Ok(bridge)
+    }
+
+    /// One request over the bridge, from readiness to its correlated answer.
+    fn exchange(
+        &self,
+        target: &RemoteTarget,
+        envelope: &Value,
+        request: &AdmittedRequest,
+        deadline: Instant,
+        sent: &Mutex<Option<Arc<Bridge>>>,
+    ) -> Result<Value, BridgeError> {
+        let bridge = self.bridge(target, deadline, request.active())?;
+        let message_id = envelope["messageId"].as_str().unwrap_or_default();
+        *locked(sent)? = Some(Arc::clone(&bridge));
+        let receiver = bridge.reserve(message_id)?;
+        let dispatched = remaining(deadline, false)
+            .and_then(|_| request.begin_dispatch())
+            .and_then(|()| bridge.write_frame(envelope));
+        if let Err(error) = dispatched {
+            bridge.forget(message_id);
+            return Err(error);
+        }
+        bridge.touch();
+        let outcome = remaining(deadline, true)
+            .and_then(|wait| receiver.recv_timeout(wait).map_err(|_| outcome_unknown()));
+        bridge.forget(message_id);
+        bridge.touch();
+        match outcome? {
+            FrameOutcome::Response(response) => correlated_response_ok(&response, envelope)
+                .map(|_| response)
+                .ok_or_else(outcome_unknown),
+            FrameOutcome::Failure { code, remote } => Err(failure_error(&code, remote.as_deref())),
+        }
+    }
+}
+
+/// A bridge failure frame: refusals the bridge answered without forwarding
+/// stay definite; anything else may have reached the Node.
+fn failure_error(code: &str, remote: Option<&str>) -> BridgeError {
+    match (code, remote) {
+        ("saturated", _) => BridgeError::new(
+            BridgeErrorReason::Saturated,
+            "The remote node bridge reached its concurrency bound.",
+        ),
+        ("invalid_request", _) => BridgeError::new(
+            BridgeErrorReason::RequestDenied,
+            "The remote node bridge refused the request.",
+        ),
+        (_, Some("authentication_failed")) => BridgeError::new(
+            BridgeErrorReason::CredentialInvalid,
+            "The remote Node rejected its bridge credential.",
+        ),
+        _ => outcome_unknown(),
+    }
+}
+
+/// The bridges to every remote Node this Desktop process addresses.
+#[derive(Clone)]
+pub struct RemoteNodes {
+    inner: Arc<Supervisor>,
+}
+
+impl Default for RemoteNodes {
+    fn default() -> Self {
+        Self::with(PathBuf::from(SSH_PROGRAM), TIMING)
+    }
+}
+
+impl RemoteNodes {
+    fn with(ssh_program: PathBuf, timing: Timing) -> Self {
+        Self {
+            inner: Arc::new(Supervisor {
+                bridges: Mutex::new(HashMap::new()),
+                ssh_program,
+                timing,
+            }),
+        }
+    }
+
+    /// Sends one admitted request to `target` and waits for its answer.
+    pub(crate) async fn dispatch(
+        &self,
+        target: RemoteTarget,
+        envelope: Value,
+        admission: AdmittedRequest,
+        deadline: Instant,
+    ) -> Result<Value, BridgeError> {
+        let active = admission.active().clone();
+        let sent = Arc::new(Mutex::new(None::<Arc<Bridge>>));
+        let message_id = envelope["messageId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let cancelled = Arc::clone(&sent);
+        active.register_abort(Arc::new(move || {
+            if let Ok(sent) = cancelled.lock() {
+                if let Some(bridge) = sent.as_ref() {
+                    bridge.forget(&message_id);
+                }
+            }
+        }))?;
+        let supervisor = Arc::clone(&self.inner);
+        let joined = tauri::async_runtime::spawn_blocking(move || {
+            supervisor.exchange(&target, &envelope, &admission, deadline, &sent)
+        })
+        .await;
+        active.clear_abort();
+        joined.map_err(|_| outcome_unknown())?
+    }
+
+    /// Closes the bridge of a Node the local Node no longer offers.
+    pub(crate) fn release(&self, name: &str) {
+        let bridge = self
+            .inner
+            .bridges
+            .lock()
+            .ok()
+            .and_then(|mut bridges| bridges.remove(name));
+        if let Some(bridge) = bridge {
+            bridge.close("The Node is no longer registered.", false);
+        }
+    }
+
+    /// Stops every bridge when Desktop quits.
+    pub fn shutdown(&self) {
+        let bridges = self
+            .inner
+            .bridges
+            .lock()
+            .map(|mut bridges| {
+                bridges
+                    .drain()
+                    .map(|(_, bridge)| bridge)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for bridge in bridges {
+            bridge.close("Maia Desktop quit.", false);
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+pub(crate) mod testing {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A temporary directory with a fake `ssh` that runs the remote command
+    /// words locally, exactly as a login shell on the host would, and a
+    /// launcher script standing in for `maia-node bridge`.
+    pub(crate) struct FakeHost {
+        pub(crate) directory: PathBuf,
+    }
+
+    impl Drop for FakeHost {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.directory);
+        }
+    }
+
+    impl FakeHost {
+        pub(crate) fn new(launcher: &str) -> Self {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let directory = std::env::temp_dir().join(format!(
+                "maia-remote-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir_all(&directory).expect("fake host directory");
+            let write = |name: &str, body: &str| {
+                let path = directory.join(name);
+                std::fs::write(&path, body).expect("write fake host script");
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
+                    .expect("fake host script mode");
+            };
+            write(
+                "ssh",
+                "#!/bin/sh\n\
+                 printf '%s\\n' \"$@\" > \"$(dirname \"$0\")/ssh-arguments\"\n\
+                 while [ \"$#\" -gt 0 ] && [ \"$1\" != \"--\" ]; do shift; done\n\
+                 shift; shift\n\
+                 exec /bin/sh -c \"$*\"\n",
+            );
+            write("launcher", launcher);
+            Self { directory }
+        }
+
+        pub(crate) fn launcher_path(&self) -> String {
+            self.directory.join("launcher").display().to_string()
+        }
+
+        pub(crate) fn remotes(&self, timing_scale: Duration) -> RemoteNodes {
+            RemoteNodes::with(
+                self.directory.join("ssh"),
+                Timing {
+                    hello: timing_scale * 4,
+                    idle: timing_scale * 4,
+                    retry_after: timing_scale * 4,
+                    tick: timing_scale / 4,
+                },
+            )
+        }
+
+        pub(crate) fn target(&self) -> RemoteTarget {
+            RemoteTarget {
+                host: "deploy@vps.example".to_owned(),
+                launcher_path: self.launcher_path(),
+                name: "vps".to_owned(),
+                profile: "default".to_owned(),
+                revision: "3".to_owned(),
+                root: "/home/deploy/.maia".to_owned(),
+            }
+        }
+    }
+
+    /// A bridge that greets as `profile` and answers every request with a
+    /// correlated success, logging each request line and its own process ID.
+    pub(crate) fn answering_launcher(profile: &str) -> String {
+        format!(
+            "#!/bin/sh\n\
+             here=$(dirname \"$0\")\n\
+             echo $$ > \"$here/launcher-pid\"\n\
+             printf '%s\\n' '{{\"protocol\":\"maia.node.stdio/v1\",\"status\":{{\"instanceId\":\"instance_remote\",\"lifecycle\":\"ready\",\"method\":\"node.status\",\"profile\":\"{profile}\"}},\"type\":\"ready\",\"version\":\"0.1.0\"}}'\n\
+             while IFS= read -r line; do\n\
+               printf '%s\\n' \"$line\" >> \"$here/requests\"\n\
+               id=$(printf '%s' \"$line\" | sed -n 's/.*\"messageId\":\"\\([^\"]*\\)\".*/\\1/p')\n\
+               printf '{{\"envelope\":{{\"correlationId\":\"%s\",\"kind\":\"response\",\"messageId\":\"response_%s\",\"payload\":{{\"ok\":true,\"result\":{{\"remote\":true}}}},\"protocolVersion\":\"maia.protocol/v1alpha1\"}},\"type\":\"response\"}}\\n' \"$id\" \"$id\"\n\
+             done\n"
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn listed(nodes: Value) -> Value {
+        json!({
+            "correlationId": "desktop_remote_node_list", "kind": "response",
+            "messageId": "response_list", "protocolVersion": "maia.protocol/v1alpha1",
+            "payload": { "ok": true, "result": { "method": "node.remote.list", "nodes": nodes } }
+        })
+    }
+
+    fn record(name: &str, host: &str, launcher: &str, state: &str) -> Value {
+        json!({
+            "host": host, "launcherPath": launcher, "name": name, "profile": "default",
+            "revision": "3", "root": "/home/deploy/.maia", "state": state
+        })
+    }
+
+    #[test]
+    fn targets_name_a_registered_node_and_never_a_host() {
+        assert_eq!(NodeTarget::parse(None).expect("default"), NodeTarget::Local);
+        assert_eq!(
+            NodeTarget::parse(Some("local")).expect("local"),
+            NodeTarget::Local
+        );
+        assert_eq!(
+            NodeTarget::parse(Some("remote:vps-1")).expect("remote"),
+            NodeTarget::Remote("vps-1".to_owned())
+        );
+        for hostile in [
+            "",
+            "remote:",
+            "remote:-oProxyCommand=sh",
+            "remote:VPS",
+            "remote:vps 1",
+            "remote:vps;id",
+            "remote:../vps",
+            "remote:deploy@vps.example",
+            "remote:vps.example",
+            "remote:$(id)",
+            "vps",
+            "ssh:vps",
+        ] {
+            assert_eq!(
+                NodeTarget::parse(Some(hostile)).expect_err(hostile).reason,
+                BridgeErrorReason::RequestDenied,
+                "{hostile}"
+            );
+        }
+        assert_ne!(
+            NodeTarget::Local.key(),
+            NodeTarget::Remote("local".to_owned()).key()
+        );
+    }
+
+    #[test]
+    fn the_target_comes_only_from_the_exact_registered_record() {
+        let response = listed(json!([
+            record(
+                "vps",
+                "deploy@vps.example",
+                "/home/deploy/.maia/bin/maia-node",
+                "ready"
+            ),
+            record("vps-2", "other.example", "/opt/maia/bin/maia-node", "ready"),
+        ]));
+        let target = select_remote(&response, "vps").expect("registered");
+        assert_eq!(target.host, "deploy@vps.example");
+        assert_eq!(target.launcher_path, "/home/deploy/.maia/bin/maia-node");
+        assert_eq!(
+            target.label(),
+            "vps (over SSH to deploy@vps.example, profile default)"
+        );
+        assert_eq!(
+            select_remote(&response, "vp").expect_err("prefix").reason,
+            BridgeErrorReason::NodeUnreachable
+        );
+        let installing = listed(json!([record(
+            "vps",
+            "deploy@vps.example",
+            "/opt/maia/bin/maia-node",
+            "installing"
+        )]));
+        let error = select_remote(&installing, "vps").expect_err("not ready");
+        assert_eq!(error.reason, BridgeErrorReason::NodeUnreachable);
+        assert_eq!(error.detail(), Some("It is installing, not ready."));
+        let refused = json!({"payload": {"ok": false, "error": {"code": "operator_required"}}});
+        assert_eq!(
+            select_remote(&refused, "vps").expect_err("refused").reason,
+            BridgeErrorReason::NodeUnreachable
+        );
+    }
+
+    #[test]
+    fn a_record_that_could_inject_ssh_options_or_shell_text_is_refused() {
+        for (host, launcher) in [
+            ("-oProxyCommand=sh", "/opt/maia/bin/maia-node"),
+            ("vps example", "/opt/maia/bin/maia-node"),
+            ("vps;id", "/opt/maia/bin/maia-node"),
+            ("$(id)", "/opt/maia/bin/maia-node"),
+            ("vps\n-oProxyCommand=sh", "/opt/maia/bin/maia-node"),
+            ("", "/opt/maia/bin/maia-node"),
+            ("vps", "relative/maia-node"),
+            ("vps", "/opt/maia/../bin/maia-node"),
+            ("vps", "/opt//maia-node"),
+            ("vps", "/opt/maia/'; id; '"),
+            ("vps", "/opt/maia/$(id)"),
+            ("vps", "/opt/maia/bin/"),
+        ] {
+            let response = listed(json!([record("vps", host, launcher, "ready")]));
+            assert_eq!(
+                select_remote(&response, "vps").expect_err(host).reason,
+                BridgeErrorReason::DiscoveryInvalid,
+                "{host} {launcher}"
+            );
+        }
+    }
+
+    #[test]
+    fn ssh_arguments_match_the_sdk_bridge_command() {
+        let target = RemoteTarget {
+            host: "deploy@vps.example".to_owned(),
+            launcher_path: "/home/maia/.maia/remote/bin/maia-node-default".to_owned(),
+            name: "vps".to_owned(),
+            profile: "default".to_owned(),
+            revision: "1".to_owned(),
+            root: "/home/maia/.maia".to_owned(),
+        };
+        // `sshCommandArguments({ host, script: bridgeScript(launcherPath) })`
+        // from `@maiaos/sdk/node`, printed by Node.js for this exact record.
+        let expected: Vec<String> = serde_json::from_str(
+            r#"["-o","BatchMode=yes","-o","ConnectTimeout=15","-o","ServerAliveInterval=15","-o","ServerAliveCountMax=4","-o","ForwardAgent=no","-o","ForwardX11=no","-o","ClearAllForwardings=yes","-o","GSSAPIDelegateCredentials=no","-o","PermitLocalCommand=no","-o","Tunnel=no","-o","ControlMaster=no","-o","ControlPath=none","-o","SendEnv=-*","-T","--","deploy@vps.example","sh","-c","'eval \"$(printf %s \"$1\" | base64 -d)\"'","maia-remote","ZXhlYyAnL2hvbWUvbWFpYS8ubWFpYS9yZW1vdGUvYmluL21haWEtbm9kZS1kZWZhdWx0Jw=="]"#,
+        )
+        .expect("expected arguments");
+        assert_eq!(target.ssh_arguments(), expected);
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+    }
+
+    #[test]
+    fn bridge_failures_answered_without_forwarding_stay_definite() {
+        assert_eq!(
+            failure_error("saturated", None).reason,
+            BridgeErrorReason::Saturated
+        );
+        assert_eq!(
+            failure_error("invalid_request", None).reason,
+            BridgeErrorReason::RequestDenied
+        );
+        assert_eq!(
+            failure_error("remote_error", Some("authentication_failed")).reason,
+            BridgeErrorReason::CredentialInvalid
+        );
+        for code in ["transport_failure", "outcome_unknown", "deadline_exceeded"] {
+            assert_eq!(
+                failure_error(code, None).reason,
+                BridgeErrorReason::OutcomeUnknown
+            );
+        }
+    }
+
+    #[test]
+    fn reasons_shown_to_the_renderer_are_plain_and_bounded() {
+        assert_eq!(
+            plain_reason("ssh: \u{1b}[31mdenied\u{7}\n"),
+            "ssh: ?[31mdenied?"
+        );
+        assert_eq!(plain_reason(&"x".repeat(1_000)).len(), MAX_REASON_CHARS);
+    }
+
+    #[cfg(unix)]
+    mod supervision {
+        use super::super::testing::{answering_launcher, FakeHost};
+        use super::*;
+        use crate::node_bridge::testing::admitted;
+
+        const SCALE: Duration = Duration::from_millis(250);
+
+        fn request(id: &str) -> Value {
+            json!({
+                "kind": "request", "messageId": id,
+                "payload": { "method": "session.list", "parameters": {} },
+                "protocolVersion": "maia.protocol/v1alpha1"
+            })
+        }
+
+        fn send(
+            remotes: &RemoteNodes,
+            target: &RemoteTarget,
+            id: &str,
+        ) -> Result<Value, BridgeError> {
+            let (admission, _registry) = admitted(&format!("renderer_{id}"), "remote:vps");
+            tauri::async_runtime::block_on(remotes.dispatch(
+                target.clone(),
+                request(id),
+                admission,
+                Instant::now() + Duration::from_secs(5),
+            ))
+        }
+
+        fn alive(pid_file: &Path) -> bool {
+            std::fs::read_to_string(pid_file)
+                .ok()
+                .and_then(|pid| pid.trim().parse::<i32>().ok())
+                .is_some_and(|pid| unsafe { libc::kill(pid, 0) } == 0)
+        }
+
+        fn eventually(condition: impl Fn() -> bool) -> bool {
+            let until = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < until {
+                if condition() {
+                    return true;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            false
+        }
+
+        #[test]
+        fn one_bridge_serves_requests_with_the_exact_ssh_words_and_closes_when_idle() {
+            let host = FakeHost::new(&answering_launcher("default"));
+            let remotes = host.remotes(SCALE);
+            let target = host.target();
+            for id in ["msg_1", "msg_2", "msg_3"] {
+                let response = send(&remotes, &target, id).expect("bridged");
+                assert_eq!(response["correlationId"], id);
+                assert_eq!(response["payload"]["result"]["remote"], true);
+            }
+            let requests =
+                std::fs::read_to_string(host.directory.join("requests")).expect("requests");
+            assert_eq!(requests.lines().count(), 3, "one launcher served all");
+            let first: Value =
+                serde_json::from_str(requests.lines().next().expect("line")).expect("frame");
+            assert_eq!(
+                first,
+                json!({"envelope": request("msg_1"), "type": "request"})
+            );
+            let arguments =
+                std::fs::read_to_string(host.directory.join("ssh-arguments")).expect("args");
+            assert_eq!(
+                arguments.lines().map(str::to_owned).collect::<Vec<_>>(),
+                target.ssh_arguments()
+            );
+            let pid_file = host.directory.join("launcher-pid");
+            assert!(alive(&pid_file));
+            assert!(eventually(|| !alive(&pid_file)), "idle bridge closed");
+            // A closed idle bridge reopens on the next request at once.
+            std::fs::remove_file(&pid_file).expect("forget pid");
+            assert_eq!(
+                send(&remotes, &target, "msg_4").expect("reopened")["correlationId"],
+                "msg_4"
+            );
+            assert!(alive(&pid_file));
+            remotes.shutdown();
+            assert!(eventually(|| !alive(&pid_file)), "shutdown stops ssh");
+        }
+
+        #[test]
+        fn a_bridge_for_another_profile_or_an_unavailable_node_is_unreachable() {
+            let host = FakeHost::new(&answering_launcher("staging"));
+            let error = send(&host.remotes(SCALE), &host.target(), "msg_1").expect_err("profile");
+            assert_eq!(error.reason, BridgeErrorReason::NodeUnreachable);
+            assert_eq!(
+                error.detail(),
+                Some("The bridge answers for another profile.")
+            );
+
+            let host = FakeHost::new(
+                "#!/bin/sh\nprintf '%s\\n' '{\"message\":\"No ready Maia Node answers for profile default on this host.\",\"protocol\":\"maia.node.stdio/v1\",\"reason\":\"node_unavailable\",\"type\":\"unavailable\"}'\n",
+            );
+            let error = send(&host.remotes(SCALE), &host.target(), "msg_1").expect_err("down");
+            assert_eq!(error.reason, BridgeErrorReason::NodeUnreachable);
+            assert_eq!(
+                error.detail(),
+                Some("No ready Maia Node answers for profile default on this host.")
+            );
+        }
+
+        #[test]
+        fn an_ssh_failure_reports_its_last_line_and_is_not_retried_at_once() {
+            let host = FakeHost::new(
+                "#!/bin/sh\necho 'ssh: connect to host vps.example port 22: Connection refused' >&2\nexit 255\n",
+            );
+            let remotes = host.remotes(SCALE);
+            let error = send(&remotes, &host.target(), "msg_1").expect_err("refused");
+            assert_eq!(error.reason, BridgeErrorReason::NodeUnreachable);
+            assert_eq!(
+                error.detail(),
+                Some("ssh: connect to host vps.example port 22: Connection refused")
+            );
+            std::fs::remove_file(host.directory.join("ssh-arguments")).expect("forget");
+            let again = send(&remotes, &host.target(), "msg_2").expect_err("backoff");
+            assert_eq!(again.reason, BridgeErrorReason::NodeUnreachable);
+            assert!(
+                !host.directory.join("ssh-arguments").exists(),
+                "no second ssh within the retry interval"
+            );
+        }
+
+        #[test]
+        fn a_silent_bridge_is_connecting_until_the_hello_deadline_closes_it() {
+            let host = FakeHost::new(
+                "#!/bin/sh\necho $$ > \"$(dirname \"$0\")/launcher-pid\"\nexec sleep 30\n",
+            );
+            let remotes = host.remotes(SCALE);
+            let (admission, _registry) = admitted("renderer_msg_1", "remote:vps");
+            let error = tauri::async_runtime::block_on(remotes.dispatch(
+                host.target(),
+                request("msg_1"),
+                admission,
+                Instant::now() + SCALE,
+            ))
+            .expect_err("connecting");
+            assert_eq!(error.reason, BridgeErrorReason::NodeConnecting);
+            let pid_file = host.directory.join("launcher-pid");
+            assert!(eventually(|| alive(&pid_file)));
+            assert!(
+                eventually(|| !alive(&pid_file)),
+                "hello deadline closes ssh"
+            );
+            let error = send(&remotes, &host.target(), "msg_2").expect_err("closed");
+            assert_eq!(error.detail(), Some("The bridge did not greet in time."));
+        }
+
+        #[test]
+        fn a_changed_registration_replaces_the_bridge() {
+            let host = FakeHost::new(&answering_launcher("default"));
+            let remotes = host.remotes(SCALE);
+            let target = host.target();
+            send(&remotes, &target, "msg_1").expect("first");
+            let first_pid =
+                std::fs::read_to_string(host.directory.join("launcher-pid")).expect("pid");
+            let moved = RemoteTarget {
+                revision: "4".to_owned(),
+                ..target
+            };
+            send(&remotes, &moved, "msg_2").expect("second");
+            let second_pid =
+                std::fs::read_to_string(host.directory.join("launcher-pid")).expect("pid");
+            assert_ne!(first_pid, second_pid);
+            assert!(eventually(|| !alive_pid(&first_pid)));
+            remotes.release("vps");
+            assert!(eventually(|| !alive_pid(&second_pid)));
+        }
+
+        fn alive_pid(pid: &str) -> bool {
+            pid.trim()
+                .parse::<i32>()
+                .is_ok_and(|pid| unsafe { libc::kill(pid, 0) } == 0)
+        }
+
+        #[test]
+        fn cancelling_after_dispatch_is_outcome_unknown_without_waiting_for_the_deadline() {
+            let host = FakeHost::new(
+                "#!/bin/sh\nprintf '%s\\n' '{\"protocol\":\"maia.node.stdio/v1\",\"status\":{\"instanceId\":\"instance_remote\",\"lifecycle\":\"ready\",\"method\":\"node.status\",\"profile\":\"default\"},\"type\":\"ready\",\"version\":\"0.1.0\"}'\nexec sleep 30\n",
+            );
+            let remotes = host.remotes(Duration::from_secs(5));
+            let (admission, registry) = admitted("renderer_msg_1", "remote:vps");
+            let started = Instant::now();
+            let canceller = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(500));
+                registry.cancel("renderer_msg_1").expect("cancel");
+            });
+            let error = tauri::async_runtime::block_on(remotes.dispatch(
+                host.target(),
+                request("msg_1"),
+                admission,
+                Instant::now() + Duration::from_secs(20),
+            ))
+            .expect_err("cancelled");
+            canceller.join().expect("canceller");
+            assert_eq!(error.reason, BridgeErrorReason::OutcomeUnknown);
+            assert!(started.elapsed() < Duration::from_secs(5));
+            remotes.shutdown();
+        }
+    }
+}

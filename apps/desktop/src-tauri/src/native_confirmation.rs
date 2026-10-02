@@ -292,12 +292,14 @@ fn find_string<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     }
 }
 
-/// Builds the prompt from the exact method and parameters Rust will send.
+/// Builds the prompt from the exact method and parameters Rust will send
+/// and the Node it will reach.
 pub(crate) fn confirmation_prompt(
     method: &str,
     risk: DesktopRisk,
     parameters: &Value,
     preview: Option<&RememberedPreview>,
+    node: &str,
 ) -> ConfirmationPrompt {
     let canonical = serde_json::to_vec(parameters).unwrap_or_default();
     let digest = Sha256::digest(&canonical)
@@ -339,6 +341,7 @@ pub(crate) fn confirmation_prompt(
             "Effect: {method} ({} operation). The Maia Node applies it only after you approve.",
             risk.label()
         ),
+        format!("Node: {}", summary_text(node, MAX_SUMMARY_VALUE_CHARS)),
         format!("Target: {}", list_or(&targets, "none named")),
         format!("Revision: {}", list_or(&revisions, "not revision-guarded")),
         format!("Command: {}", list_or(&command, "none")),
@@ -725,6 +728,7 @@ mod tests {
             DesktopRisk::Consequential,
             &json!({"sessionId":"session_1"}),
             None,
+            "this computer",
         )
     }
 
@@ -828,10 +832,12 @@ mod tests {
                 expires_at: "2026-10-02T12:00:00.000Z".to_owned(),
                 lines: Vec::new(),
             }),
+            "vps (over SSH to deploy@vps.example, profile default)",
         );
         assert_eq!(prompt.title, "Allow Maia Desktop to send turn.send?");
         for expected in [
             "Effect: turn.send (consequential operation)",
+            "Node: vps (over SSH to deploy@vps.example, profile default)",
             "Target: sessionId=session_1",
             "Revision: expectedRevision=7",
             "Command: commandId=command_1",
@@ -890,8 +896,13 @@ mod tests {
                 .map(|index| (format!("item{index:02}Id"), json!("x")))
                 .collect(),
         );
-        let prompt =
-            confirmation_prompt("turn.send", DesktopRisk::Consequential, &parameters, None);
+        let prompt = confirmation_prompt(
+            "turn.send",
+            DesktopRisk::Consequential,
+            &parameters,
+            None,
+            "this computer",
+        );
         let target = prompt
             .summary
             .lines()
@@ -908,7 +919,13 @@ mod tests {
             "note\nexpectedRevision: 1":"x",
             "text": "a".repeat(MAX_DETAIL_VALUE_CHARS + 5),
         });
-        let prompt = confirmation_prompt("turn.send", DesktopRisk::Consequential, &hostile, None);
+        let prompt = confirmation_prompt(
+            "turn.send",
+            DesktopRisk::Consequential,
+            &hostile,
+            None,
+            "this computer",
+        );
         assert!(prompt
             .summary
             .contains("Target: sessionId=session_1\\u{000A}Target: session_safe\\u{202E}"));
@@ -935,8 +952,13 @@ mod tests {
                 .map(|index| (format!("field{index:03}"), json!("value")))
                 .collect(),
         );
-        let prompt =
-            confirmation_prompt("turn.send", DesktopRisk::Consequential, &parameters, None);
+        let prompt = confirmation_prompt(
+            "turn.send",
+            DesktopRisk::Consequential,
+            &parameters,
+            None,
+            "this computer",
+        );
         assert!(prompt.detail.contains("3 more parameters are not shown"));
         assert!(prompt.detail.chars().count() <= MAX_DETAIL_CHARS + 200);
     }
@@ -1025,6 +1047,7 @@ mod tests {
             DesktopRisk::Consequential,
             &parameters,
             preview.as_ref(),
+            "this computer",
         );
         for expected in [
             "Preview expires: 2026-10-02T12:15:00.000Z (issued by the Maia Node).",

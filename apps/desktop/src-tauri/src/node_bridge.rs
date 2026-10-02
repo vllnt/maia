@@ -25,6 +25,7 @@ use crate::native_confirmation::{
     confirmation_prompt, ConfirmationSurface, NativeConfirmationGate, WindowConfirmationSurface,
 };
 use crate::node_methods::{desktop_method_risk, requires_native_confirmation, DesktopRisk};
+use crate::node_remote::{resolve_remote, NodeTarget, RemoteNodes, RemoteTarget};
 use crate::renderer_origin::is_trusted_renderer_window;
 
 #[cfg(test)]
@@ -79,6 +80,8 @@ pub enum BridgeErrorReason {
     CredentialInvalid,
     DeadlineBeforeDispatch,
     DiscoveryInvalid,
+    NodeConnecting,
+    NodeUnreachable,
     OutcomeUnknown,
     PlatformUnsupported,
     RequestDenied,
@@ -92,34 +95,60 @@ pub enum BridgeErrorReason {
 pub struct BridgeError {
     pub(crate) reason: BridgeErrorReason,
     message: &'static str,
+    /// Bounded plain text such as the last line ssh printed; never native material.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
 }
 
 impl BridgeError {
     pub(crate) fn new(reason: BridgeErrorReason, message: &'static str) -> Self {
-        Self { reason, message }
+        Self {
+            reason,
+            message,
+            detail: None,
+        }
+    }
+
+    pub(crate) fn with_detail(
+        reason: BridgeErrorReason,
+        message: &'static str,
+        detail: String,
+    ) -> Self {
+        Self {
+            reason,
+            message,
+            detail: Some(detail),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn detail(&self) -> Option<&str> {
+        self.detail.as_deref()
     }
 }
 
 type CancelAction = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Clone)]
-struct ActiveRequest {
+pub(crate) struct ActiveRequest {
     phase: Arc<AtomicU8>,
     abort: Arc<Mutex<Option<CancelAction>>>,
 }
 
-struct AdmittedRequest {
+pub(crate) struct AdmittedRequest {
     active: ActiveRequest,
+    /// The Node it addresses; each Node has its own active request bound.
+    node: String,
     request_id: String,
     requests: Arc<Mutex<RequestRegistry>>,
 }
 
 impl AdmittedRequest {
-    fn active(&self) -> &ActiveRequest {
+    pub(crate) fn active(&self) -> &ActiveRequest {
         &self.active
     }
 
-    fn begin_dispatch(&self) -> Result<(), BridgeError> {
+    pub(crate) fn begin_dispatch(&self) -> Result<(), BridgeError> {
         let mut registry = self.requests.lock().map_err(|_| {
             BridgeError::new(
                 BridgeErrorReason::TransportFailed,
@@ -133,7 +162,12 @@ impl AdmittedRequest {
             .cloned()
             .ok_or_else(|| transport_error(false))?;
         self.active.ensure_before_dispatch()?;
-        if registry.active.len() >= MAX_ACTIVE_REQUESTS {
+        let node_active = registry
+            .active_nodes
+            .values()
+            .filter(|node| **node == self.node)
+            .count();
+        if node_active >= MAX_ACTIVE_REQUESTS {
             return Err(BridgeError::new(
                 BridgeErrorReason::Saturated,
                 "The node bridge reached its active request bound.",
@@ -142,6 +176,9 @@ impl AdmittedRequest {
         self.active.begin_dispatch()?;
         registry.pending.remove(&self.request_id);
         registry.active.insert(self.request_id.clone(), pending);
+        registry
+            .active_nodes
+            .insert(self.request_id.clone(), self.node.clone());
         Ok(())
     }
 }
@@ -150,6 +187,7 @@ impl Drop for AdmittedRequest {
     fn drop(&mut self) {
         if let Ok(mut registry) = self.requests.lock() {
             registry.active.remove(&self.request_id);
+            registry.active_nodes.remove(&self.request_id);
             registry.pending.remove(&self.request_id);
             registry.remember_completed(&self.request_id);
         }
@@ -256,7 +294,7 @@ impl ActiveRequest {
         }
     }
 
-    fn register_abort(&self, abort: CancelAction) -> Result<(), BridgeError> {
+    pub(crate) fn register_abort(&self, abort: CancelAction) -> Result<(), BridgeError> {
         let mut registered = self.abort.lock().map_err(|_| status_transport_error())?;
         if self.phase.load(Ordering::Acquire) != REQUEST_PRE_DISPATCH {
             abort();
@@ -266,13 +304,13 @@ impl ActiveRequest {
         Ok(())
     }
 
-    fn clear_abort(&self) {
+    pub(crate) fn clear_abort(&self) {
         if let Ok(mut registered) = self.abort.lock() {
             *registered = None;
         }
     }
 
-    fn ensure_before_dispatch(&self) -> Result<(), BridgeError> {
+    pub(crate) fn ensure_before_dispatch(&self) -> Result<(), BridgeError> {
         if self.phase.load(Ordering::Acquire) == REQUEST_CANCELLED_BEFORE_DISPATCH {
             Err(cancelled_before_dispatch())
         } else {
@@ -297,6 +335,7 @@ impl ActiveRequest {
 #[derive(Default)]
 struct RequestRegistry {
     active: HashMap<String, ActiveRequest>,
+    active_nodes: HashMap<String, String>,
     pending: HashMap<String, ActiveRequest>,
     cancel_fenced: bool,
     cancelled_before_admission: HashSet<String>,
@@ -380,6 +419,10 @@ impl DesktopNodeContext {
     }
 
     fn admit(&self, request_id: &str) -> Result<AdmittedRequest, BridgeError> {
+        self.admit_for(request_id, &NodeTarget::Local.key())
+    }
+
+    fn admit_for(&self, request_id: &str, node: &str) -> Result<AdmittedRequest, BridgeError> {
         let mut registry = self.requests.lock().map_err(|_| {
             BridgeError::new(
                 BridgeErrorReason::TransportFailed,
@@ -416,12 +459,13 @@ impl DesktopNodeContext {
             .insert(request_id.to_owned(), request.clone());
         Ok(AdmittedRequest {
             active: request,
+            node: node.to_owned(),
             request_id: request_id.to_owned(),
             requests: Arc::clone(&self.requests),
         })
     }
 
-    fn cancel(&self, request_id: &str) -> Result<bool, BridgeError> {
+    pub(crate) fn cancel(&self, request_id: &str) -> Result<bool, BridgeError> {
         let mut registry = self.requests.lock().map_err(|_| {
             BridgeError::new(
                 BridgeErrorReason::TransportFailed,
@@ -527,25 +571,26 @@ impl ObservationTarget {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn node_request(
     window: WebviewWindow,
     state: State<'_, DesktopNodeContext>,
     confirmations: State<'_, NativeConfirmationGate>,
+    remotes: State<'_, RemoteNodes>,
     request_id: String,
     envelope: Value,
     deadline_ms: u64,
+    target: Option<String>,
 ) -> Result<Value, BridgeError> {
     validate_window(&window)?;
     let surface = WindowConfirmationSurface { window };
-    request_node(
-        &state,
-        &confirmations,
-        &surface,
-        &request_id,
-        envelope,
+    let request = NodeRequest {
         deadline_ms,
-    )
-    .await
+        envelope,
+        request_id: &request_id,
+        target: target.as_deref(),
+    };
+    request_node(&state, &confirmations, &remotes, &surface, request).await
 }
 
 #[tauri::command]
@@ -562,18 +607,37 @@ pub fn node_cancel(
     Ok(cancelled)
 }
 
+/// One renderer request: the envelope, its bound and the Node it addresses.
+struct NodeRequest<'a> {
+    deadline_ms: u64,
+    envelope: Value,
+    request_id: &'a str,
+    target: Option<&'a str>,
+}
+
+/// The sheet's name for the local Node.
+const LOCAL_NODE_LABEL: &str = "this computer (its local Maia Node)";
+
 /// Validates, natively confirms when the method's risk requires it, then
-/// dispatches exactly the envelope that was shown.
+/// dispatches exactly the envelope that was shown to exactly the Node that
+/// was shown. A remote Node comes from the local Node's registry, never from
+/// renderer text.
 async fn request_node(
     context: &DesktopNodeContext,
     confirmations: &NativeConfirmationGate,
+    remotes: &RemoteNodes,
     surface: &dyn ConfirmationSurface,
-    request_id: &str,
-    envelope: Value,
-    deadline_ms: u64,
+    request: NodeRequest<'_>,
 ) -> Result<Value, BridgeError> {
+    let NodeRequest {
+        deadline_ms,
+        envelope,
+        request_id,
+        target,
+    } = request;
     validate_request_id(request_id)?;
     let risk = validate_envelope(&envelope)?;
+    let target = NodeTarget::parse(target)?;
     if deadline_ms == 0 || deadline_ms > MAX_NODE_REQUEST_DEADLINE_MS {
         return Err(BridgeError::new(
             BridgeErrorReason::BoundsExceeded,
@@ -586,12 +650,19 @@ async fn request_node(
             "The node bridge is unsupported on this platform.",
         )
     })?;
-    let admission = context.admit(request_id)?;
+    let admission = context.admit_for(request_id, &target.key())?;
+    let remote = match &target {
+        NodeTarget::Local => None,
+        NodeTarget::Remote(name) => Some(resolve_target(remotes, &descriptor_path, name).await?),
+    };
     let method = envelope["payload"]["method"].as_str().unwrap_or_default();
     if requires_native_confirmation(method, risk) {
         let parameters = &envelope["payload"]["parameters"];
         let preview = confirmations.remembered_preview(parameters);
-        let mut prompt = confirmation_prompt(method, risk, parameters, preview.as_ref());
+        let node = remote
+            .as_ref()
+            .map_or_else(|| LOCAL_NODE_LABEL.to_owned(), RemoteTarget::label);
+        let mut prompt = confirmation_prompt(method, risk, parameters, preview.as_ref(), &node);
         if method == "approval.respond" {
             // A person decides only on a request this renderer read from the Node.
             let request = confirmations.approval_request(parameters).ok_or_else(|| {
@@ -604,6 +675,15 @@ async fn request_node(
         }
         confirmations.confirm(surface, request_id, prompt).await?;
         admission.active().ensure_before_dispatch()?;
+        // The approval names one registration; a changed one is not it.
+        if let Some(shown) = &remote {
+            if resolve_target(remotes, &descriptor_path, &shown.name).await? != *shown {
+                return Err(BridgeError::new(
+                    BridgeErrorReason::RequestDenied,
+                    "The remote Node changed after the confirmation; nothing was sent.",
+                ));
+            }
+        }
     }
     // The deadline starts after any native approval.
     let deadline = Instant::now()
@@ -616,7 +696,14 @@ async fn request_node(
         })?;
     let is_preview = method.ends_with(".preview");
     let is_approval_show = method == "approval.show";
-    let response = dispatch_node_request(descriptor_path, envelope, admission, deadline).await?;
+    let response = match remote {
+        None => dispatch_node_request(descriptor_path, envelope, admission, deadline).await?,
+        Some(target) => {
+            remotes
+                .dispatch(target, envelope, admission, deadline)
+                .await?
+        }
+    };
     if is_preview {
         confirmations.remember_preview(&response);
     }
@@ -624,6 +711,23 @@ async fn request_node(
         confirmations.remember_approval(&response);
     }
     Ok(response)
+}
+
+/// The registered remote Node; a Node the registry no longer offers loses
+/// its bridge.
+async fn resolve_target(
+    remotes: &RemoteNodes,
+    descriptor_path: &Path,
+    name: &str,
+) -> Result<RemoteTarget, BridgeError> {
+    let resolved = resolve_remote(descriptor_path, name).await;
+    if resolved
+        .as_ref()
+        .is_err_and(|error| error.reason == BridgeErrorReason::NodeUnreachable)
+    {
+        remotes.release(name);
+    }
+    resolved
 }
 
 #[tauri::command]
@@ -913,6 +1017,33 @@ pub(crate) async fn probe_ready_node(descriptor_path: &Path) -> Result<ReadyNode
     })
 }
 
+/// A native, parameterless read of the local Node with its own credential;
+/// the renderer never supplies it and never sees the credential.
+pub(crate) async fn read_local_node(
+    descriptor_path: &Path,
+    message_id: &str,
+    method: &str,
+) -> Result<Value, BridgeError> {
+    let snapshot = read_node_api_snapshot(descriptor_path)?;
+    let client = build_node_api_client()?;
+    let request = serde_json::json!({
+        "kind": "request",
+        "messageId": message_id,
+        "payload": { "method": method, "parameters": {} },
+        "protocolVersion": PROTOCOL_VERSION
+    });
+    send_node_api_http_request(
+        &client,
+        &snapshot,
+        &request,
+        &ActiveRequest::new(),
+        Instant::now() + Duration::from_millis(MAX_DEADLINE_MS),
+        HttpRequestPhase::Status,
+        MAX_FRAME_BYTES,
+    )
+    .await
+}
+
 fn status_preflight_envelope(envelope: &Value) -> Result<Value, BridgeError> {
     let actual_id = envelope
         .get("messageId")
@@ -1068,17 +1199,23 @@ fn validate_protocol_http_response(
             "The local Maia credential was rejected.",
         ));
     }
-    let object = response
-        .as_object()
-        .ok_or_else(|| http_response_invalid(phase))?;
-    let payload = object
-        .get("payload")
-        .and_then(Value::as_object)
-        .ok_or_else(|| http_response_invalid(phase))?;
-    let expected_correlation = request
-        .get("messageId")
-        .and_then(Value::as_str)
-        .ok_or_else(|| http_response_invalid(phase))?;
+    let status_matches = match correlated_response_ok(response, request) {
+        Some(true) => status == 200,
+        Some(false) => (400..=599).contains(&status),
+        None => false,
+    };
+    if !status_matches {
+        return Err(http_response_invalid(phase));
+    }
+    Ok(())
+}
+
+/// Whether `response` is the exact protocol answer to `request`: `Some(true)`
+/// for a success, `Some(false)` for a protocol rejection, `None` otherwise.
+pub(crate) fn correlated_response_ok(response: &Value, request: &Value) -> Option<bool> {
+    let object = response.as_object()?;
+    let payload = object.get("payload").and_then(Value::as_object)?;
+    let expected_correlation = request.get("messageId").and_then(Value::as_str)?;
     let common_valid = object.len() == 5
         && object.get("kind").and_then(Value::as_str) == Some("response")
         && object.get("protocolVersion").and_then(Value::as_str) == Some("maia.protocol/v1alpha1")
@@ -1087,21 +1224,16 @@ fn validate_protocol_http_response(
             .and_then(Value::as_str)
             .is_some_and(valid_protocol_identifier)
         && object.get("correlationId").and_then(Value::as_str) == Some(expected_correlation);
-    let success = status == 200
-        && payload.len() == 2
+    let success = payload.len() == 2
         && payload.get("ok").and_then(Value::as_bool) == Some(true)
         && payload.contains_key("result");
-    let rejection = (400..=599).contains(&status)
-        && payload.len() == 2
+    let rejection = payload.len() == 2
         && payload.get("ok").and_then(Value::as_bool) == Some(false)
         && payload
             .get("error")
             .and_then(Value::as_object)
             .is_some_and(valid_protocol_error);
-    if !common_valid || (!success && !rejection) {
-        return Err(http_response_invalid(phase));
-    }
-    Ok(())
+    (common_valid && (success || rejection)).then_some(success)
 }
 
 fn valid_protocol_error(error: &serde_json::Map<String, Value>) -> bool {
@@ -1258,7 +1390,7 @@ fn transport_error(dispatched: bool) -> BridgeError {
     }
 }
 
-fn outcome_unknown() -> BridgeError {
+pub(crate) fn outcome_unknown() -> BridgeError {
     BridgeError::new(
         BridgeErrorReason::OutcomeUnknown,
         "The terminal request outcome is unknown.",
@@ -1378,7 +1510,7 @@ fn contains_invocation_key(value: &Value) -> bool {
     }
 }
 
-fn remaining(deadline: Instant, dispatched: bool) -> Result<Duration, BridgeError> {
+pub(crate) fn remaining(deadline: Instant, dispatched: bool) -> Result<Duration, BridgeError> {
     deadline
         .checked_duration_since(Instant::now())
         .filter(|remaining| !remaining.is_zero())
@@ -1661,6 +1793,21 @@ fn same_metadata(left: &Metadata, right: &Metadata) -> bool {
         && left.ctime_nsec() == right.ctime_nsec()
         && left.mtime() == right.mtime()
         && left.mtime_nsec() == right.mtime_nsec()
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+
+    /// One admitted request on a fresh registry, which can cancel it.
+    pub(crate) fn admitted(request_id: &str, node: &str) -> (AdmittedRequest, DesktopNodeContext) {
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let admission = context.admit_for(request_id, node).expect("admission");
+        (admission, context)
+    }
 }
 
 #[cfg(test)]
@@ -3089,6 +3236,33 @@ mod tests {
         envelope: Value,
         cancel_during_prompt: bool,
     ) -> ConfirmationCase {
+        run_targeted_case(
+            surface,
+            envelope,
+            cancel_during_prompt,
+            &RemoteCase {
+                listing: json!([]),
+                remotes: RemoteNodes::default(),
+                target: None,
+            },
+        )
+    }
+
+    /// The Node a confirmation case addresses and what the local registry lists.
+    #[cfg(unix)]
+    struct RemoteCase {
+        listing: Value,
+        remotes: RemoteNodes,
+        target: Option<&'static str>,
+    }
+
+    #[cfg(unix)]
+    fn run_targeted_case(
+        surface: &crate::native_confirmation::testing::ScriptedSurface,
+        envelope: Value,
+        cancel_during_prompt: bool,
+        remote: &RemoteCase,
+    ) -> ConfirmationCase {
         use std::net::TcpListener;
 
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind confirmation fixture");
@@ -3100,6 +3274,7 @@ mod tests {
             requests: Arc::new(Mutex::new(RequestRegistry::default())),
         };
         let (stop, stopped) = mpsc::channel::<()>();
+        let listing = remote.listing.clone();
         let server = thread::spawn(move || {
             let mut connected = false;
             let mut operation = None;
@@ -3116,6 +3291,14 @@ mod tests {
                             .to_owned();
                         let reply = if request["payload"]["method"] == "node.status" {
                             status_success_for(&id, "instance_node_status_test")
+                        } else if request["payload"]["method"] == "node.remote.list" {
+                            json!({
+                                "correlationId": id, "kind": "response",
+                                "messageId": "response_remote_list",
+                                "payload": {"ok": true, "result": {
+                                    "method": "node.remote.list", "nodes": listing.clone()}},
+                                "protocolVersion": PROTOCOL_VERSION
+                            })
                         } else {
                             operation = Some(request);
                             json!({
@@ -3161,19 +3344,27 @@ mod tests {
             tauri::async_runtime::block_on(request_node(
                 &context,
                 &gate,
+                &remote.remotes,
                 &cancelling,
-                "renderer_confirmation",
-                envelope,
-                2_000,
+                NodeRequest {
+                    deadline_ms: 2_000,
+                    envelope,
+                    request_id: "renderer_confirmation",
+                    target: remote.target,
+                },
             ))
         } else {
             tauri::async_runtime::block_on(request_node(
                 &context,
                 &gate,
+                &remote.remotes,
                 surface,
-                "renderer_confirmation",
-                envelope,
-                2_000,
+                NodeRequest {
+                    deadline_ms: 2_000,
+                    envelope,
+                    request_id: "renderer_confirmation",
+                    target: remote.target,
+                },
             ))
         };
         stop.send(()).expect("stop fixture");
@@ -3259,6 +3450,97 @@ mod tests {
             .contains("utterance: delete the repository"));
     }
 
+    #[cfg(unix)]
+    fn registered_vps(host: &crate::node_remote::testing::FakeHost) -> Value {
+        json!([{
+            "host": "deploy@vps.example", "launcherPath": host.launcher_path(),
+            "name": "vps", "profile": "default", "revision": "3",
+            "root": "/home/deploy/.maia", "state": "ready"
+        }])
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_sheet_names_the_node_and_a_remote_request_reaches_only_that_node() {
+        use crate::native_confirmation::{testing::ScriptedSurface, ConfirmationDecision};
+        use crate::node_remote::testing::{answering_launcher, FakeHost};
+
+        let local = ScriptedSurface::answering(Some(ConfirmationDecision::Declined));
+        run_confirmation_case(&local, forged_managed_turn_confirm(), false);
+        assert!(local.prompts()[0]
+            .summary
+            .contains("Node: this computer (its local Maia Node)"));
+
+        let host = FakeHost::new(&answering_launcher("default"));
+        let remote = RemoteCase {
+            listing: registered_vps(&host),
+            remotes: host.remotes(Duration::from_secs(5)),
+            target: Some("remote:vps"),
+        };
+        let declined = ScriptedSurface::answering(Some(ConfirmationDecision::Declined));
+        let case = run_targeted_case(&declined, forged_managed_turn_confirm(), false, &remote);
+        assert_eq!(
+            case.result.expect_err("declined").reason,
+            BridgeErrorReason::ConfirmationDeclined
+        );
+        assert!(declined.prompts()[0]
+            .summary
+            .contains("Node: vps (over SSH to deploy@vps.example, profile default)"));
+        assert!(
+            !host.directory.join("ssh-arguments").exists(),
+            "no ssh before approval"
+        );
+
+        // The decline cooldown is per gate; each case builds its own gate.
+        let approved = ScriptedSurface::answering(Some(ConfirmationDecision::Approved));
+        let envelope = forged_managed_turn_confirm();
+        let case = run_targeted_case(&approved, envelope.clone(), false, &remote);
+        let response = case.result.expect("approved");
+        assert_eq!(response["payload"]["result"]["remote"], true);
+        assert_eq!(
+            case.operation, None,
+            "the local Node never saw the operation"
+        );
+        let requests = fs::read_to_string(host.directory.join("requests")).expect("bridged");
+        let sent: Value = serde_json::from_str(requests.trim()).expect("frame");
+        assert_eq!(sent, json!({"envelope": envelope, "type": "request"}));
+        remote.remotes.shutdown();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_renderer_cannot_choose_a_host_or_an_unregistered_node() {
+        use crate::native_confirmation::testing::ScriptedSurface;
+        use crate::node_remote::testing::{answering_launcher, FakeHost};
+
+        let host = FakeHost::new(&answering_launcher("default"));
+        for (target, reason) in [
+            (
+                "remote:deploy@evil.example",
+                BridgeErrorReason::RequestDenied,
+            ),
+            ("remote:-oProxyCommand=id", BridgeErrorReason::RequestDenied),
+            ("ssh://vps", BridgeErrorReason::RequestDenied),
+            ("remote:other", BridgeErrorReason::NodeUnreachable),
+        ] {
+            let surface = ScriptedSurface::answering(None);
+            let remote = RemoteCase {
+                listing: registered_vps(&host),
+                remotes: host.remotes(Duration::from_secs(5)),
+                target: Some(target),
+            };
+            let case = run_targeted_case(
+                &surface,
+                request_envelope("session.list", json!({})),
+                false,
+                &remote,
+            );
+            assert_eq!(case.result.expect_err(target).reason, reason, "{target}");
+            assert!(surface.prompts().is_empty());
+            assert!(!host.directory.join("ssh-arguments").exists(), "{target}");
+        }
+    }
+
     #[test]
     #[cfg(unix)]
     fn reads_reversible_and_exempt_requests_never_prompt() {
@@ -3315,10 +3597,14 @@ mod tests {
                 tauri::async_runtime::block_on(request_node(
                     &context,
                     &gate,
+                    &RemoteNodes::default(),
                     &surface,
-                    "renderer_deadline",
-                    forged_managed_turn_confirm(),
-                    deadline,
+                    NodeRequest {
+                        deadline_ms: deadline,
+                        envelope: forged_managed_turn_confirm(),
+                        request_id: "renderer_deadline",
+                        target: None,
+                    },
                 ))
                 .expect_err("unbounded deadline")
                 .reason,

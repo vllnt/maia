@@ -2,6 +2,7 @@ mod native_confirmation;
 mod node_bridge;
 mod node_lifecycle;
 mod node_methods;
+mod node_remote;
 mod observation_bridge;
 mod os_microphone;
 mod renderer_origin;
@@ -16,6 +17,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(node_bridge::DesktopNodeContext::new(&profile))
         .manage(node_lifecycle::NodeLifecycle::new(&profile))
+        .manage(node_remote::RemoteNodes::default())
         .manage(voice_bridge::DesktopVoiceContext::discover())
         .manage(observation_bridge::ObservationRegistry::default())
         .manage(session_attach::AttachRegistry::default())
@@ -47,6 +49,7 @@ pub fn run() {
         .expect("failed to build Maia Desktop")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                app.state::<node_remote::RemoteNodes>().shutdown();
                 app.state::<node_lifecycle::NodeLifecycle>().shutdown();
             }
         });
