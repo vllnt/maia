@@ -100,7 +100,7 @@ no subscription and records no usage or limit window.
 
 ## Gateway Connections
 
-A gateway Connection (S24, [decision](../decisions.md#d-nnn)) points every
+A gateway Connection (S24, [decision](../decisions.md#d-071)) points every
 executor at one AI gateway, such as Vercel AI Gateway or a self-hosted
 Tool7, that holds its own accounts and models.
 

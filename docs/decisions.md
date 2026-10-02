@@ -1433,9 +1433,9 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   [vendor executors](./maia-swarm/external-executors.md#coordinator-plugin-and-maia-mcp),
   [roadmap S4a](../ROADMAP.md#v1-external-brain-and-vendor-executors).
 
-<a id="d-nnn"></a>
+<a id="d-071"></a>
 
-## D-NNN Gateway Connections: an AI gateway's URL and key for every executor (2026-10-02) — status: accepted
+## D-071 Gateway Connections: an AI gateway's URL and key for every executor (2026-10-02) — status: accepted
 
 - **Decision:** owner request of 2 October 2026 (S24, swarm fast track step 1).
   - A Connection may be a `gateway`: a base URL (`https://`, or `http://` to a
