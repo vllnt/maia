@@ -460,26 +460,15 @@ const commitSessionCreation = (
 ): PersistedCommandResult => {
   const { input, parameters, recordedAt } = creation;
   const snapshot = requireDefinitionSnapshot(input, parameters);
-  const worktree =
-    input.worktree === undefined ? {} : { worktree: input.worktree };
+  const creating = { ...input, parameters, recordedAt };
   // A tripped guard names its limit before account selection can fail first.
-  const lineage = { ...input, parameters };
-  admitLineage(database, lineage);
-  const session = prepareSession(database, {
-    parameters,
-    recordedAt,
-    ...worktree,
-  });
+  admitLineage(database, creating);
+  const session = prepareSession(database, creating);
   return commitCommandWithMutation({
     database,
     input: makeSessionCreateCommand({ command: input, session }),
     mutate: () => {
-      persistSessionAndMailbox(database, {
-        ...lineage,
-        recordedAt,
-        session,
-        ...worktree,
-      });
+      persistSessionAndMailbox(database, { ...creating, session });
       persistSessionDefinition(database, session.id, snapshot);
     },
     recordedAt,
