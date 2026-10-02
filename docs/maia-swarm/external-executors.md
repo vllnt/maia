@@ -351,6 +351,16 @@ both caps only from measurements.
 - **System default:** the variable is unset, reusing the user's normal login.
   Setting `CLAUDE_CONFIG_DIR=~/.claude` explicitly does not work: Claude keys
   its Keychain entry by the variable and reports "Not logged in".
+  `maia connection detect` and `maia setup` find the installed CLIs and make
+  one system-default account each, with the executable approved
+  ([decision](../decisions.md#d-081)). Such a worker runs with the user's own
+  vendor config under Maia's containment and shares its rate limits with T3
+  Code or Claude desktop. A Codex `model_provider` from `config.toml`, such as
+  a Tool7 with an auth command, applies: a first Session ran through
+  it. A Claude endpoint in `settings.json` does not, because Claude Sessions
+  load no user settings, so setup skips such a CLI; neither does a Codex
+  `env_key`, whose variable Sessions do not pass. Behind a proxy, usage and
+  limits are the proxy's; Maia's per-account tracking may not show them.
 - Maia never opens `auth.json`, `.credentials.json` or the Keychain. Every
   launch sets or unsets the variable explicitly and never inherits it from the
   Node process.

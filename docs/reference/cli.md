@@ -283,6 +283,8 @@ catalog itself is planned with R10
 … connection usage <connection-id> [--refresh]
 … login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>] [--command-id <id>]
 … connection models <connection-id>
+… connection detect
+… setup [--max-sessions <1..16>] [--yes] [--command-id <id>]
 … integration <codex|claude-code> plan
 … integration <codex|claude-code> status
 … integration <codex|claude-code> apply <plan-id> [--command-id <id>]
@@ -322,6 +324,19 @@ catalog itself is planned with R10
   gateway. `connection models` lists the model ids the
   gateway serves. A gateway has no usage or sign-in; `connection disable`
   removes it reversibly.
+- `connection detect` (MCP `connection_detect`) shows what the Node sees of
+  the installed Claude Code and Codex CLIs: path, version, whether its own
+  PATH finds them, the sign-in kind (`vendor-login` with the vendor's method,
+  `custom-endpoint` with the endpoint host and whether a helper or a key
+  variable supplies the credential, `none` or `unknown`), the system-default
+  account and whether the executable is approved. It reads no credential and
+  shows no account identity ([decision](../decisions.md#d-081)).
+- `setup` uses them as they are: it previews, for each usable CLI, the
+  system-default account it creates (`claude` or `codex`, else
+  `claude-system` or `codex-system`; `--max-sessions` sets its cap, default 2) and the executable it approves, asks (or takes `--yes`), then confirms
+  that exact preview. Accounts and approvals that exist show as such; a
+  skipped CLI says why. `--json` prints `{ preview, result }` and needs
+  `--yes`. Exit 69 means no installed CLI is usable.
 - `integration <codex|claude-code> plan` records the exact executable path,
   identity and SHA-256 that `apply` makes active. A changed binary fails closed
   until planned and applied again. For Claude Code, `plan` approves a

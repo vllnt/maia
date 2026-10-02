@@ -2002,3 +2002,48 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Links:** [SDK README](../packages/sdk/README.md),
   [CLI reference](./reference/cli.md),
   [coordination](./maia-swarm/coordination.md), [roadmap S44](../ROADMAP.md).
+
+## D-081 Maia uses the installed Claude Code and Codex CLIs as they are (2026-10-03) — status: accepted
+
+- **Decision:** `connection.detect` reads, on the Node, each installed CLI's
+  path, version and sign-in, and `connection.system.preview`/`confirm`
+  (`maia setup`) turns each usable one into a system-default Connection plus
+  an approved executable through `connection.create` and
+  `integration.apply.<vendor>`. System default means the worker runs with the
+  user's own vendor config: the login and the `~/.codex/config.toml` it
+  reads, such as a custom `model_provider` with its auth helper. Such a worker
+  shares the account's (or proxy's) rate limits with Tool3, Claude desktop
+  and the CLI itself. Maia's containment still applies on top: the Codex
+  permission profile, MCP servers disabled by name and approvals off, and
+  for Claude no user settings, hooks, MCP servers or plugins (the SDK runs
+  with `settingSources: []`). A custom endpoint means Maia's workers use
+  the owner's proxy and its account pool, so Maia's per-Connection usage and
+  limit tracking may not reflect the proxy's own quotas.
+- **Why:** owner request (2 Oct 2026): "claude and codex cli are setup
+  locally and on vps master for tool3, maia should directly detect them
+  and be able to use them directly as they are."
+- **Rejected:** reading `auth.json`, `.credentials.json`, the Keychain or any
+  other credential to judge a sign-in (Maia parses the vendor's own status
+  output and reads only `env.ANTHROPIC_BASE_URL` and whether `apiKeyHelper`
+  exists in `settings.json`, and `model_provider`, its `base_url` and whether
+  `auth.command` or `env_key` exists in `config.toml`); running a credential
+  helper during detection; setting `CLAUDE_CONFIG_DIR=~/.claude` (Claude keys
+  its Keychain entry by it); a client-side batch of `connection.create` and
+  `integration.apply` that the Desktop would have to allow one by one.
+- **Consequences:** the Node runs `--version` and `claude auth status
+--json` or `codex login status` itself, outside the process resource
+  manager like ssh (D-080), with the variables a Session inherits (`HOME`,
+  `LANG`, `LC_ALL`, `PATH`, `USER`, no vendor root or key) and a 3-second
+  bound each. Setup approves only a binary the Node's own PATH finds first,
+  as approval resolves it. It skips a Claude CLI whose endpoint lives in
+  `settings.json`, because Claude Sessions load no user settings, and a
+  Codex `env_key` endpoint, because Sessions do not pass that variable;
+  either needs a containment decision first. A confirmation needs the
+  preview's one-minute proof, actor, command and digest, re-detects and
+  refuses any change; its steps run under derived command ids, so a retry
+  replays them. A first Codex turn on the owner's Mac through a
+  system-default Connection ran through its `tool6` provider.
+- **Links:** [providers](./providers/architecture.md#one-sign-in),
+  [vendor executors](./maia-swarm/external-executors.md#accounts-connections),
+  [connection protocol](../packages/protocol/src/connection/README.md),
+  [roadmap S26](../ROADMAP.md#v1-external-brain-and-vendor-executors).

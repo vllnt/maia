@@ -16,6 +16,9 @@ decision record is [External brain and vendor executors](../../../../docs/maia-s
 | `connection.login.start`    | mutation | human-only  | yes     |
 | `connection.gateway.create` | mutation | human-only  | yes     |
 | `connection.models.list`    | read     | unsupported | no      |
+| `connection.detect`         | read     | unsupported | no      |
+| `connection.system.preview` | preview  | human-only  | no      |
+| `connection.system.confirm` | mutation | human-only  | yes     |
 
 Exposure is Agent-definition eligibility, not a grant. Only an authenticated
 operator without an Invocation attachment may call these operations.
@@ -54,6 +57,28 @@ operator without an Invocation attachment may call these operations.
   Today only `codex-cli` supports it. A Claude Code account signs in with
   `claude auth login` run for its own config root, which keeps one Keychain
   login per root; Maia never stores or reads a vendor credential.
+
+## Installed CLIs and setup
+
+- `connection.detect` (no parameters) returns both executors, Claude Code
+  first: `binary` (`found`, absolute `path`, `onNodePath`, a dotted
+  `version`), `auth` (`vendor-login`, `custom-endpoint`, `none` or
+  `unknown`), an optional `accountKind` the vendor's status reports (such as
+  `claude.ai` or `chatgpt`, never an email), an `endpoint` (`host` and
+  `credential`: `helper` or `env-key`) exactly for a custom endpoint, the
+  system-default `connection` if one exists, and `executableApproved`. It is
+  a read-only coordinator tool (`connection_detect`).
+- `connection.system.preview` takes a `commandId` and an optional
+  `maxConcurrentSessions` and returns per executor either a skip `reason` or
+  the planned `connection` (`create` with name and cap, or `existing`) and
+  `executable` (`approve` or `existing`), with a one-minute `proof`, the
+  `inputDigest`, the actor and the expiry.
+- `connection.system.confirm` repeats `commandId`, `maxConcurrentSessions`,
+  `inputDigest` and `proof`. Node re-detects and refuses any change, then
+  creates each Connection with `connection.create` and approves each
+  executable with `integration.plan`/`apply` under command ids derived from
+  the setup command. The result lists each used Connection with the receipts
+  this command caused; a repeated confirmation replays it as `duplicate`.
 
 ## Gateway Connections
 

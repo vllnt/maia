@@ -53,6 +53,17 @@ Maia's key checks.
   root: `<node state>/accounts/<connection-id>` (mode `0700`), or the user's
   normal vendor login for a system-default account. Sessions set or unset
   `CODEX_HOME` or `CLAUDE_CONFIG_DIR` explicitly.
+- **Installed CLIs** (`maia setup`). `maia connection detect` reads each
+  installed Claude Code and Codex CLI on the Node: path, version, and its
+  own `--version` and status output (`claude auth status --json`,
+  `codex login status`) run with a Session's variables and no vendor root or
+  key, 3 seconds at most. A custom endpoint counts as signed in: Claude's
+  `env.ANTHROPIC_BASE_URL` with an `apiKeyHelper` in `settings.json`, or a
+  Codex `model_provider` with a `base_url` and an auth command or `env_key`.
+  Maia reads those keys and the endpoint host, never a credential file, the
+  helper's output or another value. `maia setup` previews and confirms a
+  system-default account and an approved executable for each usable CLI
+  ([decision](../decisions.md#d-081)).
 - **Gateway** (`maia login gateway --name <name> --base-url <url>
 --api-key-stdin`). A [gateway Connection](../maia-swarm/external-executors.md#gateway-connections)
   is an AI gateway's base URL and API key that Claude Code and Codex Sessions
@@ -94,9 +105,9 @@ Rules that hold today:
   provider command trees such as `cursor`, `codex-pool` or `gateway`; vendor
   names and `gateway` appear only as arguments (`login codex`,
   `login gateway`, `integration claude-code`).
-- Source candidates today: `maia login`, the `maia connection` family
-  (create, list, show, login, signin, enable, disable, limit, usage,
-  models),
+- Source candidates today: `maia login`, `maia setup`, the
+  `maia connection` family (create, detect, list, show, login, signin,
+  enable, disable, limit, usage, models),
   `maia provider list` (provider pools) and `maia integration` for Codex and
   Claude Code (approval of the exact vendor executable).
 - Target vocabulary without a roadmap slice:
