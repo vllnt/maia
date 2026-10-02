@@ -41,6 +41,8 @@ export type CreateMaiaAgentSessionInput = {
   readonly providerCredential?: MaiaAgentProviderCredential;
   readonly sessionManager: SessionManager;
   readonly sessionStartEvent?: SessionStartEvent;
+  /** The standalone `maia agent`; the managed worker leaves it unset. */
+  readonly standalone?: boolean;
   readonly thinkingLevel?: MaiaAgentThinkingLevel;
   readonly verbose?: boolean;
 };
@@ -77,7 +79,11 @@ const withoutDiscoveredResources = {
 const resourceLoaderOptions = async (
   input: Pick<
     CreateMaiaAgentSessionInput,
-    "cwd" | "durableSessionId" | "extensionPaths" | "noExtensions"
+    | "cwd"
+    | "durableSessionId"
+    | "extensionPaths"
+    | "noExtensions"
+    | "standalone"
   >,
   stateRoot: string,
 ) => {

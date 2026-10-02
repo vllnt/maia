@@ -436,6 +436,7 @@ const runtimeFactoryInput = (
     ...(model === undefined ? {} : { model }),
     noExtensions: parsed.noExtensions,
     persistAuth: true,
+    standalone: true,
     ...(parsed.thinkingLevel === undefined
       ? {}
       : { thinkingLevel: parsed.thinkingLevel }),

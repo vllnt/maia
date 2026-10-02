@@ -272,7 +272,7 @@ void test("keeps Pi's built-ins and every hostile profile file out of local maia
     body: `
   // The local maia agent runner's construction path.
   const runtime = await pi.createAgentSessionRuntime(
-    maia.createMaiaAgentRuntimeFactory({ authPath: join(root, "maia", "auth.json"), persistAuth: true }),
+    maia.createMaiaAgentRuntimeFactory({ authPath: join(root, "maia", "auth.json"), persistAuth: true, standalone: true }),
     { agentDir: join(root, "maia", "agent"), cwd, sessionManager: pi.SessionManager.inMemory(cwd) },
   );
   return runtime.session;`,
@@ -281,7 +281,7 @@ void test("keeps Pi's built-ins and every hostile profile file out of local maia
 
   assert.deepEqual(result, {
     anthropicBaseUrl: "https://api.anthropic.com",
-    commands: [],
+    commands: ["tasks", "goal"],
     extensions: [
       "<inline:1>",
       "<inline:2>",

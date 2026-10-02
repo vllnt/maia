@@ -6,6 +6,13 @@ import type {
   ExtensionAPI,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { Effect } from "effect";
+
+import {
+  registerTasksContext,
+  TaskLedgerError,
+  type TaskLedgerReader,
+} from "./context.js";
 
 const MAX_LEDGER_BYTES = 1024 * 1024;
 const taskStatus = Type.Union([
@@ -210,9 +217,33 @@ const createExecuteTask =
     return textResult(mutation.task);
   };
 
+// The task ledger lifted into Effect for the standalone /tasks view and the
+// task prompt section.
+const ledgerReader =
+  (stateRoot: string, durableSessionId?: string): TaskLedgerReader =>
+  (sessionId) =>
+    Effect.tryPromise({
+      catch: (cause) =>
+        new TaskLedgerError({
+          message: cause instanceof Error ? cause.message : String(cause),
+        }),
+      try: () =>
+        readLedger(ledgerPath(stateRoot, durableSessionId ?? sessionId)),
+    }).pipe(Effect.map((ledger) => ledger.tasks));
+
+/** `standalone` adds the human `/tasks` view and the task prompt section. */
+export type TasksExtensionOptions = { readonly standalone?: boolean };
+
 export const makeTasksExtension =
-  (stateRoot: string, durableSessionId?: string) =>
+  (
+    stateRoot: string,
+    durableSessionId?: string,
+    options?: TasksExtensionOptions,
+  ) =>
   (pi: ExtensionAPI): void => {
+    if (options?.standalone === true) {
+      registerTasksContext(pi, ledgerReader(stateRoot, durableSessionId));
+    }
     pi.registerTool({
       description:
         "Create, inspect, list, or update work on this agent session's durable task ledger.",

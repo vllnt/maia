@@ -6,9 +6,15 @@ import { safetyExtension } from "../extensions/safety/index.js";
 import { searchBoundsExtension } from "../extensions/search/index.js";
 import { makeTasksExtension } from "../extensions/tasks/index.js";
 
-/** The Session the kernel serves. */
+/** The Session the kernel serves and the surface it serves it on. */
 export type KernelSession = {
   readonly durableSessionId?: string;
+  /**
+   * The standalone `maia agent` adds the `/goal` and `/tasks` commands and
+   * the goal and task prompt sections. A managed worker leaves commands,
+   * context and Session metadata to Maia Node.
+   */
+  readonly standalone?: boolean;
 };
 
 /**
@@ -20,10 +26,11 @@ export const kernelExtensionFactories = (
   stateRoot: string,
   session: KernelSession,
 ): readonly ExtensionFactory[] => {
+  const standalone = session.standalone === true;
   return [
     safetyExtension,
-    makeTasksExtension(stateRoot, session.durableSessionId),
-    makeGoalExtension(stateRoot, session.durableSessionId),
+    makeTasksExtension(stateRoot, session.durableSessionId, { standalone }),
+    makeGoalExtension(stateRoot, session.durableSessionId, { standalone }),
     processExtension,
     searchBoundsExtension,
   ];

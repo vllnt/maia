@@ -6,12 +6,15 @@ import test from "node:test";
 
 import {
   type AgentSession,
+  type ExtensionCommandContext,
+  type ExtensionToolContext,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 
 import { createMaiaAgentSession } from "./runtime.js";
 
 type KernelFixture = {
+  readonly notes: string[];
   readonly root: string;
   readonly session: AgentSession;
 };
@@ -19,6 +22,7 @@ type KernelFixture = {
 const withKernel = async (
   options: {
     readonly durableSessionId?: string;
+    readonly standalone?: boolean;
   },
   run: (fixture: KernelFixture) => Promise<void>,
 ) => {
@@ -33,13 +37,55 @@ const withKernel = async (
     });
     try {
       await session.bindExtensions({});
-      await run({ root, session });
+      await run({ notes: [], root, session });
     } finally {
       session.dispose();
     }
   } finally {
     await rm(root, { force: true, recursive: true });
   }
+};
+
+// Pi's command and tool contexts are vendor interfaces; the handlers read
+// the session manager and notifications and nothing else.
+const commandContext = ({ notes, session }: KernelFixture) =>
+  ({
+    hasUI: true,
+    sessionManager: session.sessionManager,
+    ui: {
+      notify: (text: string) => {
+        notes.push(text);
+      },
+    },
+  }) as unknown as ExtensionCommandContext;
+
+const runCommand = async (
+  fixture: KernelFixture,
+  name: string,
+  argumentsText: string,
+) => {
+  const command = fixture.session.extensionRunner.getCommand(name);
+  if (command === undefined) throw new Error(`/${name} is not registered.`);
+  await command.handler(argumentsText, commandContext(fixture));
+  return fixture.notes.at(-1);
+};
+
+const runTool = (fixture: KernelFixture, name: string, input: object) => {
+  const tool = fixture.session.getToolDefinition(name);
+  if (tool === undefined) throw new Error(`${name} is not registered.`);
+  return tool.execute("call", input, undefined, undefined, {
+    cwd: fixture.root,
+    sessionManager: fixture.session.sessionManager,
+  } as unknown as ExtensionToolContext);
+};
+
+const section = async (fixture: KernelFixture, name: string) => {
+  const result = await fixture.session.extensionRunner.emitBeforeAgentStart(
+    "Continue",
+    undefined,
+    { cwd: fixture.root },
+  );
+  return result.systemPromptOptions.sections[name];
 };
 
 const toolCall = (fixture: KernelFixture, toolName: string, input: object) =>
@@ -49,6 +95,107 @@ const toolCall = (fixture: KernelFixture, toolName: string, input: object) =>
     toolName,
     type: "tool_call",
   } as Parameters<AgentSession["extensionRunner"]["emitToolCall"]>[0]);
+
+void test("registers human commands only in the standalone kernel", async () => {
+  await withKernel({ standalone: true }, ({ session }) => {
+    assert.deepEqual(
+      session.extensionRunner
+        .getRegisteredCommands()
+        .map(({ invocationName }) => invocationName),
+      ["tasks", "goal"],
+    );
+    return Promise.resolve();
+  });
+  await withKernel({ durableSessionId: "managed-1" }, ({ session }) => {
+    assert.deepEqual(session.extensionRunner.getRegisteredCommands(), []);
+    return Promise.resolve();
+  });
+});
+
+void test("/goal rewrites the goal the goal tool reads and projects it before each run", async () => {
+  await withKernel({ standalone: true }, async (fixture) => {
+    assert.equal(
+      await runCommand(fixture, "goal", ""),
+      "No session goal. Set one with /goal <objective>.",
+    );
+    assert.equal(await section(fixture, "maia_goal"), undefined);
+    assert.match(
+      (await runCommand(fixture, "goal", "Port the Pi harness")) ?? "",
+      /^Goal \[active\] revision 1: Port the Pi harness/u,
+    );
+    const status = await runTool(fixture, "goal", { action: "status" });
+    assert.equal(
+      Reflect.get(status.details as object, "objective"),
+      "Port the Pi harness",
+    );
+    const goal = (await section(fixture, "maia_goal")) ?? "";
+    assert.match(goal, /^\[GOAL\] v1 sha256:/u);
+    assert.match(goal, /"objective":"Port the Pi harness"/u);
+    assert.match(
+      (await runCommand(fixture, "goal", "clear")) ?? "",
+      /not supported/u,
+    );
+    await runCommand(fixture, "goal", "done");
+    assert.equal(await section(fixture, "maia_goal"), undefined);
+    assert.match(
+      (await runCommand(fixture, "goal", "resume")) ?? "",
+      /The session goal is terminal/u,
+    );
+  });
+});
+
+void test("/tasks lists the ledger the task tool writes and projects open tasks", async () => {
+  await withKernel({ standalone: true }, async (fixture) => {
+    assert.equal(
+      await runCommand(fixture, "tasks", ""),
+      "No open session tasks.",
+    );
+    assert.equal(await section(fixture, "maia_tasks"), undefined);
+    await runTool(fixture, "task", {
+      action: "create",
+      subject: "Port the guard",
+    });
+    await runTool(fixture, "task", {
+      action: "create",
+      subject: "Write the inventory",
+    });
+    await runTool(fixture, "task", {
+      action: "update",
+      status: "completed",
+      taskId: "1",
+    });
+    assert.equal(
+      await runCommand(fixture, "tasks", ""),
+      "#2 [pending] Write the inventory",
+    );
+    assert.equal(
+      await runCommand(fixture, "tasks", "all"),
+      "#1 [completed] Port the guard\n#2 [pending] Write the inventory",
+    );
+    assert.equal(
+      await runCommand(fixture, "tasks", "later"),
+      "Usage: /tasks [open|all]",
+    );
+    const tasks = (await section(fixture, "maia_tasks")) ?? "";
+    assert.match(tasks, /"completed":1,"open":1/u);
+    assert.match(tasks, /"subject":"Write the inventory"/u);
+  });
+});
+
+void test("the managed kernel adds no goal or task context to the prompt", async () => {
+  await withKernel({ durableSessionId: "managed-2" }, async (fixture) => {
+    await runTool(fixture, "goal", {
+      action: "rewrite",
+      objective: "Managed goal",
+    });
+    await runTool(fixture, "task", {
+      action: "create",
+      subject: "Managed task",
+    });
+    assert.equal(await section(fixture, "maia_goal"), undefined);
+    assert.equal(await section(fixture, "maia_tasks"), undefined);
+  });
+});
 
 void test("blocks protected-root deletion from tools and user bash", async () => {
   await withKernel({}, async (fixture) => {

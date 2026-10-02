@@ -6,6 +6,13 @@ import type {
   ExtensionAPI,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { Effect } from "effect";
+
+import {
+  type GoalStore,
+  GoalStoreError,
+  registerGoalContext,
+} from "./context.js";
 
 const MAX_GOAL_BYTES = 16 * 1024;
 const parameters = Type.Object({
@@ -189,26 +196,65 @@ const mutateGoal = (
   return statusGoal(active, actionStatus[input.action]);
 };
 
+const runGoalAction = async (path: string, input: GoalInput) => {
+  const current = await readDurableGoal(path);
+  if (input.action === "status" || input.action === "show") {
+    return textResult(current ?? { status: "none" });
+  }
+  const next = mutateGoal(current, input);
+  await writeDurableGoal(path, next);
+  return textResult(next);
+};
+
 type ExecuteGoal = ToolDefinition<typeof parameters>["execute"];
 const createExecuteGoal =
   (stateRoot: string, durableSessionId?: string): ExecuteGoal =>
-  async (...arguments_: Parameters<ExecuteGoal>) => {
-    const input = arguments_[1];
-    const context = arguments_[4];
-    const sessionId = durableSessionId ?? context.sessionManager.getSessionId();
-    const path = goalPath(stateRoot, sessionId);
-    const current = await readDurableGoal(path);
-    if (input.action === "status" || input.action === "show") {
-      return textResult(current ?? { status: "none" });
-    }
-    const next = mutateGoal(current, input);
-    await writeDurableGoal(path, next);
-    return textResult(next);
+  (...arguments_: Parameters<ExecuteGoal>) =>
+    runGoalAction(
+      goalPath(
+        stateRoot,
+        durableSessionId ?? arguments_[4].sessionManager.getSessionId(),
+      ),
+      arguments_[1],
+    );
+
+const storeError = (cause: unknown) =>
+  new GoalStoreError({
+    message: cause instanceof Error ? cause.message : String(cause),
+  });
+
+// The goal ledger lifted into Effect for the standalone /goal command and
+// the goal prompt section.
+const goalStore = (stateRoot: string, durableSessionId?: string): GoalStore => {
+  const path = (sessionId: string) =>
+    goalPath(stateRoot, durableSessionId ?? sessionId);
+  return {
+    read: (sessionId) =>
+      Effect.tryPromise({
+        catch: storeError,
+        try: () => readDurableGoal(path(sessionId)),
+      }),
+    run: (sessionId, command) =>
+      Effect.tryPromise({
+        catch: storeError,
+        try: () => runGoalAction(path(sessionId), command),
+      }).pipe(Effect.map((result) => result.details)),
   };
+};
+
+/** `standalone` adds the human `/goal` command and the goal prompt section. */
+export type GoalExtensionOptions = { readonly standalone?: boolean };
 
 export const makeGoalExtension =
-  (stateRoot: string, durableSessionId?: string) =>
+  (
+    stateRoot: string,
+    durableSessionId?: string,
+    options?: GoalExtensionOptions,
+  ) =>
   (pi: ExtensionAPI): void => {
+    if (options?.standalone === true) {
+      registerGoalContext(pi, goalStore(stateRoot, durableSessionId));
+    }
     pi.registerTool({
       description:
         "Own one durable objective for this agent session; update status and record bounded verification evidence.",
