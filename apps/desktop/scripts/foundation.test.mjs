@@ -56,7 +56,7 @@ const tauriDependencies = (dependencies) =>
 const assertMainCapability = (capability) => {
   assert.equal(
     capability.description,
-    "The local Maia renderer may use only the bounded credential-bearing local-node transport, the native Node observation relay, short-lived realtime voice token minting, and OS microphone permission.",
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport, the native Node observation and Session attach relays, short-lived realtime voice token minting, and OS microphone permission.",
   );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
@@ -68,6 +68,8 @@ const assertMainCapability = (capability) => {
     "allow-node-lifecycle-start",
     "allow-observation-subscribe",
     "allow-observation-cancel",
+    "allow-session-attach",
+    "allow-session-detach",
     "allow-voice-realtime-token",
     "allow-microphone-permission",
   ]);
@@ -297,7 +299,7 @@ void test("registers only bounded transports and no plugin or bundled sidecar", 
   assert.deepEqual(
     [
       ...buildSource.matchAll(
-        /"((?:node|observation|terminal|voice|microphone)_[a-z_]+)"/gu,
+        /"((?:node|observation|session|terminal|voice|microphone)_[a-z_]+)"/gu,
       ),
     ].map((match) => match[1]),
     DESKTOP_COMMANDS,
