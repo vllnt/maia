@@ -44,8 +44,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for S4c: the coordinator MCP server bundles Effect's MCP, RPC and
 // HTTP modules (about 65 KB packed), loaded when `maia mcp` runs, not at startup.
 // Reviewed again for EF2 (D-068): the CLI runs as Effect programs, which grows
-// the package by 23,073 packed bytes over the S4c review (see below).
-const APPROVED_PACKED_BYTES = 302_159 + 23_073;
+// the package by 23,262 packed bytes over the S4c review (see below).
+const APPROVED_PACKED_BYTES = 302_159 + 23_262;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes.
@@ -74,24 +74,28 @@ const EFFECT_ENTRY_DELTA = 10;
 // grows by 10,515 packed and 526 unpacked bytes.
 // EF2 (D-068): commands run as Effect programs on one process runtime. Effect's
 // Node child-process spawner, file system, path, crypto and stdio services,
-// Config and the SDK's Effect core grow the bundled program by 24,354 bytes;
-// the compressed standalone grows by 11,880 bytes. Effect-typed
-// declarations and the new entries grow the package to 325,232 packed and
-// 958,296 unpacked bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 325_232;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 958_296;
+// Config and the SDK's Effect core grow the bundled program by 24,887 bytes;
+// the compressed standalone grows by 11,856 bytes. Effect-typed
+// declarations and the new entries grow the package to 325,421 packed and
+// 959,004 unpacked bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 325_421;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 959_004;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
 // above the old ceiling, plus about 4 KiB of headroom. Raised from 277 KiB for
-// EF2 (D-068): the 7,292 bytes it needs above that ceiling, plus about 4 KiB.
+// EF2 (D-068): the 7,268 bytes it needs above that ceiling, plus about 4 KiB.
 const STANDALONE_CEILING_BYTES = 288 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 290_940;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 290_916;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "975d1c13ea40b4018f00398cd8cf28d474768668f537c34a09a8dcabe7915091";
+  "1742968b2e1c20372be411f50b664df098ecbecf1b318514270d2295b620792c";
+// EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
+// startup path they would cost every invocation about 28 ms.
+const DEFERRED_EFFECT_MODULES =
+  /\/effect\/dist\/(?:Schema|Stream|Stdio)\.js$|\/platform-node-shared\/dist\/NodeStdio\.js$/u;
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
 const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
@@ -344,6 +348,10 @@ void test("keeps Node clients off the startup and help paths", () => {
       (path) =>
         path.includes("/sdk/dist/") || path === "src/command-line/output.ts",
     ),
+    [],
+  );
+  assert.deepEqual(
+    startup.filter((path) => DEFERRED_EFFECT_MODULES.test(path)),
     [],
   );
 });

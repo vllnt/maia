@@ -165,11 +165,18 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     assert.ok(names.includes("port_lease_acquire"));
     assert.ok(names.includes("turn_send"));
     assert.ok(names.includes("session_events_list"));
-    const [content] = Array.isArray(status.content) ? status.content : [];
+    const contents: unknown[] = Array.isArray(status.content)
+      ? status.content
+      : [];
+    assert.equal(contents.length, 1);
+    const [content] = contents;
+    assert.ok(
+      Predicate.hasProperty(content, "text") &&
+        typeof content.text === "string",
+    );
+    assert.equal(content.text, JSON.stringify(JSON.parse(content.text)));
     assert.deepEqual(
-      Predicate.hasProperty(content, "text")
-        ? { ...content, text: JSON.parse(String(content.text)) }
-        : content,
+      { ...content, text: JSON.parse(content.text) },
       { text: NODE_STATUS, type: "text" },
     );
     assert.equal(invalid.isError, true);

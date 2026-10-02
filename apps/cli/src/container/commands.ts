@@ -117,7 +117,11 @@ const invoke = <TParameters, TResult extends ContainerResult>(
     const operation = spec.operation;
     if (operation === undefined)
       return yield* Effect.fail(new Error("Missing container client."));
-    const response = yield* operation(parameters);
+    const response = yield* Effect.suspend(() => operation(parameters)).pipe(
+      Effect.catchDefect(() =>
+        Effect.fail(new Error("Container request failed.")),
+      ),
+    );
     return yield* Effect.try({
       catch: () => new Error("Invalid container result."),
       try: () => writeResponse(response, parameters, context),

@@ -7,7 +7,11 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { createLocalNodeClient } from "@maiaos/sdk";
+import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 
 import {
   AGENT_HELP_USAGE,
@@ -19,7 +23,7 @@ import {
   RECOVERY_HELP_USAGE,
   reportError,
 } from "../command-line/index.js";
-import type { CliIo } from "../index.js";
+import { type CliIo, makeCli } from "../index.js";
 import { makeTestCli, runTestCli } from "../testing/cli.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
@@ -497,3 +501,28 @@ void test("rejects a Node runtime other than the embedded exact version", async 
     await rm(stage, { force: true, recursive: true });
   }
 });
+
+void test("interrupting a pending Node operation writes nothing and ends interrupted", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const capture = createIo();
+      const started = yield* Deferred.make<boolean>();
+      const cli = makeCli(
+        scriptedDependencies(absentNodeConnector, {
+          listProjects: () =>
+            Deferred.succeed(started, true).pipe(Effect.andThen(Effect.never)),
+        }),
+      );
+      const fiber = yield* Effect.forkChild(
+        cli(["--json", "project", "list"], "0.0.0", capture.io),
+      );
+      yield* Deferred.await(started);
+      yield* Fiber.interrupt(fiber);
+      const exit = yield* Fiber.await(fiber);
+      assert.equal(
+        Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),
+        true,
+      );
+      assert.deepEqual([capture.stdout, capture.stderr], [[], []]);
+    }),
+  ));

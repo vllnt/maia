@@ -71,7 +71,9 @@ const probe = <TModule>(
 ): Effect.Effect<boolean> =>
   load(loader).pipe(
     Effect.map(passes),
-    Effect.catchCause(() => Effect.succeed(false)),
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed(false),
+    ),
   );
 
 /** Probes the CLI payload, then the agent, one after the other. */

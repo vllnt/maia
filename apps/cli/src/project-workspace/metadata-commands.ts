@@ -95,7 +95,11 @@ const invoke = <TParameters, TResult extends ProjectMetadataResult>(
     const operation = spec.operation;
     if (operation === undefined)
       return yield* Effect.fail(new Error("Missing Project client."));
-    const response = yield* operation(parameters);
+    const response = yield* Effect.suspend(() => operation(parameters)).pipe(
+      Effect.catchDefect(() =>
+        Effect.fail(new Error("Project request failed.")),
+      ),
+    );
     return yield* Effect.try({
       catch: () => new Error("Invalid Project result."),
       try: () => writeResponse(response, parameters, context),

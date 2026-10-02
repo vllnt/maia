@@ -95,9 +95,12 @@ const vendorSignIn = (
   connection: Connection,
   input: VendorLoginInput,
 ) =>
-  (context.dependencies.runVendorLogin ?? runVendorLogin)(connection, {
-    deviceCode: input.deviceCode,
-  }).pipe(
+  Effect.suspend(() =>
+    (context.dependencies.runVendorLogin ?? runVendorLogin)(connection, {
+      deviceCode: input.deviceCode,
+    }),
+  ).pipe(
+    Effect.catchDefect(Effect.fail),
     Effect.mapError(() =>
       safeLoginError("The vendor sign-in could not start."),
     ),

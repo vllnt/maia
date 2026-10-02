@@ -34,10 +34,14 @@ export const processIo = (): CliIo => ({
   },
 });
 
+const EXIT_INTERRUPTED = 130;
+
 /**
  * Runs the process program on the one runtime and leaves its exit code for
  * Node to exit with once output drains. Ctrl-C keeps Node's default
- * termination, as before; an unexpected failure prints its cause and exits 1.
+ * termination, as before. An interrupted program exits 130 without output,
+ * as a shell reports an interrupted command; an unexpected failure prints
+ * its cause and exits 1.
  */
 const runMain = Runtime.makeRunMain(({ fiber, teardown }) => {
   fiber.addObserver((exit) => {
@@ -53,6 +57,10 @@ export const runProcessMain = (program: Effect.Effect<number>): void => {
     teardown: (exit, onExit) => {
       if (Exit.isSuccess(exit) && typeof exit.value === "number") {
         onExit(exit.value);
+        return;
+      }
+      if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+        onExit(EXIT_INTERRUPTED);
         return;
       }
       if (Exit.isFailure(exit))

@@ -183,10 +183,13 @@ const signIn = (
   context: CommandContext,
 ) =>
   connection.state === "enabled"
-    ? (context.dependencies.runVendorLogin ?? runVendorLogin)(
-        connection,
-        options,
+    ? Effect.suspend(() =>
+        (context.dependencies.runVendorLogin ?? runVendorLogin)(
+          connection,
+          options,
+        ),
       ).pipe(
+        Effect.catchDefect(Effect.fail),
         Effect.mapError(() => new Error("The vendor sign-in could not start.")),
         Effect.map((status) => writeLogin(connection, status, context)),
       )

@@ -5,6 +5,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import type { Connection } from "@maiaos/sdk";
 import * as Config from "effect/Config";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -33,19 +34,6 @@ export const vendorEnvironmentChanges = (
       ? connection.configRoot.path
       : undefined,
 });
-
-/** The environment a vendor CLI sees for one account; system-default unsets the variable. */
-export const vendorEnvironment = (
-  connection: Connection,
-  base: NodeJS.ProcessEnv,
-): NodeJS.ProcessEnv => {
-  const changes = vendorEnvironmentChanges(connection);
-  const kept = Object.entries(base).filter(([name]) => !(name in changes));
-  return Object.fromEntries([
-    ...kept,
-    ...Object.entries(changes).filter(([, value]) => value !== undefined),
-  ]);
-};
 
 export type VendorLoginOptions = { readonly deviceCode: boolean };
 
@@ -89,7 +77,10 @@ const BROWSER_VARIABLES = [
   "WAYLAND_DISPLAY",
 ] as const;
 
-/** Whether a local browser can reach the person, from the configured environment. */
+/**
+ * Whether a local browser can reach the person, from the process environment.
+ * A variable set to the empty string still counts as set.
+ */
 export const localBrowserAvailable: Effect.Effect<boolean> = Effect.forEach(
   BROWSER_VARIABLES,
   (name) =>
@@ -104,6 +95,10 @@ export const localBrowserAvailable: Effect.Effect<boolean> = Effect.forEach(
     ),
   ),
   Effect.orElseSucceed(() => hasLocalBrowser({}, process.platform)),
+  Effect.provideService(
+    ConfigProvider.ConfigProvider,
+    ConfigProvider.fromEnv({ preserveEmptyStrings: true }),
+  ),
 );
 
 /** Without a local browser, Codex signs in with its device code. */
@@ -149,6 +144,7 @@ export const runVendorLogin = (
         stderr: "inherit",
         stdin: "inherit",
         stdout: "inherit",
+        windowsHide: false,
       },
     );
     return yield* handle.exitCode.pipe(

@@ -11,7 +11,8 @@ import {
   scriptedDependencies,
 } from "../testing/scripted-node.js";
 
-import { vendorEnvironment, vendorLoginArguments } from "./login.js";
+import { runVendorLogin, vendorLoginArguments } from "./login.js";
+import { UNSET_VARIABLE, withFakeVendors } from "./testing/vendor.js";
 
 const nil = JSON.parse("null") as null;
 const at = "2026-09-29T20:00:00.000Z";
@@ -266,53 +267,57 @@ void test("disabled connections refuse sign-in before the vendor CLI runs", () =
     }),
   ));
 
-const environment = (entries: readonly (readonly [string, string])[]) =>
-  Object.fromEntries(entries);
-void test("vendor environment sets or unsets exactly the account variable", () => {
-  const base = environment([
-    ["CODEX_HOME", "/Users/example/.codex"],
-    ["PATH", "/usr/bin"],
-  ]);
-  assert.deepEqual(
-    vendorEnvironment(connection, base),
-    environment([
-      ["PATH", "/usr/bin"],
-      ["CODEX_HOME", secretPath],
-    ]),
-  );
-  assert.deepEqual(
-    vendorEnvironment(
-      { ...connection, configRoot: { kind: "system-default" } },
-      base,
-    ),
-    environment([["PATH", "/usr/bin"]]),
-  );
-  const claude = {
-    ...connection,
-    executor: "claude-code",
-  } as const satisfies Connection;
-  assert.deepEqual(
-    vendorEnvironment(
-      claude,
-      environment([
-        ["CLAUDE_CONFIG_DIR", "/x"],
-        ["PATH", "/usr/bin"],
-      ]),
-    ),
-    environment([
-      ["PATH", "/usr/bin"],
-      ["CLAUDE_CONFIG_DIR", secretPath],
-    ]),
-  );
-  assert.deepEqual(vendorLoginArguments(connection, { deviceCode: true }), [
-    "login",
-    "--device-auth",
-  ]);
-  assert.deepEqual(vendorLoginArguments(claude, { deviceCode: true }), [
-    "auth",
-    "login",
-  ]);
-});
+void test("vendor environment sets or unsets exactly the account variable", () =>
+  withFakeVendors(
+    { claudeConfigDirectory: "/x", codexHome: "/Users/example/.codex" },
+    async (vendors) => {
+      const claude = {
+        ...connection,
+        executor: "claude-code",
+      } as const satisfies Connection;
+      const signIn = async (account: Connection) => {
+        assert.equal(
+          await Effect.runPromise(
+            runVendorLogin(account, { deviceCode: true }),
+          ),
+          0,
+        );
+        return vendors.lastRun();
+      };
+      const runs = [
+        await signIn(connection),
+        await signIn({
+          ...connection,
+          configRoot: { kind: "system-default" },
+        }),
+        await signIn(claude),
+      ];
+      assert.deepEqual(
+        runs.map((run) => [
+          run.command,
+          run.codexHome,
+          run.claudeConfigDirectory,
+        ]),
+        [
+          ["codex", secretPath, "/x"],
+          ["codex", UNSET_VARIABLE, "/x"],
+          ["claude", "/Users/example/.codex", secretPath],
+        ],
+      );
+      assert.deepEqual(vendorLoginArguments(connection, { deviceCode: true }), [
+        "login",
+        "--device-auth",
+      ]);
+      assert.deepEqual(vendorLoginArguments(claude, { deviceCode: true }), [
+        "auth",
+        "login",
+      ]);
+      assert.deepEqual(
+        runs.map((run) => run.arguments_),
+        ["login --device-auth", "login --device-auth", "auth login"],
+      );
+    },
+  ));
 
 const invalid = [
   ["create", "--name", "codex-acme"],

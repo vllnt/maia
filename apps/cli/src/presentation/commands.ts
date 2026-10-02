@@ -81,7 +81,11 @@ const invoke = <TParameters, TResult extends PresentationResult>(
   Effect.gen(function* () {
     if (operation === undefined)
       return yield* Effect.fail(new Error("Missing presentation client."));
-    const response = yield* operation(parameters);
+    const response = yield* Effect.suspend(() => operation(parameters)).pipe(
+      Effect.catchDefect(() =>
+        Effect.fail(new Error("Presentation request failed.")),
+      ),
+    );
     return yield* Effect.try({
       catch: () => new Error("Invalid presentation result."),
       try: () => writeResponse(response, context),

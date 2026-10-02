@@ -117,7 +117,9 @@ const invoke = <TParameters, TResult extends HoldResult>(
     const operation = spec.operation;
     if (operation === undefined)
       return yield* Effect.fail(new Error("Missing hold client."));
-    const response = yield* operation(parameters);
+    const response = yield* Effect.suspend(() => operation(parameters)).pipe(
+      Effect.catchDefect(() => Effect.fail(new Error("Hold request failed."))),
+    );
     return yield* Effect.try({
       catch: () => new Error("Invalid hold result."),
       try: () => writeResponse(response, parameters, context),
