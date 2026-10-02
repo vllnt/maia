@@ -272,8 +272,8 @@ const unwrapEnvironment = (
   const token = segment.tokens[cursor.index];
   if (token === undefined) return cursor;
   if (token === "--") return { ...cursor, index: cursor.index + 1 };
-  const isOption = token.startsWith("-") && token !== "-";
-  if (!isOption && !ASSIGNMENT.test(token)) return cursor;
+  // A lone `-` means `-i` to env; skip it like any other option.
+  if (!token.startsWith("-") && !ASSIGNMENT.test(token)) return cursor;
   const next = environmentOption(cursor, token, segment);
   return "kind" in next ? next : unwrapEnvironment(next, segment);
 };

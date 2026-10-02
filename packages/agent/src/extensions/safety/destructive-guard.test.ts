@@ -115,6 +115,8 @@ void test("unwraps sudo and env, including their directory options", () => {
     "env --file /dev/null find /root -delete",
     "env --argv0 harmless rm -rf /",
     "env --ignore-signal TERM rm -rf /",
+    "env - rm -rf /",
+    "env - FOO=1 rm -rf /",
   ].forEach((command) => {
     assertBlocked(command);
   });
