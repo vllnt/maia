@@ -228,10 +228,11 @@ describe("registration", () => {
         .success,
     ).toBe(false);
     const session = {
-      actorId: "actor_local_user",
+      actorId: "actor_session_01",
       allowedActions: [...SESSION_ROLE_OPERATIONS.worker],
-      attachmentUsed: true,
+      attachmentUsed: false,
       contextRevision: "1",
+      credential: "session",
       expiresAt: "2026-10-03T12:00:00.000Z",
       issuedAt: "2026-10-02T12:00:00.000Z",
       method: "context.show",
@@ -241,6 +242,15 @@ describe("registration", () => {
       schemaVersion: "maia.invocation-context/v1",
     } as const;
     expect(invocationContextShowResultSchema.parse(session)).toEqual(session);
+    [
+      { ...session, actorId: "actor_local_user" },
+      { ...session, attachmentUsed: true },
+      { ...session, role: undefined },
+    ].forEach((dishonest) => {
+      expect(
+        invocationContextShowResultSchema.safeParse(dishonest).success,
+      ).toBe(false);
+    });
     expect(
       invocationContextShowResultSchema.safeParse({
         actorId: "actor_local_user",

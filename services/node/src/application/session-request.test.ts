@@ -86,7 +86,10 @@ describe("a worker Session's own credential", () => {
         expect(shown).toMatchObject({
           ok: true,
           result: {
+            actorId: `actor_${worker.sessionId}`,
             allowedActions: [...SESSION_ROLE_OPERATIONS.worker],
+            attachmentUsed: false,
+            credential: "session",
             principal: { id: worker.sessionId, kind: "session" },
             related: {
               sessionId: worker.sessionId,

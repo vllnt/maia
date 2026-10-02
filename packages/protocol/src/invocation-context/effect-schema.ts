@@ -35,7 +35,8 @@ const relatedIdsEffectSchema = Schema.Struct({
 });
 
 const invocationContextShowResultStructEffectSchema = Schema.Struct({
-  actorId: Schema.Literal("actor_local_user"),
+  /** `actor_local_user`, or `actor_<session-id>` for a Session credential. */
+  actorId: protocolIdentifierEffectSchema,
   allowedActions: Schema.Array(allowedActionCodeEffectSchema).check(
     Schema.isMaxLength(MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS),
   ),
@@ -44,6 +45,8 @@ const invocationContextShowResultStructEffectSchema = Schema.Struct({
     Schema.isBetweenLength(1, 19),
     Schema.isPattern(/^(?:0|[1-9]\d*)$/u),
   ),
+  /** `session` when a Session's own credential authenticated the request. */
+  credential: Schema.optional(Schema.Literal("session")),
   deviceId: Schema.optional(protocolIdentifierEffectSchema),
   expiresAt: Schema.optional(recordedAtEffectSchema),
   issuedAt: Schema.optional(recordedAtEffectSchema),
@@ -78,6 +81,8 @@ const clientProjectionIsExact = (
 ): boolean =>
   value.principal.kind !== "client" ||
   (!value.attachmentUsed &&
+    value.actorId === "actor_local_user" &&
+    value.credential === undefined &&
     value.role === undefined &&
     value.deviceId === undefined &&
     value.expiresAt === undefined &&
@@ -89,7 +94,13 @@ const sessionProjectionIsExact = (
   value: InvocationContextShowResultValue,
 ): boolean =>
   value.principal.kind !== "session" ||
-  (value.attachmentUsed &&
+  ((value.credential === "session"
+    ? !value.attachmentUsed &&
+      value.actorId === `actor_${value.principal.id}` &&
+      value.role !== undefined
+    : value.attachmentUsed &&
+      value.actorId === "actor_local_user" &&
+      value.role === undefined) &&
     value.deviceId === undefined &&
     value.expiresAt !== undefined &&
     value.issuedAt !== undefined &&
@@ -119,7 +130,7 @@ export const invocationContextShowResultEffectSchema =
     }),
     Schema.makeFilter(sessionProjectionIsExact, {
       expected:
-        "a Session Invocation-context projection with attachmentUsed and Session/Workspace related IDs",
+        "a Session Invocation-context projection, by attachment or by its own credential with its role and actor, with Session/Workspace related IDs",
     }),
     Schema.makeFilter(encodedProjectionIsBounded, {
       expected:

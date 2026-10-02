@@ -63,10 +63,11 @@ const showContext = (
       ),
     try: () =>
       invocationContextShowResultSchema.parse({
-        actorId: "actor_local_user",
+        actorId: sessionActorId(principal),
         allowedActions: [...SESSION_ROLE_OPERATIONS[principal.role]],
-        attachmentUsed: true,
+        attachmentUsed: false,
         contextRevision: "1",
+        credential: "session",
         expiresAt: principal.expiresAt,
         issuedAt: principal.issuedAt,
         method: "context.show",
