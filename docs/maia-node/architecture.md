@@ -714,11 +714,11 @@ re-exports it unchanged.
   across all open items), so a late viewer starts from the partial answer and
   appends live deltas. A cut tail sets `truncated`; the CLI prints it after
   an ellipsis.
-- A durable batch that fails commits again per Session, then per record: a
-  record the store rejects while others commit is dropped and logged, so one
-  Session cannot block the others; when every record fails, the retries back
-  off up to 12.8 s, and each Session keeps at most 16,384 records or 32 MiB
-  pending.
+- A durable batch that fails commits again per Session, then record by
+  record: a record SQLite refuses (a constraint) is dropped and logged, so one
+  Session cannot block the others; any other failure keeps the records
+  pending, retries back off up to 12.8 s, and each Session keeps at most
+  16,384 records or 32 MiB pending.
 - Records keep commands, arguments, output, diffs and absolute paths as the
   harness reported them, without redaction, and nothing purges them yet
   ([decision](../decisions.md#d-077)).
