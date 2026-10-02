@@ -106,6 +106,11 @@ Without the key, text works and microphone startup fails closed.
 
 ## Node lifecycle
 
+The renderer mounts its pages only after `node_lifecycle_status` reports a
+ready Node: it calls `node_lifecycle_start` once when none runs, reads the
+status again with a pause that grows to two seconds, and stops after 75
+seconds with a "Start Maia" action that runs the sequence again.
+
 At launch, and on `node_lifecycle_start`, Desktop uses the profile's ready
 Node if its descriptor and an authenticated `node.status` agree (`owner:
 "external"`; Desktop never stops it). Otherwise, if

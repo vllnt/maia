@@ -1,10 +1,11 @@
 # Desktop and mobile clients
 
 Status: implemented as an unqualified source candidate: Tauri Desktop hosts the
-shared Expo renderer with a Workspace coordinator shell (read-only json-render
-Workspace/Project/Session lists, execution-focus switcher, single-session text
-and voice chat, Node status); iOS, Android and plain browsers report these
-capabilities unavailable. Planned: R7 (text and voice everywhere), R9/R9a
+shared Expo renderer as routed pages in one app shell behind a Node boot gate
+(Home, Workspace, Project and Session pages, attention and all-Session lists,
+Nodes, Get started, settings and a voice page;
+[decision](../decisions.md#d-091)); iOS, Android and plain browsers report
+these capabilities unavailable. Planned: R7 (text and voice everywhere), R9/R9a
 (connected client, json-render migration, Desktop and mobile qualification) and
 the master VPS Desktop delivery; the Swarm Canvas topology is Later.
 
@@ -33,34 +34,29 @@ Reasons and rejected alternatives: [decision](../decisions.md#d-049).
 
 Verified in source; not release-qualified:
 
-- One route (`apps/client/src/app/index.tsx`) hydrates the server-authoritative
-  execution Workspace context (`workspace.context.show`) and mounts the
-  coordinator shell:
-  - a navigation sidebar (inline at 1,200 px and wider, a drawer below) with the
-    read-only json-render Workspace directory, Project list and Session list,
-    recorded questions for a selected Session, the execution-focus members
-    (`workspace.select`) and a Node status footer;
-  - the coordinator chat: a scope-keyed single-session transcript, text
-    composer, microphone dock and the managed-Session request with preview and
-    explicit confirmation;
-  - an optional inspector with Project and Workspace details and a local-only
-    Automations demo (no Node operation);
-  - the Work cockpit ([decision](../decisions.md#d-079)): beside the chat at
-    1,200 px and wider (maximizable with `mod+\`), a full-screen Work sheet
-    below. It loads one bounded index of Workspaces, Projects and Sessions,
-    follows one `observe.events` feed with targeted `session.show` reads and
-    reads runtime health with one `session.observe` per interval. It opens on
-    an overview that groups Sessions into Needs attention, Active & queued
-    and Idle & stopped (totals, a bounded preview and an "All" link each,
-    with statistics on wide panels), and shows the attention list and paged,
-    filtered lists of all Sessions (virtualized), a `mod+K` launcher,
-    keyboard triage (`j`/`k`, Enter, Escape back, `x` stop with
-    confirmation), a command dock whose task text opens the New Session
-    sheet, a focused Session detail with final turn text and a composer
-    (send, interrupt, wait), and single and bulk Session creation (exact
-    preview, one confirmation, per-item receipts). Measured in headless
-    Chromium with a synthetic 24/96/1,056 fixture and its 2x case, key-to-paint
-    p95 stays at two frames (about 31 ms); this is renderer evidence only.
+- A boot gate reads `node_lifecycle_status`, starts the Node once with
+  `node_lifecycle_start` when none runs, and reads the status again with a
+  growing pause until the host reports it ready; only then do the routes
+  mount. A Node that will not start shows one "Start Maia" action
+  ([decision](../decisions.md#d-091)).
+- File-based routes (`apps/client/src/app`) render pages in one app shell:
+  Home `/` (Sessions grouped into Needs attention, Active & queued and Idle &
+  stopped, with statistics; Get started on an empty Node), a Workspace
+  `/w/[id]` (its Projects), a Project `/p/[id]` (its Sessions grouped, or one
+  group paged with `?state=`), a Session `/s/[id]`, `/attention`, `/sessions`
+  (search, state filter, pages), `/nodes`, `/start`, `/settings` and `/voice`
+  (the scope-keyed single-session voice and managed-request surface).
+  Search, filter and page live in the URL; back, forward, `mod+[`/`mod+]` and
+  the header back arrow move through it.
+- One Work cockpit above the routes ([decision](../decisions.md#d-079)) loads
+  one bounded index of Workspaces, Projects and Sessions, follows one
+  `observe.events` feed with targeted `session.show` reads and reads runtime
+  health with one `session.observe` per interval. A page holds the rows that
+  fit the window; keyboard triage (`j`/`k`, Enter, Escape back, `[`/`]` pages,
+  `x` stop with confirmation), the `mod+K` launcher, the command dock (its
+  task opens New Session), single and bulk creation and the Session detail
+  work on every page. Measured in headless Chromium with a synthetic
+  24/96/1,056 fixture and its 2x case; this is renderer evidence only.
 - Desktop reaches Node only through nine Tauri commands: `node_request` (the
   63 operations whose feature descriptor has reviewed Desktop exposure),
   `node_cancel`, `node_status`, `node_lifecycle_status`,

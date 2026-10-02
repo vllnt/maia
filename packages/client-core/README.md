@@ -34,6 +34,8 @@ platform transport; React components only render its state.
 
 | Entry point                        | Responsibility                                                                                                                                |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boot`                             | The Desktop boot sequence: lifecycle status, one start, then status reads until the host reports a ready Node                                 |
+| `navigation`                       | Route names, the `?q=&state=&page=` list query, parent routes and the one pagination model                                                    |
 | `node-status`                      | One truthful, point-in-time Node status projection                                                                                            |
 | `workspace-scope`                  | The one active Workspace scope, loaded from and replaced only by Node                                                                         |
 | `single-session`                   | Voice setup, Node-provided orchestrator context and local proposals                                                                           |

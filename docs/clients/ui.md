@@ -1,9 +1,11 @@
 # Maia Desktop and mobile UI
 
-Status: user-approved target, not implemented. The mounted shell differs: a
-navigation sidebar with read-only portfolio lists, one single-session chat, the
-Work cockpit beside it and a toggle inspector
-([current implementation](./architecture.md#current-implementation)).
+Status: user-approved target, not implemented. The mounted shell differs:
+routed pages in one app shell from the Pencil core frames (Home, Workspace,
+Project, Session, attention, all Sessions, Nodes, Get started, settings and
+voice), with the scope switcher, quick navigation chips and the command dock
+([decision](../decisions.md#d-091),
+[current implementation](./architecture.md#current-implementation)).
 Exposing coordinator chats needs R3 owner and history admission; the UI ships
 with R9/R9a. Worker and ordinary Sessions do not get chats in this shell: the
 work panel hosts a cockpit and any Session opens there as a focused detail

@@ -1242,10 +1242,12 @@ against the owning client/operations budgets before a capacity claim.
 ([decision](./docs/decisions.md#d-079)) loads one bounded index, follows one
 `observe.events` feed and reads runtime health once per interval; Playwright
 measures it on a synthetic 24/96/1,056 fixture and its 2x case (key-to-paint
-p95 about 31 ms, two frames, in headless Chromium). The index load still reads
-`session.list` once per Project; since S44 one whole-Node `session.list` serves
-it, and client-core adopting it is open. DF-20 with real Nodes and 24 live
-activations remains open.
+p95 about 31 ms, two frames, in headless Chromium). Since 3 Oct 2026 it serves
+routed pages in one app shell behind a Node boot gate, with search, filter and
+page in the URL ([decision](./docs/decisions.md#d-091)). The index load still
+reads `session.list` once per Project, and pages slice that index; since S44
+one whole-Node `session.list` serves it, and client-core adopting it is open.
+DF-20 with real Nodes and 24 live activations remains open.
 
 ## Portfolio voice contract
 
