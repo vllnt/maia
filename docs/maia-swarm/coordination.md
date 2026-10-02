@@ -140,7 +140,11 @@ orchestrator, most urgent first: `failed` (the Session failed),
 `approval_pending` (it waits for an approval), `question` (an unanswered
 recorded question), `stalled` (a running turn past the stall window) and
 `settled_unreviewed` (a Run ledger dispatch whose turns ended and that nobody
-settled). Maia adds no planner or scheduler. Until the owner converges or
+settled). `session list --all --attention` (`session.list` without a
+Project, with `attention: true`) pages through every Session of the Node that
+has one, by the same rule and the default stall window, and each
+`session.list` page names the attention value of its listed Sessions. Maia
+adds no planner or scheduler. Until the owner converges or
 retires the local-v1 Run, its Tasks and the ledger's keep separate tables and
 state names ([decision](../decisions.md#d-073)).
 

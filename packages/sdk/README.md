@@ -60,6 +60,33 @@ before it returns the client.
   (`transport_failure`, `cancelled`, `outcome_unknown`, `remote_error`, ...)
   and, for Node rejections, the protocol error. Reconcile an unknown outcome
   with `getReceipt` and the same command ID; never retry with a new one.
+- **Errors as one value.** `classifyClientError` turns any failure into a
+  `MaiaError` (`_tag: "MaiaError"`); `mutation: true` marks a request that may
+  have changed Node state. Its `kind` is `cancelled`, `conflict`, `declined` (a person declined the
+  native confirmation; nothing was sent), `denied`, `invalid`, `not_found`,
+  `offline`, `outcome_unknown` (a mutation's answer never arrived), `refused`
+  or `unavailable`, plus the Node's `code` and `retryable`. The CLI and
+  clients act on `kind`, never on a code string.
+- **Session tasks.** `planSessionCreation` splits text into tasks (one per
+  line, or the whole text; at most 32 of at most 16 KiB each), picks the
+  Workspace (a Project's ready Workspaces, its main checkout first, through
+  `orderExecutionWorkspaces`; a choice for the caller, which the Node still
+  validates) and mints every command ID once. `createSessions` runs each
+  item, four at a time: `session.create`, `session.start`,
+  `awaitSessionRunning`, then the task as the first `turn.send`. Each item
+  ends `sent` (or `started` without a task), `refused` with its `MaiaError`,
+  or `unknown`. Called again with `previous` outcomes, it replays only the
+  unsettled items with the same command IDs and request bodies, so the Node
+  answers with the original Sessions and turns and no turn is sent twice.
+  The SDK composes existing operations here and owns no authority.
+  `@maiaos/sdk/node/effect` has the same as `planSessionCreationEffect`,
+  `createSessionsEffect` and `awaitSessionRunningEffect`.
+- **Node changes.** `watchNodeChanges(relay, { instanceId, newId })` builds
+  each `observe.events` subscribe message, checks every frame's size, schema
+  and correlation, and yields `records` and `resync` changes; when the
+  platform `StreamRelay` closes it resubscribes from the last cursor, and a
+  gap or reset becomes one `resync`. `reduceNodeChanges` is the pure frame
+  step.
 - **Session attach (S12b).** `attachSession` (`@maiaos/sdk/node`) yields one
   Session's `session.attach` frames; `attachSessionEffect`
   (`@maiaos/sdk/node/effect`) discovers the Node first. The pure

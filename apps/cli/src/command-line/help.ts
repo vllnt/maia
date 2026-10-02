@@ -397,12 +397,7 @@ const HELP_USAGE_ROWS = [
   [
     implemented,
     6,
-    `session create <workspace-id>${commandIdOption} [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>]`,
-  ],
-  [
-    implemented,
-    6,
-    "session create [<workspace-id> | --workspace <workspace-id> | --project <project-id>] (--message <text> | --prompt-stdin | --from-file <path>) [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code>] [--base <branch-tag-or-commit>]",
+    `session create (<workspace-id> | --workspace <workspace-id> | --project <project-id>)${commandIdOption} [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>] [--message <text> | --prompt-stdin | --from-file <path>]`,
   ],
   [candidate, 6, "session diff <session-id> [--stat]"],
   [

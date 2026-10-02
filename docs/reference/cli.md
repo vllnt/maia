@@ -169,8 +169,8 @@ stands for `maia [--json] [--profile <name>]`.
 … workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … workspace show <workspace-id>
 … workspace repo add <workspace-id> <repository> --expected-revision <revision> [--name <name>] [--command-id <id>]
-… session create <workspace-id> [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>]
-… session list --project <project-id> [--limit <1..100>] [--after <cursor>]
+… session create (<workspace-id> | --workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>] [--message <text> | --prompt-stdin | --from-file <path>]
+… session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]
 … session show <session-id>
 … session events <session-id> [--limit <1..32>] [--after <session-cursor>]
 … session observe [<session-id>...] [--stall-after <10..86400 seconds>]
@@ -191,6 +191,25 @@ Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-
   reports `repair: reinstall` and exits 70.
 - `project context` stores user-authored notes that outlive Sessions
   ([coordinator](../coordinator.md)).
+- `session create` with `--message <text>`, `--prompt-stdin` or
+  `--from-file <path>` creates, starts and sends the first turn of each
+  Session through the SDK's `createSessions`: one Session for the message or
+  standard input, one per non-empty line of the file (at most 32 tasks of at
+  most 16 KiB each; the file at most 524,352 bytes). A refused line sends
+  nothing and exits 64. The batch runs in the named Workspace, or with
+  `--project` in the Project's first ready Workspace, its main checkout
+  first. Text output prints one line per task: its line, `stage` (`sent`, or
+  `started` without a task, `refused`, `unknown`), Session, first turn and
+  `<operation>:<code>`. JSON returns `session.create.tasks` with `items` and
+  `workspaceId`; an `unknown` item carries `recovery.commandId` to reconcile
+  with `receipt show`. It exits 0 when every item settled, 76 when one is
+  unknown and 70 otherwise. `--command-id` and the Agent definition flags do
+  not apply.
+- `session list --all` lists every Session of the Node in creation order;
+  `--state` keeps the named states and `--attention` the Sessions that need a
+  person. JSON carries the Node's `attention` value of each listed Session
+  that has one; text output and `session observe` print it as a column
+  (`-` when none).
 - `session create` options `--connection`, `--executor` and the Agent
   definition flags are mutually exclusive, except that a gateway
   `--connection` takes `--executor` (required) and `--model` (optional, an id
@@ -316,7 +335,7 @@ live item stream (S12b).
 … session diff <session-id> [--stat]
 … session archive <session-id> --expected-revision <revision> [--command-id <id>]
 … session attach <session-id> [--after <epoch>:<sequence>] [--no-follow]
-… session start <session-id> --expected-revision <revision> [--command-id <id>]
+… session start <session-id> --expected-revision <revision> [--command-id <id>] [--wait]
 … session stop <session-id> --expected-revision <revision> [--command-id <id>]
 … session resume <session-id> --expected-revision <revision> [--command-id <id>]
 … turn send <session-id> --prompt-stdin --expected-revision <revision> [--command-id <id>]
@@ -338,7 +357,10 @@ live item stream (S12b).
   exit 75, and the message names the current one.
 - Stop, resume and wait semantics are in
   [vendor executors](../maia-swarm/external-executors.md#stop-resume-and-wait).
-  CLI specifics: `session stop` waits at most 3 seconds for runtime teardown;
+  CLI specifics: `session start --wait` then polls until the Session runs or
+  stops, at most two minutes, and prints its state: exit 0 when running, 70
+  when failed or stopped, 74 at the deadline. `session stop` waits at most 3
+  seconds for runtime teardown;
   `session resume` exits 75 while the previous runtime is still stopping;
   `turn wait` defaults to `--timeout 600`, exits 74 when the turns have not
   settled, and never returns turn text (`turn show --include-content` does).

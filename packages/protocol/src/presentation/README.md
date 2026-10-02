@@ -51,7 +51,8 @@ is a current membership claim, not proof that a particular page size was viewed.
 
 The Session-list request binds exact container and Project IDs/revisions and the
 used membership cursor in `target`. Its distinct `page` uses existing
-`session.list` parameters: Project ID, numeric `afterCursor` and limit. Node
+`session.list` parameters: Project ID, numeric `afterCursor` and limit, without
+the `states` and `attention` filters. Node
 checks that membership before and after reading Sessions. The `SessionList`
 root binds both resource revisions; `SessionReference` leaves bind exact Session
 IDs/revisions. Foreign Project Sessions and graph/resource mismatches fail closed.

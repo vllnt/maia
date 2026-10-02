@@ -11,7 +11,7 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025, D-075); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082); agent, context
+accounts (D-014–D-025, D-075); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044, D-072, D-080); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
@@ -1957,3 +1957,43 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   preview kind.
 - **Links:** [D-078](#d-078), [CLI reference](./reference/cli.md),
   [roadmap S11](../ROADMAP.md).
+
+<a id="d-083"></a>
+
+## D-083 Client features live in the SDK and the CLI: Session tasks, whole-Node lists, one error value (2026-10-03) — status: accepted
+
+- **Decision:** owner direction (2 Oct 2026): every client feature exists in
+  `@maiaos/sdk` and the CLI before a client offers it.
+  - `planSessionCreation`, `createSessions` and `awaitSessionRunning` turn
+    task text into running Sessions with a first turn by composing
+    `workspace.list`, `session.create`, `session.start`, `session.show` and
+    `turn.send`. Command IDs are minted once in the plan; a retry replays
+    the unsettled items with the same IDs and request bodies. The default
+    Workspace (a Project's ready Workspaces, its main checkout first) is an
+    SDK choice the Node still validates, not Node authority.
+  - `session.list` takes no `projectId` for the whole Node, `states` and
+    `attention` filters, and returns the Node's attention value of each
+    listed Session, by the rule of `session.observe` and its default stall
+    window. The Node owns that value; clients never derive it.
+  - `classifyClientError` returns one tagged `MaiaError` with a `kind`; a
+    Desktop confirmation the person declined stays `declined`, never
+    `outcome_unknown`.
+  - `watchNodeChanges` runs over a platform `StreamRelay` and one cursor
+    resume helper that later streams reuse.
+- **Why:** the CLI cannot depend on client-core, so bulk creation,
+  attention and error triage there left the CLI and agents without them and
+  let clients diverge from the Node.
+- **Rejected:** a Node batch operation with its own preview and
+  confirmation (the owner decided `turn.send` needs none, so a batch is a
+  sequence of idempotent operations, not a new consequential one); deriving
+  attention in each client (a second source of truth); fanning out
+  `session.list` per Project (one bounded whole-Node page serves it).
+- **Consequences:** the CLI adds `session create` with `--message`,
+  `--prompt-stdin` or `--from-file`, `session list --all` with `--state`
+  and `--attention`, and `session start --wait`, and prints attention in
+  `session list` and `session observe`. Its standalone grows by about 5.5 KiB, so its ceiling
+  rises from 320 to 324 KiB. client-core still holds its own creation,
+  attention and per-Project fan-out until a follow-up switches it.
+- **Links:** [SDK README](../packages/sdk/README.md),
+  [CLI reference](./reference/cli.md),
+  [coordination](./maia-swarm/coordination.md), [roadmap S44](../ROADMAP.md).
