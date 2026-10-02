@@ -9,7 +9,7 @@ import {
   type SessionStartEvent,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 import {
   createMemoryCredentials,
@@ -72,6 +72,21 @@ const kernelExtensionFactories = (
   processExtension,
 ];
 
+// Pi discovers nothing on its own: no extensions (its built-ins included),
+// Skills, prompt templates, themes or context files. In-memory settings trust
+// the project, so Pi would also take .pi/SYSTEM.md and .pi/APPEND_SYSTEM.md
+// from the working directory (or SYSTEM.md from the agent directory); without
+// them Pi uses its own prompt.
+const withoutDiscoveredResources = {
+  appendSystemPromptOverride: () => [],
+  noContextFiles: true,
+  noExtensions: true,
+  noPromptTemplates: true,
+  noSkills: true,
+  noThemes: true,
+  systemPromptOverride: () => Option.getOrUndefined(Option.none<string>()),
+};
+
 const resourceLoaderOptions = async (
   input: Pick<
     CreateMaiaAgentSessionInput,
@@ -95,11 +110,7 @@ const resourceLoaderOptions = async (
       stateRoot,
       input.durableSessionId,
     ),
-    noContextFiles: true,
-    noExtensions: true,
-    noPromptTemplates: true,
-    noSkills: true,
-    noThemes: true,
+    ...withoutDiscoveredResources,
   };
 };
 

@@ -11,6 +11,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
 
+import { observeHostilePiProfile } from "../testing/hostile-pi-profile.js";
+
 import {
   WorkerChannelError,
   type WorkerOperationPort,
@@ -292,5 +294,69 @@ void test("initialize accepts only the exact internal selector, not grants, targ
         JSON.stringify({ ...input("/private/test"), ...fields }),
       ),
     );
+  });
+});
+
+const workerEntry = new URL("worker.js", import.meta.url).href;
+const effectEntry = import.meta.resolve("effect");
+const nodeInitialize = `{
+    agentDirectory: join(root, "node-agent"),
+    history: [],
+    protocolVersion: 1,
+    requestId: "initialize",
+    sessionId: "session",
+    type: "initialize",
+    workingDirectory: cwd,
+  }`;
+
+// The Node launches the worker with an environment of LANG and LC_ALL, so Pi
+// sees no PI_CODING_AGENT_DIR and would default to the user's ~/.pi/agent.
+void test("managed worker sessions keep Pi's built-ins and a hostile Pi profile out", async () => {
+  const kernel = await observeHostilePiProfile({
+    body: `return worker.makeManagedPiSession(${nodeInitialize}, {});`,
+    imports: { worker: workerEntry },
+  });
+  const projection = await observeHostilePiProfile({
+    body: `
+  const { session } = await effect.Effect.runPromise(
+    worker.createReadOnlyManagedPiSession(
+      { ...${nodeInitialize}, toolProjection: "session.show/v1" },
+      { request: () => effect.Effect.die("must not call") },
+      pi.SessionManager.inMemory(cwd),
+    ),
+  );
+  return session;`,
+    imports: { effect: effectEntry, worker: workerEntry },
+  });
+
+  const untouched = {
+    anthropicBaseUrl: "https://api.anthropic.com",
+    commands: [],
+    fetchAttempts: [],
+    mcpServerStarted: false,
+    systemPromptPoisoned: false,
+    userPiCalls: [],
+  };
+  assert.deepEqual(kernel, {
+    ...untouched,
+    extensions: ["<inline:1>", "<inline:2>", "<inline:3>", "<inline:4>"],
+    tools: [
+      "read",
+      "bash",
+      "powershell",
+      "edit",
+      "write",
+      "grep",
+      "find",
+      "ls",
+      "task",
+      "goal",
+      "process",
+    ],
+  });
+  assert.deepEqual(projection, {
+    ...untouched,
+    extensions: [],
+    tools: ["session_show"],
   });
 });

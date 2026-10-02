@@ -11,10 +11,11 @@ import {
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 import { createMemoryCredentials } from "../auth/index.js";
 import {
+  bindMaiaOwnedPiAgentDirectory,
   createMaiaAgentSession,
   enforcePiStartupNetworkPolicy,
 } from "../runtime/index.js";
@@ -156,12 +157,17 @@ const readOnlyResources = (): ResourceLoader => {
     reload: () => Effect.runPromise(Effect.void),
   };
 };
+// This projection reads no models.json (Pi takes `null` as none) and keeps
+// its model catalog in memory. Binding the Node-supplied agent directory
+// keeps any other Pi path from falling back to ~/.pi/agent.
 const readOnlyServices = (input: ManagedPiSessionFactoryInput) =>
   Effect.tryPromise((): Promise<AgentSessionServices> => {
+    bindMaiaOwnedPiAgentDirectory(input.agentDirectory);
     enforcePiStartupNetworkPolicy();
     return ModelRuntime.create({
       allowModelNetwork: false,
       credentials: createMemoryCredentials(input.providerCredential),
+      modelsPath: Option.getOrNull(Option.none<string>()),
       refreshOnCreate: false,
     }).then((modelRuntime) => ({
       agentDir: input.agentDirectory,

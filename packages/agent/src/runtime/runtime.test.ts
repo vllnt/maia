@@ -7,6 +7,8 @@ import test from "node:test";
 
 import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
 
+import { observeHostilePiProfile } from "../testing/hostile-pi-profile.js";
+
 import {
   createMaiaAgentRuntimeFactory,
   createMaiaAgentSession,
@@ -222,6 +224,98 @@ void test("persists standalone credentials in Maia-owned auth.json", async () =>
     } finally {
       session.session.dispose();
     }
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+const runtimeEntry = new URL("runtime.js", import.meta.url).href;
+
+void test("detects a hostile Pi profile in Pi's SDK with its built-ins opted in", async () => {
+  const result = await observeHostilePiProfile({
+    body: `
+  // Pi's SDK with Pi's default agent directory (~/.pi/agent), default
+  // settings and models.json, and its built-ins registered as Pi documents.
+  const services = await pi.createAgentSessionServices({
+    cwd,
+    modelRuntime: await pi.ModelRuntime.create({ allowModelNetwork: false, refreshOnCreate: false }),
+    resourceLoaderOptions: {
+      extensionFactories: [
+        { builtin: true, factory: pi.createCodemodeExtension(), name: "codemode", replaceable: true },
+        { builtin: true, factory: pi.createMcpExtension(), name: "mcp", replaceable: true },
+        { builtin: true, factory: pi.createToolSearchExtension(), name: "tool-search", replaceable: true },
+      ],
+    },
+  });
+  return (await pi.createAgentSessionFromServices({ services, sessionManager: pi.SessionManager.inMemory(cwd) })).session;`,
+    waitForMcpServers: true,
+  });
+
+  assert.deepEqual(
+    result.extensions.filter((path) => path.startsWith("builtin:")),
+    ["builtin:codemode", "builtin:mcp", "builtin:tool-search"],
+  );
+  assert.ok(result.tools.includes("codemode"));
+  assert.ok(result.tools.includes("tool_search"));
+  assert.ok(result.commands.includes("mcp"));
+  assert.equal(result.mcpServerStarted, true);
+  assert.ok(result.fetchAttempts.includes("http://127.0.0.1:9/mcp"));
+  assert.equal(result.anthropicBaseUrl, "http://127.0.0.1:9");
+  assert.equal(result.systemPromptPoisoned, true);
+  assert.ok(result.userPiCalls.includes(".pi/agent/settings.json"));
+  assert.ok(result.userPiCalls.includes(".pi/agent/mcp.json"));
+  assert.ok(result.userPiCalls.includes(".pi/agent/models.json"));
+});
+
+void test("keeps Pi's built-ins and every hostile profile file out of local maia agent sessions", async () => {
+  const result = await observeHostilePiProfile({
+    body: `
+  // The local maia agent runner's construction path.
+  const runtime = await pi.createAgentSessionRuntime(
+    maia.createMaiaAgentRuntimeFactory({ authPath: join(root, "maia", "auth.json"), persistAuth: true }),
+    { agentDir: join(root, "maia", "agent"), cwd, sessionManager: pi.SessionManager.inMemory(cwd) },
+  );
+  return runtime.session;`,
+    imports: { maia: runtimeEntry },
+  });
+
+  assert.deepEqual(result, {
+    anthropicBaseUrl: "https://api.anthropic.com",
+    commands: [],
+    extensions: ["<inline:1>", "<inline:2>", "<inline:3>", "<inline:4>"],
+    fetchAttempts: [],
+    mcpServerStarted: false,
+    systemPromptPoisoned: false,
+    tools: [
+      "read",
+      "bash",
+      "powershell",
+      "edit",
+      "write",
+      "grep",
+      "find",
+      "ls",
+      "task",
+      "goal",
+      "process",
+    ],
+    userPiCalls: [],
+  });
+});
+
+void test("refuses an explicit request for a Pi built-in extension", async () => {
+  const root = await mkdtemp(join(tmpdir(), "maia-agent-builtin-path-"));
+  try {
+    await assert.rejects(
+      () =>
+        createMaiaAgentSession({
+          agentDirectory: join(root, "agent"),
+          cwd: root,
+          extensionPaths: ["builtin:mcp"],
+          sessionManager: SessionManager.inMemory(root),
+        }),
+      /Pi extension loading failed: builtin:mcp: Unknown built-in extension/u,
+    );
   } finally {
     await rm(root, { force: true, recursive: true });
   }
