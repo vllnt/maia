@@ -1,4 +1,5 @@
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -48,7 +49,13 @@ const setup = (access: "read" | "write" = "write") => {
   const guard = turns.guard({
     access,
     approvals: person,
-    realpath: () => void 0,
+    realpath: (path) => {
+      try {
+        return realpathSync(path);
+      } catch {
+        return;
+      }
+    },
     unsafeLink: () => Effect.succeed(false),
     worktree,
   });
@@ -101,7 +108,7 @@ describe("Claude coding worker approvals", () => {
       turnId: "turn_1",
     });
     expect(approval.summary).toBe(
-      `Write\n${JSON.stringify(outsideWrite, undefined, 2)}`,
+      `Write on ${realpathSync("/tmp")}/maia-outside/note.txt\n${JSON.stringify(outsideWrite, undefined, 2)}`,
     );
     await Effect.runPromise(
       approvals.respond("actor_local_user", {
@@ -117,6 +124,38 @@ describe("Claude coding worker approvals", () => {
         permissionDecision: "allow",
       },
     });
+  });
+
+  it("names where a link really leads and refuses it when the link moves while a person decides", async () => {
+    const outside = await realpath(
+      await mkdtemp(join(tmpdir(), "maia-claude-outside-")),
+    );
+    await mkdir(join(outside, "first"));
+    await mkdir(join(outside, "second"));
+    await symlink(join(outside, "first"), join(worktree, "linked"));
+    const { approvals, call, pending } = setup();
+    const write = Object.fromEntries([
+      ["content", "x"],
+      ["file_path", "linked/note.txt"],
+    ]);
+    const decided = call("Write", write);
+    const approval = await pending();
+    expect(approval.summary.split("\n")[0]).toBe(
+      `Write on ${join(outside, "first", "note.txt")}`,
+    );
+    await rm(join(worktree, "linked"));
+    await symlink(join(outside, "second"), join(worktree, "linked"));
+    await Effect.runPromise(
+      approvals.respond("actor_local_user", {
+        approvalId: approval.approvalId,
+        commandId: "command_moved",
+        decision: "approve",
+        requestDigest: approval.requestDigest,
+      }),
+    );
+    expect(JSON.stringify(await decided)).toContain("The path changed");
+    await rm(join(worktree, "linked"));
+    await rm(outside, { force: true, recursive: true });
   });
 
   it("denies with the person's reason", async () => {
@@ -265,10 +304,15 @@ describe("Claude approval requests", () => {
   it("shows a tool call whole and answers only with a person's answer", () => {
     expect(
       claudeToolAsk(
-        { reason: "Outside.", tool: "Write", toolInput: { content: "x" } },
+        {
+          reason: "Outside.",
+          target: "/tmp/real/x",
+          tool: "Write",
+          toolInput: { content: "x" },
+        },
         askBase,
       ).summary,
-    ).toBe('Write\n{\n  "content": "x"\n}');
+    ).toBe('Write on /tmp/real/x\n{\n  "content": "x"\n}');
     expect(
       answeredQuestionInput({ questions: [] }, "Which one?", {
         decision: "deny",

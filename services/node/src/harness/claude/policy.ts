@@ -33,11 +33,12 @@ export type ToolDecision =
   | {
       readonly allowed: false;
       /**
-       * The call leaves the worktree and breaks no other rule: a coding
-       * worker may ask a person for it. Every other denial (an unavailable
-       * tool, Git metadata, a link, an unchecked call) stands.
+       * The real location of a path that leaves the worktree and breaks no
+       * other rule: a coding worker may ask a person for it. Every other
+       * denial (an unavailable tool, Git metadata, a link, a `~` path, an
+       * unchecked call) stands.
        */
-      readonly askable?: true;
+      readonly outsideAt?: string;
       readonly reason: string;
     }
   | {
@@ -64,11 +65,6 @@ type GuardInput = {
 const allowed: ToolDecision = { allowed: true };
 const deny = (reason: string): ToolDecision => ({ allowed: false, reason });
 const OUTSIDE_WORKTREE = "The path is outside the Session worktree.";
-const outside: ToolDecision = {
-  allowed: false,
-  askable: true,
-  reason: OUTSIDE_WORKTREE,
-};
 
 const field = (input: unknown, name: string): unknown =>
   Predicate.isObject(input) ? Reflect.get(input, name) : undefined;
@@ -174,14 +170,29 @@ export const editPathChain = (
   );
 };
 
+/**
+ * A path outside the worktree, named by its real location; a person may
+ * allow it unless it reaches Git metadata or starts with `~`, which Claude
+ * expands itself.
+ */
+const outside = (input: GuardInput, path: unknown): ToolDecision => {
+  if (typeof path !== "string" || path.length === 0 || path.startsWith("~"))
+    return deny(OUTSIDE_WORKTREE);
+  const lexical = resolve(input.worktree, path);
+  const target = realLocation(input.realpath, lexical);
+  return namesGitMetadata("/", lexical) || namesGitMetadata("/", target)
+    ? deny(OUTSIDE_WORKTREE)
+    : { allowed: false, outsideAt: target, reason: OUTSIDE_WORKTREE };
+};
+
 const guardReadTool = (input: GuardInput): ToolDecision => {
   if (
     input.tool === "Read" &&
     field(input.toolInput, "file_path") === undefined
   )
     return deny("Read needs a file path inside the worktree.");
-  if (!insideWorktree(input, pathFor(input.tool, input.toolInput)))
-    return outside;
+  const path = pathFor(input.tool, input.toolInput);
+  if (!insideWorktree(input, path)) return outside(input, path);
   const patterns = [
     field(input.toolInput, "pattern"),
     field(input.toolInput, "glob"),
@@ -198,10 +209,7 @@ const guardEditTool = (input: GuardInput): ToolDecision => {
   if (typeof path !== "string" || path.length === 0)
     return deny(`${input.tool} needs a file path inside the worktree.`);
   if (input.unsafeLink === true) return deny(OUTSIDE_WORKTREE);
-  if (!insideWorktree(input, path))
-    return namesGitMetadata("/", resolve(input.worktree, path))
-      ? deny(OUTSIDE_WORKTREE)
-      : outside;
+  if (!insideWorktree(input, path)) return outside(input, path);
   return touchesGitMetadata(input, path)
     ? deny("Git metadata belongs to Maia; edit the files, not .git.")
     : allowed;

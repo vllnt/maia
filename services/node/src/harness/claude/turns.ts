@@ -86,10 +86,14 @@ export const claudeQuestionAsk = (
   };
 };
 
-/** The exact call a person approves: the tool and its whole input. */
+/**
+ * The exact call a person approves: the tool, the real location its path
+ * leads to, and its whole input.
+ */
 export const claudeToolAsk = (
   call: {
     readonly reason: string;
+    readonly target: string;
     readonly tool: string;
     readonly toolInput: unknown;
   },
@@ -99,7 +103,7 @@ export const claudeToolAsk = (
   forSessionOffered: false,
   kind: "tool",
   reason: call.reason,
-  summary: `${call.tool}\n${JSON.stringify(call.toolInput, undefined, 2)}`,
+  summary: `${call.tool} on ${call.target}\n${JSON.stringify(call.toolInput, undefined, 2)}`,
 });
 
 /** Claude's tool input with the person's answer, keyed by the question text. */
@@ -268,10 +272,15 @@ export class ClaudeTurns {
         toolInput: event.tool_input,
         toolUseId: event.tool_use_id,
       };
-      if (call.tool === ASK_USER_QUESTION_TOOL)
-        return this.question(input, call);
-      return checkCall(input, call).then((decision) =>
-        this.decide(input, { ...call, decision }),
+      const decided =
+        call.tool === ASK_USER_QUESTION_TOOL
+          ? this.question(input, call)
+          : checkCall(input, call).then((decision) =>
+              this.decide(input, { ...call, decision }),
+            );
+      // Anything unexpected refuses the call; a hook never fails open.
+      return decided.catch(() =>
+        this.hookOutput(call.tool, call.toolUseId, deniedOnFailure),
       );
     };
   }
@@ -299,21 +308,39 @@ export class ClaudeTurns {
   ): HookOutput | Promise<HookOutput> {
     const { decision, signal, tool, toolUseId } = call;
     const person = this.personFor(input);
-    if (decision.allowed || decision.askable !== true || person === undefined)
+    const target = decision.allowed ? undefined : decision.outsideAt;
+    if (decision.allowed || target === undefined || person === undefined)
       return this.hookOutput(tool, toolUseId, decision);
     const ask = claudeToolAsk(
-      { ...call, reason: decision.reason },
+      { ...call, reason: decision.reason, target },
       person.base,
     );
-    return person.approvals.ask(ask, signal).then(
-      (outcome) =>
+    return person.approvals
+      .ask(ask, signal)
+      .then((outcome) =>
         outcome.decision === "approve"
-          ? allowedWith()
+          ? this.recheck(input, call, target)
           : this.hookOutput(tool, toolUseId, {
               allowed: false,
               reason: denial(outcome),
             }),
-      () => this.hookOutput(tool, toolUseId, deniedOnFailure),
+      )
+      .catch(() => this.hookOutput(tool, toolUseId, deniedOnFailure));
+  }
+
+  /** Runs an approved path while it still leads where the person saw; refuses a changed one. */
+  private recheck(
+    input: ClaudeGuardInput,
+    call: ToolCall,
+    target: string,
+  ): Promise<HookOutput> {
+    return checkCall(input, call).then((now) =>
+      now.allowed || now.outsideAt === target
+        ? allowedWith()
+        : this.hookOutput(call.tool, call.toolUseId, {
+            allowed: false,
+            reason: "The path changed while a person decided; ask again.",
+          }),
     );
   }
 
