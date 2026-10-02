@@ -8,6 +8,7 @@ import {
   sessionExecutorBindingsTableSql,
 } from "../storage/migrations/v030-v039/index.js";
 import {
+  migrationFortyEightSql,
   migrationFortyFourSql,
   migrationFortySevenSql,
   sessionExecutorBindingModelSql,
@@ -35,7 +36,8 @@ export const prepareLegacySessionFixture = (path: string) =>
       sessionExecutorBindingsTableSql +
       sessionExecutorBindingModelSql +
       migrationFortyFourSql +
-      migrationFortySevenSql,
+      migrationFortySevenSql +
+      migrationFortyEightSql,
   );
 
 // Restore the historical shape so the real startup migrations remain under test.
@@ -57,6 +59,7 @@ export const restoreLegacySessionFixture = (path: string) =>
     DROP TABLE hold_previews;
     DROP TABLE hold_targets;
     DROP TABLE holds;
+    DROP TABLE session_worktrees;
     DROP INDEX session_messages_sender_created;
     DROP TABLE project_guard_previews;
     DROP TABLE project_session_guards;
