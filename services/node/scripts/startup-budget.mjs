@@ -55,8 +55,8 @@ const startupEvidenceHistory = resolve(
 // D-065); about 10% headroom. src/bin/testing/benchmark-evidence.ts records
 // the same ceiling in the evidence.
 const maximumNodeBundleBytes = 3392 * 1024;
-// The CLI standalone ceiling of apps/cli/src/bin/maia.test.ts (D-065, S18).
-const maximumCliBundleBytes = 306 * 1024;
+// The CLI standalone ceiling of apps/cli/src/bin/maia.test.ts (D-065, S18, S11, S12b).
+const maximumCliBundleBytes = 312 * 1024;
 const maximumStartupEvidenceBytes = 256 * 1024;
 const maximumStartupBudgetMilliseconds = 90_000;
 const maximumSupportingArtifactBytes = 8 * 1024 * 1024;

@@ -49,8 +49,10 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // connection, Project guard commands and `session create --role` take the
 // package 216 bytes past the 5% trigger; this review approves 6,000 bytes.
 // Reviewed for S11 (D-078): session discovery, adoption and T3 import add
-// 8,864 packed bytes (346,682 to 355,546), approved here.
-const APPROVED_PACKED_BYTES = 302_159 + 23_784 + 6000 + 8864;
+// 8,864 packed bytes (346,682 to 355,546), approved here. Reviewed for S12b
+// (D-077): `maia session attach`, the SDK attach stream and reducer and the
+// Session stream schemas add 8,650 packed bytes after S11, approved here.
+const APPROVED_PACKED_BYTES = 302_159 + 23_784 + 6000 + 8864 + 8650;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -105,8 +107,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // standalone by 2,572 bytes. S11 (D-078): the import family, session adopt
 // and history and two MCP reads grow it to 355,546 packed and 1,077,557
 // unpacked bytes and the standalone by 5,832 bytes (355,594, 1,077,686).
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 355_594;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_077_686;
+// S12b (D-077): `maia session attach`, its renderer and attach client, the SDK
+// attach stream and reducer and the Session stream schemas grow it to 364,244
+// packed and 1,097,028 unpacked bytes and the standalone by 5,916 bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 364_244;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_097_028;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -121,13 +126,15 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // which leaves 420 bytes; the session family already loads on demand. Raised
 // from 297 KiB for S11 (D-078): the protocol schemas, SDK binding and import
 // family add 5,740 bytes, 5,320 above that ceiling; 306 KiB leaves 3,896.
-const STANDALONE_CEILING_BYTES = 306 * 1024;
+// Raised from 306 KiB for S12b (D-077): `maia session attach` adds 5,916 bytes
+// to the one compressed bundle, 2,112 above that ceiling; 312 KiB leaves 4,032.
+const STANDALONE_CEILING_BYTES = 312 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 309_540;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 315_456;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "4ce042c0b504e7df3f1190b79cdc27a19950138b37e36b773c0b2f5212d04f34";
+  "5336cbd943dcb7e2006685abb143b4295d6d051e8912b90d16f2a0c9c037f12e";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -361,7 +368,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 65_297);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 71_441);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>

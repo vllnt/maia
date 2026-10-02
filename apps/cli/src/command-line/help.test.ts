@@ -38,15 +38,15 @@ const HELP_FAMILY_BUDGET_BYTES = 2048;
 // S5: `--base`, `session diff` and `session archive` grow the session page
 // to 3,494 bytes after S18 added `--role`.
 // S11: session adopt, adopt-confirm and history grow the session page to
-// 3,999 bytes.
-const HELP_SESSION_FAMILY_BUDGET_BYTES = 4096;
+// 3,999 bytes; S12b `session attach` grows it to 4,161.
+const HELP_SESSION_FAMILY_BUDGET_BYTES = 4224;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
 // S19: the Run ledger's six usages grow the run page from 2,540 to 3,662 bytes.
 const HELP_RUN_FAMILY_BUDGET_BYTES = 3712;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const HELP_ERROR_BUDGET_BYTES = 768;
 const STABLE_REGISTRY_DIGEST =
-  "sha256:acc677337ea124afc4e38d70a3c42372d6d72414658bbdc43d1d0024c4123f9b";
+  "sha256:2225a15fc40583da9392f4a5b83e2f7db2207ef2c689e1d3b50ed3e91243ebc0";
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "controller renew",
