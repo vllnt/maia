@@ -15,12 +15,12 @@ import {
   MIN_REMOTE_NODE_KEEP_RELEASES as minimumKeep,
   REMOTE_NODE_NAME_PATTERN as namePattern,
   REMOTE_NODE_PATH_PATTERN as pathPattern,
+  REMOTE_NODE_REAL_PATH_PATTERN as realPathPattern,
   REMOTE_NODE_SCHEMA_VERSION as schemaVersion,
   REMOTE_NODE_SSH_HOST_PATTERN as sshHostPattern,
   remoteNodeInstallConfirmParametersEffectSchema,
   remoteNodeInstallPreviewParametersEffectSchema,
   remoteNodeListParametersEffectSchema,
-  remoteNodeProbeParametersEffectSchema,
   remoteNodeRemoveConfirmParametersEffectSchema,
   remoteNodeRemovePreviewParametersEffectSchema,
 } from "./request-effect-schema.js";
@@ -33,7 +33,6 @@ import {
   remoteNodeInstallPlanEffectSchema,
   remoteNodeInstallPreviewResultEffectSchema,
   remoteNodeListResultEffectSchema,
-  remoteNodeProbeResultEffectSchema,
   remoteNodeRecordEffectSchema,
   remoteNodeRemoveConfirmResultEffectSchema,
   remoteNodeRemovePreviewResultEffectSchema,
@@ -62,18 +61,6 @@ export type RemoteNodeInstallPlan = InferRuntimeSchema<
 export const remoteNodeRecordSchema = make(remoteNodeRecordEffectSchema);
 export type RemoteNodeRecord = InferRuntimeSchema<
   typeof remoteNodeRecordSchema
->;
-export const remoteNodeProbeParametersSchema = make(
-  remoteNodeProbeParametersEffectSchema,
-);
-export type RemoteNodeProbeParameters = InferRuntimeSchema<
-  typeof remoteNodeProbeParametersSchema
->;
-export const remoteNodeProbeResultSchema = make(
-  remoteNodeProbeResultEffectSchema,
-);
-export type RemoteNodeProbeResult = InferRuntimeSchema<
-  typeof remoteNodeProbeResultSchema
 >;
 export const remoteNodeInstallPreviewParametersSchema = make(
   remoteNodeInstallPreviewParametersEffectSchema,
@@ -156,5 +143,6 @@ export const MIN_REMOTE_NODE_KEEP_RELEASES: number = minimumKeep;
 export const REMOTE_NODE_AGGREGATE_TYPE: "remote_node" = aggregateType;
 export const REMOTE_NODE_NAME_PATTERN: RegExp = namePattern;
 export const REMOTE_NODE_PATH_PATTERN: RegExp = pathPattern;
+export const REMOTE_NODE_REAL_PATH_PATTERN: RegExp = realPathPattern;
 export const REMOTE_NODE_SCHEMA_VERSION: "maia.remote-node/v1" = schemaVersion;
 export const REMOTE_NODE_SSH_HOST_PATTERN: RegExp = sshHostPattern;

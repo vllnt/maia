@@ -29,6 +29,12 @@ export const REMOTE_NODE_PATH_PATTERN = new RegExp(
   String.raw`^/${SEGMENT}(?:/${SEGMENT})*$`,
   "u",
 );
+/** A file a remote binary resolves to: plain names, `@` and `+` too (npm scopes). */
+const REAL_SEGMENT = String.raw`(?!\.{1,2}(?:/|$))[A-Za-z0-9._@+-]{1,255}`;
+export const REMOTE_NODE_REAL_PATH_PATTERN = new RegExp(
+  String.raw`^/${REAL_SEGMENT}(?:/${REAL_SEGMENT})*$`,
+  "u",
+);
 /** A local absolute path: printable, no control characters. */
 const LOCAL_PATH_PATTERN = /^\/[^\p{Cc}]{0,4095}$/u;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
@@ -50,6 +56,10 @@ export const remoteNodeRootEffectSchema = Schema.String.check(
 export const remoteNodePathEffectSchema = Schema.String.check(
   Schema.isMaxLength(512),
   Schema.isPattern(REMOTE_NODE_PATH_PATTERN),
+);
+export const remoteNodeRealPathEffectSchema = Schema.String.check(
+  Schema.isMaxLength(1024),
+  Schema.isPattern(REMOTE_NODE_REAL_PATH_PATTERN),
 );
 export const remoteNodeLocalPathEffectSchema = Schema.String.check(
   Schema.isPattern(LOCAL_PATH_PATTERN),
@@ -101,11 +111,6 @@ const remove = {
   purge: Schema.Boolean,
 };
 
-export const remoteNodeProbeParametersEffectSchema = Schema.Struct({
-  ...target,
-  waitMs: Schema.optional(waitMs),
-});
-
 export const remoteNodeInstallPreviewParametersEffectSchema = Schema.Struct({
   ...install,
   waitMs: Schema.optional(waitMs),
@@ -134,10 +139,6 @@ export const remoteNodeRemoveConfirmParametersEffectSchema = Schema.Struct({
 });
 
 export const remoteNodeRequestEffectSchema = Schema.Union([
-  Schema.Struct({
-    method: Schema.Literal("node.remote.probe"),
-    parameters: remoteNodeProbeParametersEffectSchema,
-  }),
   Schema.Struct({
     method: Schema.Literal("node.remote.install.preview"),
     parameters: remoteNodeInstallPreviewParametersEffectSchema,

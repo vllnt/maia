@@ -120,7 +120,6 @@ export const RECEIPT_LIST_NON_FILTER_METHODS = [
   "monitor.bootstrap.create",
   "node.remote.install.preview",
   "node.remote.list",
-  "node.remote.probe",
   "node.remote.remove.preview",
   "node.shutdown",
   "node.status",

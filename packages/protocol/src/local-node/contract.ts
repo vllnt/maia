@@ -196,8 +196,6 @@ import type {
   RemoteNodeInstallPreviewResult,
   RemoteNodeListParameters,
   RemoteNodeListResult,
-  RemoteNodeProbeParameters,
-  RemoteNodeProbeResult,
   RemoteNodeRemoveConfirmParameters,
   RemoteNodeRemoveConfirmResult,
   RemoteNodeRemovePreviewParameters,
@@ -508,7 +506,6 @@ export type LocalNodeRequestPayload =
       RemoteNodeInstallPreviewParameters
     >
   | LocalNodeRequest<"node.remote.list", RemoteNodeListParameters>
-  | LocalNodeRequest<"node.remote.probe", RemoteNodeProbeParameters>
   | LocalNodeRequest<
       "node.remote.remove.confirm",
       RemoteNodeRemoveConfirmParameters
@@ -845,7 +842,6 @@ export type LocalNodeSuccessResult =
   | RemoteNodeInstallConfirmResult
   | RemoteNodeInstallPreviewResult
   | RemoteNodeListResult
-  | RemoteNodeProbeResult
   | RemoteNodeRemoveConfirmResult
   | RemoteNodeRemovePreviewResult
   | RunLedgerCreateResult

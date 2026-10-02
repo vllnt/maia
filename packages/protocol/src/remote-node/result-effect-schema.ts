@@ -15,6 +15,7 @@ import {
   remoteNodeNameEffectSchema,
   remoteNodePathEffectSchema,
   remoteNodeProfileEffectSchema,
+  remoteNodeRealPathEffectSchema,
   remoteNodeReleaseIdEffectSchema,
   remoteNodeSha256EffectSchema,
   remoteNodeSshHostEffectSchema,
@@ -55,7 +56,7 @@ export const remoteNodeExecutorEffectSchema = Schema.Struct({
   executor: executorName,
   interpreter: Schema.optional(pinnedBinary),
   path: Schema.optional(remoteNodePathEffectSchema),
-  realPath: Schema.optional(remoteNodePathEffectSchema),
+  realPath: Schema.optional(remoteNodeRealPathEffectSchema),
   reason: Schema.optional(text(512)),
   sha256: Schema.optional(remoteNodeSha256EffectSchema),
   source: Schema.Literals(["discovered", "override"]),
@@ -161,26 +162,6 @@ const target = {
   profile: remoteNodeProfileEffectSchema,
 };
 
-export const remoteNodeProbeResultEffectSchema = Schema.Union([
-  Schema.Struct({
-    method: Schema.Literal("node.remote.probe"),
-    state: Schema.Literal("probing"),
-  }),
-  Schema.Struct({
-    ...target,
-    blockers: Schema.Array(remoteNodeBlockerEffectSchema).check(
-      Schema.isMaxLength(32),
-    ),
-    executors: Schema.Array(remoteNodeExecutorEffectSchema).check(
-      Schema.isMaxLength(2),
-    ),
-    facts: remoteNodeHostFactsEffectSchema,
-    method: Schema.Literal("node.remote.probe"),
-    state: Schema.Literal("probed"),
-    supported: Schema.Boolean,
-  }),
-]);
-
 const issued = {
   actorId: protocolIdentifierEffectSchema,
   expiresAt: recordedAtEffectSchema,
@@ -276,7 +257,6 @@ export const remoteNodeRemoveConfirmResultEffectSchema = Schema.Struct({
 }).check(Schema.makeFilter(receiptMatches));
 
 export const remoteNodeResultEffectSchema = Schema.Union([
-  remoteNodeProbeResultEffectSchema,
   remoteNodeInstallPreviewResultEffectSchema,
   remoteNodeInstallConfirmResultEffectSchema,
   remoteNodeListResultEffectSchema,

@@ -17,8 +17,6 @@ import {
   remoteNodeInstallPreviewParametersSchema,
   remoteNodeInstallPreviewResultSchema,
   remoteNodeListResultSchema,
-  remoteNodeProbeParametersSchema,
-  remoteNodeProbeResultSchema,
   remoteNodeRemoveConfirmResultSchema,
   remoteNodeRemovePreviewParametersSchema,
   remoteNodeRemovePreviewResultSchema,
@@ -91,7 +89,7 @@ const receipt = (method: string) => ({
 });
 
 describe("remote Node operations", () => {
-  it("registers six operations, the mutations human-only", () => {
+  it("registers five operations, the previews and confirmations human-only", () => {
     expect(
       Object.entries(LOCAL_NODE_METHOD_EXPOSURE).filter(([method]) =>
         method.startsWith("node.remote."),
@@ -100,7 +98,6 @@ describe("remote Node operations", () => {
       ["node.remote.install.confirm", "human-only"],
       ["node.remote.install.preview", "human-only"],
       ["node.remote.list", "unsupported"],
-      ["node.remote.probe", "unsupported"],
       ["node.remote.remove.confirm", "human-only"],
       ["node.remote.remove.preview", "human-only"],
     ]);
@@ -113,23 +110,26 @@ describe("remote Node operations", () => {
   });
 
   it("accepts a plain target and refuses option-like or escaping values", () => {
-    expect(remoteNodeProbeParametersSchema.safeParse(target).success).toBe(
-      true,
-    );
+    expect(
+      remoteNodeInstallPreviewParametersSchema.safeParse(install).success,
+    ).toBe(true);
     expect(
       [
-        { ...target, host: "-oProxyCommand=sh" },
-        { ...target, host: "vps master" },
-        { ...target, host: "vps;id" },
-        { ...target, root: "~/../etc" },
-        { ...target, root: "relative/root" },
-        { ...target, root: "/home/me/$(id)" },
-        { ...target, profile: "-x" },
-        { ...target, codexBin: "/home/me/../bin/codex" },
-        { ...target, codexBin: "bin/codex" },
-        { ...target, claudeBin: "/home/me/my claude" },
-        { ...target, waitMs: 4001 },
-      ].filter((bad) => remoteNodeProbeParametersSchema.safeParse(bad).success),
+        { ...install, host: "-oProxyCommand=sh" },
+        { ...install, host: "vps master" },
+        { ...install, host: "vps;id" },
+        { ...install, root: "~/../etc" },
+        { ...install, root: "relative/root" },
+        { ...install, root: "/home/me/$(id)" },
+        { ...install, profile: "-x" },
+        { ...install, codexBin: "/home/me/../bin/codex" },
+        { ...install, codexBin: "bin/codex" },
+        { ...install, claudeBin: "/home/me/my claude" },
+        { ...install, waitMs: 4001 },
+      ].filter(
+        (bad) =>
+          remoteNodeInstallPreviewParametersSchema.safeParse(bad).success,
+      ),
     ).toEqual([]);
   });
 
@@ -162,23 +162,21 @@ describe("remote Node operations", () => {
     ).toBe(true);
   });
 
-  it("reads probing, probed, blocked and ready answers", () => {
+  it("reads probing, blocked and ready answers", () => {
     expect(
-      remoteNodeProbeResultSchema.safeParse({
-        method: "node.remote.probe",
+      remoteNodeInstallPreviewResultSchema.safeParse({
+        commandId: "command_01",
+        method: "node.remote.install.preview",
         state: "probing",
       }).success,
     ).toBe(true);
     expect(
-      remoteNodeProbeResultSchema.safeParse({
-        blockers: [],
-        executors: [executor],
+      remoteNodeInstallPreviewResultSchema.safeParse({
+        blockers: [{ code: "linger_disabled", message: "Lingering is off." }],
+        commandId: "command_01",
         facts,
-        host: "vps-master",
-        method: "node.remote.probe",
-        profile: "default",
-        state: "probed",
-        supported: true,
+        method: "node.remote.install.preview",
+        state: "blocked",
       }).success,
     ).toBe(true);
     expect(
