@@ -165,16 +165,19 @@ const confirmInstall = Effect.fn("RemoteNode.confirmInstall")(function* (
   request: InstallConfirmRequest,
 ) {
   const { parameters } = request;
-  const confirmed = yield* context.store.confirmInstall({
-    actorId: context.actorId,
-    request,
-  });
-  if (confirmed.delivery === "new")
-    yield* context.jobs.startInstall({
-      commandId: parameters.commandId,
-      parameters,
-      planDigest: parameters.planDigest,
-    });
+  const confirmed = yield* Effect.uninterruptible(
+    Effect.tap(
+      context.store.confirmInstall({ actorId: context.actorId, request }),
+      (result) =>
+        result.delivery === "new"
+          ? context.jobs.startInstall({
+              commandId: parameters.commandId,
+              parameters,
+              planDigest: parameters.planDigest,
+            })
+          : Effect.void,
+    ),
+  );
   return yield* afterJob(context, request, confirmed);
 });
 
@@ -202,16 +205,19 @@ const confirmRemove = Effect.fn("RemoteNode.confirmRemove")(function* (
   request: RemoveConfirmRequest,
 ) {
   const { parameters } = request;
-  const confirmed = yield* context.store.confirmRemove({
-    actorId: context.actorId,
-    request,
-  });
-  if (confirmed.delivery === "new")
-    yield* context.jobs.startRemove({
-      commandId: parameters.commandId,
-      node: confirmed.node,
-      purge: parameters.purge,
-    });
+  const confirmed = yield* Effect.uninterruptible(
+    Effect.tap(
+      context.store.confirmRemove({ actorId: context.actorId, request }),
+      (result) =>
+        result.delivery === "new"
+          ? context.jobs.startRemove({
+              commandId: parameters.commandId,
+              node: result.node,
+              purge: parameters.purge,
+            })
+          : Effect.void,
+    ),
+  );
   return yield* afterJob(context, request, confirmed);
 });
 

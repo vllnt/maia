@@ -263,7 +263,7 @@ const tooManyProbes = () =>
     message: "Too many remote probes are running; retry shortly.",
   });
 
-/** Settles the entry; a failed probe leaves the cache so a retry probes again. */
+/** Settles the entry; a failed or blocked probe leaves the cache so a retry probes again. */
 const settlePreview =
   (state: JobsState, key: string, entry: PreviewEntry) =>
   (exit: Exit.Exit<PreviewOutcome, RemoteInstallError>) =>
@@ -271,7 +271,8 @@ const settlePreview =
       Effect.andThen(Clock.currentTimeMillis),
       Effect.map((now) => {
         entry.finishedAt = now;
-        if (exit._tag === "Failure") state.previews.delete(key);
+        if (exit._tag === "Failure" || exit.value.outcome._tag === "Blocked")
+          state.previews.delete(key);
       }),
     );
 
