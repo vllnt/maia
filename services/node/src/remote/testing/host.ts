@@ -11,11 +11,13 @@ import { localRemoteCommand } from "../command/index.js";
 /**
  * A stand-in for `systemctl --user` (an OS facility): it records each call
  * in `$HOME/systemctl.log` and keeps enabled and active units as files.
+ * `MAIA_FAKE_SYSTEMD_DOWN` makes it answer like an unreachable user manager.
  */
 const FAKE_SYSTEMCTL = `#!/bin/sh
 state="$HOME/.fake-systemd"
 mkdir -p "$state"
 printf '%s\\n' "$*" >> "$HOME/systemctl.log"
+[ -z "\${MAIA_FAKE_SYSTEMD_DOWN:-}" ] || { echo "Failed to connect to bus" >&2; exit 1; }
 [ "$1" = --user ] && shift
 command="$1"; shift
 [ "$1" = --quiet ] && shift

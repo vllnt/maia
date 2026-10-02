@@ -8,6 +8,7 @@ import {
   DEFAULT_KEEP_RELEASES,
   type HostFacts,
   type InstallPlan,
+  jsonLine,
   planInstall,
   type RootSpec,
   withoutTerminalControls,
@@ -226,7 +227,7 @@ export const writeReply = (
 ): number => {
   io.stdout(
     json
-      ? `${JSON.stringify({ ok: reply.code === EXIT_OK, result: reply.result })}\n`
+      ? jsonLine({ ok: reply.code === EXIT_OK, result: reply.result })
       : printable(reply.human),
   );
   return reply.code;
@@ -240,7 +241,7 @@ const exitCodeFor = (error: RemoteInstallError): number => {
 };
 
 const failureJson = (error: RemoteInstallError, code: number): string =>
-  `${JSON.stringify({
+  jsonLine({
     error: {
       code: error.code,
       message: error.message,
@@ -251,7 +252,7 @@ const failureJson = (error: RemoteInstallError, code: number): string =>
     ...(error.detail === undefined ? {} : { detail: error.detail }),
     ...(error.facts === undefined ? {} : { facts: error.facts }),
     ...(error.remedy === undefined ? {} : { remedy: error.remedy }),
-  })}\n`;
+  });
 
 const failureText = (error: RemoteInstallError): string =>
   [

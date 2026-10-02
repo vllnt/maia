@@ -101,6 +101,31 @@ describe("host assessment", () => {
     );
   });
 
+  it("never plans over a unit that serves another root of the same profile", () => {
+    const facts = supportedFacts();
+    const unit = {
+      ...facts.unit,
+      active: "active",
+      file: "maia" as const,
+      load: "loaded",
+    };
+    expect(
+      codes({
+        ...facts,
+        unit: {
+          ...unit,
+          workingDirectory: "/home/ubuntu/.maia-b/profiles/dev-s10",
+        },
+      }),
+    ).toEqual(["unit_foreign"]);
+    expect(
+      codes({
+        ...facts,
+        unit: { ...unit, workingDirectory: `${facts.root}/profiles/dev-s10` },
+      }),
+    ).toEqual([]);
+  });
+
   it("reports every blocker at once", () => {
     expect(
       codes(

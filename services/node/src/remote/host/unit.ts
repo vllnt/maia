@@ -2,8 +2,17 @@ import { MANAGED_HEADER } from "./facts.js";
 import type { ServiceDefinition } from "./plan.js";
 import { isPlainAbsolutePath, PROFILE_PATTERN, shellQuote } from "./quote.js";
 
-/** Node.js variables a login or user-manager environment could inject. */
-const NODE_ENVIRONMENT = ["NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS"];
+/**
+ * Variables a login or user-manager environment could inject: Node.js
+ * options, and the Node's test mode, which would redirect its runtime root.
+ */
+const NODE_ENVIRONMENT = [
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "NODE_EXTRA_CA_CERTS",
+  "MAIA_NODE_TEST_MODE",
+  "MAIA_NODE_TEST_RUNTIME_ROOT",
+];
 
 /** The shell line that drops them before the pinned runtime runs. */
 export const UNSET_NODE_ENVIRONMENT = `unset ${NODE_ENVIRONMENT.join(" ")}`;

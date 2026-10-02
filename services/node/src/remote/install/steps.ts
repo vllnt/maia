@@ -122,8 +122,10 @@ export const lockNonce = Effect.forEach(Array.from({ length: 32 }), () =>
 /**
  * Runs `use` while holding the root's install lock under a fresh nonce,
  * which every locked step checks. Taking the lock fails when `install.json`
- * is no longer what the probe read. The unlock step checks the nonce too,
- * and runs after failure or interruption.
+ * is no longer what the probe read. The nonce-checked unlock step runs after
+ * every attempt, so it also frees a lock whose step outcome is unknown (a
+ * dropped SSH connection, a deadline); it never touches another caller's
+ * lock.
  */
 export const withInstallLock = <TValue, TError, TContext>(
   lock: InstallLock & { readonly root: string },
@@ -135,14 +137,14 @@ export const withInstallLock = <TValue, TError, TContext>(
 > =>
   lockNonce.pipe(
     Effect.flatMap((nonce) =>
-      Effect.acquireUseRelease(
-        runStep("Lock", renderLockScript({ ...lock, nonce })),
-        () => use(nonce),
-        () =>
+      runStep("Lock", renderLockScript({ ...lock, nonce })).pipe(
+        Effect.andThen(use(nonce)),
+        Effect.ensuring(
           runStep(
             "Unlock",
             renderUnlockScript({ nonce, root: lock.root }),
           ).pipe(Effect.ignore),
+        ),
       ),
     ),
   );

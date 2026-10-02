@@ -51,6 +51,8 @@ export type HostFacts = {
     readonly file: UnitFileState;
     readonly load: string;
     readonly name: string;
+    /** A Maia unit's `WorkingDirectory=`: the root and profile it serves. */
+    readonly workingDirectory?: string;
   };
   readonly user: string;
   readonly versions: readonly string[];
@@ -141,7 +143,7 @@ const unitLines = (unit: string): readonly string[] => [
   'p unit_load "$(systemctl --user show -p LoadState --value "$unit" 2>/dev/null | head -n 1)"',
   'p unit_active "$(systemctl --user show -p ActiveState --value "$unit" 2>/dev/null | head -n 1)"',
   'unit_path="$HOME/.config/systemd/user/$unit"',
-  `if [ -L "$unit_path" ]; then p unit_file foreign; elif [ -e "$unit_path" ]; then if head -n 1 "$unit_path" | grep -qxF ${shellQuote(MANAGED_HEADER)}; then p unit_file maia; else p unit_file foreign; fi; else p unit_file absent; fi`,
+  `if [ -L "$unit_path" ]; then p unit_file foreign; elif [ -e "$unit_path" ]; then if head -n 1 "$unit_path" | grep -qxF ${shellQuote(MANAGED_HEADER)}; then p unit_file maia; p unit_working_directory "$(sed -n 's/^WorkingDirectory=//p' "$unit_path" | head -n 1)"; else p unit_file foreign; fi; else p unit_file absent; fi`,
 ];
 
 const ROOT_LINES = [
@@ -150,7 +152,7 @@ const ROOT_LINES = [
   `p disk_available_kib "$(df -Pk "$d" 2>/dev/null | awk 'NR == 2 { print $4 }')"`,
   'if [ -L "$root" ]; then p root_state symlink',
   'elif [ -d "$root" ]; then',
-  '  if [ -f "$root/install.json" ] && [ ! -L "$root/install.json" ]; then p root_state maia; p manifest "$(head -c 16384 "$root/install.json" | head -n 1)"',
+  '  if [ -f "$root/install.json" ] && [ ! -L "$root/install.json" ]; then p root_state maia; p manifest "$(head -c 16384 "$root/install.json" | head -n 1)"; p manifest_lines "$(wc -l < "$root/install.json" | tr -d " ")"',
   '  elif [ -z "$(ls -A "$root" 2>/dev/null)" ]; then p root_state empty',
   "  else p root_state foreign; fi",
   'elif [ -e "$root" ]; then p root_state foreign',
@@ -247,12 +249,18 @@ const optionalFacts = (values: ReadonlyMap<string, string>) => {
 const unitFacts = (
   values: ReadonlyMap<string, string>,
   file: UnitFileState,
-): HostFacts["unit"] => ({
-  active: values.get("unit_active") ?? "unknown",
-  file,
-  load: values.get("unit_load") ?? "unknown",
-  name: values.get("unit_name") ?? "",
-});
+): HostFacts["unit"] => {
+  const workingDirectory = values.get("unit_working_directory");
+  return {
+    active: values.get("unit_active") ?? "unknown",
+    file,
+    load: values.get("unit_load") ?? "unknown",
+    name: values.get("unit_name") ?? "",
+    ...(file === "maia" && workingDirectory !== undefined
+      ? { workingDirectory }
+      : {}),
+  };
+};
 
 const requiredFacts = (values: ReadonlyMap<string, string>) => ({
   arch: values.get("arch") ?? "unknown",
@@ -271,12 +279,20 @@ const requiredFacts = (values: ReadonlyMap<string, string>) => ({
   versions: plainNames(values.get("versions")),
 });
 
+/**
+ * The manifest Maia wrote is one line; the facts omit any other shape, so it
+ * never decodes and the install stops on `manifest_invalid`.
+ */
 const manifestField = (
   values: ReadonlyMap<string, string>,
   rootState: RootState,
 ) => {
   const manifest = values.get("manifest");
-  return rootState === "maia" && manifest !== undefined ? { manifest } : {};
+  return rootState === "maia" &&
+    manifest !== undefined &&
+    values.get("manifest_lines") === "1"
+    ? { manifest }
+    : {};
 };
 
 const buildFacts = (values: ReadonlyMap<string, string>): ProbeParseResult => {

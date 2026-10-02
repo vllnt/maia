@@ -262,6 +262,7 @@ const startStreams = (state: State, handle: ChildProcessHandle) =>
         Stream.encodeText,
         Stream.run(handle.stdin),
         Effect.ignore,
+        Effect.ensuring(Queue.shutdown(state.outgoing)),
         Effect.forkScoped,
       ),
       Effect.forkScoped(readFrames(state, handle)),

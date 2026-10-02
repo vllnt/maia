@@ -206,6 +206,29 @@ export const currentManifest = (
     ? undefined
     : readInstallManifest(facts.manifest);
 
+/** The unit path must be free, or hold Maia's unit for this root and profile. */
+const unitBlockers = (
+  facts: HostFacts,
+  profile: string,
+): readonly Blocker[] => [
+  ...when(
+    facts.unit.file === "foreign",
+    blocker(
+      "unit_foreign",
+      `~/.config/systemd/user/${facts.unit.name} exists and Maia does not manage it.`,
+    ),
+  ),
+  ...when(
+    facts.unit.file === "maia" &&
+      facts.unit.workingDirectory !== `${facts.root}/profiles/${profile}`,
+    blocker(
+      "unit_foreign",
+      `~/.config/systemd/user/${facts.unit.name} serves another Maia root (${facts.unit.workingDirectory ?? "unknown"}); one profile name serves one root.`,
+      "Choose another --profile, or uninstall the other root's Node first.",
+    ),
+  ),
+];
+
 const manifestBlockers = (
   facts: HostFacts,
   profile: string,
@@ -226,13 +249,7 @@ const manifestBlockers = (
         `${facts.root} holds profile ${manifest?.profile ?? ""}; one root serves one profile.`,
       ),
     ),
-    ...when(
-      facts.unit.file === "foreign",
-      blocker(
-        "unit_foreign",
-        `~/.config/systemd/user/${facts.unit.name} exists and Maia does not manage it.`,
-      ),
-    ),
+    ...unitBlockers(facts, profile),
   ];
 };
 

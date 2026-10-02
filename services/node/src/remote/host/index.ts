@@ -43,6 +43,7 @@ export {
   bootstrapArguments,
   encodedScriptBytes,
   hasControlCharacter,
+  jsonLine,
   PROFILE_PATTERN,
   remoteCommandWords,
   SSH_HOST_PATTERN,

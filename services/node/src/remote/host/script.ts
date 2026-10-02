@@ -54,9 +54,17 @@ const prologue = (root: string): readonly string[] => {
   ];
 };
 
+/**
+ * `holds_lock` re-checks the nonce right before each write to the manifest
+ * or to systemd, so a script that outlives its caller's lock stops there.
+ */
 const lockLines = (nonce: string): readonly string[] => {
   if (!NONCE_PATTERN.test(nonce)) throw new TypeError("Invalid lock nonce.");
-  return [`lock="$root/${LOCK}"`, `nonce=${shellQuote(nonce)}`];
+  return [
+    `lock="$root/${LOCK}"`,
+    `nonce=${shellQuote(nonce)}`,
+    'holds_lock() { [ "$(cat "$lock/owner" 2>/dev/null)" = "$nonce" ] || fail "This install does not hold $lock."; }',
+  ];
 };
 
 /** The prologue of a step that runs while this caller holds the lock, and refuses otherwise. */
@@ -64,12 +72,12 @@ const lockedPrologue = (step: LockedStep): readonly string[] => [
   ...prologue(step.root),
   ...lockLines(step.nonce),
   'no_link "$root" "$lock" "$lock/owner"',
-  '[ "$(cat "$lock/owner" 2>/dev/null)" = "$nonce" ] || fail "This install does not hold $lock."',
+  "holds_lock",
   'no_link "$root/versions" "$root/runtime" "$root/profiles" "$root/run"',
 ];
 
 const RELEASE_LOCK =
-  'if [ -f "$lock/owner" ] && [ "$(cat "$lock/owner")" = "$nonce" ]; then rm -f "$lock/owner"; rmdir "$lock"; fi';
+  'if [ -f "$lock/owner" ] && [ "$(cat "$lock/owner")" = "$nonce" ]; then rm -f "$lock/owner"; rmdir "$lock" 2>/dev/null || true; fi';
 
 /** A here-document whose body can neither cut it short nor expand. */
 const hereDocument = (
@@ -97,6 +105,7 @@ const manifestLine = (manifest: InstallManifest): string =>
 
 /** Replaces `install.json` in one rename. */
 const writeManifest = (manifest: InstallManifest): readonly string[] => [
+  "holds_lock",
   ...writeFile('"$root/install.json.maia-new"', manifestLine(manifest)),
   'mv -f "$root/install.json.maia-new" "$root/install.json"',
 ];
@@ -146,7 +155,7 @@ export const renderLockScript = (
     'mkdir -p "$root"',
     'chmod 700 "$root"',
     'mkdir "$lock" 2>/dev/null || fail "Another install holds $lock; remove it if no install is running."',
-    `trap '${RELEASE_LOCK}' EXIT`,
+    `trap ${shellQuote(RELEASE_LOCK)} EXIT`,
     'printf %s "$nonce" > "$lock/owner"',
     ...expectManifest(step.probedManifest, step.seed),
     'no_link "$root/versions" "$root/runtime" "$root/profiles" "$root/run"',
@@ -322,21 +331,22 @@ const cleanEnvironment = (command: string): string =>
   `${UNSET_NODE_ENVIRONMENT}; ${command}`;
 
 /**
- * Moves verified staging directories into place (or re-verifies the ones
- * already there), records them in the manifest before anything runs them,
- * and proves the pinned runtime runs the bundle.
+ * Records the release in the manifest, then moves verified staging
+ * directories into place (or re-verifies the ones already there) and proves
+ * the pinned runtime runs the bundle. Listing a directory before it exists
+ * is harmless; a directory on disk that no manifest lists would not be.
  */
 export const renderCommitScript = (
   step: LockedStep & { readonly plan: InstallPlan },
 ): string =>
   [
     ...lockedPrologue(step),
+    ...writeManifest(step.plan.stagedManifest),
     ...[releaseCommit(step.plan), runtimeCommit(step.plan)].flatMap((input) => [
       ...expectChecksums(input),
       ...placeStaging(input),
       ...verifyPlaced(input),
     ]),
-    ...writeManifest(step.plan.stagedManifest),
     `version=$(${cleanEnvironment(`${shellQuote(`${step.plan.runtime.directory}/bin/${RUNTIME_FILE}`)} ${shellQuote(`${step.plan.release.directory}/${BUNDLE_FILE}`)} --json version`)}) || fail "The pinned runtime cannot run the bundle."`,
     `printf 'version=%s\\n' "$version"`,
   ].join("\n");
@@ -376,6 +386,7 @@ const unitLocation = (service: ServiceLocation): readonly string[] => [
   'unit_path="$unit_dir/$unit"',
   'if [ -L "$unit_path" ]; then fail "$unit_path is a symbolic link."; fi',
   `if [ -e "$unit_path" ] && ! head -n 1 "$unit_path" | grep -qxF ${shellQuote(MANAGED_HEADER)}; then fail "$unit_path has no Maia header."; fi`,
+  `if [ -e "$unit_path" ] && ! grep -qxF ${shellQuote(`WorkingDirectory=${service.workingDirectory}`)} "$unit_path"; then fail "$unit_path serves another Maia root."; fi`,
 ];
 
 const writeUnit = (
@@ -389,6 +400,7 @@ const writeUnit = (
 ];
 
 const START_SERVICE = [
+  "holds_lock",
   'if [ "$changed" = 1 ]; then systemctl --user daemon-reload; fi',
   'systemctl --user is-enabled --quiet "$unit" 2>/dev/null || systemctl --user enable "$unit" 2>&1',
   'if [ "$changed" = 1 ] || ! systemctl --user is-active --quiet "$unit"; then systemctl --user restart "$unit"; restarted=1; else restarted=0; fi',
@@ -465,12 +477,19 @@ export const renderPruneScript = (
     ...writeManifest(step.plan.manifest),
   ].join("\n");
 
-/** Stops the unit and refuses to touch its files while it still runs. */
+/**
+ * Stops the unit (also one still loaded from this path after its file went)
+ * and goes on when systemd itself reports it inactive or failed, never otherwise; a user
+ * manager that does not answer stops the uninstall before anything goes.
+ */
 const removeUnit = (service: ServiceLocation): readonly string[] => [
   ...unitLocation(service),
+  "holds_lock",
+  'if [ -e "$unit_path" ]; then systemctl --user disable --now "$unit" 2>&1 || true',
+  'elif [ "$(systemctl --user show -p FragmentPath --value "$unit" 2>/dev/null)" = "$unit_path" ]; then systemctl --user stop "$unit" 2>&1 || true; fi',
+  'active=$(systemctl --user show -p ActiveState --value "$unit" 2>/dev/null) || fail "The systemd user manager does not answer; nothing was removed."',
+  'case "$active" in inactive|failed) ;; *) fail "$unit is $active; stop it before uninstalling." ;; esac',
   'if [ -e "$unit_path" ]; then',
-  '  systemctl --user disable --now "$unit" 2>&1 || true',
-  '  if systemctl --user is-active --quiet "$unit"; then fail "$unit is still running; stop it before uninstalling."; fi',
   '  rm -f "$unit_path"',
   "  systemctl --user daemon-reload",
   '  systemctl --user reset-failed "$unit" 2>/dev/null || true',
@@ -524,6 +543,7 @@ export const renderUninstallScript = (
 ): string =>
   [
     ...lockedPrologue(step),
+    `no_link ${shellQuote(step.location.workingDirectory)}`,
     ...removeUnit(step.location),
     ...removeListed(
       "versions",

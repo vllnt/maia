@@ -308,6 +308,7 @@ export const serveBridge = (
       const writer = yield* Stream.fromQueue(output).pipe(
         Stream.run(stdio.stdout({ endOnDone: false })),
         Effect.ignore,
+        Effect.ensuring(Queue.shutdown(output)),
         Effect.forkScoped,
       );
       const code = yield* greetAndServe(stdio, output, options);

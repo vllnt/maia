@@ -40,10 +40,14 @@ describe("remote command failures", () => {
     );
   });
 
-  it("keeps the recovery in the JSON failure", () => {
+  it("keeps the recovery in the JSON failure and escapes every control", () => {
     const { io, written } = capture();
     writeFailure(io, true, failure);
-    expect(JSON.parse(written.join(""))).toMatchObject({
+    const line = written.join("");
+    expect(line).toContain(String.raw`\u001b]0;owned\u0007 \u009b31m`);
+    expect(line).not.toMatch(/[\u007F-\u009F]/u);
+    expect(JSON.parse(line)).toMatchObject({
+      detail: failure.detail,
       error: { code: "not_ready", retryable: true },
       ok: false,
       remedy: failure.remedy,

@@ -35,6 +35,22 @@ const codeUnits = (text: string): readonly number[] =>
 export const hasControlCharacter = (text: string): boolean =>
   codeUnits(text).some((code) => isControlCode(code));
 
+/**
+ * One line of JSON with DEL and C1 controls escaped too; `JSON.stringify`
+ * escapes C0 controls alone. It decodes to the same value.
+ */
+export const jsonLine = (value: unknown): string => {
+  const json = JSON.stringify(value);
+  const escaped = codeUnits(json)
+    .map((code, index) =>
+      code >= 127 && code <= 159
+        ? `\\u${code.toString(16).padStart(4, "0")}`
+        : json.charAt(index),
+    )
+    .join("");
+  return `${escaped}\n`;
+};
+
 /** `text` with every control but tab and newline replaced by `?`. */
 export const withoutTerminalControls = (text: string): string =>
   codeUnits(text)

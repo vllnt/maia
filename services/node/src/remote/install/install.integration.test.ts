@@ -76,6 +76,16 @@ const run = <TValue, TError>(
   effect: Parameters<typeof runLocal<TValue, TError>>[1],
 ): Promise<TValue> => runLocal(home, effect);
 
+/** Runs with extra variables for the fake systemctl. */
+const runWith = <TValue, TError>(
+  environment: Readonly<Record<string, string>>,
+  effect: Parameters<typeof runLocal<TValue, TError>>[1],
+): Promise<TValue> =>
+  runLocal(
+    { ...home, environment: { ...home.environment, ...environment } },
+    effect,
+  );
+
 const rootPath = () => join(home.home, ".maia");
 
 const artifactsWith = (helper: string) =>
@@ -193,6 +203,30 @@ describe("remote install steps on a local host", () => {
     const again = await run(planFor(helperA));
     expect(again.mode).toBe("install");
     expect(again.lock).toEqual({ probedManifest: facts.manifest });
+  });
+
+  it("lists a release before moving it into place, so a failed commit leaves none unlisted", async () => {
+    const plan = await run(planFor(helperA));
+    const runtimeStaging = join(
+      rootPath(),
+      "runtime",
+      `.staging-${plan.runtime.id}`,
+    );
+    const error = await run(
+      withInstallLock(lockOf(plan), (nonce) =>
+        uploadRelease(plan, nonce).pipe(
+          Effect.andThen(
+            Effect.promise(() => rm(runtimeStaging, { recursive: true })),
+          ),
+          Effect.andThen(verifyRelease(plan, nonce)),
+        ),
+      ).pipe(Effect.flip),
+    );
+    expect(error.detail).toContain(`Nothing arrived for ${plan.runtime.id}`);
+    expect(await readdir(join(rootPath(), "versions"))).toContain(
+      plan.release.id,
+    );
+    expect(await readManifest()).toEqual(plan.stagedManifest);
   });
 
   it("installs, verifies and starts a release, and records it", async () => {
@@ -346,6 +380,24 @@ describe("remote install steps on a local host", () => {
     await writeFile(plan.service.unitPath, original);
   });
 
+  it("never takes over a unit that serves another root", async () => {
+    const plan = await run(planFor(helperA));
+    const original = await readFile(plan.service.unitPath, "utf8");
+    const elsewhere = original.replaceAll(
+      `WorkingDirectory=${plan.service.workingDirectory}`,
+      "WorkingDirectory=/home/other/.maia/profiles/dev-test",
+    );
+    await writeFile(plan.service.unitPath, elsewhere);
+    const error = await run(
+      withInstallLock(lockOf(plan), (nonce) =>
+        activateRelease(plan, nonce),
+      ).pipe(Effect.flip),
+    );
+    expect(error.detail).toContain("serves another Maia root");
+    expect(await readFile(plan.service.unitPath, "utf8")).toBe(elsewhere);
+    await writeFile(plan.service.unitPath, original);
+  });
+
   it("refuses a second install while the lock is held", async () => {
     const plan = await run(planFor(helperA));
     const error = await run(
@@ -355,6 +407,42 @@ describe("remote install steps on a local host", () => {
     );
     expect(error.detail).toContain("Another install holds");
     expect(await readdir(rootPath())).not.toContain(".install-lock");
+  });
+
+  it("removes nothing while systemd does not answer or the unit still runs", async () => {
+    const versions = await readdir(join(rootPath(), "versions"));
+    const uninstall = uninstallRemoteNode({
+      profile: PROFILE,
+      purge: false,
+      root: ROOT,
+    }).pipe(Effect.flip);
+    const down = await runWith({ ["MAIA_FAKE_SYSTEMD_DOWN"]: "1" }, uninstall);
+    expect(down.detail).toContain("does not answer");
+    const running = await runWith(
+      { ["MAIA_FAKE_ACTIVE_STATE"]: "active" },
+      uninstall,
+    );
+    expect(running.detail).toContain("is active; stop it before uninstalling");
+    expect(await readdir(join(rootPath(), "versions"))).toEqual(versions);
+    expect(await readdir(rootPath())).not.toContain(".install-lock");
+  });
+
+  it("refuses to uninstall through a linked profile directory", async () => {
+    const versions = await readdir(join(rootPath(), "versions"));
+    const profile = join(rootPath(), "profiles", PROFILE);
+    const moved = join(home.home, "profile-moved");
+    await rename(profile, moved);
+    await symlink(moved, profile);
+    const error = await run(
+      uninstallRemoteNode({ profile: PROFILE, purge: false, root: ROOT }).pipe(
+        Effect.flip,
+      ),
+    );
+    expect(error.detail).toContain(`${PROFILE} is a symbolic link`);
+    expect(await readdir(moved)).toContain("bridge");
+    expect(await readdir(join(rootPath(), "versions"))).toEqual(versions);
+    await rm(profile);
+    await rename(moved, profile);
   });
 
   it("refuses to uninstall through a linked versions directory", async () => {

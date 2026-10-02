@@ -52,6 +52,25 @@ describe("probe output", () => {
     expect(result.facts.missingTools).toEqual(["systemctl"]);
   });
 
+  it("reads a Maia unit's root and keeps a one-line manifest alone", () => {
+    const installed = VPS_PROBE_OUTPUT.replace(
+      "unit_file=absent",
+      "unit_file=maia\nunit_working_directory=/home/ubuntu/.maia/profiles/dev-s10",
+    ).replace(
+      "root_state=absent",
+      'root_state=maia\nmanifest={"x":1}\nmanifest_lines=1',
+    );
+    const one = parseProbeOutput(installed);
+    expect(one.ok && one.facts.unit.workingDirectory).toBe(
+      "/home/ubuntu/.maia/profiles/dev-s10",
+    );
+    expect(one.ok && one.facts.manifest).toBe('{"x":1}');
+    const two = parseProbeOutput(
+      installed.replace("manifest_lines=1", "manifest_lines=2"),
+    );
+    expect(two.ok && "manifest" in two.facts).toBe(false);
+  });
+
   it.each([
     ["a truncated answer", VPS_PROBE_OUTPUT.replace("end=1\n", "")],
     [
