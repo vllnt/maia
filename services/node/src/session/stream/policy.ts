@@ -9,6 +9,9 @@ export const SESSION_STREAM_DURABLE_BATCH_RECORDS = 4096;
  * hub drops the oldest first and logs the loss.
  */
 export const SESSION_STREAM_MAX_PENDING_DURABLE_RECORDS = 16_384;
+export const SESSION_STREAM_MAX_PENDING_DURABLE_BYTES = 32 * 1024 * 1024;
+/** Retries of a failing store wait at most 2^5 × 400 ms (12.8 s). */
+export const SESSION_STREAM_MAX_BACKOFF_DOUBLINGS = 5;
 /** Records and encoded bytes queued for one attachment before it must resync. */
 export const SESSION_ATTACH_QUEUE_RECORDS = 256;
 export const SESSION_ATTACH_QUEUE_BYTES = 2 * 1024 * 1024;

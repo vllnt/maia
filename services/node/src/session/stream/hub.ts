@@ -26,6 +26,8 @@ import {
   SESSION_STREAM_DURABLE_BATCH_RECORDS,
   SESSION_STREAM_DURABLE_PERIOD_MILLISECONDS,
   SESSION_STREAM_LIVE_COALESCE_MILLISECONDS,
+  SESSION_STREAM_MAX_BACKOFF_DOUBLINGS,
+  SESSION_STREAM_MAX_PENDING_DURABLE_BYTES,
   SESSION_STREAM_MAX_PENDING_DURABLE_RECORDS,
 } from "./policy.js";
 import {
@@ -130,6 +132,8 @@ type HubContext = {
   readonly durableWake: Queue.Queue<true>;
   readonly entries: Map<string, Entry>;
   readonly epoch: string;
+  /** Consecutive durable commits that failed for every Session; it slows retries. */
+  readonly failures: { count: number };
   /** The last sequence each Session used in this epoch, kept after its entry retires. */
   readonly lastAssigned: Map<string, number>;
   readonly liveWake: Queue.Queue<true>;
@@ -220,20 +224,115 @@ const takeDurableBatch = (context: HubContext) => {
   return { records, taken };
 };
 
+/** The count of oldest pending records beyond the record or byte bound. */
+const excessPending = (records: readonly SessionStreamRecord[]): number => {
+  let bytes = 0;
+  const kept = records.toReversed().findIndex((record, index) => {
+    bytes += recordBytes(record);
+    return (
+      index >= SESSION_STREAM_MAX_PENDING_DURABLE_RECORDS ||
+      bytes > SESSION_STREAM_MAX_PENDING_DURABLE_BYTES
+    );
+  });
+  return kept === -1 ? 0 : records.length - kept;
+};
+
 /** Keeps memory bounded while the store keeps failing, and counts the loss. */
 const dropOverflowingPending = (context: HubContext) =>
   Effect.forEach([...context.entries.values()], (entry) => {
-    const excess =
-      entry.state.durable.length - SESSION_STREAM_MAX_PENDING_DURABLE_RECORDS;
+    const excess = excessPending(entry.state.durable);
     if (excess <= 0) return Effect.void;
     entry.state.durable.splice(0, excess);
     return Effect.logError(
       "maia.node.session_stream_durable_records_dropped",
       new Map<string, unknown>([
+        ["reason", "pending_bound"],
         ["records", excess],
         ["sessionId", entry.state.sessionId],
       ]),
     ).pipe(Effect.andThen(Metric.update(durableDrops, excess)));
+  });
+
+type EntryCommit = "committed" | "failed";
+
+/**
+ * Commits one record at a time. When some commit and others fail, the failing
+ * records are poison and leave with a logged reason; when every one fails,
+ * the store is failing and the records stay pending.
+ */
+const isolatePoison = (
+  context: HubContext,
+  entry: Entry,
+  batch: readonly SessionStreamRecord[],
+) =>
+  Effect.gen(function* () {
+    const failed = yield* Effect.filter(batch, (record) =>
+      context.store
+        .appendSessionStreamRecords([record])
+        .pipe(Effect.match({ onFailure: () => true, onSuccess: () => false })),
+    );
+    if (failed.length === batch.length) return "failed" satisfies EntryCommit;
+    entry.state.durable.splice(0, batch.length);
+    yield* Effect.logError(
+      "maia.node.session_stream_durable_records_dropped",
+      new Map<string, unknown>([
+        ["reason", "record_rejected"],
+        ["records", failed.length],
+        ["sequences", failed.map((record) => record.sequence)],
+        ["sessionId", entry.state.sessionId],
+      ]),
+    );
+    yield* Metric.update(durableDrops, failed.length);
+    return "committed" satisfies EntryCommit;
+  });
+
+/** One Session's share of a failed batch, so its records cannot block others. */
+const commitEntry = (context: HubContext, entry: Entry, count: number) =>
+  Effect.gen(function* () {
+    const batch = entry.state.durable.slice(0, count);
+    const committed = yield* Effect.result(
+      context.store.appendSessionStreamRecords(batch),
+    );
+    if (committed._tag === "Success") {
+      entry.state.durable.splice(0, count);
+      return "committed" satisfies EntryCommit;
+    }
+    return yield* isolatePoison(context, entry, batch);
+  }).pipe(
+    Effect.tap(() =>
+      Effect.sync(() => {
+        removeIdle(context, entry);
+      }),
+    ),
+  );
+
+const requeueRemaining = (context: HubContext) =>
+  [...context.entries.values()].some((entry) => entry.state.durable.length > 0)
+    ? Queue.offer(context.durableWake, true)
+    : Effect.void;
+
+/** After a failed batch, commits each Session apart and backs off if all fail. */
+const recoverBatch = (
+  context: HubContext,
+  taken: ReadonlyMap<Entry, number>,
+  code: string,
+) =>
+  Effect.gen(function* () {
+    const outcomes = yield* Effect.forEach([...taken], ([entry, count]) =>
+      commitEntry(context, entry, count),
+    );
+    if (outcomes.every((outcome) => outcome === "failed")) {
+      context.failures.count += 1;
+      yield* Effect.logWarning(
+        "maia.node.session_stream_commit_failed",
+        new Map<string, unknown>([
+          ["code", code],
+          ["failures", context.failures.count],
+        ]),
+      );
+      yield* dropOverflowingPending(context);
+    } else context.failures.count = 0;
+    yield* requeueRemaining(context);
   });
 
 /** One transaction for every Session's pending durable records. */
@@ -244,30 +343,39 @@ const commitPending = (context: HubContext) =>
     const committed = yield* Effect.result(
       context.store.appendSessionStreamRecords(records),
     );
-    if (committed._tag === "Failure") {
-      yield* Effect.logWarning(
-        "maia.node.session_stream_commit_failed",
-        new Map<string, unknown>([["code", committed.failure.code]]),
-      );
-      yield* dropOverflowingPending(context);
-      yield* Queue.offer(context.durableWake, true);
-      return;
-    }
+    if (committed._tag === "Failure")
+      return yield* recoverBatch(context, taken, committed.failure.code);
+    context.failures.count = 0;
     yield* Metric.update(durableCommits, 1);
     taken.forEach((count, entry) => {
       entry.state.durable.splice(0, count);
       removeIdle(context, entry);
     });
-    if (
-      [...context.entries.values()].some(
-        (entry) => entry.state.durable.length > 0,
-      )
-    )
-      yield* Queue.offer(context.durableWake, true);
+    yield* requeueRemaining(context);
   });
 
-const liveLane = (context: HubContext) =>
+/** A lane logs a defect and keeps serving; it never ends while the hub lives. */
+const supervised = (
+  lane: string,
+  step: Effect.Effect<void>,
+): Effect.Effect<never> =>
   Effect.forever(
+    step.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError(
+          "maia.node.session_stream_lane_failed",
+          new Map<string, unknown>([
+            ["cause", cause],
+            ["lane", lane],
+          ]),
+        ),
+      ),
+    ),
+  );
+
+const liveLane = (context: HubContext) =>
+  supervised(
+    "live",
     Queue.take(context.liveWake).pipe(
       Effect.andThen(
         Effect.sleep(
@@ -278,14 +386,19 @@ const liveLane = (context: HubContext) =>
     ),
   );
 
+/** The commit period, doubled after each failure that hit every Session. */
+const durableDelay = (context: HubContext) =>
+  Duration.millis(
+    SESSION_STREAM_DURABLE_PERIOD_MILLISECONDS *
+      2 **
+        Math.min(context.failures.count, SESSION_STREAM_MAX_BACKOFF_DOUBLINGS),
+  );
+
 const durableLane = (context: HubContext) =>
-  Effect.forever(
+  supervised(
+    "durable",
     Queue.take(context.durableWake).pipe(
-      Effect.andThen(
-        Effect.sleep(
-          Duration.millis(SESSION_STREAM_DURABLE_PERIOD_MILLISECONDS),
-        ),
-      ),
+      Effect.andThen(Effect.suspend(() => Effect.sleep(durableDelay(context)))),
       Effect.andThen(commitPending(context)),
     ),
   );
@@ -313,15 +426,6 @@ const drainAll = (context: HubContext) =>
     );
   });
 
-const headFor = (context: HubContext, sessionId: string) =>
-  context.store
-    .readSessionStreamHead(sessionId)
-    .pipe(
-      Effect.map((head) =>
-        Math.max(head, context.lastAssigned.get(sessionId) ?? 0),
-      ),
-    );
-
 /**
  * Runs `use` on the Session's entry in one synchronous step, so no lane can
  * retire the entry between the lookup and the registration.
@@ -334,15 +438,20 @@ const withEntry = <TValue>(
   Effect.gen(function* () {
     const head = context.entries.has(sessionId)
       ? 0
-      : yield* headFor(context, sessionId);
+      : yield* context.store.readSessionStreamHead(sessionId);
     return yield* Effect.sync(() => {
       const existing = context.entries.get(sessionId);
       if (existing !== undefined) return use(existing);
+      // Read the memo here: an entry that retired after the head read above
+      // recorded its last sequence, which the store may not hold yet.
       const entry: Entry = {
         ingests: 0,
         state: new SessionStreamState({
           epoch: context.epoch,
-          lastSequence: head,
+          lastSequence: Math.max(
+            head,
+            context.lastAssigned.get(sessionId) ?? 0,
+          ),
           now: context.now,
           sessionId,
         }),
@@ -531,6 +640,14 @@ const attach = (context: HubContext, sessionId: string) =>
     } satisfies SessionStreamAttachment;
   });
 
+/** Record timestamps from the Effect clock, readable from synchronous code. */
+const recordedNow = Clock.Clock.pipe(
+  Effect.map(
+    (clock) => (): string =>
+      DateTime.formatIso(DateTime.makeUnsafe(clock.currentTimeMillisUnsafe())),
+  ),
+);
+
 /**
  * The Node's Session item streams: one writer per Session assigns the owner
  * sequence; a live lane publishes coalesced records to bounded attachment
@@ -542,9 +659,7 @@ export const makeSessionStreamHub = Effect.fn("SessionStream.makeHub")(
     readonly epoch: string;
     readonly store: SessionStreamStore;
   }): Effect.fn.Return<SessionStreamHub, NodeRuntimeError, Scope.Scope> {
-    const clock = yield* Clock.Clock;
-    const now = (): string =>
-      DateTime.formatIso(DateTime.makeUnsafe(clock.currentTimeMillisUnsafe()));
+    const now = yield* recordedNow;
     yield* input.store.settleDanglingSessionStreams({
       epoch: input.epoch,
       recordedAt: now(),
@@ -553,6 +668,7 @@ export const makeSessionStreamHub = Effect.fn("SessionStream.makeHub")(
       durableWake: yield* Queue.dropping<true>(1),
       entries: new Map(),
       epoch: input.epoch,
+      failures: { count: 0 },
       lastAssigned: new Map(),
       liveWake: yield* Queue.dropping<true>(1),
       now,

@@ -1,6 +1,6 @@
 import { it as effectIt } from "@effect/vitest";
 import type { SessionStreamRecord } from "@maiaos/protocol";
-import { Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -264,10 +264,14 @@ describe("Session stream hub", () => {
     () =>
       Effect.gen(function* () {
         const { counted, database, hub } = yield* setup();
-        counted.failNext = 1;
+        // The batch, the Session's batch and its one record all fail: the
+        // store is down, so the record stays pending and the retry backs off.
+        counted.failNext = 3;
         const ingest = yield* hub.openIngest(SESSION);
         ingest.turnStarted("turn_01");
         yield* TestClock.adjust("433 millis");
+        expect(stored(database)).toEqual([]);
+        yield* TestClock.adjust("400 millis");
         expect(stored(database)).toEqual([]);
         yield* TestClock.adjust("400 millis");
         expect(types(stored(database))).toEqual(["1:turn.started"]);
@@ -296,6 +300,96 @@ describe("Session stream hub", () => {
           "1:turn.started",
           "2:turn.completed",
         ]);
+      }).pipe(Effect.scoped),
+  );
+
+  effectIt.effect(
+    "continues after a retired entry's sequence even when the store head lags",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = makeStreamTestStore([SESSION]);
+        const gate = yield* Deferred.make<boolean>();
+        const reads = { count: 0 };
+        // The first head read waits while another entry opens and retires.
+        const gated: SessionStreamDatabaseOperations = {
+          ...store,
+          readSessionStreamHead: (sessionId) => {
+            reads.count += 1;
+            return reads.count === 1
+              ? Deferred.await(gate).pipe(Effect.as(0))
+              : store.readSessionStreamHead(sessionId);
+          },
+        };
+        const hub = yield* makeSessionStreamHub({
+          epoch: "instance_race",
+          store: gated,
+        });
+        const late = yield* Effect.forkChild(
+          Effect.scoped(
+            hub
+              .attach(SESSION)
+              .pipe(Effect.map((viewer) => viewer.position.sequence)),
+          ),
+        );
+        yield* Effect.yieldNow;
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const ingest = yield* hub.openIngest(SESSION);
+            streamTurn(ingest, ["a"]);
+          }),
+        );
+        yield* TestClock.adjust("1 second");
+        expect(types(stored(database))).toEqual([
+          "1:turn.started",
+          "2:item.started",
+          "4:item.completed",
+          "5:turn.completed",
+        ]);
+        yield* Deferred.succeed(gate, true);
+        expect(yield* Fiber.join(late)).toBe(5);
+      }).pipe(Effect.scoped),
+  );
+
+  effectIt.effect(
+    "drops a record the store rejects and commits the rest, for every Session",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = makeStreamTestStore([
+          SESSION,
+          "session_other",
+        ]);
+        const rejecting: SessionStreamDatabaseOperations = {
+          ...store,
+          appendSessionStreamRecords: (records) =>
+            records.some(
+              (record) => record.sessionId === SESSION && record.sequence === 2,
+            )
+              ? Effect.fail(
+                  makeNodeRuntimeError(
+                    "storage_failed",
+                    "Injected poison record.",
+                  ),
+                )
+              : store.appendSessionStreamRecords(records),
+        };
+        const hub = yield* makeSessionStreamHub({
+          epoch: "instance_poison",
+          store: rejecting,
+        });
+        const poisoned = yield* hub.openIngest(SESSION);
+        const other = yield* hub.openIngest("session_other");
+        streamTurn(poisoned, []);
+        other.turnStarted("turn_other");
+        yield* TestClock.adjust("433 millis");
+        expect(types(stored(database))).toEqual(["1:turn.started"]);
+        expect(
+          listSessionStreamRecords(database, {
+            afterSequence: 0,
+            limit: 10,
+            sessionId: "session_other",
+            throughSequence: 10,
+          }).map((record) => record.type),
+        ).toEqual(["turn.started"]);
       }).pipe(Effect.scoped),
   );
 });

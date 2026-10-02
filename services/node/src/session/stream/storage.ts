@@ -192,22 +192,6 @@ const startedWithoutCompletion = (
     decodeStoredRecord(row.recordJson),
   );
 
-/** Items whose start has no completion, oldest first per Session. */
-const danglingItems = (database: DatabaseSync) =>
-  startedWithoutCompletion(
-    database,
-    `SELECT started.record_json AS recordJson
-    FROM session_stream_records AS started
-    WHERE started.record_type = 'item.started'
-      AND NOT EXISTS (
-        SELECT 1 FROM session_stream_records AS completed
-        WHERE completed.session_id = started.session_id
-          AND completed.item_id = started.item_id
-          AND completed.record_type = 'item.completed'
-      )
-    ORDER BY started.session_id, started.sequence`,
-  );
-
 /** Turns whose start has no completion, oldest first per Session. */
 const danglingTurns = (database: DatabaseSync) =>
   startedWithoutCompletion(
@@ -223,6 +207,26 @@ const danglingTurns = (database: DatabaseSync) =>
       )
     ORDER BY started.session_id, started.sequence`,
   );
+
+/** The open items of one dangling turn, oldest first; uses the turns index. */
+const danglingItemsOf = (database: DatabaseSync, turn: SessionStreamRecord) =>
+  decodeDanglingRows(
+    database
+      .prepare(
+        `SELECT started.record_json AS recordJson
+        FROM session_stream_records AS started
+        WHERE started.record_type = 'item.started'
+          AND started.session_id = ? AND started.turn_id = ?
+          AND NOT EXISTS (
+            SELECT 1 FROM session_stream_records AS completed
+            WHERE completed.session_id = started.session_id
+              AND completed.item_id = started.item_id
+              AND completed.record_type = 'item.completed'
+          )
+        ORDER BY started.sequence`,
+      )
+      .all(turn.sessionId, turn.turnId),
+  ).map((row) => decodeStoredRecord(row.recordJson));
 
 const settlement = (
   started: SessionStreamRecord,
@@ -258,9 +262,10 @@ export const settleDanglingSessionStreams = (
   database: DatabaseSync,
   input: { readonly epoch: string; readonly recordedAt: string },
 ): number => {
+  const turns = danglingTurns(database);
   const dangling = {
-    items: danglingItems(database),
-    turns: danglingTurns(database),
+    items: turns.flatMap((turn) => danglingItemsOf(database, turn)),
+    turns,
   };
   const heads = new Map<string, number>();
   const next = (sessionId: string): number => {
