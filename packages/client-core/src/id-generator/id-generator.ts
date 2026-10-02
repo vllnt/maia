@@ -41,7 +41,8 @@ const randomUuid: Effect.Effect<string> = Effect.map(
 /**
  * One identifier service for the package. The default draws from Effect's
  * `Random`, so `Random.withSeed` or a provided `IdGenerator` makes it
- * deterministic in tests.
+ * deterministic in tests. The IDs correlate requests and deduplicate
+ * commands; they grant no authority, so a non-cryptographic source suffices.
  */
 export class IdGenerator extends Context.Reference<IdGeneratorService>(
   "@maiaos/client-core/IdGenerator",
