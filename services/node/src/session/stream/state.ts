@@ -177,7 +177,9 @@ export class SessionStreamState {
         kind: item.kind,
         sequence: item.sequence,
         text: item.text,
-        ...(item.truncated ? { truncated: true as const } : {}),
+        ...(item.truncated || this.#producerCut(item.itemId)
+          ? { truncated: true as const }
+          : {}),
         turnId: item.turnId,
       })),
       sequence: this.#lastPublished,
@@ -286,6 +288,13 @@ export class SessionStreamState {
     });
   }
 
+  /** The producer dropped text of this open item at its bound. */
+  #producerCut(itemId: string): boolean {
+    return [...this.#open.values()].some(
+      (open) => open.itemId === itemId && open.truncated,
+    );
+  }
+
   /** A key open now, or closed earlier in this turn. */
   #known(key: string): boolean {
     return this.#open.has(key) || this.#closed.has(key);
@@ -356,19 +365,10 @@ export class SessionStreamState {
   ): void {
     const published = this.#published.get(record.itemId);
     if (published === undefined) return;
-    published.text = utf8Prefix(
-      published.text + record.delta,
-      streamedTextBound(published.kind),
-    );
+    const appended = published.text + record.delta;
+    published.text = utf8Prefix(appended, streamedTextBound(published.kind));
+    if (published.text.length < appended.length) published.truncated = true;
     published.sequence = record.sequence;
-    const producer = [...this.#open.values()].find(
-      (open) => open.itemId === record.itemId,
-    );
-    if (
-      producer?.truncated === true ||
-      utf8ByteLength(published.text) >= streamedTextBound(published.kind)
-    )
-      published.truncated = true;
   }
 
   #record(turnId: string, input: RecordInput): void {

@@ -21,11 +21,13 @@ const TERMINAL_SEQUENCE = new RegExp(
   "gu",
 );
 // Every C0 and C1 control character except tab (9) and line feed (10), and
-// the invisible characters that reorder or hide text: zero-width (U+200B to
-// U+200D, U+2060, U+FEFF) and bidirectional controls (U+202A to U+202E,
-// U+2066 to U+2069).
+// the invisible characters that hide or reorder text: zero-width space,
+// word joiner and BOM (U+200B, U+2060, U+FEFF) and the bidirectional marks
+// and controls (U+200E, U+200F, U+061C, U+202A to U+202E, U+2066 to
+// U+2069). Zero-width joiners (U+200C, U+200D) stay: emoji and scripts need
+// them.
 const CONTROL = new RegExp(
-  `[${controlRange(0, 8)}${controlRange(11, 31)}${controlRange(127, 159)}${controlRange(8203, 8205)}${character(8288)}${character(65_279)}${controlRange(8234, 8238)}${controlRange(8294, 8297)}]`,
+  `[${controlRange(0, 8)}${controlRange(11, 31)}${controlRange(127, 159)}${character(8203)}${character(8288)}${character(65_279)}${controlRange(8206, 8207)}${character(1564)}${controlRange(8234, 8238)}${controlRange(8294, 8297)}]`,
   "gu",
 );
 // A CSI or OSC sequence that a later chunk may still complete.
