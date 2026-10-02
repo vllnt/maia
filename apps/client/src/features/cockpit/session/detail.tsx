@@ -10,6 +10,7 @@ import { Text, View } from "@tamagui/core";
 import {
   Badge,
   Button,
+  Heading,
   ScrollSurface,
   semanticLabelProps,
 } from "../../../ui/atoms";
@@ -56,16 +57,16 @@ function DetailHeader({
         <Button onPress={onBack} size="compact" variant="ghost">
           Back
         </Button>
-        <Text
+        <Heading
           color="$foreground"
           flex={1}
           fontSize="$body"
           fontWeight="600"
+          level={3}
           numberOfLines={1}
-          role="heading"
         >
           {projectName}
-        </Text>
+        </Heading>
         {session === undefined ? undefined : <Badge>{session.state}</Badge>}
       </View>
       <Text color="$mutedForeground" fontSize="$caption" userSelect="text">

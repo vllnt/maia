@@ -1,9 +1,9 @@
 import type { CockpitState } from "@maiaos/client-core/cockpit";
 import type { CommandId } from "@maiaos/client-core/commands";
 import type { NodeView } from "@maiaos/client-core/node-registry";
-import { Text, View } from "@tamagui/core";
+import { View } from "@tamagui/core";
 
-import { Badge, Button, semanticLabelProps } from "../../ui/atoms";
+import { Badge, Button, Heading, semanticLabelProps } from "../../ui/atoms";
 
 import type { CockpitUiAction, CockpitView } from "./ui.model";
 
@@ -49,7 +49,7 @@ function ViewTabs({
     <View
       flexDirection="row"
       gap="$space1"
-      role="tablist"
+      role="group"
       {...semanticLabelProps("Work views")}
     >
       <Button
@@ -94,14 +94,14 @@ export function WorkHeader({
         flexWrap="wrap"
         gap="$space2"
       >
-        <Text
+        <Heading
           color="$foreground"
           fontSize="$body"
           fontWeight="600"
-          role="heading"
+          level={2}
         >
           Work
-        </Text>
+        </Heading>
         <NodeBadge {...(node === undefined ? {} : { node })} />
         {state.index.coverage === "truncated" ? (
           <Badge tone="warning">Partial: limits reached</Badge>

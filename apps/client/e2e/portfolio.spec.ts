@@ -59,7 +59,9 @@ const install = (page: Page) =>
         if (command !== "terminal_request" || request === undefined)
           return Promise.reject(new Error("Synthetic unavailable"));
         const method = request.payload.method;
-        calls.push(method);
+        // The Work cockpit reads the same Node; these journeys assert the
+        // browsing surfaces, so its own requests stay out of the record.
+        if (!request.messageId.startsWith("cockpit_")) calls.push(method);
         const mode = Reflect.get(window, "__PORTFOLIO_MODE__");
         const projectMode = Reflect.get(window, "__PROJECT_MODE__");
         const sessionMode = Reflect.get(window, "__SESSION_MODE__");
