@@ -1078,9 +1078,12 @@ export const CLI_NODE_STREAM_INVENTORY: readonly {
   usage,
 }));
 
+/** Each usage once: `node add` fronts both the install preview and its confirmation. */
 export const CLI_NODE_OPERATION_USAGE = [
-  ...CLI_NODE_OPERATION_INVENTORY.flatMap((entry) =>
-    "usage" in entry ? [entry.usage, ...entry.additionalUsages] : [],
+  ...new Set(
+    CLI_NODE_OPERATION_INVENTORY.flatMap((entry) =>
+      "usage" in entry ? [entry.usage, ...entry.additionalUsages] : [],
+    ),
   ),
   ...CLI_NODE_STREAM_INVENTORY.map((entry) => entry.usage),
 ];

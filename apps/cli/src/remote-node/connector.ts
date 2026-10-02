@@ -22,7 +22,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
 
 import {
   type CliNodeConnection,
@@ -121,8 +120,9 @@ export const openRemoteBridge = (
 
 /**
  * Routes a command to a registered Node: the local Node names its host and
- * launcher, and one bridge serves every request of this invocation; a
- * closed bridge reopens on the next request.
+ * launcher, and one bridge serves the requests of this invocation (two
+ * concurrent first requests may each open one); a closed bridge reopens on
+ * the next request.
  */
 export const makeRemoteNodeConnector = (input: {
   readonly local?: CliNodeConnector;
@@ -130,7 +130,6 @@ export const makeRemoteNodeConnector = (input: {
   readonly scope: Scope.Scope;
 }): CliNodeConnector => {
   const local = input.local ?? connectLocalNode;
-  const lock = Semaphore.makeUnsafe(1);
   const cache: { bridge?: RemoteBridge } = {};
   const open = (options: NodeApiEffectDiscoveryOptions) =>
     Effect.gen(function* () {
@@ -142,14 +141,12 @@ export const makeRemoteNodeConnector = (input: {
       return bridge;
     });
   return (options): Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =>
-    lock
-      .withPermits(1)(open(options))
-      .pipe(
-        Effect.map((bridge) => ({
-          client: bridge.client,
-          status: bridge.status,
-        })),
-      );
+    open(options).pipe(
+      Effect.map((bridge) => ({
+        client: bridge.client,
+        status: bridge.status,
+      })),
+    );
 };
 
 const vendorCommand = (
