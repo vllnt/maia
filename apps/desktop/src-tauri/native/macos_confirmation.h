@@ -13,3 +13,6 @@ int maia_present_confirmation(void *window, const char *title,
                               const char *approve_label,
                               unsigned int timeout_seconds, void *context,
                               maia_confirmation_finished finished);
+
+/* Closes the confirmation sheet on `window`, which then answers 0 (declined). */
+void maia_dismiss_confirmation(void *window);

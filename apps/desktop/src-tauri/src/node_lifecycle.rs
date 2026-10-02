@@ -246,7 +246,11 @@ impl NodeLifecycle {
                 self.set(ready(node, NodeOwner::Desktop))
             }
             _ => {
-                stop_child(&mut child, STOP_GRACE);
+                // Stopping waits up to the grace period; keep it off the async runtime.
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    stop_child(&mut child, STOP_GRACE);
+                })
+                .await;
                 self.set(NodeLifecycleState::Failed {
                     reason: LifecycleReason::IdentityMismatch,
                 })

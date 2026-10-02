@@ -95,6 +95,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "turn.send",
       "project.create.confirm",
       "interaction.respond",
+      "terminal.create",
       "terminal.input.write",
       "terminal.session.signal",
       "terminal.session.close",

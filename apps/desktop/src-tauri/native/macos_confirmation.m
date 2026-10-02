@@ -24,6 +24,18 @@ static NSScrollView *maia_detail_view(NSString *detail) {
   return scroll;
 }
 
+static const int64_t MAIA_APPROVE_DELAY_MILLISECONDS = 750;
+
+void maia_dismiss_confirmation(void *window_pointer) {
+  if (![NSThread isMainThread] || window_pointer == NULL) {
+    return;
+  }
+  NSWindow *window = (__bridge NSWindow *)window_pointer;
+  if (window.attachedSheet != nil) {
+    [window endSheet:window.attachedSheet returnCode:NSModalResponseAbort];
+  }
+}
+
 int maia_present_confirmation(void *window_pointer, const char *title,
                               const char *summary, const char *detail,
                               const char *approve_label,
@@ -49,11 +61,13 @@ int maia_present_confirmation(void *window_pointer, const char *title,
     alert.informativeText = summary_text;
     alert.accessoryView = maia_detail_view(detail_text);
     // Cancel is first, so a stray Return never approves; Escape cancels.
+    // Approve has no key equivalent and starts disabled, so only a deliberate
+    // click after the sheet is visible approves.
     NSButton *cancel = [alert addButtonWithTitle:@"Cancel"];
     cancel.keyEquivalent = @"\033";
     NSButton *approve = [alert addButtonWithTitle:approve_text];
-    approve.keyEquivalent = @"\r";
-    approve.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+    approve.keyEquivalent = @"";
+    approve.enabled = NO;
 
     __block BOOL done = NO;
     void (^finish)(int) = ^(int approved) {
@@ -68,6 +82,14 @@ int maia_present_confirmation(void *window_pointer, const char *title,
                     finish(response == NSAlertSecondButtonReturn ? 1 : 0);
                   }];
     NSWindow *sheet = alert.window;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                 (int64_t)MAIA_APPROVE_DELAY_MILLISECONDS *
+                                     (int64_t)NSEC_PER_MSEC),
+                   dispatch_get_main_queue(), ^{
+                     if (!done) {
+                       approve.enabled = YES;
+                     }
+                   });
     dispatch_after(
         dispatch_time(DISPATCH_TIME_NOW,
                       (int64_t)timeout_seconds * (int64_t)NSEC_PER_SEC),

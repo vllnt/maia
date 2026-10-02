@@ -1657,6 +1657,12 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
     remote scripts, `script-src 'self'` with no `unsafe-inline` or
     `unsafe-eval`) and agent output rendered as plain text or sanitized
     markdown with no raw HTML.
+  - Review fix: `terminal.create` is consequential, so a terminal needs one
+    sheet when it is created, and its input then flows without one. Starting
+    a Session is not gated. A compromised renderer can drive agents within
+    their executor sandbox and profile (S5, S18), but cannot get an
+    unsandboxed shell without a sheet. It can still type into an existing
+    interactive terminal after taking its controller lease.
   - Desktop uses the profile's ready Node or starts the configured
     `maia-node --desktop` as a supervised child and stops it on exit; it
     never installs a service (RL3). `MAIA_DESKTOP_PROFILE` selects a named
@@ -1671,7 +1677,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   Objective-C helper build, with no new dependency); a time-boxed per-Session
   send grant (the owner chose the exemption instead).
 - **Consequences:** a compromised renderer can send messages to agents and
-  type into terminals it controls. Bulk Session creation needs no sheet,
+  type into terminals that already exist. Bulk Session creation needs no sheet,
   because create, start and the first `turn.send` are all unprompted.
   Linux fails the remaining gated requests closed until a reviewed dialog
   exists. The native sheet has no automated visual

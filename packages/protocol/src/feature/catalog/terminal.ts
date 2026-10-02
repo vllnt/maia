@@ -4,21 +4,24 @@ import {
   type MaiaOperationsFeature,
 } from "../descriptor/index.js";
 
-/** Workspace terminals; input, signals and close are consequential shell effects. */
+/**
+ * Workspace terminals. Creating one is consequential: Desktop sends its input
+ * without a native sheet (D-076), so the shell itself is the confirmed grant.
+ */
 export const TERMINAL_FEATURE_OPERATIONS = [
   {
     method: "terminal.create",
     nodeHandler: "terminal",
     policy: {
-      confirmation: "none",
+      confirmation: "trusted-client-required",
       effectClass: "native-reconcilable",
       idempotency: "command-id",
       receipt: "required",
       releaseQualified: false,
       revisionGuard: false,
-      risk: "reversible",
+      risk: "consequential",
     },
-    primitives: ["receipt"],
+    primitives: ["confirmation", "receipt"],
     projections: {
       agent: false,
       cli: "maia [--json] [--profile <name>] terminal create <workspace-id> [--interactive --columns <2..500> --rows <2..300>] [--command-id <id>]",

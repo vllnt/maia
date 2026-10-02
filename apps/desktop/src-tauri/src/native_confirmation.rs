@@ -9,10 +9,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::VecDeque,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
-    },
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
 use crate::node_bridge::{BridgeError, BridgeErrorReason};
@@ -20,8 +18,12 @@ use crate::node_methods::DesktopRisk;
 
 /// Seconds before an unanswered native confirmation declines itself.
 pub(crate) const CONFIRMATION_WINDOW_SECONDS: u32 = 120;
+/// After a decline, cancel or timeout, new sheets wait so a hostile renderer
+/// cannot re-prompt the instant the user answers.
+const DECLINE_COOLDOWN: Duration = Duration::from_secs(2);
 const MAX_REMEMBERED_PREVIEWS: usize = 32;
 const MAX_SUMMARY_VALUE_CHARS: usize = 160;
+const MAX_SUMMARY_ITEMS: usize = 8;
 const MAX_DETAIL_VALUE_CHARS: usize = 2_000;
 const MAX_DETAIL_LINES: usize = 48;
 const MAX_DETAIL_CHARS: usize = 16_000;
@@ -51,20 +53,28 @@ pub(crate) type ConfirmationReply = Box<dyn FnOnce(ConfirmationDecision) + Send 
 /// dropping `reply` without calling it means the prompt was unavailable.
 pub(crate) trait ConfirmationSurface: Sync {
     fn present(&self, prompt: ConfirmationPrompt, reply: ConfirmationReply);
+    /// Closes the open sheet, which then answers as declined.
+    fn dismiss(&self);
 }
+
+/// The request whose sheet is open, if any.
+type PendingRequest = Arc<Mutex<Option<String>>>;
 
 /// Process-wide confirmation state shared by every renderer request.
 #[derive(Default)]
 pub struct NativeConfirmationGate {
-    pending: Arc<AtomicBool>,
+    cooldown_until: Mutex<Option<Instant>>,
+    pending: PendingRequest,
     previews: Mutex<VecDeque<([u8; 32], String)>>,
 }
 
-struct PendingRelease(Arc<AtomicBool>);
+struct PendingRelease(PendingRequest);
 
 impl Drop for PendingRelease {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
+        if let Ok(mut pending) = self.0.lock() {
+            *pending = None;
+        }
     }
 }
 
@@ -73,14 +83,22 @@ impl NativeConfirmationGate {
     pub(crate) async fn confirm(
         &self,
         surface: &dyn ConfirmationSurface,
+        request_id: &str,
         prompt: ConfirmationPrompt,
     ) -> Result<(), BridgeError> {
-        if self
-            .pending
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
+        let cooling = self
+            .cooldown_until
+            .lock()
+            .map(|until| until.is_some_and(|until| Instant::now() < until))
+            .unwrap_or(true);
         {
-            return Err(confirmation_unavailable());
+            let Ok(mut pending) = self.pending.lock() else {
+                return Err(confirmation_unavailable());
+            };
+            if cooling || pending.is_some() {
+                return Err(confirmation_unavailable());
+            }
+            *pending = Some(request_id.to_owned());
         }
         let release = PendingRelease(Arc::clone(&self.pending));
         let (sender, mut receiver) = tauri::async_runtime::channel(1);
@@ -91,13 +109,30 @@ impl NativeConfirmationGate {
                 let _ = sender.try_send(decision);
             }),
         );
-        match receiver.recv().await {
+        let decision = receiver.recv().await;
+        if decision != Some(ConfirmationDecision::Approved) {
+            if let Ok(mut until) = self.cooldown_until.lock() {
+                *until = Instant::now().checked_add(DECLINE_COOLDOWN);
+            }
+        }
+        match decision {
             Some(ConfirmationDecision::Approved) => Ok(()),
             Some(ConfirmationDecision::Declined) => Err(BridgeError::new(
                 BridgeErrorReason::ConfirmationDeclined,
                 "The request was declined in the native confirmation.",
             )),
             Some(ConfirmationDecision::Unavailable) | None => Err(confirmation_unavailable()),
+        }
+    }
+
+    /// Closes the sheet open for `request_id`, if any; it then answers declined.
+    pub(crate) fn dismiss(&self, surface: &dyn ConfirmationSurface, request_id: &str) {
+        let open = self
+            .pending
+            .lock()
+            .is_ok_and(|pending| pending.as_deref() == Some(request_id));
+        if open {
+            surface.dismiss();
         }
     }
 
@@ -139,7 +174,7 @@ impl NativeConfirmationGate {
 
     #[cfg(test)]
     pub(crate) fn is_pending(&self) -> bool {
-        self.pending.load(Ordering::Acquire)
+        self.pending.lock().is_ok_and(|pending| pending.is_some())
     }
 }
 
@@ -192,8 +227,10 @@ pub(crate) fn confirmation_prompt(
             })
             .collect::<Vec<_>>()
     };
-    let targets = named(|key| key.ends_with("Id") && key != "commandId");
-    let revisions = named(|key| key.contains("Revision") || key.contains("Generation"));
+    let targets = capped(named(|key| key.ends_with("Id") && key != "commandId"));
+    let revisions = capped(named(|key| {
+        key.contains("Revision") || key.contains("Generation")
+    }));
     let command = named(|key| key == "commandId");
     let expiry = match preview_expiry {
         Some(expires_at) => format!("Preview expires: {expires_at} (issued by the Maia Node)."),
@@ -221,6 +258,16 @@ pub(crate) fn confirmation_prompt(
         summary,
         title: format!("Allow Maia Desktop to send {method}?"),
     }
+}
+
+/// Keeps a summary list short; the full parameters stay in the detail view.
+fn capped(mut values: Vec<String>) -> Vec<String> {
+    if values.len() > MAX_SUMMARY_ITEMS {
+        let omitted = values.len() - MAX_SUMMARY_ITEMS;
+        values.truncate(MAX_SUMMARY_ITEMS);
+        values.push(format!("… {omitted} more"));
+    }
+    values
 }
 
 fn list_or(values: &[String], fallback: &str) -> String {
@@ -290,16 +337,40 @@ fn flatten_parameters(path: &str, value: &Value, lines: &mut Vec<String>, omitte
 }
 
 /// Characters that could hide, reorder or forge prompt text.
+/// Unicode 16 format characters (general category Cf); they can hide or
+/// reorder text, so the sheet shows them escaped.
+const FORMAT_CHARACTERS: [(char, char); 21] = [
+    ('\u{00AD}', '\u{00AD}'),
+    ('\u{0600}', '\u{0605}'),
+    ('\u{061C}', '\u{061C}'),
+    ('\u{06DD}', '\u{06DD}'),
+    ('\u{070F}', '\u{070F}'),
+    ('\u{0890}', '\u{0891}'),
+    ('\u{08E2}', '\u{08E2}'),
+    ('\u{180E}', '\u{180E}'),
+    ('\u{200B}', '\u{200F}'),
+    ('\u{202A}', '\u{202E}'),
+    ('\u{2060}', '\u{2064}'),
+    ('\u{2066}', '\u{206F}'),
+    ('\u{FEFF}', '\u{FEFF}'),
+    ('\u{FFF9}', '\u{FFFB}'),
+    ('\u{110BD}', '\u{110BD}'),
+    ('\u{110CD}', '\u{110CD}'),
+    ('\u{13430}', '\u{1343F}'),
+    ('\u{1BCA0}', '\u{1BCA3}'),
+    ('\u{1D173}', '\u{1D17A}'),
+    ('\u{E0001}', '\u{E0001}'),
+    ('\u{E0020}', '\u{E007F}'),
+];
+
+/// Control and format characters and non-ASCII whitespace could hide,
+/// reorder or forge prompt text.
 fn is_unsafe_display(character: char) -> bool {
     character.is_control()
-        || matches!(
-            character,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{2069}'
-                | '\u{FEFF}'
-        )
+        || (character.is_whitespace() && !character.is_ascii())
+        || FORMAT_CHARACTERS
+            .iter()
+            .any(|(first, last)| (*first..=*last).contains(&character))
 }
 
 fn escaped(character: char) -> String {
@@ -372,6 +443,7 @@ mod platform {
             context: *mut c_void,
             finished: FinishedCallback,
         ) -> c_int;
+        fn maia_dismiss_confirmation(window: *mut c_void);
     }
 
     extern "C" fn confirmation_finished(context: *mut c_void, approved: c_int) {
@@ -425,6 +497,16 @@ mod platform {
             }
         });
     }
+
+    pub(super) fn dismiss(window: &tauri::WebviewWindow) {
+        let target = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(ns_window) = target.ns_window() {
+                // SAFETY: on the main thread with a live NSWindow.
+                unsafe { maia_dismiss_confirmation(ns_window) };
+            }
+        });
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -439,11 +521,17 @@ mod platform {
     ) {
         reply(ConfirmationDecision::Unavailable);
     }
+
+    pub(super) fn dismiss(_window: &tauri::WebviewWindow) {}
 }
 
 impl ConfirmationSurface for WindowConfirmationSurface {
     fn present(&self, prompt: ConfirmationPrompt, reply: ConfirmationReply) {
         platform::present(&self.window, prompt, reply);
+    }
+
+    fn dismiss(&self) {
+        platform::dismiss(&self.window);
     }
 }
 
@@ -477,6 +565,8 @@ pub(crate) mod testing {
                 reply(decision);
             }
         }
+
+        fn dismiss(&self) {}
     }
 }
 
@@ -491,7 +581,7 @@ mod tests {
         decision: Option<ConfirmationDecision>,
     ) -> Result<(), BridgeError> {
         let surface = ScriptedSurface::answering(decision);
-        tauri::async_runtime::block_on(gate.confirm(&surface, prompt()))
+        tauri::async_runtime::block_on(gate.confirm(&surface, "renderer_test", prompt()))
     }
 
     fn prompt() -> ConfirmationPrompt {
@@ -507,6 +597,7 @@ mod tests {
     fn only_an_explicit_approval_releases_a_request() {
         let gate = NativeConfirmationGate::default();
         assert!(decide(&gate, Some(ConfirmationDecision::Approved)).is_ok());
+        assert!(decide(&gate, Some(ConfirmationDecision::Approved)).is_ok());
         for (decision, reason) in [
             (
                 Some(ConfirmationDecision::Declined),
@@ -518,11 +609,18 @@ mod tests {
             ),
             (None, BridgeErrorReason::ConfirmationUnavailable),
         ] {
+            let gate = NativeConfirmationGate::default();
             assert_eq!(
                 decide(&gate, decision).expect_err("not approved").reason,
                 reason
             );
             assert!(!gate.is_pending(), "a finished prompt keeps the gate busy");
+            assert_eq!(
+                decide(&gate, Some(ConfirmationDecision::Approved))
+                    .expect_err("re-prompted during the cooldown")
+                    .reason,
+                BridgeErrorReason::ConfirmationUnavailable
+            );
         }
     }
 
@@ -533,6 +631,12 @@ mod tests {
             fn present(&self, _prompt: ConfirmationPrompt, reply: ConfirmationReply) {
                 *self.0.lock().expect("held reply") = Some(reply);
             }
+
+            fn dismiss(&self) {
+                if let Some(reply) = self.0.lock().expect("held reply").take() {
+                    reply(ConfirmationDecision::Declined);
+                }
+            }
         }
         let gate = Arc::new(NativeConfirmationGate::default());
         let held = Arc::new(HeldSurface(Mutex::new(None)));
@@ -540,7 +644,11 @@ mod tests {
             let gate = Arc::clone(&gate);
             let held = Arc::clone(&held);
             std::thread::spawn(move || {
-                tauri::async_runtime::block_on(gate.confirm(held.as_ref(), prompt()))
+                tauri::async_runtime::block_on(gate.confirm(
+                    held.as_ref(),
+                    "renderer_first",
+                    prompt(),
+                ))
             })
         };
         while !gate.is_pending() || held.0.lock().expect("held").is_none() {
@@ -552,8 +660,12 @@ mod tests {
                 .reason,
             BridgeErrorReason::ConfirmationUnavailable
         );
-        let reply = held.0.lock().expect("held").take().expect("first reply");
-        reply(ConfirmationDecision::Declined);
+        gate.dismiss(held.as_ref(), "renderer_other");
+        assert!(
+            held.0.lock().expect("held").is_some(),
+            "dismissed another sheet"
+        );
+        gate.dismiss(held.as_ref(), "renderer_first");
         assert_eq!(
             first
                 .join()
@@ -602,6 +714,53 @@ mod tests {
         assert!(prompt
             .detail
             .contains("input.text: Run the tests\n    ┆ then report\n"));
+    }
+
+    #[test]
+    fn format_characters_and_unusual_whitespace_are_escaped() {
+        for hidden in [
+            '\u{00AD}',
+            '\u{0600}',
+            '\u{061C}',
+            '\u{180E}',
+            '\u{200B}',
+            '\u{200F}',
+            '\u{202A}',
+            '\u{202E}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{FEFF}',
+            '\u{E0001}',
+            '\u{E007F}',
+            '\u{00A0}',
+            '\u{2028}',
+            '\u{3000}',
+            '\u{0085}',
+            '\u{0000}',
+        ] {
+            assert!(is_unsafe_display(hidden), "{:04X}", u32::from(hidden));
+        }
+        for visible in ['a', 'é', '中', '😀', ' ', '\u{0627}'] {
+            assert!(!is_unsafe_display(visible), "{visible}");
+        }
+    }
+
+    #[test]
+    fn summary_lists_name_at_most_eight_items() {
+        let parameters = Value::Object(
+            (0..11)
+                .map(|index| (format!("item{index:02}Id"), json!("x")))
+                .collect(),
+        );
+        let prompt =
+            confirmation_prompt("turn.send", DesktopRisk::Consequential, &parameters, None);
+        let target = prompt
+            .summary
+            .lines()
+            .find(|line| line.starts_with("Target:"))
+            .expect("target line");
+        assert_eq!(target.matches("Id=").count(), 8);
+        assert!(target.ends_with("… 3 more"), "{target}");
     }
 
     #[test]

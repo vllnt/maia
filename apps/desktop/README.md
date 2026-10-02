@@ -67,24 +67,34 @@ Without the key, text works and microphone startup fails closed.
   concurrent requests; the Node validates the parameters. Every other method
   fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
-  (`interaction.respond`, `project.create.confirm`,
-  `voice.managed-turn.confirm`, `voice.pi.relay`, `terminal.session.signal`,
-  `terminal.session.close`) opens a native macOS sheet before dispatch. By
-  owner decision, sending a message (`turn.send`) and typing into a terminal
-  (`terminal.input.write`) are exempt and go straight to the Node, as from the
-  CLI: their risk class stays consequential, and the reviewed exemption list in
-  `node_methods.rs` is checked by registry parity. A compromised renderer can
-  therefore send messages to agents; the strict content security policy and
-  plain-text or sanitized rendering of agent output are the compensating
-  controls ([D-076](../../docs/decisions.md#d-076)). It shows the method, targets, revisions, the
-  Node-issued preview expiry when one was seen, the command ID, a digest of
-  the exact parameters and the parameters themselves, with renderer text
-  escaped and bounded. Approve needs Cmd+Return or a click; Return alone never
-  approves and Escape cancels. One sheet is open at a time, and an unanswered
-  sheet declines itself after 2 minutes. The renderer gets
-  `confirmation_declined` or `confirmation_unavailable` and nothing is sent.
-  The renderer can therefore never confirm its own preview. Linux has no
-  reviewed dialog yet, so these requests fail closed there.
+  (`interaction.respond`, `project.create.confirm`, `terminal.create`,
+  `terminal.session.signal`, `terminal.session.close`,
+  `voice.managed-turn.confirm`, `voice.pi.relay`) opens a native macOS sheet
+  before dispatch. It shows the method, targets, revisions (at most eight of
+  each, then a count), the Node-issued preview expiry when one was seen, the
+  command ID, a digest of the exact parameters and the parameters themselves.
+  Renderer text is bounded, and control and format characters and unusual
+  whitespace are shown escaped. Approve has no keyboard shortcut and is
+  disabled for 750 ms after the sheet appears, so only a deliberate click
+  approves; Escape cancels. One sheet is open at a time, an unanswered sheet
+  declines itself after 2 minutes, cancelling the request closes its sheet,
+  and a new sheet waits 2 seconds after any decline. The renderer gets
+  `confirmation_declined` or `confirmation_unavailable` and nothing is sent,
+  so it can never confirm its own preview. Linux has no reviewed dialog yet,
+  so these requests fail closed there.
+- **What a compromised renderer can do.** By owner decision, sending a message
+  (`turn.send`) and typing into a terminal (`terminal.input.write`) go
+  straight to the Node, as from the CLI; their risk class stays consequential,
+  and registry parity pins this exact two-method exemption in
+  `node_methods.rs` ([D-076](../../docs/decisions.md#d-076)). Starting
+  Sessions is not prompted either. A compromised renderer can therefore drive
+  agents, but only within their executor sandbox and profile (S5, S18). It
+  cannot get an unsandboxed shell without a sheet, because creating a
+  terminal needs one. It can still type into an interactive terminal that
+  already exists, once it takes the controller lease. The compensating
+  controls are the content security policy (`script-src 'self'`, no remote
+  scripts, no `unsafe-eval`) and agent output rendered as plain text or
+  sanitized markdown with no raw HTML.
 - **Credentials stay native.** The Rust process reads the Node's private
   descriptor and credential and adds the bearer itself; the renderer never
   sees them. Voice uses a short-lived Gateway client token minted natively.
@@ -111,7 +121,9 @@ crashes, its Node keeps running and the next launch adopts it as external.
 
 - `MAIA_DESKTOP_PROFILE` selects a named profile (default `default`). A
   descriptor is accepted only from its own profile's runtime directory.
-- `MAIA_DESKTOP_NODE_EXECUTABLE` must work without your shell's `PATH`. For a
+- `MAIA_DESKTOP_NODE_EXECUTABLE` is trusted: Desktop runs it as you, with
+  your environment, so point it only at a Node you built or installed. It must
+  work without your shell's `PATH`. For a
   repository build, point it at a private wrapper such as
   `exec /absolute/path/to/node /absolute/path/to/services/node/dist/bin/maia-node.mjs "$@"`.
 

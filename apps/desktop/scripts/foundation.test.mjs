@@ -345,7 +345,7 @@ void test("gates consequential requests behind the native sheet before dispatch"
     "if requires_native_confirmation(method, risk) {",
   );
   const confirm = bridge.indexOf(
-    "confirmations.confirm(surface, prompt).await?;",
+    "confirmations.confirm(surface, request_id, prompt).await?;",
   );
   const dispatch = bridge.indexOf(
     "dispatch_node_request(descriptor_path, envelope, admission, deadline)",
@@ -356,10 +356,10 @@ void test("gates consequential requests behind the native sheet before dispatch"
     "utf8",
   );
   assert.match(sheet, /beginSheetModalForWindow/u);
-  assert.match(
-    sheet,
-    /approve\.keyEquivalentModifierMask = NSEventModifierFlagCommand;/u,
-  );
+  assert.match(sheet, /approve\.keyEquivalent = @"";/u);
+  assert.match(sheet, /approve\.enabled = NO;/u);
+  assert.match(sheet, /MAIA_APPROVE_DELAY_MILLISECONDS = 750;/u);
+  assert.doesNotMatch(sheet, /NSEventModifierFlagCommand/u);
   assert.match(sheet, /cancel\.keyEquivalent = @"\\033";/u);
 });
 

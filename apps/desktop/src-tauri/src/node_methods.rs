@@ -66,7 +66,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 60] = [
     ("terminal.controller.release", DesktopRisk::Reversible),
     ("terminal.controller.request", DesktopRisk::Reversible),
     ("terminal.controller.request.show", DesktopRisk::Read),
-    ("terminal.create", DesktopRisk::Reversible),
+    ("terminal.create", DesktopRisk::Consequential),
     ("terminal.events.list", DesktopRisk::Read),
     ("terminal.input.write", DesktopRisk::Consequential),
     ("terminal.list", DesktopRisk::Read),
@@ -94,7 +94,9 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 60] = [
 
 /// Consequential methods the owner chose to send without a native sheet, like
 /// the CLI: daily chat speed over protection against a compromised renderer
-/// sending messages (D-076). Their descriptor risk class is unchanged, and
+/// sending messages (D-076). A terminal
+/// still needs the sheet to be created, so a renderer cannot open an
+/// unconfirmed shell. Their descriptor risk class is unchanged, and
 /// registry parity checks that each entry is a reviewed consequential method.
 const NATIVE_CONFIRMATION_EXEMPT_METHODS: [&str; 2] = ["terminal.input.write", "turn.send"];
 
@@ -130,6 +132,7 @@ mod tests {
             [
                 "interaction.respond",
                 "project.create.confirm",
+                "terminal.create",
                 "terminal.input.write",
                 "terminal.session.close",
                 "terminal.session.signal",
@@ -166,6 +169,7 @@ mod tests {
             [
                 "interaction.respond",
                 "project.create.confirm",
+                "terminal.create",
                 "terminal.session.close",
                 "terminal.session.signal",
                 "voice.managed-turn.confirm",

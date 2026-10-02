@@ -552,11 +552,14 @@ pub async fn node_request(
 pub fn node_cancel(
     window: WebviewWindow,
     state: State<'_, DesktopNodeContext>,
+    confirmations: State<'_, NativeConfirmationGate>,
     request_id: String,
 ) -> Result<bool, BridgeError> {
     validate_window(&window)?;
     validate_request_id(&request_id)?;
-    state.cancel(&request_id)
+    let cancelled = state.cancel(&request_id)?;
+    confirmations.dismiss(&WindowConfirmationSurface { window }, &request_id);
+    Ok(cancelled)
 }
 
 /// Validates, natively confirms when the method's risk requires it, then
@@ -589,7 +592,7 @@ async fn request_node(
         let parameters = &envelope["payload"]["parameters"];
         let expiry = confirmations.preview_expiry(parameters);
         let prompt = confirmation_prompt(method, risk, parameters, expiry.as_deref());
-        confirmations.confirm(surface, prompt).await?;
+        confirmations.confirm(surface, request_id, prompt).await?;
         admission.active().ensure_before_dispatch()?;
     }
     // The deadline starts after any native approval.
@@ -3134,6 +3137,8 @@ mod tests {
                         .expect("cancel");
                     self.inner.present(prompt, reply);
                 }
+
+                fn dismiss(&self) {}
             }
             let cancelling = CancellingSurface {
                 context: &context,
@@ -3198,6 +3203,11 @@ mod tests {
         ] {
             for envelope in [
                 forged_managed_turn_confirm(),
+                request_envelope(
+                    "terminal.create",
+                    json!({"commandId":"command_4","workspaceId":"workspace_1",
+                        "mode":"interactive","columns":80,"rows":24}),
+                ),
                 request_envelope(
                     "interaction.respond",
                     json!({"commandId":"command_2","expectedRevision":"4",

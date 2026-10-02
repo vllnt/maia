@@ -1302,21 +1302,33 @@ const inspectFeatureNodeCatalog = (sources) => {
   ];
 };
 
+/** The owner-approved consequential methods Desktop sends without a sheet (D-076). */
+const EXPECTED_DESKTOP_CONFIRMATION_EXEMPTIONS = [
+  "terminal.input.write",
+  "turn.send",
+];
+
 /** @param {CatalogSources} sources */
 const inspectDesktopConfirmationExemptions = (sources) => {
   if (sources.desktopExemptions === false)
     return ["Desktop native confirmation exemptions could not be parsed"];
-  return sources.desktopExemptions.flatMap((method) => {
-    const reviewed = sources.desktopMethods.find(
-      (candidate) => candidate.method === method,
-    );
-    return reviewed !== undefined &&
-      (reviewed.risk === "consequential" || reviewed.risk === "destructive")
+  const exemptions = sources.desktopExemptions;
+  return [
+    ...(JSON.stringify(exemptions.toSorted()) ===
+    JSON.stringify(EXPECTED_DESKTOP_CONFIRMATION_EXEMPTIONS)
       ? []
-      : [
-          `Desktop confirmation exemption is not a reviewed gated method ${method}`,
-        ];
-  });
+      : ["Desktop confirmation exemptions differ from the approved set"]),
+    ...exemptions.flatMap((method) =>
+      sources.desktopMethods.some(
+        (candidate) =>
+          candidate.method === method && candidate.risk === "consequential",
+      )
+        ? []
+        : [
+            `Desktop confirmation exemption is not a reviewed consequential method ${method}`,
+          ],
+    ),
+  ];
 };
 
 /** @param {CatalogSources} sources */
