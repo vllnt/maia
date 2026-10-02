@@ -248,6 +248,15 @@ const spawnAttached = (
     }),
   });
 
+// Pi 0.99.2 and later sign Anthropic requests with workload identity
+// federation when the environment sets these; neither Pi launch may carry
+// them.
+const anthropicFederationVariables = [
+  "ANTHROPIC_FEDERATION_RULE_ID",
+  "ANTHROPIC_IDENTITY_TOKEN_FILE",
+  "ANTHROPIC_ORGANIZATION_ID",
+] as const;
+
 type PiRpcProbeRequest = ProcessResourceLaunchRequest & {
   readonly owner: ProcessResourceLaunchRequest["owner"] & {
     readonly commandId: string;
@@ -1017,6 +1026,86 @@ describe("native ProcessResourceManager integration", () => {
       failure: { code: "transport_failed" },
     });
   });
+
+  it.each(anthropicFederationVariables)(
+    "rejects a Pi permit that carries the ambient %s",
+    async (name) => {
+      const result = await Effect.runPromise(
+        Effect.gen(function* () {
+          const harness = yield* makeFakeHarness();
+          const base = piRpcRequest();
+          const request_: PiRpcProbeRequest = {
+            ...base,
+            environment: { ...base.environment, [name]: `/ambient/${name}` },
+          };
+          const failure = yield* withManager(harness, (manager) =>
+            Effect.result(
+              spawnPiRpc(manager, request_, piRpcAuthorizationHooks(request_)),
+            ),
+          );
+          return { calls: yield* Ref.get(harness.calls), failure };
+        }),
+      );
+
+      expect(result.calls).toBe(0);
+      expect(result.failure).toMatchObject({
+        _tag: "Failure",
+        failure: { code: "transport_failed" },
+      });
+    },
+  );
+
+  it.each(anthropicFederationVariables)(
+    "rejects a managed Pi worker launch that carries the ambient %s",
+    async (name) => {
+      const artifact = inspectManagedPiWorkerArtifact({
+        entryPath: fileURLToPath(
+          import.meta.resolve("@maiaos/agent/managed-worker"),
+        ),
+      });
+      const launchRequest = {
+        ...request(),
+        arguments_: [artifact.entryPath],
+        environment: {
+          ["LANG"]: "C",
+          ["LC_ALL"]: "C",
+          [name]: `/ambient/${name}`,
+        },
+        executable: artifact.interpreterPath,
+        owner: {
+          commandId: "command_native_managed_pi",
+          kind: "pi-managed-session" as const,
+          sessionId: "session_native_managed_pi",
+          workspaceId: "workspace_native_managed_pi",
+        },
+        standardInput: "pipe" as const,
+      };
+      const result = await Effect.runPromise(
+        Effect.gen(function* () {
+          const harness = yield* makeFakeHarness();
+          const outcome = yield* withManager(harness, (manager) => {
+            const authorized = manager as ProcessResourceManagerService & {
+              readonly [processResourceManagerAuthorizedSpawn]: ProcessResourceManagerAuthorizedSpawn;
+            };
+            return Effect.result(
+              authorized[processResourceManagerAuthorizedSpawn](launchRequest, {
+                managedPi: { artifact, launchRequest },
+              }),
+            );
+          });
+          return {
+            calls: yield* Ref.get(harness.calls),
+            outcome,
+            selectedTiers: harness.selectedTiers,
+          };
+        }),
+      );
+
+      expect(result.outcome._tag).toBe("Failure");
+      expect(result.calls).toBe(0);
+      expect(result.selectedTiers).toEqual([]);
+    },
+  );
 
   it("selects Pi tier 5 authority and revalidates after PREPARED before START", async () => {
     const result = await Effect.runPromise(

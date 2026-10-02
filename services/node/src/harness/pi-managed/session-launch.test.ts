@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PROVIDER_CREDENTIAL_LEASE_TTL_MS } from "../../provider/index.js";
 import {
@@ -29,6 +29,7 @@ import {
 const roots = new Set<string>();
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(
     [...roots].map(async (root) => rm(root, { force: true, recursive: true })),
   );
@@ -37,6 +38,14 @@ afterEach(async () => {
 
 describe("managed Pi worker launch", () => {
   it("uses process.execPath, the canonical entry, curated environment, strict limits, and manager-owned attribution", () => {
+    // Pi 0.99.2 and later read these for Anthropic workload identity federation.
+    [
+      "ANTHROPIC_FEDERATION_RULE_ID",
+      "ANTHROPIC_IDENTITY_TOKEN_FILE",
+      "ANTHROPIC_ORGANIZATION_ID",
+    ].forEach((name) => {
+      vi.stubEnv(name, `/ambient/${name}`);
+    });
     const request = managedPiLaunchRequest({
       commandId: "command_managed_pi",
       entryPath: "/private/maia/package/managed-worker/main.js",
