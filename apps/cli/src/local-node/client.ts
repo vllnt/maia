@@ -8,10 +8,12 @@ import type {
   DiscoveredNodeApiEffectConnection,
   LocalNodeEffectClient,
   NodeApiEffectDiscoveryOptions,
+  SessionNodeApiEffectOptions,
 } from "@maiaos/sdk/node/effect";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Crypto from "effect/Crypto";
+import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -27,6 +29,12 @@ export type CliNodeResult<TValue> =
       readonly recovery?: CliMutationRecovery;
     }
   | { readonly ok: true; readonly value: TValue };
+
+/** What a command's operations use of a Node connection: its client and proven status. */
+type CliNodeConnection = Pick<
+  DiscoveredNodeApiEffectConnection,
+  "client" | "status"
+>;
 
 /** Opens the Node a command addresses; the SDK's Effect discovery by default. */
 export type CliNodeConnector = (
@@ -91,6 +99,61 @@ const connectNode: CliNodeConnector = (options) =>
     Effect.flatMap((sdk) => sdk.connectNodeApiEffect(options)),
   );
 
+/** A local failure that is already the protocol error the command reports. */
+class CliLocalNodeError extends Data.TaggedError("CliLocalNodeError")<{
+  readonly error: ProtocolError;
+}> {}
+
+// The protocol's SESSION_CREDENTIAL_VARIABLE and SESSION_NODE_ORIGIN_VARIABLE.
+const SESSION_CREDENTIAL_VARIABLE = "MAIA_SESSION_CREDENTIAL";
+const SESSION_NODE_ORIGIN_VARIABLE = "MAIA_NODE_ORIGIN";
+// The SDK enforces the same exact loopback origin; this check names the error.
+const SESSION_NODE_ORIGIN = /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u;
+
+const sessionLaunchInvalid = () =>
+  new CliLocalNodeError({
+    error: {
+      code: "configuration_invalid",
+      message: `${SESSION_CREDENTIAL_VARIABLE} is set without a valid ${SESSION_NODE_ORIGIN_VARIABLE}.`,
+      retryable: false,
+    },
+  });
+const sessionAttachmentDenied = () =>
+  new CliLocalNodeError({
+    error: {
+      code: "role_denied",
+      message: "A Session credential cannot run attached operations.",
+      retryable: false,
+    },
+  });
+
+/**
+ * The credential and Node origin of an executor Session's launch
+ * environment. With a credential, the CLI acts as that Session and no
+ * other: a missing or invalid origin fails closed and never falls back to
+ * the operator's profile.
+ */
+const sessionLaunch: Effect.Effect<
+  Option.Option<SessionNodeApiEffectOptions>,
+  unknown
+> = Effect.gen(function* () {
+  const credential = yield* Config.option(
+    Config.String(SESSION_CREDENTIAL_VARIABLE),
+  );
+  if (Option.isNone(credential)) return Option.none();
+  const origin = yield* Config.option(
+    Config.String(SESSION_NODE_ORIGIN_VARIABLE),
+  );
+  if (Option.isNone(origin) || !SESSION_NODE_ORIGIN.test(origin.value))
+    return yield* Effect.fail(sessionLaunchInvalid());
+  return Option.some({ credential: credential.value, origin: origin.value });
+});
+
+const connectSession = (options: SessionNodeApiEffectOptions) =>
+  Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
+    Effect.flatMap((sdk) => sdk.connectSessionNodeApiEffect(options)),
+  );
+
 const LOCAL_DEADLINE_ERROR: ProtocolError = {
   code: "deadline_exceeded",
   message: "Local request expired before dispatch.",
@@ -125,6 +188,7 @@ const localOperationError = (code: string): ProtocolError | undefined => {
 };
 
 const operationError = (error: unknown): ProtocolError => {
+  if (error instanceof CliLocalNodeError) return error.error;
   const remoteError =
     error instanceof Error && "remoteError" in error
       ? error.remoteError
@@ -286,11 +350,7 @@ const discoveryOptionsOf = (
 /** Runs an SDK operation on the connected client under a fresh request ID. */
 const nodeClientOperation =
   (
-    connect: Effect.Effect<
-      DiscoveredNodeApiEffectConnection,
-      unknown,
-      Crypto.Crypto
-    >,
+    connect: Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto>,
   ): CliNodeOperations["runNodeClientOperation"] =>
   (operation, recovery) =>
     completeOperation(
@@ -318,20 +378,40 @@ const validatedNodeOperation =
     );
   };
 
-/** The Node operations of one command, sharing its discovery options and connector. */
+/** The Session's own program when its launch environment has a credential, else the operator's. */
+const asSessionOr = <TValue>(
+  operator: Effect.Effect<TValue, unknown, Crypto.Crypto>,
+  session: (
+    launch: SessionNodeApiEffectOptions,
+  ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
+): Effect.Effect<TValue, unknown, Crypto.Crypto> =>
+  Effect.flatMap(
+    sessionLaunch,
+    Option.match({ onNone: () => operator, onSome: session }),
+  );
+
+/**
+ * The Node operations of one command, sharing its discovery options and
+ * connector. A Session's launch credential replaces both: the command then
+ * acts as that Session, within its role.
+ */
 export const makeCliNodeOperations = (
   options: CliNodeOperationsOptions = {},
 ): CliNodeOperations => {
   const discoveryOptions = discoveryOptionsOf(options.discoveryOptions);
-  const connect = Effect.flatMap(
-    discoveryOptions,
-    options.connector ?? connectNode,
-  );
+  const connector = options.connector ?? connectNode;
+  const connect: Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =
+    asSessionOr(Effect.flatMap(discoveryOptions, connector), connectSession);
   const runNodeClientOperation = nodeClientOperation(connect);
   return {
     readStatus: Effect.map(connect, (connection) => connection.status),
     runDiscoveryOperation: (operation, recovery) =>
-      completeOperation(Effect.flatMap(discoveryOptions, operation), recovery),
+      completeOperation(
+        asSessionOr(Effect.flatMap(discoveryOptions, operation), () =>
+          Effect.fail(sessionAttachmentDenied()),
+        ),
+        recovery,
+      ),
     runNodeClientOperation,
     runValidatedNodeOperation: validatedNodeOperation(runNodeClientOperation),
   };

@@ -1,26 +1,33 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import {
   COORDINATOR_TOOL_OPERATIONS,
   MaiaClientError,
   type MaiaTransport,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
 import {
   type CliNodeOperations,
   makeCliNodeOperations,
 } from "../local-node/index.js";
-import { runWithCliServices } from "../testing/cli.js";
+import { runWithCliServices, testEnvironment } from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 import {
   answeringTransport,
   scriptedConnection,
   scriptedTransport,
 } from "../testing/scripted-node.js";
+import {
+  sessionCredential,
+  startSessionNode,
+} from "../testing/session-node.js";
 
 import { COORDINATOR_CALLS } from "./calls.js";
+import { toolResult } from "./server.js";
 
 /** Coordinator calls over the real SDK client and `transport`, counting discoveries. */
 const nodeWith = (transport: MaiaTransport) => {
@@ -138,4 +145,40 @@ void test("an unknown mutation outcome returns the command id to reconcile", asy
     ok: false,
     recovery: { commandId: "command_create_a" },
   });
+});
+
+void test("a worker's maia mcp acts as its Session: a call outside its role is a role_denied tool error", async () => {
+  const roleDenied = {
+    code: "role_denied",
+    message:
+      "The worker role of this Session credential does not allow session.show.",
+    retryable: false,
+  };
+  const node = await startSessionNode(() => ({ error: roleDenied, ok: false }));
+  const credential = sessionCredential();
+  try {
+    const result = await Effect.runPromise(
+      call("session.show")(makeCliNodeOperations(), {
+        sessionId: "session_a",
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            NodeCrypto.layer,
+            testEnvironment([
+              ["MAIA_SESSION_CREDENTIAL", credential],
+              ["MAIA_NODE_ORIGIN", node.origin],
+            ]),
+          ),
+        ),
+      ),
+    );
+    assert.equal(toolResult(result).isError, true);
+    assert.deepEqual(result, { error: roleDenied, ok: false });
+    assert.deepEqual(node.requests, [
+      { authorization: `Maia-Session ${credential}`, method: "node.status" },
+      { authorization: `Maia-Session ${credential}`, method: "session.show" },
+    ]);
+  } finally {
+    await node.close();
+  }
 });

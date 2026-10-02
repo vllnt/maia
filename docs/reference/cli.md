@@ -80,6 +80,16 @@ maia agent ...
   print the version.
 - `connection` commands accept the account name wherever they take
   `<connection-id>`.
+- Inside a Codex or Claude Code Session the Node launched,
+  `MAIA_SESSION_CREDENTIAL` is that Session's own credential and
+  `MAIA_NODE_ORIGIN` the Node's exact loopback origin. With
+  `MAIA_SESSION_CREDENTIAL` set, every Node-backed command, `maia mcp`
+  included, acts as that Session within its role (`worker` or
+  `orchestrator`): it never reads the operator's profile, descriptor or
+  bearer, and `--profile` changes nothing. A missing or invalid
+  `MAIA_NODE_ORIGIN` fails the command with `configuration_invalid` (exit 70),
+  with no fallback. An operation outside the role, and any `--attached`
+  operation, fails with `role_denied` (exit 77).
 
 ### JSON output and exit codes
 
@@ -115,17 +125,17 @@ Error codes are lowercase protocol codes (`invalid_argument`,
 `maia: <message>` and, for an unknown outcome, the `maia receipt show` command
 to run.
 
-| Exit | Meaning                                                      |
-| ---: | ------------------------------------------------------------ |
-|    0 | success                                                      |
-|   64 | usage error: invalid argument or unknown command             |
-|   66 | resource not found                                           |
-|   69 | Maia Node unavailable, or an unsupported Node.js runtime     |
-|   70 | other failure                                                |
-|   74 | deadline exceeded, or `turn wait` ended before turns settled |
-|   75 | temporary: saturated, held or retryable; try again later     |
-|   76 | outcome unknown: reconcile by command ID                     |
-|   77 | authentication failed or forbidden context override          |
+| Exit | Meaning                                                            |
+| ---: | ------------------------------------------------------------------ |
+|    0 | success                                                            |
+|   64 | usage error: invalid argument or unknown command                   |
+|   66 | resource not found                                                 |
+|   69 | Maia Node unavailable, or an unsupported Node.js runtime           |
+|   70 | other failure                                                      |
+|   74 | deadline exceeded, or `turn wait` ended before turns settled       |
+|   75 | temporary: saturated, held or retryable; try again later           |
+|   76 | outcome unknown: reconcile by command ID                           |
+|   77 | authentication failed, forbidden context override or `role_denied` |
 
 `maia agent` exits 2 on any error it reports itself, and 70 when the Agent
 payload cannot load.

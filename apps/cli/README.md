@@ -121,6 +121,17 @@ and answers are not exposed; the only human-only operation exposed is
 ([setup](../../README.md#4-drive-maia-from-claude-code-or-codex)). An invalid
 argument names the failing field in the error message.
 
+## Inside a worker Session
+
+A Codex or Claude Code Session that Maia launches gets its own credential in
+`MAIA_SESSION_CREDENTIAL` and the Node's loopback origin in `MAIA_NODE_ORIGIN`,
+never the operator's bearer. With that credential, `maia` and `maia mcp` act
+as the Session within its role: a `worker` reads its context and Node status
+and manages its own port leases; an `orchestrator` may also read its Project's
+guards and create child Sessions. Anything else fails with `role_denied`
+(exit 77). Without a valid `MAIA_NODE_ORIGIN` the command fails closed; it
+never falls back to the operator's profile.
+
 ## Emergency holds (source candidate)
 
 ```sh

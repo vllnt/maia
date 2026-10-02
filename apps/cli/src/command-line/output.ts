@@ -1597,6 +1597,13 @@ const TEMPORARY_ERROR_CODES: ReadonlySet<string> = new Set([
   "saturated",
 ]);
 
+/** `role_denied`: a Session credential asked for an operation outside its role. */
+const PERMISSION_ERROR_CODES: ReadonlySet<string> = new Set([
+  "authentication_failed",
+  "context_override_forbidden",
+  "role_denied",
+]);
+
 export const reportError = (
   error: ProtocolError,
   context: ErrorContext,
@@ -1613,14 +1620,13 @@ export const reportError = (
     error.code === "port_lease_not_found"
   )
     return EXIT_DATA_NOT_FOUND;
-  if (error.code === "authentication_failed") return EXIT_PERMISSION;
+  if (PERMISSION_ERROR_CODES.has(error.code)) return EXIT_PERMISSION;
   if (
     error.code === "node_unavailable" ||
     error.code === "node_context_unavailable"
   ) {
     return EXIT_UNAVAILABLE;
   }
-  if (error.code === "context_override_forbidden") return EXIT_PERMISSION;
   if (error.code === "deadline_exceeded") return EXIT_DEADLINE;
   if (error.code === "outcome_unknown") return EXIT_OUTCOME_UNKNOWN;
   if (TEMPORARY_ERROR_CODES.has(error.code)) return EXIT_TEMPORARY;
