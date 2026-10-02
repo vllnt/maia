@@ -353,7 +353,7 @@ both caps only from measurements.
   its Keychain entry by the variable and reports "Not logged in".
   `maia connection detect` and `maia setup` find the installed CLIs and make
   one system-default account each, with the executable approved
-  ([decision](../decisions.md#d-081)). Such a worker runs with the user's own
+  ([decision](../decisions.md#d-082)). Such a worker runs with the user's own
   vendor config under Maia's containment and shares its rate limits with T3
   Code or Claude desktop. A Codex `model_provider` from `config.toml`, such as
   a Tool7 with an auth command, applies: a first Session ran through
