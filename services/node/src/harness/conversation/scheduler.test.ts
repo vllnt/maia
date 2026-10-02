@@ -4,7 +4,10 @@ import { Deferred, Effect, Fiber, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
 
 import type { ExecutorSessionActivationInput } from "./executor.js";
@@ -216,6 +219,50 @@ describe("shared Session conversation scheduler", () => {
       ),
     );
     expect(result).toEqual(["activation.failed:activation_failed"]);
+  });
+
+  it("stops the turn worker when its conversation fails while the worker starts", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const fatal = yield* Deferred.make<never, NodeRuntimeError>();
+          const failFirstPrompt = Effect.sync(() => {
+            Deferred.doneUnsafe(
+              fatal,
+              Effect.fail(
+                makeNodeRuntimeError("transport_failed", "The runtime exited."),
+              ),
+            );
+          });
+          const runtime = yield* service(() =>
+            Effect.succeed({
+              ...conversation(() =>
+                failFirstPrompt.pipe(
+                  Effect.andThen(Effect.never),
+                  Effect.onInterrupt(() =>
+                    Effect.sync(() =>
+                      state.callbacks.push("prompt.interrupted"),
+                    ),
+                  ),
+                ),
+              ),
+              failure: Deferred.await(fatal),
+            }),
+          );
+          yield* runtime.activateSession(
+            activation(state, "activation.failed"),
+          );
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          return state.callbacks;
+        }),
+      ),
+    );
+    expect(result).toEqual([
+      "activation.started:thread_01",
+      "prompt.interrupted",
+      "activation.failed:runtime_exited",
+    ]);
   });
 
   it("stops a live Session by ending its conversation scope", async () => {
