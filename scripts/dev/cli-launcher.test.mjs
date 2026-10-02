@@ -10,12 +10,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import test from "node:test";
 
 import {
   CLI_LAUNCHER_SHIM_MARKER,
   cliNeedsRebuild,
+  cliPathAdvice,
   DEVELOPMENT_ROOT_VARIABLE,
   installDevelopmentCli,
   isDevelopmentShim,
@@ -131,6 +132,28 @@ void test("does not back up an existing Maia development shim", () => {
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+void test("tells how to put the shim directory on PATH only when it is missing", () => {
+  const binDirectory = "/home/maia/.local/bin";
+  assert.equal(
+    cliPathAdvice({
+      binDirectory,
+      pathValue: ["/usr/bin", "/home/maia/.local/bin/", "/bin"].join(delimiter),
+    }),
+    undefined,
+  );
+  assert.equal(
+    cliPathAdvice({
+      binDirectory,
+      pathValue: ["/usr/bin", "/bin"].join(delimiter),
+    }),
+    '/home/maia/.local/bin is not on PATH: add export PATH="/home/maia/.local/bin:$PATH" to your shell profile, then open a new shell.',
+  );
+  assert.match(
+    cliPathAdvice({ binDirectory, pathValue: undefined }) ?? "",
+    /is not on PATH/u,
+  );
 });
 
 /** @param {string} root @param {string} [name] */

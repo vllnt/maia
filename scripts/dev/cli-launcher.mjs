@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import process from "node:process";
 
 import { runChecked } from "../lib/process.mjs";
@@ -171,9 +171,28 @@ const writeDevelopmentShim = ({ binPath, nodePath, root }) => {
   });
 };
 
+/** Where `pnpm dev:cli` installs the `maia` shim. */
+export const defaultCliBinDirectory = () => join(homedir(), ".local/bin");
+
+/**
+ * How to put the shim's directory on PATH, or undefined when a shell already
+ * finds commands there.
+ * @param {Readonly<{ binDirectory: string; pathValue: string | undefined }>} options
+ * @returns {string | undefined}
+ */
+export const cliPathAdvice = ({ binDirectory, pathValue }) => {
+  const wanted = resolve(binDirectory);
+  const onPath = (pathValue ?? "")
+    .split(delimiter)
+    .some((entry) => entry !== "" && resolve(entry) === wanted);
+  return onPath
+    ? undefined
+    : `${binDirectory} is not on PATH: add export PATH="${binDirectory}:$PATH" to your shell profile, then open a new shell.`;
+};
+
 /** @param {Readonly<{ binDirectory?: string; nodePath?: string; root?: string }>} [options] */
 export const installDevelopmentCli = ({
-  binDirectory = join(homedir(), ".local/bin"),
+  binDirectory = defaultCliBinDirectory(),
   nodePath = process.execPath,
   root = repositoryRoot,
 } = {}) => {

@@ -1,12 +1,16 @@
 import console from "node:console";
 import { constants, existsSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import process from "node:process";
 
 import { describeHooksPath, inspectHooksPath } from "../hooks/install.mjs";
 import { runCommand } from "../lib/process.mjs";
 
-import { isDevelopmentShim } from "./cli-launcher.mjs";
+import {
+  cliPathAdvice,
+  defaultCliBinDirectory,
+  isDevelopmentShim,
+} from "./cli-launcher.mjs";
 import {
   expectedPnpmVersion,
   installedPnpmVersion,
@@ -189,9 +193,18 @@ const checkMaiaCliPath = (root) => {
   });
   const path = result.stdout.trim();
   const ours = path.length > 0 && isDevelopmentShim(path);
+  const installed = join(defaultCliBinDirectory(), "maia");
+  const pathAdvice = isDevelopmentShim(installed)
+    ? cliPathAdvice({
+        binDirectory: defaultCliBinDirectory(),
+        pathValue: process.env.PATH,
+      })
+    : undefined;
   return check({
     detail: path,
-    fix: "Run pnpm dev:cli to install ~/.local/bin/maia for this repository.",
+    fix:
+      pathAdvice ??
+      "Run pnpm dev:cli to install ~/.local/bin/maia for this repository.",
     name: "Maia CLI on PATH",
     passed: ours,
   });
