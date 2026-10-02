@@ -533,6 +533,7 @@ void test("login gateway refuses a key outside stdin and hostile URLs before the
     ["--base-url", "https://user:pass@gateway.example.com", "--api-key-stdin"],
     ["--base-url", "https://gateway.example.com/?key=x", "--api-key-stdin"],
     ["--base-url", "file:///etc/passwd", "--api-key-stdin"],
+    ["--base-url", "https://openrouter.ai/api/v1", "--api-key-stdin"],
   ];
   const results = await Promise.all(
     attempts.map(async (options) => {
@@ -554,4 +555,28 @@ void test("login gateway refuses a key outside stdin and hostile URLs before the
     assert.equal(session.stderr.join("").includes("sk-stdin"), false);
   });
   assert.match(results[1]?.session.stderr.join("") ?? "", /--base-url/u);
+});
+
+void test("login gateway retries with the command id it names after a Node failure", async () => {
+  const down = harness([], { interactive: false, nodeDown: true });
+  const argv = [
+    "login",
+    "gateway",
+    "--name",
+    "gw",
+    "--base-url",
+    "https://gateway.example.com",
+    "--api-key-stdin",
+    "--command-id",
+    "command_gateway_retry",
+  ];
+  assert.notEqual(await down.run(argv), 0);
+  assert.match(down.stderr.join(""), /--command-id command_gateway_retry/u);
+  assert.equal(down.stderr.join("").includes("sk-stdin"), false);
+  const session = harness([], { interactive: false });
+  assert.equal(await session.run(argv), 0);
+  assert.equal(
+    (session.calls[0]?.input as Record<string, unknown>).commandId,
+    "command_gateway_retry",
+  );
 });

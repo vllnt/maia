@@ -200,7 +200,7 @@ const HELP_USAGE_ROWS = [
   [
     candidate,
     22,
-    "login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>]",
+    "login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>] [--command-id <id>]",
   ],
   [candidate, 19, "connection models <connection-id>"],
   [

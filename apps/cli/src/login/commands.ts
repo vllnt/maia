@@ -128,7 +128,7 @@ const providerLogin = (tokens: readonly string[], context: CommandContext) =>
 const loginTarget = (tokens: readonly string[]): string | undefined =>
   parseOptions(
     tokens,
-    new Set(["--base-url", "--max-sessions", "--name"]),
+    new Set(["--base-url", "--command-id", "--max-sessions", "--name"]),
     new Set(["--api-key-stdin", "--device-code"]),
   ).positionals[0];
 

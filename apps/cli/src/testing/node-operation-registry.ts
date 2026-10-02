@@ -241,7 +241,7 @@ const inventoryRows = [
     1,
     "connection.gateway.create",
     "createGatewayConnection",
-    "maia [--json] [--profile <name>] login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>]",
+    "maia [--json] [--profile <name>] login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>] [--command-id <id>]",
   ],
   [
     1,
