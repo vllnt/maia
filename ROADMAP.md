@@ -218,9 +218,10 @@ the same lanes, bounds and ordering check. Acceptance: fixtures prove each
 mapping, no hidden reasoning in any record, and the S12b latency test passes
 at 1 and 100 Sessions through the adapter. Claude Code done 2 October 2026
 (source candidate, D-081): synthetic Agent SDK fixtures prove the text,
-thinking-summary, tool, Bash, edit, usage, error, refusal and interrupt
-mapping; signatures and redacted thinking never reach a viewer or
-`session_stream_records`; delta to CLI line p95 33.9 ms at 1 and 35.7 ms at
+thinking-marker, tool, Bash, edit, usage, error, refusal and interrupt
+mapping; thinking text, signatures and redacted thinking never reach a
+viewer or `session_stream_records`, and an unreadable frame cannot wedge a
+turn; delta to CLI line p95 33.9 ms at 1 and 35.7 ms at
 100 Sessions. Pi waits for S23.
 
 **S16 leases.** Acceptance: no port granted twice under 50 concurrent

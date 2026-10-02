@@ -69,8 +69,8 @@ process belongs to Maia's process manager
   Maia-owned, content-addressed file; Sessions launch that copy, which also
   pins the approved version against Claude's auto-updates.
 - Partial messages are on, and the Node streams each Session's items (text,
-  thinking summaries, tool calls, Bash commands, file edits, usage and
-  errors) to `maia session attach`
+  a marker for thinking without its text, tool calls, Bash commands, file
+  edits, usage and errors) to `maia session attach`
   ([stream](../maia-node/architecture.md#live-session-item-stream)).
 - A rejected subscription window (`rate_limit_event` with `status: rejected`)
   marks the account `limitedUntil` its reset and fails the turn as

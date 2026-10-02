@@ -712,20 +712,22 @@ re-exports it unchanged.
   (Codex 0.160.0 against a scripted Responses model on loopback) prove the
   mapping, and one shared ordering check applies to every adapter.
 - The Claude Code adapter (S12c) reads the Agent SDK's messages with partial
-  messages on: text and thinking deltas stream into `message` and `reasoning`
-  items; a `tool_use` starts an item and its `tool_result` completes it, as
-  `command` for Bash, `file_change` for Edit, Write and NotebookEdit (the
-  diff from the tool's structured patch, or a new file's content) and
-  `tool_call` otherwise, `declined` when Maia's guard or Claude refused it.
-  The prompt Maia sends becomes the user `message`, and each result adds a
-  `usage` item (input counts cache reads and writes, as Codex does) and an
-  `error` item unless Maia interrupted the turn; API retries are `error`
-  items with `retrying`. Thinking keeps the summary Claude shows: signatures
-  and redacted thinking never enter a record. Subagent frames are skipped
-  (workers have no agent tool), and with `permissionMode: "dontAsk"` Claude
-  asks nothing, so no `approval_request` either. Synthetic fixtures shaped
-  after Agent SDK 0.3.285 prove the mapping
-  ([decision](../decisions.md#d-081)).
+  messages on: text deltas stream into the assistant `message`; a `tool_use`
+  starts an item and its `tool_result` completes it, as `command` for Bash,
+  `file_change` for Edit, Write and NotebookEdit (the diff from the tool's
+  structured patch, or a new file's content) and `tool_call` otherwise,
+  `declined` when Maia's guard or Claude refused it. The prompt Maia sends
+  becomes the user `message`, and each result adds a `usage` item (input
+  counts cache reads and writes, as Codex does) and an `error` item unless
+  Maia interrupted the turn; API retries are `error` items with `retrying`.
+  Claude may return its full thinking, so a thinking block becomes a
+  `reasoning` item reading `Thinking…` with the text's length in its
+  extension, live and durable; its text, signatures and redacted thinking
+  never enter a record. Subagent frames are skipped (workers have no agent
+  tool), with `permissionMode: "dontAsk"` Claude asks nothing, so no
+  `approval_request`, and a frame the adapter cannot read is dropped without
+  touching the turn. Synthetic fixtures shaped after Agent SDK 0.3.285 prove
+  the mapping ([decision](../decisions.md#d-081)).
 - `synchronized` carries each open item's text so far (its newest 96 KiB
   across all open items), so a late viewer starts from the partial answer and
   appends live deltas. A cut tail sets `truncated`; the CLI prints it after

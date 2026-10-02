@@ -1871,44 +1871,61 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 
 <a id="d-081"></a>
 
-## D-081 The Claude Code item adapter reads Agent SDK messages and is proven with synthetic fixtures (2026-10-02) — status: accepted
+## D-081 The Claude Code item adapter reads Agent SDK messages, keeps no thinking text and is proven with synthetic fixtures (2026-10-03) — status: accepted
 
 - **Decision:** S12c streams Claude Code Session items through the S12b
   writer, lanes, bounds and reducer
   ([as built](./maia-node/architecture.md#live-session-item-stream)).
   - The adapter reads the Agent SDK messages the executor already consumes,
-    with partial messages on: text and thinking deltas, `tool_use` and its
-    `tool_result`, `api_retry` and the turn's `result`. It keeps the thinking
-    text Claude shows; `signature`, `signature_delta` and
-    `redacted_thinking` never enter a record. It skips subagent frames
-    (workers have no agent tool) and an API error's stand-in answer, which
-    the result reports as an `error` item instead.
-  - The prompt Maia sends is the turn's user `message`, and the result adds
+    with partial messages on: text deltas, `tool_use` and its `tool_result`,
+    `api_retry` and the turn's `result`. It skips subagent frames (workers
+    have no agent tool) and an API error's stand-in answer, which the result
+    reports as an `error` item instead. A whole block, sent when partial
+    messages are off, takes its frame's `uuid` as key (Claude sends one
+    frame per block under one message id), and none is reported once the
+    turn has streamed.
+  - Thinking: Claude may return its full thinking, depending on model and
+    settings, where the Codex adapter keeps only a visible summary. A
+    thinking block therefore becomes a `reasoning` item reading `Thinking…`,
+    with the text's length as `characters` in its extension, on the live and
+    durable lanes alike; the text, `signature`, `signature_delta` and
+    `redacted_thinking` never enter a record (owner decision, 3 October
+    2026).
+  - The prompt Maia sends is the turn's user `message`, and each result adds
     a `usage` item whose input counts cache reads and writes, as Codex's
     does; thinking tokens stay inside output, so `reasoningOutputTokens` is 0.
   - A call Maia's guard denies, or a `permission_denied` message names,
     completes `declined`. With `permissionMode: "dontAsk"` Claude asks
     nothing, so the adapter produces no `approval_request`.
+  - The item stream never affects a turn: the adapter drops a frame it
+    cannot read, and the executor drops and logs a frame its own turn
+    tracking cannot read instead of ending the message pump without settling
+    the turn.
   - The fixtures are synthetic JSON lines shaped after Agent SDK 0.3.285
     (`services/node/src/harness/claude/testing/agent-sdk/`), not a recording:
     by owner direction no test runs a real Claude turn.
 - **Why:** the S12b vocabulary and writer already carry every bound,
   ordering and durability rule, so a Claude Session needs a mapping and no
-  new mechanism; the owner's Claude usage is not spent on tests.
+  new mechanism; a raw thinking trace is not a summary a person chose to
+  see; the owner's Claude usage is not spent on tests.
 - **Rejected:** recording fixtures from the real `claude` binary (spends or
-  risks the owner's account); starting tool items from the streamed
-  `input_json_delta` (the command or path is unknown until the input
-  completes, and the complete `assistant` message follows at once);
+  risks the owner's account); keeping thinking text live only (one more
+  code path for text Maia should not show); starting tool items from the
+  streamed `input_json_delta` (the command or path is unknown until the
+  input completes, and the complete `assistant` frame follows at once);
   requesting summarized thinking in the worker options (changes model
-  behavior and cost; out of scope).
-- **Accepted risk:** a synthetic fixture can drift from what a future
-  `claude` emits. The adapter reads only typed SDK fields and decodes the
-  untyped ones (tool input, structured tool results, usage), so an unknown
-  shape drops a detail rather than failing the turn; an SDK upgrade must
-  re-check the fixtures against its types. Records keep commands, output,
-  diffs and paths unredacted, as D-077 accepted.
-- **Consequences:** `maia session attach` streams Claude Code Sessions. Which
-  reasoning items appear depends on Claude's thinking display: with display
-  `omitted` a turn has none. The Pi adapters wait for S23.
+  behavior and cost).
+- **Accepted gaps:** a Bash item has no exit code (Claude reports none
+  apart from its output text); the command recorded is the one Claude asked
+  for, which can differ from what ran after Maia's guard rewrote the input;
+  a created file's diff is its content, not a unified diff; `usage` covers
+  the main agent loop and no subagent or auxiliary call; a synthetic fixture
+  can drift from what a future `claude` emits, so an SDK upgrade re-checks
+  the fixtures against its types. Records keep commands, output, diffs and
+  paths unredacted, as D-077 accepted.
+- **Consequences:** `maia session attach` streams Claude Code Sessions,
+  showing that Claude thought and how much, never what. With
+  thinking display `omitted` a turn has no reasoning item. The Pi adapters
+  wait for S23.
 - **Links:** [roadmap S12](../ROADMAP.md#swarm-coordination-slices),
   [D-077](#d-077), [Claude Code executor](./maia-swarm/external-executors.md#claude-code-executor).
