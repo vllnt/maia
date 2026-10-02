@@ -3,10 +3,14 @@ import type {
   ConnectionCapacitySetResult,
   ConnectionCreateParameters,
   ConnectionCreateResult,
+  ConnectionGatewayCreateParameters,
+  ConnectionGatewayCreateResult,
   ConnectionListParameters,
   ConnectionListResult,
   ConnectionLoginStartParameters,
   ConnectionLoginStartResult,
+  ConnectionModelsListParameters,
+  ConnectionModelsListResult,
   ConnectionShowParameters,
   ConnectionShowResult,
   ConnectionStateSetParameters,
@@ -28,6 +32,15 @@ export type ConnectionClient = {
     parameters: ConnectionCreateParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionCreateResult>;
+  /** Stores a gateway and its API key; the result never carries the key. */
+  readonly createGatewayConnection: (
+    parameters: ConnectionGatewayCreateParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionGatewayCreateResult>;
+  readonly listConnectionModels: (
+    parameters: ConnectionModelsListParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionModelsListResult>;
   readonly listConnections: (
     parameters: ConnectionListParameters,
     options: LocalNodeRequestOptions,
@@ -72,6 +85,10 @@ export {
   connectionCreateResultSchema,
   type ConnectionExecutor,
   connectionExecutorSchema,
+  type ConnectionGatewayCreateParameters,
+  connectionGatewayCreateParametersSchema,
+  type ConnectionGatewayCreateResult,
+  connectionGatewayCreateResultSchema,
   type ConnectionListParameters,
   connectionListParametersSchema,
   type ConnectionListResult,
@@ -80,6 +97,12 @@ export {
   connectionLoginStartParametersSchema,
   type ConnectionLoginStartResult,
   connectionLoginStartResultSchema,
+  type ConnectionModelId,
+  connectionModelIdSchema,
+  type ConnectionModelsListParameters,
+  connectionModelsListParametersSchema,
+  type ConnectionModelsListResult,
+  connectionModelsListResultSchema,
   connectionSchema,
   type ConnectionShowParameters,
   connectionShowParametersSchema,
@@ -95,7 +118,9 @@ export {
   connectionUsageShowParametersSchema,
   type ConnectionUsageShowResult,
   connectionUsageShowResultSchema,
+  MAX_CONNECTION_MODELS,
   MAX_CONNECTION_PAGE_SIZE,
   MAX_CONNECTION_SESSIONS,
   MAX_CONNECTION_USAGE_WINDOWS,
+  MAX_GATEWAY_BASE_URL_LENGTH,
 } from "@maiaos/protocol";

@@ -3,10 +3,14 @@ import {
   connectionCapacitySetResultSchema,
   type ConnectionCreateParameters,
   connectionCreateResultSchema,
+  type ConnectionGatewayCreateParameters,
+  connectionGatewayCreateResultSchema,
   type ConnectionListParameters,
   connectionListResultSchema,
   type ConnectionLoginStartParameters,
   connectionLoginStartResultSchema,
+  type ConnectionModelsListParameters,
+  connectionModelsListResultSchema,
   type ConnectionShowParameters,
   connectionShowResultSchema,
   type ConnectionStateSetParameters,
@@ -42,6 +46,30 @@ const parseCreate = (value: unknown, input: ConnectionCreateParameters) => {
       (input.maxConcurrentSessions === undefined ||
         record.maxConcurrentSessions === input.maxConcurrentSessions),
   );
+  return result;
+};
+/** The record the Node stored for this gateway; the key never comes back. */
+const parseGatewayCreate = (
+  value: unknown,
+  input: ConnectionGatewayCreateParameters,
+) => {
+  const result = connectionGatewayCreateResultSchema.parse(value);
+  const record = result.connection;
+  requireMatch(
+    result.commandId === input.commandId &&
+      record.name === input.name &&
+      record.gateway?.baseUrl === input.baseUrl &&
+      (input.maxConcurrentSessions === undefined ||
+        record.maxConcurrentSessions === input.maxConcurrentSessions),
+  );
+  return result;
+};
+const parseModelsList = (
+  value: unknown,
+  input: ConnectionModelsListParameters,
+) => {
+  const result = connectionModelsListResultSchema.parse(value);
+  requireMatch(result.connectionId === input.connectionId);
   return result;
 };
 const parseList = (value: unknown, input: ConnectionListParameters) => {
@@ -178,6 +206,27 @@ const makeConnectionAccessMutations = <TError>(
       options,
     ),
 });
+/** Gateway Connections: store one with its key, then read its model list. */
+const makeGatewayOperations = <TError>(
+  read: LocalNodeEffectRequester<TError>,
+  mutate: LocalNodeEffectRequester<TError>,
+): Pick<
+  EffectClient<ConnectionClient, TError>,
+  "createGatewayConnection" | "listConnectionModels"
+> => ({
+  createGatewayConnection: (parameters, options) =>
+    mutate(
+      { method: "connection.gateway.create", parameters },
+      { parse: (value) => parseGatewayCreate(value, parameters) },
+      options,
+    ),
+  listConnectionModels: (parameters, options) =>
+    read(
+      { method: "connection.models.list", parameters },
+      { parse: (value) => parseModelsList(value, parameters) },
+      options,
+    ),
+});
 export const makeConnectionOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): EffectClient<ConnectionClient, MaiaClientError | TError> => {
@@ -190,5 +239,6 @@ export const makeConnectionOperations = <TError>(
     ...makeConnectionReads(request),
     ...makeConnectionRecordMutations(verified),
     ...makeConnectionAccessMutations(verified),
+    ...makeGatewayOperations<MaiaClientError | TError>(request, verified),
   };
 };

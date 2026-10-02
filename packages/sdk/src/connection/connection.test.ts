@@ -250,3 +250,96 @@ void test("connection SDK rejects mismatched echoes", async () => {
       error instanceof MaiaClientError && error.code === "outcome_unknown",
   );
 });
+
+const gatewayInput = {
+  apiKey: "vck_test_0123456789",
+  baseUrl: "https://ai-gateway.vercel.sh",
+  commandId: "command_05",
+  name: "vercel",
+} as const;
+const gatewayRecord = {
+  ...connection,
+  connectionId: "connection_gw",
+  executor: "gateway",
+  gateway: { baseUrl: gatewayInput.baseUrl },
+  name: gatewayInput.name,
+} as const;
+const gatewayCreated = {
+  commandId: gatewayInput.commandId,
+  connection: gatewayRecord,
+  delivery: "new",
+  method: "connection.gateway.create",
+  receipt: {
+    ...receipt(gatewayInput.commandId, "connection.gateway.create", "1"),
+    target: { id: gatewayRecord.connectionId, type: "connection" },
+  },
+};
+const modelsListed = {
+  connectionId: gatewayRecord.connectionId,
+  format: "anthropic",
+  method: "connection.models.list",
+  models: [{ displayName: "Claude Sonnet 4.5", id: "claude-sonnet-4-5" }],
+  omitted: 0,
+  truncated: false,
+} as const;
+
+void test("connection SDK maps gateway creation and model listing", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(gatewayCreated, seen).createGatewayConnection(
+      gatewayInput,
+      options,
+    ),
+    gatewayCreated,
+  );
+  assert.deepEqual(
+    await clientFor(modelsListed, seen).listConnectionModels(
+      { connectionId: gatewayRecord.connectionId },
+      options,
+    ),
+    modelsListed,
+  );
+  assert.deepEqual(seen, [
+    { method: "connection.gateway.create", parameters: gatewayInput },
+    {
+      method: "connection.models.list",
+      parameters: { connectionId: gatewayRecord.connectionId },
+    },
+  ]);
+});
+
+void test("connection SDK refuses a gateway echo that differs or carries the key", async () => {
+  await assert.rejects(
+    clientFor({
+      ...gatewayCreated,
+      connection: {
+        ...gatewayRecord,
+        gateway: { baseUrl: "https://other.example.com" },
+      },
+    }).createGatewayConnection(gatewayInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+  await assert.rejects(
+    clientFor({
+      ...gatewayCreated,
+      connection: {
+        ...gatewayRecord,
+        gateway: { ...gatewayRecord.gateway, apiKey: gatewayInput.apiKey },
+      },
+    }).createGatewayConnection(gatewayInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+  await assert.rejects(
+    clientFor({
+      ...modelsListed,
+      connectionId: "connection_x",
+    }).listConnectionModels(
+      { connectionId: gatewayRecord.connectionId },
+      options,
+    ),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "invalid_response",
+  );
+});
