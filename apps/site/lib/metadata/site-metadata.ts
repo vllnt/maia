@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { siteName, siteOrigin, siteTagline } from "../site-config/index.ts";
 
-export type PageMetadataInput = {
+type PageMetadataInput = {
   readonly description: string;
   readonly path: "/" | `/${string}`;
   readonly title: string;

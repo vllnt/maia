@@ -1,6 +1,6 @@
 export const referrerPolicy = "strict-origin-when-cross-origin";
 
-export type SecurityHeader = {
+type SecurityHeader = {
   readonly key: string;
   readonly value: string;
 };

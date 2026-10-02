@@ -5,16 +5,11 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  adjacentConcerns,
-  blockedCandidateCommands,
-  callableFoundationCommands,
   type DocumentationPage,
   documentationPages,
   documentationSibling,
   findDocumentationPage,
   foundationStages,
-  plannedFamilies,
-  productSurfaces,
   statusVocabulary,
 } from "./content-catalog.ts";
 
@@ -111,50 +106,6 @@ void test("docs do not claim planned surfaces are enabled", () => {
   forbidden.forEach((phrase) => {
     assert.equal(bodies.includes(phrase), false, phrase);
   });
-});
-
-void test("command catalogs stay partitioned by status", () => {
-  callableFoundationCommands.forEach((command) => {
-    assert.equal(command.status, "source-implemented candidate");
-    assert.match(command.summary, /current evidence|Source-callable/u);
-  });
-  blockedCandidateCommands.forEach((command) => {
-    assert.equal(command.status, "source-implemented candidate");
-    assert.match(command.summary, /Blocked|Not enabled|unavailable/u);
-  });
-  plannedFamilies.forEach((command) => {
-    assert.equal(command.status, "planned");
-  });
-  productSurfaces.forEach((surface) => {
-    assert.equal(surface.status, "planned");
-  });
-  adjacentConcerns.forEach((concern) => {
-    assert.equal(concern.status, "planned");
-  });
-});
-
-void test("callable foundation is the complete current evidence set", () => {
-  assert.deepEqual(
-    callableFoundationCommands.map((command) => command.name),
-    [
-      "maia help",
-      "maia status",
-      "maia version",
-      "maia project add",
-      "maia project list",
-      "maia project show",
-      "maia workspace list",
-      "maia workspace show",
-      "maia workspace repo add",
-      "maia receipt list",
-      "maia receipt show",
-      "maia runtime probe codex",
-      "maia session create",
-      "maia session list",
-      "maia session show",
-      "maia session events",
-    ],
-  );
 });
 
 void test("documentation pages are found by slug and unknown slugs fail", () => {

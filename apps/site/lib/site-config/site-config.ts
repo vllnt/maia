@@ -17,9 +17,9 @@ export const siteKeywords = [
   "personal AI",
 ] as const;
 
-export type SiteReleasePhase = "general-availability" | "pre-release";
+type SiteReleasePhase = "general-availability" | "pre-release";
 
-export type SiteRelease = {
+type SiteRelease = {
   readonly availability: string;
   readonly label: string;
   readonly phase: SiteReleasePhase;
@@ -46,10 +46,6 @@ export const githubRepository: {
 } = {
   url: sourceRepositoryUrl,
 };
-
-export const supportedNodeVersion = "24.19.0";
-
-export const supportedPnpmVersion = "11.20.0";
 
 export const canonicalSourceLinks = {
   agentArchitecture: `${sourceRepositoryUrl}/blob/main/docs/maia-agent/architecture.md`,

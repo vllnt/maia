@@ -2,7 +2,7 @@ import { siteDescription, siteName } from "../site-config/index.ts";
 
 import { documentationPages } from "./content-catalog.ts";
 
-export type PublicPage = {
+type PublicPage = {
   readonly description: string;
   readonly href: "/" | `/${string}`;
   readonly title: string;

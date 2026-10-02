@@ -1,6 +1,6 @@
 import type { StatusLabel } from "./content-catalog";
 
-export type StatusTone = "danger" | "info" | "neutral" | "success" | "warning";
+type StatusTone = "danger" | "info" | "neutral" | "success" | "warning";
 
 export const toneForStatus = (status: StatusLabel): StatusTone => {
   switch (status) {
