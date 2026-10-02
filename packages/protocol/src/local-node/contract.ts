@@ -190,6 +190,20 @@ import type {
   ProviderPoolListResult,
 } from "../provider/index.js";
 import type {
+  RemoteNodeInstallConfirmParameters,
+  RemoteNodeInstallConfirmResult,
+  RemoteNodeInstallPreviewParameters,
+  RemoteNodeInstallPreviewResult,
+  RemoteNodeListParameters,
+  RemoteNodeListResult,
+  RemoteNodeProbeParameters,
+  RemoteNodeProbeResult,
+  RemoteNodeRemoveConfirmParameters,
+  RemoteNodeRemoveConfirmResult,
+  RemoteNodeRemovePreviewParameters,
+  RemoteNodeRemovePreviewResult,
+} from "../remote-node/index.js";
+import type {
   RunLedgerCreateParameters,
   RunLedgerCreateResult,
   RunLedgerListParameters,
@@ -484,6 +498,24 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<
       "monitor.bootstrap.create",
       Readonly<Record<string, never>>
+    >
+  | LocalNodeRequest<
+      "node.remote.install.confirm",
+      RemoteNodeInstallConfirmParameters
+    >
+  | LocalNodeRequest<
+      "node.remote.install.preview",
+      RemoteNodeInstallPreviewParameters
+    >
+  | LocalNodeRequest<"node.remote.list", RemoteNodeListParameters>
+  | LocalNodeRequest<"node.remote.probe", RemoteNodeProbeParameters>
+  | LocalNodeRequest<
+      "node.remote.remove.confirm",
+      RemoteNodeRemoveConfirmParameters
+    >
+  | LocalNodeRequest<
+      "node.remote.remove.preview",
+      RemoteNodeRemovePreviewParameters
     >
   | LocalNodeRequest<"node.shutdown", Readonly<Record<string, never>>>
   | LocalNodeRequest<"node.status", Readonly<Record<string, never>>>
@@ -810,6 +842,12 @@ export type LocalNodeSuccessResult =
   | ProviderPoolListResult
   | ReceiptGetResult
   | ReceiptListResult
+  | RemoteNodeInstallConfirmResult
+  | RemoteNodeInstallPreviewResult
+  | RemoteNodeListResult
+  | RemoteNodeProbeResult
+  | RemoteNodeRemoveConfirmResult
+  | RemoteNodeRemovePreviewResult
   | RunLedgerCreateResult
   | RunLedgerListResult
   | RunLedgerTaskDispatchResult

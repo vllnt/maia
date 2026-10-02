@@ -1,0 +1,351 @@
+import { describe, expect, it } from "vitest";
+
+import { receiptListParametersSchema } from "../command-receipt/index.js";
+import {
+  LOCAL_NODE_METHOD_EXPOSURE,
+  localNodeRequestPayloadSchema,
+  localNodeSuccessResultSchema,
+} from "../local-node/index.js";
+
+import {
+  BRIDGE_PROTOCOL,
+  bridgeRequestFrameSchema,
+  bridgeServerFrameSchema,
+  REMOTE_NODE_AGGREGATE_TYPE,
+  remoteNodeInstallConfirmParametersSchema,
+  remoteNodeInstallConfirmResultSchema,
+  remoteNodeInstallPreviewParametersSchema,
+  remoteNodeInstallPreviewResultSchema,
+  remoteNodeListResultSchema,
+  remoteNodeProbeParametersSchema,
+  remoteNodeProbeResultSchema,
+  remoteNodeRemoveConfirmResultSchema,
+  remoteNodeRemovePreviewParametersSchema,
+  remoteNodeRemovePreviewResultSchema,
+} from "./contract.js";
+
+const at = "2026-10-02T00:00:00.000Z";
+const later = "2026-10-02T00:00:30.000Z";
+const sha = "a".repeat(64);
+const digest = `sha256:${"b".repeat(64)}`;
+const target = { host: "vps-master", profile: "default", root: "~/.maia" };
+const install = {
+  ...target,
+  commandId: "command_01",
+  keep: 3,
+  name: "vps",
+  nodeRuntime: "/Users/me/linux x64/node",
+  release: "/Users/me/stage/maia-node.release.json",
+};
+const executor = {
+  executor: "codex-cli",
+  interpreter: {
+    path: "/home/me/.nvm/versions/node/v22/bin/node",
+    sha256: sha,
+  },
+  path: "/home/me/.nvm/versions/node/v22/bin/codex",
+  realPath: "/home/me/.nvm/versions/node/v22/lib/codex/bin/codex.js",
+  sha256: sha,
+  source: "discovered",
+  state: "available",
+} as const;
+const facts = {
+  arch: "x86_64",
+  distro: "Ubuntu 25.10",
+  home: "/home/me",
+  kernel: "6.17.0",
+  landlockAbi: 7,
+  linger: "yes",
+  os: "Linux",
+  root: "/home/me/.maia",
+  rootState: "absent",
+  systemdVersion: 257,
+  user: "me",
+} as const;
+const record = {
+  createdAt: at,
+  executors: [executor],
+  host: "vps-master",
+  launcherPath: "/home/me/.maia/profiles/default/bridge",
+  name: "vps",
+  profile: "default",
+  revision: "1",
+  root: "/home/me/.maia",
+  schemaVersion: "maia.remote-node/v1",
+  state: "installing",
+  unitName: "maia-node-default.service",
+  updatedAt: at,
+} as const;
+const receipt = (method: string) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId: "command_01",
+  createdAt: at,
+  eventCursor: "1",
+  method,
+  receiptId: "receipt_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "vps", type: REMOTE_NODE_AGGREGATE_TYPE },
+  updatedAt: at,
+});
+
+describe("remote Node operations", () => {
+  it("registers six operations, the mutations human-only", () => {
+    expect(
+      Object.entries(LOCAL_NODE_METHOD_EXPOSURE).filter(([method]) =>
+        method.startsWith("node.remote."),
+      ),
+    ).toEqual([
+      ["node.remote.install.confirm", "human-only"],
+      ["node.remote.install.preview", "human-only"],
+      ["node.remote.list", "unsupported"],
+      ["node.remote.probe", "unsupported"],
+      ["node.remote.remove.confirm", "human-only"],
+      ["node.remote.remove.preview", "human-only"],
+    ]);
+    expect(
+      receiptListParametersSchema.safeParse({
+        limit: 1,
+        method: "node.remote.install.confirm",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("accepts a plain target and refuses option-like or escaping values", () => {
+    expect(remoteNodeProbeParametersSchema.safeParse(target).success).toBe(
+      true,
+    );
+    expect(
+      [
+        { ...target, host: "-oProxyCommand=sh" },
+        { ...target, host: "vps master" },
+        { ...target, host: "vps;id" },
+        { ...target, root: "~/../etc" },
+        { ...target, root: "relative/root" },
+        { ...target, root: "/home/me/$(id)" },
+        { ...target, profile: "-x" },
+        { ...target, codexBin: "/home/me/../bin/codex" },
+        { ...target, codexBin: "bin/codex" },
+        { ...target, claudeBin: "/home/me/my claude" },
+        { ...target, waitMs: 4001 },
+      ].filter((bad) => remoteNodeProbeParametersSchema.safeParse(bad).success),
+    ).toEqual([]);
+  });
+
+  it("binds a preview to every install input and the plan digest", () => {
+    expect(
+      remoteNodeInstallPreviewParametersSchema.safeParse(install).success,
+    ).toBe(true);
+    expect(
+      [
+        { ...install, name: "Vps" },
+        { ...install, name: "-vps" },
+        { ...install, keep: 1 },
+        { ...install, keep: 9 },
+        { ...install, release: "relative.json" },
+        { ...install, nodeRuntime: "/tmp/\nnode" },
+      ].filter(
+        (bad) =>
+          remoteNodeInstallPreviewParametersSchema.safeParse(bad).success,
+      ),
+    ).toEqual([]);
+    const confirm = { ...install, inputDigest: digest, planDigest: digest };
+    expect(
+      remoteNodeInstallConfirmParametersSchema.safeParse(confirm).success,
+    ).toBe(false);
+    expect(
+      remoteNodeInstallConfirmParametersSchema.safeParse({
+        ...confirm,
+        proof: "p".repeat(43),
+      }).success,
+    ).toBe(true);
+  });
+
+  it("reads probing, probed, blocked and ready answers", () => {
+    expect(
+      remoteNodeProbeResultSchema.safeParse({
+        method: "node.remote.probe",
+        state: "probing",
+      }).success,
+    ).toBe(true);
+    expect(
+      remoteNodeProbeResultSchema.safeParse({
+        blockers: [],
+        executors: [executor],
+        facts,
+        host: "vps-master",
+        method: "node.remote.probe",
+        profile: "default",
+        state: "probed",
+        supported: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      remoteNodeInstallPreviewResultSchema.safeParse({
+        blockers: [],
+        commandId: "command_01",
+        facts,
+        method: "node.remote.install.preview",
+        state: "blocked",
+      }).success,
+    ).toBe(false);
+    const ready = {
+      actorId: "actor_local_user",
+      commandId: "command_01",
+      expiresAt: later,
+      inputDigest: digest,
+      issuedAt: at,
+      method: "node.remote.install.preview",
+      name: "vps",
+      plan: {
+        executorChanges: [],
+        executors: [executor],
+        keep: 3,
+        launcherPath: record.launcherPath,
+        maiaVersion: "0.1.0",
+        mode: "install",
+        path: "/home/me/.nvm/versions/node/v22/bin:/usr/bin:/bin",
+        profile: "default",
+        prune: { releases: [], runtimes: [] },
+        releaseId: "0.1.0-abcdefabcdef",
+        root: "/home/me/.maia",
+        runtimeId: "node-abcdefabcdef",
+        unitName: "maia-node-default.service",
+        uploadBytes: 1024,
+      },
+      planDigest: digest,
+      proof: "p".repeat(43),
+      state: "ready",
+    };
+    expect(remoteNodeInstallPreviewResultSchema.safeParse(ready).success).toBe(
+      true,
+    );
+    expect(
+      remoteNodeInstallPreviewResultSchema.safeParse({
+        ...ready,
+        expiresAt: at,
+      }).success,
+    ).toBe(false);
+    expect(localNodeSuccessResultSchema.safeParse(ready).success).toBe(true);
+  });
+
+  it("ties each confirmation receipt to its command and Node", () => {
+    const confirmed = {
+      actorId: "actor_local_user",
+      commandId: "command_01",
+      delivery: "new",
+      inputDigest: digest,
+      method: "node.remote.install.confirm",
+      node: record,
+      receipt: receipt("node.remote.install.confirm"),
+    };
+    expect(
+      remoteNodeInstallConfirmResultSchema.safeParse(confirmed).success,
+    ).toBe(true);
+    expect(
+      remoteNodeInstallConfirmResultSchema.safeParse({
+        ...confirmed,
+        node: { ...record, name: "other" },
+      }).success,
+    ).toBe(false);
+    expect(
+      remoteNodeRemoveConfirmResultSchema.safeParse({
+        ...confirmed,
+        method: "node.remote.remove.confirm",
+        node: { ...record, remaining: ["auth.json"], state: "removed" },
+        receipt: receipt("node.remote.remove.confirm"),
+      }).success,
+    ).toBe(true);
+  });
+
+  it("lists unique Nodes and previews a purge explicitly", () => {
+    expect(
+      remoteNodeListResultSchema.safeParse({
+        method: "node.remote.list",
+        nodes: [record, record],
+      }).success,
+    ).toBe(false);
+    const remove = {
+      commandId: "command_02",
+      expectedRevision: "1",
+      name: "vps",
+      purge: true,
+    };
+    expect(
+      remoteNodeRemovePreviewParametersSchema.safeParse(remove).success,
+    ).toBe(true);
+    expect(
+      remoteNodeRemovePreviewParametersSchema.safeParse({
+        ...remove,
+        purge: undefined,
+      }).success,
+    ).toBe(false);
+    expect(
+      remoteNodeRemovePreviewResultSchema.safeParse({
+        ...remove,
+        actorId: "actor_local_user",
+        expiresAt: later,
+        host: "vps-master",
+        inputDigest: digest,
+        issuedAt: at,
+        method: "node.remote.remove.preview",
+        profile: "default",
+        proof: "p".repeat(43),
+        root: "/home/me/.maia",
+        unitName: "maia-node-default.service",
+      }).success,
+    ).toBe(true);
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "node.remote.list",
+        parameters: {},
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe("SSH stdio bridge frames", () => {
+  it("reads every server frame and refuses an envelope without its identifier", () => {
+    expect(
+      bridgeServerFrameSchema.safeParse({
+        protocol: BRIDGE_PROTOCOL,
+        status: { pid: 1 },
+        type: "ready",
+        version: "0.1.0",
+      }).success,
+    ).toBe(true);
+    expect(
+      bridgeServerFrameSchema.safeParse({
+        envelope: { correlationId: "m1" },
+        type: "response",
+      }).success,
+    ).toBe(true);
+    expect(
+      bridgeServerFrameSchema.safeParse({
+        envelope: {},
+        type: "response",
+      }).success,
+    ).toBe(false);
+    expect(
+      bridgeServerFrameSchema.safeParse({
+        code: "Not-A-Code",
+        message: "x",
+        messageId: "m1",
+        type: "failure",
+      }).success,
+    ).toBe(false);
+    expect(
+      bridgeRequestFrameSchema.safeParse({
+        envelope: { messageId: "m1" },
+        type: "request",
+      }).success,
+    ).toBe(true);
+    expect(
+      bridgeRequestFrameSchema.safeParse({
+        envelope: { messageId: "" },
+        type: "request",
+      }).success,
+    ).toBe(false);
+  });
+});
