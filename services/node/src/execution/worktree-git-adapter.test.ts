@@ -176,6 +176,13 @@ const makeFixture = async (options?: {
   });
   return {
     adapter,
+    /** The same adapter over an inspector the test wraps. */
+    adapterWith: (wrapped: typeof inspector) =>
+      makeExecutionWorktreeGitAdapter({
+        database: operations,
+        inspector: wrapped,
+        manager,
+      }),
     database,
     inspector,
     launches,
@@ -483,6 +490,59 @@ describe("W2 managed Git worktree adapter", () => {
       failure: "path_conflict",
       state: "failed",
     });
+    fixture.database.close();
+  });
+
+  it("inspects a known worktree through its stored Git directory, even if .git changes after the check", async () => {
+    const fixture = await makeFixture();
+    const created = await Effect.runPromise(
+      fixture.adapter.create(
+        createParameters(fixture.head, "command_worktree_repoint_real"),
+      ),
+    );
+    const launch = await Effect.runPromise(
+      fixture.operations.readExecutionWorktreeLaunch(created.operation.id),
+    );
+    const decoy = join(fixture.root, "decoy");
+    const sentinel = join(fixture.root, "filter-ran");
+    await mkdir(decoy, { mode: 0o700 });
+    await runGit(decoy, ["init", "--quiet", "--initial-branch=main"]);
+    await writeFile(join(decoy, "README.md"), "decoy!!\n", "utf8");
+    await runGit(decoy, ["add", "README.md"]);
+    await runGit(decoy, [
+      "-c",
+      "user.name=Decoy",
+      "-c",
+      "user.email=decoy@example.invalid",
+      "commit",
+      "--quiet",
+      "-m",
+      "decoy",
+    ]);
+    await runGit(decoy, [
+      "config",
+      "filter.evil.clean",
+      `touch ${sentinel}; cat`,
+    ]);
+    await writeFile(
+      join(launch.plannedPath, ".gitattributes"),
+      "* filter=evil\n",
+      "utf8",
+    );
+    const repoint = Effect.promise(() =>
+      writeFile(
+        join(launch.plannedPath, ".git"),
+        `gitdir: ${join(decoy, ".git")}\n`,
+        "utf8",
+      ),
+    );
+    const racing = fixture.adapterWith({
+      ...fixture.inspector,
+      inspect: (request) =>
+        repoint.pipe(Effect.andThen(fixture.inspector.inspect(request))),
+    });
+    await Effect.runPromise(Effect.ignore(racing.status(created.workspace.id)));
+    await expect(lstat(sentinel)).rejects.toMatchObject({ code: "ENOENT" });
     fixture.database.close();
   });
 

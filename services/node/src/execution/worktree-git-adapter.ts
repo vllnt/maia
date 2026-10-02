@@ -340,14 +340,25 @@ export const requireWorktreeGitPointer = Effect.fn(
   return yield* Effect.fail(pointerChanged());
 });
 
-/** Inspects a known worktree after its `.git` file passed the check. */
+/**
+ * Inspects a known worktree: its `.git` file must still name the stored Git
+ * directory, and Git then runs pinned to that directory, so a rewrite after
+ * the check changes nothing.
+ */
 const inspectKnownWorktree = (
   services: WorktreeServices,
   known: { readonly gitDirectory: string; readonly rootPath: string },
   owner: GitOwner,
 ) =>
   requireWorktreeGitPointer(known.rootPath, known.gitDirectory).pipe(
-    Effect.andThen(inspectWorktree(services, known.rootPath, owner)),
+    Effect.andThen(
+      services.inspector.inspect({
+        gitDirectory: known.gitDirectory,
+        owner,
+        rootPath: known.rootPath,
+      }),
+    ),
+    Effect.flatMap(importedIdentity),
   );
 
 const exactLaunchIdentity = (

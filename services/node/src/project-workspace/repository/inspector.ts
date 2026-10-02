@@ -38,6 +38,11 @@ export type RepositoryInspectionOwner = ProcessResourceOwner & {
 };
 
 export type RepositoryInspectionRequest = {
+  /**
+   * A known worktree's stored Git directory: Git then never rereads the
+   * worktree's own `.git` file, which its worker could rewrite.
+   */
+  readonly gitDirectory?: string;
   readonly owner: RepositoryInspectionOwner;
   readonly rootPath: string;
 };
@@ -524,23 +529,20 @@ const readGitSnapshot = Effect.fn("RepositoryInspector.readGitSnapshot")(
   function* (
     manager: ProcessResourceManagerService,
     rootPath: string,
-    owner: RepositoryInspectionOwner,
+    request: RepositoryInspectionRequest,
   ) {
-    const target = managedGitTarget();
+    const command = {
+      ...managedGitTarget(),
+      ...(request.gitDirectory === undefined
+        ? {}
+        : { gitDirectory: request.gitDirectory }),
+      owner: request.owner,
+      rootPath,
+    };
     const [pathsOutput, statusOutput] = yield* Effect.all(
       [
-        runManagedGitProcess(manager, {
-          args: pathGitArguments,
-          owner,
-          rootPath,
-          ...target,
-        }),
-        runManagedGitProcess(manager, {
-          args: statusGitArguments,
-          owner,
-          rootPath,
-          ...target,
-        }),
+        runManagedGitProcess(manager, { ...command, args: pathGitArguments }),
+        runManagedGitProcess(manager, { ...command, args: statusGitArguments }),
       ],
       { concurrency: 2 },
     );
@@ -687,7 +689,7 @@ const inspectRepository = Effect.fn("RepositoryInspector.inspectUnadmitted")(
       request.rootPath,
       "The repository root could not be resolved.",
     );
-    const snapshot = yield* readGitSnapshot(manager, rootPath, request.owner);
+    const snapshot = yield* readGitSnapshot(manager, rootPath, request);
     return inspectedRepository({
       paths: yield* resolveGitPaths(snapshot.paths, rootPath),
       snapshot: snapshot.snapshot,
