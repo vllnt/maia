@@ -1,12 +1,11 @@
 import { getVariable, styled, Text, useTheme, View } from "@tamagui/core";
-import type { Ref } from "react";
-import type { View as NativeView } from "react-native";
 
 import {
   type BadgeTone,
   Icon,
   type IconGlyph,
   InteractiveFrame,
+  type InteractiveFrameProps,
 } from "../atoms";
 import { elevation, icon } from "../theme";
 
@@ -62,7 +61,7 @@ const StatusLabel = styled(Text, {
 export type ListRowProps = {
   /** Short secondary text after the title, such as an exact ID. */
   readonly detail?: string;
-  readonly focusRef?: Ref<NativeView>;
+  readonly focusRef?: InteractiveFrameProps["focusRef"];
   readonly glyph?: IconGlyph;
   /** The full accessible name; screen readers hear it instead of the parts. */
   readonly label: string;
