@@ -229,12 +229,16 @@ them.
   looks for `codex` and `claude` (an override path alone when given, else
   the SSH PATH, `~/.local/bin`, `~/.npm-global/bin`, `~/.bun/bin`, the
   newest nvm Node, `~/.claude/local`, `/usr/local/bin`, `/usr/bin`) and
-  checks every link, the file and every directory on the way: owned by the
-  user or root, writable by no group or other user, directories canonical.
-  A script also pins its Node.js interpreter. The unit's PATH is the pinned
-  directories, the release's runtime and `/usr/local/bin:/usr/bin:/bin`. An
-  executor that fails a check, or whose name an earlier directory shadows,
-  is unavailable with the reason, and the install goes on without it.
+  follows its links hop by hop: each directory holding a link or the file,
+  and every directory above it, must be canonical and owned by the user or
+  root, and writable by no group or other user, and so must the file. A
+  script's Node.js interpreter gets the same check. "Pinned" means the
+  install records each path and digest (the plan shows them) and puts the
+  directories on the unit's PATH, which holds those directories, the
+  release's runtime and `/usr/local/bin:/usr/bin:/bin`; the Node does not
+  re-verify the digests when it launches a worker. An executor that fails a
+  check, or whose name an earlier directory shadows, is unavailable with the
+  reason, and the install goes on without it.
 - **Unit** pins exact runtime and release paths, never a `current` link, with
   `Delegate=yes`, `DelegateSubgroup=node`, `NoNewPrivileges=yes`,
   `UMask=0077`, `LimitCORE=0`, `LockPersonality=yes`, `RestrictRealtime=yes`,

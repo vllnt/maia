@@ -1847,10 +1847,10 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   ssh. `maia node add|list|remove` drives the operations; a leading
   `--node <name>` routes any Node-backed command, `maia mcp` included,
   through one bridge per invocation. The install pins `codex` and `claude`
-  (and a script's Node.js interpreter) by path and digest after checking
-  every link and directory on the way, and the unit's PATH holds those
-  directories, the Maia runtime and the system directories, never the login
-  PATH.
+  (and a script's Node.js interpreter): after checking every directory a
+  link or the file sits in, it records each path and digest and puts their
+  directories on the unit's PATH with the Maia runtime and the system
+  directories, never the login PATH; launches do not re-verify the digests.
 - **Why:** the owner-approved S14 plan: one authority for remote Nodes, one
   install implementation, one SDK transport, and executors the Node can
   prove rather than whatever a login PATH finds.
