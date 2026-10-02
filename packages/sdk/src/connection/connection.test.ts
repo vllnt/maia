@@ -344,3 +344,108 @@ void test("connection SDK refuses a gateway echo that differs or carries the key
       error instanceof MaiaClientError && error.code === "invalid_response",
   );
 });
+
+const digest = `sha256:${"b".repeat(64)}`;
+const detected = {
+  executors: [
+    {
+      auth: "unknown",
+      binary: { found: false },
+      executableApproved: false,
+      executor: "claude-code",
+    },
+    {
+      accountKind: "chatgpt",
+      auth: "vendor-login",
+      binary: {
+        found: true,
+        onNodePath: true,
+        path: "/Users/example/.local/bin/codex",
+        version: "0.160.0",
+      },
+      executableApproved: true,
+      executor: "codex-cli",
+    },
+  ],
+  method: "connection.detect",
+} as const;
+const setupPreview = {
+  actorId: "actor_01",
+  commandId: "command_setup",
+  expiresAt: "2026-09-29T20:01:00.000Z",
+  inputDigest: digest,
+  issuedAt: at,
+  items: [
+    { auth: "unknown", executor: "claude-code", reason: "missing" },
+    {
+      auth: "vendor-login",
+      connection: { action: "create", maxConcurrentSessions: 2, name: "codex" },
+      executable: {
+        action: "existing",
+        path: "/Users/example/.local/bin/codex",
+      },
+      executor: "codex-cli",
+    },
+  ],
+  method: "connection.system.preview",
+  proof: "p".repeat(43),
+} as const;
+const setupConfirmed = {
+  actorId: "actor_01",
+  commandId: "command_setup",
+  delivery: "new",
+  inputDigest: digest,
+  items: [],
+  method: "connection.system.confirm",
+} as const;
+
+void test("connection SDK maps detect and system setup and checks their echoes", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(detected, seen).detectConnections({}, options),
+    detected,
+  );
+  assert.deepEqual(
+    await clientFor(setupPreview, seen).previewSystemConnections(
+      { commandId: "command_setup" },
+      options,
+    ),
+    setupPreview,
+  );
+  const confirmation = {
+    commandId: "command_setup",
+    inputDigest: digest,
+    proof: setupPreview.proof,
+  };
+  assert.deepEqual(
+    await clientFor(setupConfirmed, seen).confirmSystemConnections(
+      confirmation,
+      options,
+    ),
+    setupConfirmed,
+  );
+  assert.deepEqual(seen, [
+    { method: "connection.detect", parameters: {} },
+    {
+      method: "connection.system.preview",
+      parameters: { commandId: "command_setup" },
+    },
+    { method: "connection.system.confirm", parameters: confirmation },
+  ]);
+  await assert.rejects(
+    clientFor(setupPreview).previewSystemConnections(
+      { commandId: "command_other" },
+      options,
+    ),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "invalid_response",
+  );
+  await assert.rejects(
+    clientFor({
+      ...setupConfirmed,
+      inputDigest: `sha256:${"c".repeat(64)}`,
+    }).confirmSystemConnections(confirmation, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+});
