@@ -24,10 +24,6 @@ import {
   processResourcePolicy,
 } from "./contract/index.js";
 import {
-  PROCESS_HOST_REQUIRED_TARGET_LIMIT_BITMAP,
-  processHostCapabilityBit,
-} from "./host-protocol-contract.js";
-import {
   inspectManagedPiWorkerArtifact,
   issueInvocationAttachmentLaunchAuthorization,
 } from "./launch/index.js";
@@ -35,7 +31,11 @@ import type {
   NativeProcessHostAdapterService,
   NativeProcessHostObservedSnapshot,
   NativeProcessHostProcess,
-} from "./native-host-contract.js";
+} from "./native-host/index.js";
+import {
+  PROCESS_HOST_REQUIRED_TARGET_LIMIT_BITMAP,
+  processHostCapabilityBit,
+} from "./native-host/protocol/index.js";
 import {
   makeNativeProcessResourceManager,
   type NativeManagerRuntimeIdentity,

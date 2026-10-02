@@ -9,12 +9,12 @@ import {
   type ProcessResourceManagerService,
 } from "./contract/index.js";
 import { unavailableProcessResourceManagerHealth } from "./health.js";
-import type { ProcessHostTargetTriple } from "./host-protocol-contract.js";
 import {
   NativeProcessHostAdapter,
   nativeProcessHostAdapterLayer,
   type NativeProcessHostAdapterOptions,
-} from "./native-host-adapter.js";
+} from "./native-host/index.js";
+import type { ProcessHostTargetTriple } from "./native-host/protocol/index.js";
 import { makeNativeProcessResourceManager } from "./native-manager.js";
 import { recordActiveTrees, recordProcessOutcome } from "./tree/index.js";
 

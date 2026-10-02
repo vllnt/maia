@@ -7,7 +7,7 @@ import {
   type RunDesktopNodeOptions,
 } from "../application/index.js";
 import type { NodeRuntimeError } from "../runtime/errors.js";
-import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host-release-identity.js";
+import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/release-identity.js";
 
 const EXIT_SOFTWARE = 70;
 const EXIT_TEMPORARY_FAILURE = 75;

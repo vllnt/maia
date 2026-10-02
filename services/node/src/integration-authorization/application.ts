@@ -32,7 +32,7 @@ import {
   retainDarwinVouchedAuthorizationTarget,
   verifyRetainedDarwinVouchedTargetPath,
 } from "../runtime/process/resource/launch/darwin-vouch-policy.js";
-import { currentNativeHostPlatform } from "../runtime/process/resource/native-host-platform.js";
+import { currentNativeHostPlatform } from "../runtime/process/resource/native-host/artifact/platform.js";
 import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 import {

@@ -15,6 +15,12 @@ import {
   makeAuthorizedPiRpcSessionOpener,
   resolveBundledPiRpcArtifact,
 } from "../../../harness/pi-rpc/session-open.js";
+import {
+  fixture,
+  managerLayer,
+  supportsDarwinHost,
+  waitForActiveCount,
+} from "../../../testing/darwin-native-host.js";
 import { makeNodeRuntimeError } from "../../errors.js";
 
 import {
@@ -23,12 +29,6 @@ import {
   type ProcessResourceLaunchRequest,
   processResourceManagerAuthorizedSpawn,
 } from "./contract/index.js";
-import {
-  fixture,
-  managerLayer,
-  supportsDarwinHost,
-  waitForActiveCount,
-} from "./darwin-native-host.integration-support.js";
 import { ProcessResourceManager } from "./service.js";
 
 const describeDarwin = supportsDarwinHost ? describe : describe.skip;

@@ -29,7 +29,7 @@ import {
   embeddedNativeProcessHostDefines,
   type NativeProcessHostReleaseIdentity,
   validateNativeProcessHostReleaseIdentity,
-} from "../../runtime/process/resource/native-host-release-identity.js";
+} from "../../runtime/process/resource/native-host/artifact/release-identity.js";
 
 import {
   appendBounded,

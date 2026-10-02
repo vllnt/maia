@@ -8,7 +8,7 @@ import { Effect } from "effect";
 
 import { runDesktopNode } from "../../src/application/run-desktop-node.js";
 import { runNodeCli } from "../../src/index.js";
-import { readEmbeddedNativeProcessHostReleaseIdentity } from "../../src/runtime/process/resource/native-host-release-identity.js";
+import { readEmbeddedNativeProcessHostReleaseIdentity } from "../../src/runtime/process/resource/native-host/artifact/release-identity.js";
 
 const io = {
   /** @param {string} text */

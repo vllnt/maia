@@ -40,8 +40,6 @@ import {
   projectProcessResourceManagerHealth,
   projectProcessResourceObservations,
 } from "./health.js";
-import { validProcessHostCapabilityForTier } from "./host-launch.js";
-import type { ProcessHostTargetTriple } from "./host-protocol-contract.js";
 import type { VendorIntegration } from "./integration-authorization/index.js";
 import {
   invocationAttachmentProcessOwnerId,
@@ -55,23 +53,23 @@ import {
   verifyResolvedManagedPiWorkerArtifact,
 } from "./launch/index.js";
 import {
-  nativeHostCapability,
-  nativeHostTargetSource,
-} from "./native-host-capability.js";
-import type {
-  NativeProcessHostAdapterService,
-  NativeProcessHostPrepared,
-  NativeProcessHostProcess,
-} from "./native-host-contract.js";
-import {
   hardContainmentTarget,
   nativeHostPlatformForTarget,
-} from "./native-host-platform.js";
+} from "./native-host/artifact/index.js";
 import {
+  nativeHostCapability,
+  nativeHostTargetSource,
   type NativeManagedLifecycle,
+  type NativeProcessHostAdapterService,
+  type NativeProcessHostPrepared,
+  type NativeProcessHostProcess,
   projectNativeHostSamplingDiagnostics,
   projectNativeHostSnapshot,
-} from "./native-host-projection.js";
+} from "./native-host/index.js";
+import {
+  type ProcessHostTargetTriple,
+  validProcessHostCapabilityForTier,
+} from "./native-host/protocol/index.js";
 import { recordActiveTrees, recordProcessOutcome } from "./tree/index.js";
 
 type PermitDisposition = "fenced" | "held" | "released";

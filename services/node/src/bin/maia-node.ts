@@ -6,7 +6,7 @@ import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
 import { Effect } from "effect";
 
 import { runNodeCli } from "../index.js";
-import { readEmbeddedNativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host-release-identity.js";
+import { readEmbeddedNativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/release-identity.js";
 
 declare const MAIA_NODE_NODE_VERSION: string;
 declare const MAIA_NODE_VERSION: string;

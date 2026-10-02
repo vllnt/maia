@@ -15,8 +15,8 @@ import {
   processResourcePolicy,
 } from "./contract/index.js";
 import type { DarwinVouchedTargetExpectation } from "./launch/index.js";
-import type { NativeProcessHostReleaseIdentity } from "./native-host-release-identity.js";
-import { makePosixNativeProcessHostBootstrap } from "./posix-native-host-bootstrap.js";
+import type { NativeProcessHostReleaseIdentity } from "./native-host/artifact/index.js";
+import { makePosixNativeProcessHostBootstrap } from "./native-host/index.js";
 import { ProcessResourceManager } from "./service.js";
 import { makeTestProcessResourceManager } from "./testing.js";
 

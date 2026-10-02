@@ -6,11 +6,11 @@ import { describe, expect, it } from "vitest";
 import {
   adapterLayer,
   collectText,
-  NativeProcessHostAdapter,
   noSignal,
   request,
   supportsDarwinHost,
-} from "../index.js";
+} from "../../../../testing/darwin-native-host.js";
+import { NativeProcessHostAdapter } from "../native-host/index.js";
 
 import { issueInvocationAttachmentLaunchAuthorization } from "./invocation-attachment.js";
 import { openInvocationAttachmentNativeLease } from "./invocation-attachment-lease.js";

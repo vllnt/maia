@@ -2,11 +2,13 @@ import { Effect, Layer } from "effect";
 
 import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
 
-import type { NativeProcessHostArtifactExpectation } from "./native-host-artifact.js";
-import { openNativeProcessHostArtifact } from "./native-host-artifact.js";
-import type { NativeProcessHostReleaseIdentity } from "./native-host-release-identity.js";
+import {
+  type NativeProcessHostArtifactExpectation,
+  type NativeProcessHostReleaseIdentity,
+  openNativeProcessHostArtifact,
+} from "./native-host/artifact/index.js";
+import { makeWindowsNativeProcessHostBootstrap } from "./native-host/index.js";
 import { ProcessResourceManager } from "./service.js";
-import { makeWindowsNativeProcessHostBootstrap } from "./windows-native-host-bootstrap.js";
 
 export type WindowsSourceCandidateInput = {
   readonly identity: NativeProcessHostReleaseIdentity;

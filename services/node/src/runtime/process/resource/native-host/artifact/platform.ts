@@ -1,0 +1,94 @@
+import type { ProcessHostTargetTriple } from "../protocol/index.js";
+
+/**
+ * One row per operating system Maia Node runs workers on. Every row speaks the
+ * same process-host protocol; the row says which native helper the Node pairs
+ * with, how that helper contains a process tree, and which local integrations
+ * the platform supports.
+ */
+export type NativeHostPlatform = {
+  /**
+   * `hard`: the kernel bounds the whole tree (Linux cgroup v2, Windows Job
+   * Object), so every owner runs under hard containment. `cooperative`: the
+   * macOS compatibility tiers of ADR-009.
+   */
+  readonly containment: "cooperative" | "hard";
+  /** Spawns the helper with the approved target on fd 4 (POSIX hosts). */
+  readonly posixHelper: boolean;
+  /** The system Git that repository inspection runs, with its adapter version. */
+  readonly systemGit?: {
+    readonly adapterVersion: string;
+    readonly path: string;
+  };
+  /** The helper binary target the Node embeds and verifies at startup. */
+  readonly targetTriple: ProcessHostTargetTriple;
+  /** A person can approve Codex and Claude Code executables, and Maia launches them. */
+  readonly vendorIntegrations: boolean;
+};
+
+const platforms: readonly (NativeHostPlatform & {
+  readonly architecture: string;
+  readonly platform: NodeJS.Platform;
+})[] = [
+  {
+    architecture: "arm64",
+    containment: "cooperative",
+    platform: "darwin",
+    posixHelper: true,
+    systemGit: { adapterVersion: "apple-system-git-v1", path: "/usr/bin/git" },
+    targetTriple: "darwin-arm64",
+    vendorIntegrations: true,
+  },
+  {
+    architecture: "x64",
+    containment: "hard",
+    platform: "linux",
+    posixHelper: true,
+    systemGit: { adapterVersion: "linux-system-git-v1", path: "/usr/bin/git" },
+    targetTriple: "linux-x64",
+    vendorIntegrations: true,
+  },
+  {
+    architecture: "x64",
+    containment: "hard",
+    platform: "win32",
+    posixHelper: false,
+    targetTriple: "win32-x64",
+    vendorIntegrations: false,
+  },
+];
+
+/** The platform row for an OS and CPU, if Maia supports workers there. */
+export const nativeHostPlatformFor = (
+  platform: NodeJS.Platform,
+  architecture: string,
+): NativeHostPlatform | undefined =>
+  platforms.find(
+    (row) => row.platform === platform && row.architecture === architecture,
+  );
+
+/** The row for the running process. */
+export const currentNativeHostPlatform = (): NativeHostPlatform | undefined =>
+  nativeHostPlatformFor(process.platform, process.arch);
+
+/** The row for a helper target, when it matches this machine. */
+export const nativeHostPlatformForTarget = (
+  targetTriple: ProcessHostTargetTriple,
+  runtime: {
+    readonly architecture: string;
+    readonly platform: NodeJS.Platform;
+  },
+): NativeHostPlatform | undefined => {
+  const row = nativeHostPlatformFor(runtime.platform, runtime.architecture);
+  return row?.targetTriple === targetTriple ? row : undefined;
+};
+
+/**
+ * Whether the helper built for this target bounds every tree in the kernel.
+ * A target without a row gets no hard containment.
+ */
+export const hardContainmentTarget = (
+  targetTriple: ProcessHostTargetTriple,
+): boolean =>
+  platforms.find((row) => row.targetTriple === targetTriple)?.containment ===
+  "hard";

@@ -7,15 +7,13 @@ import {
   inspectDarwinVouchedTarget,
 } from "./launch/index.js";
 import {
-  type NativeProcessHostArtifactExpectation,
-  openNativeProcessHostArtifact,
-} from "./native-host-artifact.js";
-import {
   type NativeHostPlatform,
   nativeHostPlatformForTarget,
-} from "./native-host-platform.js";
-import type { NativeProcessHostReleaseIdentity } from "./native-host-release-identity.js";
-import { makePosixNativeProcessHostBootstrap } from "./posix-native-host-bootstrap.js";
+  type NativeProcessHostArtifactExpectation,
+  type NativeProcessHostReleaseIdentity,
+  openNativeProcessHostArtifact,
+} from "./native-host/artifact/index.js";
+import { makePosixNativeProcessHostBootstrap } from "./native-host/index.js";
 import { ProcessResourceManager } from "./service.js";
 
 export type PosixSourceCandidateInput = {

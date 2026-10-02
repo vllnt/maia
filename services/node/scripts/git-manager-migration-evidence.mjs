@@ -28,7 +28,7 @@ const inspectorSourcePath = resolve(
 const systemGitPath = "/usr/bin/git";
 const maximumReportBytes = 1024 * 1024;
 const nativeTestFile =
-  "src/runtime/process/resource/darwin-native-host.integration.test.ts";
+  "src/runtime/process/resource/resource.integration.test.ts";
 const inspectorTestFile = "src/project-workspace/repository/inspector.test.ts";
 const requiredTests = [
   {

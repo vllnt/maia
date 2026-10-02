@@ -5,13 +5,13 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { RepositoryInspector } from "../../../project-workspace/repository/inspector.js";
-import { makeNodeRuntimeError } from "../../errors.js";
-
 import {
   execFilePromise,
   fixture,
   supportsDarwinHost,
-} from "./darwin-native-host.integration-support.js";
+} from "../../../testing/darwin-native-host.js";
+import { makeNodeRuntimeError } from "../../errors.js";
+
 import { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 import { ProcessResourceManager } from "./service.js";
 

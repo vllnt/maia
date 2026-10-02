@@ -35,8 +35,8 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
 } from "../dist/runtime/errors.js";
-import { PROCESS_HOST_PROTOCOL_VERSION } from "../dist/runtime/process/resource/host-protocol-contract.js";
-import { makePosixNativeProcessHostBootstrap } from "../dist/runtime/process/resource/posix-native-host-bootstrap.js";
+import { makePosixNativeProcessHostBootstrap } from "../dist/runtime/process/resource/native-host/posix-bootstrap.js";
+import { PROCESS_HOST_PROTOCOL_VERSION } from "../dist/runtime/process/resource/native-host/protocol/contract.js";
 import { ProcessResourceManager } from "../dist/runtime/process/resource/service.js";
 
 import { buildDarwinProcessHostFixture } from "./build-process-host.mjs";
@@ -242,7 +242,7 @@ if (
   throw new TypeError("The G2 soak build metadata is invalid.");
 }
 
-/** @type {import("../dist/runtime/process/resource/native-host-artifact.js").NativeProcessHostArtifactExpectation} */
+/** @type {import("../dist/runtime/process/resource/native-host/artifact/artifact.js").NativeProcessHostArtifactExpectation} */
 const artifact = makeDarwinG2SoakArtifactExpectation({
   applicationPath,
   buildProtocolVersion: buildMetadata.protocolVersion,

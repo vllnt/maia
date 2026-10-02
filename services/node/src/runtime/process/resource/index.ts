@@ -29,18 +29,7 @@ export {
   validateProcessLaunch,
   type VendorLaunchAuthorization,
 } from "./contract/index.js";
-export {
-  adapterLayer,
-  collectText,
-  noSignal,
-  request,
-  supportsDarwinHost,
-} from "./darwin-native-host.integration-support.js";
 export { unavailableProcessResourceManagerHealth } from "./health.js";
-export {
-  PROCESS_HOST_PROTOCOL_VERSION,
-  processHostCapabilityBit,
-} from "./host-protocol-contract.js";
 export {
   withCodexIntegrationAuthorization,
   withVendorIntegrationAuthorization,
@@ -61,27 +50,29 @@ export {
   retainDarwinVouchedAuthorizationTarget,
   verifyRetainedDarwinVouchedTargetPath,
 } from "./launch/index.js";
-export { NativeProcessHostAdapter } from "./native-host-adapter.js";
-export { type NativeProcessHostArtifactExpectation } from "./native-host-artifact.js";
-export { nativeHostCapability } from "./native-host-capability.js";
-export {
-  type NativeProcessHostAdapterService,
-  type NativeProcessHostProcess,
-} from "./native-host-contract.js";
 export {
   currentNativeHostPlatform,
+  embeddedNativeProcessHostDefines,
   type NativeHostPlatform,
   nativeHostPlatformFor,
   nativeHostPlatformForTarget,
-} from "./native-host-platform.js";
-export {
-  embeddedNativeProcessHostDefines,
+  type NativeProcessHostArtifactExpectation,
   type NativeProcessHostReleaseIdentity,
   readEmbeddedNativeProcessHostReleaseIdentity,
   validateNativeProcessHostReleaseIdentity,
-} from "./native-host-release-identity.js";
+} from "./native-host/artifact/index.js";
+export {
+  makePosixNativeProcessHostBootstrap,
+  nativeHostCapability,
+  NativeProcessHostAdapter,
+  type NativeProcessHostAdapterService,
+  type NativeProcessHostProcess,
+} from "./native-host/index.js";
+export {
+  PROCESS_HOST_PROTOCOL_VERSION,
+  processHostCapabilityBit,
+} from "./native-host/protocol/index.js";
 export { makeNativeProcessResourceManager } from "./native-manager.js";
-export { makePosixNativeProcessHostBootstrap } from "./posix-native-host-bootstrap.js";
 export { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 export { ProcessResourceManager } from "./service.js";
 export { makeTestRuntimeProcessResourceLayer } from "./test-runtime-layer.js";

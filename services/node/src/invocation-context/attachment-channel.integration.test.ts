@@ -27,14 +27,6 @@ import {
   processResourceManagerAuthorizedSpawn,
   processResourceManagerVerifyInvocationAttachmentOwner,
 } from "../runtime/process/resource/contract/internal-spawn.js";
-import {
-  codexFixtureTarget,
-  collectText,
-  managerLayer,
-  noSignal,
-  request,
-  supportsDarwinHost,
-} from "../runtime/process/resource/darwin-native-host.integration-support.js";
 import { unavailableProcessResourceManagerHealth } from "../runtime/process/resource/health.js";
 import {
   invocationAttachmentProcessOwnerId,
@@ -47,6 +39,14 @@ import {
   applyMigrations,
   configureDatabase,
 } from "../storage/schema/migrations.js";
+import {
+  codexFixtureTarget,
+  collectText,
+  managerLayer,
+  noSignal,
+  request,
+  supportsDarwinHost,
+} from "../testing/darwin-native-host.js";
 import { quietObservationCommits } from "../testing/observation-commits.js";
 
 import { makeInvocationAttachmentContextResolver } from "./application.js";

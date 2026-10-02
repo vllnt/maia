@@ -122,8 +122,8 @@ import {
 } from "../runtime/observability.js";
 import { withCodexIntegrationAuthorization } from "../runtime/process/resource/integration-authorization-manager.js";
 import { readEmbeddedManagedPiWorkerReleaseIdentity } from "../runtime/process/resource/launch/managed-pi-artifact.js";
-import { nativeHostPlatformForTarget } from "../runtime/process/resource/native-host-platform.js";
-import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host-release-identity.js";
+import { nativeHostPlatformForTarget } from "../runtime/process/resource/native-host/artifact/platform.js";
+import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/release-identity.js";
 import { makePosixSourceCandidateLayer } from "../runtime/process/resource/posix-source-candidate-layer.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import { makeTestRuntimeProcessResourceLayer } from "../runtime/process/resource/test-runtime-layer.js";
