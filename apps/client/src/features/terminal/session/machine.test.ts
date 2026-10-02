@@ -89,15 +89,6 @@ void test("stale connection callbacks and denied-session exit events have legal 
 });
 
 void test("a lifecycle starts disconnected and ignores every event its state does not list", () => {
-  assert.equal(
-    Effect.runSync(
-      Effect.flatMap(
-        makeTerminalSessionLifecycle,
-        (lifecycle) => lifecycle.state,
-      ),
-    ),
-    "disconnected",
-  );
   assert.deepEqual(after("connected", "controlReady", "retry", "exit"), [
     "disconnected",
     "disconnected",

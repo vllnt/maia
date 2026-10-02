@@ -8,26 +8,26 @@ import type {
   LiveTerminalControllerRequestShowResult,
   LiveTerminalSession,
   TerminalClientService,
-} from "../client";
-import { acquiredTerminalRevision } from "../output";
+} from "../client/index.ts";
+import { acquiredTerminalRevision } from "../output/index.ts";
 
 import {
   terminalCommandId,
   terminalControllerParameters,
   terminalErrorReason,
   terminalResultAcknowledged,
-} from "./command";
-import { projectTerminalOperatorError } from "./error-projection";
+} from "./command.ts";
+import { projectTerminalOperatorError } from "./error-projection.ts";
 import type { TerminalSessionViewEvent } from "./machine";
 import {
   fenceTerminalSession,
   type TerminalSessionRecoveryReason,
-} from "./recovery";
+} from "./recovery.ts";
 import {
   isCurrentTerminalGeneration,
   serializeTerminalMutation,
   type TerminalSessionResourceRef,
-} from "./resources";
+} from "./resources.ts";
 import type { RunTerminalEffect } from "./use-connection";
 
 const controllerLeaseMs = 30_000;
@@ -266,7 +266,7 @@ const handleControllerRequestFailure = (
   }
 };
 
-const takeTerminalControl = (input: ControllerInput): void => {
+export const takeTerminalControl = (input: ControllerInput): void => {
   const current = currentSession(input);
   if (current === undefined) return;
   input.send({ type: "controllerRequested" });
@@ -350,7 +350,7 @@ const handleControllerReleaseFailure = (
 
 const releaseDeadline = "2 seconds";
 
-const releaseTerminalControl = (input: ControllerInput): void => {
+export const releaseTerminalControl = (input: ControllerInput): void => {
   const release = releasableController(input);
   if (release === undefined) return;
   input.send({ type: "releaseControl" });

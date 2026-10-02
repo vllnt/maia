@@ -2,7 +2,7 @@ import type { TerminalSessionViewEvent } from "./machine";
 import {
   revokeTerminalSessionAuthority,
   type TerminalSessionResourceRef,
-} from "./resources";
+} from "./resources.ts";
 
 export type TerminalSessionRecoveryReason =
   | "event-resync-required"

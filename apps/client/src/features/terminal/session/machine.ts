@@ -32,7 +32,7 @@ export const initialTerminalSessionViewState: TerminalSessionViewState =
   "disconnected";
 
 /** Every legal transition; an event a state does not list leaves it unchanged. */
-export const terminalSessionTransitions: Readonly<
+const terminalSessionTransitions: Readonly<
   Record<
     TerminalSessionViewState,
     Readonly<
@@ -101,7 +101,6 @@ export type TerminalSessionLifecycle = {
   readonly send: (
     event: TerminalSessionViewEvent,
   ) => Effect.Effect<TerminalSessionViewState>;
-  readonly state: Effect.Effect<TerminalSessionViewState>;
 };
 
 export const makeTerminalSessionLifecycle: Effect.Effect<TerminalSessionLifecycle> =
@@ -112,6 +111,5 @@ export const makeTerminalSessionLifecycle: Effect.Effect<TerminalSessionLifecycl
         Ref.updateAndGet(state, (current) =>
           transitionTerminalSession(current, event),
         ),
-      state: Ref.get(state),
     }),
   );

@@ -4,11 +4,6 @@ import test from "node:test";
 import { type Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
-import type {
-  LiveTerminalControllerLease,
-  LiveTerminalSession,
-} from "../client/index.ts";
-
 import { terminalMutationAuthority } from "./command.ts";
 import {
   createTerminalSessionResources,
@@ -19,54 +14,7 @@ import {
   revokeTerminalSessionAuthority,
   serializeTerminalMutation,
 } from "./resources.ts";
-
-const capability = {
-  assumption: "cooperative_unsandboxed_local_user_code_may_include_automation",
-  hardContainment: false,
-  limits: {
-    cpuTime: "unavailable",
-    memory: "unavailable",
-    processCount: "unavailable",
-    survivorCleanup: "unavailable",
-    wallTime: "cooperative",
-  },
-  measurementSources: {
-    host: "process_host",
-    knownMembers: "darwin_descendant_snapshot",
-  },
-  releaseQualified: false,
-  revocationPolicyRevision: "adr-009-local-user-interactive-terminal/v1",
-  sourceCandidate: true,
-  tier: "local_user_interactive_terminal",
-} as const;
-const lease: LiveTerminalControllerLease = {
-  capability,
-  epoch: "1",
-  expiresAt: "2099-01-01T00:00:00.000Z",
-  id: "controller_01",
-  revision: "1",
-  state: "active",
-  terminalGeneration: 1,
-  terminalId: "terminal_01",
-};
-const session: LiveTerminalSession = {
-  capability,
-  chunkHead: "0",
-  cleanup: { semantic: "known_identity_members", state: "pending" },
-  createdAt: "2026-08-11T22:00:00.000Z",
-  eventHead: "1",
-  generation: 1,
-  id: "terminal_01",
-  mutationHead: "1",
-  projectId: "project_01",
-  revision: "41",
-  schemaVersion: "maia.terminal-session/v1alpha1",
-  state: "running",
-  updatedAt: "2026-08-11T22:00:00.000Z",
-  viewport: { columns: 120, rows: 40 },
-  workspaceId: "workspace_01",
-  workspaceRevision: "1",
-};
+import { lease, session } from "./testing/session.ts";
 
 /** Runs both mutations at once while the test clock passes `after`. */
 const runConcurrently = (
