@@ -70,7 +70,8 @@ if (parsed.success) console.log(MAIA_PROTOCOL_VERSION, parsed.data.limit);
   `worker` and an `orchestrator` Session reach with its own credential
   (`Authorization: Maia-Session`, scheme `NODE_API_SESSION_CREDENTIAL_SCHEME`);
   anything else fails `role_denied`. `project.guard.show` and the human-only
-  `project.guard.set` read and replace a Project's four fan-out limits, each
+  `project.guard.preview` and `project.guard.confirm` read and replace a
+  Project's four fan-out limits, each
   of which trips with its own code in `SESSION_GUARD_ERROR_CODES`.
 - **Coordinator tools.** `coordinatorToolDefinitions()` returns the 26 MCP
   tools that `maia mcp` serves (`session_create`, `turn_send`, `turn_wait`,

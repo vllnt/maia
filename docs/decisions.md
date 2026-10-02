@@ -11,7 +11,7 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025); orchestration and CLI (D-026–D-034, D-070, D-073); agent, context
+accounts (D-014–D-025); orchestration and CLI (D-026–D-034, D-070, D-073, D-NNN); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044, D-072); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
@@ -1545,3 +1545,41 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   not built.
 - **Links:** [Run ledger](./maia-swarm/coordination.md#orchestrator-memory-the-run-ledger),
   [protocol](../packages/protocol/src/run-ledger/README.md), D-028.
+
+<a id="d-nnn"></a>
+
+## D-NNN Session credentials by launch environment, roles by protocol table, guards per Project in the Node (2026-10-02) — status: accepted
+
+- **Decision:** S18a and S18b, as D-031 asked.
+  - A Codex or Claude Code launch gets its own credential in the launch
+    environment (`MAIA_SESSION_CREDENTIAL`, with `MAIA_NODE_ORIGIN`), sent
+    as `Authorization: Maia-Session`. The Node keeps its digest, revokes it
+    when the runtime ends, on relaunch and at Node start, and resolves it
+    only while the Session is live.
+  - The protocol's `SESSION_ROLE_OPERATIONS` table lists what a `worker`
+    and an `orchestrator` reach; the Node checks it before any handler and
+    scopes each operation to the Session (`role_denied` otherwise).
+  - Guard limits live in the Node, per Project, set by a person with
+    `project.guard.preview` and `project.guard.confirm`, and are checked
+    inside the write transaction.
+  - On Linux the process host denies worker trees file reads of the runtime
+    directory and auth file by granting reads beside every ancestor
+    (Landlock grants by inclusion); the helper gets the paths in its one
+    environment variable.
+- **Why:** a worker's tools (shell commands, `maia`, `maia mcp`) inherit the
+  environment, while the inherited Invocation attachment pipe reaches
+  neither vendor tool processes nor Linux. A repository-controlled
+  `.maia/` file would let a coding worker raise its own limits.
+- **Rejected:** the operator's bearer plus a restricting header; extending
+  the Darwin-only Invocation attachment (it stays the paused Pi path until
+  S23 converges them); limits in `.maia/config.jsonc`; a new launch-frame
+  protocol version for the denial paths.
+- **Consequences:** on Linux the Node needs `XDG_RUNTIME_DIR`, because a
+  runtime directory under `/tmp` refuses worker launches, and files created
+  later directly in `$HOME` are unreadable to workers. An environment is
+  readable by the same user's processes
+  (`ps -E` on macOS), so the credential is bounded by role, Session
+  liveness and a 24-hour expiry. macOS has no read denial. Workers reach the
+  Node only once S5 or S18c give them network and a client.
+- **Links:** [worker credential](./maia-swarm/external-executors.md#session-bound-worker-credential),
+  [safety](./maia-swarm/coordination.md#safety).

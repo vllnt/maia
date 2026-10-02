@@ -106,6 +106,10 @@ Windows; see the
   startup. `runDesktopNode` takes `profile` and `runtimeRootOverride` but no
   configuration root, so a runtime profile is not a resolved configuration
   profile.
+- Codex and Claude Code workers never get the bearer: each launch gets its
+  own Session credential. On Linux the process host also denies worker trees
+  reads of the runtime directory and `$MAIA_HOME/auth.json`; macOS has no
+  such denial ([worker credential](./maia-swarm/external-executors.md#session-bound-worker-credential)).
 - Model-provider credentials live in `$MAIA_HOME/auth.json`, outside these
   directories; on macOS the Pi RPC path also writes a per-Session copy of a
   leased OAuth credential under the state directory

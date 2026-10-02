@@ -2,7 +2,8 @@
 
 Status: **Planned** (S5, S15–S22 in the
 [roadmap](../../ROADMAP.md#swarm-coordination-slices)). Source candidates
-today: S16 port leases, the S19 Run ledger, the `maia-orchestration` Skill and
+today: S16 port leases, the S19 Run ledger, S18a Session-bound worker
+credentials, S18b fan-out guards, the `maia-orchestration` Skill and
 `run create`.
 
 Maia supplies deterministic primitives; Skills carry the coordination
@@ -162,14 +163,23 @@ a shared message board reached with one shared credential
   Every message carries a Node-stamped sender; peer content is data, never
   authority or consent.
 - **No shared credentials, and workers cannot read the operator's.** Each
-  worker gets a Session-bound credential; on Linux, Landlock denies workers
-  reads of the Node runtime directory and the auth file (S18a). Without this,
-  roles mean nothing. Maia adds no secret broker
+  worker gets a Session-bound credential with a `worker` or `orchestrator`
+  role; on Linux, Landlock denies workers reads of the Node runtime directory
+  and the auth file (S18a, source candidate; macOS has no such denial). See
+  [the worker credential](./external-executors.md#session-bound-worker-credential).
+  Without this, roles mean nothing. Maia adds no secret broker
   ([decision](../decisions.md#d-031)).
-- **Bounded fan-out.** Session depth (1 by default), live children per parent,
-  messages per sender per minute and leases per Session are Node-enforced
-  (S18b). Messages are parent-mediated; there is no broadcast board, LLM
-  voting or consensus.
+- **Bounded fan-out.** The Node enforces, per Project, Session depth (1 by
+  default: an operator's Session has depth 1, its child depth 2), live
+  children per parent Session (8), messages a Session sends per minute (60)
+  and leases a Session holds (8), inside the write that creates, sends or
+  leases (S18b, source candidate). Each limit trips with its own code:
+  `guard_depth_exceeded`, `guard_live_children_exceeded`,
+  `guard_messages_per_minute_exceeded`, `guard_leases_per_session_exceeded`.
+  A person reads them with `maia project guard show` and changes them with
+  `maia project guard preview`, then `confirm`
+  (`project.guard.show` is also an MCP tool). Messages are parent-mediated;
+  there is no broadcast board, LLM voting or consensus.
 - **Liveness belongs to the Node.** No worker heartbeats and no typing into
   terminals; agents use structured protocols.
 - **Fast, exact stops.** An emergency hold on one exact Project, Connection,

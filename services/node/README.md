@@ -101,6 +101,16 @@ also points at a canary build.
   transaction, then ends their runtimes. Holds survive restarts, recovery never
   resumes held work, and `hold.release` restores admission. See
   [operations](../../docs/operations.md#emergency-holds-implemented-today-source-candidate).
+- **Worker credentials and fan-out guards (S18a, S18b).** Each Codex or
+  Claude Code launch gets its own Session credential (`session-credential/`),
+  revoked when its runtime ends; `Authorization: Maia-Session` admits that
+  Session's role operations (`application/session-request.ts`). The Linux
+  helper denies worker trees reads of the runtime directory and auth file.
+  `session-guard/` keeps each Session's role, parent and depth and the
+  per-Project depth, live-children, messages-per-minute and
+  leases-per-Session limits (`project.guard.*`), checked in the write that
+  creates, sends or leases. See
+  [vendor executors](../../docs/maia-swarm/external-executors.md#session-bound-worker-credential).
 - **Model providers.** `provider.pool.list` reads the owner-only `auth.json`
   that `maia login` writes. The managed Pi worker leases one credential in
   memory per Session and releases it after a cleanup proof.
@@ -123,6 +133,8 @@ Implemented as source candidates, not release-qualified:
   whose dispatches are Codex or Claude Code Session turns, Task state derived
   from dispatches, three failed dispatches stop a Task, and the
   `session.observe` attention value.
+- Session-bound worker credentials with roles and per-Project fan-out guards
+  (`project.guard.*`, S18a and S18b).
 
 Planned: live Session item streaming (S12; the S12a commit-woken observation
 lane is in source), host and agent observability

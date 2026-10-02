@@ -189,8 +189,13 @@ and rotation are in [operations](../operations.md#identity-enrollment-and-secret
    pipe and sent as the `x-maia-invocation-credential` header. Node resolves
    it to a `session` principal bound to one Session and Workspace, a list of
    allowed actions and an expiry (used by `context show --attached` and
-   `session inbox ... --attached`). S18a requires every worker Session to reach
-   the Node only with its own Session-bound credential.
+   `session inbox ... --attached`).
+7. A vendor executor Session (Codex, Claude Code) authenticates with its own
+   credential instead of the bearer: `Authorization: Maia-Session`, from the
+   `MAIA_SESSION_CREDENTIAL` its launch received. Node resolves it to a
+   `session` principal with a `worker` or `orchestrator` role and admits that
+   role's operations alone, scoped to the Session
+   ([worker credential](../maia-swarm/external-executors.md#session-bound-worker-credential)).
 
 ### Managed and remote transport target
 

@@ -2,8 +2,9 @@
 
 Status: **Source candidate**: the Codex executor (S3), `session observe`
 (S3b), the Claude Code executor (S6), stop, resume, wait and the `maia` plugin
-(S4a), `maia mcp` (S4c), Node account selection and the Linux process host
-(first part of S10). **Planned**: S1, S4b, S2 pools, S5 coding workers, S7
+(S4a), `maia mcp` (S4c), Node account selection, the Linux process host
+(first part of S10), and the S18a Session-bound worker credential with S18b
+fan-out guards. **Planned**: S1, S4b, S2 pools, S5 coding workers, S7
 scale, the rest of S10, and S11
 ([roadmap](../../ROADMAP.md#v1-external-brain-and-vendor-executors)).
 
@@ -132,6 +133,64 @@ Tool7, that holds its own accounts and models.
   provider pool, not a Connection. That wiring is an S24 follow-up.
 - A subscription proxy can breach a provider's terms. API-key gateways are the
   default recommendation; the owner decides per gateway.
+
+## Session-bound worker credential
+
+Status: source candidate (S18a, [decision](../decisions.md#d-nnn)). A worker
+reaches the Node only with its own credential, never the operator's bearer.
+
+- Each Codex or Claude Code launch mints 32 random bytes. The Node keeps
+  their SHA-256 digest with the Session and its role, never the bytes, and
+  adds exactly two variables to the launch allow-list:
+  `MAIA_SESSION_CREDENTIAL` (base64url) and `MAIA_NODE_ORIGIN` (the exact
+  `http://127.0.0.1:<port>` origin). Nothing goes in argv, receipts, events
+  or logs; Codex's MCP-discovery app-server gets no credential. A launch
+  whose credential cannot be recorded does not start.
+- A request with `Authorization: Maia-Session <credential>` resolves to the
+  Session principal while the Session holds a runtime slot, is starting,
+  running, waiting, interrupted or recovering, and the credential is under
+  24 hours old. The credential belongs to its launch scope: closing that
+  scope revokes that credential alone, so a relaunch's credential survives
+  the previous runtime's cleanup; a relaunch replaces the old one and Node
+  start revokes all. Every failure is the same `authentication_failed`.
+  `context.show` reports `credential: session`, the role and the actor
+  `actor_<session-id>`.
+- The role gate runs before any handler: a `worker` reaches `node.status`,
+  `context.show` and its own `port.lease.*`; an `orchestrator` also reaches
+  `project.guard.show` for its own Project and `session.create` of children
+  in its own Workspace, within the [fan-out guards](./coordination.md#safety)
+  (a child may itself be an orchestrator, so nesting stops at `maxDepth`,
+  1 by default). Anything else is `role_denied` (HTTP 403). Session requests
+  share a pool of 4 in-flight requests, apart from the operator's, and fail
+  `saturated` beyond it. Receipts name the Session as
+  `actor_<session-id>`. The CLI and `maia mcp` use the credential when
+  `MAIA_SESSION_CREDENTIAL` is set and never fall back to the profile
+  bearer.
+- **Linux:** the process host denies worker trees file reads beneath the
+  profile runtime directory (connection descriptor, bearer) and
+  `$MAIA_HOME/auth.json`, with Landlock. The helper resolves each path,
+  grants reads beneath every other entry of every ancestor and fails the
+  launch closed when it cannot or when a path is not normalized. Directory
+  listings stay allowed. Landlock grants attach to the files that exist at
+  launch, so a file created or replaced (write, then rename) later directly
+  in an ancestor directory, such as `~/.gitconfig` after
+  `git config --global` or a shell history file in `$HOME`, is unreadable
+  to the worker. Under a shared sticky directory such as `/tmp` that would
+  break every program, so a denied path there fails the launch with
+  `read_denial_shared_ancestor`: run the Node with `XDG_RUNTIME_DIR` set
+  (a systemd user unit sets it), so the runtime directory is not under
+  `/tmp`. The hostile `read-denial` target tries the files directly, by
+  hard link, symbolic link, `O_PATH` reopen, rename and `/proc/self/root`,
+  and reads none of them. Managed Pi workers (paused, S23) get no read
+  denial.
+- **macOS:** no such denial exists. A worker running as the same user can
+  read the runtime directory and the auth file unless its vendor sandbox
+  stops it (Codex `maia-read` denies reads outside the worktree; Claude's
+  guard covers Read, Grep and Glob only). Its own credential still bounds
+  what it can do through the Node, but the operator's bearer is readable.
+- Today's read-only profiles deny workers the network and shell, so a
+  worker cannot use the credential yet; S5 coding workers and S18c plugins
+  open that path.
 
 ## Coordinator plugin and `maia mcp`
 
@@ -334,7 +393,7 @@ confines each target before it runs:
 - Landlock signal scoping needs Linux 6.12 or later; on an older kernel the
   helper refuses every launch with `landlock_unavailable`.
 
-`services/node/native/process-host/testing/run-linux-host-checks.sh` runs 17
+`services/node/native/process-host/testing/run-linux-host-checks.sh` runs 21
 lifecycle scenarios on the release and AddressSanitizer builds. Its hostile
 `breakout` target tries to raise its limits, create a sibling cgroup, move
 itself out, `clone3` into another cgroup, signal or `prlimit` its helper, open
@@ -356,9 +415,10 @@ switch; every attempt is refused and termination still proves cleanup.
   their cgroup descriptors and restore the delegated modes before each launch
   and removal; preventing those mode changes is part of S7.
 - Closing these gaps needs a per-executor filesystem allowlist and, for full
-  isolation, a separate worker account; neither is in v1. S18a adds a
-  Session-bound worker credential and Landlock read denial of the Node runtime
-  directory and auth file.
+  isolation, a separate worker account; neither is in v1. S18a denies Codex
+  and Claude Code trees reads of the Node runtime directory and the auth
+  file ([worker credential](#session-bound-worker-credential)); other
+  account roots under the state directory stay readable.
 
 ## Remote bootstrap and discovery
 
