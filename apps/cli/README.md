@@ -54,7 +54,7 @@ commands from source candidates; `maia help <family>` shows one family.
 | `port`                                    | Advisory loopback port leases for Sessions sharing one machine            |
 | `hold`                                    | Emergency holds on exact Projects and accounts; release them              |
 | `interaction`                             | Record-only questions to a person                                         |
-| `run`, `terminal`, `execution`, `context` | Run records, live terminals, execution environments, invocation context   |
+| `run`, `terminal`, `execution`, `context` | Runs and the Run ledger, terminals, execution environments, context       |
 | `presentation`, `provider`                | Read-only view specifications and model-provider pools                    |
 | `agent`                                   | Maia's interactive coding agent on the official Pi SDK                    |
 | `mcp`                                     | Coordinator MCP server over stdio                                         |

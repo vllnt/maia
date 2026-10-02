@@ -2,7 +2,8 @@
 
 Status: source candidate today for the local Node foundation (the loopback
 HTTP/WebSocket operation API, the `maia.sqlite` journal, `observe.events`,
-`session.observe`, R1a interactions, Session-bound Invocation attachments and
+`session.observe` with its attention value, the S19 Run ledger, R1a
+interactions, Session-bound Invocation attachments and
 the [Session drivers](../../services/node/src/harness/README.md) for Codex,
 Claude Code and Pi). Everything else is planned, for R1, R3, R4, R10a/R10b,
 S12, S17/S18, MN0–MN5 and A2A ingress after S17; statements marked "today" are

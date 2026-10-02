@@ -118,12 +118,15 @@ Implemented as source candidates, not release-qualified:
 - Connections, sign-in, usage and integration approval of vendor executables;
 - record-only external questions (`interaction.*`), presentation reads, live
   terminals on macOS, and the release-disabled voice orchestrator;
-- emergency holds on exact Projects and accounts (`hold.*`, S20).
+- emergency holds on exact Projects and accounts (`hold.*`, S20);
+- the Run ledger over executor Sessions (`run.ledger.*`, S19): a task graph
+  whose dispatches are Codex or Claude Code Session turns, Task state derived
+  from dispatches, three failed dispatches stop a Task, and the
+  `session.observe` attention value.
 
 Planned: live Session item streaming (S12; the S12a commit-woken observation
 lane is in source), host and agent observability
-(S15), advisory leases (S16, in progress), the Run ledger over executor
-Sessions (S19), Node and capability holds with `capability.revoke`, coding
+(S15), advisory leases (S16, in progress), Node and capability holds with `capability.revoke`, coding
 workers (S5), the installer and
 background service (RL3) and updates (RL4). The
 [roadmap](../../ROADMAP.md#v1-external-brain-and-vendor-executors) tracks each

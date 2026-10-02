@@ -1,10 +1,12 @@
 # Maia Swarm architecture
 
-Status: **Planned** (R1–R10, S17–S19, MN0–MN5 in the
+Status: **Planned** (R1–R10, S17, S18, MN0–MN5 in the
 [roadmap](../../ROADMAP.md)); no Swarm service exists. It builds on source
 candidates: vendor executor Sessions and `maia mcp`
-([external executors](./external-executors.md)), and the registered
-`session.spawn` and Session mailbox ([peer-agent protocol](#one-peer-agent-protocol)).
+([external executors](./external-executors.md)), the S19 Run ledger
+([coordination](./coordination.md#orchestrator-memory-the-run-ledger)), and
+the registered `session.spawn` and Session mailbox
+([peer-agent protocol](#one-peer-agent-protocol)).
 
 ## Outcome
 

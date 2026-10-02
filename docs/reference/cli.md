@@ -196,7 +196,12 @@ Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-
   unmeasurable value is absent, never zero). Health is `idle` between turns,
   `working` while records arrive, and `stalled` after `--stall-after` seconds
   of silence (default 180). It never returns prompt or model text. Durable
-  Session truth stays in `session show` and `session events`.
+  Session truth stays in `session show` and `session events`. A Session that
+  needs the orchestrator carries one `attention` value, most urgent first:
+  `failed`, `approval_pending`, `question` (an unanswered recorded question),
+  `stalled` or `settled_unreviewed` (a Run ledger dispatch whose turns ended
+  and nobody settled); a requested Session without a live runtime still
+  reports it.
 
 ### Source candidates (release-disabled)
 
@@ -375,9 +380,39 @@ Emergency holds (S20) on exact Projects and accounts.
   and deferred targets (Node, capability, peer):
   [operations](../operations.md#emergency-holds-implemented-today-source-candidate).
 
+#### Run ledger
+
+The S19 Run ledger over executor Sessions
+([coordination](../maia-swarm/coordination.md#orchestrator-memory-the-run-ledger)).
+
+```text
+… run ledger create <workspace-id> --graph-stdin [--command-id <id>]
+… run ledger list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]
+… run ledger task list <run-id> [--ready]
+… run ledger task show <run-id> <task-id>
+… run ledger task dispatch <run-id> <task-id> --session <session-id> --expected-task-revision <revision> --expected-session-revision <revision> [--command-id <id>]
+… run ledger task settle <run-id> <task-id> --session <session-id> --outcome <succeeded|failed> --expected-task-revision <revision> --evidence-stdin [--turn <turn-id>] [--command-id <id>]
+```
+
+- One to one with `run.ledger.create`, `list`, `task.list`, `task.show`,
+  `task.dispatch` and `task.settle`, also served as the MCP tools
+  `run_ledger_*`. The graph on stdin is `{ "tasks": [{ "clientKey",
+"dependsOn", "objective" }] }` (64 KiB); evidence on stdin is 1 to 8192
+  bytes.
+- `dispatch` queues the Task's objective as a turn on a running Codex or
+  Claude Code Session of the Run's Workspace and returns that turn; `settle`
+  needs the turn ended, and `succeeded` needs it completed. A third failed
+  dispatch stops the Task. Text output prints one line per Run and Task:
+  state, revision, failed dispatches and the last dispatch as
+  `state:session:turn`.
+- Typed failures: `run_task_not_ready`, `run_task_not_active` and
+  `run_turn_unsettled` (retryable, exit 75); a changed revision is a
+  retryable conflict.
+
 #### Messages and Runs
 
-Registered; S17 and S19 complete them.
+Registered; S17 completes them. `run create` and its siblings are the
+local-v1 terminal Run, separate from the Run ledger above.
 
 ```text
 … session message send <recipient-session-id> --attached --subject <text> --body-stdin [--command-id <id>]
@@ -495,7 +530,6 @@ The owner document holds the design; this table is the index.
 | S15     | `port list` attribution of listening sockets to Sessions (`--port <n>`, `--unleased`); host and agent metrics                                                                         | [Shared resources](../maia-swarm/coordination.md#shared-resources-one-lease-table)                                     |
 | S16     | `lock` kind (wave 2): `lock acquire <key> [--ttl] [--reason] [--wait]`, `lock renew`, `lock release`, `lock list`                                                                     | [Shared resources](../maia-swarm/coordination.md#shared-resources-one-lease-table) ([decision](../decisions.md#d-027)) |
 | S17     | enables the registered `session message send`, `session inbox`, `run inbox` above                                                                                                     | [Safety](../maia-swarm/coordination.md#safety) ([decision](../decisions.md#d-030))                                     |
-| S19     | `run task list --ready`, `run task settle --outcome <succeeded\|failed> --session <id> --evidence-stdin`; `attention` field                                                           | [Run ledger](../maia-swarm/coordination.md#orchestrator-memory-the-run-ledger) ([decision](../decisions.md#d-028))     |
 | S20     | hold and release of one exact Project, Connection, Node or capability; `capability.revoke`                                                                                            | [Kill switches](../operations.md#capability-enablement-and-kill-switches) ([decision](../decisions.md#d-029))          |
 | S21     | `process start`, `process list`, `process logs`, `process stop` over `execution.process.*`                                                                                            | [ROADMAP S21](../../ROADMAP.md#v1-external-brain-and-vendor-executors)                                                 |
 | R1      | `--schema[=input\|output]` on registered commands                                                                                                                                     | [Schema-only inspection](./contracts.md#schema-only-inspection)                                                        |

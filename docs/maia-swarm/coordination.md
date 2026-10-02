@@ -2,7 +2,8 @@
 
 Status: **Planned** (S5, S15–S22 in the
 [roadmap](../../ROADMAP.md#swarm-coordination-slices)). Source candidates
-today: S16 port leases, the `maia-orchestration` Skill and `run create`.
+today: S16 port leases, the S19 Run ledger, the `maia-orchestration` Skill and
+`run create`.
 
 Maia supplies deterministic primitives; Skills carry the coordination
 ([decision](../decisions.md#d-026)). The verb set is small:
@@ -87,20 +88,54 @@ maia port list [--session <session-id>] [--limit <1..100>] [--after <cursor>]
 
 ## Orchestrator memory: the Run ledger
 
-The `run.*` family (create from a task graph, tasks, inbox, questions,
-dispatches) becomes the orchestrator's durable memory over executor Sessions,
-so a coordinator that loses context or restarts rebuilds its state by reading
-it ([decision](../decisions.md#d-028)): `run create --graph-stdin`
-(exists), then `run task list --ready` and
-`run task settle --outcome succeeded|failed --session <id> --evidence-stdin`
-(S19). A dispatch is one authoritative attempt at a task (one Session); a task
-that fails three dispatches stops being ready until a person or the
-orchestrator reopens it. Maia adds no second task or claim engine, planner or
-scheduler.
+Status: **Source candidate** (S19). The Run ledger is the orchestrator's
+durable memory over executor Sessions, so a coordinator that loses context or
+restarts rebuilds its state by reading it
+([decision](../decisions.md#d-028)). It lives beside the local-v1 terminal Run
+(`run create`), whose tables cannot hold Session dispatches
+([decision](../decisions.md#d-nnn)).
 
-`session observe` gains an `attention` value per Session
-(`approval_pending`, `question`, `failed`, `stalled`, `settled_unreviewed`),
-so an orchestrator wakes only when there is something to do.
+```text
+maia run ledger create <workspace-id> --graph-stdin [--command-id <id>]
+maia run ledger list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]
+maia run ledger task list <run-id> [--ready]
+maia run ledger task show <run-id> <task-id>
+maia run ledger task dispatch <run-id> <task-id> --session <session-id> --expected-task-revision <revision> --expected-session-revision <revision> [--command-id <id>]
+maia run ledger task settle <run-id> <task-id> --session <session-id> --outcome <succeeded|failed> --expected-task-revision <revision> --evidence-stdin [--turn <turn-id>] [--command-id <id>]
+```
+
+- The graph on stdin is `{ "tasks": [{ "clientKey", "dependsOn", "objective"
+}] }` with the local-v1 bounds (32 Tasks, 8 direct dependencies and
+  dependents, depth 8) and no root or Dispatch Task.
+- A **dispatch** is one attempt at a Task on one running Codex or Claude Code
+  Session of the Run's Workspace. The Node queues the Task's objective as a
+  turn in the transaction that records the dispatch; wait on that turn with
+  `turn wait`. A Session holds one active dispatch at a time.
+- **Settle** records the outcome, the settled turn (the dispatched one or a
+  later turn of the same Session, after it ended) and evidence (1 to 8192
+  bytes). `succeeded` needs a completed turn. A Task that fails three
+  dispatches is `stopped`; reopening it is not built yet.
+- Task state is derived from the dispatches, never stored: `active`,
+  `succeeded`, `stopped`, otherwise `ready` once every dependency succeeded
+  and `blocked` before. `--ready` lists exactly the ready Tasks. The Run is
+  `succeeded`, `blocked` (nothing ready or active, a stopped Task in the way)
+  or `open`.
+- Dispatch and settle compare the Task revision, so two coordinators cannot
+  both act on one Task, and replay their first receipt for a reused command
+  id. A restarted coordinator finds its Run with `run ledger list`, then
+  reads every Task, dispatch, Session and turn from `run ledger task list`.
+- The MCP tools `run_ledger_create`, `run_ledger_list`,
+  `run_ledger_task_list`, `run_ledger_task_show`, `run_ledger_task_dispatch`
+  and `run_ledger_task_settle` mirror the commands. Typed failures:
+  `run_task_not_ready`, `run_task_not_active`, `run_turn_unsettled`
+  (retryable).
+
+`session observe` reports one `attention` value per Session when it needs the
+orchestrator, most urgent first: `failed` (the Session failed),
+`approval_pending` (it waits for an approval), `question` (an unanswered
+recorded question), `stalled` (a running turn past the stall window) and
+`settled_unreviewed` (a Run ledger dispatch whose turns ended and that nobody
+settled). Maia adds no second task or claim engine, planner or scheduler.
 
 ## Isolation and review
 

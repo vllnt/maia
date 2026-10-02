@@ -50,6 +50,15 @@ the first result instead of acting twice. When the outcome is unknown
 (`outcome_unknown`, or a call you cancelled), call `receipt_get` with that
 command id before any retry.
 
+For a task graph that must survive your own restart, record it as a Run
+ledger: `run_ledger_create`, then `run_ledger_task_list` with `ready: true`,
+`run_ledger_task_dispatch` (it queues the task on a running Session and
+returns the turn to wait on) and `run_ledger_task_settle` with the outcome and
+evidence once that turn ended. A third failed dispatch stops a task. After a
+restart, `run_ledger_list` and `run_ledger_task_list` give back every task,
+Session and turn. `session_observe` sets `attention` on a Session that needs
+you.
+
 ## 1. Discover
 
 - `project_list` (`afterCursor: "0"`, `limit`) then `workspace_list` with the

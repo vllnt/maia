@@ -11,7 +11,7 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025); orchestration and CLI (D-026–D-034, D-070); agent, context
+accounts (D-014–D-025); orchestration and CLI (D-026–D-034, D-070, D-NNN); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044, D-072); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
@@ -1508,3 +1508,38 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   it next, on the Effect-native SDK (D-068). Each Node signs in its own accounts.
 - **Links:** [remote install](./operations.md#remote-node-install),
   [roadmap S10 and S14](../ROADMAP.md#v1-external-brain-and-vendor-executors).
+
+<a id="d-nnn"></a>
+
+## D-NNN The Run ledger keeps its own tables beside the local-v1 terminal Run (2026-10-02) — status: accepted
+
+- **Decision:** Runs whose dispatches are executor Session turns (S19) live in
+  four tables (`run_ledgers`, Tasks, dependencies, dispatches) behind
+  `run.ledger.*`, beside the unchanged local-v1 terminal Run (`run.create`
+  and its siblings). They share the local-v1 Task input schema, graph bounds
+  and topology checks, the command journal and receipts, and turn storage. A
+  Task's state is derived from its dispatches and never stored. A dispatch
+  queues the Task's objective as a turn in the transaction that records it,
+  under a turn command id derived from the dispatch's, so a retry replays both.
+- **Why:** the local-v1 tables cannot hold Session dispatches.
+  `orchestration_runs.terminal_id` is NOT NULL and references a terminal that
+  must be an unavailable record; `orchestration_attempts` allows one attempt
+  per Run (`ordinal = 1`, unique per Run); a Run has one dispatch; Task states
+  have no succeeded or stopped; and the protocol aggregate enforces that
+  one-dispatch topology. Every foreign key is `ON DELETE RESTRICT`, which
+  SQLite checks at once even when checks are deferred, and execution
+  placements and relocations reference the Run and attempt tables, so
+  relaxing any of it means a delete-and-reinsert rebuild of about twelve
+  tables inside the one migration transaction.
+- **Rejected:** rebuilding the orchestration tables and generalizing the
+  local-v1 aggregate (large and risky, and inside the `run.inbox` and
+  `run.question` area S17 owns); retiring local-v1 now and giving its
+  operation ids to the ledger (a breaking change to registered operations);
+  a second task or claim engine (D-028).
+- **Consequences:** two Run storages until the owner converges or retires
+  local-v1 ([roadmap](../ROADMAP.md#swarm-coordination-slices) lists its
+  consumers). The CLI grammar is `maia run ledger …`. Worker Sessions cannot
+  call ledger operations until S18 roles exist. Reopening a stopped Task is
+  not built.
+- **Links:** [Run ledger](./maia-swarm/coordination.md#orchestrator-memory-the-run-ledger),
+  [protocol](../packages/protocol/src/run-ledger/README.md), D-028.
