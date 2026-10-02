@@ -1,6 +1,6 @@
 import { it as effectIt } from "@effect/vitest";
-import type { Turn } from "@maiaos/protocol";
-import { Deferred, Effect, Fiber, type Scope } from "effect";
+import type { SessionStreamRecord, Turn } from "@maiaos/protocol";
+import { Deferred, Effect, Fiber, type Scope, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
@@ -9,10 +9,16 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
+import {
+  makeSessionStreamDatabaseOperations,
+  makeSessionStreamHub,
+} from "../../session/stream/index.js";
+import { makeSessionTestDatabase } from "../../testing/database.js";
 
 import type { ExecutorSessionActivationInput } from "./executor.js";
 import {
   type ConversationPromptRun,
+  type ConversationSettlement,
   makeConversationRuntimeService,
   type SessionConversation,
 } from "./scheduler.js";
@@ -472,118 +478,185 @@ describe("shared Session conversation scheduler", () => {
               second,
             ]),
           );
-          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
-          yield* runtime.interruptRunningTurn({
-            runtimeTurnId: "executor.turn_executor",
-            sessionId: "session_executor",
-          });
-          yield* Deferred.await(secondStarted).pipe(
-            Effect.timeout("2 seconds"),
-          );
-          return yield* runtime.observeSessions;
-        }),
-      ),
-    );
-    expect(observed[0]?.turn).toMatchObject({
-      runtimeTurnId: "executor.turn_second",
-      turnId: "turn_second",
-    });
-  });
-
-  it("does not interrupt a turn the worker is already settling", async () => {
-    const result = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const state = yield* harness;
-          const settling = yield* Deferred.make<true>();
-          const gate = yield* Deferred.make<true>();
-          const base = activation(state, "turn.completed");
-          const runtime = yield* service(() =>
-            Effect.succeed(
-              conversation((input) =>
-                Effect.succeed({
-                  requestId: input.requestId,
-                  settled: Effect.succeed({ responseText: "done" }),
+          it("streams a turn that settles with an answer as completed even when an interrupt races it", async () => {
+            const records = await Effect.runPromise(
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const state = yield* harness;
+                  const answered =
+                    yield* Deferred.make<ConversationSettlement>();
+                  const hub = yield* makeSessionStreamHub({
+                    epoch: "instance_scheduler",
+                    store: makeSessionStreamDatabaseOperations(
+                      makeSessionTestDatabase(),
+                      yield* Semaphore.make(1),
+                    ),
+                  });
+                  const viewer = yield* hub.attach("session_executor");
+                  const runtime =
+                    yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+                      {
+                        executableVersion: "0.153.4",
+                        openConversation: () =>
+                          Effect.succeed(
+                            conversation((input) =>
+                              Effect.succeed({
+                                interrupt: Deferred.succeed(answered, {
+                                  responseText: "finished first",
+                                }).pipe(Effect.asVoid),
+                                requestId: input.requestId,
+                                settled: Deferred.await(answered),
+                              }),
+                            ),
+                          ),
+                        runtimeName: "test_executor",
+                      },
+                      {
+                        requestIdFor: (turnId) => `executor.${turnId}`,
+                        streams: hub,
+                      },
+                    );
+                  yield* runtime.activateSession(
+                    activation(state, "turn.started"),
+                  );
+                  yield* Deferred.await(state.done).pipe(
+                    Effect.timeout("2 seconds"),
+                  );
+                  yield* runtime.interruptRunningTurn({
+                    runtimeTurnId: "executor.turn_executor",
+                    sessionId: "session_executor",
+                  });
+                  yield* Deferred.await(secondStarted).pipe(
+                    Effect.timeout("2 seconds"),
+                  );
+                  return yield* runtime.observeSessions;
                 }),
               ),
-            ),
-          );
-          yield* runtime.activateSession({
-            ...base,
-            turns: {
-              ...base.turns,
-              onCompleted: (input) =>
-                Deferred.succeed(settling, true).pipe(
-                  Effect.andThen(Deferred.await(gate)),
-                  Effect.andThen(base.turns.onCompleted(input)),
-                ),
-            },
+            );
+            expect(observed[0]?.turn).toMatchObject({
+              runtimeTurnId: "executor.turn_second",
+              turnId: "turn_second",
+            });
           });
-          yield* Deferred.await(settling).pipe(Effect.timeout("2 seconds"));
-          const refused = yield* Effect.flip(
-            runtime.interruptRunningTurn({
-              runtimeTurnId: "executor.turn_executor",
-              sessionId: "session_executor",
-            }),
-          );
-          yield* Deferred.succeed(gate, true);
-          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
-          return { callbacks: state.callbacks, refused };
-        }),
-      ),
-    );
-    expect(result.refused.code).toBe("resource_not_found");
-    expect(result.callbacks).not.toContain("turn.interrupted");
-    expect(result.callbacks).toContain("turn.completed:done");
-  });
 
-  it("fails the Session even when its live turn cannot be failed", async () => {
-    const callbacks = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const state = yield* harness;
-          const crashed = yield* Deferred.make<true>();
-          const base = activation(state, "activation.failed");
-          const runtime = yield* service(() =>
-            Effect.succeed({
-              ...conversation((input) =>
-                Deferred.succeed(crashed, true).pipe(
-                  Effect.as({
-                    requestId: input.requestId,
-                    settled: Effect.never,
-                  }),
-                ),
-              ),
-              failure: Deferred.await(crashed).pipe(
-                Effect.andThen(
-                  Effect.fail(
-                    makeNodeRuntimeError(
-                      "transport_failed",
-                      "The runtime exited.",
+          it("does not interrupt a turn the worker is already settling", async () => {
+            const result = await Effect.runPromise(
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const state = yield* harness;
+                  const settling = yield* Deferred.make<true>();
+                  const gate = yield* Deferred.make<true>();
+                  const base = activation(state, "turn.completed");
+                  const runtime = yield* service(() =>
+                    Effect.succeed(
+                      conversation((input) =>
+                        Effect.succeed({
+                          requestId: input.requestId,
+                          settled: Effect.succeed({ responseText: "done" }),
+                        }),
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                  yield* runtime.activateSession({
+                    ...base,
+                    turns: {
+                      ...base.turns,
+                      onCompleted: (input) =>
+                        Deferred.succeed(settling, true).pipe(
+                          Effect.andThen(Deferred.await(gate)),
+                          Effect.andThen(base.turns.onCompleted(input)),
+                        ),
+                    },
+                  });
+                  yield* Deferred.await(settling).pipe(
+                    Effect.timeout("2 seconds"),
+                  );
+                  const refused = yield* Effect.flip(
+                    runtime.interruptRunningTurn({
+                      runtimeTurnId: "executor.turn_executor",
+                      sessionId: "session_executor",
+                    }),
+                  );
+                  yield* Deferred.succeed(gate, true);
+                  yield* Deferred.await(state.done).pipe(
+                    Effect.timeout("2 seconds"),
+                  );
+                  return { callbacks: state.callbacks, refused };
+                }),
               ),
-            }),
-          );
-          yield* runtime.activateSession({
-            ...base,
-            turns: {
-              ...base.turns,
-              onFailed: () =>
-                Effect.fail(
-                  makeNodeRuntimeError(
-                    "storage_conflict",
-                    "The turn moved on.",
-                  ),
-                ),
-            },
+            );
+            expect(result.refused.code).toBe("resource_not_found");
+            expect(result.callbacks).not.toContain("turn.interrupted");
+            expect(result.callbacks).toContain("turn.completed:done");
           });
-          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
-          return state.callbacks;
+
+          it("fails the Session even when its live turn cannot be failed", async () => {
+            const callbacks = await Effect.runPromise(
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const state = yield* harness;
+                  const crashed = yield* Deferred.make<true>();
+                  const base = activation(state, "activation.failed");
+                  const runtime = yield* service(() =>
+                    Effect.succeed({
+                      ...conversation((input) =>
+                        Deferred.succeed(crashed, true).pipe(
+                          Effect.as({
+                            requestId: input.requestId,
+                            settled: Effect.never,
+                          }),
+                        ),
+                      ),
+                      failure: Deferred.await(crashed).pipe(
+                        Effect.andThen(
+                          Effect.fail(
+                            makeNodeRuntimeError(
+                              "transport_failed",
+                              "The runtime exited.",
+                            ),
+                          ),
+                        ),
+                      ),
+                    }),
+                  );
+                  yield* runtime.activateSession({
+                    ...base,
+                    turns: {
+                      ...base.turns,
+                      onFailed: () =>
+                        Effect.fail(
+                          makeNodeRuntimeError(
+                            "storage_conflict",
+                            "The turn moved on.",
+                          ),
+                        ),
+                    },
+                  });
+                  yield* Deferred.await(state.done).pipe(
+                    Effect.timeout("2 seconds"),
+                  );
+                  return state.callbacks;
+                }),
+              ),
+            );
+            expect(callbacks).toContain("activation.failed:runtime_exited");
+          });
+          const taken: SessionStreamRecord[] = [];
+          yield* viewer.take.pipe(
+            Effect.tap((batch) => Effect.sync(() => taken.push(...batch))),
+            Effect.repeat({
+              until: () =>
+                taken.some((record) => record.type === "turn.completed"),
+            }),
+            Effect.timeout("2 seconds"),
+          );
+          return taken;
         }),
       ),
     );
-    expect(callbacks).toContain("activation.failed:runtime_exited");
+    expect(records.at(-1)).toMatchObject({
+      status: "completed",
+      type: "turn.completed",
+    });
   });
 });

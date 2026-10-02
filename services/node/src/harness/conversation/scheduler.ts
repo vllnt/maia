@@ -267,10 +267,10 @@ const settledTurnStatus = (
   live: LiveTurn,
   settled: Result.Result<ConversationSettlement, NodeRuntimeError>,
 ): SessionTurnStatus => {
-  if (live.interrupting) return "interrupted";
-  return Result.isSuccess(settled) && settled.success.responseText.length > 0
-    ? "completed"
-    : "failed";
+  // A turn that settled with an answer completed even if an interrupt raced it.
+  if (Result.isSuccess(settled) && settled.success.responseText.length > 0)
+    return "completed";
+  return live.interrupting ? "interrupted" : "failed";
 };
 
 const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
@@ -577,6 +577,7 @@ const interrupt = Effect.fn("Conversation.interrupt")(function* (
   live.interrupting = true;
   const aborted = yield* Effect.result(abortLiveTurn(live));
   if (aborted._tag === "Failure") {
+    live.interrupting = false;
     yield* Deferred.fail(live.interruptOutcome, aborted.failure);
     return yield* Effect.fail(interruptFailure());
   }
