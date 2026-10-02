@@ -24,16 +24,16 @@ export {
 export const AGENT_DEFINITION_SCHEMA_VERSION = "maia.agent-definition/v1";
 
 const logicalKey = Schema.String.check(
-  Schema.isLengthBetween(1, 128),
+  Schema.isBetweenLength(1, 128),
   Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u),
 );
 const version = Schema.String.check(
-  Schema.isLengthBetween(1, 128),
+  Schema.isBetweenLength(1, 128),
   Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u),
 );
 const boundedText = (maximum: number) =>
   Schema.String.check(
-    Schema.isLengthBetween(1, maximum),
+    Schema.isBetweenLength(1, maximum),
     Schema.isPattern(/^[^\0]*$/u),
     Schema.makeFilter(
       (value) =>

@@ -41,11 +41,11 @@ const strictDecodeOptions = {
 } as const;
 
 const identifierSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 128),
+  Schema.isBetweenLength(1, 128),
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/u),
 );
 const revisionSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 19),
+  Schema.isBetweenLength(1, 19),
   Schema.isPattern(/^(?:0|[1-9]\d*)$/u),
 );
 const turnInterruptParametersSchema = Schema.Struct({

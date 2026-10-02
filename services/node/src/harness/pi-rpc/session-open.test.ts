@@ -13,6 +13,7 @@ import {
   piRpcFailure,
   type PiRpcLaunchPlan,
   type PiRpcProcess,
+  type PiRpcProcessExit,
 } from "./contract/index.js";
 import { acquirePiRpcConversation } from "./conversation.js";
 import { resolveBundledPiRpcArtifact } from "./session-open.js";
@@ -46,7 +47,7 @@ const makeProcess = (child: ChildProcess): PiRpcProcess => {
     exit: Effect.tryPromise({
       catch: () => processFailure("The Pi RPC child exit failed."),
       try: () =>
-        new Promise((resolve, reject) => {
+        new Promise<PiRpcProcessExit>((resolve, reject) => {
           child.once("error", reject);
           child.once("exit", (code, signal) => {
             resolve({ code, signal });

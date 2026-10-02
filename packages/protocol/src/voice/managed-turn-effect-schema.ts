@@ -13,7 +13,7 @@ const revision = aggregateRevisionEffectSchema.check(
 const digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 const proof = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
 const text = Schema.String.check(
-  Schema.isLengthBetween(1, 4096),
+  Schema.isBetweenLength(1, 4096),
   Schema.isPattern(/^[^\0]*$/u),
   Schema.makeFilter(
     (value) =>

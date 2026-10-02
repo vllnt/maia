@@ -5,11 +5,11 @@ export const agentDefinitionReferenceEffectSchema = Schema.Struct({
     Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),
   ),
   key: Schema.String.check(
-    Schema.isLengthBetween(1, 128),
+    Schema.isBetweenLength(1, 128),
     Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u),
   ),
   version: Schema.String.check(
-    Schema.isLengthBetween(1, 128),
+    Schema.isBetweenLength(1, 128),
     Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u),
   ),
 });

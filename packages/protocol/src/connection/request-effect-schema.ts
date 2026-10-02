@@ -30,7 +30,7 @@ export const connectionRevisionEffectSchema =
   aggregateRevisionEffectSchema.check(Schema.isPattern(/^[1-9]\d*$/u));
 
 const absolutePath = Schema.String.check(
-  Schema.isLengthBetween(2, 4096),
+  Schema.isBetweenLength(2, 4096),
   Schema.makeFilter(
     (value) =>
       !value.includes("\u0000") &&
@@ -43,12 +43,12 @@ const connectionConfigRootEffectSchema = Schema.Union([
 ]);
 
 const boundedText = (maximum: number) =>
-  Schema.String.check(Schema.isLengthBetween(1, maximum));
+  Schema.String.check(Schema.isBetweenLength(1, maximum));
 
 /** One rolling quota window the vendor reports: the 5-hour session or the week. */
 const connectionUsageWindowEffectSchema = Schema.Struct({
   id: Schema.String.check(
-    Schema.isLengthBetween(1, 64),
+    Schema.isBetweenLength(1, 64),
     Schema.isPattern(/^[a-z0-9][a-z0-9_]*$/u),
   ),
   kind: Schema.Literals(["session", "weekly", "other"]),

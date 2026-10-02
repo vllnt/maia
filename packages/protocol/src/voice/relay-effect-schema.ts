@@ -15,7 +15,7 @@ const persistedRevisionEffectSchema = aggregateRevisionEffectSchema.check(
   Schema.isPattern(/^[1-9]\d*$/u),
 );
 const relayBodyEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, MAX_VOICE_PI_RELAY_BODY_BYTES),
+  Schema.isBetweenLength(1, MAX_VOICE_PI_RELAY_BODY_BYTES),
   Schema.isPattern(/^[^\0]*$/u),
   Schema.makeFilter(
     (value) =>
@@ -25,7 +25,7 @@ const relayBodyEffectSchema = Schema.String.check(
   ),
 );
 const relayProofEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(43, 43),
+  Schema.isBetweenLength(43, 43),
   Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u),
 );
 const relayTimestampEffectSchema = recordedAtEffectSchema;

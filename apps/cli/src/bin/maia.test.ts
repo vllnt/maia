@@ -60,17 +60,23 @@ const OMITTED_BUILD_ENTRY_COUNT = 2;
 // emit and the `@typescript/native` manifest line add 11 packed and 145
 // unpacked bytes; the standalone executable keeps its size. The shared test
 // environment preload in the manifest's test script adds 48 unpacked bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 301_840;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 925_013;
+// Effect 4.0.0 (D-065): its MCP, RPC and HTTP modules grow the bundled program
+// by 78,555 bytes and drop msgpackr, so the compressed standalone grows by
+// 19,360 bytes. Its notices and SBOM shrink by 18,816 bytes, so the package
+// grows by 10,515 packed and 526 unpacked bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 312_355;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 925_539;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
-const STANDALONE_CEILING_BYTES = 256 * 1024;
+// Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
+// above the old ceiling, plus about 4 KiB of headroom.
+const STANDALONE_CEILING_BYTES = 277 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 259_700;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 279_060;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "d490b0bb7311895a88070d9438e828f1d28a45d25a66cdaf8c25a96182a0b45a";
+  "4104c13ec402cf9ff12d7dd313ebe07587fc210c9875c3250caf92bcaa7fd518";
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
 const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
@@ -298,7 +304,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 14_097);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 35_601);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>

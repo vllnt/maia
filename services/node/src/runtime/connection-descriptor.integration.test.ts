@@ -7,8 +7,8 @@ import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it as effectIt } from "@effect/vitest";
 import { connectNodeApi } from "@maiaos/sdk/node";
 import { Effect, Fiber, FileSystem, Layer, Schedule, Stream } from "effect";
-import * as ChildProcess from "effect/unstable/process/ChildProcess";
-import type { ChildProcessHandle } from "effect/unstable/process/ChildProcessSpawner";
+import * as ChildProcess from "effect/process/ChildProcess";
+import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { describe, expect } from "vitest";
 
 const BUILT_CLI = fileURLToPath(

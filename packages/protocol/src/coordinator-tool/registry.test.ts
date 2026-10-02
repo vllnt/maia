@@ -62,7 +62,9 @@ describe("coordinator tool registry", () => {
       requestParametersEffectSchemas().get("session.create");
     if (createParameters === undefined) throw new Error("No session.create.");
     const raw = JsonSchema.toDocumentDraft07(
-      Schema.toJsonSchemaDocument(createParameters),
+      Schema.toJsonSchemaDocument(createParameters, {
+        onExcessProperty: "error",
+      }),
     );
     expect(JSON.stringify(raw)).toContain('"null"');
     const create = tools.find((tool) => tool.operation === "session.create");

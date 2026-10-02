@@ -160,7 +160,7 @@ pnpm --filter @maiaos/cli typecheck
 pnpm --filter @maiaos/cli test
 ```
 
-The release entry is a standalone, tree-shaken executable with a 256 KiB hard
+The release entry is a standalone, tree-shaken executable with a 277 KiB hard
 ceiling; `src/bin/maia.test.ts` locks the packed contents and size.
 
 ## Documentation

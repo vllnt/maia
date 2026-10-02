@@ -14,7 +14,7 @@ const isValidRecordedAt = (value: string): boolean =>
   });
 
 export const recordedAtEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(20, 64),
+  Schema.isBetweenLength(20, 64),
   Schema.isPattern(recordedAtPattern),
   Schema.makeFilter(isValidRecordedAt, {
     expected: "a valid UTC calendar timestamp",

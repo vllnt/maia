@@ -22,7 +22,7 @@ export type MaiaConfigVersion = InferRuntimeSchema<
 >;
 
 const configProfileNameEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 64),
+  Schema.isBetweenLength(1, 64),
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/u),
 );
 
@@ -33,7 +33,7 @@ export const configProfileNameSchema = makeEffectRuntimeSchema(
 const CONFIG_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/u;
 
 const configIdentifierEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 128),
+  Schema.isBetweenLength(1, 128),
   Schema.isPattern(CONFIG_IDENTIFIER_PATTERN),
 );
 
@@ -69,7 +69,7 @@ const configRecordKeyCheck = Schema.makeFilter<
 );
 
 const configIncludePathEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 256),
+  Schema.isBetweenLength(1, 256),
   Schema.isPattern(
     /^(?![A-Za-z][A-Za-z0-9+.-]*:)(?![/\\])(?!.*(?:^|[/\\])\.\.(?:[/\\]|$))[A-Za-z0-9._/-]+\.jsonc$/u,
   ),
@@ -81,7 +81,7 @@ export const configIncludePathSchema = makeEffectRuntimeSchema(
 
 const secretReferenceEffectSchema = Schema.Struct({
   $secret: Schema.String.check(
-    Schema.isLengthBetween(1, 256),
+    Schema.isBetweenLength(1, 256),
     Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/u),
   ),
 });
@@ -94,7 +94,7 @@ export type SecretReference = InferRuntimeSchema<typeof secretReferenceSchema>;
 
 const runtimePreferenceEffectSchema = Schema.Struct({
   adapter: Schema.optional(configIdentifierEffectSchema),
-  model: Schema.optional(Schema.String.check(Schema.isLengthBetween(1, 256))),
+  model: Schema.optional(Schema.String.check(Schema.isBetweenLength(1, 256))),
   profile: Schema.optional(configProfileNameEffectSchema),
 });
 
@@ -104,7 +104,7 @@ const boundedIdentifiersEffectSchema = Schema.Array(
 
 const capabilityRequestEffectSchema = Schema.Struct({
   actions: boundedIdentifiersEffectSchema,
-  resource: Schema.String.check(Schema.isLengthBetween(1, 512)),
+  resource: Schema.String.check(Schema.isBetweenLength(1, 512)),
 });
 
 const runtimePreferencesEffectSchema = Schema.Struct({

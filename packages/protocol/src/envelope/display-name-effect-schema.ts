@@ -15,7 +15,7 @@ const isSafeDisplayName = (value: string): boolean =>
   }).every(Boolean);
 
 export const displayNameEffectSchema = Schema.Trim.check(
-  Schema.isLengthBetween(1, MAX_DISPLAY_NAME_CHARACTERS),
+  Schema.isBetweenLength(1, MAX_DISPLAY_NAME_CHARACTERS),
   Schema.makeFilter(isSafeDisplayName, {
     expected: "a display name without terminal or line controls",
   }),

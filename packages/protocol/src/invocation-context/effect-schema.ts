@@ -16,7 +16,7 @@ const utf8 = new TextEncoder();
 const emptyParametersEffectSchema = Schema.Record(Schema.String, Schema.Never);
 
 const allowedActionCodeEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 64),
+  Schema.isBetweenLength(1, 64),
   Schema.isPattern(/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u),
 );
 
@@ -40,7 +40,7 @@ const invocationContextShowResultStructEffectSchema = Schema.Struct({
   ),
   attachmentUsed: Schema.Boolean,
   contextRevision: Schema.String.check(
-    Schema.isLengthBetween(1, 19),
+    Schema.isBetweenLength(1, 19),
     Schema.isPattern(/^(?:0|[1-9]\d*)$/u),
   ),
   deviceId: Schema.optional(protocolIdentifierEffectSchema),

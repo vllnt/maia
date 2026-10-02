@@ -1,14 +1,6 @@
 import { dirname, isAbsolute, normalize } from "node:path";
 
-import {
-  Deferred,
-  Effect,
-  Queue,
-  Schema,
-  SchemaError,
-  type Scope,
-  Stream,
-} from "effect";
+import { Deferred, Effect, Queue, Schema, type Scope, Stream } from "effect";
 import { type ActorRefFrom, createActor, setup, type StateValue } from "xstate";
 
 import {
@@ -24,14 +16,14 @@ import { encodeStrictJsonlRecord, StrictLfJsonlDecoder } from "./jsonl.js";
 const responseSchema = Schema.Struct({
   command: Schema.String,
   data: Schema.optional(Schema.Unknown),
-  error: Schema.optional(Schema.String.check(Schema.isLengthBetween(0, 4096))),
-  id: Schema.String.check(Schema.isLengthBetween(1, 128)),
+  error: Schema.optional(Schema.String.check(Schema.isBetweenLength(0, 4096))),
+  id: Schema.String.check(Schema.isBetweenLength(1, 128)),
   success: Schema.Boolean,
   type: Schema.Literal("response"),
 });
 
 const recordEnvelopeSchema = Schema.Struct({
-  type: Schema.String.check(Schema.isLengthBetween(1, 64)),
+  type: Schema.String.check(Schema.isBetweenLength(1, 64)),
 });
 
 const messageRecordSchema = Schema.Record(Schema.String, Schema.Unknown);
@@ -63,7 +55,7 @@ const agentSettledSchema = Schema.Struct({
 });
 
 const sessionInfoChangedSchema = Schema.Struct({
-  name: Schema.String.check(Schema.isLengthBetween(1, 1024)),
+  name: Schema.String.check(Schema.isBetweenLength(1, 1024)),
   type: Schema.Literal("session_info_changed"),
 });
 
@@ -76,14 +68,14 @@ const sessionStateSchema = Schema.Struct({
   model: Schema.optional(Schema.Unknown),
   pendingMessageCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   sessionFile: Schema.optional(
-    Schema.String.check(Schema.isLengthBetween(1, 4096)),
+    Schema.String.check(Schema.isBetweenLength(1, 4096)),
   ),
-  sessionId: Schema.String.check(Schema.isLengthBetween(1, 128)),
+  sessionId: Schema.String.check(Schema.isBetweenLength(1, 128)),
   sessionName: Schema.optional(
-    Schema.String.check(Schema.isLengthBetween(0, 1024)),
+    Schema.String.check(Schema.isBetweenLength(0, 1024)),
   ),
   steeringMode: Schema.Literals(["all", "one-at-a-time"]),
-  thinkingLevel: Schema.String.check(Schema.isLengthBetween(1, 32)),
+  thinkingLevel: Schema.String.check(Schema.isBetweenLength(1, 32)),
 });
 
 const decodeResponse = Schema.decodeUnknownSync(responseSchema, {
@@ -328,7 +320,7 @@ const decodeProtocol = <TValue>(decode: () => TValue): TValue => {
     return decode();
   } catch (error) {
     if (error instanceof PiRpcFailure) throw error;
-    if (SchemaError.isSchemaError(error)) throw schemaFailure();
+    if (Schema.isSchemaError(error)) throw schemaFailure();
     throw error;
   }
 };

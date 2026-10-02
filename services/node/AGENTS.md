@@ -73,7 +73,7 @@ the [Node architecture](../../docs/maia-node/architecture.md),
 
 - Use Effect for non-trivial I/O workflows, typed failures, scoped resources,
   cancellation, retry and timeout policy, services and telemetry. Use the exact
-  pinned Effect v4 prerelease and the telemetry scope; never add a parallel
+  pinned Effect 4 release and the telemetry scope; never add a parallel
   logger, tracer, metric registry, Promise runner or signal handler.
 - Process entry uses `NodeRuntime.runMain`. Runtime resources use Effect
   scopes, and named `Effect.fn` boundaries stay useful in local traces.

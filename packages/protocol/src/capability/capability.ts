@@ -6,7 +6,7 @@ import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 const MAX_CAPABILITY_COUNT = 256;
 
 const capabilityNameEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 128),
+  Schema.isBetweenLength(1, 128),
   Schema.isPattern(/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u),
 );
 

@@ -42,7 +42,7 @@ export const portLeaseOwnerEffectSchema = Schema.Union([
 ]);
 
 const uniquePorts = Schema.Array(portLeasePortEffectSchema).check(
-  Schema.isLengthBetween(1, MAX_PORT_LEASE_COUNT),
+  Schema.isBetweenLength(1, MAX_PORT_LEASE_COUNT),
   Schema.makeFilter((ports) => new Set(ports).size === ports.length, {
     expected: "unique ports",
   }),

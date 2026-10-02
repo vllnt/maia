@@ -71,7 +71,7 @@ export const inputSchemaFor = (
   parameters: Schema.Top,
 ): Readonly<Record<string, unknown>> => {
   const document = JsonSchema.toDocumentDraft07(
-    Schema.toJsonSchemaDocument(parameters),
+    Schema.toJsonSchemaDocument(parameters, { onExcessProperty: "error" }),
   );
   const schema = withoutNullBranches({
     ...document.schema,

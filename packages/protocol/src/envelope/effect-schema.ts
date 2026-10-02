@@ -11,7 +11,7 @@ export const protocolVersionEffectSchema = Schema.Literal(
 );
 
 export const protocolIdentifierEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 128),
+  Schema.isBetweenLength(1, 128),
   Schema.isPattern(PROTOCOL_IDENTIFIER_PATTERN),
 );
 
@@ -49,13 +49,13 @@ export const protocolSuccessEnvelopeEffectSchema = Schema.Struct({
 });
 
 export const protocolErrorCodeEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 64),
+  Schema.isBetweenLength(1, 64),
   Schema.isPattern(PROTOCOL_ERROR_CODE_PATTERN),
 );
 
 export const protocolErrorEffectSchema = Schema.Struct({
   code: protocolErrorCodeEffectSchema,
-  message: Schema.String.check(Schema.isLengthBetween(1, 1024)),
+  message: Schema.String.check(Schema.isBetweenLength(1, 1024)),
   retryable: Schema.Boolean,
 });
 

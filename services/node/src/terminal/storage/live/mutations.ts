@@ -64,7 +64,7 @@ export type LiveTerminalMutationRecord = typeof mutationRowSchema.Type;
 const decodeMutationRow = Schema.decodeUnknownSync(mutationRowSchema);
 const nullValue: null = JSON.parse("null");
 const recordedAtTextSchema = Schema.String.check(
-  Schema.isLengthBetween(20, 64),
+  Schema.isBetweenLength(20, 64),
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/u),
 );
 const decodeRecordedAtText = Schema.decodeUnknownSync(recordedAtTextSchema);

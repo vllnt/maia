@@ -173,20 +173,20 @@ export const localNodeRequestEnvelopeEffectSchema = Schema.Struct({
 });
 
 export const localNodeTokenEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(LOCAL_NODE_TOKEN_LENGTH, LOCAL_NODE_TOKEN_LENGTH),
+  Schema.isBetweenLength(LOCAL_NODE_TOKEN_LENGTH, LOCAL_NODE_TOKEN_LENGTH),
   Schema.isPattern(/^[A-Za-z0-9_-]+$/u),
 );
 
 export const localNodeInvocationAuthenticationEffectSchema = Schema.Struct({
   credential: Schema.String.check(
-    Schema.isLengthBetween(43, 43),
+    Schema.isBetweenLength(43, 43),
     Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u),
   ),
   scheme: Schema.Literal("maia.invocation-attachment/v1"),
 });
 
 const localNodeTimestampEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(20, 64),
+  Schema.isBetweenLength(20, 64),
 );
 
 const localNodeInstanceEffectSchema = Schema.Struct({
@@ -358,7 +358,7 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
     integrity: Schema.Literal("ok"),
     journalMode: Schema.Literal("wal"),
     schemaTag: Schema.String.check(
-      Schema.isLengthBetween(20, 64),
+      Schema.isBetweenLength(20, 64),
       Schema.isPattern(/^maia\.node-storage\/v[1-9]\d*$/u),
     ),
     schemaVersion: Schema.Int.check(
@@ -462,18 +462,18 @@ export const localNodeResponseEnvelopeEffectSchema = Schema.Union([
 
 const emptyObjectEffectSchema = Schema.Record(Schema.String, Schema.Never);
 const timestampEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(20, 64),
+  Schema.isBetweenLength(20, 64),
 );
 const sha256DigestEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(71, 71),
+  Schema.isBetweenLength(71, 71),
   Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),
 );
 const signedCursorEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(48, MAX_NODE_API_SIGNED_CURSOR_LENGTH),
+  Schema.isBetweenLength(48, MAX_NODE_API_SIGNED_CURSOR_LENGTH),
   Schema.isPattern(/^scur_[A-Za-z0-9_-]+$/u),
 );
 const loopbackOriginEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(18, 32),
+  Schema.isBetweenLength(18, 32),
   Schema.isPattern(/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/u),
   Schema.makeFilter(
     (origin) => {
@@ -507,7 +507,7 @@ export const nodeApiReadyRecordEffectSchema = Schema.Struct({
 
 export const nodeApiConnectionDescriptorEffectSchema = Schema.Struct({
   ...localNodeInstanceEffectSchema.fields,
-  credentialPath: Schema.String.check(Schema.isLengthBetween(1, 4096)),
+  credentialPath: Schema.String.check(Schema.isBetweenLength(1, 4096)),
   descriptorVersion: Schema.Literal(NODE_API_CONNECTION_DESCRIPTOR_VERSION),
   endpoint: nodeApiEndpointEffectSchema,
   kind: Schema.Literal("maia.node-api.connection"),
@@ -532,7 +532,7 @@ export const nodeApiObservationScopeEffectSchema = Schema.Union([
 const observationScopesEffectSchema = Schema.Array(
   nodeApiObservationScopeEffectSchema,
 ).check(
-  Schema.isLengthBetween(1, MAX_NODE_API_OBSERVATION_SCOPES),
+  Schema.isBetweenLength(1, MAX_NODE_API_OBSERVATION_SCOPES),
   Schema.makeFilter(
     (scopes) =>
       new Set(scopes.map((scope) => JSON.stringify(scope))).size ===
@@ -611,7 +611,7 @@ const eventFrameEffectSchema = Schema.Struct({
   checkpoint: nodeApiObservationCheckpointEffectSchema,
   data: Schema.Struct({
     records: Schema.Array(nodeApiObservationRecordEffectSchema).check(
-      Schema.isLengthBetween(1, MAX_NODE_API_OBSERVATION_BATCH_RECORDS),
+      Schema.isBetweenLength(1, MAX_NODE_API_OBSERVATION_BATCH_RECORDS),
     ),
   }),
   kind: Schema.Literal("event"),

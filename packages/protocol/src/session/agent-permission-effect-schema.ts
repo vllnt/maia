@@ -15,7 +15,7 @@ import {
 const operationIds = Schema.Array(
   Schema.Literals(LOCAL_NODE_REQUEST_METHODS),
 ).check(
-  Schema.isLengthBetween(1, 32),
+  Schema.isBetweenLength(1, 32),
   Schema.makeFilter((ids) =>
     ids.every((id) => LOCAL_NODE_METHOD_EXPOSURE[id] === "eligible"),
   ),

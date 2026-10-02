@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import { RUNTIME_PROBE_SCHEMA_VERSION } from "./version.js";
 
 const executableVersionEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(5, 64),
+  Schema.isBetweenLength(5, 64),
   Schema.isPattern(/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/u),
 );
 
@@ -13,8 +13,8 @@ const durationMillisecondsEffectSchema = Schema.Int.check(
 );
 
 const platformEffectSchema = Schema.Struct({
-  family: Schema.String.check(Schema.isLengthBetween(1, 32)),
-  os: Schema.String.check(Schema.isLengthBetween(1, 32)),
+  family: Schema.String.check(Schema.isBetweenLength(1, 32)),
+  os: Schema.String.check(Schema.isBetweenLength(1, 32)),
 });
 
 const runtimeProbeBaseFields = {

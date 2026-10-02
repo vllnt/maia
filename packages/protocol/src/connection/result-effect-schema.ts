@@ -13,7 +13,7 @@ import {
 } from "./request-effect-schema.js";
 
 const boundedText = (maximum: number) =>
-  Schema.String.check(Schema.isLengthBetween(1, maximum));
+  Schema.String.check(Schema.isBetweenLength(1, maximum));
 
 const mutation = {
   commandId: id,

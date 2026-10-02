@@ -6,7 +6,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, FileSystem, Layer, Stream } from "effect";
-import * as ChildProcess from "effect/unstable/process/ChildProcess";
+import * as ChildProcess from "effect/process/ChildProcess";
 import { expect } from "vitest";
 
 import { SHIPPED_MAIA } from "./shipped-definitions.js";

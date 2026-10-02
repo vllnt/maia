@@ -37,7 +37,7 @@ const sessionActivityEffectSchema = Schema.Struct({
   idleMilliseconds: countEffectSchema,
   lastEventAt: Schema.optional(recordedAtEffectSchema),
   lastEventKind: Schema.optional(
-    Schema.String.check(Schema.isLengthBetween(1, 128)),
+    Schema.String.check(Schema.isBetweenLength(1, 128)),
   ),
 });
 
@@ -51,7 +51,7 @@ const sessionProcessObservationEffectSchema = Schema.Struct({
 
 const sessionTurnObservationEffectSchema = Schema.Struct({
   elapsedMilliseconds: countEffectSchema,
-  runtimeTurnId: Schema.String.check(Schema.isLengthBetween(1, 256)),
+  runtimeTurnId: Schema.String.check(Schema.isBetweenLength(1, 256)),
   startedAt: recordedAtEffectSchema,
   turnId: protocolIdentifierEffectSchema,
 });
@@ -61,7 +61,7 @@ const sessionRuntimeObservationEffectSchema = Schema.Struct({
   health: Schema.Literals(["idle", "stalled", "working"]),
   process: Schema.optional(sessionProcessObservationEffectSchema),
   runtime: Schema.Literals(["claude-code", "codex-cli", "pi"]),
-  runtimeThreadId: Schema.String.check(Schema.isLengthBetween(1, 256)),
+  runtimeThreadId: Schema.String.check(Schema.isBetweenLength(1, 256)),
   startedAt: recordedAtEffectSchema,
   turn: Schema.optional(sessionTurnObservationEffectSchema),
 });

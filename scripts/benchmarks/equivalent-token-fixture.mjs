@@ -265,7 +265,7 @@ const journalSchema = Schema.Struct({
   lastVerb: Schema.optionalKey(Schema.Literals(helperModes)),
   maiaRuntimeRoot: Schema.optionalKey(Schema.String),
   names: Schema.Array(Schema.String).check(
-    Schema.isLengthBetween(
+    Schema.isBetweenLength(
       REQUIRED_FIXTURE_PROJECT_COUNT,
       REQUIRED_FIXTURE_PROJECT_COUNT,
     ),
@@ -273,7 +273,7 @@ const journalSchema = Schema.Struct({
   orcaEnvironment: Schema.optionalKey(Schema.String),
   prefix: Schema.String,
   projects: Schema.Array(journalProjectSchema).check(
-    Schema.isLengthBetween(
+    Schema.isBetweenLength(
       REQUIRED_FIXTURE_PROJECT_COUNT,
       REQUIRED_FIXTURE_PROJECT_COUNT,
     ),

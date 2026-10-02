@@ -9,7 +9,7 @@ import { MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS } from "./policy.js";
 import { INVOCATION_CONTEXT_SCHEMA_VERSION } from "./version.js";
 
 const allowedActionEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 64),
+  Schema.isBetweenLength(1, 64),
   Schema.isPattern(/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u),
 );
 
@@ -23,7 +23,7 @@ const allowedActionsEffectSchema = Schema.Array(
 );
 
 const revisionEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 19),
+  Schema.isBetweenLength(1, 19),
   Schema.isPattern(/^[1-9]\d*$/u),
 );
 

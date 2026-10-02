@@ -8,12 +8,12 @@ import {
 import { PROVIDER_SCHEMA_VERSION } from "./version.js";
 
 const providerIdentifierEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 128),
+  Schema.isBetweenLength(1, 128),
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/u),
 );
 
 const modelIdentifierEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 256),
+  Schema.isBetweenLength(1, 256),
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/u),
 );
 

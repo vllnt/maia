@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 export const aggregateRevisionEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 19),
+  Schema.isBetweenLength(1, 19),
   Schema.isPattern(/^(?:0|[1-9]\d*)$/u),
   Schema.makeFilter(
     (value) =>

@@ -114,7 +114,7 @@ export type CodexLoginInput = {
     usage: ConnectionUsage,
   ) => Effect.Effect<void, NodeRuntimeError>;
   /** Closed once the sign-in settles, which ends the app-server. */
-  readonly scope: Scope.Scope;
+  readonly scope: Scope.Closeable;
 };
 
 /** After a successful sign-in, the same process reads the account's first usage. */

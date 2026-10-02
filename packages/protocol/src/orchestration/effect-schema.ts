@@ -39,7 +39,7 @@ const bytesBetween = (minimum: number, maximum: number, expected: string) =>
   );
 
 const clientKeyEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 64),
+  Schema.isBetweenLength(1, 64),
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_-]*$/u),
 );
 const taskObjectiveEffectSchema = bytesBetween(
@@ -205,7 +205,7 @@ const orchestrationMessageFields = {
   body: messageBodyEffectSchema,
   createdAt: recordedAtEffectSchema,
   digest: Schema.String.check(
-    Schema.isLengthBetween(64, 64),
+    Schema.isBetweenLength(64, 64),
     Schema.isPattern(/^[a-f0-9]{64}$/u),
   ),
   id: protocolIdentifierEffectSchema,
@@ -322,7 +322,7 @@ const orchestrationAggregateStructEffectSchema = Schema.Struct({
   attempt: orchestrationAttemptEffectSchema,
   dispatch: orchestrationDispatchEffectSchema,
   mailboxes: Schema.Array(orchestrationMailboxEffectSchema).check(
-    Schema.isLengthBetween(2, 2),
+    Schema.isBetweenLength(2, 2),
   ),
   question: Schema.optional(orchestrationQuestionEffectSchema),
   run: orchestrationRunEffectSchema,

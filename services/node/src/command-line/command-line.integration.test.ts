@@ -23,8 +23,8 @@ import {
   Option,
   Stream,
 } from "effect";
-import * as ChildProcess from "effect/unstable/process/ChildProcess";
-import type { ChildProcessHandle } from "effect/unstable/process/ChildProcessSpawner";
+import * as ChildProcess from "effect/process/ChildProcess";
+import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { describe, expect } from "vitest";
 
 import { nodeDatabaseInternals } from "../storage/database/index.js";

@@ -658,7 +658,7 @@ export const liveTerminalReconcileParametersEffectSchema = Schema.Union([
 ]);
 
 const sha256EffectSchema = Schema.String.check(
-  Schema.isLengthBetween(64, 64),
+  Schema.isBetweenLength(64, 64),
   Schema.isPattern(/^[a-f0-9]{64}$/u),
 );
 

@@ -32,11 +32,11 @@ const persistedRevisionEffectSchema = revisionEffectSchema.check(
 );
 
 const localPathEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, MAX_PATH_CHARACTERS),
+  Schema.isBetweenLength(1, MAX_PATH_CHARACTERS),
 );
 
 const gitRevisionEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(40, 64),
+  Schema.isBetweenLength(40, 64),
   Schema.isPattern(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u),
 );
 

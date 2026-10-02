@@ -17,7 +17,7 @@ const terminalControls =
 const labelControls = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/u;
 const label = (maximum: number) =>
   Schema.String.check(
-    Schema.isLengthBetween(1, maximum),
+    Schema.isBetweenLength(1, maximum),
     Schema.makeFilter((value) => !labelControls.test(value)),
   );
 const multiline = (maximumBytes: number) =>
@@ -49,7 +49,7 @@ const optionId = Schema.String.check(
 export const interactionOptionsEffectSchema = Schema.Array(
   Schema.Struct({ label: label(80), optionId }),
 ).check(
-  Schema.isLengthBetween(2, 8),
+  Schema.isBetweenLength(2, 8),
   Schema.makeFilter(
     (values) =>
       new Set(values.map((value) => value.optionId)).size === values.length,
@@ -89,7 +89,7 @@ export const interactionAnswerEffectSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("selection"),
     optionIds: Schema.Array(optionId).check(
-      Schema.isLengthBetween(1, 8),
+      Schema.isBetweenLength(1, 8),
       Schema.makeFilter((values) => new Set(values).size === values.length),
     ),
   }),

@@ -18,7 +18,7 @@ const utf8 = new TextEncoder();
 
 const boundedUtf8Text = (maximumBytes: number, expected: string) =>
   Schema.String.check(
-    Schema.isLengthBetween(1, maximumBytes),
+    Schema.isBetweenLength(1, maximumBytes),
     Schema.makeFilter(
       (value) =>
         !value.includes("\0") && utf8.encode(value).byteLength <= maximumBytes,
@@ -37,7 +37,7 @@ const piRpcRevisionEffectSchema = boundedUtf8Text(
 ).check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/u));
 
 const authorizationRevisionEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 19),
+  Schema.isBetweenLength(1, 19),
   Schema.isPattern(/^[1-9]\d*$/u),
   Schema.makeFilter(
     (value) =>
@@ -47,12 +47,12 @@ const authorizationRevisionEffectSchema = Schema.String.check(
 );
 
 const filesystemIdentityEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 20),
+  Schema.isBetweenLength(1, 20),
   Schema.isPattern(/^[0-9]+$/u),
 );
 
 const piRpcUnsigned64EffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 20),
+  Schema.isBetweenLength(1, 20),
   Schema.isPattern(/^[0-9]+$/u),
   Schema.makeFilter(
     (value) =>
@@ -68,7 +68,7 @@ const piRpcFileIdentityEffectSchema = Schema.Struct({
 });
 
 const sha256EffectSchema = Schema.String.check(
-  Schema.isLengthBetween(64, 64),
+  Schema.isBetweenLength(64, 64),
   Schema.isPattern(/^[0-9a-f]{64}$/u),
 );
 

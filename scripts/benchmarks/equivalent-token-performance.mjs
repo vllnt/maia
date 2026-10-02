@@ -469,7 +469,7 @@ const fixtureManifestSchema = Schema.Struct({
   }),
   projectCount: Schema.Literal(REQUIRED_FIXTURE_PROJECT_COUNT),
   projects: Schema.Array(fixtureProjectSchema).check(
-    Schema.isLengthBetween(
+    Schema.isBetweenLength(
       REQUIRED_FIXTURE_PROJECT_COUNT,
       REQUIRED_FIXTURE_PROJECT_COUNT,
     ),

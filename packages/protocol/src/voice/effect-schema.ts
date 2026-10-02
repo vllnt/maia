@@ -52,11 +52,11 @@ const persistedRevisionEffectSchema = aggregateRevisionEffectSchema.check(
   Schema.isPattern(/^[1-9]\d*$/u),
 );
 const sha256EffectSchema = Schema.String.check(
-  Schema.isLengthBetween(71, 71),
+  Schema.isBetweenLength(71, 71),
   Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),
 );
 const relayBodyEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, 4096),
+  Schema.isBetweenLength(1, 4096),
   Schema.isPattern(/^[^\0]*$/u),
   Schema.makeFilter(
     (value) => value.trim().length > 0 && utf8.encode(value).byteLength <= 4096,
@@ -86,6 +86,7 @@ const voiceOrchestratorParametersDocument = JsonSchema.toDocumentDraft07(
       action: Schema.Literals(["ask", "status"]),
       utterance: Schema.optionalKey(relayBodyEffectSchema),
     }),
+    { onExcessProperty: "error" },
   ),
 );
 
@@ -145,7 +146,7 @@ const voiceOrchestratorToolResultFields = {
 };
 
 const voiceOrchestratorSafeMessageEffectSchema = Schema.String.check(
-  Schema.isLengthBetween(1, MAX_VOICE_ORCHESTRATOR_SAFE_MESSAGE_BYTES),
+  Schema.isBetweenLength(1, MAX_VOICE_ORCHESTRATOR_SAFE_MESSAGE_BYTES),
   Schema.makeFilter(
     (value) =>
       utf8.encode(value).byteLength <=
@@ -330,7 +331,7 @@ export const voiceOrchestratorContextShowResultEffectSchema = Schema.Struct({
   schemaVersion: Schema.Literal(VOICE_ORCHESTRATOR_CONTEXT_SCHEMA_VERSION),
   scope: voiceOrchestratorScopeEffectSchema,
   systemPrompt: Schema.String.check(
-    Schema.isLengthBetween(1, MAX_VOICE_ORCHESTRATOR_CONTEXT_BYTES),
+    Schema.isBetweenLength(1, MAX_VOICE_ORCHESTRATOR_CONTEXT_BYTES),
   ),
   systemPromptSha256: sha256EffectSchema,
   systemPromptVersion: Schema.Int.check(

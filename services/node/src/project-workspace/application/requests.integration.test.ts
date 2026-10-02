@@ -24,7 +24,7 @@ import {
   Layer,
   Stream,
 } from "effect";
-import * as ChildProcess from "effect/unstable/process/ChildProcess";
+import * as ChildProcess from "effect/process/ChildProcess";
 import { expect } from "vitest";
 
 import {

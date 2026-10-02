@@ -1,10 +1,10 @@
 import * as Schema from "effect/Schema";
 
 const initializeResultSchema = Schema.Struct({
-  codexHome: Schema.String.check(Schema.isLengthBetween(1, 4096)),
-  platformFamily: Schema.String.check(Schema.isLengthBetween(1, 32)),
-  platformOs: Schema.String.check(Schema.isLengthBetween(1, 32)),
-  userAgent: Schema.String.check(Schema.isLengthBetween(1, 1024)),
+  codexHome: Schema.String.check(Schema.isBetweenLength(1, 4096)),
+  platformFamily: Schema.String.check(Schema.isBetweenLength(1, 32)),
+  platformOs: Schema.String.check(Schema.isBetweenLength(1, 32)),
+  userAgent: Schema.String.check(Schema.isBetweenLength(1, 1024)),
 });
 
 const initializeResponseSchema = Schema.Struct({

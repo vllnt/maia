@@ -1,4 +1,4 @@
-import { Effect, Queue, SchemaError, type Scope, Stream } from "effect";
+import { Cause, Effect, Queue, Schema, type Scope, Stream } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -884,6 +884,16 @@ const withOwnedProcess = <TValue>(
       input.command,
       input.owner,
     ).pipe(Effect.flatMap(use)),
+  ).pipe(
+    // Effect keeps a probe failure beside a cleanup defect, and typed handlers
+    // then drop the defect. An unknown process-tree cleanup must surface.
+    Effect.catchCause((cause) =>
+      Effect.failCause(
+        Cause.hasDies(cause)
+          ? Cause.fromReasons(cause.reasons.filter(Cause.isDieReason))
+          : cause,
+      ),
+    ),
   );
 
 type CodexProbeResponse =
@@ -917,7 +927,7 @@ const parseProtocolValue = (value: unknown): CodexProbeResponse | undefined => {
     return decodeProtocolResponse(value);
   } catch (error) {
     if (error instanceof CodexProbeFailure) throw error;
-    if (SchemaError.isSchemaError(error)) {
+    if (Schema.isSchemaError(error)) {
       throw new CodexProbeFailure("protocol_invalid");
     }
     throw error;

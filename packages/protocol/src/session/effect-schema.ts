@@ -110,7 +110,7 @@ const createdPayloadEffectSchema = Schema.Struct({
 });
 
 const runtimeReadyPayloadEffectSchema = Schema.Struct({
-  executableVersion: Schema.String.check(Schema.isLengthBetween(1, 64)),
+  executableVersion: Schema.String.check(Schema.isBetweenLength(1, 64)),
 });
 
 const sessionEventWithPayloadEffectSchema = <
@@ -314,7 +314,7 @@ const sessionMessageStructEffectSchema = Schema.Struct({
   body: mailboxBodyEffectSchema,
   createdAt: recordedAtEffectSchema,
   digest: Schema.String.check(
-    Schema.isLengthBetween(64, 64),
+    Schema.isBetweenLength(64, 64),
     Schema.isPattern(/^[a-f0-9]{64}$/u),
   ),
   id: protocolIdentifierEffectSchema,

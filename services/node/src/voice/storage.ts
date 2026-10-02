@@ -120,7 +120,7 @@ const privateIdentifierSchema = Schema.String.check(
 );
 const digestSchema = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 const proofSchema = Schema.String.check(
-  Schema.isLengthBetween(43, 43),
+  Schema.isBetweenLength(43, 43),
   Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u),
 );
 const prepareInputSchema = Schema.Struct({
