@@ -18,7 +18,7 @@ type AgentConfig = {
   readonly skills: readonly PinnedResource[];
 };
 
-export type ResolveAgentResourcePlanOptions = {
+type ResolveAgentResourcePlanOptions = {
   readonly extensions?: boolean;
 };
 

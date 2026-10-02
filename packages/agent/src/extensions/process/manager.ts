@@ -5,8 +5,8 @@ const OUTPUT_LIMIT = 1024 * 1024;
 const OUTPUT_TAIL_LIMIT = 32 * 1024;
 const STOP_GRACE_MS = 2000;
 
-export type ProcessStatus = "exited" | "failed" | "running" | "stopped";
-export type ProcessSnapshot = {
+type ProcessStatus = "exited" | "failed" | "running" | "stopped";
+type ProcessSnapshot = {
   readonly command: string;
   readonly cwd: string;
   readonly exitCode?: number;

@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-export type MaiaUserConfig = {
+type MaiaUserConfig = {
   readonly agent: {
     readonly model?: string;
     readonly thinking?: string;

@@ -39,17 +39,17 @@ export type ManagedPiSession = {
   readonly sessionId: string;
 };
 
-export type ManagedPiSessionFactoryInput = Extract<
+type ManagedPiSessionFactoryInput = Extract<
   ManagedPiWorkerCommand,
   { readonly type: "initialize" }
 >;
 
-export type ManagedPiSessionFactory = (
+type ManagedPiSessionFactory = (
   input: ManagedPiSessionFactoryInput,
   capabilities: { readonly operations?: WorkerOperationPort },
 ) => Promise<ManagedPiSession>;
 
-export type ManagedPiWorkerOutput = (
+type ManagedPiWorkerOutput = (
   event: ManagedPiWorkerEvent,
 ) => Promise<void> | void;
 

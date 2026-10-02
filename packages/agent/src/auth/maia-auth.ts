@@ -1,7 +1,7 @@
 export const MAX_MAIA_API_KEY_BYTES = 8 * 1024;
 /** Pi's catalog lists about 40 providers; Maia keeps one credential per provider. */
 export const MAX_MAIA_AUTH_PROVIDERS = 64;
-export const MAX_MAIA_OAUTH_TOKEN_BYTES = 32 * 1024;
+const MAX_MAIA_OAUTH_TOKEN_BYTES = 32 * 1024;
 const MAX_MAIA_PROVIDER_ENV_ENTRIES = 16;
 
 const identifierPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u;
@@ -16,7 +16,7 @@ export type MaiaOAuthCredential = {
 };
 
 /** Pi stores a key, provider environment values (such as a region), both, or neither for ambient credentials. */
-export type MaiaApiKeyCredential = {
+type MaiaApiKeyCredential = {
   readonly env?: Readonly<Record<string, string>>;
   readonly key?: string;
   readonly type: "api_key";

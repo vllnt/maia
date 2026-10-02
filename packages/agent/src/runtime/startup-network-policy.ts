@@ -4,7 +4,7 @@ const OFFLINE_FLAG_VALUE = "1";
 
 type PiStartupEnvironment = NodeJS.ProcessEnv;
 
-export class PiStartupNetworkPolicy extends Context.Service<
+class PiStartupNetworkPolicy extends Context.Service<
   PiStartupNetworkPolicy,
   { readonly apply: Effect.Effect<void> }
 >()("@maiaos/agent/PiStartupNetworkPolicy") {
