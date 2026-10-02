@@ -10,6 +10,15 @@
  * A Session on a gateway binds the executor it asked for and may fix a
  * model; a vendor account still binds its own executor and no model.
  */
+/** The model a gateway Session fixed; fixtures that seed v39 bindings reuse it. */
+export const sessionExecutorBindingModelSql = `
+ALTER TABLE session_executor_bindings ADD COLUMN model TEXT CHECK (
+  model IS NULL OR (
+    length(model) BETWEEN 1 AND 256 AND model NOT GLOB '*[^A-Za-z0-9._:/@-]*'
+  )
+);
+`;
+
 export const migrationFortyFiveSql = `
 CREATE TABLE connection_gateways (
   connection_id TEXT PRIMARY KEY NOT NULL
@@ -36,12 +45,7 @@ CREATE TRIGGER connection_gateways_retained
 BEFORE DELETE ON connection_gateways
 BEGIN SELECT RAISE(ABORT, 'gateways are disabled, never deleted'); END;
 
-ALTER TABLE session_executor_bindings ADD COLUMN model TEXT CHECK (
-  model IS NULL OR (
-    length(model) BETWEEN 1 AND 256 AND model NOT GLOB '*[^A-Za-z0-9._:/@-]*'
-  )
-);
-
+${sessionExecutorBindingModelSql}
 DROP TRIGGER session_executor_bindings_match_connection;
 CREATE TRIGGER session_executor_bindings_match_connection
 BEFORE INSERT ON session_executor_bindings
