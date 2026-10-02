@@ -25,6 +25,26 @@ const message = (text: string) =>
   ({ kind: "message", role: "assistant", text }) as const;
 
 describe("Session stream state", () => {
+  it("keeps the approval an approval_request item names, open and decided", () => {
+    const state = makeState();
+    state.turnStarted("turn_01");
+    const item = {
+      approvalId: "approval_01",
+      kind: "approval_request",
+      summary: "curl https://example.com",
+    } as const;
+    state.itemStarted({ item, key: "approval_01" });
+    state.itemCompleted({
+      item: { ...item, decision: "approved" },
+      key: "approval_01",
+      status: "completed",
+    });
+    expect(state.drain().slice(1)).toMatchObject([
+      { item, type: "item.started" },
+      { item: { ...item, decision: "approved" }, type: "item.completed" },
+    ]);
+  });
+
   it("orders started, coalesced deltas and completed records under one owner sequence", () => {
     const state = makeState(4);
     state.turnStarted("turn_01");

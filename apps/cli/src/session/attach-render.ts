@@ -44,7 +44,9 @@ const header = (item: SessionItem): string => {
     case "tool_call":
       return `tool ${item.name} ${(item.arguments ?? "").slice(0, MAX_ARGUMENTS_SHOWN)}\n`;
     case "approval_request":
-      return "approval? ";
+      return item.approvalId === undefined
+        ? "approval? "
+        : `approval ${item.approvalId}? `;
     case "error":
       return "error: ";
     case "file_change":

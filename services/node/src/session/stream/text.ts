@@ -215,6 +215,7 @@ const boundTextual = (
 ): SessionItem => {
   if (item.kind === "approval_request")
     return {
+      ...(item.approvalId === undefined ? {} : { approvalId: item.approvalId }),
       ...(item.decision === undefined ? {} : { decision: item.decision }),
       kind: "approval_request",
       summary: field(item.summary, MAX_SESSION_ITEM_FIELD_BYTES, truncation),
