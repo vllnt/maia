@@ -1,6 +1,7 @@
 import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
+  type MaiaOperationsFeature,
 } from "../descriptor/index.js";
 
 /** Project registration, metadata creation and Workspace context. */
@@ -205,7 +206,10 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
-export const PROJECT_WORKSPACE_FEATURE = defineMaiaFeature({
+export const PROJECT_WORKSPACE_FEATURE: MaiaOperationsFeature<
+  "project-workspace",
+  typeof PROJECT_WORKSPACE_FEATURE_OPERATIONS
+> = defineMaiaFeature({
   contributions: { routines: [], rules: [], schedules: [], skills: [] },
   id: "project-workspace",
   operations: PROJECT_WORKSPACE_FEATURE_OPERATIONS,

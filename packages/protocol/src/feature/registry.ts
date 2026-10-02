@@ -34,7 +34,33 @@ export {
   type MaiaFeatureVoiceActionBinding,
 } from "./descriptor/index.js";
 
-export const MAIA_FEATURE_REGISTRY = [
+/** Annotated by reference so declarations name each feature instead of copying it. */
+type RegisteredFeatures = readonly [
+  typeof VOICE_FEATURE,
+  typeof PORTFOLIO_FEATURE,
+  typeof SESSION_FEATURE,
+  typeof RECEIPT_FEATURE,
+  typeof PROJECT_WORKSPACE_FEATURE,
+  typeof CONNECTION_FEATURE,
+  typeof INTERACTION_FEATURE,
+  typeof RUN_FEATURE,
+  typeof PRESENTATION_FEATURE,
+  typeof TERMINAL_FEATURE,
+];
+type RegisteredFeatureOperations = readonly [
+  ...(typeof VOICE_FEATURE)["operations"],
+  ...(typeof PORTFOLIO_FEATURE)["operations"],
+  ...(typeof SESSION_FEATURE)["operations"],
+  ...(typeof RECEIPT_FEATURE)["operations"],
+  ...(typeof PROJECT_WORKSPACE_FEATURE)["operations"],
+  ...(typeof CONNECTION_FEATURE)["operations"],
+  ...(typeof INTERACTION_FEATURE)["operations"],
+  ...(typeof RUN_FEATURE)["operations"],
+  ...(typeof PRESENTATION_FEATURE)["operations"],
+  ...(typeof TERMINAL_FEATURE)["operations"],
+];
+
+export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   VOICE_FEATURE,
   PORTFOLIO_FEATURE,
   SESSION_FEATURE,
@@ -47,7 +73,7 @@ export const MAIA_FEATURE_REGISTRY = [
   TERMINAL_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
-export const MAIA_FEATURE_OPERATIONS = [
+export const MAIA_FEATURE_OPERATIONS: RegisteredFeatureOperations = [
   ...VOICE_FEATURE.operations,
   ...PORTFOLIO_FEATURE.operations,
   ...SESSION_FEATURE.operations,

@@ -1,6 +1,7 @@
 import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
+  type MaiaOperationsFeature,
 } from "../descriptor/index.js";
 
 /** Human answers to recorded agent questions. */
@@ -95,7 +96,10 @@ export const INTERACTION_FEATURE_OPERATIONS = [
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
-export const INTERACTION_FEATURE = defineMaiaFeature({
+export const INTERACTION_FEATURE: MaiaOperationsFeature<
+  "interaction",
+  typeof INTERACTION_FEATURE_OPERATIONS
+> = defineMaiaFeature({
   contributions: { routines: [], rules: [], schedules: [], skills: [] },
   id: "interaction",
   operations: INTERACTION_FEATURE_OPERATIONS,

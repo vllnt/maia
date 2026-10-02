@@ -1,6 +1,7 @@
 import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
+  type MaiaOperationsFeature,
 } from "../descriptor/index.js";
 
 /** Workspace terminals; input, signals and close are consequential shell effects. */
@@ -293,7 +294,10 @@ export const TERMINAL_FEATURE_OPERATIONS = [
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
-export const TERMINAL_FEATURE = defineMaiaFeature({
+export const TERMINAL_FEATURE: MaiaOperationsFeature<
+  "terminal",
+  typeof TERMINAL_FEATURE_OPERATIONS
+> = defineMaiaFeature({
   contributions: { routines: [], rules: [], schedules: [], skills: [] },
   id: "terminal",
   operations: TERMINAL_FEATURE_OPERATIONS,

@@ -9,4 +9,5 @@ export {
   type MaiaFeatureSdkBinding,
   type MaiaFeatureSourceReference,
   type MaiaFeatureVoiceActionBinding,
+  type MaiaOperationsFeature,
 } from "./descriptor.js";

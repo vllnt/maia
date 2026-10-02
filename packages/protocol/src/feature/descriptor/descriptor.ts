@@ -82,3 +82,19 @@ export type MaiaFeatureDescriptor = {
 export const defineMaiaFeature = <const TFeature extends MaiaFeatureDescriptor>(
   feature: TFeature,
 ): TFeature => feature;
+
+/** A feature with no versioned contributions, named by reference in declarations. */
+export type MaiaOperationsFeature<
+  TId extends string,
+  TOperations extends readonly MaiaFeatureOperationDescriptor[],
+> = {
+  readonly contributions: {
+    readonly routines: readonly [];
+    readonly rules: readonly [];
+    readonly schedules: readonly [];
+    readonly skills: readonly [];
+  };
+  readonly id: TId;
+  readonly operations: TOperations;
+  readonly schemaVersion: `maia.feature/${TId}/v1`;
+};

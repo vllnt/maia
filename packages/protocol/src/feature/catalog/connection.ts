@@ -1,6 +1,7 @@
 import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
+  type MaiaOperationsFeature,
 } from "../descriptor/index.js";
 
 /** Executor Connection reads, including account usage limits. */
@@ -51,7 +52,10 @@ export const CONNECTION_FEATURE_OPERATIONS = [
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
-export const CONNECTION_FEATURE = defineMaiaFeature({
+export const CONNECTION_FEATURE: MaiaOperationsFeature<
+  "connection",
+  typeof CONNECTION_FEATURE_OPERATIONS
+> = defineMaiaFeature({
   contributions: { routines: [], rules: [], schedules: [], skills: [] },
   id: "connection",
   operations: CONNECTION_FEATURE_OPERATIONS,

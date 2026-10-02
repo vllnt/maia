@@ -1,6 +1,7 @@
 import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
+  type MaiaOperationsFeature,
 } from "../descriptor/index.js";
 
 /** Command receipt reads for reconciling consequential work. */
@@ -51,7 +52,10 @@ export const RECEIPT_FEATURE_OPERATIONS = [
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
-export const RECEIPT_FEATURE = defineMaiaFeature({
+export const RECEIPT_FEATURE: MaiaOperationsFeature<
+  "receipt",
+  typeof RECEIPT_FEATURE_OPERATIONS
+> = defineMaiaFeature({
   contributions: { routines: [], rules: [], schedules: [], skills: [] },
   id: "receipt",
   operations: RECEIPT_FEATURE_OPERATIONS,

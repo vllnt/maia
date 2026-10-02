@@ -1,6 +1,7 @@
 import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
+  type MaiaOperationsFeature,
 } from "../descriptor/index.js";
 
 /** Bounded portfolio presentation reads. */
@@ -95,7 +96,10 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
-export const PRESENTATION_FEATURE = defineMaiaFeature({
+export const PRESENTATION_FEATURE: MaiaOperationsFeature<
+  "presentation",
+  typeof PRESENTATION_FEATURE_OPERATIONS
+> = defineMaiaFeature({
   contributions: { routines: [], rules: [], schedules: [], skills: [] },
   id: "presentation",
   operations: PRESENTATION_FEATURE_OPERATIONS,

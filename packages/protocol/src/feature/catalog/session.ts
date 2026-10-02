@@ -1,6 +1,7 @@
 import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
+  type MaiaOperationsFeature,
 } from "../descriptor/index.js";
 
 /** Vendor executor Sessions and their turns, as the Desktop daily driver drives them. */
@@ -227,7 +228,10 @@ export const SESSION_FEATURE_OPERATIONS = [
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
-export const SESSION_FEATURE = defineMaiaFeature({
+export const SESSION_FEATURE: MaiaOperationsFeature<
+  "session",
+  typeof SESSION_FEATURE_OPERATIONS
+> = defineMaiaFeature({
   contributions: { routines: [], rules: [], schedules: [], skills: [] },
   id: "session",
   operations: SESSION_FEATURE_OPERATIONS,

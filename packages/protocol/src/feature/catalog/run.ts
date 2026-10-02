@@ -1,6 +1,7 @@
 import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
+  type MaiaOperationsFeature,
 } from "../descriptor/index.js";
 
 /** Orchestration Run reads. */
@@ -117,7 +118,10 @@ export const RUN_FEATURE_OPERATIONS = [
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
-export const RUN_FEATURE = defineMaiaFeature({
+export const RUN_FEATURE: MaiaOperationsFeature<
+  "run",
+  typeof RUN_FEATURE_OPERATIONS
+> = defineMaiaFeature({
   contributions: { routines: [], rules: [], schedules: [], skills: [] },
   id: "run",
   operations: RUN_FEATURE_OPERATIONS,

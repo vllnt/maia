@@ -18,7 +18,11 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * scopes' entries. Re-measured after deleting the unused contract re-exports
  * and naming the relay contract's runtime-schema import, so no voice or
  * feature export reaches the package entry any more. The Run ledger scope
- * entry and its contract add two files to the package entry (S19). Raise a ceiling together
+ * entry and its contract add two files to the package entry (S19). The feature
+ * registry grew from 16 to 28 when the Desktop catalog added nine descriptor
+ * files and its constants started naming their types by reference, which cut
+ * its declarations from 180 KB to 130 KB instead of copying every literal type
+ * twice. Raise a ceiling together
  * with its measured value and reason; a new export key needs its own ceiling.
  * The session-guard scope entry and its contract add two more (S18), so the
  * package entry measures 114.
@@ -29,7 +33,7 @@ export const maximumGraphFilesByExport =
       ["."]: 114,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
-      ["./feature-registry"]: 16,
+      ["./feature-registry"]: 28,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,
