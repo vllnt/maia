@@ -227,12 +227,12 @@ const untilTurnRuns = (
     return yield* untilTurnRuns(mcp, turnId, attempt + 1);
   });
 
-/** Joins turns with bounded MCP waits, as the Skill tells a brain to. */
+/** Joins turns with bounded MCP waits, as the Skill tells a brain to; returns their states. */
 const join = (
   mcp: Mcp,
   turnIds: readonly string[],
   attempt = 1,
-): Effect.Effect<void, unknown> =>
+): Effect.Effect<readonly string[], unknown> =>
   Effect.gen(function* () {
     const waited = turnWaitResultSchema.parse(
       succeeded(
@@ -243,9 +243,9 @@ const join = (
         }),
       ),
     );
-    if (waited.satisfied) return;
+    if (waited.satisfied) return waited.turns.map((turn) => turn.state);
     expect(attempt).toBeLessThan(POLL_ATTEMPTS);
-    yield* join(mcp, turnIds, attempt + 1);
+    return yield* join(mcp, turnIds, attempt + 1);
   });
 
 const send = (
@@ -350,7 +350,7 @@ const interruptStuckTurn = (mcp: Mcp, sessionId: string, revision: string) =>
       ),
     );
     expect(interrupted.turn.id).toBe(stuck);
-    yield* join(mcp, [stuck]);
+    expect(yield* join(mcp, [stuck])).toEqual(["interrupted"]);
   });
 
 /** Stops a finished worker with the revision its last turn reported, then resumes it. */
