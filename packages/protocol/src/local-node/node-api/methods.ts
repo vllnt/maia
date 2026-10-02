@@ -7,8 +7,10 @@ import {
 export const LOCAL_NODE_REQUEST_METHODS = [
   "connection.capacity.set",
   "connection.create",
+  "connection.gateway.create",
   "connection.list",
   "connection.login.start",
+  "connection.models.list",
   "connection.show",
   "connection.state.set",
   "connection.usage.show",
@@ -161,8 +163,10 @@ export type LocalNodeRequestMethod =
 export const LOCAL_NODE_METHOD_EXPOSURE = /* @__PURE__ */ Object.freeze({
   "connection.capacity.set": "human-only",
   "connection.create": "human-only",
+  "connection.gateway.create": "human-only",
   "connection.list": "unsupported",
   "connection.login.start": "human-only",
+  "connection.models.list": "unsupported",
   "connection.show": "unsupported",
   "connection.state.set": "human-only",
   "connection.usage.show": "unsupported",

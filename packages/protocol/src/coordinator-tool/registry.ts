@@ -50,13 +50,19 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      "List accounts (Connections) for claude-code and codex-cli workers, with state, slot cap and limitedUntil. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.",
+      'List accounts (Connections): claude-code and codex-cli worker accounts and AI gateways (executor "gateway"), with state, slot cap and limitedUntil. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.',
     operation: "connection.list",
     readOnly: true,
   },
   {
     description: "Show one account (Connection).",
     operation: "connection.show",
+    readOnly: true,
+  },
+  {
+    description:
+      "List the models a gateway Connection serves, read from the gateway now. Pass an id as model to session_create with that connectionId.",
+    operation: "connection.models.list",
     readOnly: true,
   },
   {
@@ -79,7 +85,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      'Create a Session in a Workspace. Set executor ("codex-cli" or "claude-code") to let the Node pick the account with the most usage left, or connectionId to bind one account; expectedRevision is "0". Choose a unique commandId and reuse it to retry.',
+      'Create a Session in a Workspace. Set executor ("codex-cli" or "claude-code") to let the Node pick the account with the most usage left, or connectionId to bind one account; a gateway connectionId also needs executor and may take a model; expectedRevision is "0". Choose a unique commandId and reuse it to retry.',
     operation: "session.create",
   },
   {

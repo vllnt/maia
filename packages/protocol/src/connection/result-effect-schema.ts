@@ -7,6 +7,10 @@ import {
 } from "../envelope/effect-schema.js";
 
 import {
+  connectionModelIdEffectSchema,
+  MAX_CONNECTION_MODELS,
+} from "./gateway-effect-schema.js";
+import {
   connectionEffectSchema,
   connectionRevisionEffectSchema,
   MAX_CONNECTION_PAGE_SIZE,
@@ -24,6 +28,10 @@ const mutation = {
 const creation = Schema.Struct({
   ...mutation,
   method: Schema.Literal("connection.create"),
+});
+const gatewayCreation = Schema.Struct({
+  ...mutation,
+  method: Schema.Literal("connection.gateway.create"),
 });
 const stateChange = Schema.Struct({
   ...mutation,
@@ -53,6 +61,7 @@ const receiptMatches = (
   value:
     | typeof capacityChange.Type
     | typeof creation.Type
+    | typeof gatewayCreation.Type
     | typeof loginStart.Type
     | typeof stateChange.Type,
 ): boolean =>
@@ -70,6 +79,40 @@ const advancedByOne = (value: {
 export const connectionCreateResultEffectSchema = creation.check(
   Schema.makeFilter(
     (value) => receiptMatches(value) && value.connection.revision === "1",
+  ),
+);
+export const connectionGatewayCreateResultEffectSchema = gatewayCreation.check(
+  Schema.makeFilter(
+    (value) =>
+      receiptMatches(value) &&
+      value.connection.revision === "1" &&
+      value.connection.executor === "gateway",
+  ),
+);
+/** One model a gateway lists; the id is what `session create --model` takes. */
+const connectionModelEffectSchema = Schema.Struct({
+  displayName: Schema.optional(boundedText(256)),
+  id: connectionModelIdEffectSchema,
+});
+/**
+ * A bounded read of the gateway's `/v1/models`, in OpenAI or Anthropic form.
+ * `omitted` counts entries Maia could not use as a model id; `truncated`
+ * says the gateway listed more than Maia keeps.
+ */
+export const connectionModelsListResultEffectSchema = Schema.Struct({
+  connectionId: id,
+  format: Schema.Literals(["anthropic", "openai"]),
+  method: Schema.Literal("connection.models.list"),
+  models: Schema.Array(connectionModelEffectSchema).check(
+    Schema.isMaxLength(MAX_CONNECTION_MODELS),
+  ),
+  omitted: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  truncated: Schema.Boolean,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      new Set(value.models.map((model) => model.id)).size ===
+      value.models.length,
   ),
 );
 export const connectionStateSetResultEffectSchema = stateChange.check(
@@ -113,8 +156,10 @@ export const connectionShowResultEffectSchema = Schema.Struct({
 export const connectionResultEffectSchema = Schema.Union([
   connectionCapacitySetResultEffectSchema,
   connectionCreateResultEffectSchema,
+  connectionGatewayCreateResultEffectSchema,
   connectionListResultEffectSchema,
   connectionLoginStartResultEffectSchema,
+  connectionModelsListResultEffectSchema,
   connectionShowResultEffectSchema,
   connectionStateSetResultEffectSchema,
   connectionUsageShowResultEffectSchema,

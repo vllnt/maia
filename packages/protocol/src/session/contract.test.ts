@@ -92,9 +92,15 @@ describe("Session Agent definition pins", () => {
     } as const;
     expect(sessionCreateParametersSchema.parse(parameters)).toEqual(parameters);
     expect(
+      sessionCreateParametersSchema.safeParse({
+        ...parameters,
+        connectionId: "connection_gateway",
+      }).success,
+    ).toBe(true);
+    expect(
       [
         { executor: "gemini-cli" },
-        { connectionId: "connection_01" },
+        { model: "gpt-5" },
         {
           definitionRef: {
             contentDigest: "a".repeat(64),

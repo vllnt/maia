@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { agentDefinitionReferenceEffectSchema } from "../agent/effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { connectionModelIdEffectSchema } from "../connection/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema,
@@ -79,10 +80,14 @@ const sessionExecutorKindEffectSchema = Schema.Literals([
   "codex-cli",
 ]);
 
-/** Creation binds a vendor executor Session to one named account, once. */
+/**
+ * Creation binds a vendor executor Session to one named account, once. A
+ * Session on a gateway Connection may also fix the model the gateway serves.
+ */
 const sessionExecutorEffectSchema = Schema.Struct({
   connectionId: protocolIdentifierEffectSchema,
   kind: sessionExecutorKindEffectSchema,
+  model: Schema.optional(connectionModelIdEffectSchema),
 });
 
 export const sessionEffectSchema = Schema.Struct({
@@ -209,22 +214,24 @@ const sessionCreateBaseFields = {
 /**
  * A Session runs on a named account (`connectionId`), on the account the Node
  * picks for an executor kind (`executor`), or as a Maia agent, optionally from
- * an Agent definition: at most one of the three.
+ * an Agent definition. A gateway Connection serves any executor, so it takes
+ * both `connectionId` and `executor`, and optionally the `model`.
  */
 export const sessionCreateParametersEffectSchema = Schema.Struct({
   ...sessionCreateBaseFields,
   connectionId: Schema.optional(protocolIdentifierEffectSchema),
   definitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   executor: Schema.optional(sessionExecutorKindEffectSchema),
+  model: Schema.optional(connectionModelIdEffectSchema),
 }).check(
   Schema.makeFilter(
     (value) =>
-      [value.connectionId, value.definitionRef, value.executor].filter(
-        (selection) => selection !== undefined,
-      ).length <= 1,
+      (value.definitionRef === undefined ||
+        (value.connectionId === undefined && value.executor === undefined)) &&
+      (value.model === undefined || value.connectionId !== undefined),
     {
       expected:
-        "at most one of an executor connection, an executor kind or an Agent definition",
+        "an Agent definition alone, or an executor connection or kind; a model only with a connection",
     },
   ),
 );

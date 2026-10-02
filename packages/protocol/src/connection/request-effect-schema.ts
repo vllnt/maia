@@ -6,6 +6,11 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 
+import {
+  gatewayApiKeyEffectSchema,
+  gatewayBaseUrlEffectSchema,
+} from "./gateway-effect-schema.js";
+
 export const CONNECTION_SCHEMA_VERSION = "maia.connection/v1";
 export const MAX_CONNECTION_PAGE_SIZE = 100;
 export const MAX_CONNECTION_SESSIONS = 16;
@@ -14,6 +19,12 @@ export const MAX_CONNECTION_USAGE_WINDOWS = 8;
 export const connectionExecutorEffectSchema = Schema.Literals([
   "claude-code",
   "codex-cli",
+]);
+/** What a record serves: one vendor executor's account, or an AI gateway any executor can use. */
+const connectionRecordExecutorEffectSchema = Schema.Literals([
+  "claude-code",
+  "codex-cli",
+  "gateway",
 ]);
 const connectionConfigRootKindEffectSchema = Schema.Literals([
   "maia-managed",
@@ -101,11 +112,17 @@ export const connectionUsageEffectSchema = Schema.Struct({
   ),
 );
 
+/** Where a gateway Connection sends requests; its API key never leaves the Node. */
+const connectionGatewayEffectSchema = Schema.Struct({
+  baseUrl: gatewayBaseUrlEffectSchema,
+});
+
 export const connectionEffectSchema = Schema.Struct({
   configRoot: connectionConfigRootEffectSchema,
   connectionId: id,
   createdAt: recordedAtEffectSchema,
-  executor: connectionExecutorEffectSchema,
+  executor: connectionRecordExecutorEffectSchema,
+  gateway: Schema.optional(connectionGatewayEffectSchema),
   limitedUntil: Schema.NullOr(recordedAtEffectSchema),
   maxConcurrentSessions: connectionSessionLimitEffectSchema,
   name: connectionNameEffectSchema,
@@ -117,6 +134,18 @@ export const connectionEffectSchema = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (value) => Date.parse(value.updatedAt) >= Date.parse(value.createdAt),
+  ),
+  Schema.makeFilter(
+    (value) =>
+      (value.executor === "gateway") === (value.gateway !== undefined) &&
+      (value.executor !== "gateway" ||
+        (value.configRoot.kind === "maia-managed" &&
+          value.limitedUntil === null &&
+          value.usage === undefined)),
+    {
+      expected:
+        "a gateway record with a base URL and a Maia-managed root, or a vendor account without one",
+    },
   ),
 );
 
@@ -162,6 +191,17 @@ export const connectionLoginStartParametersEffectSchema = Schema.Struct({
   expectedRevision: connectionRevisionEffectSchema,
   flow: connectionLoginFlowEffectSchema,
 });
+/** Stores a gateway's base URL and API key; the key stays in Node-private custody. */
+export const connectionGatewayCreateParametersEffectSchema = Schema.Struct({
+  apiKey: gatewayApiKeyEffectSchema,
+  baseUrl: gatewayBaseUrlEffectSchema,
+  commandId: id,
+  maxConcurrentSessions: Schema.optional(connectionSessionLimitEffectSchema),
+  name: connectionNameEffectSchema,
+});
+export const connectionModelsListParametersEffectSchema = Schema.Struct({
+  connectionId: id,
+});
 
 export const connectionRequestEffectSchema = Schema.Union([
   Schema.Struct({
@@ -191,5 +231,13 @@ export const connectionRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("connection.login.start"),
     parameters: connectionLoginStartParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("connection.gateway.create"),
+    parameters: connectionGatewayCreateParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("connection.models.list"),
+    parameters: connectionModelsListParametersEffectSchema,
   }),
 ]);

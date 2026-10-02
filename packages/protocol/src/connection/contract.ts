@@ -2,13 +2,20 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  connectionModelIdEffectSchema,
+  MAX_CONNECTION_MODELS as maximumModels,
+  MAX_GATEWAY_BASE_URL_LENGTH as maximumBaseUrlLength,
+} from "./gateway-effect-schema.js";
+import {
   CONNECTION_SCHEMA_VERSION as schemaVersion,
   connectionCapacitySetParametersEffectSchema,
   connectionCreateParametersEffectSchema,
   connectionEffectSchema,
   connectionExecutorEffectSchema,
+  connectionGatewayCreateParametersEffectSchema,
   connectionListParametersEffectSchema,
   connectionLoginStartParametersEffectSchema,
+  connectionModelsListParametersEffectSchema,
   connectionShowParametersEffectSchema,
   connectionStateSetParametersEffectSchema,
   connectionUsageEffectSchema,
@@ -20,8 +27,10 @@ import {
 import {
   connectionCapacitySetResultEffectSchema,
   connectionCreateResultEffectSchema,
+  connectionGatewayCreateResultEffectSchema,
   connectionListResultEffectSchema,
   connectionLoginStartResultEffectSchema,
+  connectionModelsListResultEffectSchema,
   connectionShowResultEffectSchema,
   connectionStateSetResultEffectSchema,
   connectionUsageShowResultEffectSchema,
@@ -128,8 +137,43 @@ export type ConnectionStateSetResult = InferRuntimeSchema<
   typeof connectionStateSetResultSchema
 >;
 
+export const connectionModelIdSchema = makeEffectRuntimeSchema(
+  connectionModelIdEffectSchema,
+);
+export type ConnectionModelId = InferRuntimeSchema<
+  typeof connectionModelIdSchema
+>;
+
+export const connectionGatewayCreateParametersSchema = makeEffectRuntimeSchema(
+  connectionGatewayCreateParametersEffectSchema,
+);
+export type ConnectionGatewayCreateParameters = InferRuntimeSchema<
+  typeof connectionGatewayCreateParametersSchema
+>;
+export const connectionGatewayCreateResultSchema = makeEffectRuntimeSchema(
+  connectionGatewayCreateResultEffectSchema,
+);
+export type ConnectionGatewayCreateResult = InferRuntimeSchema<
+  typeof connectionGatewayCreateResultSchema
+>;
+
+export const connectionModelsListParametersSchema = makeEffectRuntimeSchema(
+  connectionModelsListParametersEffectSchema,
+);
+export type ConnectionModelsListParameters = InferRuntimeSchema<
+  typeof connectionModelsListParametersSchema
+>;
+export const connectionModelsListResultSchema = makeEffectRuntimeSchema(
+  connectionModelsListResultEffectSchema,
+);
+export type ConnectionModelsListResult = InferRuntimeSchema<
+  typeof connectionModelsListResultSchema
+>;
+
 // Keep public declarations independent of the private Effect schema module.
 export const CONNECTION_SCHEMA_VERSION: "maia.connection/v1" = schemaVersion;
 export const MAX_CONNECTION_PAGE_SIZE: number = maximumPageSize;
 export const MAX_CONNECTION_SESSIONS: number = maximumSessions;
 export const MAX_CONNECTION_USAGE_WINDOWS: number = maximumUsageWindows;
+export const MAX_CONNECTION_MODELS: number = maximumModels;
+export const MAX_GATEWAY_BASE_URL_LENGTH: number = maximumBaseUrlLength;

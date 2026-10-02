@@ -9,10 +9,14 @@ import type {
   ConnectionCapacitySetResult,
   ConnectionCreateParameters,
   ConnectionCreateResult,
+  ConnectionGatewayCreateParameters,
+  ConnectionGatewayCreateResult,
   ConnectionListParameters,
   ConnectionListResult,
   ConnectionLoginStartParameters,
   ConnectionLoginStartResult,
+  ConnectionModelsListParameters,
+  ConnectionModelsListResult,
   ConnectionShowParameters,
   ConnectionShowResult,
   ConnectionStateSetParameters,
@@ -298,8 +302,13 @@ type LocalNodeRequest<TMethod extends string, TParameters> = {
 export type LocalNodeRequestPayload =
   | LocalNodeRequest<"connection.capacity.set", ConnectionCapacitySetParameters>
   | LocalNodeRequest<"connection.create", ConnectionCreateParameters>
+  | LocalNodeRequest<
+      "connection.gateway.create",
+      ConnectionGatewayCreateParameters
+    >
   | LocalNodeRequest<"connection.list", ConnectionListParameters>
   | LocalNodeRequest<"connection.login.start", ConnectionLoginStartParameters>
+  | LocalNodeRequest<"connection.models.list", ConnectionModelsListParameters>
   | LocalNodeRequest<"connection.show", ConnectionShowParameters>
   | LocalNodeRequest<"connection.state.set", ConnectionStateSetParameters>
   | LocalNodeRequest<"connection.usage.show", ConnectionUsageShowParameters>
@@ -689,8 +698,10 @@ export type LocalNodeSuccessResult =
   | AgentPermissionPreviewResult
   | ConnectionCapacitySetResult
   | ConnectionCreateResult
+  | ConnectionGatewayCreateResult
   | ConnectionListResult
   | ConnectionLoginStartResult
+  | ConnectionModelsListResult
   | ConnectionShowResult
   | ConnectionStateSetResult
   | ConnectionUsageShowResult

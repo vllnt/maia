@@ -1,0 +1,65 @@
+import * as Schema from "effect/Schema";
+
+export const MAX_GATEWAY_BASE_URL_LENGTH = 2048;
+export const MAX_CONNECTION_MODELS = 512;
+
+/** Printable ASCII without spaces: no control characters, quotes stay literal. */
+const printable = /^[!-~]+$/u;
+
+const isLoopbackHost = (hostname: string): boolean =>
+  hostname === "localhost" ||
+  hostname === "[::1]" ||
+  /^127(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/u.test(hostname);
+
+/**
+ * A gateway's root URL in canonical form: `https://`, or `http://` to a
+ * loopback host; no credentials, query or fragment; no trailing slash. The
+ * canonical check also refuses dot segments, upper-case hosts, default ports
+ * and anything else the WHATWG parser would rewrite.
+ */
+export const isGatewayBaseUrl = (value: string): boolean => {
+  if (
+    value.length > MAX_GATEWAY_BASE_URL_LENGTH ||
+    !printable.test(value) ||
+    !URL.canParse(value)
+  )
+    return false;
+  const url = new URL(value);
+  const secure =
+    url.protocol === "https:" ||
+    (url.protocol === "http:" && isLoopbackHost(url.hostname));
+  const path = url.pathname === "/" ? "" : url.pathname;
+  return (
+    secure &&
+    url.username === "" &&
+    url.password === "" &&
+    url.search === "" &&
+    url.hash === "" &&
+    !value.includes("?") &&
+    !value.includes("#") &&
+    !path.endsWith("/") &&
+    `${url.origin}${path}` === value
+  );
+};
+
+export const gatewayBaseUrlEffectSchema = Schema.String.check(
+  Schema.makeFilter(isGatewayBaseUrl, {
+    expected:
+      "an https URL, or http to a loopback host, without credentials, query, fragment or trailing slash",
+  }),
+);
+
+/** A gateway API key: one line of printable ASCII, never echoed back. */
+export const gatewayApiKeyEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(8, 4096),
+  Schema.isPattern(printable),
+);
+
+/**
+ * A model identifier a gateway lists and an executor receives. The narrow
+ * alphabet keeps it inert in TOML, JSON and environment values.
+ */
+export const connectionModelIdEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(1, 256),
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/u),
+);

@@ -7,6 +7,7 @@ export const MAX_RECEIPT_LIST_RESULT_BYTES = 64 * 1024;
 export const RECEIPT_LIST_FILTER_METHODS = [
   "connection.capacity.set",
   "connection.create",
+  "connection.gateway.create",
   "connection.login.start",
   "connection.state.set",
   "container.create.confirm",
@@ -78,6 +79,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
 
 export const RECEIPT_LIST_NON_FILTER_METHODS = [
   "connection.list",
+  "connection.models.list",
   "connection.show",
   "connection.usage.show",
   "container.list",

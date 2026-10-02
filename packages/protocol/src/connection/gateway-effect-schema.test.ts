@@ -1,0 +1,296 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  RECEIPT_LIST_FILTER_METHODS,
+  RECEIPT_LIST_NON_FILTER_METHODS,
+} from "../command-receipt/index.js";
+import { coordinatorToolDefinitions } from "../coordinator-tool/index.js";
+import {
+  LOCAL_NODE_METHOD_EXPOSURE,
+  localNodeRequestPayloadSchema,
+} from "../local-node/index.js";
+import { sessionCreateParametersSchema } from "../session/index.js";
+
+import { connectionSchema } from "./contract.js";
+import {
+  connectionGatewayCreateParametersSchema as gatewayCreate,
+  connectionGatewayCreateResultSchema as gatewayCreateResult,
+  connectionModelIdSchema as modelId,
+  connectionModelsListParametersSchema as modelsList,
+  connectionModelsListResultSchema as modelsListResult,
+  MAX_CONNECTION_MODELS,
+} from "./contract.js";
+
+const nil: null = JSON.parse("null");
+const gateway = {
+  configRoot: {
+    kind: "maia-managed",
+    path: "/Users/example/.maia/accounts/connection_gw",
+  },
+  connectionId: "connection_gw",
+  createdAt: "2026-10-02T10:00:00.000Z",
+  executor: "gateway",
+  gateway: { baseUrl: "https://ai-gateway.vercel.sh" },
+  limitedUntil: nil,
+  maxConcurrentSessions: 4,
+  name: "vercel",
+  revision: "1",
+  schemaVersion: "maia.connection/v1",
+  state: "enabled",
+  updatedAt: "2026-10-02T10:00:00.000Z",
+} as const;
+const creation = {
+  apiKey: "vck_0123456789abcdef",
+  baseUrl: "https://ai-gateway.vercel.sh",
+  commandId: "command_gw",
+  name: "vercel",
+} as const;
+const receipt = {
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId: "command_gw",
+  createdAt: "2026-10-02T10:00:00.000Z",
+  eventCursor: "9",
+  method: "connection.gateway.create",
+  receiptId: "receipt_gw",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "connection_gw", type: "connection" },
+  updatedAt: "2026-10-02T10:00:00.000Z",
+} as const;
+
+const acceptsBaseUrl = (baseUrl: string): boolean =>
+  gatewayCreate.safeParse({ ...creation, baseUrl }).success;
+
+describe("gateway base URLs", () => {
+  it("accepts https and loopback http roots in canonical form", () => {
+    [
+      "https://ai-gateway.vercel.sh",
+      "https://openrouter.ai/api",
+      "https://gateway.example.com:8443/team/a",
+      "http://localhost:8317",
+      "http://127.0.0.1:8317",
+      "http://127.10.0.1",
+      "http://[::1]:4000",
+    ].forEach((baseUrl) => {
+      expect(acceptsBaseUrl(baseUrl)).toBe(true);
+    });
+  });
+
+  it("rejects plain http beyond loopback, credentials and hostile forms", () => {
+    [
+      "http://gateway.example.com",
+      "http://localhost.evil.example",
+      "http://127.0.0.1.evil.example",
+      "http://[::ffff:127.0.0.1]",
+      "http://0x7f000001",
+      "https://user:secret@gateway.example.com",
+      "https://:secret@gateway.example.com",
+      "https://gateway.example.com/?key=secret",
+      "https://gateway.example.com/#fragment",
+      "https://gateway.example.com/",
+      "https://gateway.example.com/v1/",
+      "https://Gateway.Example.com",
+      "https://gateway.example.com:443",
+      "https://gateway.example.com/a/../b",
+      "https://gateway.example.com/a b",
+      "https://gateway.example.com\n.evil",
+      "https://gateway.example.com\u0000",
+      "file:///etc/passwd",
+      "javascript:alert(1)",
+      "ftp://gateway.example.com",
+      "gateway.example.com",
+      "",
+      `https://gateway.example.com/${"a".repeat(2048)}`,
+    ].forEach((baseUrl) => {
+      expect(acceptsBaseUrl(baseUrl)).toBe(false);
+    });
+  });
+});
+
+describe("gateway records", () => {
+  it("accepts a gateway with its base URL and a Maia-managed root", () => {
+    expect(connectionSchema.parse(gateway)).toEqual(gateway);
+  });
+
+  it("rejects gateways without a URL, vendor accounts with one, and stored keys", () => {
+    const { gateway: _url, ...withoutUrl } = gateway;
+    [
+      withoutUrl,
+      { ...gateway, executor: "codex-cli" },
+      { ...gateway, configRoot: { kind: "system-default" } },
+      { ...gateway, limitedUntil: "2026-10-03T00:00:00.000Z" },
+      {
+        ...gateway,
+        usage: { checkedAt: gateway.createdAt, windows: [] },
+      },
+      {
+        ...gateway,
+        gateway: { apiKey: "vck_secret", baseUrl: "https://example.com" },
+      },
+      { ...gateway, gateway: { baseUrl: "http://gateway.example.com" } },
+    ].forEach((value) => {
+      expect(connectionSchema.safeParse(value).success).toBe(false);
+    });
+  });
+});
+
+describe("gateway requests", () => {
+  it("parses a gateway creation and a models read", () => {
+    expect(gatewayCreate.parse(creation)).toEqual(creation);
+    expect(
+      gatewayCreate.parse({ ...creation, maxConcurrentSessions: 8 }),
+    ).toMatchObject({ maxConcurrentSessions: 8 });
+    expect(modelsList.parse({ connectionId: "connection_gw" })).toEqual({
+      connectionId: "connection_gw",
+    });
+  });
+
+  it("rejects short, multi-line or spaced keys and caller-chosen paths", () => {
+    [
+      { ...creation, apiKey: "short" },
+      { ...creation, apiKey: "vck_0123456789\nabcdef" },
+      { ...creation, apiKey: "vck 0123456789abcdef" },
+      { ...creation, apiKey: "x".repeat(4097) },
+      { ...creation, configRoot: { kind: "maia-managed", path: "/tmp/x" } },
+      { ...creation, executor: "claude-code" },
+      { ...creation, maxConcurrentSessions: 17 },
+      { ...creation, name: "Vercel" },
+    ].forEach((value) => {
+      expect(gatewayCreate.safeParse(value).success).toBe(false);
+    });
+    expect(
+      modelsList.safeParse({ connectionId: "connection_gw", limit: 5 }).success,
+    ).toBe(false);
+  });
+
+  it("is a human-only receipted mutation beside a read the MCP may list", () => {
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "connection.gateway.create",
+        parameters: creation,
+      }).success,
+    ).toBe(true);
+    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.gateway.create"]).toBe(
+      "human-only",
+    );
+    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.models.list"]).toBe(
+      "unsupported",
+    );
+    expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.gateway.create");
+    expect(RECEIPT_LIST_NON_FILTER_METHODS).toContain("connection.models.list");
+    const tools = coordinatorToolDefinitions();
+    expect(
+      tools.find((tool) => tool.operation === "connection.models.list"),
+    ).toMatchObject({ readOnly: true });
+    const operations: readonly string[] = tools.map((tool) => tool.operation);
+    expect(operations).not.toContain("connection.gateway.create");
+  });
+});
+
+describe("gateway results", () => {
+  it("binds the creation receipt to the new gateway record", () => {
+    const created = {
+      commandId: "command_gw",
+      connection: gateway,
+      delivery: "new",
+      method: "connection.gateway.create",
+      receipt,
+    } as const;
+    expect(gatewayCreateResult.parse(created)).toEqual(created);
+    [
+      { ...created, connection: { ...gateway, revision: "2" } },
+      { ...created, receipt: { ...receipt, method: "connection.create" } },
+      {
+        ...created,
+        connection: {
+          ...gateway,
+          executor: "codex-cli",
+          gateway: undefined,
+        },
+      },
+      { ...created, apiKey: creation.apiKey },
+    ].forEach((value) => {
+      expect(gatewayCreateResult.safeParse(value).success).toBe(false);
+    });
+  });
+
+  it("bounds the model list and refuses duplicate or unusable ids", () => {
+    const listed = {
+      connectionId: "connection_gw",
+      format: "openai",
+      method: "connection.models.list",
+      models: [
+        { id: "anthropic/claude-sonnet-4.5" },
+        { displayName: "GPT-5", id: "openai/gpt-5" },
+      ],
+      omitted: 1,
+      truncated: false,
+    } as const;
+    expect(modelsListResult.parse(listed)).toEqual(listed);
+    [
+      { ...listed, models: [listed.models[0], listed.models[0]] },
+      { ...listed, models: [{ id: "bad model" }] },
+      { ...listed, format: "gemini" },
+      { ...listed, omitted: -1 },
+      {
+        ...listed,
+        models: Array.from(
+          { length: MAX_CONNECTION_MODELS + 1 },
+          (_, index) => ({
+            id: `model-${String(index)}`,
+          }),
+        ),
+      },
+    ].forEach((value) => {
+      expect(modelsListResult.safeParse(value).success).toBe(false);
+    });
+  });
+});
+
+describe("gateway Sessions", () => {
+  const base = {
+    commandId: "command_session",
+    expectedRevision: "0",
+    workspaceId: "workspace_01",
+  } as const;
+
+  it("takes a gateway connection with an executor and an optional model", () => {
+    const value = {
+      ...base,
+      connectionId: "connection_gw",
+      executor: "codex-cli",
+      model: "openai/gpt-5-codex",
+    } as const;
+    expect(sessionCreateParametersSchema.parse(value)).toEqual(value);
+    expect(modelId.parse("claude-sonnet-4-5@20250929")).toBe(
+      "claude-sonnet-4-5@20250929",
+    );
+  });
+
+  it("refuses a model without a connection and a definition beside an executor", () => {
+    [
+      { ...base, executor: "claude-code", model: "claude-sonnet-4-5" },
+      { ...base, model: "claude-sonnet-4-5" },
+      {
+        ...base,
+        connectionId: "connection_gw",
+        definitionRef: {
+          contentDigest: `sha256:${"a".repeat(64)}`,
+          key: "coder",
+          version: "1",
+        },
+      },
+      {
+        ...base,
+        connectionId: "connection_gw",
+        executor: "claude-code",
+        model: 'x"; rm -rf /',
+      },
+    ].forEach((value) => {
+      expect(sessionCreateParametersSchema.safeParse(value).success).toBe(
+        false,
+      );
+    });
+  });
+});
