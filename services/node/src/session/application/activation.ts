@@ -1,7 +1,10 @@
 import { Effect } from "effect";
 
 import { preflightAgentPermissions } from "../../agent/index.js";
-import type { ExecutorRuntimes } from "../../harness/conversation/index.js";
+import type {
+  ActivationPreparation,
+  ExecutorRuntimes,
+} from "../../harness/conversation/index.js";
 import type {
   PiManagedRuntimeService,
   PiManagedSessionBinding,
@@ -22,11 +25,14 @@ export type SessionActivationRuntime = {
   readonly stateDirectory?: string;
 };
 
-/** Prepares a coding Session's worktree before its runtime opens. */
+/**
+ * Prepares a coding Session's worktree before its runtime opens and answers
+ * the worker Skills it injected.
+ */
 export type SessionWorktreePreparation = {
   readonly prepare: (
     sessionId: string,
-  ) => Effect.Effect<void, NodeRuntimeError>;
+  ) => Effect.Effect<ActivationPreparation, NodeRuntimeError>;
 };
 
 export type SessionActivationServices = {
@@ -215,7 +221,9 @@ const executorUnavailable = () =>
 const worktreePreparation = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
-): { readonly prepare?: Effect.Effect<void, NodeRuntimeError> } => {
+): {
+  readonly prepare?: Effect.Effect<ActivationPreparation, NodeRuntimeError>;
+} => {
   if (activation.access === "read") return {};
   return {
     prepare:

@@ -65,6 +65,7 @@ export {
 } from "./spawn.js";
 export {
   type ArchiveSessionInput,
+  type InjectedSkill,
   makeSessionWorktreeStore,
   sessionArchiveResultFromCommand,
   type SessionArchiveSnapshot,

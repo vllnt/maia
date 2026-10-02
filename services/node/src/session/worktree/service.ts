@@ -7,6 +7,7 @@ import { Duration, Effect, Schedule } from "effect";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type {
   CreateSessionWorktree,
+  InjectedSkill,
   SessionArchiveSnapshot,
   SessionWorktreeRecord,
 } from "../storage/index.js";
@@ -33,10 +34,16 @@ export type SessionWorktreeService = {
   readonly diff: (
     parameters: SessionDiffParameters,
   ) => Effect.Effect<SessionDiffResult, NodeRuntimeError>;
-  /** Runs the one-time Project setup before a coding Session's first launch. */
+  /**
+   * Before each launch: the one-time Project setup, then the worker Skills,
+   * answering the Skills injected.
+   */
   readonly prepare: (
     sessionId: string,
-  ) => Effect.Effect<void, NodeRuntimeError>;
+  ) => Effect.Effect<
+    { readonly skills: readonly InjectedSkill[] },
+    NodeRuntimeError
+  >;
   readonly pruneAfter: Effect.Effect<string>;
   /** Removes archived worktrees whose delay has passed; answers the count. */
   readonly pruneDue: Effect.Effect<number>;

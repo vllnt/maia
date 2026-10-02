@@ -38,16 +38,27 @@ import type {
   RuntimeSessionObservation,
 } from "./observation.js";
 
+/** What a launch's preparation gave the runtime: the Skills injected. */
+export type ActivationPreparation = {
+  readonly skills: readonly {
+    readonly digest: string;
+    readonly name: string;
+  }[];
+};
+
+const noPreparation: ActivationPreparation = { skills: [] };
+
 /**
  * Activation fields every runtime shares; each runtime adds its own selection.
  * `prepare` runs once before the runtime opens, inside the activation fiber,
- * such as a coding Session's Project setup.
+ * such as a coding Session's Project setup and worker Skills; the runtime
+ * opens with its result.
  */
 export type ConversationActivation = Omit<
   PiManagedSessionActivationInput,
   "provider"
 > & {
-  readonly prepare?: Effect.Effect<void, NodeRuntimeError>;
+  readonly prepare?: Effect.Effect<ActivationPreparation, NodeRuntimeError>;
 };
 
 /** Terminal outcome of one accepted prompt, already mapped to Node errors. */
@@ -90,6 +101,8 @@ export type ConversationRuntimeApplication<
     readonly activation: TActivation;
     /** Where the adapter reports its native items, when the Node streams them. */
     readonly items?: SessionItemSink;
+    /** What the activation's `prepare` step gave this launch. */
+    readonly preparation?: ActivationPreparation;
   }) => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>;
   /** Stable name for supervision logs. */
   readonly runtimeName: string;
@@ -681,11 +694,12 @@ const serviceFor = <TActivation extends ConversationActivation>(
   activateSession: (activation: TActivation) =>
     schedule(state, activation, {
       open: (items) =>
-        (activation.prepare ?? Effect.void).pipe(
-          Effect.andThen(
+        (activation.prepare ?? Effect.succeed(noPreparation)).pipe(
+          Effect.flatMap((preparation) =>
             application.openConversation({
               activation,
               ...(items === undefined ? {} : { items }),
+              preparation,
             }),
           ),
         ),

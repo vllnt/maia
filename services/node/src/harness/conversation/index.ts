@@ -18,6 +18,7 @@ export {
   type RuntimeTurnObservation,
 } from "./observation.js";
 export {
+  type ActivationPreparation,
   type ConversationActivation,
   type ConversationPromptRun,
   type ConversationRuntimeApplication,

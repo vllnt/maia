@@ -10,6 +10,10 @@ import {
   makeConversationRuntimeService,
 } from "../../harness/conversation/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  MAIA_WORKER_SKILL,
+  WORKER_SKILL_WORKTREE_PATH,
+} from "../../worker-skill/index.js";
 import { executeSessionRequest } from "../application/index.js";
 import { sessionStartRequestDigest } from "../storage/record/index.js";
 
@@ -176,6 +180,7 @@ describe("coding Session worktrees", () => {
       baseRevision: fixture.head,
       branch: `maia/${session.workspaceId}`,
       setup: "none",
+      skills: [],
       state: "active",
     });
     const root = await worktreeRoot(fixture, session.workspaceId);
@@ -477,6 +482,93 @@ describe("coding Session worktrees", () => {
     expect(await readFile(join(root, ".env"), "utf8")).toBe("TOKEN=fixture\n");
   });
 
+  it("injects the maia-worker Skill before each launch, out of Git, and prunes with it", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    expect(session.worktree?.skills).toEqual([]);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    const skillPath = join(root, WORKER_SKILL_WORKTREE_PATH);
+    const injected = [
+      { digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" },
+    ];
+    expect(
+      await Effect.runPromise(fixture.service.prepare(session.id)),
+    ).toEqual({ skills: injected });
+    expect(await readFile(skillPath, "utf8")).toBe(MAIA_WORKER_SKILL.markdown);
+    expect(await runGit(root, ["status", "--porcelain"])).toBe("");
+    expect(await runGit(fixture.repository, ["status", "--porcelain"])).toBe(
+      "",
+    );
+    await writeFile(skillPath, "a worker rewrote it\n", "utf8");
+    await Effect.runPromise(fixture.service.prepare(session.id));
+    expect(await readFile(skillPath, "utf8")).toBe(MAIA_WORKER_SKILL.markdown);
+    const exclude = await readFile(
+      join(fixture.repository, ".git/info/exclude"),
+      "utf8",
+    );
+    expect(
+      exclude
+        .split("\n")
+        .filter((line) => line === "/.agents/skills/maia-worker/"),
+    ).toHaveLength(1);
+    const { session: shown } = await Effect.runPromise(
+      fixture.database.showSession(session.id),
+    );
+    expect(shown.worktree?.skills).toEqual(injected);
+    await writeFile(join(root, "work.txt"), "done\n", "utf8");
+    expect(await runGit(root, ["status", "--porcelain"])).toBe("?? work.txt\n");
+    await archive(fixture, session.id, session.revision);
+    const tree = await runGit(fixture.repository, [
+      "ls-tree",
+      "-r",
+      "--name-only",
+      session.worktree?.branch ?? "",
+    ]);
+    expect(tree).toContain("work.txt");
+    expect(tree).not.toContain(".agents");
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(1);
+    expect(await exists(root)).toBe(false);
+  });
+
+  it("leaves the Skill out where the Project turned it off", async () => {
+    const fixture = await fixtureWith({
+      config: { schemaVersion: 1, workerSkills: false },
+    });
+    const session = await createCoding(fixture);
+    expect(session.worktree).not.toHaveProperty("skills");
+    expect(
+      await Effect.runPromise(fixture.service.prepare(session.id)),
+    ).toEqual({ skills: [] });
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    expect(await exists(join(root, ".agents"))).toBe(false);
+    const { session: shown } = await Effect.runPromise(
+      fixture.database.showSession(session.id),
+    );
+    expect(shown.worktree).not.toHaveProperty("skills");
+  });
+
+  it("never overwrites a Skill the repository tracks at the same path", async () => {
+    const fixture = await fixtureWith({
+      committed: [
+        ...committed,
+        [WORKER_SKILL_WORKTREE_PATH, "the repository's own\n"],
+      ],
+    });
+    const session = await createCoding(fixture);
+    expect(
+      await Effect.runPromise(fixture.service.prepare(session.id)),
+    ).toEqual({ skills: [] });
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    expect(await readFile(join(root, WORKER_SKILL_WORKTREE_PATH), "utf8")).toBe(
+      "the repository's own\n",
+    );
+    expect(await runGit(root, ["status", "--porcelain"])).toBe("");
+    const { session: shown } = await Effect.runPromise(
+      fixture.database.showSession(session.id),
+    );
+    expect(shown.worktree?.skills).toEqual([]);
+  });
+
   it("never runs Git through a re-pointed Git link, whose config could run a filter", async () => {
     const fixture = await fixtureWith();
     const { decoy, sentinel } = await makeFilterDecoy();
@@ -497,7 +589,8 @@ describe("coding Session worktrees", () => {
     ).rejects.toMatchObject({ code: "repository_invalid" });
     await expect(
       Effect.runPromise(fixture.service.prepare(session.id)),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ skills: [] });
+    expect(await exists(join(root, WORKER_SKILL_WORKTREE_PATH))).toBe(false);
     expect(await exists(sentinel)).toBe(false);
     expect(await runGit(decoy, ["rev-list", "--count", "--all"])).toBe("1\n");
   });

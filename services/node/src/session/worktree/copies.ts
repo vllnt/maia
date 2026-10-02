@@ -6,7 +6,18 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import {
+  MAIA_WORKER_SKILL,
+  WORKER_SKILL_EXCLUDE_PATTERN,
+  WORKER_SKILL_WORKTREE_PATH,
+} from "../../worker-skill/index.js";
+import type { InjectedSkill, SessionWorktreeRecord } from "../storage/index.js";
 
+import {
+  gitFor,
+  requireLiveWorktree,
+  type SessionWorktreeServiceInput,
+} from "./context.js";
 import { pathKind, readRegularFile, writeNewFile } from "./files.js";
 import { isIgnoredPath, type SessionGit } from "./git.js";
 import { sessionWorktreePolicy } from "./policy.js";
@@ -169,3 +180,111 @@ export const writeCopies = (
   Effect.forEach(sources, (source) => writeCopy(worktreeRoot, source), {
     discard: true,
   });
+
+const SKILL_FILE_MODE = 0o644;
+const skillBytes = new TextEncoder().encode(MAIA_WORKER_SKILL.markdown);
+
+const notWritten = (reason: string): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "path_invalid",
+    `The maia-worker Skill was not injected: ${reason}`,
+  );
+
+/**
+ * Adds the Skill folder to the repository's `info/exclude`, which Git reads
+ * for every worktree of the repository, once; Git metadata is the Node's,
+ * never a worker's.
+ */
+const appendExclude = Effect.fn("SessionWorktree.excludeWorkerSkill")(
+  function* (fileSystem: FileSystem.FileSystem, gitCommonDirectory: string) {
+    const directory = join(gitCommonDirectory, "info");
+    const path = join(directory, "exclude");
+    const current = yield* fileSystem
+      .readFileString(path)
+      .pipe(Effect.catch(() => Effect.succeed("")));
+    if (current.split("\n").includes(WORKER_SKILL_EXCLUDE_PATTERN)) return;
+    const separator = current === "" || current.endsWith("\n") ? "" : "\n";
+    yield* fileSystem.makeDirectory(directory, { recursive: true });
+    yield* fileSystem.writeFileString(
+      path,
+      `${current}${separator}# Maia: the worker Skill of coding Sessions\n${WORKER_SKILL_EXCLUDE_PATTERN}\n`,
+    );
+  },
+);
+
+const ensureExcluded = (
+  fileSystem: FileSystem.FileSystem,
+  gitCommonDirectory: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  appendExclude(fileSystem, gitCommonDirectory).pipe(
+    Effect.mapError(() => notWritten("the repository's info/exclude.")),
+  );
+
+/**
+ * Writes the Skill at its worktree path without following a link: the same
+ * bytes stay, and a fresh copy replaces anything else a worker left there.
+ */
+const writeSkill = Effect.fn("SessionWorktree.writeWorkerSkill")(function* (
+  fileSystem: FileSystem.FileSystem,
+  worktreeRoot: string,
+) {
+  yield* makeRealFolders(worktreeRoot, WORKER_SKILL_WORKTREE_PATH).pipe(
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+  );
+  const target = join(worktreeRoot, WORKER_SKILL_WORKTREE_PATH);
+  const kind = yield* pathKind(target);
+  if (kind === "file") {
+    const existing = yield* readRegularFile(target, 64 * 1024);
+    if (Option.isSome(existing) && sameBytes(existing.value, skillBytes))
+      return;
+  }
+  if (kind === "file" || kind === "symlink")
+    yield* fileSystem
+      .remove(target)
+      .pipe(Effect.mapError(() => notWritten("an old copy stays.")));
+  else if (kind !== "missing")
+    return yield* Effect.fail(notWritten("its path is not a file."));
+  yield* writeNewFile(target, skillBytes, SKILL_FILE_MODE);
+});
+
+const inject = Effect.fn("SessionWorktree.injectWorkerSkill")(function* (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+) {
+  const worktree = yield* requireLiveWorktree(input, record.workspaceId);
+  yield* ensureExcluded(input.fileSystem, worktree.gitCommonDirectory);
+  const git = gitFor(
+    input,
+    { workspaceId: record.workspaceId },
+    worktree.gitDirectory,
+  );
+  if (
+    !(yield* isIgnoredPath(git, worktree.rootPath, WORKER_SKILL_WORKTREE_PATH))
+  )
+    return yield* Effect.fail(
+      notWritten("the repository tracks or re-includes its path."),
+    );
+  yield* writeSkill(input.fileSystem, worktree.rootPath);
+  return [
+    { digest: MAIA_WORKER_SKILL.digest, name: MAIA_WORKER_SKILL.name },
+  ] satisfies readonly InjectedSkill[];
+});
+
+/**
+ * Puts the `maia-worker` Skill in a coding Session's worktree before each
+ * launch, where Codex, Pi and Cursor read project Skills, kept out of Git.
+ * A Project that turned worker Skills off gets none. When the Node cannot
+ * write the Skill without following a link or touching a tracked file, the
+ * launch goes on without it and the Node logs a warning.
+ */
+export const injectWorkerSkills = (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+): Effect.Effect<readonly InjectedSkill[]> =>
+  record.skills === undefined
+    ? Effect.succeed([])
+    : inject(input, record).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(error.message).pipe(Effect.as([])),
+        ),
+      );

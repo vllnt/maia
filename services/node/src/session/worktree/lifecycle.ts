@@ -12,6 +12,7 @@ import {
   requireRecord,
   type SessionWorktreeServiceInput,
 } from "./context.js";
+import { injectWorkerSkills } from "./copies.js";
 import { snapshotWorktree } from "./git.js";
 
 const setupUnavailable = () =>
@@ -65,9 +66,24 @@ const runSetup = Effect.fn("SessionWorktree.runSetup")(function* (
   });
 });
 
+const runPendingSetup = Effect.fn("SessionWorktree.runPendingSetup")(function* (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+) {
+  if (record.setup === "none" || record.setup === "succeeded") return;
+  const outcome = yield* Effect.result(runSetup(input, record));
+  yield* input.database.sessionWorktrees.recordSetup({
+    sessionId: record.sessionId,
+    state: outcome._tag === "Success" ? "succeeded" : "failed",
+  });
+  if (outcome._tag === "Failure") return yield* Effect.fail(outcome.failure);
+});
+
 /**
- * Runs the Project setup the Session recorded at creation, once, before its
- * first launch; a failed setup fails the launch and runs again on resume.
+ * Prepares each launch of a coding Session: the Project setup it recorded
+ * at creation runs once (a failure fails the launch and runs again on
+ * resume), then the worker Skills land in the worktree and the Node records them.
+ * Answers the Skills this launch injected.
  */
 export const prepareSessionWorktree = Effect.fn("SessionWorktree.prepare")(
   function* (input: SessionWorktreeServiceInput, sessionId: string) {
@@ -79,13 +95,14 @@ export const prepareSessionWorktree = Effect.fn("SessionWorktree.prepare")(
           "The coding Session has its archive already.",
         ),
       );
-    if (record.setup === "none" || record.setup === "succeeded") return;
-    const outcome = yield* Effect.result(runSetup(input, record));
-    yield* input.database.sessionWorktrees.recordSetup({
-      sessionId,
-      state: outcome._tag === "Success" ? "succeeded" : "failed",
-    });
-    if (outcome._tag === "Failure") return yield* Effect.fail(outcome.failure);
+    yield* runPendingSetup(input, record);
+    const skills = yield* injectWorkerSkills(input, record);
+    if (record.skills !== undefined)
+      yield* input.database.sessionWorktrees.recordSkills({
+        sessionId,
+        skills,
+      });
+    return { skills };
   },
 );
 
