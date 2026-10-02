@@ -149,6 +149,7 @@ const request = (): PiRpcProbeRequest => ({
     ["LANG"]: "C",
     ["LC_ALL"]: "C",
     ["NO_COLOR"]: "1",
+    ["NODE_DISABLE_COMPILE_CACHE"]: "1",
     ["PI_CODING_AGENT_DIR"]: "/private/tmp/maia-pi-native/agent",
     ["PI_CODING_AGENT_SESSION_DIR"]: "/private/tmp/maia-pi-native/sessions",
     ["PI_OFFLINE"]: "1",

@@ -282,6 +282,9 @@ const buildEnvironment = (
     ["LANG"]: "C",
     ["LC_ALL"]: "C",
     ["NO_COLOR"]: "1",
+    // Pi 0.86.1 and later enable Node's compile cache, which would write V8
+    // code caches into the node-private temporary directory.
+    ["NODE_DISABLE_COMPILE_CACHE"]: "1",
     ["PI_CODING_AGENT_DIR"]: paths.agentDirectory,
     ["PI_CODING_AGENT_SESSION_DIR"]: paths.sessionDirectory,
     ["PI_OFFLINE"]: "1",

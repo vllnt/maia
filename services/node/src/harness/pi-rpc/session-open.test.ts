@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -146,5 +147,8 @@ describe("bundled Pi RPC session artifact", () => {
     expect(state.sessionId).not.toBe(sessionId);
     expect(state.isStreaming).toBe(false);
     expect(state.autoCompactionEnabled).toBe(false);
+    expect(
+      existsSync(join(plan.temporaryDirectory, "node-compile-cache")),
+    ).toBe(false);
   });
 });

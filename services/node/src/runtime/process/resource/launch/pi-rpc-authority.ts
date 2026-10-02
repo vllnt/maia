@@ -119,6 +119,7 @@ const piRpcEnvironmentKeys = new Set([
   "HOME",
   "LANG",
   "LC_ALL",
+  "NODE_DISABLE_COMPILE_CACHE",
   "NO_COLOR",
   "PI_CODING_AGENT_DIR",
   "PI_CODING_AGENT_SESSION_DIR",
@@ -138,6 +139,7 @@ const validPiRpcEnvironment = (
     keys.every((key) => piRpcEnvironmentKeys.has(key)) &&
     environment.LANG === "C" &&
     environment.LC_ALL === "C" &&
+    environment.NODE_DISABLE_COMPILE_CACHE === "1" &&
     environment.NO_COLOR === "1" &&
     environment.PI_CODING_AGENT_SESSION_DIR === sessionDirectory &&
     environment.PI_OFFLINE === "1" &&
