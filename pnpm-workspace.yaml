@@ -87,6 +87,12 @@ minimumReleaseAgeExclude:
   - "@effect/*"
   # Approved by the operator (2 Oct 2026): the operator's own packages.
   - "@vllnt/*"
+  # Approved by the operator (2 Oct 2026): official Pi packages from Earendil
+  # may be installed as soon as they are published.
+  - "@earendil-works/pi-*"
+  # Approved by the operator (2 Oct 2026): pi-coding-agent 1.0.0 requires
+  # chord ^1.0.0, published 1 Oct 2026; remove after 8 Oct 2026, 19:13 UTC.
+  - "@earendil-works/chord@1.0.0"
   # Approved by the operator (2 Oct 2026): @effect/platform-node-shared
   # 4.0.0 requires ws ^8.22.0, published 26 Sep 2026. This exact version
   # passes the 7-day wait on 3 Oct 2026 at 15:01 UTC; delete the entry then.
