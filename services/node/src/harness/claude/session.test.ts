@@ -460,6 +460,9 @@ describe("Claude Code Session conversation", () => {
     expect(coding?.sandbox).toEqual({
       allowUnsandboxedCommands: false,
       autoAllowBashIfSandboxed: true,
+      credentials: {
+        envVars: [{ mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" }],
+      },
       enabled: true,
       failIfUnavailable: true,
       filesystem: {

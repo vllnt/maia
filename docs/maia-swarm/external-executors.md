@@ -228,7 +228,8 @@ A coding Session (S5) writes code in a worktree of its own
   outside any `.git` by any case, and Bash in its sandbox: writes to the
   worktree and private temp only, no reads of user folders (`/Users`,
   `/home`, home), the Node's state (account roots), sibling worktrees or the
-  folder holding the repository, no network, never unsandboxed. A guard that
+  folder holding the repository, no network, never unsandboxed; on a gateway
+  Connection its commands never see `ANTHROPIC_AUTH_TOKEN`. A guard that
   cannot check a call refuses it. Paths starting with `~` are
   refused, because Claude expands them itself. Neither worker can read or
   write the repository's Git metadata, so Git commands that need it fail
@@ -272,9 +273,10 @@ A coding Session (S5) writes code in a worktree of its own
   link, that its `.git` file still names its own Git directory, and its own
   Git commands there (diff, snapshot, status, removal planning, checkpoint)
   pin that directory, so a worker cannot point Git at a configuration whose
-  filters or hooks would run as the Node. Known limit: `git worktree remove`
-  rechecks the worktree itself and rereads its `.git` file; pruning runs
-  only after the archive stopped the worker.
+  filters or hooks would run as the Node. `git worktree remove` rereads the
+  `.git` file itself, but refuses one that no longer points back to its Git
+  directory before it checks the worktree; pruning runs only after the
+  archive stopped the worker.
 - Integration (rebase, tests, merge, pull request) stays with a person.
 
 ## Coordinator plugin and `maia mcp`

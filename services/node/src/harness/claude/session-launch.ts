@@ -123,10 +123,11 @@ export const claudeSessionEnvironment = (input: {
 const USER_ROOTS = ["/Users", "/home", "/root", "/Volumes", "/mnt", "/media"];
 
 /**
- * The Bash sandbox of a coding worker: commands write to the worktree and
- * the Session's private temp and nowhere else, cannot read the user's home, the Node's
- * state (other accounts' roots) or sibling worktrees, reach no network, and
- * can never run outside the sandbox. Claude's own tools stay under the
+ * The Bash sandbox of a coding worker: commands write to the worktree and the
+ * Session's private temp and nowhere else, cannot read the user's home, the
+ * Node's state (other accounts' roots) or sibling worktrees, never see a
+ * gateway's bearer token (`ANTHROPIC_AUTH_TOKEN`), reach no network, and can
+ * never run outside the sandbox. Claude's own tools stay under the
  * PreToolUse guard instead.
  */
 export const claudeWorkerSandbox = (input: {
@@ -138,6 +139,7 @@ export const claudeWorkerSandbox = (input: {
   return {
     allowUnsandboxedCommands: false,
     autoAllowBashIfSandboxed: true,
+    credentials: { envVars: [{ mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" }] },
     enabled: true,
     failIfUnavailable: true,
     filesystem: {
