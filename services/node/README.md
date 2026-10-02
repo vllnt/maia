@@ -224,8 +224,8 @@ delta sent as an Agent SDK partial message through the Claude adapter:
 
 | Measure (S12c, Claude adapter)                    | Result                         |
 | ------------------------------------------------- | ------------------------------ |
-| Harness delta to CLI line, 1 streaming Session    | p50 18.6 ms, p95 33.9 ms (150) |
-| Harness delta to CLI line, 100 streaming Sessions | p50 17.4 ms, p95 35.7 ms (900) |
+| Harness delta to CLI line, 1 streaming Session    | p50 18.8 ms, p95 34.6 ms (150) |
+| Harness delta to CLI line, 100 streaming Sessions | p50 19.2 ms, p95 37.2 ms (900) |
 | Durable writes per streaming Session              | at most 2.55 per second        |
 
 Tests use deterministic clocks, identifiers, transports and disposable SQLite.
