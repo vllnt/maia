@@ -46,6 +46,14 @@ const decodeCountRow = Schema.decodeUnknownSync(countRowSchema);
 
 const newTurnId = (): string => `turn_${randomUUID().replaceAll("-", "")}`;
 
+/** What makes a Session that is not running take a turn. */
+const notRunningStep = (state: StoredSession["state"]): string => {
+  if (state === "idle") return "start it, then send the turn";
+  return state === "failed" || state === "stopped"
+    ? "resume it, then send the turn"
+    : "send the turn once it runs";
+};
+
 const requireRunningSession = (
   database: DatabaseSync,
   parameters: TurnSendParameters,
@@ -54,7 +62,7 @@ const requireRunningSession = (
   if (session.state !== "running") {
     throw makeNodeRuntimeError(
       "storage_conflict",
-      `The session is ${session.state}, not running: send the turn once it runs.`,
+      `The session is ${session.state}, not running: ${notRunningStep(session.state)}.`,
       true,
     );
   }

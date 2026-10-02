@@ -673,7 +673,14 @@ describe("durable turn interrupt commands", () => {
         expectedRevision: "3",
         turnId: turn.id,
       }),
-    ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_conflict",
+        message: expect.stringContaining(
+          "the session is now at revision 6 (an interrupt takes the session revision)",
+        ),
+      }),
+    );
     const created = interrupt(database, {
       commandId: "command_turn_interrupt_digest",
       expectedRevision: "6",

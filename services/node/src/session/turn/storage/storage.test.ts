@@ -362,6 +362,36 @@ describe("durable session turns", () => {
     ).toEqual({ value: 1 });
   });
 
+  it("tells how to make a Session that is not running take a turn", () => {
+    const parameters = {
+      commandId: "command_session_create_idle",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    const idle = createSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionCreateRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    ).session.id;
+    expect(() =>
+      send(database, {
+        commandId: "command_turn_idle",
+        expectedRevision: "1",
+        sessionId: idle,
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_conflict",
+        message:
+          "The session is idle, not running: start it, then send the turn.",
+      }),
+    );
+  });
+
   it("rejects stale revisions and changed replays without partial writes", () => {
     expect(() =>
       send(database, {
@@ -370,7 +400,12 @@ describe("durable session turns", () => {
         sessionId,
       }),
     ).toThrow(
-      expect.objectContaining({ code: "storage_conflict", retryable: true }),
+      expect.objectContaining({
+        code: "storage_conflict",
+        message:
+          "The session revision changed before the turn was accepted: it is now 3; retry at that revision with the same command id.",
+        retryable: true,
+      }),
     );
     const created = send(database, {
       commandId: "command_turn_digest",
