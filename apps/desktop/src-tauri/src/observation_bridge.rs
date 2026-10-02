@@ -53,7 +53,7 @@ pub struct ObservationRegistry {
 }
 
 impl ObservationRegistry {
-    fn start<F>(&self, subscription_id: String, relay: F) -> Result<(), BridgeError>
+    pub(crate) fn start<F>(&self, subscription_id: String, relay: F) -> Result<(), BridgeError>
     where
         F: Future<Output = ()> + Send + 'static,
     {
@@ -77,7 +77,7 @@ impl ObservationRegistry {
         Ok(())
     }
 
-    fn cancel(&self, subscription_id: &str) {
+    pub(crate) fn cancel(&self, subscription_id: &str) {
         if let Ok(mut tasks) = self.tasks.lock() {
             if let Some(task) = tasks.remove(subscription_id) {
                 task.abort();
@@ -86,7 +86,7 @@ impl ObservationRegistry {
     }
 }
 
-fn denied(message: &'static str) -> BridgeError {
+pub(crate) fn denied(message: &'static str) -> BridgeError {
     BridgeError::new(BridgeErrorReason::RequestDenied, message)
 }
 
@@ -138,7 +138,7 @@ pub(crate) fn authenticate(
 
 /// Opens the loopback observation socket: exact host, path and subprotocol,
 /// no browser `Origin`, as the Node requires.
-async fn connect(
+pub(crate) async fn connect(
     port: u16,
     path: &str,
 ) -> Result<
@@ -160,7 +160,7 @@ async fn connect(
 
 /// Sends the subscription, then forwards bounded text frames until the Node,
 /// the renderer or the transport ends the stream.
-async fn relay<S>(mut socket: S, message: String, mut emit: impl FnMut(RelayEvent) -> bool)
+pub(crate) async fn relay<S>(mut socket: S, message: String, mut emit: impl FnMut(RelayEvent) -> bool)
 where
     S: Stream<Item = Result<Message, WsError>> + Sink<Message> + Unpin,
 {

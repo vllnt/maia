@@ -5,6 +5,7 @@ mod node_methods;
 mod observation_bridge;
 mod os_microphone;
 mod renderer_origin;
+mod session_attach;
 mod voice_bridge;
 
 use tauri::Manager;
@@ -17,6 +18,7 @@ pub fn run() {
         .manage(node_lifecycle::NodeLifecycle::new(&profile))
         .manage(voice_bridge::DesktopVoiceContext::discover())
         .manage(observation_bridge::ObservationRegistry::default())
+        .manage(session_attach::AttachRegistry::default())
         .manage(native_confirmation::NativeConfirmationGate::default())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -36,6 +38,8 @@ pub fn run() {
             node_lifecycle::node_lifecycle_start,
             observation_bridge::observation_subscribe,
             observation_bridge::observation_cancel,
+            session_attach::session_attach,
+            session_attach::session_detach,
             voice_bridge::voice_realtime_token,
             os_microphone::microphone_permission
         ])

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "The local Maia renderer may use only the bounded credential-bearing local-node transport, the native Node observation relay, short-lived realtime voice token minting, and OS microphone permission.",
+  "description": "The local Maia renderer may use only the bounded credential-bearing local-node transport, the native Node observation and Session attach relays, short-lived realtime voice token minting, and OS microphone permission.",
   "windows": ["main"],
   "platforms": ["linux", "macOS"],
   "permissions": [
@@ -12,6 +12,8 @@
     "allow-node-lifecycle-start",
     "allow-observation-subscribe",
     "allow-observation-cancel",
+    "allow-session-attach",
+    "allow-session-detach",
     "allow-voice-realtime-token",
     "allow-microphone-permission"
   ]

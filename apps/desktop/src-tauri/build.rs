@@ -43,6 +43,8 @@ fn main() {
             "node_lifecycle_start",
             "observation_subscribe",
             "observation_cancel",
+            "session_attach",
+            "session_detach",
             "voice_realtime_token",
             "microphone_permission",
         ]),

@@ -90,6 +90,8 @@ const DESKTOP_COMMANDS = [
   "node_lifecycle_start",
   "observation_subscribe",
   "observation_cancel",
+  "session_attach",
+  "session_detach",
   "voice_realtime_token",
   "microphone_permission",
 ];
@@ -104,6 +106,7 @@ const desktopRustSources = () =>
     "src/native_confirmation.rs",
     "src/node_lifecycle.rs",
     "src/observation_bridge.rs",
+    "src/session_attach.rs",
     "src/voice_bridge.rs",
     "src/os_microphone.rs",
   ]
