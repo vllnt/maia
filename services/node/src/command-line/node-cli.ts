@@ -147,7 +147,8 @@ ${commandLines}
 
 Desktop-local lifecycle, readiness, status, and shutdown are implemented.
 A remote Node runs as a systemd user service reached over the SSH stdio
-bridge; it never listens beyond loopback.
+bridge; it never listens beyond loopback. A local background service remains
+planned and unavailable.
 `;
 };
 
