@@ -216,8 +216,9 @@ export const writeT3Database = async (
 };
 
 /**
- * A scripted `codex app-server`: answers `initialize`, `thread/list` and
- * `thread/read` from a JSON file of threads and items, and logs each request.
+ * A scripted `codex app-server`: answers `initialize`, `thread/list`,
+ * `thread/read` and `thread/turns/list` (one item per turn page) from a JSON
+ * file of threads and items, and logs each request.
  */
 export const CODEX_DRIVER_SOURCE = `
 import { appendFileSync, readFileSync } from "node:fs";
@@ -240,6 +241,12 @@ process.stdin.on("data", (chunk) => {
       const page = threads.slice(offset, offset + message.params.limit);
       const next = offset + page.length < threads.length ? String(offset + page.length) : null;
       send({ id: message.id, result: { data: page, nextCursor: next } });
+    } else if (message.method === "thread/turns/list") {
+      const all = items[message.params.threadId] ?? [];
+      const offset = Number(message.params.cursor ?? "0");
+      const turns = all.slice(offset, offset + 1).map((item, index) => ({ id: "turn_" + (offset + index), items: [item] }));
+      const next = offset + 1 < all.length ? String(offset + 1) : null;
+      send({ id: message.id, result: { data: turns, nextCursor: next } });
     } else if (message.method === "thread/read") {
       const thread = threads.find((value) => value.id === message.params.threadId);
       if (thread === undefined) {
@@ -269,6 +276,7 @@ const codexThreadDefaults = {
 /** One Codex thread as `thread/list` answers it. */
 export const codexThread = (input: {
   readonly cwd: string;
+  readonly historyMode?: "legacy" | "paginated";
   readonly id: string;
   readonly originator?: string;
   readonly parentThreadId?: string;
@@ -279,6 +287,9 @@ export const codexThread = (input: {
   ...codexThreadDefaults,
   createdAt: input.updatedAt - 60,
   cwd: input.cwd,
+  ...(input.historyMode === undefined
+    ? {}
+    : { historyMode: input.historyMode }),
   id: input.id,
   originator: input.originator ?? "codex_cli_rs",
   ...(input.parentThreadId === undefined

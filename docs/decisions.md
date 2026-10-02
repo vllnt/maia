@@ -1718,8 +1718,21 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   for liveness (Maia has no identity-bound process helper and never signals
   processes it did not launch); applying T3 settings (no Maia owner exists).
 - **Consequences:** a stale Claude pid record after a crash reads as live and
-  blocks adoption until Claude cleans it. Codex adoption depends on a
-  person's attestation. Resuming an adopted Session does not recheck
-  liveness. Migration 49 adds `session_adoptions` and `discovery_previews`.
+  blocks adoption until Claude cleans it; an unreadable record refuses
+  adoption rather than reading as ended. Codex adoption depends on a
+  person's attestation. Every resume of an adopted Session rechecks the same
+  liveness evidence and refuses with `adoption_refused` while another client
+  runs it. Migration 49 adds `session_adoptions` and `discovery_previews`.
+  - A Codex scan writes no thread state but is not write-free. On a copy of
+    `state_5.sqlite` in a temporary `CODEX_HOME`, `codex` 0.160 `thread/list`
+    left the database byte-identical with an empty WAL and created no rollout
+    file, yet app-server startup appended to its own `logs_2.sqlite`, opened
+    its goals, memories and queue databases and synchronized bundled system
+    Skills. On the live `~/.codex` those files already exist, so a scan adds
+    log rows; concurrent Codex use changed every watched file within 20
+    seconds, so live snapshots cannot attribute smaller effects.
+  - History reads page paginated Codex threads through `thread/turns/list`;
+    legacy threads keep `thread/read` with turns, which Codex deprecates only
+    for paginated threads.
 - **Links:** [vendor executors](./maia-swarm/external-executors.md),
   [CLI](./reference/cli.md), [roadmap S11](../ROADMAP.md).

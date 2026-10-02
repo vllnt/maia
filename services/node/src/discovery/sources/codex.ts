@@ -127,6 +127,23 @@ const decodeTurns = Schema.decodeUnknownEffect(
   decodeOptions,
 );
 
+const decodeMode = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    thread: Schema.Struct({
+      historyMode: nullable(Schema.Literals(["legacy", "paginated"])),
+    }),
+  }),
+  decodeOptions,
+);
+const decodeTurnPage = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    data: Schema.Array(Schema.Struct({ items: Schema.Array(Schema.Unknown) })),
+    nextCursor: nullable(Schema.String),
+  }),
+  decodeOptions,
+);
+const MAXIMUM_TURN_PAGES = 50;
+
 const invalidAnswer = () =>
   makeNodeRuntimeError(
     "configuration_invalid",
@@ -305,20 +322,78 @@ const showThread = (channel: CodexSessionChannel, threadId: string) =>
     ),
   );
 
+const turnPage = (
+  channel: CodexSessionChannel,
+  threadId: string,
+  cursor: string | undefined,
+) =>
+  channel
+    .request({
+      budget: HISTORY_BUDGET,
+      method: "thread/turns/list",
+      params: {
+        ...(cursor === undefined ? {} : { cursor }),
+        itemsView: "full",
+        limit: 100,
+        sortDirection: "asc",
+        threadId,
+      },
+    })
+    .pipe(Effect.flatMap(decodeTurnPage), Effect.mapError(schemaFailure));
+
+type TurnPages = {
+  readonly cursor?: string;
+  readonly items: readonly unknown[];
+  readonly page: number;
+};
+
+/** A paginated thread's turns, oldest first, with every item. */
+const turnPages = (
+  channel: CodexSessionChannel,
+  threadId: string,
+  state: TurnPages,
+): Effect.Effect<readonly unknown[], NodeRuntimeError> =>
+  turnPage(channel, threadId, state.cursor).pipe(
+    Effect.flatMap((answer) => {
+      const items = [
+        ...state.items,
+        ...answer.data.flatMap((turn) => turn.items),
+      ];
+      const cursor = answer.nextCursor ?? undefined;
+      const page = state.page + 1;
+      return cursor === undefined || page >= MAXIMUM_TURN_PAGES
+        ? Effect.succeed(items)
+        : turnPages(channel, threadId, { cursor, items, page });
+    }),
+  );
+
+/**
+ * Paginated threads page through `thread/turns/list`; a legacy thread has no
+ * pages, so `thread/read` hydrates its turns, which Codex supports for it.
+ */
+const threadItems = (channel: CodexSessionChannel, threadId: string) =>
+  readThread(channel, threadId, false).pipe(
+    Effect.flatMap(decodeMode),
+    Effect.mapError(schemaFailure),
+    Effect.flatMap(({ thread }) =>
+      thread.historyMode === "paginated"
+        ? turnPages(channel, threadId, { items: [], page: 0 })
+        : readThread(channel, threadId, true).pipe(
+            Effect.flatMap(decodeTurns),
+            Effect.map((answer) =>
+              answer.thread.turns.flatMap((turn) => turn.items),
+            ),
+            Effect.mapError(schemaFailure),
+          ),
+    ),
+  );
+
 /** Codex threads through `codex app-server`, on the system-default account root. */
 export const makeCodexThreadStore = (
   dependencies: CodexDiscoveryDependencies,
 ): CodexThreadStore => ({
   items: (threadId) =>
-    withChannel(dependencies, (channel) =>
-      readThread(channel, threadId, true).pipe(
-        Effect.flatMap(decodeTurns),
-        Effect.map((answer) =>
-          answer.thread.turns.flatMap((turn) => turn.items),
-        ),
-        Effect.mapError(schemaFailure),
-      ),
-    ),
+    withChannel(dependencies, (channel) => threadItems(channel, threadId)),
   list: (since) =>
     withChannel(dependencies, (channel) =>
       listPages(channel, since, { maiaOwned: 0, page: 0, raw: [] }),

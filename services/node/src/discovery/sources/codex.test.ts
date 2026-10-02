@@ -49,6 +49,12 @@ beforeAll(async () => {
     codexThread({ cwd: "/work/app", id: "thread_user", updatedAt: now }),
     codexThread({
       cwd: "/work/app",
+      historyMode: "paginated",
+      id: "thread_paged",
+      updatedAt: now - 5,
+    }),
+    codexThread({
+      cwd: "/work/app",
       id: "thread_voice",
       threadSource: "voice_chat",
       updatedAt: now - 10,
@@ -91,6 +97,10 @@ beforeAll(async () => {
         { id: "i2", text: "Done.", type: "agentMessage" },
       ],
     ],
+    [
+      "thread_paged",
+      ["p1", "p2", "p3"].map((id) => ({ id, text: id, type: "agentMessage" })),
+    ],
   ]);
   await writeFile(
     join(root, "threads.json"),
@@ -108,6 +118,7 @@ describe("Codex threads through app-server", () => {
     const listing = await Effect.runPromise(codex.list((now - 1000) * 1000));
     expect(listing.threads.map((thread) => thread.id)).toEqual([
       "thread_user",
+      "thread_paged",
       "thread_voice",
     ]);
     expect(listing).toMatchObject({ maiaOwned: 1, subagent: 2 });
@@ -132,7 +143,7 @@ describe("Codex threads through app-server", () => {
   it("pages until threads fall outside the window", async () => {
     const codex = await store();
     const listing = await Effect.runPromise(codex.list(0));
-    expect(listing.threads).toHaveLength(62);
+    expect(listing.threads).toHaveLength(63);
   });
 
   it("shows a user thread, hides workers and unknown ids, and reads items", async () => {
@@ -143,5 +154,23 @@ describe("Codex threads through app-server", () => {
     expect(await Effect.runPromise(codex.show("missing"))).toBeUndefined();
     const items = await Effect.runPromise(codex.items("thread_user"));
     expect(items).toHaveLength(2);
+  });
+
+  it("pages a paginated thread through thread/turns/list, oldest first", async () => {
+    const codex = await store();
+    const items = await Effect.runPromise(codex.items("thread_paged"));
+    expect(items).toMatchObject([{ id: "p1" }, { id: "p2" }, { id: "p3" }]);
+    const log = await readFile(join(root, "driver.log"), "utf8");
+    const pages = log
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { method: string; params: unknown })
+      .filter((request) => request.method === "thread/turns/list");
+    expect(pages).toHaveLength(3);
+    expect(pages[0]?.params).toMatchObject({
+      itemsView: "full",
+      sortDirection: "asc",
+      threadId: "thread_paged",
+    });
   });
 });
