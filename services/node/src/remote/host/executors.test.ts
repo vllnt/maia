@@ -261,7 +261,7 @@ describe("the user's private group", () => {
           'uid=$(id -u); p() { printf "%s=%s\\n" "$1" "$2"; }',
           STAT_SHIM,
           probeFunctions(),
-          upg === "own" ? "upg=$(id -g)" : 'upg=""',
+          upg === "own" ? `upg=$(stat -c %g -- '${directory}')` : 'upg=""',
           `w_ok '${directory}'`,
         ].join("\n"),
       ).status;
