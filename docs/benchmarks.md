@@ -213,10 +213,12 @@ A new field or meaning needs `maia.metrics/v2`.
 - **Per-platform metrics** across platforms: `not comparable`.
 - **Lost and new measurements:** an exact metric the base measured and the
   head cannot fails (`no longer measured`), so a broken collector or a
-  missing artifact cannot pass and become the next baseline. A new subject of
-  an exact metric the base measured (a new package's dependencies or pack)
-  is graded from zero against the same thresholds.
-- Other verdicts: `new` (a metric the base did not measure), `removed`,
+  missing artifact cannot pass and become the next baseline. A new package
+  is graded from zero on the per-package exact metrics (dependencies, npm
+  pack, tests), so adding a workspace package fails until a
+  `Metrics-Accepted` trailer gives the reason, as any new dependency does.
+- Other verdicts: `new` (a metric or subject the base did not measure, such
+  as a new protocol export), `removed`,
   `unavailable` (with both reasons) and `trend` for a metric the catalog no
   longer has.
 

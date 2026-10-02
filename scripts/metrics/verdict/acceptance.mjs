@@ -6,7 +6,7 @@ import { runRepositoryGit } from "../../lib/process.mjs";
  * the reason.
  *
  *     Metrics-Accepted: cli.standalone.bytes The hold command adds 2 KiB (S20)
- *     Metrics-Accepted: dependencies.production[@maiaos/cli] D-063 approved
+ *     Metrics-Accepted: dependencies.production[@maiaos/cli] The owner approved it (D-064)
  *
  * A metric without `[subject]` accepts every subject of that metric.
  */

@@ -94,7 +94,7 @@ const accepting = (key) =>
   verdict(
     { ...production, value: 4 },
     { ...production, value: 5 },
-    { acceptances: new Map([[key, "D-063"]]) },
+    { acceptances: new Map([[key, "an approved dependency"]]) },
   ).verdict;
 
 void test("a trailer with a subject accepts that subject alone", () => {
@@ -234,15 +234,19 @@ void test("fails an exact metric the head can no longer measure", () => {
   assert.equal(timing.verdict, "unavailable");
 });
 
-void test("grades a new package's dependencies from zero, and a new metric as new", () => {
+void test("grades a new package from zero, and other new measurements as new", () => {
+  const exportBytes = { metric: "protocol.declarations.bytes" };
   const rows = compareSnapshots({
     base: snapshot([
       { metric: "dependencies.production", subject: "@maiaos/cli", value: 4 },
+      { ...exportBytes, subject: ".", value: 1_030_529 },
     ]),
     head: snapshot([
       { metric: "dependencies.production", subject: "@maiaos/cli", value: 4 },
       { metric: "dependencies.production", subject: "@maiaos/new", value: 3 },
       { metric: "tests.files", subject: "@maiaos/new", value: 2 },
+      { ...exportBytes, subject: ".", value: 1_030_529 },
+      { ...exportBytes, subject: "./new-scope", value: 38_165 },
     ]),
     mode: "stored",
   });
@@ -250,8 +254,10 @@ void test("grades a new package's dependencies from zero, and a new metric as ne
     rows.map(({ key, verdict: result }) => [key, result]),
     [
       ["dependencies.production[@maiaos/new]", "fail"],
+      ["protocol.declarations.bytes[./new-scope]", "new"],
       ["tests.files[@maiaos/new]", "new"],
       ["dependencies.production[@maiaos/cli]", "unchanged"],
+      ["protocol.declarations.bytes[.]", "unchanged"],
     ],
   );
 });

@@ -234,18 +234,23 @@ const availableOutcome = ({
 };
 
 /**
- * The base of a measurement the head has and the base lacks. A new subject of an exact
- * metric the base measured (a new package's dependencies or pack) starts
- * from zero, so it meets the same thresholds as growth; anything else is new.
+ * The base of a measurement the head has and the base lacks. A new package
+ * of an exact per-package metric the base measured (its dependencies or its
+ * npm pack) starts from zero, so a new package's dependencies meet the same
+ * policy as new dependencies of an existing one. Any other new measurement,
+ * such as a new protocol export, is `new`.
  * @param {Measurement} head @param {boolean} baseHasMetric
  * @returns {Measurement | undefined}
  */
-const zeroBase = (head, baseHasMetric) =>
-  baseHasMetric &&
-  !isUnavailable(head) &&
-  findMetric(head.metric)?.noise === "exact"
+const zeroBase = (head, baseHasMetric) => {
+  const definition = findMetric(head.metric);
+  return baseHasMetric &&
+    !isUnavailable(head) &&
+    definition?.noise === "exact" &&
+    definition.subject === "package"
     ? { ...head, value: 0 }
     : undefined;
+};
 
 /**
  * @param {Readonly<{

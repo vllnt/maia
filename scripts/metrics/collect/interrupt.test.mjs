@@ -11,11 +11,16 @@ import {
 void test("turns a child that ended on Ctrl-C into an interruption", () => {
   throwIfInterrupted({});
   throwIfInterrupted({ signal: "SIGTERM" });
-  assert.throws(
-    () => {
-      throwIfInterrupted({ signal: "SIGINT" });
+  throwIfInterrupted({ status: 1 });
+  [{ signal: /** @type {const} */ ("SIGINT") }, { status: 130 }].forEach(
+    (result) => {
+      assert.throws(
+        () => {
+          throwIfInterrupted(result);
+        },
+        (error) => isInterruption(error),
+      );
     },
-    (error) => isInterruption(error),
   );
   assert.equal(isInterruption(new Error("other")), false);
 });

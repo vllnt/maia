@@ -15,7 +15,7 @@ void test("parses accepted metric keys with their reasons", () => {
   const accepted = parseAcceptances(
     [
       "cli.standalone.bytes The hold command adds 2 KiB (S20)",
-      "  dependencies.production[@maiaos/cli]   D-063 approved  ",
+      "  dependencies.production[@maiaos/cli]   Owner-approved dependency  ",
       "client.web.js.bytes",
       "not-a-metric reason",
       "",
@@ -25,7 +25,7 @@ void test("parses accepted metric keys with their reasons", () => {
     [...accepted],
     [
       ["cli.standalone.bytes", "The hold command adds 2 KiB (S20)"],
-      ["dependencies.production[@maiaos/cli]", "D-063 approved"],
+      ["dependencies.production[@maiaos/cli]", "Owner-approved dependency"],
     ],
   );
 });
