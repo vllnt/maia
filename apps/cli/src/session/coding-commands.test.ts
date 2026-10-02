@@ -1,0 +1,217 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { Effect } from "effect";
+
+import type { CliIo } from "../index.js";
+import { makeTestCli } from "../testing/cli.js";
+import {
+  absentNodeConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
+
+const at = "2026-10-02T12:00:00.000Z";
+const worktree = {
+  baseRef: "main",
+  baseRevision: "a".repeat(40),
+  branch: "maia/workspace_coder",
+  setup: "none",
+  state: "active",
+} as const;
+const session = {
+  createdAt: at,
+  executor: { connectionId: "connection_codex", kind: "codex-cli" },
+  id: "session_coder",
+  projectId: "project_app",
+  revision: "1",
+  schemaVersion: 4,
+  state: "idle",
+  updatedAt: at,
+  workspaceId: "workspace_coder",
+  workspaceRevision: "1",
+  worktree,
+} as const;
+const receipt = (method: string, revision: string) =>
+  ({
+    actorId: "actor_local_user",
+    aggregateRevision: revision,
+    commandId: "command_coder",
+    createdAt: at,
+    eventCursor: "4",
+    method,
+    receiptId: `receipt_${method}`,
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: session.id, type: "session" },
+    updatedAt: at,
+  }) as const;
+
+const diffResult = {
+  baseRevision: worktree.baseRevision,
+  branch: worktree.branch,
+  deletions: 1,
+  files: [
+    { deletions: 1, insertions: 2, path: "src/app.ts", status: "modified" },
+  ],
+  insertions: 2,
+  method: "session.diff",
+  sessionId: session.id,
+  totalFiles: 1,
+} as const;
+
+const archiveResult = {
+  archive: {
+    branch: worktree.branch,
+    branchRevision: "b".repeat(40),
+    pruneAfter: "2026-10-02T13:00:00.000Z",
+    snapshot: "committed",
+  },
+  delivery: "new",
+  method: "session.archive",
+  receipt: receipt("session.archive", "3"),
+  session: {
+    ...session,
+    revision: "3",
+    state: "stopped",
+    worktree: { ...worktree, state: "archived" },
+  },
+} as const;
+
+const runCoding = async (argv: readonly string[]) => {
+  const calls: (readonly [string, unknown])[] = [];
+  const output: string[] = [];
+  const dependencies = scriptedDependencies(absentNodeConnector, {
+    archiveSession: (input) =>
+      Effect.sync(() => {
+        calls.push(["archive", input]);
+        return { ok: true as const, value: archiveResult };
+      }),
+    createSession: (input) =>
+      Effect.sync(() => {
+        calls.push(["create", input]);
+        return {
+          ok: true as const,
+          value: {
+            delivery: "new" as const,
+            method: "session.create" as const,
+            receipt: receipt("session.create", "1"),
+            session,
+          },
+        };
+      }),
+    diffSession: (input) =>
+      Effect.sync(() => {
+        calls.push(["diff", input]);
+        return { ok: true as const, value: diffResult };
+      }),
+  });
+  const io: CliIo = {
+    stderr: (text) => output.push(text),
+    stdout: (text) => output.push(text),
+  };
+  const code = await makeTestCli(dependencies)(argv, "0.0.0", io);
+  return { calls, code, output: output.join("") };
+};
+
+void test("session create --base makes a coding Session in its own worktree", async () => {
+  const created = await runCoding([
+    "session",
+    "create",
+    "workspace_main",
+    "--executor",
+    "codex-cli",
+    "--base",
+    "release/1.2",
+    "--command-id",
+    "command_coder",
+  ]);
+  assert.equal(created.code, 0);
+  assert.deepEqual(created.calls, [
+    [
+      "create",
+      {
+        baseRef: "release/1.2",
+        commandId: "command_coder",
+        executor: "codex-cli",
+        workspaceId: "workspace_main",
+      },
+    ],
+  ]);
+  assert.equal(
+    created.output,
+    "session_coder\tconnection_codex\tworkspace_coder\tmaia/workspace_coder\n",
+  );
+});
+
+void test("session create --base refuses a reading Session and unsafe refs before transport", async () => {
+  const refused = await Promise.all(
+    [
+      ["--base", "main"],
+      ["--executor", "codex-cli", "--base", "../main"],
+      ["--executor", "codex-cli", "--base", "--upload-pack=x"],
+      ["--executor", "codex-cli", "--base", "main~1"],
+    ].map((options) =>
+      runCoding(["session", "create", "workspace_main", ...options]),
+    ),
+  );
+  assert.deepEqual(
+    refused.map((result) => [result.code, result.calls.length]),
+    refused.map(() => [64, 0]),
+  );
+});
+
+void test("session diff sends the Session and --stat, and lists each file", async () => {
+  const diffed = await runCoding(["session", "diff", session.id, "--stat"]);
+  assert.equal(diffed.code, 0);
+  assert.deepEqual(diffed.calls, [
+    ["diff", { sessionId: session.id, stat: true }],
+  ]);
+  assert.equal(
+    diffed.output,
+    "modified\t+2\t-1\tsrc/app.ts\ntotal\t+2\t-1\t1 files\n",
+  );
+  const json = await runCoding(["--json", "session", "diff", session.id]);
+  assert.deepEqual(json.calls, [
+    ["diff", { sessionId: session.id, stat: false }],
+  ]);
+  assert.deepEqual(JSON.parse(json.output).result, {
+    command: "session.diff",
+    result: diffResult,
+  });
+});
+
+void test("session archive sends the exact compare-and-set input", async () => {
+  const archived = await runCoding([
+    "session",
+    "archive",
+    session.id,
+    "--expected-revision",
+    "2",
+    "--command-id",
+    "command_archive",
+  ]);
+  assert.equal(archived.code, 0);
+  assert.deepEqual(archived.calls, [
+    [
+      "archive",
+      {
+        commandId: "command_archive",
+        expectedRevision: "2",
+        sessionId: session.id,
+      },
+    ],
+  ]);
+  assert.equal(
+    archived.output,
+    `session_coder\tstopped\t3\tmaia/workspace_coder\tcommitted\t2026-10-02T13:00:00.000Z\n`,
+  );
+  const missing = await Promise.all([
+    runCoding(["session", "archive", session.id]),
+    runCoding(["session", "archive", "--expected-revision", "2"]),
+    runCoding(["session", "diff"]),
+  ]);
+  assert.deepEqual(
+    missing.map((result) => [result.code, result.calls.length]),
+    missing.map(() => [64, 0]),
+  );
+});

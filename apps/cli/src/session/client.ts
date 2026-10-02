@@ -36,9 +36,12 @@ import {
 } from "../local-node/index.js";
 
 import { makeAgentPermissionCliClient } from "./agent-permission.js";
+import { makeCodingSessionClient } from "./coding-client.js";
 import { makeRelocateClient } from "./relocate-client.js";
 
 export type CreateSessionInput = {
+  /** A coding Session: its own worktree from this branch, tag or commit. */
+  readonly baseRef?: string;
   readonly commandId?: string;
   readonly connectionId?: string;
   readonly definitionRef?: SessionCreateParameters["definitionRef"];
@@ -100,6 +103,9 @@ export const makeSessionClient = (node: CliNodeOperations) => {
           ...(input.model === undefined ? {} : { model: input.model }),
           ...(input.role === undefined ? {} : { role: input.role }),
           workspaceId: input.workspaceId,
+          ...(input.baseRef === undefined
+            ? {}
+            : { worktree: { baseRef: input.baseRef } }),
         },
         sessionCreateParametersSchema,
         (client, parameters, options) =>
@@ -291,5 +297,6 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     stopSession,
     ...makeRelocateClient(node),
     ...makeAgentPermissionCliClient(node),
+    ...makeCodingSessionClient(node),
   };
 };

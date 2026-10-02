@@ -21,7 +21,9 @@ import {
   runLedgerTaskListParametersSchema,
   runLedgerTaskSettleParametersSchema,
   runLedgerTaskShowParametersSchema,
+  sessionArchiveParametersSchema,
   sessionCreateParametersSchema,
+  sessionDiffParametersSchema,
   sessionEventsListParametersSchema,
   sessionListParametersSchema,
   sessionObserveParametersSchema,
@@ -206,9 +208,21 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     ),
   ],
   [
+    "session.archive",
+    validated(sessionArchiveParametersSchema, (client, parameters, options) =>
+      client.archiveSession(parameters, options),
+    ),
+  ],
+  [
     "session.create",
     validated(sessionCreateParametersSchema, (client, parameters, options) =>
       client.createSession(parameters, options),
+    ),
+  ],
+  [
+    "session.diff",
+    validated(sessionDiffParametersSchema, (client, parameters, options) =>
+      client.diffSession(parameters, options),
     ),
   ],
   [

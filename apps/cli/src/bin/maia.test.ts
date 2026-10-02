@@ -53,8 +53,8 @@ const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
 // login adds two entries (login/gateway); the S19 Run ledger adds twelve
-// entries; S18 Project guards add eight (client, commands, input, output).
-const SLICE_ENTRY_DELTA = 126;
+// entries; S18 Project guards add eight (client, commands, input, output); S5 coding Sessions add six.
+const SLICE_ENTRY_DELTA = 132;
 // R0a source organization: the scope entry files (index.js and index.d.ts)
 // that cross-scope imports load add 60 entries and 784 standalone bytes; the
 // S18 project-guard scope and its output entry add four.
@@ -379,7 +379,7 @@ void test("keeps Node clients off the startup and help paths", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 148);
+  assert.equal(HELP_USAGE.length, 150);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -395,7 +395,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    148,
+    150,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

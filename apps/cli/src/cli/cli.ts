@@ -642,11 +642,13 @@ const makeDefaultCliDependencies = (
       ...binding,
       names: [
         "acknowledgeAttachedSessionDelivery",
+        "archiveSession",
         "checkAttachedSessionInbox",
         "applyExecutionRelocation",
         "confirmAgentPermission",
         "previewAgentPermission",
         "createSession",
+        "diffSession",
         "listSessionEvents",
         "planExecutionRelocation",
         "reconcileExecutionRelocation",

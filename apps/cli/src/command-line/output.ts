@@ -55,7 +55,9 @@ import type {
   ProtocolError,
   ProviderPoolListResult,
   ReceiptGetResult,
+  SessionArchiveResult,
   SessionCreateResult,
+  SessionDiffResult,
   SessionEventsListResult,
   SessionInboxAckResult,
   SessionInboxCheckResult,
@@ -159,7 +161,10 @@ import {
   formatRunLedgerResult,
   isRunLedgerResult,
 } from "../run-ledger/output/index.js";
-import { formatSessionObservation } from "../session/output/index.js";
+import {
+  formatSessionDiff,
+  formatSessionObservation,
+} from "../session/output/index.js";
 import {
   type CliCompactStatusResult,
   projectStatusResult,
@@ -390,6 +395,17 @@ type CliSessionResult =
       readonly result: AgentPermissionPreviewResult;
     }
   | {
+      readonly command: "session.archive";
+      readonly result: {
+        readonly archive: SessionArchiveResult["archive"];
+        readonly delivery: SessionArchiveResult["delivery"];
+        readonly receipt: SessionArchiveResult["receipt"];
+        readonly revision: string;
+        readonly sessionId: string;
+        readonly state: SessionArchiveResult["session"]["state"];
+      };
+    }
+  | {
       readonly command: "session.create";
       readonly result: {
         readonly delivery: SessionCreateResult["delivery"];
@@ -399,8 +415,10 @@ type CliSessionResult =
         readonly state: SessionCreateResult["session"]["state"];
         readonly workspaceId: string;
         readonly workspaceRevision: string;
+        readonly worktree?: SessionCreateResult["session"]["worktree"];
       };
     }
+  | { readonly command: "session.diff"; readonly result: SessionDiffResult }
   | {
       readonly command: "session.events";
       readonly result: SessionEventsListResult;
@@ -916,16 +934,47 @@ const formatSessionInbox = (
       `${delivery.deliveryId}\t${delivery.sequence}\t${formatTerminalCell(delivery.message.senderSessionId)}\t${formatTerminalCell(delivery.message.subject)}\t${formatTerminalCell(delivery.message.body)}`,
   );
 
+/** The new Session, its account, and the worktree branch of a coding Session. */
+const formatSessionCreation = (
+  result: Extract<
+    CliSessionResult,
+    { readonly command: "session.create" }
+  >["result"],
+): string =>
+  `${tab([
+    result.sessionId,
+    ...(result.executor === undefined ? [] : [result.executor.connectionId]),
+    ...(result.worktree === undefined
+      ? []
+      : [result.workspaceId, result.worktree.branch]),
+  ])}\n`;
+
+const formatCodingSession = (
+  result: Extract<
+    CliSessionResult,
+    {
+      readonly command: "session.archive" | "session.create" | "session.diff";
+    }
+  >,
+): string => {
+  if (result.command === "session.create")
+    return formatSessionCreation(result.result);
+  if (result.command === "session.diff")
+    return formatSessionDiff(result.result);
+  const { archive, revision, sessionId, state } = result.result;
+  return `${tab([sessionId, state, revision, archive.branch, archive.snapshot, archive.pruneAfter])}\n`;
+};
+
 const formatSessionSuccess = (result: CliSessionResult): string => {
   switch (result.command) {
     case "session.agent-permission.preview":
       return `${result.result.sessionId}\t${result.result.expiresAt}\n`;
     case "session.agent-permission.confirm":
       return `${result.result.receipt.receiptId}\t${result.result.delivery}\n`;
+    case "session.archive":
     case "session.create":
-      return result.result.executor === undefined
-        ? `${result.result.sessionId}\n`
-        : `${result.result.sessionId}\t${result.result.executor.connectionId}\n`;
+    case "session.diff":
+      return formatCodingSession(result);
     case "session.events":
       return formatSessionEvents(result.result.items);
     case "session.inbox.ack":

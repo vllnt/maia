@@ -3,6 +3,10 @@ export {
   makeSessionClient,
   type StartSessionInput,
 } from "./client.js";
+export {
+  type ArchiveSessionInput,
+  type DiffSessionInput,
+} from "./coding-client.js";
 export { runSessionCommand } from "./commands.js";
 export {
   type ApplyExecutionRelocationInput,

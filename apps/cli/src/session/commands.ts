@@ -13,6 +13,7 @@ import {
   MAX_SESSION_OBSERVE_IDS,
   MAX_SESSION_STALL_AFTER_SECONDS,
   MIN_SESSION_STALL_AFTER_SECONDS,
+  sessionBaseRefSchema,
   sessionCreateParametersSchema,
 } from "@maiaos/sdk";
 import { Effect } from "effect";
@@ -31,10 +32,12 @@ import {
 
 import { runAgentPermissionCommand } from "./agent-permission.js";
 import type { CreateSessionInput, StartSessionInput } from "./client.js";
+import { runSessionArchive, runSessionDiff } from "./coding-commands.js";
 import { runSessionRelocateCommand } from "./relocate-commands.js";
 
 const SESSION_CREATE_USAGE = "maia session create <workspace-id>";
 const SESSION_CREATE_OPTIONS = new Set([
+  "--base",
   "--command-id",
   "--connection",
   "--executor",
@@ -58,6 +61,9 @@ const summarizeSessionCreation = (result: SessionCreateResult) => ({
   state: result.session.state,
   workspaceId: result.session.workspaceId,
   workspaceRevision: result.session.workspaceRevision,
+  ...(result.session.worktree === undefined
+    ? {}
+    : { worktree: result.session.worktree }),
 });
 
 const summarizeSessionLifecycle = (
@@ -89,18 +95,7 @@ const readSessionCreateOptions = (
   if (workspaceId === undefined) {
     throw new CliArgumentError("The workspace identifier is missing.");
   }
-  const commandId = parsed.options.get("--command-id");
-  const connectionId = parsed.options.get("--connection");
-  const executor = readExecutorKind(parsed.options.get("--executor"));
-  const model = parsed.options.get("--model");
-  const input = {
-    ...(commandId === undefined ? {} : { commandId }),
-    ...(connectionId === undefined ? {} : { connectionId }),
-    ...(executor === undefined ? {} : { executor }),
-    ...(model === undefined ? {} : { model }),
-    ...readSessionRole(parsed.options.get("--role")),
-    workspaceId,
-  };
+  const input = readSessionSelection(parsed.options, workspaceId);
   const definition = readDefinitionSelection(parsed.options, input);
   requireOneSelection({ ...input, ...definition });
   return { ...input, ...definition };
@@ -128,6 +123,46 @@ const readSessionRole = (
   if (value === undefined) return {};
   if (value === "worker" || value === "orchestrator") return { role: value };
   throw new CliArgumentError("Option '--role' must be worker or orchestrator.");
+};
+
+/** The command, account or executor kind, model, role and base ref a create names. */
+const readSessionSelection = (
+  options: ReadonlyMap<string, string>,
+  workspaceId: string,
+): CreateSessionInput => {
+  const commandId = options.get("--command-id");
+  const connectionId = options.get("--connection");
+  const executor = readExecutorKind(options.get("--executor"));
+  const model = options.get("--model");
+  const selection = {
+    ...(commandId === undefined ? {} : { commandId }),
+    ...(connectionId === undefined ? {} : { connectionId }),
+    ...(executor === undefined ? {} : { executor }),
+    ...(model === undefined ? {} : { model }),
+    ...readSessionRole(options.get("--role")),
+    workspaceId,
+  };
+  const baseRef = readBaseRef(options.get("--base"), selection);
+  return { ...selection, ...(baseRef === undefined ? {} : { baseRef }) };
+};
+
+/**
+ * `--base` makes a coding Session: its own worktree from that branch, tag or
+ * commit; a Codex or Claude Code worker gets one, a Maia agent does not.
+ */
+const readBaseRef = (
+  value: string | undefined,
+  selection: Pick<CreateSessionInput, "connectionId" | "executor">,
+): string | undefined => {
+  if (value === undefined) return;
+  if (selection.connectionId === undefined && selection.executor === undefined)
+    throw new CliArgumentError(
+      "Option '--base' needs '--connection' or '--executor'.",
+    );
+  if (sessionBaseRefSchema.safeParse(value).success) return value;
+  throw new CliArgumentError(
+    "Option '--base' must name a branch, tag or commit without ranges, revision suffixes or a leading dash.",
+  );
 };
 
 /** `--executor` lets the Node pick the account with the most usage left. */
@@ -602,7 +637,9 @@ export const runSessionCommand = (
   const [subcommand, ...rest] = tokens;
   if (subcommand === "agent-permission")
     return runAgentPermissionCommand(rest, context);
+  if (subcommand === "archive") return runSessionArchive(rest, context);
   if (subcommand === "create") return runSessionCreate(rest, context);
+  if (subcommand === "diff") return runSessionDiff(rest, context);
   if (subcommand === "relocate")
     return runSessionRelocateCommand(rest, context);
   if (subcommand === "events") return runSessionEvents(rest, context);
@@ -620,6 +657,6 @@ export const runSessionCommand = (
   if (subcommand === "start") return runSessionStart(rest, context);
   if (subcommand === "stop") return runSessionStop(rest, context);
   throw new CliArgumentError(
-    "Usage: maia session <create|events|inbox|list|message|observe|resume|show|start|stop>",
+    "Usage: maia session <archive|create|diff|events|inbox|list|message|observe|resume|show|start|stop>",
   );
 };

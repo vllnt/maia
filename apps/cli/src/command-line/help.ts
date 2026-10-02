@@ -379,10 +379,16 @@ const HELP_USAGE_ROWS = [
     `run ledger task settle <run-id> <task-id> --session <session-id> --outcome <succeeded|failed> --expected-task-revision <revision> --evidence-stdin [--turn <turn-id>]${commandIdOption}`,
   ],
   [
+    candidate,
+    6,
+    `session archive <session-id>${expectedRevisionOption}${commandIdOption}`,
+  ],
+  [
     implemented,
     6,
-    `session create <workspace-id>${commandIdOption} [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]`,
+    `session create <workspace-id>${commandIdOption} [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>]`,
   ],
+  [candidate, 6, "session diff <session-id> [--stat]"],
   [
     implemented,
     6,

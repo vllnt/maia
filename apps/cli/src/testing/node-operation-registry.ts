@@ -626,10 +626,22 @@ const inventoryRows = [
   [3, "runtime.probe", "probeRuntime"],
   [3, "session.spawn", "spawnSession"],
   [
+    1,
+    "session.archive",
+    "archiveSession",
+    "maia [--json] [--profile <name>] session archive <session-id> --expected-revision <revision> [--command-id <id>]",
+  ],
+  [
     0,
     "session.create",
     "createSession",
-    "maia [--json] [--profile <name>] session create <workspace-id> [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]",
+    "maia [--json] [--profile <name>] session create <workspace-id> [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>]",
+  ],
+  [
+    1,
+    "session.diff",
+    "diffSession",
+    "maia [--json] [--profile <name>] session diff <session-id> [--stat]",
   ],
   [
     0,

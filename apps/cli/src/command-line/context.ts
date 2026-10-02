@@ -53,7 +53,9 @@ import type {
   ReceiptGetResult,
   ReceiptListParameters,
   ReceiptListResult,
+  SessionArchiveResult,
   SessionCreateResult,
+  SessionDiffResult,
   SessionEventsListResult,
   SessionInboxAckResult,
   SessionInboxCheckResult,
@@ -120,7 +122,9 @@ import type {
 import type { RunLedgerCliDependencies } from "../run-ledger/index.js";
 import type {
   ApplyExecutionRelocationInput,
+  ArchiveSessionInput,
   CreateSessionInput,
+  DiffSessionInput,
   makeSessionClient,
   PlanExecutionRelocationInput,
   ReconcileExecutionRelocationInput,
@@ -170,6 +174,9 @@ export type CliDependencies = Partial<
   readonly applyExecutionRelocation?: (
     input: ApplyExecutionRelocationInput,
   ) => CliNodeEffect<ExecutionRelocationApplyResult>;
+  readonly archiveSession?: (
+    input: ArchiveSessionInput,
+  ) => CliNodeEffect<SessionArchiveResult>;
   readonly attachWorkspaceMembership?: (
     input: AttachWorkspaceMembershipInput,
   ) => CliNodeEffect<WorkspaceMembershipAttachResult>;
@@ -213,6 +220,9 @@ export type CliDependencies = Partial<
   readonly createTerminal: (
     input: CreateTerminalInput,
   ) => CliNodeEffect<TerminalCreateResult>;
+  readonly diffSession?: (
+    input: DiffSessionInput,
+  ) => CliNodeEffect<SessionDiffResult>;
   readonly getReceipt: (commandId: string) => CliNodeEffect<ReceiptGetResult>;
   readonly importExecutionWorktree?: (
     input: ImportExecutionWorktreeInput,
