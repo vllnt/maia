@@ -20,12 +20,8 @@ import type {
   ProcessResourceManagerService,
 } from "../../runtime/process/resource/contract/contract.js";
 import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
-import type { InstalledHarnessScannerService } from "../installed/scan.js";
+import type { InstalledHarnessScannerService } from "../installed/index.js";
 
-import {
-  type ResolvedPiRpcArtifact,
-  resolvePiRpcArtifact,
-} from "./artifact.js";
 import type {
   PiRpcAuthorizationProjection,
   PiRpcPermitTerminalReason,
@@ -35,7 +31,9 @@ import {
   type PiRpcArtifactIdentity,
   type PiRpcFailure,
   type PiRpcLaunchPlan,
-} from "./contract.js";
+  type ResolvedPiRpcArtifact,
+  resolvePiRpcArtifact,
+} from "./contract/index.js";
 import { probeAuthorizedPiRpcNoModel } from "./probe.js";
 
 export const piRpcPublicProbeProcessPolicy = Object.freeze({

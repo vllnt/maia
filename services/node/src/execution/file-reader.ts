@@ -15,12 +15,12 @@ import type { RepositoryInspector } from "../project-workspace/repository/inspec
 import type { NodeRuntimeError } from "../runtime/errors.js";
 import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
+import { executionFileReadRequestDigest } from "./request-digest.js";
 import type {
   ExecutionFileReadFailure,
   ExecutionFileReadSettlement,
-} from "./file-operation-storage.js";
-import type { ExecutionInstanceLaunchIdentity } from "./instance-storage.js";
-import { executionFileReadRequestDigest } from "./request-digest.js";
+  ExecutionInstanceLaunchIdentity,
+} from "./storage/index.js";
 
 const FILE_READ_DEADLINE_MS = 3000;
 

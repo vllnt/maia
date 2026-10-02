@@ -17,13 +17,16 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  type PiRpcArtifactManifest,
+  requirePiRpcManifest,
+} from "../authorization/index.js";
+
+import {
   piRpcArtifactLimits,
   type ResolvedPiRpcArtifact,
   resolvePiRpcArtifact,
   verifyResolvedPiRpcArtifact,
 } from "./artifact.js";
-import type { PiRpcArtifactManifest } from "./authorization/contract.js";
-import { requirePiRpcManifest } from "./authorization/policy.js";
 import { comparePiRpcManifestRelativePaths } from "./manifest-order.js";
 
 const roots = new Set<string>();

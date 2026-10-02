@@ -81,11 +81,11 @@ import {
 import {
   type ExecutionDatabaseOperations,
   makeExecutionDatabaseOperations,
-} from "../../execution/database-operations.js";
+} from "../../execution/storage/database-operations.js";
 import {
   makePlacementDatabaseOperations,
   type PlacementDatabaseOperations,
-} from "../../execution/placement-database-operations.js";
+} from "../../execution/storage/placement-database-operations.js";
 import { recoverPiRpcAuthorizationStorage } from "../../harness/pi-rpc/authorization/index.js";
 import {
   type ActiveHoldMatch,
@@ -119,7 +119,7 @@ import {
 import {
   makeProjectWorkspaceDatabaseOperations,
   type ProjectWorkspaceDatabaseOperations,
-} from "../../project-workspace/database-operations.js";
+} from "../../project-workspace/storage/database-operations.js";
 import {
   makeProviderCredentialLeaseAuthority,
   type ProviderCredentialLeaseAuthority,

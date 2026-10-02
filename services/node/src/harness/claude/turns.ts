@@ -5,8 +5,10 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
-import type { ConversationSettlement } from "../conversation/index.js";
-import { ConversationActivityTracker } from "../conversation/observation.js";
+import {
+  ConversationActivityTracker,
+  type ConversationSettlement,
+} from "../conversation/index.js";
 
 import { activityKind, rejectedUntil, turnOutcome } from "./messages.js";
 import { guardToolUse, type Realpath, type ToolDecision } from "./policy.js";

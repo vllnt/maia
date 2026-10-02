@@ -4,16 +4,18 @@ import { it } from "@effect/vitest";
 import { Effect, Semaphore } from "effect";
 import { expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/schema/migrations.js";
+} from "../../storage/schema/migrations.js";
+import {
+  parseContainerResult,
+  parseProjectMetadataResult,
+} from "../contract/index.js";
 
-import { parseContainerResult } from "./container-contract.js";
 import { makeProjectWorkspaceDatabaseOperations } from "./database-operations.js";
-import { parseProjectMetadataResult } from "./project-metadata-contract.js";
 
 const openOperations = Effect.gen(function* () {
   const database = yield* Effect.acquireRelease(

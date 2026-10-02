@@ -14,7 +14,7 @@ import {
   piRpcFailure,
   type PiRpcLaunchPlan,
   type PiRpcProcess,
-} from "./contract.js";
+} from "./contract/index.js";
 import { acquirePiRpcConversation } from "./conversation.js";
 import { acquireAuthorizedPiRpcProcess } from "./managed-process.js";
 

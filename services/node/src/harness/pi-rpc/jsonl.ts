@@ -1,4 +1,4 @@
-import { type PiRpcFailure, piRpcFailure } from "./contract.js";
+import { type PiRpcFailure, piRpcFailure } from "./contract/index.js";
 
 const lineFeed = 10;
 const carriageReturn = 13;

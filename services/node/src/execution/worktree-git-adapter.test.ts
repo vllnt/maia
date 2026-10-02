@@ -26,7 +26,7 @@ import {
 } from "../storage/schema/migrations.js";
 import { seedSessionTestProject } from "../testing/database.js";
 
-import { makeExecutionDatabaseOperations } from "./database-operations.js";
+import { makeExecutionDatabaseOperations } from "./storage/index.js";
 import {
   executionWorktreeGitAdapterInternals,
   makeExecutionWorktreeGitAdapter,

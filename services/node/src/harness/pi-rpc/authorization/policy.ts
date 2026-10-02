@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors.js";
-import { comparePiRpcManifestRelativePaths } from "../manifest-order.js";
+import { comparePiRpcManifestRelativePaths } from "../contract/index.js";
 
 import type {
   PiRpcArtifactManifest,

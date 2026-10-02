@@ -18,7 +18,7 @@ import {
   piRpcFailure,
   type PiRpcProcess,
   type PiRpcProcessExit,
-} from "./contract.js";
+} from "./contract/index.js";
 
 const transportFailure = (message: string): PiRpcFailure =>
   piRpcFailure("transport_failed", message);

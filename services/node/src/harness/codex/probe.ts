@@ -17,14 +17,15 @@ import {
   codexProbeLifecycleMachine,
 } from "./lifecycle.js";
 import { recordProbeFailure, recordProbeResult } from "./observability.js";
-import { codexProbePolicy, isCodexProbePlatformSupported } from "./policy.js";
 import {
   type CleanupFailureHandler,
   type CodexCommand,
   type CodexHandshakeResult,
   type CodexProbeFailure,
+  codexProbePolicy,
+  isCodexProbePlatformSupported,
   runCodexHandshake,
-} from "./transport.js";
+} from "./transport/index.js";
 
 type ProbeActor = ActorRefFrom<typeof codexProbeLifecycleMachine>;
 

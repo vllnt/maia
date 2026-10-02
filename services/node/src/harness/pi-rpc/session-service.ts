@@ -14,9 +14,9 @@ import {
 import type {
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
-} from "../pi-managed/service.js";
+} from "../pi-managed/index.js";
 
-import type { PiRpcFailure } from "./contract.js";
+import type { PiRpcFailure } from "./contract/index.js";
 import type { PiRpcConversation, PiRpcSettlement } from "./conversation.js";
 
 const hash = (value: string): string =>

@@ -15,12 +15,12 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
-import type {
-  ConversationPromptRun,
-  ExecutorSessionActivationInput,
-  SessionConversation,
+import {
+  conversationProcessUsage,
+  type ConversationPromptRun,
+  type ExecutorSessionActivationInput,
+  type SessionConversation,
 } from "../conversation/index.js";
-import { conversationProcessUsage } from "../conversation/observation.js";
 
 import { ClaudeProcessBridge } from "./process-bridge.js";
 import { connectClaudeProcess } from "./process-connection.js";

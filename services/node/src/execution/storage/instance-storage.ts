@@ -11,8 +11,8 @@ import {
 import { LOCAL_WORKTREE_PROFILE_ID } from "@maiaos/protocol/execution-candidate";
 import { Schema } from "effect";
 
-import { showWorkspace } from "../project-workspace/storage/store.js";
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { showWorkspace } from "../../project-workspace/storage/store.js";
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
 
 const statementWithBigInts = (
   database: DatabaseSync,

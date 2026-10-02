@@ -7,8 +7,8 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
-import { RepositoryInspector } from "../repository/inspector.js";
-import { projectWorkspaceRequestDigest } from "../storage/request-digest.js";
+import { RepositoryInspector } from "../repository/index.js";
+import { projectWorkspaceRequestDigest } from "../storage/index.js";
 
 import { executeProjectWorkspaceRequest } from "./requests.js";
 

@@ -9,7 +9,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/migrations.js";
-import type { ProjectMetadataRequest } from "../project-metadata-contract.js";
+import type { ProjectMetadataRequest } from "../contract/index.js";
 
 import {
   executeContainerStoreRequest,

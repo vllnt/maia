@@ -13,7 +13,7 @@ schemas. Confirmation does not infer a target, revision or authorization from a
 name. Retain the same command identity when reconciling an unknown outcome;
 creating another command is not recovery.
 
-`project-metadata-contract.ts` and `storage/project-metadata-store.ts` own the
+`contract/project-metadata.ts` and `storage/project-metadata-store.ts` own the
 stored preview and mutation boundary. Migration 36 precedes the recorded
 Interaction tables in migration 37; neither migration rewrites existing IDs or
 replaces a runtime database. Production or default-profile migration is not part

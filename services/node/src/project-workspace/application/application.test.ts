@@ -9,7 +9,7 @@ import {
   applyMigrations,
   configureDatabase,
 } from "../../storage/schema/migrations.js";
-import { makeProjectWorkspaceDatabaseOperations } from "../database-operations.js";
+import { makeProjectWorkspaceDatabaseOperations } from "../storage/index.js";
 
 import { executeProjectWorkspaceContainerRequest } from "./requests.js";
 

@@ -6,10 +6,10 @@ import type {
   ProviderCredentialLease,
   ProviderCredentialLeaseAuthority,
 } from "../../provider/lease-authority.js";
-import type { PiManagedSessionActivationInput } from "../pi-managed/service.js";
+import type { PiManagedSessionActivationInput } from "../pi-managed/index.js";
 
 import { writePiRpcAuthFile } from "./auth-file.js";
-import { type PiRpcFailure, piRpcFailure } from "./contract.js";
+import { type PiRpcFailure, piRpcFailure } from "./contract/index.js";
 import type { PiRpcCleanupOutcome } from "./conversation.js";
 
 const digest = (value: string): string =>

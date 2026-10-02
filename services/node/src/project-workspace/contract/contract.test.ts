@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  isContainerRequest,
-  parseContainerRequest,
-} from "./container-contract.js";
+import { isContainerRequest, parseContainerRequest } from "./container.js";
 import {
   isProjectMetadataRequest,
   parseProjectMetadataRequest,
-} from "./project-metadata-contract.js";
+} from "./project-metadata.js";
 
 const containerList = {
   method: "container.list",

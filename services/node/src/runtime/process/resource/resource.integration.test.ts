@@ -23,7 +23,7 @@ import type { Readable, Writable } from "node:stream";
 import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { runCodexHandshake } from "../../../harness/codex/transport.js";
+import { runCodexHandshake } from "../../../harness/codex/transport/transport.js";
 import { RepositoryInspector } from "../../../project-workspace/repository/inspector.js";
 import {
   applyMigrations,

@@ -5,14 +5,14 @@ import { piRpcIntegrationRuntimePolicy } from "../../integration-authorization/p
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
 import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
-import type { InstalledHarnessScannerService } from "../installed/scan.js";
+import type { InstalledHarnessScannerService } from "../installed/index.js";
 
+import type { PiRpcAuthorizationProjection } from "./authorization/index.js";
 import type {
   PiRpcBoundPathIdentity,
   PiRpcFilesystemIdentity,
   ResolvedPiRpcArtifact,
-} from "./artifact.js";
-import type { PiRpcAuthorizationProjection } from "./authorization/index.js";
+} from "./contract/index.js";
 import { PI_RPC_NO_MODEL_HANDSHAKE_TIMEOUT_MILLISECONDS } from "./probe.js";
 import {
   authorizationMatchesPiRpcArtifact,

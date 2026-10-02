@@ -24,11 +24,11 @@ import {
 } from "../execution/application.js";
 import type { ExecutionCommandRunner } from "../execution/command-runner.js";
 import type { ExecutionFileReader } from "../execution/file-reader.js";
+import { ExecutionSelection } from "../execution/service.js";
 import {
   attemptPlacementRequestDigest,
   sessionPlacementRequestDigest,
-} from "../execution/placement-storage.js";
-import { ExecutionSelection } from "../execution/service.js";
+} from "../execution/storage/placement-storage.js";
 import type { ExecutionWorktreeGitAdapter } from "../execution/worktree-git-adapter.js";
 import {
   executeHarnessRequest,
@@ -72,8 +72,8 @@ import {
   executeProjectWorkspaceContainerRequest,
   executeProjectWorkspaceRequest,
 } from "../project-workspace/application/requests.js";
-import { isContainerRequest } from "../project-workspace/container-contract.js";
-import { isProjectMetadataRequest } from "../project-workspace/project-metadata-contract.js";
+import { isContainerRequest } from "../project-workspace/contract/container.js";
+import { isProjectMetadataRequest } from "../project-workspace/contract/project-metadata.js";
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { executeProviderRequest } from "../provider/application.js";
 import type { ProviderPoolService } from "../provider/service.js";

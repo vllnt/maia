@@ -6,6 +6,12 @@ export type {
   ExecutorSessionActivationInput,
 } from "./executor.js";
 export {
+  type ConversationActivity,
+  ConversationActivityTracker,
+  conversationProcessUsage,
+  type RuntimeSessionObservation,
+} from "./observation.js";
+export {
   type ConversationActivation,
   type ConversationPromptRun,
   type ConversationRuntimeApplication,

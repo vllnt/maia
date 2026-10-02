@@ -18,7 +18,7 @@ import {
   piRpcLimits,
   type PiRpcProcess,
   type PiRpcProcessExit,
-} from "./contract.js";
+} from "./contract/index.js";
 import { encodeStrictJsonlRecord, StrictLfJsonlDecoder } from "./jsonl.js";
 
 const responseSchema = Schema.Struct({

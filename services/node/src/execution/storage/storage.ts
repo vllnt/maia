@@ -27,16 +27,19 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
-import { showWorkspace } from "../project-workspace/storage/store.js";
-import { makeNodeRuntimeError, NodeRuntimeError } from "../runtime/errors.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/codec.js";
+import { showWorkspace } from "../../project-workspace/storage/store.js";
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../../runtime/errors.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/journal.js";
-import { advanceSignedSqliteInteger } from "../storage/journal/sqlite-integer.js";
+} from "../../storage/journal/journal.js";
+import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer.js";
 
 import {
   bindExecutionInstanceForWorkspace,

@@ -23,7 +23,7 @@ import {
 import type {
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
-} from "../pi-managed/service.js";
+} from "../pi-managed/index.js";
 
 import type {
   ConversationObservation,

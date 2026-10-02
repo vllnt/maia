@@ -7,7 +7,7 @@ import {
 import {
   type ConversationActivity,
   ConversationActivityTracker,
-} from "../conversation/observation.js";
+} from "../conversation/index.js";
 
 import { isCodexMcpStartup } from "./session-mcp.js";
 import type {
@@ -15,7 +15,7 @@ import type {
   CodexJsonRouteRegistration,
   CodexTransportFailure,
   CodexTransportFailureEffect,
-} from "./transport.js";
+} from "./transport/index.js";
 
 export type CodexRpcRecord =
   | {

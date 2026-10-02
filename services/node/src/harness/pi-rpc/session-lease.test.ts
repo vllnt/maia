@@ -9,9 +9,9 @@ import type {
   ProviderCredentialLease,
   ProviderCredentialLeaseAuthority,
 } from "../../provider/lease-authority.js";
-import type { PiManagedSessionActivationInput } from "../pi-managed/service.js";
+import type { PiManagedSessionActivationInput } from "../pi-managed/index.js";
 
-import { piRpcFailure } from "./contract.js";
+import { piRpcFailure } from "./contract/index.js";
 import {
   hydratePiRpcProviderAuth,
   releasePiRpcProviderLeaseAfterCleanup,

@@ -69,7 +69,7 @@ import { InstalledHarnessScanner } from "../harness/installed/scan.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
 import { resolveManagedPiWorkerArtifact } from "../harness/pi-managed/session-launch.js";
 import { makePiManagedRuntimeService } from "../harness/pi-managed/session-service.js";
-import { PI_RPC_SESSION_PACKAGE_VERSION } from "../harness/pi-rpc/contract.js";
+import { PI_RPC_SESSION_PACKAGE_VERSION } from "../harness/pi-rpc/contract/contract.js";
 import { makeAuthorizedPiRpcSessionOpener } from "../harness/pi-rpc/session-open.js";
 import { makePiRpcRuntimeService } from "../harness/pi-rpc/session-service.js";
 import {

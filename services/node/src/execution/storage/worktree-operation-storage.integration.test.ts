@@ -20,7 +20,7 @@ import { connectNodeApi } from "@maiaos/sdk/node";
 import * as Predicate from "effect/Predicate";
 import { afterEach, expect, it } from "vitest";
 
-import { configureDatabase } from "../storage/schema/migrations.js";
+import { configureDatabase } from "../../storage/schema/migrations.js";
 
 import {
   claimPreparedExecutionWorktreeOperation,
@@ -30,10 +30,10 @@ import {
 } from "./worktree-operation-storage.js";
 
 const NODE_BIN_PATH = fileURLToPath(
-  new URL("../../dist/bin/maia-node.mjs", import.meta.url),
+  new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
 );
 const CLI_BIN_PATH = fileURLToPath(
-  new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
+  new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
 const PROCESS_DEADLINE_MS = 8000;
 const PROCESS_MAX_OUTPUT_BYTES = 64 * 1024;

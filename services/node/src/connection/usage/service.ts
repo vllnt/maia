@@ -12,7 +12,7 @@ import { DateTime, Effect, Exit, Scope } from "effect";
 import { CodexSessionChannel } from "../../harness/codex/session-channel.js";
 import { codexSessionEnvironment } from "../../harness/codex/session-launch.js";
 import { requireSupportedCodexVersion } from "../../harness/codex/session-protocol.js";
-import { acquireCodexSessionProcess } from "../../harness/codex/transport.js";
+import { acquireCodexSessionProcess } from "../../harness/codex/transport/transport.js";
 import { codexUsageFromResponses } from "../../harness/codex/usage.js";
 import {
   makeNodeRuntimeError,

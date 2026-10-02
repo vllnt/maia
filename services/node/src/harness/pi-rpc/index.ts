@@ -1,13 +1,11 @@
 export {
-  type ResolvedPiRpcArtifact,
-  resolvePiRpcArtifact,
-} from "./artifact.js";
-export {
   buildPiRpcLaunchPlan,
+  comparePiRpcManifestRelativePaths,
   PI_RPC_SESSION_PACKAGE_VERSION,
   type PiRpcLaunchPlan,
-} from "./contract.js";
-export { comparePiRpcManifestRelativePaths } from "./manifest-order.js";
+  type ResolvedPiRpcArtifact,
+  resolvePiRpcArtifact,
+} from "./contract/index.js";
 export { probeAuthorizedPiRpcNoModel } from "./probe.js";
 export {
   makePiRpcRuntimeProbeService,

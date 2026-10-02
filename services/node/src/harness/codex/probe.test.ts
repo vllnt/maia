@@ -8,9 +8,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/testing.js";
 
-import { codexProbePolicy, isCodexProbePlatformSupported } from "./policy.js";
 import { makeCodexProbe } from "./probe.js";
-import { codexInitializeRequest } from "./protocol.js";
+import {
+  codexInitializeRequest,
+  codexProbePolicy,
+  isCodexProbePlatformSupported,
+} from "./transport/index.js";
 
 const DRIVER_SOURCE = `
 import { spawn } from "node:child_process";

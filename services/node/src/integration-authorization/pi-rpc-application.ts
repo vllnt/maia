@@ -3,15 +3,15 @@ import { isDeepStrictEqual } from "node:util";
 
 import { Effect } from "effect";
 
-import {
-  type ResolvedPiRpcArtifact,
-  resolvePiRpcArtifact,
-} from "../harness/pi-rpc/artifact.js";
 import type {
   PiRpcIntegrationPlanRecord,
   PiRpcIntegrationPlanTarget,
 } from "../harness/pi-rpc/authorization/index.js";
-import { PI_RPC_SESSION_PACKAGE_VERSION } from "../harness/pi-rpc/contract.js";
+import {
+  type ResolvedPiRpcArtifact,
+  resolvePiRpcArtifact,
+} from "../harness/pi-rpc/contract/artifact.js";
+import { PI_RPC_SESSION_PACKAGE_VERSION } from "../harness/pi-rpc/contract/contract.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,

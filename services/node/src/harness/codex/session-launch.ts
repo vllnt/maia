@@ -5,7 +5,7 @@ import type { Connection } from "@maiaos/protocol";
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
-import type { CodexSessionLaunch } from "./transport.js";
+import type { CodexSessionLaunch } from "./transport/index.js";
 
 /**
  * Maia's first worker profile, verified against decoys: Codex may read the

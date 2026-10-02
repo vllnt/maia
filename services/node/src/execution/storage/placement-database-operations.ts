@@ -11,7 +11,7 @@ import { DateTime, Effect, type Semaphore } from "effect";
 import {
   asNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../../runtime/errors.js";
 
 import {
   createAttemptPlacement,

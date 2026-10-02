@@ -7,4 +7,4 @@ export {
   makeCodexRuntimeProbeServiceForManager,
 } from "./service.js";
 export { type CodexExecutorDependencies } from "./session.js";
-export { runCodexHandshake } from "./transport.js";
+export { runCodexHandshake } from "./transport/index.js";

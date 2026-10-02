@@ -27,7 +27,7 @@ import {
   workspaceExecutionRequestDigest,
 } from "./request-digest.js";
 import { ExecutionSelection } from "./service.js";
-import { executionStoreInternals } from "./storage.js";
+import { executionStoreInternals } from "./storage/index.js";
 
 const roots: string[] = [];
 const nullValue: null = JSON.parse("null");

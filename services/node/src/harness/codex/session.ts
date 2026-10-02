@@ -8,13 +8,13 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
-import type {
-  ConversationPromptRun,
-  ConversationSettlement,
-  ExecutorSessionActivationInput,
-  SessionConversation,
+import {
+  conversationProcessUsage,
+  type ConversationPromptRun,
+  type ConversationSettlement,
+  type ExecutorSessionActivationInput,
+  type SessionConversation,
 } from "../conversation/index.js";
-import { conversationProcessUsage } from "../conversation/observation.js";
 
 import {
   type CodexRpcRecord,
@@ -36,7 +36,7 @@ import {
   requireSupportedCodexVersion,
   startedCodexTurn,
 } from "./session-protocol.js";
-import { acquireCodexSessionProcess } from "./transport.js";
+import { acquireCodexSessionProcess } from "./transport/index.js";
 
 export type CodexExecutorDependencies = {
   readonly environment: Readonly<NodeJS.ProcessEnv>;

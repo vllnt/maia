@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildPiRpcLaunchPlan,
   type PiRpcLaunchPlan,
-} from "../../../harness/pi-rpc/contract.js";
+} from "../../../harness/pi-rpc/contract/contract.js";
 import { probeAuthorizedPiRpcNoModel } from "../../../harness/pi-rpc/probe.js";
 import {
   makeAuthorizedPiRpcSessionOpener,

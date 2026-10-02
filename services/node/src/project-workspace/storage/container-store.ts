@@ -17,7 +17,7 @@ import {
   type ContainerResult,
   parseContainerRequest,
   parseContainerResult,
-} from "../container-contract.js";
+} from "../contract/index.js";
 
 export type ContainerStoreContext = {
   readonly actorId: string;

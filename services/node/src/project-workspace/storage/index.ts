@@ -9,6 +9,10 @@ export {
   workspaceSelectResultFromCommand,
 } from "./context.js";
 export {
+  makeProjectWorkspaceDatabaseOperations,
+  type ProjectWorkspaceDatabaseOperations,
+} from "./database-operations.js";
+export {
   listProjectContext,
   projectContextRecordResultFromCommand,
   recordProjectContext,

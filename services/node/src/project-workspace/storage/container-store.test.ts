@@ -9,7 +9,7 @@ import {
   applyMigrations,
   configureDatabase,
 } from "../../storage/schema/migrations.js";
-import type { ContainerRequest } from "../container-contract.js";
+import type { ContainerRequest } from "../contract/index.js";
 
 import { executeContainerStoreRequest } from "./container-store.js";
 import { projectWorkspaceRequestDigest } from "./request-digest.js";

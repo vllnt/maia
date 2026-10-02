@@ -21,7 +21,7 @@ import {
   parseProjectMetadataResult,
   type ProjectMetadataRequest,
   type ProjectMetadataResult,
-} from "../project-metadata-contract.js";
+} from "../contract/index.js";
 
 import { readContainer } from "./container-store.js";
 import { insertProjectRow, showProject } from "./store.js";

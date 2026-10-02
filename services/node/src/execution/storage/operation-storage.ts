@@ -14,15 +14,15 @@ import {
 } from "@maiaos/protocol/execution-candidate";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/codec.js";
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
 import {
   appendFollowUpEventWithMutation,
   commitCommandWithReceiptMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/journal.js";
-import { advanceSignedSqliteInteger } from "../storage/journal/sqlite-integer.js";
+} from "../../storage/journal/journal.js";
+import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer.js";
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 const EXECUTION_INSTANCE_AGGREGATE = "execution_instance";

@@ -11,19 +11,19 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
 import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
-import type { ContainerRequest } from "../container-contract.js";
-import type { ProjectMetadataRequest } from "../project-metadata-contract.js";
-import { RepositoryInspector } from "../repository/inspector.js";
+import type {
+  ContainerRequest,
+  ProjectMetadataRequest,
+} from "../contract/index.js";
+import { RepositoryInspector } from "../repository/index.js";
 import {
+  projectContextRecordResultFromCommand,
+  projectRegisterResultFromCommand,
+  projectWorkspaceRequestDigest,
+  workspaceAttachResultFromCommand,
   workspaceMembershipResultFromCommand,
   workspaceSelectResultFromCommand,
-} from "../storage/context.js";
-import { projectContextRecordResultFromCommand } from "../storage/project-context.js";
-import { projectWorkspaceRequestDigest } from "../storage/request-digest.js";
-import {
-  projectRegisterResultFromCommand,
-  workspaceAttachResultFromCommand,
-} from "../storage/store.js";
+} from "../storage/index.js";
 
 type ProjectWorkspaceControlRequest = Extract<
   LocalNodeRequestPayload,

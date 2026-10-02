@@ -15,15 +15,15 @@ import type {
   PiRpcLaunchAuthorization,
   ProcessResourceManagerService,
 } from "../../runtime/process/resource/contract/contract.js";
-import type { PiManagedSessionActivationInput } from "../pi-managed/service.js";
+import type { PiManagedSessionActivationInput } from "../pi-managed/index.js";
 
-import { resolvePiRpcArtifact } from "./artifact.js";
 import {
   buildPiRpcLaunchPlan,
   PiRpcFailure,
   piRpcFailure,
   type PiRpcLaunchPlan,
-} from "./contract.js";
+  resolvePiRpcArtifact,
+} from "./contract/index.js";
 import {
   acquirePiRpcConversation,
   type PiRpcConversation,

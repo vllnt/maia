@@ -1,11 +1,9 @@
-import type {
-  InstalledHarnessListResult,
-  LocalNodeRequestPayload,
-  RuntimeProbeResult,
-} from "@maiaos/protocol";
 import {
   INSTALLED_HARNESS_LIST_SCHEMA_VERSION,
+  type InstalledHarnessListResult,
   installedHarnessListResultSchema,
+  type LocalNodeRequestPayload,
+  type RuntimeProbeResult,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -13,12 +11,12 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
-import type { CodexRuntimeProbeService } from "../codex/service.js";
+import type { CodexRuntimeProbeService } from "../codex/index.js";
 import type {
   InstalledHarnessInventoryObservation,
   InstalledHarnessScannerService,
-} from "../installed/scan.js";
-import type { PiRpcRuntimeProbeService } from "../pi-rpc/runtime-probe.js";
+} from "../installed/index.js";
+import type { PiRpcRuntimeProbeService } from "../pi-rpc/index.js";
 
 type HarnessRequest = Extract<
   LocalNodeRequestPayload,

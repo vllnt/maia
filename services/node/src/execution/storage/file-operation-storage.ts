@@ -14,13 +14,13 @@ import {
 } from "@maiaos/protocol/execution-candidate";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/codec.js";
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
 import {
   commitCommandWithReceiptMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/journal.js";
+} from "../../storage/journal/journal.js";
 
 import {
   acquireExecutionOperationLease,

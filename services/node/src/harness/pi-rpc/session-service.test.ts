@@ -6,10 +6,9 @@ import type { Turn } from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { PiManagedSessionActivationInput } from "../pi-managed/service.js";
+import type { PiManagedSessionActivationInput } from "../pi-managed/index.js";
 
-import type { PiRpcFailure } from "./contract.js";
-import { piRpcFailure } from "./contract.js";
+import { type PiRpcFailure, piRpcFailure } from "./contract/index.js";
 import type {
   PiRpcConversation,
   PiRpcPromptRun,

@@ -13,7 +13,7 @@ import {
   piRpcFailure,
   type PiRpcLaunchPlan,
   type PiRpcProcess,
-} from "./contract.js";
+} from "./contract/index.js";
 import {
   acquirePiRpcConversation,
   type PiRpcConversation,

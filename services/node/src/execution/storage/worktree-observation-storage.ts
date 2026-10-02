@@ -2,7 +2,7 @@ import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
 
 export type ImportedWorktreeIdentity = {
   readonly branch: string;

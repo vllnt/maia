@@ -45,15 +45,13 @@ import {
   executionWorktreeReconcileRequestDigest,
   executionWorktreeRemoveRequestDigest,
 } from "./request-digest.js";
-import type { ExecutionWorktreeCheckpointSettlement } from "./worktree-checkpoint-storage.js";
 import type {
-  ExecutionWorktreeStoredIdentity,
-  ImportedWorktreeIdentity,
-} from "./worktree-observation-storage.js";
-import type {
+  ExecutionWorktreeCheckpointSettlement,
   ExecutionWorktreeLaunch,
   ExecutionWorktreeSettlement,
-} from "./worktree-operation-storage.js";
+  ExecutionWorktreeStoredIdentity,
+  ImportedWorktreeIdentity,
+} from "./storage/index.js";
 
 const MANAGED_WORKTREE_ROOT_NAME = ".maia-worktrees";
 const nullValue: null = JSON.parse("null");

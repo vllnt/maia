@@ -51,7 +51,7 @@ import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer
 import {
   type InspectedRepository,
   repositoryPathKey,
-} from "../repository/inspector.js";
+} from "../repository/index.js";
 
 import { insertContainer } from "./container-store.js";
 import { insertInitialWorkspaceContext } from "./context.js";

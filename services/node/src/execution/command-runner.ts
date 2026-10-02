@@ -21,9 +21,11 @@ import type {
 } from "../runtime/process/resource/contract/contract.js";
 import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
-import type { ExecutionInstanceLaunchIdentity } from "./instance-storage.js";
-import type { ExecutionCommandClaim } from "./operation-storage.js";
 import { executionCommandRunRequestDigest } from "./request-digest.js";
+import type {
+  ExecutionCommandClaim,
+  ExecutionInstanceLaunchIdentity,
+} from "./storage/index.js";
 
 const EXECUTION_COMMAND_DEADLINE_MS = 5000;
 const nullValue: null = JSON.parse("null");

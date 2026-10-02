@@ -2,7 +2,7 @@ import type { Turn } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors.js";
-import type { RuntimeSessionObservation } from "../conversation/observation.js";
+import type { RuntimeSessionObservation } from "../conversation/index.js";
 
 export type PiManagedSessionBinding = {
   readonly executableVersion: string;

@@ -7,8 +7,8 @@ import {
   recoverExecutionFileReadOperations,
   recoverExecutionWorktreeCheckpoints,
   recoverExecutionWorktreeOperations,
-} from "../../execution/database-operations.js";
-import { recoverExecutionRelocationOperations } from "../../execution/relocation-database-operations.js";
+} from "../../execution/storage/database-operations.js";
+import { recoverExecutionRelocationOperations } from "../../execution/storage/relocation-database-operations.js";
 import { revokeActiveInvocationSessionAttachments } from "../../invocation-context/attachment-storage.js";
 import {
   asNodeRuntimeError,

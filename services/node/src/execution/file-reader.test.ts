@@ -21,9 +21,11 @@ import { afterEach, expect, it } from "vitest";
 import type { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { makeNodeRuntimeError } from "../runtime/errors.js";
 
-import type { ExecutionFileReadSettlement } from "./file-operation-storage.js";
 import { ExecutionFileReader } from "./file-reader.js";
-import type { ExecutionInstanceLaunchIdentity } from "./instance-storage.js";
+import type {
+  ExecutionFileReadSettlement,
+  ExecutionInstanceLaunchIdentity,
+} from "./storage/index.js";
 
 const roots: string[] = [];
 const parameters: ExecutionFileReadParameters = {

@@ -25,33 +25,31 @@ import type {
 } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors.js";
+import type { NodeRuntimeError } from "../../runtime/errors.js";
 import {
   wrapStoreRead,
   wrapStoreWrite,
-} from "../storage/journal/store-effect.js";
-
+} from "../../storage/journal/store-effect.js";
 import type {
   ContainerRequest,
   ContainerResult,
-} from "./container-contract.js";
-import type {
   ProjectMetadataRequest,
   ProjectMetadataResult,
-} from "./project-metadata-contract.js";
-import type { InspectedRepository } from "./repository/inspector.js";
-import { executeContainerStoreRequest } from "./storage/container-store.js";
+} from "../contract/index.js";
+import type { InspectedRepository } from "../repository/index.js";
+
+import { executeContainerStoreRequest } from "./container-store.js";
 import {
   attachWorkspaceMembership,
   selectWorkspace,
   showActiveWorkspaceContext,
-} from "./storage/context.js";
+} from "./context.js";
 import {
   listProjectContext,
   recordProjectContext,
   showProjectContext,
-} from "./storage/project-context.js";
-import { executeProjectMetadataStoreRequest } from "./storage/project-metadata-store.js";
+} from "./project-context.js";
+import { executeProjectMetadataStoreRequest } from "./project-metadata-store.js";
 import {
   attachWorkspaceRepository,
   listProjects,
@@ -59,7 +57,7 @@ import {
   registerProject,
   showProject,
   showWorkspace,
-} from "./storage/store.js";
+} from "./store.js";
 
 export type ProjectWorkspaceDatabaseOperations = {
   readonly attachWorkspaceMembership: (input: {

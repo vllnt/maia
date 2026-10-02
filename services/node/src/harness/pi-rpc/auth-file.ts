@@ -5,7 +5,7 @@ import { Effect } from "effect";
 
 import type { PrivateProviderCredential } from "../../provider/pool-file.js";
 
-import { PiRpcFailure, piRpcFailure } from "./contract.js";
+import { PiRpcFailure, piRpcFailure } from "./contract/index.js";
 
 const authFailure = (): PiRpcFailure =>
   piRpcFailure(

@@ -10,7 +10,7 @@ import {
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
 
 import { makeCodexProbe } from "./probe.js";
-import type { CodexCommand } from "./transport.js";
+import type { CodexCommand } from "./transport/index.js";
 
 export type CodexRuntimeProbeService = {
   readonly probe: (

@@ -11,10 +11,12 @@ import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-pr
 import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { resolvePiRpcArtifact } from "./artifact.js";
-import type { PiRpcAuthorizationProjection } from "./authorization/contract.js";
-import { readActivePiRpcAuthorization } from "./authorization/database.js";
-import { projectPiRpcAuthorization } from "./authorization/projection.js";
+import {
+  type PiRpcAuthorizationProjection,
+  projectPiRpcAuthorization,
+  readActivePiRpcAuthorization,
+} from "./authorization/index.js";
+import { resolvePiRpcArtifact } from "./contract/index.js";
 import {
   authorizationMatchesPiRpcArtifact,
   projectPiRpcArtifactAuthorization,
