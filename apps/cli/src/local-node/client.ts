@@ -284,6 +284,11 @@ export type CliNodeEffect<TValue> = Effect.Effect<
 >;
 
 export type CliNodeOperations = {
+  /**
+   * The same operations as an external coordinator (`maia mcp`): the Node
+   * then admits the coordinator tool operations and no others.
+   */
+  readonly asCoordinator: () => CliNodeOperations;
   readonly readStatus: Effect.Effect<
     LocalNodeStatusResult,
     unknown,
@@ -416,6 +421,17 @@ const asSessionOr = <TValue>(
     Option.match({ onNone: () => operator, onSome: session }),
   );
 
+/** The same discovery, marked as an external coordinator's. */
+const coordinatorOptions = (
+  options: CliNodeOperationsOptions,
+): CliNodeOperationsOptions => ({
+  ...options,
+  discoveryOptions: Effect.map(
+    discoveryOptionsOf(options.discoveryOptions),
+    (discovered) => ({ ...discovered, principal: "coordinator" as const }),
+  ),
+});
+
 /**
  * The Node operations of one command, sharing its discovery options and
  * connector. A Session's launch credential replaces both: the command then
@@ -435,6 +451,7 @@ export const makeCliNodeOperations = (
     );
   const runNodeClientOperation = nodeClientOperation(connect);
   return {
+    asCoordinator: () => makeCliNodeOperations(coordinatorOptions(options)),
     readStatus: Effect.map(connect, (connection) => connection.status),
     runDiscoveryOperation: (operation, recovery) =>
       completeOperation(

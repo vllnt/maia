@@ -57,7 +57,7 @@ type CallableInventoryRow = readonly [
   method: LocalNodeProtocolMethod,
   sdkOperation: LocalNodeSdkOperation,
   usage: string,
-  additionalUsage?: string,
+  additionalUsage?: readonly string[] | string,
 ];
 type NonCallableSdkInventoryRow = readonly [
   classification: 2 | 3,
@@ -275,6 +275,28 @@ const inventoryRows = [
     "connection.system.confirm",
     "confirmSystemConnections",
     "maia [--json] [--profile <name>] setup [--max-sessions <1..16>] [--yes] [--command-id <id>]",
+  ],
+  [
+    1,
+    "approval.list",
+    "listApprovals",
+    "maia [--json] [--profile <name>] approvals list [--session <session-id>] [--all] [--limit <1..50>]",
+  ],
+  [
+    1,
+    "approval.show",
+    "showApproval",
+    "maia [--json] [--profile <name>] approvals show <approval-id>",
+  ],
+  [
+    1,
+    "approval.respond",
+    "respondToApproval",
+    "maia [--json] [--profile <name>] approve <approval-id> [--for-session] [--command-id <id>]",
+    [
+      "maia [--json] [--profile <name>] deny <approval-id> [--reason <text>] [--command-id <id>]",
+      "maia [--json] [--profile <name>] answer <approval-id> (--text <answer> | --option <option-id>) [--command-id <id>]",
+    ],
   ],
   [
     1,
@@ -1040,10 +1062,12 @@ export const CLI_NODE_OPERATION_INVENTORY: readonly CliNodeOperationInventoryEnt
             sdkOperation: row[2],
           };
         }
+        const additional = row[4] === undefined ? [] : [row[4]].flat();
         return {
-          additionalUsageClassifications:
-            row[4] === undefined ? [] : [classifications[row[0]]],
-          additionalUsages: row[4] === undefined ? [] : [row[4]],
+          additionalUsageClassifications: additional.map(
+            () => classifications[row[0]],
+          ),
+          additionalUsages: additional,
           classification: classifications[row[0]],
           method: row[1],
           route: routeFromUsage(row[3]),

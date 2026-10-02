@@ -31,6 +31,7 @@ export const HELP_FAMILY_NAMES = [
   "import",
   "node",
   "setup",
+  "approvals",
 ] as const;
 
 type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -100,7 +101,8 @@ type HelpFamily =
   | 24
   | 25
   | 26
-  | 27;
+  | 27
+  | 28;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -216,6 +218,19 @@ const HELP_USAGE_ROWS = [
   ],
   [candidate, 19, "connection detect"],
   [candidate, 27, `setup [--max-sessions <1..16>] [--yes]${commandIdOption}`],
+  [
+    candidate,
+    28,
+    "approvals list [--session <session-id>] [--all] [--limit <1..50>]",
+  ],
+  [candidate, 28, "approvals show <approval-id>"],
+  [candidate, 28, `approve <approval-id> [--for-session]${commandIdOption}`],
+  [candidate, 28, `deny <approval-id> [--reason <text>]${commandIdOption}`],
+  [
+    candidate,
+    28,
+    `answer <approval-id> (--text <answer> | --option <option-id>)${commandIdOption}`,
+  ],
   [
     candidate,
     23,
@@ -642,6 +657,7 @@ const HELP_SUMMARIES = [
   "Find Claude Code and Codex sessions to adopt.",
   "Remote Nodes over SSH (--node <name>).",
   "Use the installed vendor CLIs.",
+  "What workers wait on a person for; approve, deny or answer.",
 ] as const;
 
 export const createHelpRegistryDigest = (

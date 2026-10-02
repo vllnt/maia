@@ -84,6 +84,11 @@ import type {
 } from "@maiaos/sdk";
 import type * as Effect from "effect/Effect";
 
+import {
+  type CliApprovalResult,
+  formatApprovalResult,
+  isApprovalResult,
+} from "../approval/output/index.js";
 import type { CliReceiptListResult } from "../command-receipt/index.js";
 import {
   type CliConnectionResult,
@@ -674,6 +679,7 @@ type CliLoginResult = {
 };
 
 export type CliSuccessResult =
+  | CliApprovalResult
   | CliCompactStatusResult
   | CliConnectionResult
   | CliContainerResult
@@ -1158,6 +1164,7 @@ const formatProjectSuccess = (result: CliProjectResult): string => {
 
 type CliNodeSuccessResult = Exclude<
   CliSuccessResult,
+  | CliApprovalResult
   | CliCompactStatusResult
   | CliConnectionResult
   | CliContainerResult
@@ -1600,6 +1607,7 @@ const formatHumanSuccess = (result: CliSuccessResult): string => {
   if (isInteractionResult(result)) return formatInteractionResult(result);
   if (isConnectionResult(result)) return formatConnectionResult(result);
   if (isPortLeaseResult(result)) return formatPortLeaseResult(result);
+  if (isApprovalResult(result)) return formatApprovalResult(result);
   if (isProjectGuardResult(result)) return formatProjectGuardResult(result);
   if (isRunLedgerResult(result)) return formatRunLedgerResult(result);
   if (isLoginListResult(result)) return formatLoginList(result);

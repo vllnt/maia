@@ -3,6 +3,8 @@ import type {
   LocalNodeRequestOptions,
 } from "@maiaos/sdk";
 import {
+  approvalListParametersSchema,
+  approvalShowParametersSchema,
   connectionDetectParametersSchema,
   connectionListParametersSchema,
   connectionModelsListParametersSchema,
@@ -93,6 +95,18 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     "connection.detect",
     validated(connectionDetectParametersSchema, (client, parameters, options) =>
       client.detectConnections(parameters, options),
+    ),
+  ],
+  [
+    "approval.list",
+    validated(approvalListParametersSchema, (client, parameters, options) =>
+      client.listApprovals(parameters, options),
+    ),
+  ],
+  [
+    "approval.show",
+    validated(approvalShowParametersSchema, (client, parameters, options) =>
+      client.showApproval(parameters, options),
     ),
   ],
   [

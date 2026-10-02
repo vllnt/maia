@@ -14,10 +14,13 @@ export type McpCliDependencies = {
   ) => Effect.Effect<number, unknown, CliServices>;
 };
 
+/** The server reaches the Node as a coordinator, never as the person. */
 export const makeMcpClient = (node: CliNodeOperations): McpCliDependencies => ({
   serveMcp: (version) =>
     Effect.promise(() => import("./server.js")).pipe(
-      Effect.flatMap((module) => module.serveCoordinatorMcp(node, version)),
+      Effect.flatMap((module) =>
+        module.serveCoordinatorMcp(node.asCoordinator(), version),
+      ),
     ),
 });
 

@@ -126,8 +126,17 @@ const runStatus: CliCommand = (rest, context) => {
   )(rest, context);
 };
 
+const approvalCommand = (verb: "answer" | "approvals" | "approve" | "deny") =>
+  lazyCommand(
+    () => import("../approval/index.js"),
+    (module) => module.runApprovalCommand(verb),
+  );
+
 const PRODUCT_COMMANDS = {
   agent: runAgentCommand,
+  answer: approvalCommand("answer"),
+  approvals: approvalCommand("approvals"),
+  approve: approvalCommand("approve"),
   connection: lazyCommand(
     () => import("../connection/index.js"),
     (module) => module.runConnectionCommand,
@@ -140,6 +149,7 @@ const PRODUCT_COMMANDS = {
     () => import("../context/index.js"),
     (module) => module.runContextCommand,
   ),
+  deny: approvalCommand("deny"),
   execution: lazyCommand(
     () => import("../project-workspace/index.js"),
     (module) => module.runExecutionCommand,
@@ -317,9 +327,13 @@ const parseInvocation = (input: CliInvocation): ParsedInvocation => {
 };
 
 const NODE_BACKED_COMMANDS = new Set([
+  "answer",
+  "approvals",
+  "approve",
   "connection",
   "container",
   "context",
+  "deny",
   "execution",
   "hold",
   "import",
@@ -482,6 +496,7 @@ const loadIntegration = () => import("../integration/index.js");
 const loadPresentation = () => import("../presentation/index.js");
 const loadMcp = () => import("../mcp/index.js");
 const loadPortLease = () => import("../port-lease/index.js");
+const loadApproval = () => import("../approval/index.js");
 const loadRemoteNode = () => import("../remote-node/index.js");
 const loadRunLedger = () => import("../run-ledger/index.js");
 const loadProjectGuard = () => import("../project-guard/index.js");
@@ -769,6 +784,14 @@ const makeDefaultCliDependencies = (
     loadContext,
     (module, node) => module.makeContextClient(node),
     { ...binding, names: ["showAttachedCurrentContext", "showCurrentContext"] },
+  ),
+  ...lazyDependencies(
+    loadApproval,
+    (module, node) => module.makeApprovalClient(node),
+    {
+      ...binding,
+      names: ["listApprovals", "respondToApproval", "showApproval"],
+    },
   ),
   ...lazyDependencies(
     loadPortLease,
