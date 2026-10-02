@@ -198,6 +198,17 @@ const probeFunctions = (): string =>
     .filter((line) => !/^(?:probe_exe |p system_names |upg=)/u.test(line))
     .join("\n");
 
+const verdict = (
+  etc: string,
+  identity: { gid: string; group: string; user: string },
+) =>
+  runShell(
+    [
+      probeFunctions(),
+      `private_gid '${etc}/passwd' '${etc}/group' '${identity.user}' '${identity.gid}' '${identity.group}'`,
+    ].join("\n"),
+  );
+
 describe("the user's private group", () => {
   const root = mkdtempSync(join(tmpdir(), "maia-private-group-"));
   const files = (passwd: string, group: string) => {
@@ -206,16 +217,6 @@ describe("the user's private group", () => {
     writeFileSync(join(directory, "group"), group);
     return directory;
   };
-  const verdict = (
-    etc: string,
-    identity: { gid: string; group: string; user: string },
-  ) =>
-    runShell(
-      [
-        probeFunctions(),
-        `private_gid '${etc}/passwd' '${etc}/group' '${identity.user}' '${identity.gid}' '${identity.group}'`,
-      ].join("\n"),
-    );
   const USER = { gid: "1000", group: "u", user: "u" };
   const PASSWD =
     "root:x:0:0::/root:/bin/sh\nu:x:1000:1000::/home/u:/bin/bash\n";
@@ -238,10 +239,10 @@ describe("the user's private group", () => {
       verdict(files(`${PASSWD}v:x:1001:1000::/home/v:/bin/sh\n`, GROUP), USER),
       verdict(files(PASSWD, GROUP), { ...USER, gid: "" }),
     ];
-    for (const result of refused) {
+    refused.forEach((result) => {
       expect(result.status).not.toBe(0);
       expect(result.stdout).toBe("");
-    }
+    });
   });
 
   /** GNU `stat -c` on Linux; the same fields from BSD `stat -f` on macOS. */

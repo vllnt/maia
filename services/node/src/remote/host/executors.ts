@@ -85,11 +85,11 @@ export type PinnedExecutor = {
 
 /**
  * `private_gid <passwd> <group> <user> <gid> <group name>` prints the gid
- * when it is the user's private group (Ubuntu's default with umask 002): the
- * group is named after the user, the group file lists it once and no other
- * member, and no other passwd entry has it as its primary group. A
- * directory or file writable only by that group is writable by the user
- * alone, so `w_ok` accepts it; every other group or world write fails.
+ * of the user's private group (Ubuntu's default with umask 002): the group
+ * carries the user's name, the group file lists it once with no other
+ * member, and no other passwd entry has it as its primary group. The user
+ * alone can write a directory or file that this group may write, so `w_ok`
+ * accepts it; every other group or world write fails.
  */
 export const PRIVATE_GROUP_FUNCTION = [
   "private_gid() {",
