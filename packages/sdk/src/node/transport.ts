@@ -11,6 +11,10 @@ import {
   nodeApiObservationFrameSchema,
   type NodeApiObservationSubscribe,
   nodeApiObservationSubscribeSchema,
+  type SessionAttachFrame,
+  sessionAttachFrameSchema,
+  type SessionAttachSubscribe,
+  sessionAttachSubscribeSchema,
 } from "@maiaos/protocol";
 import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -88,6 +92,30 @@ export type NodeApiObservationOptions = {
   readonly webSocketFactory?: WebSocketFactory;
 };
 
+/** One `session.attach` subscription; the SDK adds the authentication. */
+export type SessionAttachRequest = Omit<
+  SessionAttachSubscribe,
+  "authentication"
+>;
+
+export type SessionAttachOptions = Omit<
+  NodeApiObservationOptions,
+  "subscribe"
+> & {
+  readonly request: SessionAttachRequest;
+};
+
+type StreamFrame = {
+  readonly correlationId: string;
+  readonly terminal: boolean;
+};
+
+/** One subscription the observation socket serves, with its own frame contract. */
+type StreamContract<TFrame extends StreamFrame> = {
+  readonly decode: (value: unknown) => TFrame;
+  readonly subscribe: (token: string) => { readonly messageId: string };
+};
+
 /** The Promise facade of the Effect HTTP transport; an aborted signal interrupts the request. */
 export const createNodeApiTransport = (
   options: NodeApiTransportOptions,
@@ -158,12 +186,15 @@ const observationCloseError = (close: WebSocketCloseEvent): MaiaClientError => {
   );
 };
 
-type ObservationQueue = Queue.Queue<
-  NodeApiObservationFrame,
+type ObservationQueue<TFrame> = Queue.Queue<
+  TFrame,
   Cause.Done | MaiaClientError
 >;
 
-const failSaturatedQueue = (queue: ObservationQueue, socket: WebSocketLike) =>
+const failSaturatedQueue = <TFrame>(
+  queue: ObservationQueue<TFrame>,
+  socket: WebSocketLike,
+) =>
   Queue.fail(
     queue,
     observationError("The Maia Node API observation buffer is saturated."),
@@ -175,20 +206,23 @@ const failSaturatedQueue = (queue: ObservationQueue, socket: WebSocketLike) =>
     ),
   );
 
-type OfferedFrame = {
-  readonly frame: NodeApiObservationFrame;
-  readonly queue: ObservationQueue;
+type OfferedFrame<TFrame extends StreamFrame> = {
+  readonly frame: TFrame;
+  readonly queue: ObservationQueue<TFrame>;
   readonly socket: WebSocketLike;
 };
 
-const handleOfferedFrame = (accepted: boolean, offered: OfferedFrame) => {
+const handleOfferedFrame = <TFrame extends StreamFrame>(
+  accepted: boolean,
+  offered: OfferedFrame<TFrame>,
+) => {
   if (!accepted) return failSaturatedQueue(offered.queue, offered.socket);
   return offered.frame.terminal ? Queue.end(offered.queue) : Effect.void;
 };
 
-const offerFrame = (
-  queue: ObservationQueue,
-  frame: NodeApiObservationFrame,
+const offerFrame = <TFrame extends StreamFrame>(
+  queue: ObservationQueue<TFrame>,
+  frame: TFrame,
   socket: WebSocketLike,
 ): void => {
   Effect.runFork(
@@ -200,7 +234,9 @@ const offerFrame = (
   );
 };
 
-const parseObservationEndpoint = (options: NodeApiObservationOptions) =>
+type SocketOptions = Omit<NodeApiObservationOptions, "subscribe">;
+
+const parseObservationEndpoint = (options: SocketOptions) =>
   Effect.try({
     catch: (error) =>
       observationError(
@@ -211,7 +247,10 @@ const parseObservationEndpoint = (options: NodeApiObservationOptions) =>
   });
 
 const authenticateSubscribe = Effect.fn("NodeApiObservation.authenticate")(
-  function* (options: NodeApiObservationOptions) {
+  function* <TFrame extends StreamFrame>(
+    options: SocketOptions,
+    contract: StreamContract<TFrame>,
+  ) {
     const token = yield* resolveCredential(options.credential).pipe(
       Effect.mapError((error) =>
         observationError(
@@ -226,17 +265,13 @@ const authenticateSubscribe = Effect.fn("NodeApiObservation.authenticate")(
           "The Maia Node API observation request is invalid.",
           error,
         ),
-      try: () =>
-        nodeApiObservationSubscribeSchema.parse({
-          ...options.subscribe,
-          authentication: { scheme: "maia.node.bearer/v1", token },
-        }),
+      try: () => contract.subscribe(token),
     });
   },
 );
 
 const openObservationSocket = Effect.fn("NodeApiObservation.open")(function* (
-  options: NodeApiObservationOptions,
+  options: SocketOptions,
 ) {
   const endpoint = yield* parseObservationEndpoint(options);
   return yield* Effect.try({
@@ -253,10 +288,11 @@ const openObservationSocket = Effect.fn("NodeApiObservation.open")(function* (
   });
 });
 
-const decodeObservationFrame = (
+const decodeObservationFrame = <TFrame extends StreamFrame>(
   event: WebSocketEvent,
   correlationId: string,
-): NodeApiObservationFrame => {
+  decode: (value: unknown) => TFrame,
+): TFrame => {
   if (typeof event.data !== "string") {
     throw new TypeError("Observation frames must be text.");
   }
@@ -266,28 +302,28 @@ const decodeObservationFrame = (
   ) {
     throw new TypeError("Observation frame exceeds its resource limit.");
   }
-  const frame = nodeApiObservationFrameSchema.parse(
-    decodeJsonFrame(event.data),
-  );
+  const frame = decode(decodeJsonFrame(event.data));
   if (frame.correlationId !== correlationId) {
     throw new TypeError("Observation correlation does not match.");
   }
   return frame;
 };
 
-type ObservationBridgeInput = {
-  readonly queue: ObservationQueue;
+type ObservationBridgeInput<TFrame extends StreamFrame> = {
+  readonly decode: (value: unknown) => TFrame;
+  readonly queue: ObservationQueue<TFrame>;
   readonly signal?: AbortSignal;
   readonly socket: WebSocketLike;
-  readonly subscribe: NodeApiObservationSubscribe;
+  readonly subscribe: { readonly messageId: string };
 };
 
-class ObservationSocketBridge {
+class ObservationSocketBridge<TFrame extends StreamFrame> {
   private closingWithFailure = false;
-  private readonly queue: ObservationQueue;
+  private readonly decode: (value: unknown) => TFrame;
+  private readonly queue: ObservationQueue<TFrame>;
   private readonly signal?: AbortSignal;
   private readonly socket: WebSocketLike;
-  private readonly subscribe: NodeApiObservationSubscribe;
+  private readonly subscribe: { readonly messageId: string };
   private terminalReceived = false;
   readonly onAbort = (): void => {
     this.closingWithFailure = true;
@@ -331,6 +367,7 @@ class ObservationSocketBridge {
       const frame = decodeObservationFrame(
         event as WebSocketEvent,
         this.subscribe.messageId,
+        this.decode,
       );
       this.terminalReceived = frame.terminal;
       offerFrame(this.queue, frame, this.socket);
@@ -343,7 +380,8 @@ class ObservationSocketBridge {
     this.socket.send(JSON.stringify(this.subscribe));
   };
 
-  constructor(input: ObservationBridgeInput) {
+  constructor(input: ObservationBridgeInput<TFrame>) {
+    this.decode = input.decode;
     this.queue = input.queue;
     this.signal = input.signal;
     this.socket = input.socket;
@@ -388,20 +426,22 @@ class ObservationSocketBridge {
   }
 }
 
-const makeObservationQueue = () =>
-  Queue.make<NodeApiObservationFrame, Cause.Done | MaiaClientError>({
+const makeObservationQueue = <TFrame>() =>
+  Queue.make<TFrame, Cause.Done | MaiaClientError>({
     capacity: MAX_OBSERVATION_BUFFERED_FRAMES,
     strategy: "dropping",
   });
 
-const acquireObservationSocket = (options: NodeApiObservationOptions) =>
+const acquireObservationSocket = (options: SocketOptions) =>
   Effect.acquireRelease(openObservationSocket(options), (socket) =>
     Effect.sync(() => {
       socket.close(1000, "client_closed");
     }),
   );
 
-const installObservationBridge = (bridge: ObservationSocketBridge) =>
+const installObservationBridge = <TFrame extends StreamFrame>(
+  bridge: ObservationSocketBridge<TFrame>,
+) =>
   Effect.acquireRelease(
     Effect.sync(() => {
       bridge.install();
@@ -423,14 +463,18 @@ const ensureObservationActive = (signal?: AbortSignal) =>
     : Effect.void;
 
 const buildObservationStream = Effect.fn("NodeApiObservation.stream")(
-  function* (options: NodeApiObservationOptions) {
+  function* <TFrame extends StreamFrame>(
+    options: SocketOptions,
+    contract: StreamContract<TFrame>,
+  ) {
     yield* ensureObservationActive(options.signal);
     const [subscribe, queue, socket] = yield* Effect.all([
-      authenticateSubscribe(options),
-      makeObservationQueue(),
+      authenticateSubscribe(options, contract),
+      makeObservationQueue<TFrame>(),
       acquireObservationSocket(options),
     ]);
-    const bridge = new ObservationSocketBridge({
+    const bridge = new ObservationSocketBridge<TFrame>({
+      decode: contract.decode,
       queue,
       ...(options.signal === undefined ? {} : { signal: options.signal }),
       socket,
@@ -444,9 +488,43 @@ const buildObservationStream = Effect.fn("NodeApiObservation.stream")(
 const makeObservationStream = (
   options: NodeApiObservationOptions,
 ): Stream.Stream<NodeApiObservationFrame, MaiaClientError> =>
-  Stream.unwrap(buildObservationStream(options));
+  Stream.unwrap(
+    buildObservationStream(options, {
+      decode: (value) => nodeApiObservationFrameSchema.parse(value),
+      subscribe: (token): NodeApiObservationSubscribe =>
+        nodeApiObservationSubscribeSchema.parse({
+          ...options.subscribe,
+          authentication: { scheme: "maia.node.bearer/v1", token },
+        }),
+    }),
+  );
 
 export const subscribeNodeApiObservations = (
   options: NodeApiObservationOptions,
 ): AsyncIterable<NodeApiObservationFrame> =>
   Stream.toAsyncIterable(makeObservationStream(options));
+
+/**
+ * The frames of one Session attachment, in order: `attached`, the replay or
+ * snapshot records, `synchronized`, then live records and heartbeats until a
+ * terminal `resync` or `error`.
+ */
+export const makeSessionAttachStream = (
+  options: SessionAttachOptions,
+): Stream.Stream<SessionAttachFrame, MaiaClientError> =>
+  Stream.unwrap(
+    buildObservationStream(options, {
+      decode: (value) => sessionAttachFrameSchema.parse(value),
+      subscribe: (token): SessionAttachSubscribe =>
+        sessionAttachSubscribeSchema.parse({
+          ...options.request,
+          authentication: { scheme: "maia.node.bearer/v1", token },
+        }),
+    }),
+  );
+
+/** Attaches to one Session's item stream; an aborted signal closes the socket. */
+export const attachSession = (
+  options: SessionAttachOptions,
+): AsyncIterable<SessionAttachFrame> =>
+  Stream.toAsyncIterable(makeSessionAttachStream(options));

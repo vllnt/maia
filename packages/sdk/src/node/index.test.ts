@@ -23,15 +23,19 @@ import {
   NODE_API_WEBSOCKET_PROTOCOL,
   type NodeApiObservationFrame,
   type ProtocolRequestEnvelope,
+  type SessionAttachFrame,
+  sessionAttachFrameSchema,
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 
 import { MaiaClientError } from "../index.js";
 
 import {
+  attachSession,
   connectNodeApi,
   createNodeApiTransport,
   type NodeApiObservationOptions,
+  type SessionAttachOptions,
   subscribeNodeApiObservations,
 } from "./index.js";
 import {
@@ -449,4 +453,101 @@ void test("fails observations on abnormal close and before pre-aborted open", as
     return true;
   });
   assert.equal(opened, false);
+});
+
+const attachOptions = (socket: FakeWebSocket): SessionAttachOptions => {
+  const { subscribe: _subscribe, ...options } = observationOptions(socket);
+  return {
+    ...options,
+    request: {
+      kind: "subscribe",
+      messageId: "attach_sdk_01",
+      operationId: "session.attach",
+      parameters: {
+        after: { epoch: INSTANCE_ID, sequence: 4 },
+        sessionId: "session_sdk",
+      },
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+      schemaVersion: NODE_API_SCHEMA_VERSION,
+    },
+  };
+};
+
+const attachFrame = (
+  body: Pick<SessionAttachFrame, "data" | "kind" | "terminal">,
+): SessionAttachFrame =>
+  sessionAttachFrameSchema.parse({
+    correlationId: "attach_sdk_01",
+    ...body,
+    operationId: "session.attach",
+    protocolVersion: MAIA_PROTOCOL_VERSION,
+    schemaVersion: NODE_API_SCHEMA_VERSION,
+    streamId: "stream_sdk_attach",
+  });
+
+void test("attaches to one Session and yields its frames until a terminal resync", async () => {
+  const socket = new FakeWebSocket();
+  const iterator = attachSession(attachOptions(socket))[Symbol.asyncIterator]();
+  const first = iterator.next();
+  await waitUntil(() => socket.listenersReady());
+  socket.open();
+  await waitUntil(() => socket.sent.length === 1);
+  const subscribe = JSON.parse(socket.sent[0] ?? "") as {
+    readonly authentication?: { readonly token?: string };
+    readonly operationId?: string;
+    readonly parameters?: unknown;
+  };
+  assert.equal(typeof subscribe.authentication?.token, "string");
+  assert.equal(subscribe.operationId, "session.attach");
+  assert.deepEqual(subscribe.parameters, {
+    after: { epoch: INSTANCE_ID, sequence: 4 },
+    sessionId: "session_sdk",
+  });
+  const frames = [
+    attachFrame({
+      data: { epoch: INSTANCE_ID, mode: "replay", sessionId: "session_sdk" },
+      kind: "attached",
+      terminal: false,
+    }),
+    attachFrame({
+      data: { openItems: [], sequence: 4 },
+      kind: "synchronized",
+      terminal: false,
+    }),
+    attachFrame({
+      data: { reason: "backpressure", recovery: "reattach-after-cursor" },
+      kind: "resync",
+      terminal: true,
+    }),
+  ];
+  frames.forEach((frame) => {
+    socket.emitMessage(JSON.stringify(frame));
+  });
+  socket.emitClose(4429, "backpressure");
+  const results: IteratorResult<SessionAttachFrame, undefined>[] = [
+    await first,
+    await iterator.next(),
+    await iterator.next(),
+  ];
+  assert.deepEqual(
+    results.map((result) => result.value),
+    frames,
+  );
+  assert.deepEqual(await iterator.next(), { done: true, value: undefined });
+});
+
+void test("rejects an attach frame of another subscription or operation", async () => {
+  const socket = new FakeWebSocket();
+  const iterator = attachSession(attachOptions(socket))[Symbol.asyncIterator]();
+  const first = iterator.next();
+  await waitUntil(() => socket.listenersReady());
+  socket.open();
+  socket.emitMessage(JSON.stringify(observationResetFrame()));
+  await assert.rejects(first, (error: unknown) => {
+    assert.ok(error instanceof MaiaClientError);
+    assert.equal(error.code, "transport_failure");
+    return true;
+  });
+  await waitUntil(() => socket.closed.length > 0);
+  assert.equal(socket.closed[0]?.code, 4400);
 });

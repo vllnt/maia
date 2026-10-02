@@ -3,6 +3,10 @@ export {
   type LocalNodeEffectClient,
 } from "../client/effect.js";
 export {
+  attachSessionEffect,
+  type SessionAttachEffectOptions,
+} from "./attach.js";
+export {
   acknowledgeAttachedSessionDeliveryEffect,
   type AttachedLocalNodeEffectOptions,
   checkAttachedSessionInboxEffect,

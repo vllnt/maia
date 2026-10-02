@@ -12,6 +12,7 @@ export {
   showAttachedCurrentContext,
 } from "./local-node.js";
 export {
+  attachSession,
   createNodeApiClient,
   createNodeApiTransport,
   type NodeApiConnection,
@@ -19,5 +20,7 @@ export {
   type NodeApiObservationOptions,
   type NodeApiObservationRequest,
   type NodeApiTransportOptions,
+  type SessionAttachOptions,
+  type SessionAttachRequest,
   subscribeNodeApiObservations,
 } from "./transport.js";

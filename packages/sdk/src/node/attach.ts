@@ -1,0 +1,67 @@
+import {
+  MAIA_PROTOCOL_VERSION,
+  NODE_API_SCHEMA_VERSION,
+  type SessionAttachFrame,
+} from "@maiaos/protocol";
+import type * as Crypto from "effect/Crypto";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+
+import type { MaiaClientError } from "../request/index.js";
+
+import {
+  connectDiscoveredNodeApi,
+  discoveryFailure,
+  newMessageId,
+  type NodeApiEffectDiscoveryOptions,
+} from "./discovery.js";
+import { createNodeApiEffectClient } from "./http.js";
+import {
+  makeSessionAttachStream,
+  type SessionAttachRequest,
+} from "./transport.js";
+
+/** Options of a discovered attachment; `messageId` names its subscription. */
+export type SessionAttachEffectOptions = NodeApiEffectDiscoveryOptions & {
+  readonly messageId?: string;
+};
+
+/** The discovered Node's endpoint and credential, after its identity check. */
+const discoverAttachment = (options: SessionAttachEffectOptions) =>
+  connectDiscoveredNodeApi(options, (descriptor, token) => {
+    const client = createNodeApiEffectClient({
+      credential: token,
+      endpoint: descriptor.endpoint,
+    });
+    return {
+      client: { token },
+      status: (messageId) => client.status({ messageId }),
+    };
+  }).pipe(Effect.mapError(discoveryFailure));
+
+/**
+ * Discovers the profile's Node, proves its identity, then attaches to one
+ * Session's item stream. Interruption closes the socket.
+ */
+export const attachSessionEffect = (
+  parameters: SessionAttachRequest["parameters"],
+  options: SessionAttachEffectOptions = {},
+): Stream.Stream<SessionAttachFrame, MaiaClientError, Crypto.Crypto> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const connection = yield* discoverAttachment(options);
+      const messageId = options.messageId ?? (yield* newMessageId("attach"));
+      return makeSessionAttachStream({
+        credential: connection.client.token,
+        endpoint: connection.descriptor.endpoint,
+        request: {
+          kind: "subscribe",
+          messageId,
+          operationId: "session.attach",
+          parameters,
+          protocolVersion: MAIA_PROTOCOL_VERSION,
+          schemaVersion: NODE_API_SCHEMA_VERSION,
+        },
+      });
+    }),
+  );
