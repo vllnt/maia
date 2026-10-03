@@ -64,7 +64,7 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // after the command tree; this review approves 4,200 more. Reviewed for the
 // scope-first command tree (D-106): fragments beside their features, leaf
 // runners and formatters, two-phase leaves, doctor, completion and
-// suggestions add 15,433 packed bytes after the creation receipts; this review approves 15,500
+// suggestions add 16,157 packed bytes after the creation receipts; this review approves 16,200
 // more.
 const APPROVED_PACKED_BYTES =
   302_159 +
@@ -78,7 +78,7 @@ const APPROVED_PACKED_BYTES =
   6000 +
   12_500 +
   4200 +
-  15_500;
+  16_200;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -197,10 +197,10 @@ const EFFECT_ENTRY_DELTA = 12;
 // 5,084 more standalone bytes. Printing each created Session's receipt IDs
 // and reconcile command gives 1,257,078 unpacked bytes and adds 156
 // standalone bytes (3,916 left). The scope-first command tree (D-106) gives
-// 433,599 packed and 1,305,831 unpacked bytes, and 5,640 more
+// 434,323 packed and 1,308,520 unpacked bytes, and 5,640 more
 // standalone bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 433_599;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_305_831;
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 434_323;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_308_520;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
