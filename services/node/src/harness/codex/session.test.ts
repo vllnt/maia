@@ -179,6 +179,17 @@ const failureOf = (run: ConversationPromptRun) =>
 const receivedMethods = (log: string) =>
   received(log).then((messages) => messages.map((message) => message.method));
 
+/** Waits until the fake app-server received `count` turn interrupts. */
+const untilInterrupts = (log: string, count: number) =>
+  Effect.promise(() =>
+    expect
+      .poll(async () => {
+        const methods = await receivedMethods(log);
+        return methods.filter((method) => method === "turn/interrupt");
+      })
+      .toHaveLength(count),
+  );
+
 const untilReceived = (log: string, method: string) =>
   Effect.promise(() =>
     expect.poll(() => receivedMethods(log)).toContain(method),
@@ -1004,18 +1015,59 @@ describe("Codex turns Maia fails while Codex still runs them", () => {
         const person = yield* Effect.forkChild(
           (run.interrupt ?? Effect.void).pipe(Effect.andThen(failureOf(run))),
         );
-        yield* Effect.promise(() =>
-          expect
-            .poll(async () => {
-              const methods = await receivedMethods(harness.log);
-              return methods.filter((method) => method === "turn/interrupt");
-            })
-            .toHaveLength(3),
-        );
+        yield* untilInterrupts(harness.log, 3);
         yield* TestClock.adjust("5 seconds");
 
         expect((yield* Fiber.join(declared)).code).toBe("deadline_exceeded");
         expect((yield* Fiber.join(person)).code).toBe("deadline_exceeded");
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  effectIt.effect(
+    "lets a person's interrupt after a retry window wait only for the stop window's rest",
+    () =>
+      Effect.gen(function* () {
+        const { dependencies, harness } = yield* Effect.promise(() =>
+          setup("deaf-reconnect"),
+        );
+        const retried = yield* Deferred.make<true>();
+        const conversation = yield* openCodexConversation({
+          activation: activation(harness.root),
+          dependencies,
+          items: {
+            itemCompleted: constVoid,
+            itemDelta: constVoid,
+            itemStarted: ({ item }) => {
+              if (item.kind === "error")
+                Deferred.doneUnsafe(retried, Effect.succeed(true));
+            },
+          },
+        });
+        const run = yield* conversation.prompt({
+          message: "work",
+          requestId: "codex.turn.deaf-retry",
+          turnId: "turn_01",
+        });
+        const declared = yield* Effect.forkChild(failureOf(run));
+        yield* Deferred.await(retried);
+        yield* TestClock.adjust("30 seconds");
+        yield* untilReceived(harness.log, "turn/interrupt");
+        yield* TestClock.adjust("3 seconds");
+        const person = yield* Effect.forkChild(
+          (run.interrupt ?? Effect.void).pipe(Effect.andThen(failureOf(run))),
+        );
+        yield* untilInterrupts(harness.log, 3);
+        yield* TestClock.adjust("7 seconds");
+
+        expect(
+          [yield* Fiber.join(declared), yield* Fiber.join(person)].map(
+            (failure) => [failure.code, failure.failure?.code],
+          ),
+        ).toEqual([
+          ["deadline_exceeded", "connection_failed"],
+          ["deadline_exceeded", "connection_failed"],
+        ]);
       }).pipe(Effect.scoped),
     30_000,
   );

@@ -371,6 +371,8 @@ const retriedFailure = (state: TurnState): FailureDetail =>
 /**
  * Declares the turn failed once a whole retry window passed from the first
  * retry after the turn last progressed; progress ends the window at once.
+ * The declaration is the turn's, so a person's interrupt that waits on the
+ * turn again goes straight to the same stop window.
  */
 const retryDeadline = (state: TurnState): Effect.Effect<FailureDetail> =>
   Effect.suspend(() => {
@@ -385,7 +387,14 @@ const retryDeadline = (state: TurnState): Effect.Effect<FailureDetail> =>
     );
   }).pipe(
     Effect.flatMap((expired) =>
-      expired ? Effect.sync(() => retriedFailure(state)) : retryDeadline(state),
+      expired
+        ? Effect.sync(() => {
+            Deferred.doneUnsafe(
+              state.declared,
+              Effect.succeed(retriedFailure(state)),
+            );
+          }).pipe(Effect.andThen(Deferred.await(state.declared)))
+        : retryDeadline(state),
     ),
   );
 

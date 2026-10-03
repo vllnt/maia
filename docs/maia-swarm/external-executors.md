@@ -108,8 +108,9 @@ no subscription and records no usage or limit window.
   when Codex retries a credential its structured error class says the
   provider refused (HTTP 401 or 403, or `unauthorized`), and 30 seconds after
   the first Codex retry notice since the turn last progressed (any record of
-  the turn ends the window, and the next retry starts a new one; no window
-  runs while a request waits on a person). Maia then interrupts the turn and
+  the turn other than an `error` notification ends the window, and the next
+  retry starts a new one; no window runs while a request waits on a
+  person). Maia then interrupts the turn and
   waits up to 10 seconds (a person's `turn interrupt` meanwhile waits only
   for the rest of them): if Codex confirms, the turn fails with
   `authentication_failed`, or with the class Codex kept retrying

@@ -72,6 +72,8 @@ process.stdin.on("data", (chunk) => {
         fail(refusedRetry, true, "turn_1");
         send({ method: "item/completed", params: { item: { id: "item_old", text: "stale answer", type: "agentMessage" }, threadId: "thread_01", turnId: "turn_1" } });
         complete();
+      } else if (mode === "deaf-reconnect") {
+        fail(lostRetry, true);
       } else if (mode === "retry-ask") {
         fail(lostRetry, true);
         send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
@@ -94,7 +96,7 @@ process.stdin.on("data", (chunk) => {
     } else if (message.method === "turn/interrupt") {
       if (mode === "dying-auth") process.exit(1);
       send({ id: message.id, result: {} });
-      if (mode !== "deaf-auth") send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "interrupted" } } });
+      if (mode !== "deaf-auth" && mode !== "deaf-reconnect") send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "interrupted" } } });
     } else if (message.method === "account/rateLimits/read") {
       send({ id: message.id, result: { rateLimits: { primary: { resetsAt: 1791046697, usedPercent: 100, windowDurationMins: 10080 }, secondary: null } } });
     }
