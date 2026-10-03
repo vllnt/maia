@@ -33,7 +33,6 @@ import {
   parseNodeFeatureHandlers,
   parseProtocolMethods,
   parseRegistryParityArgv,
-  parseSdkFeatureBindings,
   parseSdkOperations,
   parseTreeLeaves,
   parseVoiceToolBindings,
@@ -612,23 +611,7 @@ void test("parses portfolio operations with exact existing CLI usage", () => {
   );
 });
 
-void test("parses compile-time SDK and Node feature bindings", () => {
-  assert.deepEqual(
-    parseSdkFeatureBindings(`
-      export const SDK_FEATURE_BINDINGS = [{
-        client: "voice-orchestrator",
-        method: "voice.orchestrator.tool.call",
-        operation: "callVoiceOrchestratorTool",
-      }] as const satisfies readonly RegisteredFeatureSdkBinding[];
-    `),
-    [
-      {
-        client: "voice-orchestrator",
-        method: "voice.orchestrator.tool.call",
-        operation: "callVoiceOrchestratorTool",
-      },
-    ],
-  );
+void test("parses compile-time Node feature handlers", () => {
   assert.deepEqual(
     parseNodeFeatureHandlers(`
       export const NODE_FEATURE_HANDLERS = {
@@ -708,12 +691,6 @@ void test("ignores commented-out cross-surface feature wiring", () => {
   );
   assert.deepEqual(
     parseFeatureOperations(`/* ${featureOperationFixture} */`),
-    [],
-  );
-  assert.deepEqual(
-    parseSdkFeatureBindings(
-      '/* export const SDK_FEATURE_BINDINGS = [{ client: "voice-orchestrator", method: "voice.orchestrator.tool.call", operation: "callVoiceOrchestratorTool" }] as const satisfies readonly RegisteredFeatureSdkBinding[]; */',
-    ),
     [],
   );
   assert.deepEqual(

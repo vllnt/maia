@@ -46,7 +46,6 @@ const SOURCE_PATHS = {
   sdkConnection: "packages/sdk/src/connection/connection.ts",
   sdkContainer: "packages/sdk/src/container/container.ts",
   sdkDiscovery: "packages/sdk/src/discovery/discovery.ts",
-  sdkFeatureBindings: "packages/sdk/src/feature-bindings/feature-bindings.ts",
   sdkHold: "packages/sdk/src/hold/hold.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
   sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
@@ -240,14 +239,6 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 
 /**
  * @typedef {Readonly<{
- *   client: string;
- *   method: string;
- *   operation: string;
- * }>} SdkFeatureBinding
- */
-
-/**
- * @typedef {Readonly<{
  *   method: string;
  *   risk: string;
  * }>} DesktopMethod
@@ -340,7 +331,6 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkRemoteNode: RequiredSource;
  *   sdkRunLedger: RequiredSource;
  *   sdkPresentation: RequiredSource;
- *   sdkFeatureBindings: RequiredSource;
  *   sdkProjectWorkspace: RequiredSource;
  *   sdkProviderPool: RequiredSource;
  *   sdkRelocation: RequiredSource;
@@ -374,7 +364,6 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   inventory: ReadonlyArray<InventoryRow>;
  *   nodeFeatureHandlers: ReadonlyArray<string>;
  *   protocolMethods: ReadonlyArray<string>;
- *   sdkFeatureBindings: ReadonlyArray<SdkFeatureBinding>;
  *   sdkOperations: ReadonlyArray<string>;
  *   streamInventory?: ReadonlyArray<StreamInventoryRow>;
  *   streamOperations?: ReadonlyArray<string>;
@@ -401,7 +390,6 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   inventory: ReadonlyArray<InventoryRow>;
  *   nodeFeatureHandlers: ReadonlyArray<string>;
  *   protocolMethods: ReadonlyArray<string>;
- *   sdkFeatureBindings: ReadonlyArray<SdkFeatureBinding>;
  *   sdkOperations: ReadonlyArray<string>;
  *   streamInventory: ReadonlyArray<StreamInventoryRow>;
  *   streamOperations: ReadonlyArray<string>;
@@ -790,27 +778,6 @@ export const parseFeatureOperations = (source) => {
   });
 };
 
-/**
- * @param {string} source
- * @returns {ReadonlyArray<SdkFeatureBinding>}
- */
-export const parseSdkFeatureBindings = (source) => {
-  const block =
-    /export const SDK_FEATURE_BINDINGS = \[([\s\S]*?)\] as const satisfies readonly RegisteredFeatureSdkBinding\[\];/u.exec(
-      stripSourceComments(source),
-    );
-  if (block === null) return [];
-  return [
-    ...(block[1] ?? "").matchAll(
-      /\{\s*client:\s*"([a-z][a-z0-9-]*)",\s*method:\s*"([a-z][a-z0-9.-]*)",\s*operation:\s*"([A-Za-z][A-Za-z0-9]*)",?\s*\}/gu,
-    ),
-  ].flatMap((match) =>
-    match[1] === undefined || match[2] === undefined || match[3] === undefined
-      ? []
-      : [{ client: match[1], method: match[2], operation: match[3] }],
-  );
-};
-
 /** @param {string} source @returns {ReadonlyArray<string>} */
 export const parseNodeFeatureHandlers = (source) => {
   const block =
@@ -1145,7 +1112,6 @@ const featureCliProjectionMatches = (operation, inventory) =>
  *   hasVoiceBinding: boolean;
  *   inventory: InventoryRow | undefined;
  *   operation: FeatureOperation;
- *   sdk: SdkFeatureBinding | undefined;
  *   sources: CatalogSources;
  * }>} input
  * @returns {ReadonlyArray<readonly [boolean, string]>}
@@ -1154,13 +1120,10 @@ const featureOperationChecks = ({
   hasVoiceBinding,
   inventory,
   operation,
-  sdk,
   sources,
 }) => [
   [sources.protocolMethods.includes(operation.method), "protocol method"],
   [sources.sdkOperations.includes(operation.sdkOperation), "SDK operation"],
-  [sdk?.client === operation.sdkClient, "SDK client binding"],
-  [sdk?.operation === operation.sdkOperation, "SDK operation binding"],
   [inventory?.sdkOperation === operation.sdkOperation, "CLI inventory"],
   [featureCliClassificationMatches(operation, inventory), "CLI classification"],
   [featureCliProjectionMatches(operation, inventory), "CLI projection"],
@@ -1174,9 +1137,6 @@ const inspectFeatureOperation = (sources, operation) => {
   const inventory = sources.inventory.find(
     ({ method }) => method === operation.method,
   );
-  const sdk = sources.sdkFeatureBindings.find(
-    ({ method }) => method === operation.method,
-  );
   const hasVoice = sources.voiceToolBindings.some(
     ({ method }) => method === operation.method,
   );
@@ -1184,23 +1144,12 @@ const inspectFeatureOperation = (sources, operation) => {
     hasVoiceBinding: hasVoice,
     inventory,
     operation,
-    sdk,
     sources,
   }).flatMap(([matches, label]) =>
     matches
       ? []
       : [`feature registry ${label} drifted for ${operation.method}`],
   );
-};
-
-/** @param {CatalogSources} sources */
-const inspectFeatureSdkCatalog = (sources) => {
-  const registered = sources.featureOperations.map(({ method }) => method);
-  const bound = sources.sdkFeatureBindings.map(({ method }) => method);
-  return [
-    ...inspectPair("feature registry SDK binding catalog", registered, bound),
-    ...inspectPair("SDK feature binding catalog", bound, registered),
-  ];
 };
 
 /** @param {CatalogSources} sources */
@@ -1281,7 +1230,6 @@ const inspectFeatureRegistry = (sources) => {
     ...(new Set(methods).size === methods.length
       ? []
       : ["feature registry operation methods are not unique"]),
-    ...inspectFeatureSdkCatalog(sources),
     ...inspectFeatureNodeCatalog(sources),
     ...inspectFeatureDesktopCatalog(sources),
     ...inspectDesktopConfirmationExemptions(sources),
@@ -1756,7 +1704,6 @@ const loadSdkSources = (read) => ({
   sdkConnection: read(SOURCE_PATHS.sdkConnection),
   sdkContainer: read(SOURCE_PATHS.sdkContainer),
   sdkDiscovery: read(SOURCE_PATHS.sdkDiscovery),
-  sdkFeatureBindings: read(SOURCE_PATHS.sdkFeatureBindings),
   sdkHold: read(SOURCE_PATHS.sdkHold),
   sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
   sdkPortLease: read(SOURCE_PATHS.sdkPortLease),
@@ -1847,7 +1794,6 @@ const sourcesAreComplete = (sources) =>
   sources.sdkRemoteNode.content !== false &&
   sources.sdkRunLedger.content !== false &&
   sources.sdkPresentation.content !== false &&
-  sources.sdkFeatureBindings.content !== false &&
   sources.sdkProjectWorkspace.content !== false &&
   sources.sdkProviderPool.content !== false &&
   sources.sdkRelocation.content !== false &&
@@ -1997,9 +1943,6 @@ const parseLoadedSources = (required) => ({
     requiredText(required.nodeFeatureHandlers),
   ),
   protocolMethods: parseProtocolMethods(requiredText(required.methods)),
-  sdkFeatureBindings: parseSdkFeatureBindings(
-    requiredText(required.sdkFeatureBindings),
-  ),
   sdkOperations: parseAllSdkOperations(required),
   streamOperations: parseStreamOperationIds(requiredText(required.methods)),
   voiceToolBindings: parseVoiceToolBindings(requiredText(required.voicePolicy)),
@@ -2017,7 +1960,6 @@ const catalogFromParsed = (parsed, snapshot) => ({
   inventory: parsed.inventory,
   nodeFeatureHandlers: parsed.nodeFeatureHandlers,
   protocolMethods: parsed.protocolMethods,
-  sdkFeatureBindings: parsed.sdkFeatureBindings,
   sdkOperations: parsed.sdkOperations,
   streamInventory: parsed.streamInventory,
   streamOperations: parsed.streamOperations,
@@ -2040,10 +1982,6 @@ const loadedParseFindings = (parsed) => [
   ...emptyParseFinding(
     "Node feature handlers",
     parsed.nodeFeatureHandlers.length,
-  ),
-  ...emptyParseFinding(
-    "SDK feature bindings",
-    parsed.sdkFeatureBindings.length,
   ),
   ...emptyParseFinding("voice tool bindings", parsed.voiceToolBindings.length),
   ...emptyParseFinding("CLI stream inventory", parsed.streamInventory.length),
