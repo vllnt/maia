@@ -133,6 +133,10 @@ import {
   type ProviderPoolStore,
 } from "../../provider/index.js";
 import {
+  makeReferenceStore,
+  type ReferenceStore,
+} from "../../reference/index.js";
+import {
   makeRemoteNodeStore,
   type RemoteNodeStore,
 } from "../../remote/registry/index.js";
@@ -629,6 +633,8 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
         readonly acknowledgementDigest: string;
       },
     ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
+    /** Names, ID prefixes and folders resolved to exact IDs. */
+    readonly references: ReferenceStore;
     readonly release: Effect.Effect<void, NodeRuntimeError>;
     readonly releaseLiveTerminalController: (input: {
       readonly parameters: LiveTerminalControllerReleaseParameters;
@@ -1940,6 +1946,7 @@ const resourceStores = (input: ResourceCoreInput) => ({
       semaphore: input.semaphore,
       store,
     }),
+  references: makeReferenceStore({ database: input.database }),
   remoteNodes: makeRemoteNodeStore({
     database: input.database,
     semaphore: input.semaphore,

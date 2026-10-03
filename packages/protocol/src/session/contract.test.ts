@@ -601,7 +601,7 @@ describe("Session titles", () => {
         "tab\there",
         "bell\u0007",
         "next\u0085line",
-        "para graph",
+        "para\u2029graph",
         "x".repeat(MAX_SESSION_TITLE_LENGTH + 1),
       ].map(
         (title) =>

@@ -14,6 +14,7 @@ import {
   sessionExecutorBindingModelSql,
 } from "../storage/migrations/v040-v049/index.js";
 import {
+  migrationFiftyEightSql,
   migrationFiftyFiveSql,
   runtimeFailureColumnsSql,
 } from "../storage/migrations/v050-v059/index.js";
@@ -29,6 +30,10 @@ export const dropRuntimeFailureColumnsSql = [
     ),
   )
   .join("\n");
+
+/** Removes migration 58's Session title, for fixtures that restore an older shape. */
+export const dropSessionTitleColumnSql =
+  "ALTER TABLE sessions DROP COLUMN title;";
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -55,7 +60,8 @@ export const prepareLegacySessionFixture = (path: string) =>
       migrationFortySevenSql +
       migrationFortyEightSql +
       migrationFiftyFiveSql +
-      runtimeFailureColumnsSql,
+      runtimeFailureColumnsSql +
+      migrationFiftyEightSql,
   );
 
 // Restore the historical shape so the real startup migrations remain under test.
@@ -84,5 +90,6 @@ export const restoreLegacySessionFixture = (path: string) =>
     DROP TABLE session_lineage;
     DROP TABLE session_credentials;
     ${dropRuntimeFailureColumnsSql}
+    ${dropSessionTitleColumnSql}
   `,
   );

@@ -137,15 +137,16 @@ const createdWorktreePayload = (session: StoredSession) =>
         },
       };
 
-/** The account or Agent definition a new Session binds to. */
+/** The account or Agent definition a new Session binds to, and its title. */
 const sessionSelection = (
   parameters: SessionCreateParameters,
   executor: SessionExecutor | undefined,
-): Pick<StoredSession, "agentDefinitionRef" | "executor"> => ({
+): Pick<StoredSession, "agentDefinitionRef" | "executor" | "title"> => ({
   ...(parameters.definitionRef === undefined
     ? {}
     : { agentDefinitionRef: parameters.definitionRef }),
   ...(executor === undefined ? {} : { executor }),
+  ...(parameters.title === undefined ? {} : { title: parameters.title }),
 });
 
 export const makeSession = ({
@@ -234,8 +235,8 @@ const insertSession = (
     .prepare(
       `INSERT INTO sessions(
         session_id, workspace_id, workspace_revision, runtime, profile, state,
-        revision, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        revision, title, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)`,
     )
     .run(
       session.id,
@@ -245,6 +246,7 @@ const insertSession = (
       sessionRuntimeProfile(session).profile,
       session.state,
       BigInt(session.revision),
+      session.title ?? "",
       session.createdAt,
       session.updatedAt,
     );

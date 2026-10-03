@@ -36,6 +36,7 @@ import {
   executeProjectWorkspaceRequest,
 } from "../project-workspace/application/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import { executeReferenceRequest } from "../reference/index.js";
 import {
   executeRemoteNodeRequest,
   type RemoteNodeRequest,
@@ -338,6 +339,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executeProjectMetadataRequest(services.database, request),
   projectWorkspace: (services, request) =>
     executeProjectWorkspaceRequest(services.database, request),
+  reference: (services, request) =>
+    executeReferenceRequest(services.database.references, request),
   remoteNode: executeRemoteNodeControlRequest,
   run: (services, request) =>
     executeOrchestrationRequest(services.database, request),

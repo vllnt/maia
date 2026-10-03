@@ -91,6 +91,7 @@ export const projectStoredSession = (session: StoredSession): Session =>
     revision: session.revision,
     schemaVersion: SESSION_SCHEMA_VERSION,
     state: session.state,
+    ...(session.title === undefined ? {} : { title: session.title }),
     updatedAt: session.updatedAt,
     workspaceId: session.workspaceId,
     workspaceRevision: session.workspaceRevision,

@@ -24,10 +24,12 @@ export {
 export {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
+  sessionRenameRequestDigest,
   sessionSpawnRequestDigest,
   sessionStartRequestDigest,
 } from "./request-digest.js";
 export { sessionRuntimeProfile } from "./runtime-profile.js";
+export { defaultSessionTitle } from "./title.js";
 export {
   inTransaction,
   nextSession,

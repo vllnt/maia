@@ -99,6 +99,7 @@ const sessionRowSchema = Schema.Struct({
   runtime: Schema.String,
   sequence: Schema.BigInt,
   state: Schema.String,
+  title: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
   workspaceId: Schema.String,
   workspaceRevision: Schema.BigInt,
@@ -130,7 +131,8 @@ export const sessionSelect = `SELECT sessions.sequence,
     FROM session_runtime_activations
     WHERE session_id = sessions.session_id AND sessions.state = 'failed'
       AND failure_code IS NOT NULL) AS failureJson,
-  sessions.state, sessions.revision, sessions.created_at AS createdAt,
+  sessions.state, sessions.revision, sessions.title,
+  sessions.created_at AS createdAt,
   sessions.updated_at AS updatedAt, workspaces.project_id AS projectId
   FROM sessions
   JOIN workspaces ON workspaces.workspace_id = sessions.workspace_id`;
@@ -160,6 +162,7 @@ export const sessionFromRow = (
     ...definitionProjection(row.definitionRefJson),
     ...executorProjection(row.executorJson),
     ...failureProjection(row, onUnreadable),
+    ...(row.title === null ? {} : { title: row.title }),
     ...worktreeProjection(row.worktreeJson),
   };
 };

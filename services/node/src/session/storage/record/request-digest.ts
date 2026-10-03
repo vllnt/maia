@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import type {
   SessionCreateParameters,
+  SessionRenameParameters,
   SessionSpawnParameters,
   SessionStartParameters,
 } from "@maiaos/protocol";
@@ -29,9 +30,22 @@ const selectionDigestPart = (
 };
 
 /**
- * A role, and a parent the Node stamps for a Session that creates a child,
- * join the digest when present, so earlier commands keep theirs.
+ * A role, a parent the Node stamps for a Session that creates a child, a
+ * worktree and a title join the digest when present, so earlier commands
+ * keep theirs.
  */
+const optionalCreateDigestParts = (
+  parameters: SessionCreateParameters,
+  parentSessionId: string | undefined,
+): readonly (readonly string[])[] => [
+  ...(parameters.role === undefined ? [] : [["role", parameters.role]]),
+  ...(parentSessionId === undefined ? [] : [["parent", parentSessionId]]),
+  ...(parameters.worktree === undefined
+    ? []
+    : [["worktree", parameters.worktree.baseRef]]),
+  ...(parameters.title === undefined ? [] : [["title", parameters.title]]),
+];
+
 export const sessionCreateRequestDigest = (
   parameters: SessionCreateParameters,
   parentSessionId?: string,
@@ -53,11 +67,7 @@ export const sessionCreateRequestDigest = (
                 parameters.definitionRef.contentDigest,
               ],
             ]),
-        ...(parameters.role === undefined ? [] : [["role", parameters.role]]),
-        ...(parentSessionId === undefined ? [] : [["parent", parentSessionId]]),
-        ...(parameters.worktree === undefined
-          ? []
-          : [["worktree", parameters.worktree.baseRef]]),
+        ...optionalCreateDigestParts(parameters, parentSessionId),
       ]),
     )
     .digest("hex");
@@ -113,6 +123,21 @@ export const sessionStartRequestDigest = (
         parameters.commandId,
         parameters.expectedRevision,
         parameters.sessionId,
+      ]),
+    )
+    .digest("hex");
+
+export const sessionRenameRequestDigest = (
+  parameters: SessionRenameParameters,
+): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        "session.rename",
+        parameters.commandId,
+        parameters.expectedRevision,
+        parameters.sessionId,
+        parameters.title,
       ]),
     )
     .digest("hex");

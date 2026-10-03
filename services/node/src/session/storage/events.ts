@@ -31,6 +31,7 @@ const MAX_EVENT_PAGE_BYTES = 256 * 1024;
 const SESSION_EVENT_TYPES = new Set([
   "session.archived",
   "session.created",
+  "session.renamed",
   "session.runtime.failed",
   "session.runtime.recovery.requested",
   "session.runtime.resumed",

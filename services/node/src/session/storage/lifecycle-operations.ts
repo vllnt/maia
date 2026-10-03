@@ -1,6 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { SessionResumeResult, SessionStopResult } from "@maiaos/protocol";
+import type {
+  SessionRenameResult,
+  SessionResumeResult,
+  SessionStopResult,
+} from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
 
 import {
@@ -13,8 +17,12 @@ import {
   type SessionLifecycleInput,
   stopSession,
 } from "./lifecycle-command.js";
+import { renameSession, type SessionRenameInput } from "./rename.js";
 
 export type SessionLifecycleDatabaseOperations = {
+  readonly renameSession: (
+    input: SessionRenameInput,
+  ) => Effect.Effect<SessionRenameResult, NodeRuntimeError>;
   readonly resumeSession: (
     input: SessionLifecycleInput,
   ) => Effect.Effect<SessionResumeResult, NodeRuntimeError>;
@@ -38,11 +46,17 @@ const withWrite = <TValue>(
     }),
   );
 
-/** Session stop and resume, serialized with every other storage write. */
+/** Session stop, resume and rename, serialized with every other storage write. */
 export const makeSessionLifecycleDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): SessionLifecycleDatabaseOperations => ({
+  renameSession: (input) =>
+    withWrite(
+      semaphore,
+      "The Maia session rename could not be persisted.",
+      (at) => renameSession(database, input, at),
+    ),
   resumeSession: (input) =>
     withWrite(
       semaphore,

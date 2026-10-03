@@ -31,6 +31,7 @@ import {
 import { sessionRuntimePolicy } from "../../runtime/index.js";
 import type { StoredSession } from "../../storage/projection/index.js";
 import {
+  defaultSessionTitle,
   readSession,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
@@ -193,11 +194,24 @@ const makeSendCommand = (input: {
   targetType: "turn",
 });
 
+/** An untitled Session takes its title from its first turn; this runs before the turn row exists. */
+const titleFromFirstTurn = (database: DatabaseSync, turn: Turn): void => {
+  const title = defaultSessionTitle(turn.input.text);
+  if (title === undefined) return;
+  database
+    .prepare(
+      `UPDATE sessions SET title = ?1 WHERE session_id = ?2 AND title IS NULL
+       AND NOT EXISTS (SELECT 1 FROM session_turns WHERE session_id = ?2)`,
+    )
+    .run(title, turn.sessionId);
+};
+
 const insertTurn = (
   database: DatabaseSync,
   turn: Turn,
   commandId: string,
 ): void => {
+  titleFromFirstTurn(database, turn);
   database
     .prepare(
       `INSERT INTO session_turns(

@@ -26,6 +26,7 @@ import {
 import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
+  sessionRenameRequestDigest,
   sessionSpawnRequestDigest,
   sessionStartRequestDigest,
 } from "../storage/record/index.js";
@@ -48,6 +49,7 @@ type SessionRequest = Extract<
       | "session.events.list"
       | "session.list"
       | "session.observe"
+      | "session.rename"
       | "session.resume"
       | "session.show"
       | "session.spawn"
@@ -624,6 +626,12 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* archiveSessionRequest(services, request);
       case "session.create":
         return yield* createSessionRequest(services, request);
+      case "session.rename":
+        return yield* services.database.renameSession({
+          actorId: LOCAL_USER_ACTOR_ID,
+          parameters: request.parameters,
+          requestDigest: sessionRenameRequestDigest(request.parameters),
+        });
       case "session.resume":
         return yield* resumeSessionRequest(services, request);
       case "session.spawn":
