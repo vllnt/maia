@@ -97,7 +97,7 @@ process.stdin.on("data", (chunk) => {
         const refused = { codexErrorInfo: "other", message: "unexpected status 401 Unauthorized: Incorrect API key provided: sk-test-1234" };
         fail(refused, false);
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: refused, id: "turn_native", status: "failed" } } });
-      } else if (mode === "auth-retry" || mode === "deaf-auth" || (mode === "stale" && turns === 1)) {
+      } else if (mode === "auth-retry" || mode === "deaf-auth" || mode === "dying-auth" || (mode === "stale" && turns === 1)) {
         fail(refusedRetry, true);
       } else if (mode === "stale-401-text") {
         fail({ codexErrorInfo: "other", message: "Reconnecting... request 401 of 500" }, true);
@@ -119,6 +119,7 @@ process.stdin.on("data", (chunk) => {
         complete();
       }
     } else if (message.method === "turn/interrupt") {
+      if (mode === "dying-auth") process.exit(1);
       send({ id: message.id, result: {} });
       if (mode !== "deaf-auth") send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "interrupted" } } });
     } else if (message.method === "account/rateLimits/read") {
@@ -882,6 +883,20 @@ describe("Codex turns Maia fails while Codex still runs them", () => {
       }).pipe(Effect.scoped),
     30_000,
   );
+
+  it("keeps the outcome unknown when Codex dies instead of confirming the stop", async () => {
+    const { value } = await withConversation("dying-auth", (conversation) =>
+      conversation
+        .prompt({
+          message: "work",
+          requestId: "codex.turn.d",
+          turnId: "turn_d",
+        })
+        .pipe(Effect.flatMap(failureOf)),
+    );
+    expect(value.code).not.toBe("authentication_failed");
+    expect(value.failure).toBeUndefined();
+  });
 
   effectIt.effect(
     "never fails a turn whose request waits on a person after a retry",

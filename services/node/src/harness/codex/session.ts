@@ -225,6 +225,8 @@ const STOP_WINDOW = Duration.seconds(10);
 type TurnState = {
   /** Done when Maia fails a turn Codex still runs, such as a refused key. */
   readonly declared: Deferred.Deferred<FailureDetail>;
+  /** Codex sent this turn's `turn/completed`. */
+  ended: boolean;
   /** The failure Codex reported before it ended the turn. */
   failure?: FailureDetail;
   /** What Codex said last: a retry, or progress on the turn. */
@@ -321,8 +323,11 @@ const observeTurnRecord = (
     observeCodexError(state, parameters);
     return;
   }
-  if (record.method === "turn/completed")
-    return settleFromCompletion(state, parameters);
+  if (record.method === "turn/completed") {
+    const settlement = settleFromCompletion(state, parameters);
+    if (settlement !== undefined) state.ended = true;
+    return settlement;
+  }
   markProgress(state);
   if (record.method === "item/completed") {
     const item = completedCodexItem(parameters);
@@ -506,6 +511,7 @@ type PromptInput = {
 
 const freshTurnState = (): TurnState => ({
   declared: Deferred.makeUnsafe(),
+  ended: false,
   lastEvent: "progress",
   lastText: "",
   limited: false,
@@ -598,8 +604,12 @@ const stopDeclared = (
     Effect.flatMap((ended) => {
       if (ended._tag === "Success" && ended.success._tag === "Some")
         return Effect.succeed(ended.success.value);
+      // Codex's own end of the turn confirms the stop; a channel or process
+      // failure keeps its own, unknown, outcome.
       if (ended._tag === "Failure")
-        return Effect.fail(codexTurnFailure(failure));
+        return Effect.fail(
+          turn.state.ended ? codexTurnFailure(failure) : ended.failure,
+        );
       return Effect.fail(
         new NodeRuntimeError({
           code: "deadline_exceeded",
