@@ -2524,9 +2524,11 @@ coordinator`, and the Node admits the coordinator tool operations and
   the JSON root lists every command, without typed arguments, within a
   64 KiB budget; one node's help stays within 2,560 bytes and the human root
   within 3,200. The help JSON shape changed (family pages became node
-  pages); command paths, arguments and exit codes did not, which the 165
-  historical usage lines, unchanged, confirm. Usage-error messages are
-  shorter, since the usage follows them. Summaries and help add 5.8 KB to
+  pages); command paths, arguments and exit codes did not: all 165 usage
+  lines of the old help registry appear verbatim in the tree, which adds
+  only `help [<command>...]` (compared once against main). The grammar
+  digest changed with that line and the tree's order. Usage-error messages are
+  shorter, since the usage follows them. Summaries and help add 5.6 KB to
   the standalone executable after the family literals are removed, so its
   ceiling rises from 332 to 338 KiB.
 - **Links:** [CLI reference](./reference/cli.md#agent-contract),

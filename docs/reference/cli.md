@@ -71,8 +71,9 @@ maia agent ...
 ```
 
 - Global options (`--json`, `--profile`, `--node`, `-h`/`--help`) may appear
-  once each, before or after the command, but never after `--`; none is
-  parsed under `maia agent`.
+  once each, before or after the command; none is parsed under `maia agent`.
+  After `--`, only `--json` is still read. `-h` and `--help` are never an
+  option's value.
 - `--profile <name>` selects an existing local Maia Node profile for that
   invocation only (default `default`). It is not a configuration or
   execution profile: a command that takes its own `--profile`
@@ -166,25 +167,26 @@ every command in `commands`.
 - Pass `--json` and read `result`; failures are one JSON line on stderr with
   the exit codes above.
 - Discover commands with `maia help --json`: every group and leaf with its
-  summary, kind, availability, usage, example and operations. `maia
-<command>... --help --json` adds the leaf's typed arguments: type, choices,
-  integer range, required and repeatable. In a usage, `<x>` is a value,
+  summary, kind, availability, usage, example and operations. A command's
+  own `--help --json` (for example `maia session start --help --json`) adds
+  typed arguments: type, choices, integer range, required and repeatable. In a usage, `<x>` is a value,
   `[x]` optional, `(a | b)` one of, `<a|b>` a choice, `<1..100>` an integer
   range and `x...` repeatable.
 - The CLI prompts only when stdin and stderr are terminals and `--json` is
   absent; otherwise a command that needs a person fails and names its flag.
-- Mutations take the current `--expected-revision` (or a named
-  `--expected-*-revision`) and a `--command-id` you choose. After exit 76,
-  run `maia receipt show <command-id>`, then retry with the same command ID.
+- A mutation that guards a revision takes the current `--expected-revision`
+  (or a named `--expected-*-revision`). Pass a `--command-id` you choose:
+  after exit 76, run `maia receipt show <command-id>`, then retry with the
+  same command ID, and the Node replays the first result.
 - Lists take `--limit` and `--after <cursor>`; pass `nextCursor` as `--after`.
 - An explicit flag wins over the environment and defaults.
 
 ## Commands today
 
 `maia help --json` lists every command with each usage's `availability`
-(`implemented` or `source_implemented_candidate`); `maia help <command>...
---json` describes one command. A source
-candidate is callable from a source build but release-disabled. Below, `…`
+(`implemented` or `source_implemented_candidate`), and a command's
+`--help --json` describes it alone. A source candidate is callable from a
+source build but release-disabled. Below, `…`
 stands for `maia [--json] [--profile <name>]`.
 
 ### Implemented
