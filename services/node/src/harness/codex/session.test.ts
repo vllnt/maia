@@ -1035,6 +1035,66 @@ describe("Codex turns Maia fails while Codex still runs them", () => {
       }).pipe(Effect.scoped),
     30_000,
   );
+
+  effectIt.effect(
+    "runs no retry window while a request asked before the retry waits on a person",
+    () =>
+      Effect.gen(function* () {
+        const asking = yield* Effect.promise(() =>
+          askingConversation("ask-retry"),
+        );
+        const retried = yield* Deferred.make<true>();
+        const conversation = yield* openCodexConversation({
+          activation: asking.activation,
+          dependencies: asking.dependencies,
+          items: {
+            itemCompleted: constVoid,
+            itemDelta: constVoid,
+            itemStarted: ({ item }) => {
+              if (item.kind === "error")
+                Deferred.doneUnsafe(retried, Effect.succeed(true));
+            },
+          },
+        });
+        const run = yield* conversation.prompt({
+          message: "do it",
+          requestId: "codex.turn.held",
+          turnId: "turn_held",
+        });
+        const settled = yield* Effect.forkChild(run.settled);
+        yield* Deferred.await(retried);
+        yield* Effect.promise(() =>
+          expect
+            .poll(async () => {
+              const listed = await Effect.runPromise(
+                asking.approvals.list({ limit: 10 }),
+              );
+              return listed.items.length;
+            })
+            .toBe(1),
+        );
+        const [pending] = (yield* asking.approvals.list({ limit: 10 })).items;
+        if (pending === undefined) return yield* Effect.die("none pending");
+        yield* TestClock.adjust("31 seconds");
+        yield* asking.approvals
+          .respond("actor_local_user", {
+            answer: "SQLite",
+            approvalId: pending.approvalId,
+            commandId: "command_answer_held",
+            decision: "answer",
+            requestDigest: pending.requestDigest,
+          })
+          .pipe(Effect.ignore);
+
+        expect(yield* Fiber.join(settled)).toEqual({
+          responseText: "final answer",
+        });
+        expect(
+          yield* Effect.promise(() => receivedMethods(asking.harness.log)),
+        ).not.toContain("turn/interrupt");
+      }).pipe(Effect.scoped),
+    30_000,
+  );
 });
 
 describe("Codex Session on a gateway Connection", () => {

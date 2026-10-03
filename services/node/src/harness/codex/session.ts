@@ -234,6 +234,8 @@ type TurnState = {
   ended: boolean;
   /** The failure Codex reported before it ended the turn. */
   failure?: FailureDetail;
+  /** Requests waiting on a person; while one waits, no retry window runs. */
+  held: number;
   lastText: string;
   limited: boolean;
   /** Done when the running retry window ends because the turn progressed. */
@@ -309,7 +311,7 @@ const observeCodexError = (state: TurnState, parameters: unknown): void => {
     Deferred.doneUnsafe(state.declared, Effect.succeed(reported.failure));
     return;
   }
-  if (state.retried) return;
+  if (state.retried || state.held > 0) return;
   state.retried = true;
   Deferred.doneUnsafe(state.retrying, Effect.void);
 };
@@ -480,13 +482,27 @@ const observedBy =
     handler(record);
   };
 
+/** Holding and answering a request are progress; no window runs between. */
+const whileHeld = (state: TurnState, wait: Effect.Effect<void>) => {
+  state.held += 1;
+  markProgress(state);
+  return wait.pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        state.held -= 1;
+        markProgress(state);
+      }),
+    ),
+  );
+};
+
 /**
  * Holds one approval request or question of the running turn for a person
  * and answers the app-server with the decision. A request no person can
- * read, or any failure, declines.
+ * read, or any failure, declines. No retry window runs while a person decides.
  */
 const holdRequest =
-  (context: PromptContext, turnId: string) =>
+  (context: PromptContext, state: TurnState, turnId: string) =>
   ({ id, method, params }: CodexServerRequest): boolean => {
     const { activation, channel, dependencies, requests, sink } = context;
     // A reading worker never asks: whatever it requests, the channel declines.
@@ -507,9 +523,12 @@ const holdRequest =
         channel.respond(id, codexQuestionResult(params, outcome));
       });
     requests.run(
-      ask === undefined
-        ? answer()
-        : approvals.ask(ask, sink).pipe(Effect.flatMap(answer)),
+      whileHeld(
+        state,
+        ask === undefined
+          ? answer()
+          : approvals.ask(ask, sink).pipe(Effect.flatMap(answer)),
+      ),
     );
     return true;
   };
@@ -523,21 +542,13 @@ type PromptInput = {
 const freshTurnState = (): TurnState => ({
   declared: Deferred.makeUnsafe(),
   ended: false,
+  held: 0,
   lastText: "",
   limited: false,
   progressed: Deferred.makeUnsafe(),
   retried: false,
   retrying: Deferred.makeUnsafe(),
 });
-
-/** A request held for a person is progress, so no retry window runs out. */
-const heldAsProgress =
-  (state: TurnState, hold: (request: CodexServerRequest) => boolean) =>
-  (request: CodexServerRequest): boolean => {
-    const held = hold(request);
-    if (held) markProgress(state);
-    return held;
-  };
 
 const startTurn = (context: PromptContext, input: PromptInput) => {
   const state = freshTurnState();
@@ -554,7 +565,7 @@ const startTurn = (context: PromptContext, input: PromptInput) => {
       Deferred.doneUnsafe(deferreds.settled, failure);
     },
     onRecord: observedBy(context, state, handler),
-    onRequest: heldAsProgress(state, holdRequest(context, input.turnId)),
+    onRequest: holdRequest(context, state, input.turnId),
   });
   context.channel.send({
     id: startId,

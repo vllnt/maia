@@ -75,6 +75,9 @@ process.stdin.on("data", (chunk) => {
       } else if (mode === "retry-ask") {
         fail(lostRetry, true);
         send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
+      } else if (mode === "ask-retry") {
+        send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
+        fail(lostRetry, true);
       } else if (mode === "retry-progress-retry") {
         fail(lostRetry, true);
         send({ method: "item/agentMessage/delta", params: { ...ids, delta: "partial" } });
