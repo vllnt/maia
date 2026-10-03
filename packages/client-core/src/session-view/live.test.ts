@@ -18,7 +18,7 @@ import {
 import { makeFakeNode } from "../testing/fake-node.js";
 
 import type { SessionAttach, SessionAttachRequest } from "./live.js";
-import { makeSessionView } from "./session-view.js";
+import { makeSessionView, type SessionView } from "./session-view.js";
 import { finalTextTimeline } from "./timeline.js";
 
 const SESSION = "session_0_1";
@@ -78,6 +78,25 @@ const setup = (scripts: readonly Script[]) =>
     return { node, requests, view };
   });
 
+/**
+ * Follows until the stream ends or proves unavailable; the follow fiber
+ * then waits for a refresh until the test interrupts it.
+ */
+const followUntilStopped = (view: SessionView) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(view.follow);
+    yield* view.changes.pipe(
+      Stream.filter(
+        (state) =>
+          state.live?.status === "ended" ||
+          state.live?.status === "unavailable",
+      ),
+      Stream.take(1),
+      Stream.runDrain,
+    );
+    return fiber;
+  });
+
 void test("the live view folds every item kind, reattaches after a resync and stops at an error", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -126,7 +145,7 @@ void test("the live view folds every item kind, reattaches after a resync and st
         errorFrame("not_found", "The Session is gone."),
       ]);
       const { node, requests, view } = yield* setup([first, second]);
-      yield* view.follow;
+      const following = yield* followUntilStopped(view);
       const state = yield* view.current;
       assert.deepEqual(requests, [
         { sessionId: SESSION },
@@ -160,6 +179,7 @@ void test("the live view folds every item kind, reattaches after a resync and st
       const shows = node.calls.filter((call) => call === "session.show");
       // Rereads coalesce: one per burst of turn changes, plus one follow-up.
       assert.ok(shows.length > 0 && shows.length <= 3, String(shows.length));
+      yield* Fiber.interrupt(following);
     }),
   ));
 
@@ -195,6 +215,86 @@ void test("a lost relay reattaches after the cursor with backoff and goes live",
     }).pipe(Effect.provide(TestClock.layer())),
   ));
 
+void test("a reconnect that went live starts the backoff over", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const lostBeforeLive = Stream.fromIterable([attachedFrame(SESSION)]).pipe(
+        Stream.concat(lost("offline")),
+      );
+      const lostAfterLive = Stream.fromIterable([
+        attachedFrame(SESSION),
+        synchronizedFrame(0),
+      ]).pipe(Stream.concat(lost("offline")));
+      const { requests, view } = yield* setup([
+        lostBeforeLive,
+        lostBeforeLive,
+        lostAfterLive,
+      ]);
+      const fiber = yield* Effect.forkChild(view.follow);
+      const attempts = (count: number) =>
+        settle.pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              assert.equal(requests.length, count);
+            }),
+          ),
+        );
+      yield* attempts(1);
+      yield* TestClock.adjust("250 millis");
+      yield* attempts(2);
+      // Two losses in a row before going live: the pause doubles.
+      yield* TestClock.adjust("250 millis");
+      yield* attempts(2);
+      yield* TestClock.adjust("250 millis");
+      yield* attempts(3);
+      // This one went live before the loss, so the next pause is 250 ms again.
+      yield* TestClock.adjust("250 millis");
+      yield* attempts(4);
+      assert.equal((yield* view.current).live?.reattaches, 3);
+      yield* Fiber.interrupt(fiber);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("refresh attaches an ended stream again after its cursor", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const refused = Stream.fromIterable([
+        attachedFrame(SESSION),
+        recordsFrame({
+          ...recordFields({ sequence: 1, sessionId: SESSION, turnId: TURN }),
+          type: "turn.started",
+        }),
+        synchronizedFrame(1),
+        errorFrame("unavailable", "The Node is shutting down."),
+      ]);
+      const back = Stream.fromIterable([
+        attachedFrame(SESSION),
+        synchronizedFrame(1),
+      ]).pipe(Stream.concat(Stream.never));
+      const { requests, view } = yield* setup([refused, back]);
+      const following = yield* followUntilStopped(view);
+      assert.equal(
+        (yield* view.current).live?.failure,
+        "The Node is shutting down.",
+      );
+      yield* view.refresh;
+      yield* settle;
+      const state = yield* view.current;
+      assert.equal(state.live?.status, "live");
+      assert.equal(state.live?.failure, undefined);
+      assert.equal(state.live?.view.end, undefined);
+      assert.deepEqual(requests[1], {
+        after: { epoch: "instance_one", sequence: 1 },
+        sessionId: SESSION,
+      });
+      // Refreshing a live stream attaches nothing more.
+      yield* view.refresh;
+      yield* settle;
+      assert.equal(requests.length, 2);
+      yield* Fiber.interrupt(following);
+    }),
+  ));
+
 void test("a new epoch restarts the view from its snapshot", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -219,7 +319,7 @@ void test("a new epoch restarts the view from its snapshot", () =>
         errorFrame("unavailable", "The Node is shutting down."),
       ]);
       const { view } = yield* setup([before, restarted]);
-      yield* view.follow;
+      const following = yield* followUntilStopped(view);
       const live = (yield* view.current).live;
       assert.deepEqual(
         live?.view.turns.map((turn) => turn.turnId),
@@ -227,6 +327,7 @@ void test("a new epoch restarts the view from its snapshot", () =>
       );
       assert.equal(live?.view.epoch, "instance_two");
       assert.equal(live?.view.sequence, 3);
+      yield* Fiber.interrupt(following);
     }),
   ));
 
@@ -234,10 +335,14 @@ void test("without an attach transport the view stays on final text", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const { requests, view } = yield* setup([lost("unavailable")]);
-      yield* view.follow;
+      const following = yield* followUntilStopped(view);
       const state = yield* view.current;
       assert.equal(state.live?.status, "unavailable");
+      // A refresh never retries a transport this client does not have.
+      yield* view.refresh;
+      yield* settle;
       assert.equal(requests.length, 1);
+      yield* Fiber.interrupt(following);
       const node = makeFakeNode({
         projectsPerWorkspace: 1,
         sessionsPerProject: 2,

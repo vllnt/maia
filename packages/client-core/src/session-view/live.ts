@@ -1,7 +1,7 @@
 import type { SessionAttachFrame } from "@maiaos/sdk";
-import { Data, Effect, Schedule, Stream } from "effect";
+import { Data, Duration, Effect, Result, Stream } from "effect";
 
-import { CockpitError } from "../cockpit/index.js";
+import type { CockpitError } from "../cockpit/index.js";
 import {
   initialSessionAttachView,
   reduceSessionAttach,
@@ -76,10 +76,8 @@ export const turnsChanged = (
   );
 
 /** Reattach backoff after a lost relay: 250 ms doubling, at most 5 s. */
-const REATTACH = Schedule.min([
-  Schedule.exponential("250 millis"),
-  Schedule.spaced("5 seconds"),
-]);
+const reattachDelay = (failures: number): Duration.Duration =>
+  Duration.millis(Math.min(250 * 2 ** failures, 5000));
 
 /** A short pause before reattaching after a resync, so a resync loop idles. */
 const RESYNC_PAUSE = "250 millis";
@@ -101,33 +99,54 @@ const request = (sessionId: string, view: SessionAttachView) => {
 };
 
 /**
- * One attachment from the view's cursor. It succeeds after a `resync`
- * frame, so the caller reattaches at once; it fails with `AttachEnded`
- * after an error frame and with the transport's error when the relay ends
- * without a terminal frame.
+ * How one attachment ended when following goes on: the Node asked for a
+ * resync, or the relay dropped, after the view went live or before.
  */
-const attachOnce = (follow: Follow) =>
+type Ending =
+  | { readonly kind: "lost"; readonly wentLive: boolean }
+  | { readonly kind: "resync" };
+
+/** A lost relay may recover; a refusal or an invalid frame would repeat. */
+const retryable = (error: AttachEnded | CockpitError) =>
+  error._tag === "CockpitError" && error.reason === "offline";
+
+/** An earlier attachment's ending never decides how this one ended. */
+const withoutEnd = (live: LiveState): LiveState => {
+  const { end: _end, ...view } = live.view;
+  return { ...live, view };
+};
+
+/** Folds one frame and runs `onTurns` when it started or settled a turn. */
+const applyFrame = (follow: Follow, frame: SessionAttachFrame) =>
   Effect.gen(function* () {
+    const before = (yield* follow.read).view;
+    yield* follow.update((live) => applyLiveFrame(live, frame));
+    if (turnsChanged(before, (yield* follow.read).view)) yield* follow.onTurns;
+  });
+
+/**
+ * One attachment from the view's cursor. It fails with `AttachEnded`
+ * after an error frame and with any transport error but a lost relay.
+ * Every attachment starts `connecting` or `reconnecting`, so a `live`
+ * status at its end means this one went live.
+ */
+const attachOnce = (
+  follow: Follow,
+): Effect.Effect<Ending, AttachEnded | CockpitError> =>
+  Effect.gen(function* () {
+    yield* follow.update(withoutEnd);
     const { view } = yield* follow.read;
-    yield* follow.attach(request(follow.sessionId, view)).pipe(
-      Stream.runForEach((frame) =>
-        Effect.gen(function* () {
-          const before = (yield* follow.read).view;
-          yield* follow.update((live) => applyLiveFrame(live, frame));
-          if (turnsChanged(before, (yield* follow.read).view))
-            yield* follow.onTurns;
-        }),
-      ),
+    const outcome = yield* follow.attach(request(follow.sessionId, view)).pipe(
+      Stream.runForEach((frame) => applyFrame(follow, frame)),
+      Effect.result,
     );
-    const { end } = (yield* follow.read).view;
-    if (end?.kind === "error")
-      return yield* new AttachEnded({ message: end.message });
-    if (end === undefined)
-      return yield* new CockpitError({
-        message: "The attach stream ended without a terminal frame.",
-        operation: "session.attach",
-        reason: "offline",
-      });
+    if (Result.isFailure(outcome) && !retryable(outcome.failure))
+      return yield* Effect.fail(outcome.failure);
+    const live = yield* follow.read;
+    if (live.view.end?.kind === "error")
+      return yield* new AttachEnded({ message: live.view.end.message });
+    if (live.view.end?.kind === "resync") return { kind: "resync" };
+    return { kind: "lost", wentLive: live.status === "live" };
   });
 
 const reattaching = (live: LiveState): LiveState => ({
@@ -136,9 +155,34 @@ const reattaching = (live: LiveState): LiveState => ({
   status: "reconnecting",
 });
 
-/** A lost relay may recover; a refusal or an invalid frame would repeat. */
-const retryable = (error: AttachEnded | CockpitError) =>
-  error._tag === "CockpitError" && error.reason === "offline";
+/**
+ * Reattaches after each ending: at once after a resync, and with backoff
+ * after a lost relay. `failures` counts the lost attachments in a row that
+ * never went live, so a reconnect that went live starts the backoff over.
+ */
+const followFrom = (
+  follow: Follow,
+  failures: number,
+): Effect.Effect<void, AttachEnded | CockpitError> =>
+  attachOnce(follow).pipe(
+    Effect.flatMap((ending) => {
+      const streak = ending.kind === "lost" && !ending.wentLive ? failures : 0;
+      return follow
+        .update(reattaching)
+        .pipe(
+          Effect.andThen(
+            Effect.sleep(
+              ending.kind === "resync" ? RESYNC_PAUSE : reattachDelay(streak),
+            ),
+          ),
+          Effect.andThen(
+            Effect.suspend(() =>
+              followFrom(follow, ending.kind === "resync" ? 0 : streak + 1),
+            ),
+          ),
+        );
+    }),
+  );
 
 /**
  * Follows one Session's item stream until interrupted. A `resync`
@@ -148,14 +192,7 @@ const retryable = (error: AttachEnded | CockpitError) =>
  * not have marks it unavailable, so the view keeps its final-text source.
  */
 export const followLive = (follow: Follow): Effect.Effect<void> =>
-  attachOnce(follow).pipe(
-    Effect.tapError((error) =>
-      retryable(error) ? follow.update(reattaching) : Effect.void,
-    ),
-    Effect.retry({ schedule: REATTACH, while: retryable }),
-    Effect.andThen(follow.update(reattaching)),
-    Effect.andThen(Effect.sleep(RESYNC_PAUSE)),
-    Effect.forever,
+  followFrom(follow, 0).pipe(
     Effect.catch((error: AttachEnded | CockpitError) =>
       follow.update((live) => ({
         ...live,

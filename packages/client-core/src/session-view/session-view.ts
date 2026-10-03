@@ -11,6 +11,7 @@ import {
   Effect,
   Fiber,
   Option,
+  Queue,
   Ref,
   Result,
   Semaphore,
@@ -90,14 +91,15 @@ export type SessionView = {
   readonly changes: Stream.Stream<SessionViewState>;
   readonly current: Effect.Effect<SessionViewState>;
   /**
-   * Follows the live item stream until interrupted; it returns at once
-   * when the view has no attach transport.
+   * Follows the live item stream until interrupted, waiting for a refresh
+   * after it ends; it returns at once when the view has no attach transport.
    */
   readonly follow: Effect.Effect<void>;
   /** Runs the prepared interrupt, the exact request a person confirmed. */
   readonly interrupt: Effect.Effect<void>;
   /** Prepares the interrupt of the newest open turn, if there is one. */
   readonly prepareInterrupt: Effect.Effect<void>;
+  /** Rereads the Session; an ended live stream attaches again. */
   readonly refresh: Effect.Effect<void>;
   /**
    * Approves or denies one pending approval: it reads the request a person
@@ -126,6 +128,8 @@ type Context = {
   readonly ref: Ref;
   /** Turn-change rereads: one at a time, and one more when asked meanwhile. */
   readonly rereads: Ref.Ref<"dirty" | "idle" | "running">;
+  /** Asks an ended live stream to attach again; it keeps one ask at most. */
+  readonly restarts: Queue.Queue<true>;
   readonly sessionId: string;
   readonly timeline: TimelineSource;
   readonly waiting: Ref.Ref<Option.Option<Fiber.Fiber<void>>>;
@@ -257,7 +261,23 @@ const requestReread = (context: Context) =>
     Effect.asVoid,
   );
 
-/** Folds the live stream into the view; a started or settled turn rereads it. */
+const updateLive =
+  (context: Context) => (change: (live: LiveState) => LiveState) =>
+    SubscriptionRef.update(context.ref, (state) => ({
+      ...state,
+      live: change(state.live ?? initialLiveState),
+    })).pipe(Effect.andThen(observed(context)));
+
+/** An ended stream connects again from its cursor, as when it opened. */
+const reopened = ({ failure: _failure, ...live }: LiveState): LiveState => ({
+  ...live,
+  status: "connecting",
+});
+
+/**
+ * Folds the live stream into the view; a started or settled turn rereads
+ * it. After the stream ends, a refresh attaches it again.
+ */
 const follow = (context: Context) =>
   context.attach === undefined
     ? Effect.void
@@ -268,12 +288,23 @@ const follow = (context: Context) =>
           Effect.map((state) => state.live ?? initialLiveState),
         ),
         sessionId: context.sessionId,
-        update: (change) =>
-          SubscriptionRef.update(context.ref, (state) => ({
-            ...state,
-            live: change(state.live ?? initialLiveState),
-          })).pipe(Effect.andThen(observed(context))),
-      });
+        update: updateLive(context),
+      }).pipe(
+        Effect.andThen(Queue.take(context.restarts)),
+        Effect.andThen(updateLive(context)(reopened)),
+        Effect.forever,
+      );
+
+/** Asks an ended live stream to attach again; any other status keeps going. */
+const restartEnded = (context: Context) =>
+  SubscriptionRef.get(context.ref).pipe(
+    Effect.flatMap((state) =>
+      state.live?.status === "ended"
+        ? Queue.offer(context.restarts, true)
+        : Effect.void,
+    ),
+    Effect.asVoid,
+  );
 
 /** Runs one action at a time and clears `busy` whatever happens. */
 const exclusive = (
@@ -644,7 +675,9 @@ const viewOf = (context: Context): SessionView => ({
   follow: follow(context),
   interrupt: exclusive(context, "interrupt", interrupt(context)),
   prepareInterrupt: prepareInterrupt(context),
-  refresh: exclusive(context, "load", refresh(context)),
+  refresh: restartEnded(context).pipe(
+    Effect.andThen(exclusive(context, "load", refresh(context))),
+  ),
   respondApproval: (approvalId, decision) =>
     exclusive(
       context,
@@ -683,6 +716,7 @@ export const makeSessionView = (input: {
       gate: yield* Semaphore.make(1),
       ref,
       rereads: yield* Ref.make<"dirty" | "idle" | "running">("idle"),
+      restarts: yield* Queue.dropping<true>(1),
       waiting: yield* Ref.make(Option.none<Fiber.Fiber<void>>()),
     };
     return viewOf(context);
