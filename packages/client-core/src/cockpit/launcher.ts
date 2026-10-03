@@ -79,6 +79,21 @@ const portfolioResults = (index: PortfolioIndex): readonly LauncherResult[] => [
   })),
 ];
 
+const EXECUTOR_NAMES: ReadonlyMap<string, string> = new Map([
+  ["claude-code", "Claude Code"],
+  ["codex-cli", "Codex"],
+]);
+
+/** A Session state as a word: `waiting-approval` is "Needs approval". */
+const stateWord = (state: string): string =>
+  state === "waiting-approval"
+    ? "Needs approval"
+    : `${state.charAt(0).toUpperCase()}${state.slice(1).replaceAll("-", " ")}`;
+
+/**
+ * A Session reads as its Project; the quiet line names its executor, state
+ * and exact ID, which a search still matches.
+ */
 const sessionResults = (
   index: PortfolioIndex,
   scope: CockpitScope,
@@ -89,11 +104,21 @@ const sessionResults = (
       (session) => projects === undefined || projects.has(session.projectId),
     )
     .map((session) => ({
-      detail: `Session · ${index.projects.get(session.projectId)?.name ?? session.projectId} · ${session.state}`,
+      detail: [
+        "Session",
+        ...(session.executor === undefined
+          ? []
+          : [
+              EXECUTOR_NAMES.get(session.executor.kind) ??
+                session.executor.kind,
+            ]),
+        stateWord(session.state),
+        session.id,
+      ].join(" · "),
       kind: "session",
       projectId: session.projectId,
       sessionId: session.id,
-      title: session.id,
+      title: index.projects.get(session.projectId)?.name ?? session.projectId,
     }));
 };
 

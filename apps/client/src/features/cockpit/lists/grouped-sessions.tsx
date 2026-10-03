@@ -10,9 +10,8 @@ import {
   type ListQuery,
   updateListQuery,
 } from "@maiaos/client-core/navigation";
-import { View } from "@tamagui/core";
 
-import type { InputFieldHandle } from "../../../ui/atoms";
+import { type InputFieldHandle, ScrollSurface } from "../../../ui/atoms";
 import { ListTemplate, StatGrid } from "../../shell";
 import { useCockpitContext, usePageKeys } from "../provider";
 
@@ -39,17 +38,27 @@ type Props = {
 const totalOf = (overview: CockpitOverview, id: OverviewGroupId) =>
   overview.groups.find((group) => group.id === id)?.total ?? 0;
 
-function Statistics({ overview }: { readonly overview: CockpitOverview }) {
+/** The statistics beside a Session list: the total and each group's. */
+export function SessionStatistics({
+  overview,
+}: {
+  readonly overview: CockpitOverview;
+}) {
   return (
     <StatGrid
       items={[
         { label: "Sessions", value: overview.total },
         {
           label: GROUP_TITLES.attention,
+          primary: true,
           value: totalOf(overview, "attention"),
         },
-        { label: "Active", value: totalOf(overview, "active") },
-        { label: "Idle", value: totalOf(overview, "settled") },
+        {
+          label: GROUP_TITLES.active,
+          primary: true,
+          value: totalOf(overview, "active"),
+        },
+        { label: GROUP_TITLES.settled, value: totalOf(overview, "settled") },
       ]}
     />
   );
@@ -106,9 +115,8 @@ export function GroupedSessions({
     route,
   });
   return (
-    <ListTemplate aside={<Statistics overview={whole} />}>
+    <ListTemplate aside={<SessionStatistics overview={whole} />}>
       <ListHeader
-        count={whole.total}
         onNew={() => {
           dispatch({ overlay: { kind: "new" }, type: "overlay" });
         }}
@@ -119,14 +127,14 @@ export function GroupedSessions({
         onSearch={(q) => {
           navigation.setList(updateListQuery(query, { q }));
         }}
-        placeholder="Search Sessions…"
         value={query.q}
       />
       <ListMeta count={whole.total} empty="No Sessions yet." query={query.q} />
-      <View flex={1} minHeight={0} onLayout={fit.handleLayout}>
+      <ScrollSurface flex={1} onLayout={fit.handleLayout}>
         <OverviewSections
           focusRequest={ui.focusRequest}
           inProject={projectId !== undefined}
+          {...(state.observedAt === undefined ? {} : { now: state.observedAt })}
           onOpen={(sessionId) => {
             navigation.go({ name: "session", sessionId });
           }}
@@ -142,7 +150,7 @@ export function GroupedSessions({
             ? {}
             : { selectedId: ui.selection.selectedId })}
         />
-      </View>
+      </ScrollSurface>
     </ListTemplate>
   );
 }

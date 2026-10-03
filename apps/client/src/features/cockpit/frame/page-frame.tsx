@@ -80,9 +80,9 @@ function HeaderActions({ actions, route }: Pick<Props, "actions" | "route">) {
   );
 }
 
-/** The task dock: what a person types opens New Session with it. */
+/** The task dock: typed text opens New Session; empty, it opens voice. */
 function DefaultDock() {
-  const { dispatch } = useCockpitContext();
+  const { dispatch, navigation } = useCockpitContext();
   return (
     <TaskDock
       onNewSession={(text) => {
@@ -90,6 +90,9 @@ function DefaultDock() {
           overlay: { kind: "new", ...(text === "" ? {} : { text }) },
           type: "overlay",
         });
+      }}
+      onVoice={() => {
+        navigation.go({ name: "voice" });
       }}
     />
   );

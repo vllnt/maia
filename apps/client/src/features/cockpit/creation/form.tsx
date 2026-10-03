@@ -56,7 +56,7 @@ function ProjectPicker({
       <InputField
         {...semanticLabelProps("Find a Project")}
         onChangeText={setFilter}
-        placeholder="Type to find a Project"
+        placeholder="Find a Project"
         value={filter}
       />
       <View flexDirection="row" flexWrap="wrap" gap="$space1">
@@ -90,7 +90,7 @@ function AccountPicker({
   const { connectionId, ...withoutConnection } = fields;
   return (
     <View gap="$space1">
-      <Label>Executor and account (Connection)</Label>
+      <Label>Agent and account</Label>
       <View flexDirection="row" flexWrap="wrap" gap="$space1">
         {EXECUTORS.map((option) => (
           <Button
@@ -119,7 +119,7 @@ function AccountPicker({
           size="compact"
           variant={connectionId === undefined ? "primary" : "secondary"}
         >
-          Node picks
+          Auto
         </Button>
         {(choices.connections ?? []).map((connection) => (
           <Button
@@ -133,7 +133,7 @@ function AccountPicker({
               connectionId === connection.connectionId ? "primary" : "secondary"
             }
           >
-            {`${connection.name} (${connection.state}, max ${String(connection.maxConcurrentSessions)})`}
+            {connection.name}
           </Button>
         ))}
       </View>
@@ -155,8 +155,7 @@ export function CreationForm({
   readonly mode: "bulk" | "single";
   readonly onChange: (fields: CreationFields) => void;
 }) {
-  const textLabel =
-    mode === "bulk" ? "Tasks, one per line" : "First message (optional)";
+  const textLabel = mode === "bulk" ? "Tasks, one per line" : "Task";
   return (
     <View gap="$space3">
       <ProjectPicker
@@ -169,10 +168,6 @@ export function CreationForm({
           : { projectId: fields.projectId })}
       />
       <AccountPicker choices={choices} fields={fields} onChange={onChange} />
-      <Text color="$mutedForeground" fontSize="$caption">
-        Model: Node default; this Node offers no model choice yet. The preview
-        names the Project’s ready execution Workspace.
-      </Text>
       <View gap="$space1">
         <Label>{textLabel}</Label>
         <InputField
@@ -185,7 +180,7 @@ export function CreationForm({
           placeholder={
             mode === "bulk"
               ? "Fix the flaky login test\nUpdate the API docs"
-              : "What should this Session do?"
+              : "What should it do?"
           }
           value={fields.text}
         />

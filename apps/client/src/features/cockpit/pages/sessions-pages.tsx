@@ -9,7 +9,9 @@ import {
   filteredRows,
   gateFor,
   GROUP_TITLES,
+  groupedRows,
   PagedSessions,
+  SessionStatistics,
   useListQuery,
 } from "../lists";
 import { useCockpitContext } from "../provider";
@@ -37,8 +39,9 @@ function SessionsBody({
       }),
     [filter, q, state],
   );
+  const overview = useMemo(() => groupedRows(state, q), [q, state]);
   return (
-    <ListTemplate>
+    <ListTemplate aside={<SessionStatistics overview={overview} />}>
       <PagedSessions
         filterable={!attentionOnly}
         query={query}
@@ -59,9 +62,14 @@ export function SessionsPage() {
   const query = useListQuery();
   const gate = gateFor(context);
   const title =
-    query.state === undefined ? "All Sessions" : GROUP_TITLES[query.state];
+    query.state === undefined ? "Sessions" : GROUP_TITLES[query.state];
   return (
-    <CockpitPage route={SESSIONS} scope={{ kind: "all" }} title="Sessions">
+    <CockpitPage
+      route={SESSIONS}
+      scope={{ kind: "all" }}
+      showTitle={false}
+      title="Sessions"
+    >
       {gate ??
         (context.state === undefined ? undefined : (
           <SessionsBody
@@ -85,6 +93,7 @@ export function AttentionPage() {
     <CockpitPage
       route={ATTENTION}
       scope={{ kind: "all" }}
+      showTitle={false}
       title={GROUP_TITLES.attention}
     >
       {gate ??
@@ -94,7 +103,7 @@ export function AttentionPage() {
             query={query}
             route={ATTENTION}
             state={context.state}
-            title="Sessions"
+            title={GROUP_TITLES.attention}
           />
         ))}
     </CockpitPage>

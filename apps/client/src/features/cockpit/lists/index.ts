@@ -1,4 +1,8 @@
-export { GroupedSessions, type GroupLink } from "./grouped-sessions";
+export {
+  GroupedSessions,
+  type GroupLink,
+  SessionStatistics,
+} from "./grouped-sessions";
 export { gateFor, ListHeader, useListQuery } from "./list-parts";
 export { PagedSessions } from "./paged-sessions";
 export { useFittedRows, usePaged } from "./paging";
@@ -11,6 +15,6 @@ export {
   stateLabel,
   stateTone,
 } from "./row-text";
-export { executorName } from "./row-title";
-export { filteredRows } from "./rows";
+export { ago, executorName } from "./row-title";
+export { filteredRows, groupedRows } from "./rows";
 export { TaskDock } from "./task-dock";

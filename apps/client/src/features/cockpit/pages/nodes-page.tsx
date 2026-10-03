@@ -6,7 +6,6 @@ import { View } from "@tamagui/core";
 
 import type { BadgeTone } from "../../../ui/atoms";
 import { ListRow } from "../../../ui/molecules";
-import { nodeStatusIndicatorModel, useNodeStatus } from "../../node-status";
 import { ListTemplate } from "../../shell";
 import { CockpitPage } from "../frame";
 import { ListHeader } from "../lists";
@@ -29,7 +28,6 @@ const HEALTH: Readonly<
 /** `/nodes`: every Node this client can reach, with its health. */
 export function NodesPage() {
   const { nodes } = useCockpitContext();
-  const local = nodeStatusIndicatorModel(useNodeStatus());
   const ids = useMemo(() => nodes.map((node) => node.nodeId), [nodes]);
   usePageKeys({ ids, route: NODES });
   return (
@@ -40,11 +38,10 @@ export function NodesPage() {
           {nodes.map((node) => {
             const health = HEALTH[node.health];
             const detail =
-              node.kind === "local" ? local.detail : (node.lastFailure ?? "");
+              node.kind === "local" ? "" : (node.lastFailure ?? "");
             return (
               <ListRow
                 detail={detail}
-                glyph="server"
                 key={node.nodeId}
                 label={`${node.hostLabel}, ${health.label}`}
                 status={health}

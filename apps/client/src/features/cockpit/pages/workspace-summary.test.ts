@@ -125,7 +125,7 @@ void test("each Project counts its Sessions, by name", () => {
 void test("a Project row says what needs a person first, then what runs", () => {
   const [api, documentation, web] = summarizeProjects(state, "c_1");
   assert.deepEqual(api === undefined ? undefined : projectStatus(api), {
-    label: "1 needs you",
+    label: "1 needs attention",
     tone: "warning",
   });
   assert.deepEqual(

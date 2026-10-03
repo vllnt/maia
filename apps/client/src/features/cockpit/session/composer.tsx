@@ -48,20 +48,21 @@ export function SessionActions({
       role="group"
       {...semanticLabelProps("Session actions")}
     >
-      <Button disabled={!open || busy} onPress={onInterrupt}>
-        Interrupt
-      </Button>
-      <Button
-        disabled={!open || busy || state?.waiting === true}
-        onPress={onWait}
-      >
-        {state?.waiting === true ? "Waiting…" : "Wait"}
-      </Button>
+      {open ? (
+        <Button disabled={busy} onPress={onInterrupt}>
+          Interrupt
+        </Button>
+      ) : undefined}
+      {open ? (
+        <Button disabled={busy || state?.waiting === true} onPress={onWait}>
+          {state?.waiting === true ? "Waiting…" : "Wait for reply"}
+        </Button>
+      ) : undefined}
       <Button onPress={onRefresh} variant="ghost">
         Refresh
       </Button>
-      <Button onPress={onStop} variant="danger">
-        Stop Session
+      <Button onPress={onStop} variant="secondary">
+        Stop
       </Button>
     </View>
   );
@@ -106,7 +107,7 @@ export function Composer({
             setText(next);
             actions.onDraft(next);
           },
-          placeholder: "Give an instruction… (mod+Enter sends)",
+          placeholder: "Message…",
           value: text,
         }}
         label="Message composer"

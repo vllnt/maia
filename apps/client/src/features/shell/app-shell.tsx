@@ -1,6 +1,5 @@
-import { createContext, type ReactNode, useContext } from "react";
-
 import { styled, View } from "@tamagui/core";
+import type { ReactNode } from "react";
 import { useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -9,10 +8,9 @@ import { space } from "../../ui/theme";
 
 import { type Density, densityFor, gutterFor } from "./layout";
 
-const DensityContext = createContext<Density>("wide");
-
-/** The page density the shell measured from the window. */
-export const useDensity = (): Density => useContext(DensityContext);
+/** The page density of the current window, for any page or template. */
+export const useDensity = (): Density =>
+  densityFor(useWindowDimensions().width);
 
 const HeaderRow = styled(View, {
   alignItems: "center",
@@ -67,55 +65,60 @@ export function AppShell({
   showTitle = true,
   title,
 }: AppShellProps) {
-  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const density = densityFor(width);
+  const density = useDensity();
   const gutter = space[gutterFor(density)];
   return (
-    <DensityContext.Provider value={density}>
-      <View
-        backgroundColor="$background"
-        flex={1}
-        id="keyboard-surface-work"
-        minHeight={0}
-        paddingBottom={Math.max(gutter, insets.bottom)}
-        paddingTop={Math.max(gutter, insets.top)}
-      >
-        <HeaderRow paddingHorizontal={gutter}>
-          <HeaderSide flexShrink={1} minWidth={0}>
-            {leading}
-            {showTitle ? (
-              <Heading
-                color="$foreground"
-                flexShrink={1}
-                fontSize="$body"
-                fontWeight="600"
-                level={1}
-                numberOfLines={1}
-              >
-                {title}
-              </Heading>
-            ) : undefined}
-          </HeaderSide>
-          <View flex={1} />
-          <HeaderSide>{actions}</HeaderSide>
-        </HeaderRow>
-        <View
-          flex={1}
-          minHeight={0}
-          role="region"
-          {...semanticLabelProps(title)}
+    <View
+      backgroundColor="$background"
+      flex={1}
+      id="keyboard-surface-work"
+      minHeight={0}
+      paddingBottom={Math.max(gutter, insets.bottom)}
+      paddingTop={Math.max(gutter, insets.top)}
+    >
+      <HeaderRow paddingHorizontal={gutter}>
+        <HeaderSide flexShrink={1} minWidth={0}>
+          {leading}
+          {showTitle && density !== "compact" ? (
+            <Heading
+              color="$foreground"
+              flexShrink={1}
+              fontSize="$body"
+              fontWeight="600"
+              level={1}
+              numberOfLines={1}
+            >
+              {title}
+            </Heading>
+          ) : undefined}
+        </HeaderSide>
+        <View flex={1} />
+        <HeaderSide>{actions}</HeaderSide>
+      </HeaderRow>
+      {showTitle && density === "compact" ? (
+        <Heading
+          color="$foreground"
+          fontSize="$subhead"
+          fontWeight="600"
+          level={1}
+          numberOfLines={1}
+          paddingHorizontal={gutter}
+          paddingTop="$space4"
         >
-          {children}
-        </View>
-        {nav === undefined &&
-        (dock === undefined || dock === null) ? undefined : (
-          <Bottom paddingHorizontal={gutter} paddingTop="$space4">
-            {nav}
-            {dock}
-          </Bottom>
-        )}
+          {title}
+        </Heading>
+      ) : undefined}
+      <View flex={1} minHeight={0} role="region" {...semanticLabelProps(title)}>
+        {children}
       </View>
-    </DensityContext.Provider>
+      {nav === undefined &&
+      (dock === undefined || dock === null) ? undefined : (
+        <Bottom paddingHorizontal={gutter} paddingTop="$space4">
+          {nav}
+          {dock}
+        </Bottom>
+      )}
+    </View>
   );
 }

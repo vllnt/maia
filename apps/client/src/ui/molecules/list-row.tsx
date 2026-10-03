@@ -34,7 +34,7 @@ const RowFrame = styled(View, {
       hover: { borderColor: "$mutedForeground" },
       pressed: { borderColor: "$foreground" },
       rest: {},
-      selected: { borderColor: "$foreground", borderWidth: 2 },
+      selected: { borderColor: "$foreground" },
     },
     withFocus: {
       true: { borderColor: "$focusRing", borderWidth: 2 },
@@ -53,7 +53,7 @@ const StatusLabel = styled(Text, {
     tone: {
       danger: { color: "$statusNegativeForeground" },
       neutral: { color: "$mutedForeground" },
-      positive: { color: "$statusPositiveForeground" },
+      positive: { color: "$foreground" },
       warning: { color: "$statusWarningForeground" },
     },
   } as const,

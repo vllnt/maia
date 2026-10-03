@@ -12,9 +12,12 @@ import { CommandDock } from "../../../ui/molecules";
  */
 export function TaskDock({
   onNewSession,
+  onVoice,
   secondary,
 }: {
   readonly onNewSession: (text: string) => void;
+  /** Opens voice; the round action offers it while the field is empty. */
+  readonly onVoice: () => void;
   /** The dictation controls, between the field and the send action. */
   readonly secondary?: ReactNode;
 }) {
@@ -26,11 +29,11 @@ export function TaskDock({
   return (
     <CommandDock
       field={{
-        ...semanticLabelProps("Describe a task"),
+        ...semanticLabelProps("New Session task"),
         maxLength: MAX_TASK_BYTES,
         onChangeText: setText,
         onSubmitEditing: submit,
-        placeholder: "Describe a task…",
+        placeholder: "New Session…",
         value: text,
       }}
       label="New Session"
@@ -41,12 +44,11 @@ export function TaskDock({
           onNewSession("");
         },
       }}
-      primary={{
-        disabled: text.trim() === "",
-        glyph: "arrowUp",
-        label: "Start a Session with this task",
-        onPress: submit,
-      }}
+      primary={
+        text.trim() === ""
+          ? { glyph: "audioLines", label: "Voice", onPress: onVoice }
+          : { glyph: "arrowUp", label: "Start Session", onPress: submit }
+      }
       {...(secondary === undefined ? {} : { secondary })}
     />
   );

@@ -5,40 +5,19 @@ import {
   codeLabel,
   overviewLabel,
   overviewStatus,
-  rowDetail,
-  stateGlyph,
   stateLabel,
   stateTone,
 } from "./row-text.ts";
 
-void test("rows name the exact Session and color-code only alongside text", () => {
-  assert.equal(
-    rowDetail({
-      executor: "codex-cli",
-      health: "working",
-      projectId: "project_1",
-      projectName: "Backend",
-      sessionId: "session_1",
-      state: "running",
-      turnRunning: true,
-      updatedAt: "2026-10-02T10:00:00.000Z",
-      workspaceNames: ["Company A"],
-    }),
-    "session_1 · Company A · codex-cli · working",
-  );
+void test("states read as words and color-code only alongside text", () => {
   assert.equal(stateTone("failed"), "danger");
   assert.equal(stateTone("waiting-approval"), "warning");
   assert.equal(stateTone("idle"), "neutral");
   assert.deepEqual(
     (["waiting-approval", "running", "idle", "stopped"] as const).map(
-      (state) => [stateLabel(state), stateGlyph(state)],
+      stateLabel,
     ),
-    [
-      ["Needs approval", "circleAlert"],
-      ["Running", "activity"],
-      ["Idle", "clock"],
-      ["Stopped", "circleStop"],
-    ],
+    ["Needs approval", "Running", "Idle", "Stopped"],
   );
 });
 
@@ -52,7 +31,7 @@ void test("overview rows speak in the triage lists' words and label every code",
     updatedAt: "2026-10-02T10:00:00.000Z",
     workspaceNames: [],
   } as const;
-  assert.equal(overviewLabel(row, false), "running: Backend, session_1");
+  assert.equal(overviewLabel(row, false), "Running: Backend, session_1");
   assert.deepEqual(overviewStatus(row), { label: "Running", tone: "positive" });
   const stalled = { ...row, reason: "stalled" } as const;
   assert.equal(

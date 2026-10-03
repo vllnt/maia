@@ -57,9 +57,9 @@ export const previewTarget = (
   projectName: string,
   expiry: (at: number) => string,
 ): readonly string[] => [
-  `Project: ${projectName} (${preview.projectId})`,
-  `Execution Workspace: ${preview.workspaceName} (${preview.workspaceId})`,
-  `Executor: ${preview.executor === "claude-code" ? "Claude Code" : "Codex"}`,
-  `Account: ${preview.connection === undefined ? "the Node picks the account with the most usage left" : `${preview.connection.name} (${preview.connection.connectionId})`}`,
-  `Confirm before ${expiry(preview.expiresAt)}; the preview expires then.`,
+  `Project: ${projectName}`,
+  `Checkout: ${preview.workspaceName}`,
+  `Agent: ${preview.executor === "claude-code" ? "Claude Code" : "Codex"}`,
+  `Account: ${preview.connection === undefined ? "Auto" : preview.connection.name}`,
+  `Confirm by ${expiry(preview.expiresAt)}.`,
 ];

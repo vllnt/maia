@@ -6,7 +6,7 @@ import {
   type PortfolioRow,
 } from "@maiaos/client-core/cockpit";
 
-import type { BadgeTone, IconGlyph } from "../../../ui/atoms";
+import type { BadgeTone } from "../../../ui/atoms";
 
 export const attentionTone = (reason: AttentionItem["reason"]): BadgeTone =>
   reason === "failed" ? "danger" : "warning";
@@ -31,18 +31,9 @@ export const codeLabel = (code: string): string =>
 export const stateLabel = (state: PortfolioRow["state"]): string =>
   state === "waiting-approval" ? "Needs approval" : codeLabel(state);
 
-/** The row's leading glyph repeats its state's text, never replaces it. */
-export const stateGlyph = (state: PortfolioRow["state"]): IconGlyph => {
-  if (state === "running" || state === "starting" || state === "stopping")
-    return "activity";
-  if (state === "idle") return "clock";
-  if (state === "stopped") return "circleStop";
-  return "circleAlert";
-};
-
 /** An overview row's state word and tone: its attention reason, else its state. */
 export const overviewStatus = (
-  row: OverviewRow,
+  row: Pick<OverviewRow, "reason" | "state">,
 ): { readonly label: string; readonly tone: BadgeTone } =>
   row.reason === undefined
     ? { label: stateLabel(row.state), tone: stateTone(row.state) }
@@ -50,19 +41,10 @@ export const overviewStatus = (
 
 /** An overview row's accessible name, in the triage lists' wording. */
 export const overviewLabel = (row: OverviewRow, selected: boolean): string =>
-  `${row.reason === undefined ? row.state : attentionLabel(row.reason)}: ${row.projectName}, ${row.sessionId}${selected ? ", selected" : ""}`;
+  `${overviewStatus(row).label}: ${row.projectName}, ${row.sessionId}${selected ? ", selected" : ""}`;
 
 export const GROUP_TITLES: Readonly<Record<OverviewGroupId, string>> = {
-  active: "Active & queued",
+  active: "Active",
   attention: "Needs attention",
-  settled: "Idle & stopped",
+  settled: "Idle",
 };
-
-/** The second row line: exact ID, Workspaces, executor and runtime health. */
-export const rowDetail = (row: PortfolioRow): string =>
-  [
-    row.sessionId,
-    ...row.workspaceNames,
-    ...(row.executor === undefined ? [] : [row.executor]),
-    ...(row.health === undefined ? [] : [row.health]),
-  ].join(" · ");

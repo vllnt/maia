@@ -45,6 +45,8 @@ export type CommandTargets = {
 
 const VIEWS = new Map<CommandId, AppRoute>([
   ["view.attention", { name: "attention" }],
+  ["view.home", { name: "home" }],
+  ["view.nodes", { name: "nodes" }],
   ["view.onboarding", { name: "start" }],
   ["view.portfolio", { name: "sessions" }],
 ]);

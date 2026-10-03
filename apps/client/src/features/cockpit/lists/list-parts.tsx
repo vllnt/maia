@@ -39,7 +39,8 @@ export function ListHeader({
   onNew,
   title,
 }: {
-  readonly count: number;
+  /** Absent where the page's statistics already give the total. */
+  readonly count?: number;
   readonly onNew?: () => void;
   readonly title: string;
 }) {
@@ -56,7 +57,7 @@ export function ListHeader({
         {title}
       </Heading>
       <Text color="$mutedForeground" flex={1} fontSize="$meta">
-        {formatCount(count)}
+        {count === undefined ? "" : formatCount(count)}
       </Text>
       {onNew === undefined ? undefined : (
         <IconButton glyph="plus" label="New Session" onPress={onNew} />
@@ -83,24 +84,22 @@ const useSearchText = (value: string) => {
 export function SearchField({
   filterRef,
   onSearch,
-  placeholder,
   value,
 }: {
   readonly filterRef: RefObject<InputFieldHandle | null>;
   readonly onSearch: (text: string) => void;
-  readonly placeholder: string;
   readonly value: string;
 }) {
   const [text, setText] = useSearchText(value);
   return (
     <InputField
-      {...semanticLabelProps(placeholder.replace("…", ""))}
+      {...semanticLabelProps("Search Sessions")}
       inputRef={filterRef}
       onChangeText={(next: string) => {
         setText(next);
         onSearch(next);
       }}
-      placeholder={placeholder}
+      placeholder="Search…"
       value={text}
     />
   );

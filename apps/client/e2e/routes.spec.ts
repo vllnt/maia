@@ -29,7 +29,7 @@ const ROUTES = [
     name: "project-active",
     path: "/p/project_1?state=settled",
   },
-  { heading: "Session", name: "session", path: "/s/session_1_0" },
+  { heading: "Project 1", name: "session", path: "/s/session_1_0" },
   { heading: "Needs attention", name: "attention", path: "/attention" },
   { heading: "Sessions", name: "sessions", path: "/sessions" },
   { heading: "Sessions", name: "sessions-page-2", path: "/sessions?page=2" },
@@ -120,7 +120,7 @@ test("@desktop deep links land on their page, and back and forward replay them",
   await page.goto("/p/project_1?state=settled");
   await expect(title(page, "Project 1")).toBeVisible();
   await expect(
-    page.getByRole("heading", { level: 2, name: "Idle & stopped" }),
+    page.getByRole("heading", { level: 2, name: "Idle" }),
   ).toBeVisible();
   // No history yet: the back arrow leads to the Project's Workspace.
   await page.getByRole("button", { exact: true, name: "Back" }).click();
@@ -128,7 +128,7 @@ test("@desktop deep links land on their page, and back and forward replay them",
   await page.getByRole("button", { name: /^Project 1, /u }).click();
   await expect(page).toHaveURL(/\/p\/project_1$/u);
   await page
-    .getByRole("button", { name: /^idle: Project 1, session_1_2$/u })
+    .getByRole("button", { name: /^Idle: Project 1, session_1_2$/u })
     .click();
   await expect(page).toHaveURL(/\/s\/session_1_2$/u);
   await page.keyboard.press("ControlOrMeta+[");
@@ -168,8 +168,10 @@ test("@desktop the scope switcher and launcher move by route", async ({
     .getByRole("button", { exact: true, name: "Needs attention, 5" })
     .click();
   await expect(page).toHaveURL(/\/attention$/u);
-  await page.keyboard.press("2");
+  await page.keyboard.press("3");
   await expect(page).toHaveURL(/\/sessions$/u);
+  await page.keyboard.press("1");
+  await expect(page).toHaveURL(/\/$/u);
   expect(errors).toEqual([]);
 });
 
@@ -179,7 +181,7 @@ test("@desktop pagination pages through the rows that fit, by URL and keys", asy
   const errors = await open(page);
   await page.setViewportSize({ height: 760, width: 1600 });
   await page.goto("/sessions");
-  const pages = page.getByRole("navigation", { name: "All Sessions pages" });
+  const pages = page.getByRole("navigation", { name: "Sessions pages" });
   await expect(pages.getByRole("status")).toHaveText(/^1–\d+ of 18$/u);
   const first = (await pages.getByRole("status").textContent()) ?? "";
   const size = Number(/–(\d+)/u.exec(first)?.[1]);
@@ -200,12 +202,13 @@ test("@desktop pagination pages through the rows that fit, by URL and keys", asy
     .click();
   await expect(page).toHaveURL(/\/sessions\?state=attention$/u);
   await expect(
-    page.getByRole("heading", { level: 2, name: "Needs attention" }),
+    page.getByRole("button", { name: "Needs attention", pressed: true }),
   ).toBeVisible();
-  // Five rows fit one page: no pagination shows.
   await expect(
-    page.getByRole("navigation", { name: "Needs attention pages" }),
-  ).toHaveCount(0);
+    page
+      .getByRole("navigation", { name: "Needs attention pages" })
+      .getByRole("status"),
+  ).toHaveText(/^1–\d+ of 5$/u);
   await page.goto("/sessions?page=99");
   await expect(pages.getByRole("status")).toHaveText(/ of 18$/u);
   await expect(pages.getByRole("button", { name: "Next page" })).toBeDisabled();
@@ -230,7 +233,9 @@ test("@desktop a slow Node shows one starting line, then the routes", async ({
   await page.goto("/attention");
   await expect(page.getByText("Starting Maia…")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0);
-  await expect(title(page, "Needs attention")).toBeVisible({ timeout: 10_000 });
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Needs attention" }),
+  ).toBeVisible({ timeout: 10_000 });
   const lifecycle = await page.evaluate(
     () =>
       (Reflect.get(globalThis, "__LIFECYCLE__") as { calls: string[] }).calls,
@@ -302,7 +307,7 @@ SIZES.forEach((size) => {
     await shot("launcher");
     await page.keyboard.press("Escape");
     await page
-      .getByRole("textbox", { name: "Describe a task" })
+      .getByRole("textbox", { name: "New Session task" })
       .fill("Fix the login redirect");
     await page.keyboard.press("Enter");
     await expect(

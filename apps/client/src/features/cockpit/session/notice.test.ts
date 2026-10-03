@@ -3,21 +3,18 @@ import test from "node:test";
 
 import { noticeText } from "./notice.ts";
 
-void test("composer notices say what happened and what to do next", () => {
+void test("composer notices say what happened in a few words", () => {
   assert.equal(noticeText(), undefined);
-  assert.equal(noticeText({ kind: "settled" }), "A turn settled.");
+  assert.equal(noticeText({ kind: "settled" }), "Reply received.");
+  assert.equal(noticeText({ action: "send", kind: "accepted" }), "Sent.");
   assert.equal(
-    noticeText({ action: "send", kind: "accepted" }),
-    "Sent. The Node queued the turn.",
-  );
-  assert.match(
-    noticeText({ action: "send", kind: "failed", reason: "declined" }) ?? "",
-    /declined in the confirmation dialog; nothing was sent/u,
+    noticeText({ action: "send", kind: "failed", reason: "declined" }),
+    "Not sent.",
   );
   assert.match(
     noticeText({ action: "send", kind: "failed", reason: "outcome_unknown" }) ??
       "",
-    /repeat the same command/u,
+    /retry safely/u,
   );
   assert.equal(
     noticeText({
@@ -26,6 +23,6 @@ void test("composer notices say what happened and what to do next", () => {
       kind: "failed",
       reason: "refused",
     }),
-    "The Node refused the interrupt (storage_conflict).",
+    "Couldn’t interrupt (storage_conflict).",
   );
 });

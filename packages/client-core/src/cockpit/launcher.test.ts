@@ -66,7 +66,9 @@ void test("ranks commands, scopes, Projects and in-scope Sessions by exact ID", 
       );
       const sessions = inScope.filter((result) => result.kind === "session");
       assert.deepEqual(
-        sessions.map((result) => result.title),
+        sessions.map((result) =>
+          result.kind === "session" ? result.sessionId : "",
+        ),
         ["session_1_0", "session_1_1"],
       );
       assert.equal(

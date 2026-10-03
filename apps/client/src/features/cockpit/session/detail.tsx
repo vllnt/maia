@@ -9,12 +9,12 @@ import { Text, View } from "@tamagui/core";
 
 import {
   Badge,
-  Heading,
+  type Heading,
   ScrollSurface,
   semanticLabelProps,
 } from "../../../ui/atoms";
 import { ViewHeader } from "../../../ui/molecules";
-import { stateLabel, stateTone } from "../lists";
+import { executorName, stateLabel, stateTone } from "../lists";
 import { ConfirmAction } from "../overlays";
 
 import { Composer, type ComposerActions, SessionActions } from "./composer";
@@ -29,33 +29,20 @@ export type SessionDetailControls = {
 
 const OPEN = new Set(["dispatching", "queued", "running"]);
 
-const runtimeLine = (runtime?: SessionRuntime): string =>
-  runtime === undefined
-    ? "No live runtime"
-    : `${runtime.runtime} · ${runtime.health}${runtime.turn === undefined ? "" : " · turn running"}`;
-
-/** Title, Node state and the exact identity, revision and runtime lines. */
-function Summary({
-  runtime,
-  sessionId,
-  state,
-}: {
-  readonly runtime?: SessionRuntime;
-  readonly sessionId: string;
-  readonly state?: SessionViewState;
-}) {
+/** One quiet line: who runs the Session and its number of turns. */
+function Summary({ state }: { readonly state?: SessionViewState }) {
   const session = state?.session;
+  const turns = state?.turns.length ?? 0;
   return (
     <View gap="$space1">
-      <Text color="$mutedForeground" fontSize="$meta" userSelect="text">
-        {`${sessionId} · revision ${session?.revision ?? "…"} · ${session?.executor?.kind ?? "no executor"} · ${runtimeLine(runtime)}`}
-      </Text>
       <Text color="$mutedForeground" fontSize="$meta">
-        {`Updated ${session?.updatedAt.slice(11, 19) ?? "…"} · ${String(state?.turns.length ?? 0)} turns`}
+        {session === undefined
+          ? "Loading…"
+          : `${executorName(session.executor?.kind)} · ${String(turns)} ${turns === 1 ? "turn" : "turns"}`}
       </Text>
       {state?.error === undefined ? undefined : (
         <Text color="$errorForeground" fontSize="$meta" role="alert">
-          {`The last read failed (${state.error}); showing what the Node last returned.`}
+          Couldn’t refresh. Showing the last known state.
         </Text>
       )}
     </View>
@@ -75,18 +62,19 @@ function Conversation({ state }: { readonly state?: SessionViewState }) {
       minHeight={0}
       padding="$space4"
     >
-      <Heading color="$foreground" fontSize="$body" fontWeight="600" level={4}>
-        Conversation
-      </Heading>
       <ScrollSurface accessibilityLabel="Turns" flex={1}>
         {state === undefined ? (
           <Text role="status">Loading Session…</Text>
         ) : undefined}
         {state?.turns.length === 0 ? (
-          <Text color="$mutedForeground">No turns yet.</Text>
+          <Text color="$mutedForeground">No messages yet.</Text>
         ) : undefined}
         {state?.turns.map((turn) => (
-          <TurnEntry key={turn.turnId} turn={turn} />
+          <TurnEntry
+            author={executorName(state.session?.executor?.kind)}
+            key={turn.turnId}
+            turn={turn}
+          />
         ))}
       </ScrollSurface>
     </View>
@@ -97,15 +85,11 @@ function Conversation({ state }: { readonly state?: SessionViewState }) {
 function Columns({
   actions,
   open,
-  runtime,
-  sessionId,
   state,
   wide,
 }: {
   readonly actions: ComposerActions;
   readonly open: boolean;
-  readonly runtime?: SessionRuntime;
-  readonly sessionId: string;
   readonly state?: SessionViewState;
   readonly wide: boolean;
 }) {
@@ -122,11 +106,7 @@ function Columns({
         maxWidth={wide ? 584 : undefined}
         width={wide ? "40%" : "100%"}
       >
-        <Summary
-          {...(runtime === undefined ? {} : { runtime })}
-          sessionId={sessionId}
-          {...known}
-        />
+        <Summary {...known} />
         <SessionActions actions={actions} open={open} {...known} />
       </View>
       <Conversation {...known} />
@@ -173,8 +153,8 @@ const useDetailView = (
 };
 
 /**
- * The detail's title and state: under a page header that owns back and the
- * title, a plain heading; otherwise its own header with a back control.
+ * The detail's title and state with a back control; under a page header
+ * that owns back, the title and the state, nothing.
  */
 function DetailHeading({
   heading,
@@ -193,22 +173,7 @@ function DetailHeading({
         {stateLabel(state.session.state)}
       </Badge>
     );
-  if (onBack === undefined)
-    return (
-      <View alignItems="center" flexDirection="row" gap="$space2">
-        <Heading
-          color="$foreground"
-          flex={1}
-          fontSize="$control"
-          fontWeight="600"
-          level={2}
-          numberOfLines={1}
-        >
-          {projectName}
-        </Heading>
-        {badge}
-      </View>
-    );
+  if (onBack === undefined) return null;
   return (
     <ViewHeader
       headingLevel={3}
@@ -233,7 +198,6 @@ export function SessionDetail({
   onControls,
   onStop,
   projectName,
-  runtime,
   sessionId,
   wide,
 }: Props) {
@@ -272,14 +236,7 @@ export function SessionDetail({
         projectName={projectName}
         {...known}
       />
-      <Columns
-        actions={actions}
-        open={open}
-        {...(runtime === undefined ? {} : { runtime })}
-        sessionId={sessionId}
-        {...known}
-        wide={wide}
-      />
+      <Columns actions={actions} open={open} {...known} wide={wide} />
       <Composer actions={actions} surfaceId={composerSurface} {...known} />
       <InterruptConfirm
         onCancel={cancelInterrupt}

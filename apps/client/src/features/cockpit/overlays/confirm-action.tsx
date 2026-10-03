@@ -29,7 +29,7 @@ export function ConfirmAction({
           Cancel
         </Button>
         <Button onPress={onConfirm} variant="danger">
-          {action}
+          {action.replace(/\?$/u, "")}
         </Button>
       </View>
     </OverlayFrame>

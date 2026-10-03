@@ -21,7 +21,6 @@ import {
   isCurrentWorkspaceScopeLoad,
   projectWorkspaceScopeFailure,
   type WorkspaceScopeBoundaryState,
-  workspaceScopeErrorBody,
 } from "./boundary-model";
 
 type PendingSelection = {
@@ -148,9 +147,8 @@ export function WorkspaceScopeBoundary() {
     return (
       <StatusPanel
         actionLabel="Try again"
-        body={[state.detail, workspaceScopeErrorBody]
-          .filter(Boolean)
-          .join("\n\n")}
+        body={state.detail ?? "Can’t reach Maia."}
+        {...(state.code === undefined ? {} : { code: state.code })}
         copyError={browserErrorClipboardLayer}
         kind="error"
         onAction={hydrate}

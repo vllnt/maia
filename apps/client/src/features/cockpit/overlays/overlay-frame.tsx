@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { semanticLabelProps } from "../../../ui/atoms";
 import { ScopedModal } from "../../../ui/molecules";
+import { elevation } from "../../../ui/theme";
 
 /** A dialog over a scrim; Escape closes it through the keymap. */
 export function OverlayFrame({
@@ -33,14 +34,15 @@ export function OverlayFrame({
         <View
           {...semanticLabelProps(label)}
           aria-modal
-          backgroundColor="$background"
+          backgroundColor="$card"
           borderColor="$border"
           borderRadius="$panel"
           borderWidth={1}
-          gap="$space2"
+          boxShadow={elevation.d3}
+          gap="$space3"
           maxHeight="85%"
           maxWidth={width}
-          padding="$space3"
+          padding="$space4"
           role="dialog"
           width="100%"
         >

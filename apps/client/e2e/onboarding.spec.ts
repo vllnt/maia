@@ -58,10 +58,10 @@ const expectHonestEmptyState = async (page: Page) => {
 };
 
 const expectAccounts = async (work: Locator) => {
-  const accounts = section(work, "2. Accounts");
+  const accounts = section(work, "Accounts");
   await expect(accounts.getByText("Signed in")).toBeVisible();
   await expect(
-    accounts.getByText(/Maia uses your signed-in Claude Code CLI as it is/u),
+    accounts.getByText("Uses your signed-in Claude Code."),
   ).toBeVisible();
   await expect(accounts.getByText("No account")).toBeVisible();
   await expect(
@@ -77,7 +77,7 @@ const expectAccounts = async (work: Locator) => {
 
 /** Metadata by default; titles after the explicit toggle and not before. */
 const expectPrivateScan = async (page: Page, work: Locator) => {
-  const bring = section(work, "3. Bring existing sessions");
+  const bring = section(work, "Import Sessions");
   await expect(
     bring.getByText("3 sessions · 1 live · 1 ended · 1 unknown · 0 orphaned"),
   ).toBeVisible();
@@ -108,18 +108,16 @@ const registerRepository = async (page: Page, bring: Locator) => {
 };
 
 const adoptWithSheets = async (page: Page, bring: Locator) => {
-  await expect(
-    bring.getByText("Running elsewhere; Maia leaves it alone"),
-  ).toBeVisible();
+  await expect(bring.getByText("Running elsewhere")).toBeVisible();
   await bring.getByRole("button", { name: `Adopt ${ENDED}` }).click();
   await bring.getByRole("button", { name: `Adopt ${CODEX}` }).click();
   await bring.getByRole("button", { name: "Preview adopting 2" }).click();
-  await expect(bring.getByText(/Previewed; confirm to adopt/u)).toHaveCount(2);
+  await expect(bring.getByText(/Ready; confirm to import/u)).toHaveCount(2);
   expect(await callsOf(page, "session.adopt.confirm")).toEqual([]);
   // A declined sheet sends nothing and stops the batch.
   await Effect.runPromise(declineNextSheet(page));
   await bring.getByRole("button", { name: "Confirm 2 adoptions" }).click();
-  await expect(bring.getByText(/Not confirmed, or the answer/u)).toBeVisible();
+  await expect(bring.getByText(/Not sure it went through/u)).toBeVisible();
   expect(await held(page)).toEqual(["session.adopt.confirm"]);
   expect(await callsOf(page, "session.adopt.confirm")).toEqual([]);
   await bring.getByRole("button", { name: "Confirm 2 adoptions" }).click();
@@ -150,7 +148,7 @@ test("@desktop a fresh Node shows Get started and onboards: accounts, private sc
   const errors = await openEmptyNode(page);
   await expectHonestEmptyState(page);
   const work = page.getByRole("region", { name: "Get started" });
-  await expect(section(work, "1. Node")).toBeVisible();
+  await expect(section(work, "This computer")).toBeVisible();
   await expectAccounts(work);
   const bring = await expectPrivateScan(page, work);
   await page.screenshot({
@@ -164,7 +162,7 @@ test("@desktop a fresh Node shows Get started and onboards: accounts, private sc
     path: `${SCREENSHOTS}/desktop-adoption-results.png`,
   });
   await expect(
-    section(work, "4. Create your first Session").getByRole("button", {
+    section(work, "First Session").getByRole("button", {
       name: "New Session",
     }),
   ).toBeDisabled();
@@ -189,10 +187,15 @@ test("@desktop Get started stays reachable and hands off to the New Session shee
   await expect(
     page.getByRole("heading", { exact: true, level: 1, name: "Home" }),
   ).toBeVisible();
-  await page.keyboard.press("3");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page
+    .getByRole("dialog", { name: "Launcher" })
+    .getByRole("textbox")
+    .fill(">get started");
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/start$/u);
   const work = page.getByRole("region", { name: "Get started" });
-  await section(work, "4. Create your first Session")
+  await section(work, "First Session")
     .getByRole("button", { name: "New Session" })
     .click();
   await expect(page.getByRole("dialog", { name: "New Session" })).toBeVisible();

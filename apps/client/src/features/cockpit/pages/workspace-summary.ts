@@ -62,7 +62,7 @@ export const projectStatus = (
 ): { readonly label: string; readonly tone: BadgeTone } => {
   if (summary.attention > 0)
     return {
-      label: `${String(summary.attention)} need${summary.attention === 1 ? "s" : ""} you`,
+      label: `${String(summary.attention)} need${summary.attention === 1 ? "s" : ""} attention`,
       tone: "warning",
     };
   if (summary.running > 0)

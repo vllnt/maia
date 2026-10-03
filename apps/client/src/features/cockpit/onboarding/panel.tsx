@@ -86,18 +86,9 @@ function FirstSession({
 }) {
   const ready = firstSessionReady(cockpit.index);
   return (
-    <Section title="4. Create your first Session">
-      <Note>
-        {ready
-          ? "Pick a Project, an account and a task in the New Session sheet."
-          : "Register or import a Project first; it appears here once the Node reports it."}
-      </Note>
-      <Button
-        disabled={!ready}
-        onPress={onNewSession}
-        size="compact"
-        variant="primary"
-      >
+    <Section title="First Session">
+      {ready ? undefined : <Note>Add a Project first.</Note>}
+      <Button disabled={!ready} onPress={onNewSession} variant="primary">
         New Session
       </Button>
     </Section>

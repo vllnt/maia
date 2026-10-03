@@ -18,16 +18,12 @@ export const nodeStatusIndicatorModel = (
   if (status.state === "checking")
     return { detail: "", label: "Checking…", positive: false };
   if (status.state === "unavailable")
-    return { detail: "", label: "Not reachable", positive: false };
+    return { detail: "", label: "Offline", positive: false };
   const { snapshot } = status;
   const ready = snapshot.lifecycle === "ready";
   const healthy = ready && snapshot.processResources.pressure === "healthy";
   let label = humanize(snapshot.lifecycle);
-  if (healthy) label = "Running";
+  if (healthy) label = "Connected";
   else if (ready) label = humanize(snapshot.processResources.pressure);
-  return {
-    detail: `Profile ${snapshot.profile}`,
-    label,
-    positive: healthy,
-  };
+  return { detail: "", label, positive: healthy };
 };

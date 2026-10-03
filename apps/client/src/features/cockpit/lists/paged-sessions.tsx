@@ -22,13 +22,7 @@ import { ListHeader, ListMeta, SearchField } from "./list-parts";
 import { useFittedRows, usePaged } from "./paging";
 import { useRowFocus } from "./row-focus";
 import { GROUP_TITLES, overviewLabel, overviewStatus } from "./row-text";
-import { rowTitle } from "./row-title";
-
-const FILTER_LABELS: Readonly<Record<ListFilter, string>> = {
-  active: "Active",
-  attention: GROUP_TITLES.attention,
-  settled: "Idle",
-};
+import { rowDetail, rowTitle } from "./row-title";
 
 const FILTER_OPTIONS: readonly ("all" | ListFilter)[] = [
   "all",
@@ -59,10 +53,9 @@ function FilterChips({
               onFilter(option);
             }}
             pressed={on}
-            size="compact"
-            variant={on ? "secondary" : "ghost"}
+            variant={on ? "primary" : "ghost"}
           >
-            {option === "all" ? "All" : FILTER_LABELS[option]}
+            {option === "all" ? "All" : GROUP_TITLES[option]}
           </Button>
         );
       })}
@@ -78,8 +71,9 @@ function SessionRows({
   readonly inProject: boolean;
   readonly rows: readonly OverviewRow[];
 }) {
-  const { navigation, ui } = useCockpitContext();
+  const { navigation, state, ui } = useCockpitContext();
   const selected = ui.selection.selectedId;
+  const now = state?.observedAt;
   const register = useRowFocus({
     focusRequest: ui.focusRequest,
     ...(selected === undefined ? {} : { id: selected }),
@@ -88,7 +82,7 @@ function SessionRows({
     <View gap="$space2" padding="$space1">
       {rows.map((row) => (
         <ListRow
-          detail={row.sessionId}
+          detail={rowDetail(row, inProject, now)}
           focusRef={register(row.sessionId)}
           key={row.sessionId}
           label={overviewLabel(row, row.sessionId === selected)}
@@ -124,7 +118,7 @@ export function PagedSessions(props: Props) {
   const { filterable, projectId, query, route, rows, title } = props;
   const { dispatch, navigation } = useCockpitContext();
   const filterRef = useRef<InputFieldHandle>(null);
-  const fit = useFittedRows();
+  const fit = useFittedRows(1);
   const page = usePaged(rows, query, fit.rows);
   const ids = useMemo(
     () => page.visible.map((row) => row.sessionId),
@@ -154,7 +148,6 @@ export function PagedSessions(props: Props) {
         onSearch={(q) => {
           navigation.setList(updateListQuery(query, { q }));
         }}
-        placeholder="Search Sessions…"
         value={query.q}
       />
       {filterable ? (
@@ -168,16 +161,16 @@ export function PagedSessions(props: Props) {
       <ListMeta count={rows.length} query={query.q} />
       <View flex={1} minHeight={0} onLayout={fit.handleLayout}>
         <SessionRows inProject={projectId !== undefined} rows={page.visible} />
+        <CollectionPagination
+          label={`${title} pages`}
+          {...(page.nextPage === undefined ? {} : { onNext: page.nextPage })}
+          {...(page.previousPage === undefined
+            ? {}
+            : { onPrevious: page.previousPage })}
+          page={page.pageText}
+          range={page.rangeText}
+        />
       </View>
-      <CollectionPagination
-        label={`${title} pages`}
-        {...(page.nextPage === undefined ? {} : { onNext: page.nextPage })}
-        {...(page.previousPage === undefined
-          ? {}
-          : { onPrevious: page.previousPage })}
-        page={page.pageText}
-        range={page.rangeText}
-      />
     </>
   );
 }

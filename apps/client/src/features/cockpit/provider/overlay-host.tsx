@@ -8,6 +8,7 @@ import type {
 import type { CompiledKeymap } from "@maiaos/client-core/commands";
 
 import { CreateSheet } from "../creation";
+import { executorName } from "../lists";
 import { Launcher, ShortcutHelp } from "../overlays";
 
 import { StopConfirm } from "./stop-confirm";
@@ -28,12 +29,11 @@ type Props = {
   readonly ui: CockpitUiState;
 };
 
+/** The Session a confirmation names: its Project and executor. */
 const describe = (state: CockpitState, sessionId: string) => {
   const session = state.index.sessions.get(sessionId);
-  const project =
-    state.index.projects.get(session?.projectId ?? "")?.name ??
-    "an unknown Project";
-  return `${sessionId} in ${project}`;
+  const project = state.index.projects.get(session?.projectId ?? "")?.name;
+  return `${project ?? "This Session"}${project === undefined ? "" : ` · ${executorName(session?.executor?.kind)}`}`;
 };
 
 /** The one open overlay: launcher, help, creation or a destructive confirmation. */

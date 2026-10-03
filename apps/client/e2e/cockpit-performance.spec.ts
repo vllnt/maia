@@ -139,7 +139,7 @@ const measureFixture = async (
   const loadedAt = await page.evaluate(() => performance.now());
   const recorded = await Effect.runPromise(recordedCalls(page));
   const reads = recorded.map((call) => call.method);
-  await page.getByRole("button", { exact: true, name: "All Sessions" }).click();
+  await page.getByRole("button", { exact: true, name: "Sessions" }).click();
   await expect(page).toHaveURL(/\/sessions$/u);
   await page.locator("body").click({ position: { x: 1, y: 1 } });
   // A page holds the rows that fit: walk down and back so each key moves.

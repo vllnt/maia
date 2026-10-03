@@ -4,12 +4,12 @@ import { Text, View } from "@tamagui/core";
 import { Badge } from "../../../ui/atoms";
 import { codeLabel } from "../lists";
 
-const tone = (state: TimelineTurn["state"]) => {
-  if (state === "completed") return "positive" as const;
-  if (state === "failed" || state === "outcome-unknown")
-    return "danger" as const;
-  return "neutral" as const;
-};
+/** A reply shows its state when it failed, stopped or is uncertain. */
+const UNUSUAL = new Set<TimelineTurn["state"]>([
+  "failed",
+  "interrupted",
+  "outcome-unknown",
+]);
 
 /** A muted author line over flat message text, as in a conversation. */
 function Message({
@@ -29,8 +29,8 @@ function Message({
         <Text color="$mutedForeground" fontSize="$meta">
           {author}
         </Text>
-        {status === undefined ? undefined : (
-          <Badge tone={tone(status)}>{codeLabel(status)}</Badge>
+        {status === undefined || !UNUSUAL.has(status) ? undefined : (
+          <Badge tone="danger">{codeLabel(status)}</Badge>
         )}
       </View>
       <Text
@@ -46,18 +46,23 @@ function Message({
 }
 
 /** One turn: the prompt as sent and the final reply once it settles. */
-export function TurnEntry({ turn }: { readonly turn: TimelineTurn }) {
+export function TurnEntry({
+  author,
+  turn,
+}: {
+  /** Who replies: the executor's product name. */
+  readonly author: string;
+  readonly turn: TimelineTurn;
+}) {
   return (
     <View gap="$space3" paddingVertical="$space2">
-      <Message author={`You · ${turn.turnId}`}>{turn.inputText}</Message>
+      <Message author="You">{turn.inputText}</Message>
       <Message
-        author="Session"
+        author={author}
         muted={turn.responseText === undefined}
         status={turn.state}
       >
-        {turn.responseText ??
-          turn.failureReason ??
-          "No final reply yet. Live items arrive with streaming (S12b)."}
+        {turn.responseText ?? turn.failureReason ?? "Working…"}
       </Message>
     </View>
   );

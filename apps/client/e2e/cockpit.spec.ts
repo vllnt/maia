@@ -90,24 +90,17 @@ test("@desktop keyboard triage walks attention by exact ID and confirms a stop",
     page.getByText(/Session archive is not an operation on this Node yet/u),
   ).toBeVisible();
   await page.keyboard.press("x");
-  const confirm = page.getByRole("dialog", { name: "Stop Session" });
+  const confirm = page.getByRole("dialog", { name: "Stop Session?" });
   await expect(
     confirm.getByText(
-      new RegExp(
-        `Stop ${sessionId} in Project \\d+ at revision 3 \\(command command_[0-9a-f]+\\)\\.`,
-        "u",
-      ),
+      /^Project \d+ · (?:Codex|Claude Code) stops\. Queued messages are dropped; you can resume it later\.$/u,
     ),
   ).toBeVisible();
   expect(await mutations(page)).toEqual([]);
   await confirm
     .getByRole("button", { exact: true, name: "Stop Session" })
     .click();
-  await expect(
-    page.getByText(
-      new RegExp(`^Stopped ${sessionId} \\(receipt receipt_command_`, "u"),
-    ),
-  ).toBeVisible();
+  await expect(page.getByText("Stopped.", { exact: true })).toBeVisible();
   const stopsSeen = await calls(page);
   const stops = stopsSeen.filter((call) => call.method === "session.stop");
   expect(
@@ -158,9 +151,6 @@ test("@desktop the launcher opens Projects and Sessions by route and runs comman
   await page.keyboard.press("Enter");
   const sheet = page.getByRole("dialog", { name: "New Session" });
   await expect(sheet).toBeVisible();
-  await expect(
-    sheet.getByText(/this Node offers no model choice yet/u),
-  ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   expect(await mutations(page)).toEqual([]);
@@ -176,32 +166,26 @@ test("@desktop bulk create previews the exact list, confirms once and reports ea
     name: "Create Sessions from task lines",
   });
   await sheet.getByRole("button", { exact: true, name: "Project 1" }).click();
-  await sheet
-    .getByRole("button", { name: /^account-0 \(enabled, max 2\)$/u })
-    .click();
+  await sheet.getByRole("button", { exact: true, name: "account-0" }).click();
   await sheet
     .getByRole("textbox", { name: "Tasks, one per line" })
     .fill("Fix login\n\n  Update docs  \nAdd tests");
   await sheet.getByRole("button", { exact: true, name: "Preview" }).click();
-  await expect(
-    sheet.getByText(/^3 Sessions will be created \(preview [0-9a-f]{16}\)$/u),
-  ).toBeVisible();
+  await expect(sheet.getByText("3 Sessions to create")).toBeVisible();
   await expect(
     sheet.getByText(/runs at most 2 Sessions at once/u),
   ).toBeVisible();
   await Promise.all(
     [
-      "Project: Project 1 (project_1)",
-      "Execution Workspace: main (workspace_1)",
-      "Executor: Codex",
-      "Account: account-0 (connection_0)",
+      "Project: Project 1",
+      "Checkout: main",
+      "Agent: Codex",
+      "Account: account-0",
     ].map((line) =>
       expect(sheet.getByText(line, { exact: true })).toBeVisible(),
     ),
   );
-  await expect(
-    sheet.getByText(/^Confirm before .+; the preview expires then\.$/u),
-  ).toBeVisible();
+  await expect(sheet.getByText(/^Confirm by .+\.$/u)).toBeVisible();
   await expect(sheet.getByText("2. Update docs")).toBeVisible();
   expect(await mutations(page)).toEqual([]);
   await sheet
@@ -264,16 +248,14 @@ test("@desktop the focused Session sends with the keyboard and waits for the fin
   const detail = page.getByRole("region", { name: "Session session_1_0" });
   await expect(detail.getByText("Seed reply 2")).toBeVisible();
   await expect(
-    detail.getByText(/session_1_0 · revision 3 · codex-cli/u),
+    detail.getByText("Codex · 3 turns", { exact: true }),
   ).toBeVisible();
   const composer = detail.getByRole("textbox", {
     name: "Message this Session",
   });
   await composer.fill("Ship the fix");
   await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(
-    detail.getByText("Sent. The Node queued the turn."),
-  ).toBeVisible();
+  await expect(detail.getByText("Sent.", { exact: true })).toBeVisible();
   await expect(composer).toHaveValue("");
   const sendsSeen = await calls(page);
   const sends = sendsSeen.filter((call) => call.method === "turn.send");
@@ -283,12 +265,14 @@ test("@desktop the focused Session sends with the keyboard and waits for the fin
       call.parameters.expectedRevision,
     ]),
   ).toEqual([["session_1_0", "3"]]);
-  await detail.getByRole("button", { exact: true, name: "Wait" }).click();
-  await expect(detail.getByText("A turn settled.")).toBeVisible();
+  await detail
+    .getByRole("button", { exact: true, name: "Wait for reply" })
+    .click();
+  await expect(detail.getByText("Reply received.")).toBeVisible();
   await expect(detail.getByText("Reply to: Ship the fix")).toBeVisible();
   await expect(
     detail.getByRole("button", { exact: true, name: "Interrupt" }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-session-detail.png` });
   expect(errors).toEqual([]);
 });
@@ -299,14 +283,14 @@ test("@mobile touch opens all Sessions, searches and opens a Session", async ({
   await run(page);
   const errors = watchErrors(page);
   await page.goto("/");
-  await page.getByRole("button", { exact: true, name: "All Sessions" }).tap();
+  await page.getByRole("button", { exact: true, name: "Sessions" }).tap();
   await expect(page).toHaveURL(/\/sessions$/u);
   await page
     .getByRole("textbox", { name: "Search Sessions" })
     .fill("session_1_0");
   await expect(page).toHaveURL(/q=session_1_0/u);
   await page
-    .getByRole("button", { name: /^running: Project 1, session_1_0$/u })
+    .getByRole("button", { name: /^Running: Project 1, session_1_0$/u })
     .tap();
   await expect(page.getByText("Seed reply 2")).toBeVisible();
   const overflow = await page.evaluate(
@@ -338,9 +322,7 @@ test("@desktop keyboard triage returns focus to the row after a Session", async 
   const label = (await row.getAttribute("aria-label")) ?? "";
   const sessionId = /(session_\d+_\d+)/u.exec(label)?.[1] ?? "";
   await page.keyboard.press("Enter");
-  await expect(
-    page.getByText(new RegExp(`^${sessionId} · revision`, "u")),
-  ).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/s/${sessionId}$`, "u"));
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/attention$/u);
   await expect(page.locator(`[aria-label="${label}"]`)).toBeFocused();

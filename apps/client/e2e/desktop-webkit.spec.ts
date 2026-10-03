@@ -671,13 +671,13 @@ const installTauriCompatibilityBridge = async (
     const title = page.getByRole("heading", {
       name: "Couldn’t start voice",
     });
-    const body = page.getByText(
-      /Maia Node could not provide Workspace context/u,
-    );
+    const body = page.getByText("Can’t reach Maia.", { exact: true });
     await expect(title).toBeVisible();
     await expect(body).toBeVisible();
     const visibleText = `${await title.textContent()}\n\n${await body.textContent()}`;
-    expect(visibleText).toContain("offline; workspace.context.show");
+    // The code stays out of sight and goes into the copied text.
+    expect(visibleText).not.toContain("workspace.context.show");
+    const copiedText = `${visibleText}\n\noffline; workspace.context.show`;
     expect(await page.locator("body").textContent()).not.toMatch(
       /secret-fixture|\/private\/node|token-fixture/u,
     );
@@ -697,7 +697,7 @@ const installTauriCompatibilityBridge = async (
       await page.evaluate(
         () => Reflect.get(window, "__MAIA_ERROR_COPIES__") as string[],
       ),
-    ).toEqual(clipboard === "success" ? [visibleText] : []);
+    ).toEqual(clipboard === "success" ? [copiedText] : []);
     expect(
       await title.evaluate((element) => getComputedStyle(element).userSelect),
     ).not.toBe("none");

@@ -9,7 +9,12 @@ import {
  * nothing about Workspaces or Projects the Node may hold.
  */
 export type WorkspaceScopeBoundaryState =
-  | { readonly detail?: string; readonly kind: "error" }
+  | {
+      /** The reason and operation, kept for the copied error text. */
+      readonly code?: string;
+      readonly detail?: string;
+      readonly kind: "error";
+    }
   | { readonly kind: "empty" }
   | { readonly kind: "loading" }
   | { readonly kind: "ready"; readonly scope: WorkspaceScope }
@@ -20,24 +25,16 @@ export const isCurrentWorkspaceScopeLoad = (
   expectedGeneration: number,
 ): boolean => currentGeneration === expectedGeneration;
 
-export const workspaceScopeErrorBody =
-  "Voice stays off until it can read this Node.";
-
 // Keys mirror the bounded public WorkspaceScopeError reasons.
 /* eslint-disable @typescript-eslint/naming-convention */
 const failureHints = {
-  bounds_exceeded: "The Workspace context exceeded supported limits.",
-  cancelled: "The Workspace context request was cancelled. Try again.",
-  offline:
-    "Maia Node could not provide Workspace context. Check Node availability, then try again.",
-  outcome_unknown:
-    "The Workspace context outcome is unknown. Try again to refresh it.",
-  protocol_rejected:
-    "The Workspace context response was rejected. Check client and Node compatibility.",
-  stale:
-    "The Workspace context changed. Try again to load the current context.",
-  timed_out:
-    "The Workspace context request timed out. Check Node availability, then try again.",
+  bounds_exceeded: "This Workspace is too large for voice.",
+  cancelled: "Cancelled. Try again.",
+  offline: "Can’t reach Maia.",
+  outcome_unknown: "Not sure it loaded. Try again.",
+  protocol_rejected: "This app and Maia don’t match. Update Maia.",
+  stale: "Your Workspace changed. Try again.",
+  timed_out: "Maia took too long to answer.",
 } as const;
 /* eslint-enable @typescript-eslint/naming-convention */
 
@@ -60,7 +57,10 @@ export const projectWorkspaceScopeFailure = (
   return hint === undefined
     ? { kind: "error" }
     : {
-        detail: `${hint} (${error.reason}${operation === undefined ? "" : `; ${operation}`})`,
+        detail: hint,
+        ...(operation === undefined
+          ? {}
+          : { code: `${error.reason}; ${operation}` }),
         kind: "error",
       };
 };

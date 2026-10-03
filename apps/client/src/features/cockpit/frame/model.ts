@@ -22,7 +22,7 @@ export const DESTINATIONS: readonly Destination[] = [
     label: "Needs attention",
     route: { name: "attention" },
   },
-  { glyph: "list", label: "All Sessions", route: { name: "sessions" } },
+  { glyph: "list", label: "Sessions", route: { name: "sessions" } },
   { glyph: "server", label: "Nodes", route: { name: "nodes" } },
 ];
 

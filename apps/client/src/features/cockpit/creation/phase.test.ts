@@ -64,10 +64,10 @@ void test("a preview names its target and never hides task text silently", () =>
     () => "10:05:00",
   );
   assert.deepEqual(lines, [
-    "Project: Backend (project_1)",
-    "Execution Workspace: main (workspace_1)",
-    "Executor: Codex",
-    "Account: the Node picks the account with the most usage left",
-    "Confirm before 10:05:00; the preview expires then.",
+    "Project: Backend",
+    "Checkout: main",
+    "Agent: Codex",
+    "Account: Auto",
+    "Confirm by 10:05:00.",
   ]);
 });

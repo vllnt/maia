@@ -11,10 +11,10 @@ const snapshot = {
   profile: "default",
 } as NodeStatusSnapshot;
 
-void test("node status calls only a reported healthy ready snapshot running", () => {
+void test("node status calls only a reported healthy ready snapshot connected", () => {
   assert.deepEqual(nodeStatusIndicatorModel({ snapshot, state: "ready" }), {
-    detail: "Profile default",
-    label: "Running",
+    detail: "",
+    label: "Connected",
     positive: true,
   });
   assert.deepEqual(
@@ -28,14 +28,14 @@ void test("node status calls only a reported healthy ready snapshot running", ()
       },
       state: "ready",
     }),
-    { detail: "Profile default", label: "Observed pressure", positive: false },
+    { detail: "", label: "Observed pressure", positive: false },
   );
 });
 
 void test("node status fallback remains explicitly unreachable", () => {
   assert.equal(
     nodeStatusIndicatorModel({ state: "unavailable" }).label,
-    "Not reachable",
+    "Offline",
   );
   assert.equal(
     nodeStatusIndicatorModel({ state: "checking" }).label,

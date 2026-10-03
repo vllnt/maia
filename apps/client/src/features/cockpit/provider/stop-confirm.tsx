@@ -19,14 +19,15 @@ type Phase =
     }
   | { readonly kind: "running"; readonly request: StopRequest };
 
-const refusal = (sessionId: string, error: CockpitError) =>
-  `The Node did not stop ${sessionId} (${error.code ?? error.reason}).`;
+const refusal = (error: CockpitError) =>
+  `Couldn’t stop (${error.code ?? error.reason}).`;
 
 const stopDetail = (target: string, phase: Phase): string => {
-  if (phase.kind === "preparing") return `Preparing the stop of ${target}…`;
-  const { kind, request } = phase;
-  const unknown = kind === "ready" && phase.unknown;
-  return `Stop ${target} at revision ${request.expectedRevision} (command ${request.commandId}). Queued turns fail, a running turn settles with an unknown outcome, and the Session can resume later.${unknown ? " The last attempt has an unknown outcome; this repeats the same command." : ""}`;
+  if (phase.kind === "preparing") return "Checking…";
+  const unknown = phase.kind === "ready" && phase.unknown;
+  return unknown
+    ? "Not sure the last stop went through. Stop again to retry safely."
+    : `${target} stops. Queued messages are dropped; you can resume it later.`;
 };
 
 /**
@@ -49,7 +50,7 @@ export function StopConfirm({
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: "preparing" });
   const unprepared = useEffectEvent((error: CockpitError) => {
-    onNotice(refusal(sessionId, error));
+    onNotice(refusal(error));
     onClose();
   });
   useEffect(
@@ -84,9 +85,7 @@ export function StopConfirm({
           return;
         }
         onNotice(
-          Result.isSuccess(result)
-            ? `Stopped ${sessionId} (receipt ${result.success.receipt.receiptId}).`
-            : refusal(sessionId, result.failure),
+          Result.isSuccess(result) ? "Stopped." : refusal(result.failure),
         );
         onClose();
       },
@@ -95,7 +94,7 @@ export function StopConfirm({
   const unknown = phase.kind === "ready" && phase.unknown;
   return (
     <ConfirmAction
-      action={unknown ? "Retry stop" : "Stop Session"}
+      action={unknown ? "Stop again" : "Stop Session?"}
       detail={stopDetail(target, phase)}
       onCancel={onClose}
       onConfirm={confirm}

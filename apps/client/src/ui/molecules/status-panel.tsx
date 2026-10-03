@@ -65,6 +65,13 @@ const PanelHeading = styled(Heading, {
   name: "MaiaStatusPanelHeading",
 });
 
+const PanelActions = styled(View, {
+  flexDirection: "row",
+  flexWrap: "wrap",
+  gap: "$space2",
+  name: "MaiaStatusPanelActions",
+});
+
 const PanelBody = styled(Text, {
   color: "$mutedForeground",
   fontFamily: "$body",
@@ -76,6 +83,8 @@ const PanelBody = styled(Text, {
 export type StatusPanelProps = {
   actionLabel?: string;
   body: string;
+  /** Detail the copied error text carries and the panel hides, such as a code. */
+  code?: string;
   copyError?: Layer.Layer<ErrorClipboard>;
   kind: PresentationStateKind;
   onAction?: () => void;
@@ -118,6 +127,7 @@ export function useErrorCopy(
 export function StatusPanel({
   actionLabel,
   body,
+  code,
   copyError,
   kind,
   onAction,
@@ -125,7 +135,7 @@ export function StatusPanel({
 }: StatusPanelProps) {
   const theme = useTheme();
   const { copy, copyFeedback, copying } = useErrorCopy(
-    `${title}\n\n${body}`,
+    [title, body, code].filter((part) => part !== undefined).join("\n\n"),
     copyError,
   );
   const iconColor = getVariable(
@@ -146,23 +156,26 @@ export function StatusPanel({
           </PanelHeading>
         </PanelHeadingRow>
         <PanelBody userSelect="text">{body}</PanelBody>
-        {copyError === undefined ? null : (
-          <Button
-            accessibilityLabel="Copy error"
-            disabled={copying}
-            onPress={copy}
-          >
-            Copy error
-          </Button>
-        )}
         {copyFeedback === "" ? null : (
           <PanelBody accessibilityLiveRegion="polite">{copyFeedback}</PanelBody>
         )}
-        {actionLabel === undefined || onAction === undefined ? null : (
-          <Button onPress={onAction} variant="primary">
-            {actionLabel}
-          </Button>
-        )}
+        <PanelActions>
+          {actionLabel === undefined || onAction === undefined ? null : (
+            <Button onPress={onAction} variant="primary">
+              {actionLabel}
+            </Button>
+          )}
+          {copyError === undefined ? null : (
+            <Button
+              accessibilityLabel="Copy error"
+              disabled={copying}
+              onPress={copy}
+              variant="ghost"
+            >
+              Copy error
+            </Button>
+          )}
+        </PanelActions>
       </PanelCard>
     </PanelViewport>
   );

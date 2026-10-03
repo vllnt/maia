@@ -30,6 +30,8 @@ export type CommandId =
   | "turn.interrupt"
   | "turn.wait"
   | "view.attention"
+  | "view.home"
+  | "view.nodes"
   | "view.onboarding"
   | "view.portfolio";
 
@@ -95,7 +97,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["escape"],
     id: "detail.close",
     section: "Navigate",
-    title: "Back to the parent page",
+    title: "Go back",
   },
   {
     context: "list",
@@ -121,20 +123,34 @@ export const COMMANDS: readonly CommandDefinition[] = [
   {
     context: "list",
     defaultChords: ["1"],
+    id: "view.home",
+    section: "Navigate",
+    title: "Go to Home",
+  },
+  {
+    context: "list",
+    defaultChords: ["2"],
     id: "view.attention",
     section: "Navigate",
     title: "Go to Needs attention",
   },
   {
     context: "list",
-    defaultChords: ["2"],
+    defaultChords: ["3"],
     id: "view.portfolio",
     section: "Navigate",
-    title: "Go to all Sessions",
+    title: "Go to Sessions",
   },
   {
     context: "list",
-    defaultChords: ["3"],
+    defaultChords: ["4"],
+    id: "view.nodes",
+    section: "Navigate",
+    title: "Go to Nodes",
+  },
+  {
+    context: "list",
+    defaultChords: [],
     id: "view.onboarding",
     section: "Navigate",
     title: "Go to Get started",
@@ -151,14 +167,14 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["mod+["],
     id: "nav.back",
     section: "Navigate",
-    title: "Go back",
+    title: "Back in history",
   },
   {
     context: "global",
     defaultChords: ["mod+]"],
     id: "nav.forward",
     section: "Navigate",
-    title: "Go forward",
+    title: "Forward in history",
   },
   {
     context: "list",

@@ -38,6 +38,7 @@ void test("icon glyphs stay decorative and draw on the 24-unit grid", () => {
     "activity",
     "arrowLeft",
     "arrowUp",
+    "audioLines",
     "chevronDown",
     "chevronLeft",
     "chevronRight",

@@ -7,13 +7,8 @@ import { View } from "@tamagui/core";
 import { ListRow, ListSection } from "../../../ui/molecules";
 
 import { useRowFocus } from "./row-focus";
-import {
-  GROUP_TITLES,
-  overviewLabel,
-  overviewStatus,
-  stateGlyph,
-} from "./row-text";
-import { rowTitle } from "./row-title";
+import { GROUP_TITLES, overviewLabel, overviewStatus } from "./row-text";
+import { rowDetail, rowTitle } from "./row-title";
 
 /**
  * The grouped overview: each group's first rows under a flat heading with
@@ -22,6 +17,7 @@ import { rowTitle } from "./row-title";
 export function OverviewSections({
   focusRequest,
   inProject,
+  now,
   onOpen,
   onShowGroup,
   overview,
@@ -30,6 +26,8 @@ export function OverviewSections({
   readonly focusRequest: number;
   /** Inside one Project, rows name their executor instead. */
   readonly inProject: boolean;
+  /** The Node's last observation time, for each row's age. */
+  readonly now?: string;
   readonly onOpen: (sessionId: string) => void;
   readonly onShowGroup: (group: OverviewGroupId) => void;
   readonly overview: CockpitOverview;
@@ -60,13 +58,8 @@ export function OverviewSections({
               const selected = row.sessionId === selectedId;
               return (
                 <ListRow
-                  detail={row.sessionId}
+                  detail={rowDetail(row, inProject, now)}
                   focusRef={register(row.sessionId)}
-                  glyph={
-                    row.reason === undefined
-                      ? stateGlyph(row.state)
-                      : "circleAlert"
-                  }
                   key={row.sessionId}
                   label={overviewLabel(row, selected)}
                   onPress={() => {

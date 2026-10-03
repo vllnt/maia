@@ -22,7 +22,7 @@ function Page({
     <View
       alignSelf="center"
       flex={scroll ? undefined : 1}
-      maxWidth={COLUMNS.page}
+      maxWidth={COLUMNS.page + 2 * gutter}
       minHeight={0}
       paddingHorizontal={gutter}
       paddingTop="$space6"
@@ -47,17 +47,21 @@ function Page({
  */
 export function ListTemplate({
   aside,
+  balanced = false,
   children,
 }: {
   readonly aside?: ReactNode;
+  /** Two equal columns, centered, as the Workspace page has. */
+  readonly balanced?: boolean;
   readonly children: ReactNode;
 }) {
   const density = useDensity();
+  const wideList = balanced ? COLUMNS.aside : COLUMNS.main;
   const list = (
     <View
       flex={1}
       gap="$space3"
-      maxWidth={density === "wide" ? COLUMNS.main : undefined}
+      maxWidth={density === "wide" ? wideList : undefined}
       minHeight={0}
       minWidth={0}
     >
@@ -67,7 +71,16 @@ export function ListTemplate({
   return (
     <Page>
       {density === "wide" ? (
-        <View flex={1} flexDirection="row" gap="$space6" minHeight={0}>
+        <View
+          alignSelf={balanced ? "center" : "stretch"}
+          flex={1}
+          flexDirection="row"
+          gap="$space6"
+          maxWidth={balanced ? 2 * COLUMNS.aside + space.space6 : undefined}
+          minHeight={0}
+          paddingTop={balanced ? "$space12" : 0}
+          width="100%"
+        >
           {list}
           {aside === undefined ? undefined : (
             <View
@@ -90,14 +103,25 @@ export function ListTemplate({
   );
 }
 
-export type Statistic = { readonly label: string; readonly value: number };
+export type Statistic = {
+  readonly label: string;
+  /** Kept on phones, where two cards fit above the list. */
+  readonly primary?: boolean;
+  readonly value: number;
+};
 
 /**
- * Raised numeric statistics: two per row beside a list and on phones, one
- * row of four on a portrait tablet.
+ * Raised numeric statistics: two per row beside a list, one row of four on a
+ * portrait tablet, and the two primary ones on a phone.
  */
-export function StatGrid({ items }: { readonly items: readonly Statistic[] }) {
+export function StatGrid({
+  items: all,
+}: {
+  readonly items: readonly Statistic[];
+}) {
   const density = useDensity();
+  const items =
+    density === "compact" ? all.filter((item) => item.primary === true) : all;
   const perRow = density === "medium" ? 4 : 2;
   const rows = Array.from(
     { length: Math.ceil(items.length / perRow) },
@@ -140,7 +164,7 @@ export function SplitTemplate({
   readonly showDetail: boolean;
 }) {
   const density = useDensity();
-  if (density !== "wide")
+  if (density === "compact")
     return <Page scroll>{showDetail ? detail : list}</Page>;
   return (
     <Page scroll>

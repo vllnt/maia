@@ -9,7 +9,6 @@ import { Text, View } from "@tamagui/core";
 import type { ReactNode } from "react";
 
 import { Badge, Button, Heading } from "../../../ui/atoms";
-import { elevation } from "../../../ui/theme";
 
 import { CommandLine } from "./command-line";
 import { signInLabel } from "./labels";
@@ -24,13 +23,8 @@ export function Section({
   return (
     <View
       aria-label={title}
-      backgroundColor="$card"
-      borderColor="$border"
-      borderRadius="$panel"
-      borderWidth={1}
-      boxShadow={elevation.d1}
       gap="$space3"
-      padding="$space4"
+      paddingVertical="$space2"
       role="region"
     >
       <Heading color="$foreground" fontSize="$body" fontWeight="600" level={2}>
@@ -59,14 +53,9 @@ export function NodeSection({
 }) {
   const { index } = cockpit;
   return (
-    <Section title="1. Node">
-      <View flexDirection="row" flexWrap="wrap" gap="$space2">
-        <Badge tone={node?.health === "ready" ? "positive" : "warning"}>
-          {`${node?.hostLabel ?? "Node"} · ${node?.health ?? "unknown"}`}
-        </Badge>
-      </View>
+    <Section title="This computer">
       <Note>
-        {`${String(index.workspaces.size)} Workspaces · ${String(index.projects.size)} Projects · ${String(index.sessions.size)} Sessions on this Node.`}
+        {`${node?.health === "ready" ? "Connected" : "Connecting…"} · ${String(index.projects.size)} ${index.projects.size === 1 ? "Project" : "Projects"} · ${String(index.sessions.size)} ${index.sessions.size === 1 ? "Session" : "Sessions"}`}
       </Note>
     </Section>
   );
@@ -80,18 +69,13 @@ function SystemCli({
   readonly detection: CliDetection;
 }) {
   if (account.hasSystemDefault)
-    return (
-      <Note>{`Maia uses your signed-in ${account.label} CLI as it is (system-default Connection).`}</Note>
-    );
+    return <Note>{`Uses your signed-in ${account.label}.`}</Note>;
   return (
     <View gap="$space1">
-      <Note>{`To use your signed-in ${account.label} CLI as it is, run in a terminal:`}</Note>
+      <Note>{`To use your signed-in ${account.label}, run:`}</Note>
       <CommandLine command={account.systemDefaultCommand} />
       {detection.status === "not-on-this-node" ? (
-        <Note>
-          One-click setup is not available yet: this Node cannot detect
-          signed-in CLIs.
-        </Note>
+        <Note>One-click setup is coming.</Note>
       ) : undefined}
     </View>
   );
@@ -114,15 +98,10 @@ function Vendor({
         <Badge tone={badge.tone}>{badge.text}</Badge>
       </View>
       {account.connections.map((connection) => (
-        <Note key={connection.connectionId}>
-          {`${connection.name} · ${connection.state} · ${connection.configRoot.kind}`}
-        </Note>
+        <Note key={connection.connectionId}>{connection.name}</Note>
       ))}
       <SystemCli account={account} detection={detection} />
-      <Note>
-        Or sign in a separate Maia-managed account (needs a terminal; Maia never
-        asks for credentials here):
-      </Note>
+      <Note>Or sign in another account:</Note>
       <CommandLine command={account.loginCommand} />
     </View>
   );
@@ -137,7 +116,7 @@ export function AccountsSection({
 }) {
   const { accounts, cliDetection } = state;
   return (
-    <Section title="2. Accounts">
+    <Section title="Accounts">
       {accounts.status === "failed" ? (
         <Text color="$errorForeground" fontSize="$meta" role="status">
           {`Couldn’t read Connections (${accounts.error.reason}).`}

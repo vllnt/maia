@@ -194,17 +194,15 @@ function Pill({
         {...(showAll ? { glyph: "layers" as const } : {})}
         initial={label.charAt(0).toUpperCase()}
       />
-      {compact ? undefined : (
-        <Text
-          color="$foreground"
-          fontSize="$body"
-          fontWeight="600"
-          maxWidth={220}
-          numberOfLines={1}
-        >
-          {label}
-        </Text>
-      )}
+      <Text
+        color="$foreground"
+        fontSize="$body"
+        fontWeight="600"
+        maxWidth={compact ? 120 : 220}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
       <Icon
         color={getVariable(theme.mutedForeground)}
         glyph="chevronDown"

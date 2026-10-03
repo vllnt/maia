@@ -11,8 +11,10 @@ import {
   filteredRows,
   gateFor,
   GROUP_TITLES,
+  groupedRows,
   GroupedSessions,
   PagedSessions,
+  SessionStatistics,
   useListQuery,
 } from "../lists";
 import { useCockpitContext } from "../provider";
@@ -49,7 +51,9 @@ function ProjectBody({
       />
     );
   return (
-    <ListTemplate>
+    <ListTemplate
+      aside={<SessionStatistics overview={groupedRows(state, q, projectId)} />}
+    >
       <PagedSessions
         filterable={false}
         projectId={projectId}

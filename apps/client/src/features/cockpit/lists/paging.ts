@@ -13,13 +13,19 @@ import type { LayoutChangeEvent } from "react-native";
 import { LIST_ROW_PITCH } from "../../../ui/molecules";
 import { useCockpitContext } from "../provider";
 
-/** The list's measured height, so a page holds the rows that fit. */
-export const useFittedRows = () => {
+/**
+ * The list's measured height, so a page holds the rows that fit; `reserve`
+ * keeps room for `reserve` row heights below them, such as the pagination.
+ */
+export const useFittedRows = (reserve = 0) => {
   const [height, setHeight] = useState(0);
   const handleLayout = useCallback((event: LayoutChangeEvent) => {
     setHeight(event.nativeEvent.layout.height);
   }, []);
-  return { handleLayout, rows: fitPageSize(height, LIST_ROW_PITCH) };
+  return {
+    handleLayout,
+    rows: fitPageSize(height - reserve * LIST_ROW_PITCH, LIST_ROW_PITCH),
+  };
 };
 
 /** Previous and next for the page the URL names; absent at either end. */

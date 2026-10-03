@@ -271,7 +271,7 @@ function Actions({
       </Button>
       {sessions.size >= MAX_ADOPTION_BATCH ||
       repositories.size >= MAX_REGISTRATION_BATCH ? (
-        <Note>{`At most ${String(MAX_ADOPTION_BATCH)} per step; finish these, then choose more.`}</Note>
+        <Note>{`Up to ${String(MAX_ADOPTION_BATCH)} at a time.`}</Note>
       ) : undefined}
     </View>
   );
@@ -360,11 +360,10 @@ export function ImportSection({
 }) {
   const { adoptions, busy, discovery, includeContent, registrations } = state;
   return (
-    <Section title="3. Bring existing sessions">
+    <Section title="Import Sessions">
       <Note>
-        Maia reads metadata only: directory, repository, branch, activity and
-        whether a session still runs. Titles come from message content; Maia
-        shows them only if you turn them on.
+        Claude Code and Codex sessions on this computer. Titles stay hidden
+        until you show them.
       </Note>
       <ScanControls
         busy={busy}

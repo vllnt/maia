@@ -43,7 +43,7 @@ function NodeSection() {
           onPress={() => {
             navigation.go({ name: "nodes" });
           }}
-          variant="secondary"
+          variant="primary"
         >
           All Nodes
         </Button>
@@ -51,7 +51,7 @@ function NodeSection() {
           onPress={() => {
             navigation.go({ name: "start" });
           }}
-          variant="ghost"
+          variant="secondary"
         >
           Get started
         </Button>
@@ -64,16 +64,13 @@ function VoiceSection() {
   const { navigation } = useCockpitContext();
   return (
     <View alignItems="flex-start" gap="$space3">
-      <Text color="$foreground" fontSize="$body">
-        Talk to Maia hands-free.
-      </Text>
       <Button
         onPress={() => {
           navigation.go({ name: "voice" });
         }}
         variant="primary"
       >
-        Open voice
+        Start voice
       </Button>
     </View>
   );
@@ -91,8 +88,8 @@ function SectionBody({ section }: { readonly section: Section }) {
 export function SettingsPage() {
   const { section: raw } = useLocalSearchParams<{ section?: string }>();
   const chosen = sectionOf(raw);
-  const wide = useDensity() === "wide";
-  const section = chosen ?? (wide ? "node" : undefined);
+  const compact = useDensity() === "compact";
+  const section = chosen ?? (compact ? undefined : "node");
   usePageKeys({ ids: NO_IDS, route: SETTINGS });
   const title = SECTIONS.find((item) => item.id === section)?.title;
   return (
@@ -113,20 +110,24 @@ export function SettingsPage() {
             </View>
           )
         }
-        list={SECTIONS.map((item) => (
-          <ListRow
-            key={item.id}
-            label={item.title}
-            onPress={() => {
-              router.push({
-                params: { section: item.id },
-                pathname: "/settings",
-              });
-            }}
-            selected={item.id === section}
-            title={item.title}
-          />
-        ))}
+        list={
+          <View gap="$space2">
+            {SECTIONS.map((item) => (
+              <ListRow
+                key={item.id}
+                label={item.title}
+                onPress={() => {
+                  router.push({
+                    params: { section: item.id },
+                    pathname: "/settings",
+                  });
+                }}
+                selected={!compact && item.id === section}
+                title={item.title}
+              />
+            ))}
+          </View>
+        }
         showDetail={chosen !== undefined}
       />
     </CockpitPage>

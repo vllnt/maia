@@ -48,7 +48,6 @@ function ProjectRows({
         return (
           <ListRow
             focusRef={register(project.id)}
-            glyph="layers"
             key={project.id}
             label={`${project.name}, ${status.label}`}
             onPress={() => {
@@ -85,7 +84,7 @@ function WorkspaceBody({
     () => summarizeProjects(state, workspaceId),
     [state, workspaceId],
   );
-  const fit = useFittedRows();
+  const fit = useFittedRows(1);
   const { nextPage, pageText, previousPage, rangeText, visible } = usePaged(
     projects,
     query,
@@ -105,25 +104,26 @@ function WorkspaceBody({
       aside={
         <StatGrid
           items={[
-            { label: "Sessions", value: totals.sessions },
+            { label: "Sessions", primary: true, value: totals.sessions },
+            { label: "Running", primary: true, value: totals.running },
             { label: GROUP_TITLES.attention, value: totals.attention },
-            { label: "Running", value: totals.running },
             { label: "Projects", value: projects.length },
           ]}
         />
       }
+      balanced
     >
-      <ListHeader count={projects.length} title="Projects" />
+      <ListHeader title="Projects" />
       <View flex={1} minHeight={0} onLayout={fit.handleLayout}>
         <ProjectRows projects={visible} />
+        <CollectionPagination
+          label="Projects pages"
+          {...(nextPage === undefined ? {} : { onNext: nextPage })}
+          {...(previousPage === undefined ? {} : { onPrevious: previousPage })}
+          page={pageText}
+          range={rangeText}
+        />
       </View>
-      <CollectionPagination
-        label="Projects pages"
-        {...(nextPage === undefined ? {} : { onNext: nextPage })}
-        {...(previousPage === undefined ? {} : { onPrevious: previousPage })}
-        page={pageText}
-        range={rangeText}
-      />
     </ListTemplate>
   );
 }

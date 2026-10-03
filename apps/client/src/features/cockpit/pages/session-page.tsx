@@ -1,15 +1,112 @@
 import { useCallback, useMemo } from "react";
 
+import type {
+  AttentionReason,
+  CockpitClient,
+  CockpitState,
+  SessionState,
+} from "@maiaos/client-core/cockpit";
 import type { AppRoute } from "@maiaos/client-core/navigation";
 import { useLocalSearchParams } from "expo-router";
 
+import { Badge } from "../../../ui/atoms";
 import { InlineState } from "../../../ui/molecules";
 import { InteractionPanel, useOwnedInteractions } from "../../interaction";
 import { DetailTemplate, useDensity } from "../../shell";
 import { CockpitPage } from "../frame";
-import { gateFor } from "../lists";
+import { gateFor, overviewStatus } from "../lists";
 import { keyboardSurface, useCockpitContext, usePageKeys } from "../provider";
 import { SessionDetail, type SessionDetailControls } from "../session";
+
+/**
+ * The Session's one status, in the lists' words: why it needs a person, or
+ * its state. The detail below shows no second one.
+ */
+function SessionStatus({
+  reason,
+  state,
+}: {
+  readonly reason?: AttentionReason;
+  readonly state: SessionState;
+}) {
+  const status = overviewStatus({
+    ...(reason === undefined ? {} : { reason }),
+    state,
+  });
+  return <Badge tone={status.tone}>{status.label}</Badge>;
+}
+
+/** The header's Session actions: its status and its recorded questions. */
+function HeaderActions({
+  sessionId,
+  state,
+}: {
+  readonly sessionId: string;
+  readonly state?: CockpitState;
+}) {
+  const owner = useOwnedInteractions();
+  const session = state?.index.sessions.get(sessionId);
+  if (session === undefined) return null;
+  const attention = state?.attention.find(
+    (item) => item.sessionId === sessionId,
+  );
+  return (
+    <>
+      <SessionStatus
+        {...(attention === undefined ? {} : { reason: attention.reason })}
+        state={session.state}
+      />
+      <InteractionPanel
+        key={sessionId}
+        {...(owner === undefined ? {} : { owner })}
+        target={{ projectId: session.projectId, sessionId }}
+      />
+    </>
+  );
+}
+
+/** The Session detail in the detail template, or why it cannot show. */
+function SessionBody({
+  client,
+  sessionId,
+  state,
+}: {
+  readonly client?: CockpitClient;
+  readonly sessionId: string;
+  readonly state?: CockpitState;
+}) {
+  const { controlsRef, dispatch } = useCockpitContext();
+  const wide = useDensity() === "wide";
+  const onControls = useCallback(
+    (next?: SessionDetailControls) => {
+      controlsRef.current = next;
+    },
+    [controlsRef],
+  );
+  const session = state?.index.sessions.get(sessionId);
+  if (client === undefined || session === undefined)
+    return <InlineState text="This Session isn’t on this Node." />;
+  const runtime = state?.runtimes.get(sessionId);
+  return (
+    <DetailTemplate>
+      <SessionDetail
+        client={client}
+        composerSurface={keyboardSurface("composer")}
+        key={sessionId}
+        onControls={onControls}
+        onStop={() => {
+          dispatch({ overlay: { kind: "stop", sessionId }, type: "overlay" });
+        }}
+        projectName={
+          state?.index.projects.get(session.projectId)?.name ?? "Session"
+        }
+        {...(runtime === undefined ? {} : { runtime })}
+        sessionId={sessionId}
+        wide={wide}
+      />
+    </DetailTemplate>
+  );
+}
 
 /**
  * `/s/[sessionId]`: one Session in the detail template. The detail owns its
@@ -17,8 +114,7 @@ import { SessionDetail, type SessionDetailControls } from "../session";
  */
 export function SessionPage() {
   const context = useCockpitContext();
-  const owner = useOwnedInteractions();
-  const { client, controlsRef, dispatch, state } = context;
+  const { client, state } = context;
   const { sessionId: raw } = useLocalSearchParams<{ sessionId: string }>();
   const sessionId = typeof raw === "string" ? raw : "";
   const route = useMemo<AppRoute>(
@@ -33,54 +129,28 @@ export function SessionPage() {
     route,
     sessionId,
   });
-  const onControls = useCallback(
-    (next?: SessionDetailControls) => {
-      controlsRef.current = next;
-    },
-    [controlsRef],
-  );
-  const wide = useDensity() === "wide";
-  const gate = gateFor(context);
-  const projectName =
-    state?.index.projects.get(session?.projectId ?? "")?.name ?? "Session";
-  const runtime = state?.runtimes.get(sessionId);
-  const detail =
-    client === undefined || session === undefined ? (
-      <InlineState text="This Session isn’t on this Node." />
-    ) : (
-      <DetailTemplate>
-        <SessionDetail
-          client={client}
-          composerSurface={keyboardSurface("composer")}
-          key={sessionId}
-          onControls={onControls}
-          onStop={() => {
-            dispatch({ overlay: { kind: "stop", sessionId }, type: "overlay" });
-          }}
-          projectName={projectName}
-          {...(runtime === undefined ? {} : { runtime })}
-          sessionId={sessionId}
-          wide={wide}
-        />
-      </DetailTemplate>
-    );
   return (
     <CockpitPage
       actions={
-        session === undefined ? undefined : (
-          <InteractionPanel
-            key={sessionId}
-            {...(owner === undefined ? {} : { owner })}
-            target={{ projectId: session.projectId, sessionId }}
-          />
-        )
+        <HeaderActions
+          sessionId={sessionId}
+          {...(state === undefined ? {} : { state })}
+        />
       }
       dock={null}
       nav={false}
       route={route}
-      title="Session"
+      title={
+        state?.index.projects.get(session?.projectId ?? "")?.name ?? "Session"
+      }
     >
-      {gate ?? detail}
+      {gateFor(context) ?? (
+        <SessionBody
+          {...(client === undefined ? {} : { client })}
+          sessionId={sessionId}
+          {...(state === undefined ? {} : { state })}
+        />
+      )}
     </CockpitPage>
   );
 }

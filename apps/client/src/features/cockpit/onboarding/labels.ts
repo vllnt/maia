@@ -15,7 +15,7 @@ export const signInLabel: Record<
   ["none"]: { text: "No account", tone: "neutral" },
   ["signed-in"]: { text: "Signed in", tone: "positive" },
   ["signed-out"]: { text: "Signed out", tone: "danger" },
-  ["unchecked"]: { text: "Not checked yet", tone: "warning" },
+  ["unchecked"]: { text: "Checking…", tone: "neutral" },
 };
 
 export const executorLabel = (executor: DiscoveredRow["executor"]): string =>
@@ -28,11 +28,11 @@ export const livenessTone = (row: DiscoveredRow): Tone => {
 
 /** What a person can do with a discovered session, in words. */
 export const adoptabilityText: Record<DiscoveredRow["adoptability"], string> = {
-  ["adopted"]: "Already a Maia Session",
-  ["attest"]: "Codex keeps no liveness Maia can read",
-  ["live"]: "Running elsewhere; Maia leaves it alone",
-  ["no-project"]: "Register its repository first",
-  ["ready"]: "Ended; ready to adopt",
+  ["adopted"]: "Imported",
+  ["attest"]: "Might still be running",
+  ["live"]: "Running elsewhere",
+  ["no-project"]: "Add its repository first",
+  ["ready"]: "Ready to import",
 };
 
 export const projectCounts = (project: ProposedProject): string =>
@@ -45,15 +45,14 @@ export const projectCounts = (project: ProposedProject): string =>
   ].join(" · ");
 
 export const adoptionStageText: Record<Adoption["stage"], string> = {
-  ["adopted"]: "Adopted",
-  ["confirming"]: "Waiting for your answer in the confirmation dialog…",
-  ["declined"]: "Declined; nothing was sent",
-  ["expired"]: "The preview expired; choose it again and preview",
-  ["previewed"]: "Previewed; confirm to adopt",
+  ["adopted"]: "Imported",
+  ["confirming"]: "Waiting for your confirmation…",
+  ["declined"]: "Declined",
+  ["expired"]: "Expired; choose it again",
+  ["previewed"]: "Ready; confirm to import",
   ["previewing"]: "Previewing…",
   ["refused"]: "Refused",
-  ["unknown"]:
-    "Not confirmed, or the answer was lost; confirm again to finish or reconcile",
+  ["unknown"]: "Not sure it went through; confirm again",
 };
 
 /** A short, stable form of a native ID for a row. */
