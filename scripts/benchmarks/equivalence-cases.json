@@ -132,7 +132,7 @@
     {
       "declaredDifferences": [
         "Orca help --json is human text, not JSON",
-        "Maia default help --json is a classified family index with no usage array"
+        "Maia default help --json is the whole command tree with usages, without typed arguments"
       ],
       "eligible25Percent": false,
       "equivalence": "near_miss",
@@ -151,7 +151,7 @@
     },
     {
       "declaredDifferences": [
-        "agent-context is a schema dump; Maia default help --json is a classified family index (no usage array). Honest future peer is the ADR-015 Public operation catalog after A3."
+        "agent-context is a schema dump; Maia default help --json is the whole command tree without typed arguments. Honest future peer is the ADR-015 Public operation catalog after A3."
       ],
       "eligible25Percent": false,
       "equivalence": "near_miss",

@@ -66,18 +66,7 @@ const SOURCE_PATHS = {
 };
 
 /** The command tree's feature fragments: every CLI usage, authored once. */
-const TREE_SOURCE_PATHS = [
-  "approval",
-  "connection",
-  "execution",
-  "local",
-  "node",
-  "project",
-  "run",
-  "safety",
-  "session",
-  "terminal",
-].map((feature) => `apps/cli/src/command-tree/features/${feature}.ts`);
+const TREE_SOURCE_DIRECTORY = "apps/cli/src/command-tree/features";
 
 /** Every compile-time feature descriptor source of the protocol registry. */
 const FEATURE_SOURCE_PATHS = [
@@ -360,6 +349,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoiceOrchestrator: RequiredSource;
  *   sdkVoicePiRelay: RequiredSource;
  *   tree: ReadonlyArray<RequiredSource>;
+ *   treeFindings: ReadonlyArray<string>;
  *   voicePolicy: RequiredSource;
  * }>} RegistrySources
  */
@@ -1710,6 +1700,48 @@ const readRequiredSource = (root, path) => {
     : { content, finding: false };
 };
 
+/**
+ * Every feature fragment of the command tree, read from its directory so
+ * that the check reads a new fragment too.
+ * @param {string} root
+ * @returns {ReadonlyArray<string>}
+ */
+const listTreeSourcePaths = (root) => {
+  try {
+    return readdirSync(absolutePath(root, TREE_SOURCE_DIRECTORY))
+      .filter((name) => name.endsWith(".ts") && !name.includes(".test."))
+      .toSorted()
+      .map((name) => `${TREE_SOURCE_DIRECTORY}/${name}`);
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * A fragment's leaf rows the parser could not read: every row opener of a
+ * `*_LEAVES` array must parse, since no count pins the total.
+ * @param {string} path
+ * @param {string} source
+ * @returns {ReadonlyArray<string>}
+ */
+export const inspectTreeFragment = (path, source) => {
+  const openers = [
+    ...stripSourceComments(source).matchAll(
+      /_LEAVES: readonly LeafRow\[\] = \[([\s\S]*?)\n\];/gu,
+    ),
+  ].reduce(
+    (total, match) =>
+      total + [...(match[1] ?? "").matchAll(/^ {2}\[/gmu)].length,
+    0,
+  );
+  const parsed = parseTreeLeaves(source).length;
+  return openers === parsed
+    ? []
+    : [
+        `${path}: ${String(openers - parsed)} command tree leaf rows could not be parsed`,
+      ];
+};
+
 /** @param {(path: string) => RequiredSource} read */
 const loadSdkSources = (read) => ({
   sdk: read(SOURCE_PATHS.sdk),
@@ -1735,6 +1767,32 @@ const loadSdkSources = (read) => ({
   sdkVoicePiRelay: read(SOURCE_PATHS.sdkVoicePiRelay),
 });
 
+/**
+ * @param {string} root
+ * @param {(path: string) => RequiredSource} read
+ */
+const loadTreeSources = (root, read) => {
+  const paths = listTreeSourcePaths(root);
+  const tree = paths.map(read);
+  return {
+    tree:
+      paths.length === 0
+        ? [
+            {
+              content: /** @type {const} */ (false),
+              finding: `${TREE_SOURCE_DIRECTORY}: required registry source is missing`,
+            },
+          ]
+        : tree,
+    treeFindings: paths.flatMap((path, index) => {
+      const content = tree[index]?.content;
+      return typeof content === "string"
+        ? inspectTreeFragment(path, content)
+        : [];
+    }),
+  };
+};
+
 /** @param {string} root @returns {RegistrySources} */
 const loadRegistrySources = (root) => {
   const read = (/** @type {string} */ path) => readRequiredSource(root, path);
@@ -1746,7 +1804,7 @@ const loadRegistrySources = (root) => {
     inventory: read(SOURCE_PATHS.inventory),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
-    tree: TREE_SOURCE_PATHS.map(read),
+    ...loadTreeSources(root, read),
     voicePolicy: read(SOURCE_PATHS.voicePolicy),
   };
 };
@@ -1755,7 +1813,11 @@ const loadRegistrySources = (root) => {
 const requiredSourceFindings = (sources) =>
   Object.values(sources)
     .flat()
-    .flatMap((entry) => (entry.finding === false ? [] : [entry.finding]));
+    .flatMap((entry) =>
+      typeof entry === "string" || entry.finding === false
+        ? []
+        : [entry.finding],
+    );
 
 /** @param {RegistrySources} sources */
 const sourcesAreComplete = (sources) =>

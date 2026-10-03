@@ -18,6 +18,7 @@ import { repositoryRoot } from "../dev/environment.mjs";
 import {
   inspectRegistryParity,
   inspectSnapshotContent,
+  inspectTreeFragment,
   joinTreeUsages,
   legacyUsage,
   MAXIMUM_FLAG_BYTES,
@@ -378,6 +379,32 @@ void test("parses command-tree leaves with their historical usage prefixes", () 
   assert.equal(
     legacyUsage("help [<command>...]"),
     "maia [--json] help [<command>...]",
+  );
+});
+
+void test("flags command tree leaf rows the parser would skip", () => {
+  const fragment = `export const NODE_LEAVES: readonly LeafRow[] = [
+  ["status", 0, "node.status", "Show readiness."],
+  [
+    \`monitor \${suffix}\`,
+    0,
+    "monitor.bootstrap.create",
+    "A template the parser cannot read.",
+  ],
+];
+`;
+  assert.deepEqual(inspectTreeFragment("node.ts", fragment), [
+    "node.ts: 1 command tree leaf rows could not be parsed",
+  ]);
+  assert.deepEqual(
+    inspectTreeFragment(
+      "node.ts",
+      TREE_FRAGMENT_FIXTURE.replaceAll("] as const;", "];").replace(
+        "NODE_LEAVES = [",
+        "NODE_LEAVES: readonly LeafRow[] = [",
+      ),
+    ),
+    [],
   );
 });
 
