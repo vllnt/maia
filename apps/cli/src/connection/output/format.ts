@@ -12,6 +12,8 @@ import type {
   ConnectionUsageShowResult,
 } from "@maiaos/sdk";
 
+import { formatRows, withNextPage } from "../../command-line/index.js";
+
 export type ConnectionResult =
   | ConnectionCapacitySetResult
   | ConnectionCreateResult
@@ -147,16 +149,38 @@ const prefixFor = (method: RedactedConnectionResult["method"]): string => {
   return method === "connection.login" ? "Signed in: " : "";
 };
 
+/** A table of accounts, then where the next page starts. */
+const formatConnectionList = (
+  result: Extract<
+    RedactedConnectionResult,
+    { readonly method: "connection.list" }
+  >,
+): string =>
+  withNextPage(
+    formatRows(
+      result.items,
+      (connection) =>
+        `${connection.connectionId}\t${connection.name}\t${connection.executor}\t${connection.state}\t${String(connection.maxConcurrentSessions)}\t${connection.limitedUntil ?? "-"}`,
+      {
+        empty: "No connections.",
+        headers: [
+          "CONNECTION",
+          "NAME",
+          "EXECUTOR",
+          "STATE",
+          "SESSIONS",
+          "LIMITED UNTIL",
+        ],
+      },
+    ),
+    result.nextCursor,
+  );
+
 export const formatConnectionResult = ({
   result,
 }: CliConnectionResult): string => {
   if (result.method === "connection.models.list") return describeModels(result);
-  if (result.method === "connection.list") {
-    const lines = result.items.map(describeConnection);
-    if (result.nextCursor !== undefined)
-      lines.push(`next: --after ${result.nextCursor}`);
-    return `${lines.length === 0 ? "No connections." : lines.join("\n")}\n`;
-  }
+  if (result.method === "connection.list") return formatConnectionList(result);
   const prefix = prefixFor(result.method);
   const login =
     result.method === "connection.login.start"

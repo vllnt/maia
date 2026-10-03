@@ -191,15 +191,16 @@ void test("prints human TSV without JSON or protocol timestamps", () => {
   const empty = formatRunList(
     projectRunListResult(protocolPage([]), "workspace_01"),
   );
-  assert.equal(empty, "run.list\tworkspace_01\t0\t-\n");
+  assert.equal(empty, "No runs.\n");
   const one = formatRunList(
     projectRunListResult(protocolPage([listedRun], "2"), "workspace_01"),
   );
   assert.equal(
     one,
     [
-      "run.list\tworkspace_01\t1\t2",
-      "run_01\tactive\t1\tterminal_01\ttask_root\ttask_dispatch",
+      "RUN     STATE   REVISION  TERMINAL     ROOT TASK  DISPATCH TASK",
+      "run_01  active  1         terminal_01  task_root  task_dispatch",
+      "next: --after 2",
       "",
     ].join("\n"),
   );

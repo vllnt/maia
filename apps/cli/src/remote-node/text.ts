@@ -5,6 +5,8 @@ import type {
   RemoteNodeRecord,
 } from "@maiaos/sdk";
 
+import { formatRows } from "../command-line/index.js";
+
 import type { Reachability } from "./reachability.js";
 
 /** C0, DEL and C1 controls but tab and newline, and the bidirectional controls. */
@@ -95,18 +97,21 @@ export const listText = (
     readonly reachability: Reachability;
   })[],
 ): string =>
-  nodes.length === 0
-    ? "No remote Nodes. Add one with: maia node install <host> --release <file> --node-runtime <file>\n"
-    : printable(
-        `${nodes
-          .map((node) =>
-            [
-              node.name,
-              node.host,
-              node.state,
-              node.maiaVersion ?? "-",
-              reachabilityText(node.reachability),
-            ].join("\t"),
-          )
-          .join("\n")}\n`,
-      );
+  printable(
+    formatRows(
+      nodes,
+      (node) =>
+        [
+          node.name,
+          node.host,
+          node.state,
+          node.maiaVersion ?? "-",
+          reachabilityText(node.reachability),
+        ].join("\t"),
+      {
+        empty:
+          "No remote Nodes. Add one with: maia node install <host> --release <file> --node-runtime <file>",
+        headers: ["NODE", "HOST", "STATE", "VERSION", "REACHABLE"],
+      },
+    ),
+  );

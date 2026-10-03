@@ -31,6 +31,6 @@ void test("Run ledger text lists each Run with its non-zero Task counts and the 
   assert.equal(isRunLedgerResult({ command: "run.list" }), false);
   assert.equal(
     formatRunLedgerResult(output),
-    "run_01\tblocked\tblocked=2 stopped=1 succeeded=3\nnext: --after 7\n",
+    "RUN     STATE    TASKS\nrun_01  blocked  blocked=2 stopped=1 succeeded=3\nnext: --after 7\n",
   );
 });

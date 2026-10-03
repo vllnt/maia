@@ -9,6 +9,8 @@ import type {
   RunLedgerTaskSummary,
 } from "@maiaos/sdk";
 
+import { formatRows, withNextPage } from "../../command-line/index.js";
+
 export type RunLedgerCliResult =
   | RunLedgerCreateResult
   | RunLedgerListResult
@@ -45,22 +47,36 @@ const taskLine = (task: RunLedgerTaskSummary): string => {
   return `${task.id}\t${task.clientKey}\t${task.state}\trevision=${task.revision}\tfailed=${String(task.failedDispatches)}${dispatch}`;
 };
 
+/** A task as a table row: the same facts as its line, without labels. */
+const taskRow = (task: RunLedgerTaskSummary): string => {
+  const last = task.dispatches.at(-1);
+  return `${task.id}\t${task.clientKey}\t${task.state}\t${task.revision}\t${String(task.failedDispatches)}\t${last === undefined ? "-" : `${last.state}:${last.sessionId}:${last.turnId}`}`;
+};
+
 const lines = (result: RunLedgerCliResult): readonly string[] => {
   switch (result.method) {
     case "run.ledger.create":
       return [runLine(result.run), ...result.tasks.map(taskLine)];
     case "run.ledger.list":
       return [
-        ...(result.items.length === 0 ? ["No ledger runs."] : []),
-        ...result.items.map(runLine),
-        ...(result.nextCursor === undefined
-          ? []
-          : [`next: --after ${result.nextCursor}`]),
+        withNextPage(
+          formatRows(result.items, runLine, {
+            empty: "No ledger runs.",
+            headers: ["RUN", "STATE", "TASKS"],
+          }),
+          result.nextCursor,
+        ).trimEnd(),
       ];
     case "run.ledger.task.dispatch":
       return [taskLine(result.task), `turn: ${result.turn.id}`];
     case "run.ledger.task.list":
-      return [runLine(result.run), ...result.items.map(taskLine)];
+      return [
+        runLine(result.run),
+        formatRows(result.items, taskRow, {
+          empty: "No tasks.",
+          headers: ["TASK", "KEY", "STATE", "REVISION", "FAILED", "DISPATCH"],
+        }).trimEnd(),
+      ];
     case "run.ledger.task.settle":
       return [taskLine(result.task)];
     case "run.ledger.task.show":

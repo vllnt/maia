@@ -304,8 +304,9 @@ void test("run ledger text output names each Task's state, revision and last dis
         (yield* Ref.get(output.stdout)).join(""),
         [
           "run_01\topen\tactive=1 blocked=1",
-          "task_01\tbuild\tactive\trevision=2\tfailed=0\tactive:session_01:turn_01",
-          "task_02\ttest\tblocked\trevision=1\tfailed=0",
+          "TASK     KEY    STATE    REVISION  FAILED  DISPATCH",
+          "task_01  build  active   2         0       active:session_01:turn_01",
+          "task_02  test   blocked  1         0       -",
           "",
         ].join("\n"),
       );

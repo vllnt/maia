@@ -136,15 +136,16 @@ void test("meets empty, single-item, default, and hard page-byte budgets", () =>
 
 void test("prints human TSV without JSON, result, digest, or paths", () => {
   const empty = formatReceiptList(projectReceiptListResult(protocolPage([])));
-  assert.equal(empty, "receipt.list\t0\t-\n");
+  assert.equal(empty, "No receipts.\n");
   const one = formatReceiptList(
     projectReceiptListResult(protocolPage([listedReceipt], "cursor_02")),
   );
   assert.equal(
     one,
     [
-      "receipt.list\t1\tcursor_02",
-      "command_01\trun.inbox.ack\tsucceeded\torchestration-mailbox\tmailbox_01",
+      "COMMAND     METHOD         STATE      TARGET                 TARGET ID",
+      "command_01  run.inbox.ack  succeeded  orchestration-mailbox  mailbox_01",
+      "next: --after cursor_02",
       "",
     ].join("\n"),
   );

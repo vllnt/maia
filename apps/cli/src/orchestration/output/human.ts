@@ -9,7 +9,9 @@ import type {
 import {
   cell,
   type CliIo,
+  formatRows,
   tab,
+  withNextPage,
   writeNodeResult,
 } from "../../command-line/index.js";
 import type { CliNodeResult } from "../../local-node/index.js";
@@ -143,40 +145,43 @@ const formatInboxCheck = (result: CliInboxCheckResult): string => {
     .join("\n")}\n`;
 };
 
-export const formatRunList = (result: CliRunListResult): string => {
-  const header = tab([
-    result.command,
-    result.workspaceId,
-    String(result.count),
-    result.nextCursor ?? "-",
-  ]);
-  if (result.items.length === 0) return `${header}\n`;
-  return `${header}\n${result.items
-    .map((item) =>
-      tab([
-        item.id,
-        item.state,
-        item.revision,
-        item.terminalId,
-        item.rootTaskId,
-        item.dispatchTaskId,
-      ]),
-    )
-    .join("\n")}\n`;
-};
+export const formatRunList = (result: CliRunListResult): string =>
+  withNextPage(
+    formatRows(
+      result.items,
+      (item) =>
+        tab([
+          item.id,
+          item.state,
+          item.revision,
+          item.terminalId,
+          item.rootTaskId,
+          item.dispatchTaskId,
+        ]),
+      {
+        empty: "No runs.",
+        headers: [
+          "RUN",
+          "STATE",
+          "REVISION",
+          "TERMINAL",
+          "ROOT TASK",
+          "DISPATCH TASK",
+        ],
+      },
+    ),
+    result.nextCursor,
+  );
 
-const formatTaskList = (result: CliTaskListResult): string => {
-  const header = tab([
-    result.command,
-    result.runId,
-    String(result.count),
-    result.nextCursor ?? "-",
-  ]);
-  if (result.items.length === 0) return `${header}\n`;
-  return `${header}\n${result.items
-    .map((item) => tab([item.id, item.clientKey, item.state, item.revision]))
-    .join("\n")}\n`;
-};
+const formatTaskList = (result: CliTaskListResult): string =>
+  withNextPage(
+    formatRows(
+      result.items,
+      (item) => tab([item.id, item.clientKey, item.state, item.revision]),
+      { empty: "No tasks.", headers: ["TASK", "KEY", "STATE", "REVISION"] },
+    ),
+    result.nextCursor,
+  );
 
 const formatTaskShow = (result: CliTaskShowResult): string =>
   [

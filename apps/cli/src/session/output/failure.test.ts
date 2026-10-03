@@ -59,6 +59,6 @@ const items: SessionEventsListResult["items"] = [
 void test("adds the reason and detail to failure events only", () => {
   assert.equal(
     formatSessionEvents(items),
-    "2\tsession.stopped\t4\n3\tsession.runtime.failed\t5\tactivation_failed\texecutor_unavailable: Codex is not authorized on this node.\n",
+    "CURSOR  EVENT                   GLOBAL  REASON             FAILURE\n2       session.stopped         4\n3       session.runtime.failed  5       activation_failed  executor_unavailable: Codex is not authorized on this node.\n",
   );
 });

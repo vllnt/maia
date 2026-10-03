@@ -39,7 +39,10 @@ const formatPools = ({ result }: CliProviderPools): string =>
         `${String(pool.availableCredentialCount)}/${String(pool.credentialCount)}`,
         pool.default ? "default" : "-",
       ]),
-    "No model-provider pools.",
+    {
+      empty: "No model-provider pools.",
+      headers: ["POOL", "PROVIDER", "MODEL", "CREDENTIALS", "DEFAULT"],
+    },
   );
 
 /** `maia provider pool list`. */

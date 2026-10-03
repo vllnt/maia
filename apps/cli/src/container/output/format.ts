@@ -8,6 +8,8 @@ import type {
   ContainerShowResult,
 } from "@maiaos/sdk";
 
+import { formatRows } from "../../command-line/index.js";
+
 export type ContainerResult =
   | ContainerCreateConfirmResult
   | ContainerCreatePreviewResult
@@ -54,11 +56,11 @@ export const formatContainerResult = ({
 }: CliContainerResult): string => {
   switch (result.method) {
     case "container.list":
-      return result.items.length === 0
-        ? "No containers.\n"
-        : result.items
-            .map((item) => `${item.id}\t${cell(item.name)}\t${item.revision}\n`)
-            .join("");
+      return formatRows(
+        result.items,
+        (item) => `${item.id}\t${cell(item.name)}\t${item.revision}`,
+        { empty: "No containers.", headers: ["CONTAINER", "NAME", "REVISION"] },
+      );
     case "container.show":
       return `${result.container.id}\t${cell(result.container.name)}\t${result.container.revision}\n${result.projects.map((item) => `${item.id}\t${cell(item.name)}\t${item.revision}\n`).join("")}`;
     case "container.index.list":

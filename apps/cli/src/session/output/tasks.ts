@@ -1,5 +1,12 @@
 import type { SessionCreationOutcome, SessionListResult } from "@maiaos/sdk";
 
+import {
+  cell,
+  formatRows,
+  tab,
+  withNextPage,
+} from "../../command-line/index.js";
+
 /**
  * One task's Session as the CLI reports it: the Node's receipt of each step
  * that committed, and in `recovery` the command to reconcile.
@@ -52,15 +59,27 @@ export const formatSessionTasks = (result: CliSessionTasksResult): string =>
     )
     .join("");
 
-/** One line per Session: ID, state, Workspace and why it needs a person, or `-`. */
+/** A table of Sessions: ID, state, Workspace, why one needs a person and title. */
 export const formatSessionList = (result: SessionListResult): string => {
   const attention = new Map(
     (result.attention ?? []).map((item) => [item.sessionId, item.attention]),
   );
-  return result.items
-    .map(
+  return withNextPage(
+    formatRows(
+      result.items,
       (session) =>
-        `${session.id}\t${session.state}\t${session.workspaceId}\t${attention.get(session.id) ?? "-"}\n`,
-    )
-    .join("");
+        tab([
+          session.id,
+          session.state,
+          session.workspaceId,
+          attention.get(session.id) ?? "-",
+          cell(session.title ?? "-"),
+        ]),
+      {
+        empty: "No Sessions.",
+        headers: ["SESSION", "STATE", "WORKSPACE", "ATTENTION", "TITLE"],
+      },
+    ),
+    result.nextCursor,
+  );
 };

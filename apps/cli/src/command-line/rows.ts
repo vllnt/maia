@@ -18,15 +18,50 @@ export const cell = (value: string): string =>
 /** One row: tab-separated cells. */
 export const tab = (values: readonly unknown[]): string => values.join("\t");
 
+/** Rows as aligned columns: two spaces between them, no borders. */
+const align = (rows: readonly (readonly string[])[]): string => {
+  const widths = rows.reduce<readonly number[]>(
+    (sizes, row) =>
+      row.map((value, index) => Math.max(sizes[index] ?? 0, value.length)),
+    [],
+  );
+  return `${rows
+    .map((row) =>
+      row
+        .map((value, index) =>
+          index === row.length - 1 ? value : value.padEnd(widths[index] ?? 0),
+        )
+        .join("  ")
+        .trimEnd(),
+    )
+    .join("\n")}\n`;
+};
+
+/** A list's header row and the message that stands for none. */
+export type CliTable = {
+  readonly empty: string;
+  readonly headers: readonly string[];
+};
+
 /**
- * One line per item, or the `empty` message when there is none, so a person
- * never reads a blank result as a failure.
+ * A list as a person reads it: with a table, a header row then one row per
+ * item, its tab-separated cells aligned without borders; otherwise one line
+ * per item. The `empty` message stands for none, so a person never reads a
+ * blank result as a failure.
  */
 export const formatRows = <TValue>(
   items: readonly TValue[],
   format: (value: TValue) => string,
-  empty?: string,
+  text?: CliTable | string,
 ): string => {
+  const empty = typeof text === "object" ? text.empty : text;
   if (items.length === 0) return empty === undefined ? "" : `${empty}\n`;
-  return `${items.map(format).join("\n")}\n`;
+  const lines = items.map(format);
+  return typeof text === "object"
+    ? align([text.headers, ...lines.map((line) => line.split("\t"))])
+    : `${lines.join("\n")}\n`;
 };
+
+/** A page, then where the next one starts when there is one. */
+export const withNextPage = (text: string, nextCursor?: string): string =>
+  nextCursor === undefined ? text : `${text}next: --after ${nextCursor}\n`;

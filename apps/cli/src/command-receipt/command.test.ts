@@ -283,8 +283,9 @@ void test("prints compact human TSV without result, digest, or paths", async () 
   assert.equal(
     capture.stdout.join(""),
     [
-      "receipt.list\t1\tcursor_02",
-      "command_01\trun.inbox.ack\tsucceeded\torchestration-mailbox\tmailbox_01",
+      "COMMAND     METHOD         STATE      TARGET                 TARGET ID",
+      "command_01  run.inbox.ack  succeeded  orchestration-mailbox  mailbox_01",
+      "next: --after cursor_02",
       "",
     ].join("\n"),
   );

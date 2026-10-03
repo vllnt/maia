@@ -7,6 +7,8 @@ import type {
   HoldTarget,
 } from "@maiaos/sdk";
 
+import { formatRows } from "../../command-line/index.js";
+
 export type HoldResult =
   | HoldListResult
   | HoldPlaceConfirmResult
@@ -36,14 +38,15 @@ const targetList = (targets: readonly HoldTarget[]) =>
 export const formatHoldResult = ({ result }: CliHoldResult): string => {
   switch (result.method) {
     case "hold.list":
-      return result.items.length === 0
-        ? "No holds.\n"
-        : result.items
-            .map(
-              (hold) =>
-                `${hold.id}\t${hold.state}\t${hold.running}\t${targetList(hold.targets)}\t${cell(hold.reason)}\n`,
-            )
-            .join("");
+      return formatRows(
+        result.items,
+        (hold) =>
+          `${hold.id}\t${hold.state}\t${hold.running}\t${targetList(hold.targets)}\t${cell(hold.reason)}`,
+        {
+          empty: "No holds.",
+          headers: ["HOLD", "STATE", "RUNNING", "TARGETS", "REASON"],
+        },
+      );
     case "hold.place.preview":
       return `${result.holdId}\t${result.running}\t${targetList(result.targets)}\t${result.expiresAt}\n${result.sessions
         .map((session) => `session\t${session.sessionId}\t${session.state}\n`)

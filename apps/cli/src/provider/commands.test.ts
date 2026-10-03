@@ -65,7 +65,7 @@ void test("lists provider pool summaries as concise text without credentials", a
   assert.deepEqual(capture.stderr, []);
   assert.equal(
     capture.stdout.join(""),
-    "codex-primary\topenai-codex\topenai-codex/gpt-5.5\t2/3\tdefault\n",
+    "POOL           PROVIDER      MODEL                 CREDENTIALS  DEFAULT\ncodex-primary  openai-codex  openai-codex/gpt-5.5  2/3          default\n",
   );
   assertNoCredentials(capture);
 });

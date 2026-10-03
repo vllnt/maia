@@ -272,8 +272,9 @@ void test("prints compact Run list JSON and human TSV without a protocol dump", 
   assert.equal(
     human.stdout.join(""),
     [
-      "run.list\tworkspace_01\t1\t2",
-      "run_01\tactive\t1\tterminal_01\ttask_root\ttask_dispatch",
+      "RUN     STATE   REVISION  TERMINAL     ROOT TASK  DISPATCH TASK",
+      "run_01  active  1         terminal_01  task_root  task_dispatch",
+      "next: --after 2",
       "",
     ].join("\n"),
   );
@@ -315,7 +316,7 @@ void test("prints compact Run list JSON and human TSV without a protocol dump", 
     ),
     0,
   );
-  assert.equal(emptyHuman.stdout.join(""), "run.list\tworkspace_01\t0\t-\n");
+  assert.equal(emptyHuman.stdout.join(""), "No runs.\n");
 });
 
 void test("rejects --scope, unknown flags, and maps unknown workspace without mailbox_not_applicable", async () => {
@@ -535,9 +536,12 @@ void test("prints compact Task list JSON and human TSV without objectives", asyn
   );
   assert.equal(
     human.stdout.join(""),
-    ["run.task.list\trun_01\t1\t1", "task_root\troot\tpending\t1", ""].join(
-      "\n",
-    ),
+    [
+      "TASK       KEY   STATE    REVISION",
+      "task_root  root  pending  1",
+      "next: --after 1",
+      "",
+    ].join("\n"),
   );
   const empty = captureIo();
   const emptyCli = makeTestCli(
@@ -561,7 +565,7 @@ void test("prints compact Task list JSON and human TSV without objectives", asyn
     ),
     0,
   );
-  assert.equal(empty.stdout.join(""), "run.task.list\trun_01\t0\t-\n");
+  assert.equal(empty.stdout.join(""), "No tasks.\n");
 });
 
 const shownTask = {

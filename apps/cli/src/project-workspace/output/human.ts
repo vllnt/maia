@@ -178,7 +178,10 @@ const formatProjectList = (result: ProjectListResult): string =>
     result.items,
     (project: ProjectListResult["items"][number]) =>
       `${project.id}\t${cell(project.name)}\t${project.revision}`,
-    "No Projects. Register one with: maia project register <path>",
+    {
+      empty: "No Projects. Register one with: maia project register <path>",
+      headers: ["PROJECT", "NAME", "REVISION"],
+    },
   );
 
 const formatProjectContextList = (result: ProjectContextListResult): string =>
@@ -186,7 +189,7 @@ const formatProjectContextList = (result: ProjectContextListResult): string =>
     result.items,
     (note: ProjectContextListResult["items"][number]) =>
       `${note.id}\t${note.sequence}\t${cell(note.body)}`,
-    "No context notes.",
+    { empty: "No context notes.", headers: ["NOTE", "SEQUENCE", "BODY"] },
   );
 
 const formatWorkspaceList = (result: WorkspaceListResult): string =>
@@ -194,7 +197,10 @@ const formatWorkspaceList = (result: WorkspaceListResult): string =>
     result.items,
     (workspace: WorkspaceListResult["items"][number]) =>
       `${workspace.id}\t${cell(workspace.name)}\t${workspace.kind}\t${workspace.revision}`,
-    "No Workspaces.",
+    {
+      empty: "No Workspaces.",
+      headers: ["WORKSPACE", "NAME", "KIND", "REVISION"],
+    },
   );
 
 /** Each Workspace result as a person reads it. */

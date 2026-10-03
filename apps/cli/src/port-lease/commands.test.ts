@@ -199,7 +199,7 @@ void test("port text output marks ports in use and keeps one line per lease", ()
       assert.equal(yield* output.run(["port", "lease", "list"]), 0);
       assert.equal(
         (yield* Ref.get(output.stdout)).join(""),
-        "port_lease_01\t41000*,41001\tactive\tsession:session_01\tweb\trevision=1\texpires=2026-10-01T12:15:00.000Z\n",
+        "LEASE          PORTS         STATE   OWNER               PURPOSE  REVISION  EXPIRES\nport_lease_01  41000*,41001  active  session:session_01  web      1         2026-10-01T12:15:00.000Z\n",
       );
     }),
   ));

@@ -30,6 +30,6 @@ void test("hold text names exact targets and blanks control bytes in the reason"
   assert.equal(isHoldResult({ command: "port.lease.list" }), false);
   assert.equal(
     formatHoldResult(output),
-    `${holdId}\tactive\tstop\tproject:project_01\tCredential leak\n`,
+    `HOLD${" ".repeat(35)}STATE   RUNNING  TARGETS             REASON\n${holdId}  active  stop     project:project_01  Credential leak\n`,
   );
 });

@@ -1,5 +1,7 @@
 import type { SessionEventsListResult } from "@maiaos/sdk";
 
+import { formatRows } from "../../command-line/index.js";
+
 type Failure = { readonly code: string; readonly message: string };
 type SessionEvent = SessionEventsListResult["items"][number];
 
@@ -41,11 +43,14 @@ const eventFailure = (event: SessionEvent): string => {
   return `\t${payload.reason}${failure === undefined ? "" : `\t${formatFailureCell(failure)}`}`;
 };
 
-/** One line per event; a failure event adds its reason and detail. */
+/** A table of events; a failure event adds its reason and detail. */
 export const formatSessionEvents = (items: readonly SessionEvent[]): string =>
-  items
-    .map(
-      (event) =>
-        `${event.sessionCursor}\t${event.eventType}\t${event.globalCursor}${eventFailure(event)}\n`,
-    )
-    .join("");
+  formatRows(
+    items,
+    (event) =>
+      `${event.sessionCursor}\t${event.eventType}\t${event.globalCursor}${eventFailure(event)}`,
+    {
+      empty: "No events.",
+      headers: ["CURSOR", "EVENT", "GLOBAL", "REASON", "FAILURE"],
+    },
+  );

@@ -29,7 +29,7 @@ void test("container text keeps one line per container and blanks control bytes"
   assert.equal(isContainerResult({ command: "project.list" }), false);
   assert.equal(
     formatContainerResult(output),
-    "container_01\tPersonal [2J\t1\n",
+    "CONTAINER     NAME          REVISION\ncontainer_01  Personal [2J  1\n",
   );
 });
 
