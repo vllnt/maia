@@ -160,34 +160,67 @@ test("@desktop the launcher opens Projects and Sessions by route and runs comman
 
 type Recorded = Awaited<ReturnType<typeof calls>>;
 
+/** Waits until the batch settled: two items sent and one refused. */
+const awaitSettled = async (results: Locator) => {
+  await expect(results.getByRole("listitem")).toHaveCount(3);
+  await expect(results.getByText("sent", { exact: true })).toHaveCount(2);
+  await expect(results.getByText("session.start: saturated")).toBeVisible();
+};
+
+/** The text sits inside the sheet and shows in full, wrapping, never cut off. */
+const expectWhole = async (sheet: Locator, text: Locator) => {
+  const [outer, inner] = await Promise.all([
+    sheet.boundingBox(),
+    text.boundingBox(),
+  ]);
+  expect(outer).not.toBeNull();
+  expect(inner).not.toBeNull();
+  if (outer === null || inner === null) return;
+  expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+  expect(inner.y).toBeGreaterThanOrEqual(outer.y);
+  expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+  expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+  expect(
+    await text.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true);
+};
+
 /**
  * Each sent item names the receipt of its first turn; the refused one names
- * its Session's creation receipt next to the Node's refusal.
+ * its Session's creation receipt next to the Node's refusal. Every task and
+ * receipt line shows whole inside the sheet.
  */
-const expectReceipts = async (results: Locator, recorded: Recorded) => {
+const expectReceipts = async (
+  sheet: Locator,
+  results: Locator,
+  recorded: Recorded,
+) => {
   const commandIds = (method: string) =>
     recorded
       .filter((call) => call.method === method)
       .map((call) => String(call.parameters.commandId));
   const sends = commandIds("turn.send");
   expect(sends).toHaveLength(2);
-  // A receipt reference never pushes the task out of its row.
-  await Promise.all(
-    ["1. Fix login", "2. Update docs", "3. Add tests"].map((task) =>
-      expect(results.getByText(task, { exact: true })).toBeVisible(),
-    ),
-  );
-  await Promise.all(
-    sends.map((commandId) =>
-      expect(
-        results.getByText(`3 receipts, last receipt_${commandId}`, {
-          exact: true,
-        }),
-      ).toBeVisible(),
-    ),
-  );
   const refused = results.getByText(/^session\.start: saturated · receipt /u);
-  await expect(refused).toBeVisible();
+  const lines = [
+    ...["1. Fix login", "2. Update docs", "3. Add tests"].map((task) =>
+      results.getByText(task, { exact: true }),
+    ),
+    ...sends.map((commandId) =>
+      results.getByText(`3 receipts, last receipt_${commandId}`, {
+        exact: true,
+      }),
+    ),
+    refused,
+  ];
+  await Promise.all(
+    lines.map(async (line) => {
+      await expect(line).toBeVisible();
+      await expectWhole(sheet, line);
+    }),
+  );
   const created = /receipt receipt_(\S+)$/u.exec(
     (await refused.textContent()) ?? "",
   )?.[1];
@@ -231,9 +264,7 @@ test("@desktop bulk create previews the exact list, confirms once and reports ea
     .getByRole("button", { exact: true, name: "Create 3 Sessions" })
     .click();
   const results = sheet.getByRole("list", { name: "Creation results" });
-  await expect(results.getByRole("listitem")).toHaveCount(3);
-  await expect(results.getByText("session.start: saturated")).toBeVisible();
-  await expect(results.getByText("sent", { exact: true })).toHaveCount(2);
+  await awaitSettled(results);
   const recorded = await calls(page);
   const creates = recorded.filter((call) => call.method === "session.create");
   expect(creates).toHaveLength(3);
@@ -257,7 +288,7 @@ test("@desktop bulk create previews the exact list, confirms once and reports ea
     ),
   ).toBe(true);
   expect(JSON.stringify(recorded)).not.toMatch(/"all"/u);
-  await expectReceipts(results, recorded);
+  await expectReceipts(sheet, results, recorded);
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-bulk-results.png` });
   await sheet
     .getByRole("button", { exact: true, name: "Retry the unfinished items" })
@@ -370,8 +401,8 @@ test("@mobile bulk create reports each item's receipt or refusal at a phone widt
     .getByRole("button", { exact: true, name: "Create 3 Sessions" })
     .tap();
   const results = sheet.getByRole("list", { name: "Creation results" });
-  await expect(results.getByRole("listitem")).toHaveCount(3);
-  await expectReceipts(results, await calls(page));
+  await awaitSettled(results);
+  await expectReceipts(sheet, results, await calls(page));
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > innerWidth,
   );

@@ -26,6 +26,36 @@ export const stageTone = (stage: CreationOutcome["stage"]) => {
 export const taskOf = (preview: CreationPreview, index: number): string =>
   preview.items[index]?.task ?? "(no first message)";
 
+/**
+ * One item's result line: the Node's refusal, an unconfirmed step's command
+ * (which Retry sends again) and the receipt of its last committed step.
+ */
+export const outcomeDetail = ({
+  error,
+  receipts,
+  stage,
+}: CreationOutcome): string => {
+  const committed = [receipts.create, receipts.start, receipts.send].filter(
+    (receipt) => receipt !== undefined,
+  );
+  const last = committed.at(-1);
+  const parts = [
+    error === undefined
+      ? undefined
+      : `${error.operationId}: ${error.code ?? error.kind}`,
+    stage === "unknown" && error?.commandId !== undefined
+      ? `unconfirmed, command ${error.commandId}; Retry reuses it`
+      : undefined,
+  ];
+  if (last !== undefined)
+    parts.push(
+      committed.length > 1
+        ? `${String(committed.length)} receipts, last ${last.receiptId}`
+        : `receipt ${last.receiptId}`,
+    );
+  return parts.filter((part) => part !== undefined).join(" · ");
+};
+
 /** Items a retry repeats with their original commands. */
 export const unfinished = (outcomes: readonly CreationOutcome[]): boolean =>
   outcomes.some(

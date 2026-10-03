@@ -1,14 +1,19 @@
-import {
-  type CreationOutcome,
-  creationOutcomeDetail,
-  type CreationPreview,
-  type PortfolioIndex,
+import type {
+  CreationOutcome,
+  CreationPreview,
+  PortfolioIndex,
 } from "@maiaos/client-core/cockpit";
 import { Text, View } from "@tamagui/core";
 
 import { Badge, semanticLabelProps } from "../../../ui/atoms";
 
-import { previewTarget, shownTask, stageTone, taskOf } from "./phase";
+import {
+  outcomeDetail,
+  previewTarget,
+  shownTask,
+  stageTone,
+  taskOf,
+} from "./phase";
 
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
 
@@ -101,7 +106,7 @@ export function OutcomeList({
               fontSize="$caption"
               userSelect="text"
             >
-              {creationOutcomeDetail(outcome)}
+              {outcomeDetail(outcome)}
             </Text>
           </View>
         </View>
