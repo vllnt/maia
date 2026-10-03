@@ -85,9 +85,7 @@ const trustedDirectories = Effect.fn("WorkerMcp.trustedDirectories")(function* (
   );
   yield* Effect.forEach(directories, (directory) =>
     Effect.gen(function* () {
-      const resolved = yield* files
-        .realPath(directory)
-        .pipe(Effect.orElseSucceed(() => directory));
+      const resolved = yield* files.realPath(directory);
       if (
         roots.some(
           (root) => !outside(root, directory) || !outside(root, resolved),

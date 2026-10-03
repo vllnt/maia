@@ -66,9 +66,13 @@ it.effect(
             ).toBe("configuration_invalid");
           }),
       );
+      const linked = join(root, "linked-worktree");
+      yield* files.symlink(worktree, linked);
       yield* Effect.forEach(
         [
           ".",
+          `${join(root, "missing")}:${bin}`,
+          `${join(linked, "future", "bin")}:${bin}`,
           `${bin}:.`,
           worktree,
           `${worktree}:${bin}`,

@@ -609,7 +609,7 @@ const HELP_USAGE_ROWS = [
   ],
   [implemented, 9, "version"],
   [implemented, 15, "recovery"],
-  [candidate, 21, "mcp"],
+  [candidate, 21, "mcp [--worker]"],
   [candidate, 22, "login"],
   [
     candidate,
@@ -652,7 +652,7 @@ const HELP_SUMMARIES = [
   "Read-only view specifications.",
   "Executor accounts.",
   "Approve vendor executables.",
-  "Coordinator MCP server.",
+  "Coordinator or Session worker MCP server.",
   "Worker accounts and model providers.",
   "Advisory port leases.",
   "Emergency holds.",
