@@ -1,9 +1,13 @@
 import type { SessionCreationOutcome, SessionListResult } from "@maiaos/sdk";
 
-/** One task's Session as the CLI reports it; `recovery` names the command to reconcile. */
+/**
+ * One task's Session as the CLI reports it: the Node's receipt of each step
+ * that committed, and in `recovery` the command to reconcile.
+ */
 export type CliSessionTaskItem = {
   readonly error?: SessionCreationOutcome["error"];
   readonly line: number;
+  readonly receipts: SessionCreationOutcome["receipts"];
   readonly recovery?: { readonly commandId: string };
   readonly sessionId?: string;
   readonly stage: SessionCreationOutcome["stage"];
@@ -20,7 +24,18 @@ const failure = (item: CliSessionTaskItem): string =>
     ? "-"
     : `${item.error.operationId}:${item.error.code ?? item.error.kind}`;
 
-/** One line per task: its line, stage, Session, first turn and failure. */
+/** The receipt IDs in step order: create, start, then send. */
+const receiptIds = ({ receipts }: CliSessionTaskItem): string => {
+  const ids = [receipts.create, receipts.start, receipts.send].flatMap(
+    (receipt) => (receipt === undefined ? [] : [receipt.receiptId]),
+  );
+  return ids.length === 0 ? "-" : ids.join(",");
+};
+
+/**
+ * One line per task: its line, stage, Session, first turn, failure, receipt
+ * IDs and the command ID to reconcile with `receipt show`.
+ */
 export const formatSessionTasks = (result: CliSessionTasksResult): string =>
   result.items
     .map(
@@ -31,6 +46,8 @@ export const formatSessionTasks = (result: CliSessionTasksResult): string =>
           item.sessionId ?? "-",
           item.turnId ?? "-",
           failure(item),
+          receiptIds(item),
+          item.recovery?.commandId ?? "-",
         ].join("\t")}\n`,
     )
     .join("");

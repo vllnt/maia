@@ -233,10 +233,12 @@ Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-
   nothing and exits 64. The batch runs in the named Workspace, or with
   `--project` in the Project's first ready Workspace, its main checkout
   first. Text output prints one line per task: its line, `stage` (`sent`, or
-  `started` without a task, `refused`, `unknown`), Session, first turn and
-  `<operation>:<code>`. JSON returns `session.create.tasks` with `items` and
-  `workspaceId`; an `unknown` item carries `recovery.commandId` to reconcile
-  with `receipt show`. It exits 0 when every item settled, 76 when one is
+  `started` without a task, `refused`, `unknown`), Session, first turn,
+  `<operation>:<code>`, the receipt IDs of the steps that committed and the
+  command ID to reconcile (`-` when none). JSON returns
+  `session.create.tasks` with `items` and `workspaceId`; each item carries
+  the Node's `receipts` by step (`create`, `start`, `send`), and an `unknown`
+  item carries `recovery.commandId` to reconcile with `receipt show`. It exits 0 when every item settled, 76 when one is
   unknown and 70 otherwise. The CLI runs a batch once: running the command
   again starts a new batch with new Sessions, so reconcile an unknown item
   instead. Only an SDK caller that keeps the outcomes retries in place. `--command-id` and the Agent definition flags do

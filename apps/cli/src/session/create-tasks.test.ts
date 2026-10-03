@@ -43,8 +43,27 @@ const planFor = (
   workspaceId: input.workspaceId ?? "workspace_default",
 });
 
+const receipt = (step: string, index: number, method: string) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId: `command_${step}_${String(index)}`,
+  createdAt: "2026-10-03T12:00:00.000Z",
+  eventCursor: "1",
+  method,
+  receiptId: `receipt_${step}_${String(index)}`,
+  schemaVersion: 1 as const,
+  state: "succeeded" as const,
+  target: { id: `session_${String(index)}`, type: "session" },
+  updatedAt: "2026-10-03T12:00:00.000Z",
+});
+
 const sent = (index: number): SessionCreationOutcome => ({
   index,
+  receipts: {
+    create: receipt("create", index, "session.create"),
+    send: receipt("send", index, "turn.send"),
+    start: receipt("start", index, "session.start"),
+  },
   sent: {},
   sessionId: `session_${String(index)}`,
   stage: "sent",
@@ -116,7 +135,13 @@ void test("--message creates one Session in the named Workspace and sends the te
       command: "session.create.tasks",
       result: {
         items: [
-          { line: 1, sessionId: "session_0", stage: "sent", turnId: "turn_0" },
+          {
+            line: 1,
+            receipts: sent(0).receipts,
+            sessionId: "session_0",
+            stage: "sent",
+            turnId: "turn_0",
+          },
         ],
         workspaceId: "workspace_01",
       },
@@ -155,7 +180,10 @@ void test("--from-file makes one Session per line in the Project's default Works
   ]);
   assert.equal(
     result.out,
-    "1\tsent\tsession_0\tturn_0\t-\n3\tsent\tsession_1\tturn_1\t-\n",
+    [
+      "1\tsent\tsession_0\tturn_0\t-\treceipt_create_0,receipt_start_0,receipt_send_0\t-\n",
+      "3\tsent\tsession_1\tturn_1\t-\treceipt_create_1,receipt_start_1,receipt_send_1\t-\n",
+    ].join(""),
   );
 });
 
@@ -180,32 +208,34 @@ void test("a refused line sends nothing and is a usage error", async () => {
 });
 
 void test("an unknown item exits 76 with the command to reconcile; a refused one exits 70", async () => {
+  const lost: SessionCreationOutcome = {
+    error: {
+      _tag: "MaiaError",
+      code: "outcome_unknown",
+      commandId: "command_send_0",
+      kind: "outcome_unknown",
+      operationId: "turn.send",
+      retryable: true,
+    },
+    index: 0,
+    receipts: {
+      create: receipt("create", 0, "session.create"),
+      start: receipt("start", 0, "session.start"),
+    },
+    sent: {
+      send: {
+        commandId: "command_send_0",
+        expectedRevision: "3",
+        input: { text: "go", type: "text" },
+        sessionId: "session_0",
+      },
+    },
+    sessionId: "session_0",
+    stage: "unknown",
+  };
   const unknown = await runTasks(
     ["--json", "session", "create", "workspace_01", "--message", "go"],
-    {
-      outcomes: () => [
-        {
-          error: {
-            _tag: "MaiaError",
-            code: "outcome_unknown",
-            kind: "outcome_unknown",
-            operationId: "turn.send",
-            retryable: true,
-          },
-          index: 0,
-          sent: {
-            send: {
-              commandId: "command_send_0",
-              expectedRevision: "3",
-              input: { text: "go", type: "text" },
-              sessionId: "session_0",
-            },
-          },
-          sessionId: "session_0",
-          stage: "unknown",
-        },
-      ],
-    },
+    { outcomes: () => [lost] },
   );
   assert.equal(unknown.code, 76);
   assert.deepEqual(
@@ -219,16 +249,29 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
         error: {
           _tag: "MaiaError",
           code: "outcome_unknown",
+          commandId: "command_send_0",
           kind: "outcome_unknown",
           operationId: "turn.send",
           retryable: true,
         },
         line: 1,
+        receipts: {
+          create: receipt("create", 0, "session.create"),
+          start: receipt("start", 0, "session.start"),
+        },
         recovery: { commandId: "command_send_0" },
         sessionId: "session_0",
         stage: "unknown",
       },
     ],
+  );
+  const text = await runTasks(
+    ["session", "create", "workspace_01", "--message", "go"],
+    { outcomes: () => [lost] },
+  );
+  assert.equal(
+    text.out,
+    "1\tunknown\tsession_0\t-\tturn.send:outcome_unknown\treceipt_create_0,receipt_start_0\tcommand_send_0\n",
   );
   const refused = await runTasks(
     ["session", "create", "workspace_01", "--message", "go"],
@@ -243,6 +286,7 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
             retryable: true,
           },
           index: 0,
+          receipts: {},
           sent: {},
           stage: "refused",
         },
@@ -250,7 +294,10 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
     },
   );
   assert.equal(refused.code, 70);
-  assert.equal(refused.out, "1\trefused\t-\t-\tsession.create:saturated\n");
+  assert.equal(
+    refused.out,
+    "1\trefused\t-\t-\tsession.create:saturated\t-\t-\n",
+  );
 });
 
 void test("task options are exclusive and need a target before any request", async () => {

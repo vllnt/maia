@@ -77,30 +77,17 @@ const toInput = (
   };
 };
 
-const failedCommand = (outcome: SessionCreationOutcome): string | undefined => {
-  switch (outcome.error?.operationId) {
-    case "session.create":
-      return outcome.sent.create?.commandId;
-    case "session.start":
-      return outcome.sent.start?.commandId;
-    case "turn.send":
-      return outcome.sent.send?.commandId;
-    case "session.show":
-    case undefined:
-      return undefined;
-  }
-};
-
 const reportItem = (
   plan: SessionCreationPlan,
   outcome: SessionCreationOutcome,
 ): CliSessionTaskItem => {
   const commandId =
-    outcome.stage === "unknown" ? failedCommand(outcome) : undefined;
-  const { error, index, sessionId, stage, turnId } = outcome;
+    outcome.stage === "unknown" ? outcome.error?.commandId : undefined;
+  const { error, index, receipts, sessionId, stage, turnId } = outcome;
   return {
     ...(error === undefined ? {} : { error }),
     line: plan.items[index]?.line ?? 0,
+    receipts,
     ...(commandId === undefined ? {} : { recovery: { commandId } }),
     ...(sessionId === undefined ? {} : { sessionId }),
     stage,
