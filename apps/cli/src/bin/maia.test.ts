@@ -153,8 +153,10 @@ const EFFECT_ENTRY_DELTA = 12;
 // bytes (2,020 left). Session list scoping and its README produce 400,532
 // packed and 1,213,680 unpacked bytes; the minified standalone shrinks by
 // 44 bytes to 337,904, without raising the ceiling.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 400_532;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_213_680;
+// S18c worker MCP adds 188 standalone bytes; the unchanged 332 KiB
+// ceiling retains 1,876 bytes after Project-scoped Session lists landed.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 401_448;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_216_465;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -184,9 +186,9 @@ const STANDALONE_CEILING_BYTES = 332 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 337_904;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 338_092;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "d060c1781b823e86cb6a702fc91da1f5679b57e05e813c25ac8f1b474d206505";
+  "800091d341b2f145ba90c3df96cce1f31a75cd5fef24ceeadf720d0cb0d3d4f8";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

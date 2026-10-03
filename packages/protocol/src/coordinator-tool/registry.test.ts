@@ -118,6 +118,11 @@ describe("worker MCP projection", () => {
     );
     expect(tools.map(({ name }) => name)).not.toContain("session_create");
     expect(tools.map(({ name }) => name)).not.toContain("approval_respond");
+    expect(tools.find(({ name }) => name === "session_list")).toMatchObject({
+      description: expect.stringContaining("this worker's Project only"),
+      operation: "session.list",
+      readOnly: true,
+    });
     tools.forEach((tool) => {
       expect(tool.inputSchema.type).toBe("object");
       expect(tool.inputSchema.additionalProperties).toBe(false);

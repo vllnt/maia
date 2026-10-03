@@ -22,8 +22,8 @@ import { NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
 import { digestSessionCredential } from "../session-credential/index.js";
 import { insertSessionLineage } from "../session-guard/index.js";
-import { seedSessionTestWorkspace } from "../testing/database.js";
 import { startCoordinatorMcp } from "../testing/coordinator-mcp.js";
+import { seedSessionTestWorkspace } from "../testing/database.js";
 
 import { sessionPrincipalFixture } from "./testing/session-principal.js";
 
@@ -681,6 +681,42 @@ it.effect(
         const expired = yield* start(environment, false);
         expect((yield* expired.call("node_status")).isError).toBe(true);
         expect(yield* expired.close).toBe(0);
+      }),
+    ),
+);
+
+it.effect(
+  "worker MCP lists only its own Project and refuses an explicit other Project",
+  () =>
+    workerMcpTest(
+      Effect.gen(function* () {
+        const { environment, fixture, sessionId, start } =
+          yield* workerMcpFixture;
+        seedListedSessions(fixture);
+        const mcp = yield* start(environment);
+        const firstPage = { afterCursor: "0", limit: 10 };
+        yield* Effect.forEach(
+          [firstPage, { ...firstPage, projectId: fixture.projectId }],
+          (parameters) =>
+            Effect.gen(function* () {
+              expect(yield* mcp.call("session_list", parameters)).toMatchObject(
+                {
+                  isError: false,
+                  value: { items: [{ id: sessionId }], method: "session.list" },
+                },
+              );
+            }),
+        );
+        expect(
+          yield* mcp.call("session_list", {
+            ...firstPage,
+            projectId: "project_beta",
+          }),
+        ).toMatchObject({
+          isError: true,
+          value: { error: { code: "role_denied" } },
+        });
+        expect(yield* mcp.close).toBe(0);
       }),
     ),
 );

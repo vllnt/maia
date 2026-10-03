@@ -153,7 +153,7 @@ Coding workers receive a launch-configured `maia_worker` MCP server running
 `maia mcp --worker`. The vendor starts it outside its tool sandbox; the
 sandbox keeps its existing filesystem and network limits. `--worker` requires
 the Session environment even when both variables are missing. Plain `maia mcp`
-also selects worker tools when either variable is present. Only `context_show`,
+also selects worker tools when either variable is present. Only Project-scoped `session_list`, `context_show`,
 `node_status` and the four `port_lease_*` tools are exposed. Node authentication
 checks expiry and revocation on every call.
 

@@ -220,7 +220,8 @@ true`, and exact `mcp__maia_worker__<tool>` names in `allowedTools` and the
 - Both servers inherit the Session credential and loopback origin delivered
   by S18a. No credential enters config files or argv. `--worker` refuses
   missing Session variables; Node auth refuses expiry and revocation on
-  every operation. Worker tools derive from the existing role table.
+  every operation. Worker tools derive from the existing role table, including `session_list`
+  restricted to the credential's Project.
 
 Config formats were checked against Codex's official
 [config schema](https://developers.openai.com/codex/config-schema.json),

@@ -2231,7 +2231,8 @@ coordinator`, and the Node admits the coordinator tool operations and
   server outside its tool sandbox; filesystem and network policy stays
   unchanged. The worker Skill names MCP tools instead of blocked CLI calls.
 - **Authority:** reuse S18a's Session environment, never the owner's bearer.
-  The worker tool catalog derives exactly from `SESSION_ROLE_OPERATIONS.worker`.
+  The worker tool catalog derives exactly from `SESSION_ROLE_OPERATIONS.worker`,
+  including Project-scoped `session.list` (D-092).
   Missing launch variables fail closed and the Node checks expiry, revocation
   and operation authorization on every call. No new operation or migration.
 - **Launch:** resolve the installed CLI from the Node's absolute PATH, refuse

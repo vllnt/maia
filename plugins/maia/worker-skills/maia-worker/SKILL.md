@@ -12,6 +12,7 @@ credential. Never print credentials or change the server configuration.
 
 - `context_show`: call with `{}` first. Read `actorId`, `related.sessionId`,
   `related.workspaceId` and `allowedActions`.
+- `session_list`: lists only your Project. Start with `afterCursor: "0"`.
 - `node_status`: call with `{}` to check the Node.
 - `port_lease_acquire`: pass a unique `commandId`, a `purpose` and `count: 1`.
   The Node binds the lease to this Session. Bind only leased ports.
