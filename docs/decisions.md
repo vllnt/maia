@@ -2206,6 +2206,8 @@ coordinator`, and the Node admits the coordinator tool operations and
   [D-060](#d-060), [D-084](#d-084); crash recovery amended by
   [D-098](#d-098).
 
+<a id="d-092"></a>
+
 ## D-092 Session lists stay within the worker credential's Project (2026-10-03) — status: accepted
 
 - **Decision:** both S18 Session roles (`worker` and `orchestrator`) may call
