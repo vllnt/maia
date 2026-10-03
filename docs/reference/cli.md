@@ -345,11 +345,15 @@ Plus `help`, `version`, `completion`, `doctor` and the
   accounts. Before the product CLI loads it checks the bootstrap, the exact
   Node.js runtime, the CLI payload and the Agent payload; a failed one reports
   `next: reinstall Maia`. A sound installation then checks the CLI, the Node,
-  and for each installed vendor CLI its account and approved executable, and
-  that a worker is ready. Each failed check names the next command to run
-  (`maia setup`, `maia login codex`, `maia integration plan codex`, ...). It
-  reads no Project configuration, loads no extension, calls no model and
-  repairs nothing. A failed check exits 70, and `--json` still writes the
+  and for each installed vendor CLI its account and approved executable, for
+  Codex the Node's worker prompt check (`codex-cli.worker-prompt` from
+  `connection detect`: a failure reads
+  `skills.* keys no longer honored by Codex <version>` with
+  `next: update Maia`, and an inconclusive check passes with
+  `probe inconclusive`), and that a worker is ready. Each failed check names
+  the next command to run (`maia setup`, `maia login codex`,
+  `maia integration plan codex`, ...). It reads no Project configuration,
+  loads no extension, calls no model and repairs nothing. A failed check exits 70, and `--json` still writes the
   checks to stdout.
 - `completion <bash|zsh|fish>` prints a shell completion script generated from
   the command tree.
@@ -512,7 +516,16 @@ set` changes an account's `--max-sessions`.
   `custom-endpoint` with the endpoint host and whether a helper or a key
   variable supplies the credential, `none` or `unknown`), the system-default
   account and whether the executable is approved. It reads no credential and
-  shows no account identity ([decision](../decisions.md#d-084)).
+  shows no account identity ([decision](../decisions.md#d-084)). For Codex it
+  also reports `workerPrompt`: the Node runs `codex debug prompt-input` twice
+  (no model call, network or sign-in), each in its own temporary `HOME` and
+  `CODEX_HOME` holding one sentinel Skill, once plain and once with the keys
+  every Codex worker launches with. `ok` when the plain render shows the
+  sentinel, the Skills instructions and the multi-agent role and the worker
+  render exits 0 with none of them; `failed` when the worker render still
+  shows one or exits non-zero (a Codex release that renamed or rejects the
+  keys); `inconclusive` when the plain render lacks one
+  ([decision](../decisions.md#d-105)).
 - `setup` uses them as they are: it previews, for each usable CLI, the
   system-default account it creates (`claude` or `codex`, else
   `claude-system` or `codex-system`; `--max-sessions` sets its cap, default 2)

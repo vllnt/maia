@@ -2491,6 +2491,15 @@ coordinator`, and the Node admits the coordinator tool operations and
   JSON-RPC error (not observed against a real resume). Whether a user's
   Codex `allow` rules can still run a command unsandboxed under this policy
   is not verified. Claude Code workers are unchanged.
+- **Amendment (2026-10-03):** a real upgrade (a Session started on a build
+  before this decision, stopped, then resumed on one after it over the same
+  migrated state) showed the resumed thread keeps `on-request` while the
+  `maia-write` profile re-applies, Git grants included. When the model asked
+  to escalate a command, Codex logged Maia's JSON-RPC error ("Declined by
+  Maia worker policy.") as a denied approval; the worker reported the
+  refusal, the turn completed, the Session kept running and the approvals
+  queue stayed empty. A patch request on such a thread was not observed,
+  and user `allow` rules remain untested.
 - **Links:** [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
   [approvals and worker questions](./maia-swarm/external-executors.md#approvals-and-worker-questions),
   [D-075](#d-075), [D-086](#d-086).
@@ -2586,6 +2595,27 @@ coordinator`, and the Node admits the coordinator tool operations and
   Codex. Reading workers get the same prompt cuts and no instructions.
   Whether a resumed thread keeps the first launch's developer instructions
   was not observed.
+- **Amendment (2026-10-03):** Codex fixes `developer_instructions` at a
+  thread's first turn. Two-turn real probes, where the first and the resumed
+  launch each passed instructions A, B or none:
+
+  | First launch | Resumed launch | The thread follows |
+  | ------------ | -------------- | ------------------ |
+  | A            | B              | A                  |
+  | A            | none           | A                  |
+  | none         | B              | none               |
+
+  So a worker Skill change reaches new threads alone, and a thread started
+  before this decision keeps the Skills list and the multi-agent text until
+  it is archived and recreated. Because Codex ignores unknown `skills` keys,
+  `connection detect` now renders the installed Codex's prompt with
+  `codex debug prompt-input` (no model call, network or sign-in), with and
+  without the three keys, in temporary homes holding one sentinel Skill and
+  never the user's `~/.codex`, and reports `workerPrompt` (`ok`, `failed`,
+  `inconclusive`); `maia doctor` shows it as `codex-cli.worker-prompt` and
+  fails it as `skills.* keys no longer honored by Codex <version>`. A
+  misspelled `agents` key makes Codex exit 1, which the check also fails.
+
 - **Links:** [worker Skill at launch](./maia-node/harness-configuration.md#worker-skill-at-launch),
   [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
   [D-087](#d-087), [D-101](#d-101).

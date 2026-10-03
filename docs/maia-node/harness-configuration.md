@@ -156,7 +156,11 @@ role table.
   `-c developer_instructions=...`, because every Codex worker launches with
   `skills.include_instructions=false`, which drops the Skills list from its
   prompt ([decision](../decisions.md#d-105)). This replaces any
-  `developer_instructions` from the user's Codex configuration.
+  `developer_instructions` from the user's Codex configuration. Codex fixes
+  a thread's developer instructions at its first turn, so a Skill change
+  reaches new threads alone; a resumed thread keeps what it started with.
+  `connection detect` checks that the installed Codex still honours the
+  prompt keys (see the [CLI reference](../reference/cli.md)).
 - **Claude Code:** the Node writes a plugin (`.claude-plugin/plugin.json`
   named `maia`, plus `skills/maia-worker/SKILL.md`) in its private state,
   one folder per Skill digest, and passes it as

@@ -57,7 +57,9 @@ Maia's key checks.
   installed Claude Code and Codex CLI on the Node: path, version, and its
   own `--version` and status output (`claude auth status --json`,
   `codex login status`) run with a Session's variables and no vendor root or
-  key, 3 seconds at most. A custom endpoint counts as signed in: Claude's
+  key, 3 seconds at most; for Codex, two `codex debug prompt-input` renders
+  in temporary homes check that the worker's prompt keys still work. A
+  custom endpoint counts as signed in: Claude's
   `env.ANTHROPIC_BASE_URL` with an `apiKeyHelper` in `settings.json`, or a
   Codex `model_provider` with a `base_url` and an auth command or `env_key`.
   Maia reads those keys and the endpoint host (and a safe URL for the gateway
