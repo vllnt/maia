@@ -663,22 +663,27 @@ async fn request_node(
         NodeTarget::Local => None,
         NodeTarget::Remote(name) => Some(resolve_target(remotes, &descriptor_path, name).await?),
     };
+    let confirmation_node = remote
+        .as_ref()
+        .map_or_else(|| "local".to_owned(), RemoteTarget::confirmation_key);
     let method = envelope["payload"]["method"].as_str().unwrap_or_default();
     if requires_native_confirmation(method, risk) {
         let parameters = &envelope["payload"]["parameters"];
-        let preview = confirmations.remembered_preview(parameters);
+        let preview = confirmations.remembered_preview(&confirmation_node, parameters);
         let node = remote
             .as_ref()
             .map_or_else(|| LOCAL_NODE_LABEL.to_owned(), RemoteTarget::label);
         let mut prompt = confirmation_prompt(method, risk, parameters, preview.as_ref(), &node);
         if method == "approval.respond" {
             // A person decides only on a request this renderer read from the Node.
-            let request = confirmations.approval_request(parameters).ok_or_else(|| {
-                BridgeError::new(
-                    BridgeErrorReason::RequestDenied,
-                    "Show the approval with approval.show before answering it.",
-                )
-            })?;
+            let request = confirmations
+                .approval_request(&confirmation_node, parameters)
+                .ok_or_else(|| {
+                    BridgeError::new(
+                        BridgeErrorReason::RequestDenied,
+                        "Show the approval with approval.show before answering it.",
+                    )
+                })?;
             prompt.summary = format!("{request}\n{}", prompt.summary);
         }
         confirmations.confirm(surface, request_id, prompt).await?;
@@ -713,10 +718,10 @@ async fn request_node(
         }
     };
     if is_preview {
-        confirmations.remember_preview(&response);
+        confirmations.remember_preview(&confirmation_node, &response);
     }
     if is_approval_show {
-        confirmations.remember_approval(&response);
+        confirmations.remember_approval(&confirmation_node, &response);
     }
     Ok(response)
 }

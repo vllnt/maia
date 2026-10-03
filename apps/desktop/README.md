@@ -68,10 +68,13 @@ Without the key, text works and microphone startup fails closed.
   concurrent requests per Node (sixteen overall); the Node validates the parameters. Every
   other method fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
-  (`interaction.respond`, `project.create.confirm`, `session.adopt.confirm`,
+  (`approval.respond`, `connection.system.confirm`, `interaction.respond`,
+  `project.create.confirm`, `session.adopt.confirm`,
   `terminal.create`, `terminal.session.signal`, `terminal.session.close`,
   `voice.managed-turn.confirm`, `voice.pi.relay`) opens a native macOS sheet
-  before dispatch. It shows the Node it goes to, the method, targets, revisions (at most eight of
+  before dispatch. Remembered approval text and previews are scoped to the
+  exact Node registration; approval text also matches the approval ID and
+  request digest. It shows the Node it goes to, the method, targets, revisions (at most eight of
   each, then a count), the Node-issued preview expiry when one was seen
   (matched by the preview's proof or preview ID), for an adoption what the
   Node previewed (executor and native session, working directory and its

@@ -127,6 +127,19 @@ pub(crate) struct RemoteTarget {
 }
 
 impl RemoteTarget {
+    /// Confirmation evidence belongs to this exact registration, not just its name.
+    pub(crate) fn confirmation_key(&self) -> String {
+        serde_json::json!([
+            self.name,
+            self.host,
+            self.launcher_path,
+            self.profile,
+            self.revision,
+            self.root
+        ])
+        .to_string()
+    }
+
     /// How the native sheet names this Node.
     pub(crate) fn label(&self) -> String {
         format!(

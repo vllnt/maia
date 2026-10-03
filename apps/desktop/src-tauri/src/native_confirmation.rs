@@ -73,9 +73,9 @@ type PendingRequest = Arc<Mutex<Option<String>>>;
 /// Process-wide confirmation state shared by every renderer request.
 #[derive(Default)]
 pub struct NativeConfirmationGate {
-    /// Worker requests the Node showed this renderer, by request digest, so
+    /// Worker requests the Node showed this renderer, by Node, approval ID and request digest, so
     /// the sheet for `approval.respond` shows exactly what a person decides.
-    approvals: Mutex<VecDeque<(String, String)>>,
+    approvals: Mutex<VecDeque<([u8; 32], String)>>,
     cooldown_until: Mutex<Option<Instant>>,
     pending: PendingRequest,
     previews: Mutex<VecDeque<([u8; 32], RememberedPreview)>>,
@@ -151,14 +151,14 @@ impl NativeConfirmationGate {
 
     /// Remembers a successful Node preview response, read by Rust from the
     /// Node itself, so a later confirmation can show its expiry and what it
-    /// applies. A preview is keyed by a digest of its `proof` or `previewId`.
-    pub(crate) fn remember_preview(&self, response: &Value) {
+    /// applies. A preview is keyed by its Node and a digest of its `proof` or `previewId`.
+    pub(crate) fn remember_preview(&self, node: &str, response: &Value) {
         if response["payload"]["ok"] != Value::Bool(true) {
             return;
         }
         let result = &response["payload"]["result"];
         let (Some(key), Some(expires_at)) = (
-            preview_key(result),
+            preview_key(node, result),
             result.get("expiresAt").and_then(Value::as_str),
         ) else {
             return;
@@ -179,15 +179,15 @@ impl NativeConfirmationGate {
     }
 
     /// Remembers a worker request from a successful `approval.show` response,
-    /// keyed by its request digest; only the Node's own answer is trusted.
-    pub(crate) fn remember_approval(&self, response: &Value) {
+    /// keyed by its Node, approval ID and request digest; only the Node's own answer is trusted.
+    pub(crate) fn remember_approval(&self, node: &str, response: &Value) {
         if response["payload"]["ok"] != Value::Bool(true)
             || response["payload"]["result"]["method"] != "approval.show"
         {
             return;
         }
         let approval = &response["payload"]["result"]["approval"];
-        let Some(digest) = approval.get("requestDigest").and_then(Value::as_str) else {
+        let Some(key) = approval_key(node, approval) else {
             return;
         };
         let Ok(mut approvals) = self.approvals.lock() else {
@@ -196,23 +196,27 @@ impl NativeConfirmationGate {
         if approvals.len() >= MAX_REMEMBERED_PREVIEWS {
             approvals.pop_front();
         }
-        approvals.push_back((digest.to_owned(), approval_text(approval)));
+        approvals.push_back((key, approval_text(approval)));
     }
 
     /// The worker request a person answers with `parameters`, as the Node showed it.
-    pub(crate) fn approval_request(&self, parameters: &Value) -> Option<String> {
-        let digest = parameters.get("requestDigest")?.as_str()?;
+    pub(crate) fn approval_request(&self, node: &str, parameters: &Value) -> Option<String> {
+        let key = approval_key(node, parameters)?;
         let approvals = self.approvals.lock().ok()?;
         approvals
             .iter()
             .rev()
-            .find(|(candidate, _)| candidate == digest)
+            .find(|(candidate, _)| *candidate == key)
             .map(|(_, text)| text.clone())
     }
 
     /// The remembered Node preview the `proof` or `previewId` in `parameters` names.
-    pub(crate) fn remembered_preview(&self, parameters: &Value) -> Option<RememberedPreview> {
-        let key = preview_key(parameters)?;
+    pub(crate) fn remembered_preview(
+        &self,
+        node: &str,
+        parameters: &Value,
+    ) -> Option<RememberedPreview> {
+        let key = preview_key(node, parameters)?;
         let previews = self.previews.lock().ok()?;
         previews
             .iter()
@@ -235,11 +239,25 @@ fn confirmation_unavailable() -> BridgeError {
 }
 
 /// A domain-separated digest of the preview's proof, or else its preview ID.
-fn preview_key(value: &Value) -> Option<[u8; 32]> {
+fn preview_key(node: &str, value: &Value) -> Option<[u8; 32]> {
     let (domain, handle) = find_string(value, "proof")
         .map(|proof| ("proof:", proof))
         .or_else(|| find_string(value, "previewId").map(|id| ("previewId:", id)))?;
-    Some(Sha256::digest(format!("{domain}{handle}").as_bytes()).into())
+    Some(
+        Sha256::digest(
+            serde_json::json!([node, domain, handle])
+                .to_string()
+                .as_bytes(),
+        )
+        .into(),
+    )
+}
+
+/// Trusted worker text is bound to its Node, exact approval and request digest.
+fn approval_key(node: &str, value: &Value) -> Option<[u8; 32]> {
+    let id = value.get("approvalId")?.as_str()?;
+    let digest = value.get("requestDigest")?.as_str()?;
+    Some(Sha256::digest(serde_json::json!([node, id, digest]).to_string().as_bytes()).into())
 }
 
 fn text_field(value: &Value, key: &str) -> String {
@@ -970,7 +988,7 @@ mod tests {
         let gate = NativeConfirmationGate::default();
         let respond = json!({"approvalId":"approval_1","commandId":"command_1",
             "decision":"approve","requestDigest":"sha256:aa"});
-        assert_eq!(gate.approval_request(&respond), None);
+        assert_eq!(gate.approval_request("local", &respond), None);
         let shown = |ok: bool, digest: &str| {
             json!({"payload":{"ok":ok,"result":{"method":"approval.show","approval":{
                 "approvalId":"approval_1","executor":"codex-cli","expiresAt":"2026-10-03T12:10:00.000Z",
@@ -978,11 +996,13 @@ mod tests {
                 "sessionId":"session_1","summary":"curl https://example.com\n(in /work)",
                 "turnId":"turn_1"}}}})
         };
-        gate.remember_approval(&shown(false, "sha256:aa"));
-        gate.remember_approval(&shown(true, "sha256:bb"));
-        assert_eq!(gate.approval_request(&respond), None);
-        gate.remember_approval(&shown(true, "sha256:aa"));
-        let text = gate.approval_request(&respond).expect("remembered request");
+        gate.remember_approval("local", &shown(false, "sha256:aa"));
+        gate.remember_approval("local", &shown(true, "sha256:bb"));
+        assert_eq!(gate.approval_request("local", &respond), None);
+        gate.remember_approval("local", &shown(true, "sha256:aa"));
+        let text = gate
+            .approval_request("local", &respond)
+            .expect("remembered request");
         assert!(
             text.contains("Worker command request in Session session_1 (turn turn_1, codex-cli)")
         );
@@ -992,20 +1012,75 @@ mod tests {
     }
 
     #[test]
+    fn confirmation_evidence_belongs_to_one_node_and_approval() {
+        let gate = NativeConfirmationGate::default();
+        let shown = json!({"payload":{"ok":true,"result":{"method":"approval.show","approval":{
+            "approvalId":"approval_1", "requestDigest":"sha256:aa", "summary":"remote command"
+        }}}});
+        let respond = json!({"approvalId":"approval_1", "requestDigest":"sha256:aa"});
+        gate.remember_approval("remote:vps:revision-3", &shown);
+        assert!(gate
+            .approval_request("remote:vps:revision-3", &respond)
+            .is_some());
+        assert_eq!(gate.approval_request("local", &respond), None);
+        assert_eq!(
+            gate.approval_request("remote:other:revision-3", &respond),
+            None
+        );
+        assert_eq!(
+            gate.approval_request("remote:vps:revision-4", &respond),
+            None
+        );
+        assert_eq!(
+            gate.approval_request(
+                "remote:vps:revision-3",
+                &json!({
+                    "approvalId":"approval_2", "requestDigest":"sha256:aa"
+                })
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn preview_evidence_belongs_to_one_node_registration() {
+        let gate = NativeConfirmationGate::default();
+        let preview = json!({"payload":{"ok":true,"result":{
+            "previewId":"preview_1", "expiresAt":"remote expiry"
+        }}});
+        let confirm = json!({"previewId":"preview_1"});
+        gate.remember_preview("remote:vps:revision-3", &preview);
+        assert!(gate
+            .remembered_preview("remote:vps:revision-3", &confirm)
+            .is_some());
+        assert_eq!(gate.remembered_preview("local", &confirm), None);
+        assert_eq!(
+            gate.remembered_preview("remote:other:revision-3", &confirm),
+            None
+        );
+        assert_eq!(
+            gate.remembered_preview("remote:vps:revision-4", &confirm),
+            None
+        );
+    }
+
+    #[test]
     fn preview_expiry_comes_only_from_a_successful_node_preview() {
         let gate = NativeConfirmationGate::default();
         let proof = "p".repeat(43);
         let confirm = json!({"confirmation":{"proof":proof}});
         let expiry = |gate: &NativeConfirmationGate, parameters: &Value| {
-            gate.remembered_preview(parameters)
+            gate.remembered_preview("local", parameters)
                 .map(|preview| preview.expires_at)
         };
         assert_eq!(expiry(&gate, &confirm), None);
         gate.remember_preview(
+            "local",
             &json!({"payload":{"ok":false,"result":{"proof":proof,"expiresAt":"x"}}}),
         );
         assert_eq!(expiry(&gate, &confirm), None);
         gate.remember_preview(
+            "local",
             &json!({"payload":{"ok":true,"result":{"proof":proof,"expiresAt":"2026-10-02T12:00:00.000Z"}}}),
         );
         assert_eq!(
@@ -1016,7 +1091,7 @@ mod tests {
         // A proof and a preview ID with the same text never match each other.
         assert_eq!(expiry(&gate, &json!({"previewId":proof})), None);
         (0..MAX_REMEMBERED_PREVIEWS).for_each(|index| {
-            gate.remember_preview(&json!({"payload":{"ok":true,"result":{"proof":format!("proof_{index}"),"expiresAt":"y"}}}));
+            gate.remember_preview("local", &json!({"payload":{"ok":true,"result":{"proof":format!("proof_{index}"),"expiresAt":"y"}}}));
         });
         assert_eq!(expiry(&gate, &confirm), None);
         assert_eq!(
@@ -1029,21 +1104,24 @@ mod tests {
     fn adoption_confirmations_show_what_the_node_previewed() {
         let gate = NativeConfirmationGate::default();
         let adopt_id = format!("adopt_{}", "a".repeat(43));
-        gate.remember_preview(&json!({"payload":{"ok":true,"result":{
-            "attestEnded":true,
-            "connectionId":"connection_codex",
-            "executor":"codex-cli",
-            "expiresAt":"2026-10-02T12:15:00.000Z",
-            "liveness":"unknown",
-            "livenessEvidence":"no-process-evidence",
-            "method":"session.adopt.preview",
-            "nativeId":"thread_1",
-            "previewId":adopt_id,
-            "workingDirectory":"/work/app\nForged: line",
-            "workingDirectoryOrigin":"relocated"
-        }}}));
+        gate.remember_preview(
+            "local",
+            &json!({"payload":{"ok":true,"result":{
+                "attestEnded":true,
+                "connectionId":"connection_codex",
+                "executor":"codex-cli",
+                "expiresAt":"2026-10-02T12:15:00.000Z",
+                "liveness":"unknown",
+                "livenessEvidence":"no-process-evidence",
+                "method":"session.adopt.preview",
+                "nativeId":"thread_1",
+                "previewId":adopt_id,
+                "workingDirectory":"/work/app\nForged: line",
+                "workingDirectoryOrigin":"relocated"
+            }}}),
+        );
         let parameters = json!({"previewId":adopt_id});
-        let preview = gate.remembered_preview(&parameters);
+        let preview = gate.remembered_preview("local", &parameters);
         let prompt = confirmation_prompt(
             "session.adopt.confirm",
             DesktopRisk::Consequential,
