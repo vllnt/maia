@@ -72,9 +72,7 @@ reconnect policy will replace its index load here; see the
 - **Bulk creation.** A preview fixes every target, task and command ID and
   carries a digest; one confirmation runs it once, within its expiry. Each
   item reports its receipts or the Node's refusal (for example `saturated`
-  when an account has no free slot); `creationOutcomeDetail` names the
-  refusal, the command to reconcile after an unknown outcome and the last
-  receipt, all taken from the SDK outcome. A retry replays the same commands and
+  when an account has no free slot). A retry replays the same commands and
   request bodies, so the Node answers the original results. The Run ledger
   (S19) joins as a second `CreationDispatch`.
 - **Onboarding.** `makeOnboarding` reads vendor accounts from Connection

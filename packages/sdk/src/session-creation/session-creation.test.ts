@@ -409,7 +409,7 @@ void test("a retry replays only unsettled items with the same IDs and never send
   assert.equal(
     retried[1]?.receipts.send?.commandId,
     second.commands.send,
-    "the replayed turn keeps the receipt its first delivery committed",
+    "the replayed turn keeps the receipt the Node returns for its command",
   );
   assert.equal(retried[2]?.receipts.create?.commandId, third.commands.create);
 });
@@ -566,6 +566,8 @@ void test("a previous outcome from another plan sends nothing and is refused as 
   assert.equal(node.calls.length, before);
   assert.equal(replayed?.stage, "refused");
   assert.equal(replayed?.error?.code, "previous_mismatch");
+  assert.deepEqual(replayed?.receipts, {});
+  assert.equal(replayed?.error?.commandId, undefined);
   assert.equal(node.turns.length, 1);
 });
 

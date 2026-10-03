@@ -10,7 +10,6 @@ import {
   connectionsFor,
   type CreationDraft,
   type CreationOutcome,
-  creationOutcomeDetail,
   detectExecutors,
   executorStatuses,
   listCreationConnections,
@@ -116,24 +115,6 @@ void test("one confirmation runs every item through the SDK and reports refusals
         [item?.commands.create, item?.commands.start, item?.commands.send],
       );
       assert.equal(sent?.sent.create?.connectionId, "connection_0");
-      assert.deepEqual(
-        [
-          sent?.receipts.create?.commandId,
-          sent?.receipts.start?.commandId,
-          sent?.receipts.send?.commandId,
-        ],
-        [item?.commands.create, item?.commands.start, item?.commands.send],
-      );
-      if (sent === undefined || refused === undefined)
-        throw new Error("One sent and one refused item.");
-      assert.equal(
-        creationOutcomeDetail(sent),
-        `3 receipts, last receipt_${item?.commands.send ?? ""}`,
-      );
-      assert.equal(
-        creationOutcomeDetail(refused),
-        `session.start: saturated · receipt receipt_${refused.sent.create?.commandId ?? ""}`,
-      );
       assert.equal(node.turns.size, 2);
       assert.ok(reports.length > 3);
       assert.ok(reports[0]?.every((outcome) => outcome.stage === "pending"));
@@ -143,69 +124,6 @@ void test("one confirmation runs every item through the SDK and reports refusals
       assert.match(twice.message, /already confirmed/u);
     }),
   ));
-
-const receipt = (commandId: string) => ({
-  actorId: "actor_local_user",
-  aggregateRevision: "1",
-  commandId,
-  createdAt: "2026-10-03T12:00:00.000Z",
-  eventCursor: "1",
-  method: "session.create",
-  receiptId: `receipt_${commandId}`,
-  schemaVersion: 1 as const,
-  state: "succeeded" as const,
-  target: { id: "session_1", type: "session" },
-  updatedAt: "2026-10-03T12:00:00.000Z",
-});
-
-void test("a result line names the refusal, the command to reconcile and the last receipt", () => {
-  const base: CreationOutcome = {
-    index: 0,
-    receipts: {},
-    sent: {},
-    stage: "pending",
-  };
-  assert.equal(creationOutcomeDetail(base), "");
-  assert.equal(
-    creationOutcomeDetail({
-      ...base,
-      receipts: { create: receipt("command_1") },
-      stage: "created",
-    }),
-    "receipt receipt_command_1",
-  );
-  assert.equal(
-    creationOutcomeDetail({
-      ...base,
-      error: {
-        _tag: "MaiaError",
-        code: "outcome_unknown",
-        commandId: "command_3",
-        kind: "outcome_unknown",
-        operationId: "turn.send",
-        retryable: true,
-      },
-      receipts: { create: receipt("command_1"), start: receipt("command_2") },
-      stage: "unknown",
-    }),
-    "turn.send: outcome_unknown · check command command_3 · 2 receipts, last receipt_command_2",
-  );
-  assert.equal(
-    creationOutcomeDetail({
-      ...base,
-      error: {
-        _tag: "MaiaError",
-        code: "saturated",
-        commandId: "command_1",
-        kind: "refused",
-        operationId: "session.create",
-        retryable: true,
-      },
-      stage: "refused",
-    }),
-    "session.create: saturated",
-  );
-});
 
 void test("a base ref gives each Session its own worktree; a model needs a gateway", () =>
   Effect.runPromise(

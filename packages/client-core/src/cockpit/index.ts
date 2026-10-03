@@ -52,7 +52,6 @@ export type {
 export {
   acceptsModel,
   connectionsFor,
-  creationOutcomeDetail,
   detectExecutors,
   EXECUTOR_KINDS,
   executorStatuses,
