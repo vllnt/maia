@@ -204,8 +204,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "session.archive",
     section: "Session",
     title: "Archive Session",
-    unavailable:
-      "Session archive is not an operation on this Node yet (S5); nothing was changed.",
+    unavailable: "Archiving isn’t available yet. Nothing was changed.",
   },
   {
     context: "list",

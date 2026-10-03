@@ -87,7 +87,7 @@ test("@desktop keyboard triage walks attention by exact ID and confirms a stop",
   await expect(help).toHaveCount(0);
   await page.keyboard.press("a");
   await expect(
-    page.getByText(/Session archive is not an operation on this Node yet/u),
+    page.getByText("Archiving isn’t available yet. Nothing was changed."),
   ).toBeVisible();
   await page.keyboard.press("x");
   const confirm = page.getByRole("dialog", { name: "Stop Session?" });
