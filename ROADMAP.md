@@ -292,7 +292,7 @@ answer refused, a person's answer reaching the handler, a mark with another
 value, twice or beside a Session credential refused). A coding Codex Session
 runs `approvalPolicy: "on-request"` and a coding Claude Code Session's guard
 holds a read or edit outside its worktree and AskUserQuestion; the Node keeps
-each request (`approval.list`, `show`, `respond`, migration 53) bound to its
+each request (`approval.list`, `show`, `respond`, migration 54) bound to its
 Session, turn and a digest of the exact command, patch, tool call or
 question, shows it as an `approval_request` item and `approval_pending` or
 `question` attention, and resumes the worker with a person's decision.

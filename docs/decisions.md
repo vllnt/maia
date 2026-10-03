@@ -2103,7 +2103,7 @@ coordinator`, and the Node admits the coordinator tool operations and
   check, so the guarantee against a brain with the operator's shell is the
   absence of any tool or principal path, not the terminal test. Codex network
   approvals are not mapped, so an approved network command can still fail.
-  Migration 53 adds `session_approvals`. A Session holds at most 16 waiting
+  Migration 54 adds `session_approvals`. A Session holds at most 16 waiting
   requests; the Node refuses one more with `approval_pending_limit`, which
   denies it.
 - **Links:** [vendor executors](./maia-swarm/external-executors.md#approvals-and-worker-questions),
