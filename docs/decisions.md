@@ -2276,10 +2276,12 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Rejected:** dropping the reservation (a burst of creates would bind to
   one account and its starts would fail while another account sits free);
   counting every non-terminal Session.
-- **Consequences:** admission stays fail-closed at start: a Session bound to
-  a full account fails `session start` as `saturated` until a slot frees or
-  the cap is raised. `session create` refuses only when every account is
-  live-full or otherwise excluded.
+- **Consequences:** a Session's account binding is permanent: Maia never
+  moves a created Session to another account (the binding row refuses
+  updates). Admission stays fail-closed at start: a Session bound to a full
+  account fails `session start` as `saturated` until a slot frees or the cap
+  is raised; to use a free account, create a new Session. `session create`
+  refuses only when every account is live-full or otherwise excluded.
 - **Links:** [account selection](./maia-swarm/external-executors.md#account-selection),
   [D-021](#d-021).
 
