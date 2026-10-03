@@ -61,6 +61,28 @@ void test("a page says when the lists hold only part of the Node", () => {
     coverageNotice({ index, runtimeCoverage: "partial" }) ?? "",
     /^Showing part of this Node\./u,
   );
+  assert.equal(
+    coverageNotice({
+      index: {
+        ...index,
+        coverage: "truncated",
+        cut: { kind: "workspaces", limit: 100 },
+      },
+      runtimeCoverage: "partial",
+    }),
+    "Showing part of this Node: it has more than 100 Workspaces. Some Sessions or states may be missing.",
+  );
+  assert.match(
+    coverageNotice({
+      index: {
+        ...index,
+        coverage: "truncated",
+        cut: { kind: "sessions", limit: 4000 },
+      },
+      runtimeCoverage: "complete",
+    }) ?? "",
+    /more than 4,000 Sessions\./u,
+  );
 });
 
 void test("pages name the one Node a filter shows", () => {

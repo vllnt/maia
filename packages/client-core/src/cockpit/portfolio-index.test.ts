@@ -115,7 +115,7 @@ void test("the Node's attention value rides on the index and observations replac
     }),
   ));
 
-void test("a Session whose Project is in no Workspace stays out and marks the index partial", () =>
+void test("a Session of a Project outside the read stays out and marks the index partial", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const node = makeFakeNode({
@@ -134,5 +134,35 @@ void test("a Session whose Project is in no Workspace stays out and marks the in
       assert.equal(index.sessions.has("session_loose"), false);
       assert.equal(index.sessions.has("session_0_0"), true);
       assert.equal(index.coverage, "truncated");
+      // No limit cut this read; the Project came after the Workspace reads.
+      assert.equal(index.cut, undefined);
+    }),
+  ));
+
+void test("the index names the first limit that cut its read", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 2,
+        sessionsPerProject: 3,
+        workspaces: 3,
+      });
+      const limits = { projects: 400, sessions: 4000, workspaces: 2 };
+      const byWorkspaces = yield* loadPortfolioIndex(
+        node.client,
+        "local",
+        limits,
+      );
+      assert.equal(byWorkspaces.coverage, "truncated");
+      assert.deepEqual(byWorkspaces.cut, { kind: "workspaces", limit: 2 });
+      const bySessions = yield* loadPortfolioIndex(node.client, "local", {
+        ...limits,
+        sessions: 5,
+        workspaces: 100,
+      });
+      assert.deepEqual(bySessions.cut, { kind: "sessions", limit: 5 });
+      const whole = yield* loadPortfolioIndex(node.client, "local");
+      assert.equal(whole.coverage, "complete");
+      assert.equal(whole.cut, undefined);
     }),
   ));

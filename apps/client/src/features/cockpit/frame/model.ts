@@ -1,4 +1,8 @@
-import type { CockpitState, PortfolioIndex } from "@maiaos/client-core/cockpit";
+import type {
+  CockpitState,
+  PortfolioCut,
+  PortfolioIndex,
+} from "@maiaos/client-core/cockpit";
 import type { AppRoute } from "@maiaos/client-core/navigation";
 
 import type { IconGlyph } from "../../../ui/atoms";
@@ -58,17 +62,28 @@ export const scopeChoices = (
 export const scopeKeyOf = (scope: Scope): string =>
   scope.kind === "all" ? "all" : scope.workspaceId;
 
+const CUT_NAMES = {
+  projects: "Projects",
+  sessions: "Sessions",
+  workspaces: "Workspaces",
+} as const satisfies Record<PortfolioCut["kind"], string>;
+
 /**
- * The line a page shows when the lists hold part of the Node: a limit cut
- * its Sessions short, a Session's Project is in no Workspace, or the Node
- * capped its runtime list. Counts and rows never read as complete then.
+ * The line a page shows when the lists hold part of the Node: a read limit
+ * cut them short (named when known), a Project arrived during the read, or
+ * the Node capped its runtime list. Counts and rows never read as complete
+ * then.
  */
 export const coverageNotice = (
   state: Pick<CockpitState, "index" | "runtimeCoverage">,
-): string | undefined =>
-  state.index.coverage === "truncated" || state.runtimeCoverage === "partial"
+): string | undefined => {
+  const { coverage, cut } = state.index;
+  if (cut !== undefined)
+    return `Showing part of this Node: it has more than ${cut.limit.toLocaleString("en-US")} ${CUT_NAMES[cut.kind]}. Some Sessions or states may be missing.`;
+  return coverage === "truncated" || state.runtimeCoverage === "partial"
     ? "Showing part of this Node. Some Sessions or states may be missing."
     : undefined;
+};
 
 /** The line pages show while a Node filter narrows them to one Node. */
 export const nodeFilterNotice = (

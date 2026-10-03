@@ -111,6 +111,7 @@ export {
 export type {
   IndexedProject,
   IndexedWorkspace,
+  PortfolioCut,
   PortfolioIndex,
   PortfolioLimits,
 } from "./portfolio-index.js";

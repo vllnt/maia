@@ -111,6 +111,8 @@ const combineIndexes = (parts: readonly NodeCockpitState[]): PortfolioIndex => {
   const collided =
     sessions.collided || projects.collided || workspaces.collided;
   const sessionNodes = nodeOfEachSession(parts);
+  const cut = parts.find(({ state }) => state.index.cut !== undefined)?.state
+    .index.cut;
   return {
     attention: ownAttention(parts, sessionNodes),
     coverage:
@@ -118,6 +120,7 @@ const combineIndexes = (parts: readonly NodeCockpitState[]): PortfolioIndex => {
       parts.some(({ state }) => state.index.coverage === "truncated")
         ? "truncated"
         : "complete",
+    ...(cut === undefined ? {} : { cut }),
     nodeId: ALL_NODES,
     projects: projects.map,
     sessionNodes,

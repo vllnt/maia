@@ -433,3 +433,30 @@ test("@desktop keyboard triage returns focus to the row after a Session", async 
   await expect(page.locator(`[aria-label="${label}"]`)).toBeFocused();
   expect(errors).toEqual([]);
 });
+
+test("@desktop @mobile a Node with more Workspaces than one read holds names that limit", async ({
+  page,
+}, testInfo) => {
+  await Effect.runPromise(
+    installCockpitFixture(page, {
+      ...SMALL_FIXTURE,
+      projectsPerWorkspace: 1,
+      sessionsPerProject: 1,
+      workspaces: 101,
+    }),
+  );
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await expect(
+    page.getByText(
+      "Showing part of this Node: it has more than 100 Workspaces. Some Sessions or states may be missing.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations).toEqual([]);
+  await page.screenshot({
+    path: `../../.artifacts/client-unassigned/${testInfo.project.name}-workspace-limit.png`,
+  });
+  expect(errors).toEqual([]);
+});

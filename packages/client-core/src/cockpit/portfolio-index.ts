@@ -21,14 +21,24 @@ export type IndexedProject = {
   readonly workspaceIds: readonly string[];
 };
 
+/** A read limit the index reached, and its size, so a view can name it. */
+export type PortfolioCut = {
+  readonly kind: keyof PortfolioLimits;
+  readonly limit: number;
+};
+
 /**
  * A bounded copy of one Node's portfolio. `truncated` means a limit cut a
  * page short: the views say so and never present the copy as complete.
+ * Every Project belongs to one Workspace on the Node (D-012), so a Session
+ * outside the index means a cut read, never a Project without a Workspace.
  */
 export type PortfolioIndex = {
   /** The Node's attention value of each Session that needs a person. */
   readonly attention: ReadonlyMap<string, AttentionReason>;
   readonly coverage: "complete" | "truncated";
+  /** The first limit that cut the read, when one did. */
+  readonly cut?: PortfolioCut;
   readonly nodeId: string;
   readonly projects: ReadonlyMap<string, IndexedProject>;
   /** In a view over more than one Node: the Node each Session belongs to. */
@@ -256,28 +266,41 @@ const readAllMembers = (
 
 type Loaded = {
   readonly grouped: ReadonlyMap<string, IndexedProject>;
+  readonly limits: PortfolioLimits;
   readonly members: readonly Members[];
   readonly projects: ReadonlyMap<string, IndexedProject>;
   readonly sessions: SessionPage;
   readonly workspaces: Pages<Container>;
 };
 
+/** The first limit that cut the read: Workspaces, then Projects, then Sessions. */
+const firstCut = (loaded: Loaded): PortfolioCut | undefined => {
+  const kind = (
+    [
+      ["workspaces", loaded.workspaces.truncated],
+      [
+        "projects",
+        loaded.grouped.size > loaded.projects.size ||
+          loaded.members.some((member) => member.truncated),
+      ],
+      ["sessions", loaded.sessions.truncated],
+    ] as const
+  ).find(([, cut]) => cut)?.[0];
+  return kind === undefined ? undefined : { kind, limit: loaded.limits[kind] };
+};
+
 /**
  * The index of what the Node returned. A Session of a Project outside the
- * index stays out instead of gaining an invented parent, which marks the
- * index partial.
+ * index (one a limit cut, or one registered during the read) stays out
+ * instead of gaining an invented parent, which marks the index partial.
  */
 const assemble = (nodeId: string, loaded: Loaded): PortfolioIndex => {
   const sessions = loaded.sessions.items.filter((session) =>
     loaded.projects.has(session.projectId),
   );
-  const truncated = [
-    loaded.grouped.size > loaded.projects.size,
-    loaded.workspaces.truncated,
-    sessions.length < loaded.sessions.items.length,
-    ...loaded.members.map((member) => member.truncated),
-    loaded.sessions.truncated,
-  ].includes(true);
+  const cut = firstCut(loaded);
+  const truncated =
+    cut !== undefined || sessions.length < loaded.sessions.items.length;
   return {
     attention: new Map(
       sessions.flatMap((session) => {
@@ -286,6 +309,7 @@ const assemble = (nodeId: string, loaded: Loaded): PortfolioIndex => {
       }),
     ),
     coverage: truncated ? "truncated" : "complete",
+    ...(cut === undefined ? {} : { cut }),
     nodeId,
     projects: loaded.projects,
     sessions: new Map(sessions.map((session) => [session.id, session])),
@@ -321,6 +345,7 @@ export const loadPortfolioIndex = (
     const sessions = yield* readNodeSessions(client, limits.sessions);
     return assemble(nodeId, {
       grouped,
+      limits,
       members,
       projects,
       sessions,
