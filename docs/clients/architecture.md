@@ -74,7 +74,7 @@ Verified in source; not release-qualified:
   wait, stop, resume and archive, and puts its composer in the shell's dock. Measured in headless Chromium with a synthetic
   24/96/1,056 fixture and its 2x case; this is renderer evidence only.
 - Desktop reaches Node only through eleven Tauri commands: `node_request` (the
-  72 operations whose feature descriptor has reviewed Desktop exposure),
+  73 operations whose feature descriptor has reviewed Desktop exposure),
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, `observation_subscribe`, `observation_cancel`,
   `session_attach`, `session_detach`, `voice_realtime_token` and

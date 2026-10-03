@@ -60,7 +60,7 @@ Without the key, text works and microphone startup fails closed.
   `session_attach`, `session_detach`, `voice_realtime_token`,
   `microphone_permission`, and the three
   [dictation](#dictation) commands) and no plugins.
-  `node_request` admits only the 72 operations whose protocol feature
+  `node_request` admits only the 73 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
