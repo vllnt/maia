@@ -24,11 +24,14 @@ cc "${warnings[@]}" "${hardening[@]}" -pthread "$here/testing/darwin-target.c" -
 cc "${sanitizers[@]}" "$here/common.c" "$here/sha256.c" "$here/testing/linux-host-driver.c" -o "$build/driver"
 cc "${sanitizers[@]}" "$here/common.c" "$here/sha256.c" "$here/testing/protocol-fuzz.c" -o "$build/protocol-fuzz"
 cc "${sanitizers[@]}" "$here/sha256.c" "$here/testing/sha256-test.c" -o "$build/sha256-test"
+cc "${sanitizers[@]}" "$here/common.c" "$here/sha256.c" "$here/testing/private-group-test.c" -o "$build/private-group-test"
 for file in "${sources[@]}"; do
   cc "${warnings[@]}" -O1 -fanalyzer -c "$file" -o /dev/null
 done
 chmod 0700 "$build"/*
 "$build/sha256-test"
+"$build/private-group-test"
+private_group="$("$build/private-group-test" host)"
 ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 "$build/protocol-fuzz" 200000
 
 # A delegated cgroup for each run: a user unit where a user manager runs (a
@@ -48,7 +51,8 @@ if ((abi >= 6)); then
     malformed helper-death replaced exec-failed breakout read-denial
     read-denial-invalid read-denial-unnormalized read-denial-shared neighbors
     input-closed threads no-delegation bubblewrap-refused vendor-sandbox
-    vendor-scoped vendor-limits vendor-invalid vendor-denials)
+    vendor-scoped vendor-limits vendor-invalid vendor-denials
+    group-writable-binary group-writable-script group-writable-world)
 else
   echo "Landlock ABI $abi: checking that the helper refuses to launch (lifecycle scenarios need Linux 6.12 or later)"
   scenarios=(landlock-refused)
@@ -61,7 +65,8 @@ for helper in maia-process-host-linux-x64 maia-process-host-sanitized; do
     # no-delegation runs the driver where it was started: a cgroup this user
     # does not own, so the helper must refuse before it creates anything.
     runner=("${delegate[@]}" -p Delegate=yes -p DelegateSubgroup=driver
-      "--setenv=ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:log_path=$reports")
+      "--setenv=ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:log_path=$reports"
+      "--setenv=DRIVER_PRIVATE_GROUP=$private_group")
     if [[ $scenario == no-delegation ]]; then
       runner=(env "ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:log_path=$reports")
     fi

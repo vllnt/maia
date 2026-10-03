@@ -78,6 +78,12 @@
 #define MAIA_MAX_CGROUP_DEPTH 8
 /* Signal scoping (kernel 6.12) keeps a target from signalling its supervisors. */
 #define MAIA_LANDLOCK_SCOPED_ABI 6L
+/* The user's private group (D-111); see maia_private_group_from. */
+typedef struct {
+  bool known;
+  gid_t gid;
+} maia_private_group;
+
 /*
  * Landlock's ruleset attribute grows by appending fields, and the kernel reads
  * the size it is given. Defining the ABI 6 layout here keeps the build
@@ -136,6 +142,8 @@ typedef struct {
   int target_exec_status;
   /* The approved target as prepared; START refuses a changed file. */
   struct stat target_identity;
+  /* Read once at prepare: the child checks a script after Landlock. */
+  maia_private_group private_group;
   bool tree_created;
   /* The tree's path inside cgroupfs, as /proc/<pid>/cgroup reports it. */
   char tree_path[MAIA_MAX_PATH_BYTES + 64U];
@@ -212,8 +220,194 @@ static bool maia_same_file(const struct stat *left, const struct stat *right) {
          left->st_size == right->st_size && left->st_uid == right->st_uid;
 }
 
+/*
+ * The user's private group (D-111), the rule the Node's private-group.ts
+ * applies: the group file lists the user's primary gid once, under the
+ * user's name, with no member but the user, and no other passwd entry has
+ * it as primary group. Fields split on ':' and lines on '\n' alone, and an
+ * id must be plain digits, so a malformed line never matches.
+ */
+#define MAIA_ACCOUNT_FILE_BYTES (4U * 1024U * 1024U)
+
+typedef struct {
+  const char *start;
+  size_t length;
+} maia_text;
+
+static maia_text maia_account_field(maia_text line, unsigned int index) {
+  const char *cursor = line.start;
+  const char *end = line.start + line.length;
+  for (unsigned int skipped = 0U; skipped < index; skipped += 1U) {
+    const char *colon = memchr(cursor, ':', (size_t)(end - cursor));
+    if (colon == NULL) {
+      return (maia_text){.start = end, .length = 0U};
+    }
+    cursor = colon + 1;
+  }
+  const char *colon = memchr(cursor, ':', (size_t)(end - cursor));
+  return (maia_text){.start = cursor,
+                     .length = (size_t)((colon == NULL ? end : colon) - cursor)};
+}
+
+static bool maia_account_id_is(maia_text field, unsigned long long id) {
+  if (field.length == 0U) {
+    return false;
+  }
+  unsigned long long value = 0U;
+  for (size_t index = 0U; index < field.length; index += 1U) {
+    const char digit = field.start[index];
+    if (digit < '0' || digit > '9') {
+      return false;
+    }
+    if (value > (ULLONG_MAX - 9U) / 10U) {
+      return false;
+    }
+    value = value * 10U + (unsigned long long)(digit - '0');
+  }
+  return value == id;
+}
+
+static bool maia_account_text_is(maia_text field, maia_text text) {
+  return field.length == text.length &&
+         memcmp(field.start, text.start, text.length) == 0;
+}
+
+/* The next non-empty line of `file` at or after `*offset`. */
+static bool maia_account_line(maia_text file, size_t *offset, maia_text *line) {
+  while (*offset < file.length) {
+    const char *start = file.start + *offset;
+    const char *newline = memchr(start, '\n', file.length - *offset);
+    const size_t length =
+        newline == NULL ? file.length - *offset : (size_t)(newline - start);
+    *offset += length + 1U;
+    if (length > 0U) {
+      *line = (maia_text){.start = start, .length = length};
+      return true;
+    }
+  }
+  return false;
+}
+
+/* The user's name: the first passwd entry whose uid is `uid`. */
+static bool maia_account_user(maia_text passwd, uid_t uid, maia_text *user) {
+  size_t offset = 0U;
+  maia_text line;
+  while (maia_account_line(passwd, &offset, &line)) {
+    if (maia_account_id_is(maia_account_field(line, 2U), uid)) {
+      *user = maia_account_field(line, 0U);
+      return user->length > 0U;
+    }
+  }
+  return false;
+}
+
+static maia_private_group maia_private_group_from(maia_text passwd,
+                                                  maia_text group,
+                                                  maia_text user, gid_t gid) {
+  const maia_private_group none = {.known = false, .gid = 0};
+  if (user.length == 0U) {
+    return none;
+  }
+  size_t offset = 0U;
+  size_t count = 0U;
+  bool matches = true;
+  maia_text line;
+  while (maia_account_line(group, &offset, &line)) {
+    if (!maia_account_id_is(maia_account_field(line, 2U), gid)) {
+      continue;
+    }
+    const maia_text members = maia_account_field(line, 3U);
+    count += 1U;
+    if (!maia_account_text_is(maia_account_field(line, 0U), user) ||
+        (members.length != 0U && !maia_account_text_is(members, user))) {
+      matches = false;
+    }
+  }
+  if (count != 1U || !matches) {
+    return none;
+  }
+  offset = 0U;
+  while (maia_account_line(passwd, &offset, &line)) {
+    if (maia_account_id_is(maia_account_field(line, 3U), gid) &&
+        !maia_account_text_is(maia_account_field(line, 0U), user)) {
+      return none;
+    }
+  }
+  return (maia_private_group){.known = true, .gid = gid};
+}
+
+/* Reads a whole account file of at most MAIA_ACCOUNT_FILE_BYTES. */
+static char *maia_read_account_file(const char *path, size_t *length) {
+  const int file = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (file < 0) {
+    return NULL;
+  }
+  char *bytes = malloc(MAIA_ACCOUNT_FILE_BYTES);
+  size_t used = 0U;
+  while (bytes != NULL && used < MAIA_ACCOUNT_FILE_BYTES) {
+    const ssize_t count = read(file, bytes + used, MAIA_ACCOUNT_FILE_BYTES - used);
+    if (count < 0 && errno == EINTR) {
+      continue;
+    }
+    if (count < 0) {
+      free(bytes);
+      bytes = NULL;
+    } else if (count == 0) {
+      break;
+    } else {
+      used += (size_t)count;
+    }
+  }
+  if (bytes != NULL && used == MAIA_ACCOUNT_FILE_BYTES) {
+    free(bytes);
+    bytes = NULL;
+  }
+  (void)close(file);
+  *length = used;
+  return bytes;
+}
+
+/* This user's private group from the local account files; none on error. */
+static maia_private_group maia_read_private_group(void) {
+  maia_private_group group = {.known = false, .gid = 0};
+  size_t passwd_length = 0U;
+  size_t group_length = 0U;
+  char *passwd = maia_read_account_file("/etc/passwd", &passwd_length);
+  char *groups = maia_read_account_file("/etc/group", &group_length);
+  maia_text user;
+  if (passwd != NULL && groups != NULL &&
+      maia_account_user((maia_text){.start = passwd, .length = passwd_length},
+                        getuid(), &user)) {
+    group = maia_private_group_from(
+        (maia_text){.start = passwd, .length = passwd_length},
+        (maia_text){.start = groups, .length = group_length}, user, getgid());
+  }
+  free(passwd);
+  free(groups);
+  return group;
+}
+
+/*
+ * private-group.ts ownershipProblem: the owner is this user or root, and
+ * nobody else may write, the user's private group aside.
+ */
+static bool maia_user_writes_only(const struct stat *metadata, uid_t uid,
+                                  const maia_private_group *group) {
+  if (metadata->st_uid != uid && metadata->st_uid != 0) {
+    return false;
+  }
+  if ((metadata->st_mode & 0002) != 0) {
+    return false;
+  }
+  if ((metadata->st_mode & 0020) == 0) {
+    return true;
+  }
+  return group->known && metadata->st_gid == group->gid;
+}
+
 /* The approved target: the file the Node opened is the file at the path. */
-static int maia_validate_target_artifact(const maia_launch *launch) {
+static int maia_validate_target_artifact(const maia_launch *launch,
+                                         const maia_private_group *group) {
   struct stat descriptor_metadata;
   struct stat path_metadata;
   if (fstat(MAIA_TARGET_ARTIFACT_FD, &descriptor_metadata) != 0 ||
@@ -221,9 +415,7 @@ static int maia_validate_target_artifact(const maia_launch *launch) {
       !maia_same_file(&descriptor_metadata, &path_metadata) ||
       descriptor_metadata.st_nlink < 1 ||
       (descriptor_metadata.st_uid != 0 && descriptor_metadata.st_nlink != 1) ||
-      (descriptor_metadata.st_uid != 0 &&
-       descriptor_metadata.st_uid != getuid()) ||
-      (descriptor_metadata.st_mode & 0022) != 0 ||
+      !maia_user_writes_only(&descriptor_metadata, getuid(), group) ||
       (descriptor_metadata.st_mode & 0100) == 0) {
     return -1;
   }
@@ -1407,6 +1599,7 @@ typedef struct {
   pid_t parent;
   const maia_launch *launch;
   const struct stat *identity;
+  const maia_private_group *private_group;
 } maia_child_plan;
 
 /* Tells the helper which step failed before exec, then exits. */
@@ -1476,7 +1669,8 @@ static _Noreturn void maia_run_child(const maia_child_plan *plan) {
   }
   execveat(MAIA_TARGET_ARTIFACT_FD, "", plan->launch->arguments,
            plan->launch->environment, AT_EMPTY_PATH);
-  if (errno == ENOENT && maia_validate_target_artifact(plan->launch) == 0) {
+  if (errno == ENOENT &&
+      maia_validate_target_artifact(plan->launch, plan->private_group) == 0) {
     execve(plan->launch->executable, plan->launch->arguments,
            plan->launch->environment);
   }
@@ -1507,7 +1701,8 @@ static int maia_spawn_target(maia_host *host) {
   int status_pipe[2] = {-1, -1};
   int null_input = -1;
   int working_directory = -1;
-  if (maia_validate_target_artifact(&host->launch) != 0 ||
+  host->private_group = maia_read_private_group();
+  if (maia_validate_target_artifact(&host->launch, &host->private_group) != 0 ||
       fstat(MAIA_TARGET_ARTIFACT_FD, &host->target_identity) != 0) {
     host->prepare_diagnostic = "target_identity_invalid";
     goto failed;
@@ -1544,6 +1739,7 @@ static int maia_spawn_target(maia_host *host) {
       .landlock_ruleset = host->landlock_ruleset,
       .exec_status = status_pipe[1],
       .identity = &host->target_identity,
+      .private_group = &host->private_group,
       .parent = getpid(),
       .launch = &host->launch,
   };
@@ -1835,7 +2031,8 @@ static int maia_queue_started(maia_host *host) {
 }
 
 static int maia_start(maia_host *host) {
-  if (maia_validate_target_artifact(&host->launch) != 0 ||
+  if (maia_validate_target_artifact(&host->launch, &host->private_group) !=
+          0 ||
       !maia_same_target(&host->target_identity)) {
     host->prepare_diagnostic = "target_identity_changed";
     return -1;

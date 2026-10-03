@@ -1097,6 +1097,45 @@ static int scenario_refused(driver *state, const char *target,
   return expect_clean(state) != 0 ? 1 : finish(state, 0);
 }
 
+/*
+ * D-111: a target the user's private group may also write runs, as a
+ * binary and as a script (which the child re-checks after Landlock), when
+ * this user's primary group is private (DRIVER_PRIVATE_GROUP=1); otherwise,
+ * and for a world-writable target always, the helper refuses it.
+ */
+static int scenario_group_writable(driver *state, const char *target,
+                                   const char *work, const char *variant) {
+  char copy[512];
+  (void)snprintf(copy, sizeof(copy), "%s/target-group", work);
+  const bool script = strcmp(variant, "script") == 0;
+  const bool world = strcmp(variant, "world") == 0;
+  if (script) {
+    FILE *file = fopen(copy, "w");
+    if (file == NULL ||
+        fputs("#!/bin/sh\necho stdout\necho ran > \"$1\"\n", file) < 0 ||
+        fclose(file) != 0) {
+      return fail("write group-writable script");
+    }
+  } else {
+    char command[4096];
+    (void)snprintf(command, sizeof(command), "cp '%s' '%s'", target, copy);
+    if (system(command) != 0) {
+      return fail("copy target");
+    }
+  }
+  if (chmod(copy, world ? 0757 : 0775) != 0) {
+    return fail("chmod target");
+  }
+  if (spawn_helper(state, getenv("DRIVER_HELPER"), copy) != 0) {
+    return fail("spawn helper");
+  }
+  const char *private_group = getenv("DRIVER_PRIVATE_GROUP");
+  if (world || private_group == NULL || strcmp(private_group, "1") != 0) {
+    return scenario_refused(state, copy, work, "target_identity_invalid");
+  }
+  return scenario_exit(state, copy, work);
+}
+
 static int print_landlock_abi(void) {
   const long abi = syscall(SYS_landlock_create_ruleset, NULL, 0U,
                            LANDLOCK_CREATE_RULESET_VERSION);
@@ -1155,6 +1194,8 @@ int main(int argument_count, char **arguments) {
     result = scenario_replaced(state, target, work);
   } else if (vendor_sandbox || strcmp(scenario, "bubblewrap-refused") == 0) {
     result = scenario_bubblewrap(state, work, vendor_sandbox);
+  } else if (strncmp(scenario, "group-writable-", 15U) == 0) {
+    result = scenario_group_writable(state, target, work, scenario + 15U);
   } else if (strcmp(scenario, "exec-failed") == 0) {
     result = scenario_exec_failed(state, work);
   } else if (spawn_helper(state, helper, target) != 0) {
