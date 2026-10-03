@@ -42,7 +42,10 @@ import {
   issueIntegrationPermit,
   startCodexIntegrationPermit,
 } from "./integration-authorization/index.js";
-import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
+import {
+  type CrashContainment,
+  withCodexIntegrationAuthorization,
+} from "./integration-authorization-manager.js";
 
 const roots: string[] = [];
 
@@ -145,6 +148,7 @@ type AuthorizedCall = {
 
 const createWrappedManager = Effect.fn("CodexAuthManagerTest.wrap")(function* (
   databasePath: string,
+  crashContainment?: CrashContainment,
 ) {
   const authorizedCalls = yield* Ref.make<readonly AuthorizedCall[]>([]);
   const plainCalls = yield* Ref.make<readonly ProcessResourceLaunchRequest[]>(
@@ -182,6 +186,7 @@ const createWrappedManager = Effect.fn("CodexAuthManagerTest.wrap")(function* (
       ),
   };
   const wrapped = yield* withCodexIntegrationAuthorization({
+    ...(crashContainment === undefined ? {} : { crashContainment }),
     databasePath,
     enabled: true,
     manager,
@@ -781,7 +786,7 @@ describe("codex integration authorization manager", () => {
     expect(readAuthorizationState(databasePath)).toBe("active");
   });
 
-  it("keeps eight parallel Session launches with a slow START usable, burst after burst and across a crash", async () => {
+  it("keeps eight parallel Session launches with a slow START usable, burst after burst and across a contained crash", async () => {
     const databasePath = await createDatabasePath();
     seedAuthorization(databasePath);
     /** Hashing the vouched binary and the helper handshake take 3 seconds. */
@@ -803,8 +808,10 @@ describe("codex integration authorization manager", () => {
     const burst = (number: number, settle: boolean) =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { authorizedCalls, wrapped } =
-            yield* createWrappedManager(databasePath);
+          const { authorizedCalls, wrapped } = yield* createWrappedManager(
+            databasePath,
+            { graceMillis: 0 },
+          );
           yield* Effect.all(
             Array.from({ length: 8 }, (_, index) =>
               wrapped.spawn(burstSessionRequest(number, index)),
@@ -875,7 +882,8 @@ describe("codex integration authorization manager", () => {
         unsettled: 0,
       })),
     );
-    // The Node dies with eight running trees; the next one recovers them.
+    // The Node dies with eight running trees; where the kernel ends them,
+    // the next one recovers them.
     await expect(Effect.runPromise(burst(4, false))).resolves.toEqual({
       launches: 8,
       started: 8,
@@ -945,7 +953,26 @@ describe("codex integration authorization manager", () => {
     expect(readAuthorizationState(databasePath)).toBe("active");
   });
 
-  it("recovers started permits of a previous Node process as failed and keeps the authorization active", async () => {
+  it("recovers started permits as failed after the host's grace where the kernel ends a crashed tree", async () => {
+    const databasePath = await createDatabasePath();
+    const { permitId } = seedPermit(databasePath, "started");
+    const started = Date.now();
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* createWrappedManager(databasePath, { graceMillis: 200 });
+        }),
+      ),
+    );
+    expect(Date.now() - started).toBeGreaterThanOrEqual(200);
+    expect(readPermitTerminal(databasePath, permitId)).toEqual({
+      reason: "failed",
+      state: "terminal",
+    });
+    expect(readAuthorizationState(databasePath)).toBe("active");
+  });
+
+  it("keeps a started permit fenced as cleanup_unknown where nothing proves its tree ended", async () => {
     const databasePath = await createDatabasePath();
     const { permitId } = seedPermit(databasePath, "started");
     await Effect.runPromise(
@@ -956,10 +983,10 @@ describe("codex integration authorization manager", () => {
       ),
     );
     expect(readPermitTerminal(databasePath, permitId)).toEqual({
-      reason: "failed",
+      reason: "cleanup_unknown",
       state: "terminal",
     });
-    expect(readAuthorizationState(databasePath)).toBe("active");
+    expect(readAuthorizationState(databasePath)).toBe("cleanup_unknown");
   });
 
   it("recovers issued permits without enabling stale launch authority", async () => {

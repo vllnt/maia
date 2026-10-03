@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
-import { Effect, Ref, type Scope, Semaphore } from "effect";
+import { Clock, Effect, Ref, type Scope, Semaphore } from "effect";
 
 import {
   applyMigrations,
@@ -385,7 +385,20 @@ const listRecoveryPermits = (database: DatabaseSync, revision: string) =>
 const issuedRecoveryReason = (expiresAt: string): "expired" | "failed" =>
   Date.parse(nowIso()) >= Date.parse(expiresAt) ? "expired" : "failed";
 
+/**
+ * How a crashed Node's process trees end. Present: the kernel ends a tree
+ * when its process host dies (a Linux cgroup, a Windows job), at the latest
+ * after the host's grace and cleanup window. Absent: nothing proves the tree
+ * ended (macOS, where a host that died with the Node leaves its target
+ * running).
+ */
+export type CrashContainment = {
+  /** The previous host's termination grace plus its cleanup window. */
+  readonly graceMillis: number;
+};
+
 type RecoveryScope = {
+  readonly containment?: { readonly graceUntilMillis: number };
   readonly database: DatabaseSync;
   readonly integration: VendorIntegration;
   readonly revision: string;
@@ -429,40 +442,51 @@ const ensureRecoverySetMatches = (
         ),
       );
 
+/** A started permit's tree ended once the previous host's grace passed. */
+const afterGrace = (containment: { readonly graceUntilMillis: number }) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    Effect.sleep(Math.max(0, containment.graceUntilMillis - now)),
+  );
+
 /**
  * Recovery runs once, when the Node starts and owns no process tree yet. A
- * started permit belongs to the previous Node process, whose process hosts
- * ended their trees when its control pipes closed; a dispatching permit never
- * reached START. Both settle as failed, so a crash never fences the vendor.
+ * dispatching permit never reached START, so its suspended process never ran
+ * and it settles as failed. A started permit's tree has ended where the
+ * kernel guarantees it, once the previous host's grace has passed; elsewhere
+ * it stays fenced as cleanup_unknown for a person to inspect and remove.
  */
 const recoverPermit = (
-  scope: RecoveryScope,
+  { containment, database, integration, revision }: RecoveryScope,
   permit: {
     readonly expiresAt: string;
     readonly id: string;
     readonly state: string;
   },
-) =>
-  permit.state === "dispatching" || permit.state === "started"
-    ? settlePermit(scope.database, {
-        integration: scope.integration,
-        permitId: permit.id,
-        reason: "failed",
-      })
-    : recoverIssuedPermit(scope, permit);
+) => {
+  const settle = (reason: "cleanup_unknown" | "failed") =>
+    settlePermit(database, { integration, permitId: permit.id, reason });
+  if (permit.state === "dispatching") return settle("failed");
+  if (permit.state !== "started")
+    return recoverIssuedPermit({ database, integration, revision }, permit);
+  return containment === undefined
+    ? settle("cleanup_unknown")
+    : afterGrace(containment).pipe(Effect.andThen(settle("failed")));
+};
 
 const recoverIntegrationPermits = Effect.fn(
   "VendorAuth.recoverIntegrationPermits",
 )(function* (
   database: DatabaseSync,
   integration: VendorIntegration,
+  containment: RecoveryScope["containment"],
 ): Effect.fn.Return<void, NodeRuntimeError> {
   const shown = yield* showAuthorization(database, integration);
   if (shown === undefined) return;
   const unsettledCount =
     shown.activeUnsettledPermits + shown.revokingUnsettledPermits;
   if (unsettledCount === 0) return;
-  const scope = {
+  const scope: RecoveryScope = {
+    ...(containment === undefined ? {} : { containment }),
     database,
     integration,
     revision: shown.authorization.revision,
@@ -475,14 +499,15 @@ const recoverIntegrationPermits = Effect.fn(
   );
 });
 
-const recoverUnsettledPermits = (
-  database: DatabaseSync,
-): Effect.Effect<void, NodeRuntimeError> =>
-  Effect.forEach(
-    vendorLaunchIntegrations,
-    (integration) => recoverIntegrationPermits(database, integration),
-    { concurrency: 1, discard: true },
-  );
+const recoverUnsettledPermits =
+  (containment: RecoveryScope["containment"]) =>
+  (database: DatabaseSync): Effect.Effect<void, NodeRuntimeError> =>
+    Effect.forEach(
+      vendorLaunchIntegrations,
+      (integration) =>
+        recoverIntegrationPermits(database, integration, containment),
+      { concurrency: 1, discard: true },
+    );
 
 const policyFromAuthorization = (authorization: {
   readonly adapterVersion: string;
@@ -729,6 +754,7 @@ const authorizationManagerService = (
 const withVendorIntegrationDatabase = Effect.fn(
   "VendorAuth.withIntegrationDatabase",
 )(function* (input: {
+  readonly crashContainment?: CrashContainment;
   readonly databasePath: string;
   readonly manager: ProcessResourceManagerService;
 }) {
@@ -737,7 +763,17 @@ const withVendorIntegrationDatabase = Effect.fn(
     lifecycleFence: yield* Ref.make(false),
     semaphore: yield* Semaphore.make(1),
   };
-  yield* withSerializedDatabase(runtime, recoverUnsettledPermits);
+  const startedAt = yield* Clock.currentTimeMillis;
+  yield* withSerializedDatabase(
+    runtime,
+    recoverUnsettledPermits(
+      input.crashContainment === undefined
+        ? undefined
+        : {
+            graceUntilMillis: startedAt + input.crashContainment.graceMillis,
+          },
+    ),
+  );
   return authorizationManagerService(input.manager, runtime);
 });
 
@@ -746,6 +782,8 @@ const withVendorIntegrationDatabase = Effect.fn(
  * active integration authorization and a single-dispatch durable permit.
  */
 export const withVendorIntegrationAuthorization = (input: {
+  /** Absent: a crash's started permits stay fenced as cleanup_unknown. */
+  readonly crashContainment?: CrashContainment;
   readonly databasePath: string;
   readonly enabled: boolean;
   readonly manager: ProcessResourceManagerService;
@@ -756,6 +794,9 @@ export const withVendorIntegrationAuthorization = (input: {
 > =>
   input.enabled
     ? withVendorIntegrationDatabase({
+        ...(input.crashContainment === undefined
+          ? {}
+          : { crashContainment: input.crashContainment }),
         databasePath: input.databasePath,
         manager: input.manager,
       })
