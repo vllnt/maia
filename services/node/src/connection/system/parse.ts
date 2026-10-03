@@ -108,14 +108,12 @@ const gatewayHint = (value: unknown): string => {
       url.protocol === "https:" ||
       (url.protocol === "http:" &&
         /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/u.test(url.hostname));
-    if (
-      secure &&
-      url.username === "" &&
-      url.password === "" &&
-      url.search === "" &&
-      url.hash === ""
-    ) {
-      base = `${url.origin}${url.pathname.replace(/\/+$/u, "").replace(/\/v1$/u, "")}`;
+    if (secure) {
+      const path = url.pathname.replace(/\/+$/u, "").replace(/\/v1$/u, "");
+      if (!path.endsWith("/") && !path.endsWith("/v1")) {
+        const root = `${url.origin}${path}`;
+        base = root.includes("[") || root.includes("]") ? `'${root}'` : root;
+      }
     }
   }
   return `maia login gateway --name <name> --base-url ${base} --api-key-stdin`;

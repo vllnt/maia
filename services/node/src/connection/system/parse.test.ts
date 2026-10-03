@@ -152,12 +152,35 @@ describe("custom endpoints", () => {
   });
 
   it.each([
+    ["http://[::1]:8317/v1", "http://[::1]:8317"],
+    ["https://proxy.example/[abc]", "https://proxy.example/[abc]"],
+  ])(
+    "quotes gateway URL %s for shells with bracket expansion",
+    (baseUrl, root) => {
+      expect(
+        readClaudeEndpoint(
+          JSON.stringify({
+            apiKeyHelper: "helper",
+            env: { ["ANTHROPIC_BASE_URL"]: baseUrl },
+          }),
+        ),
+      ).toMatchObject({
+        endpoint: {
+          hint: `maia login gateway --name <name> --base-url '${root}' --api-key-stdin`,
+        },
+      });
+    },
+  );
+
+  it.each([
     "https://user:fixture-secret@proxy.example",
     "https://proxy.example?key=fixture-secret",
     "https://proxy.example#fixture-secret",
     "https://proxy.example/$(fixture-secret)",
     "https://proxy.example/%66ixture-secret",
     "http://proxy.example",
+    "https://proxy.example/foo//v1",
+    "https://proxy.example/v1/v1",
   ])("uses a placeholder for an unsafe gateway URL: %s", (baseUrl) => {
     const result = readClaudeEndpoint(
       JSON.stringify({
