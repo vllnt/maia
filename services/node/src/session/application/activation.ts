@@ -1,5 +1,7 @@
-import type { FailureDetail } from "@maiaos/protocol";
-import { HOLD_ADMISSION_ERROR_CODE } from "@maiaos/protocol";
+import {
+  type FailureDetail,
+  HOLD_ADMISSION_ERROR_CODE,
+} from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import { preflightAgentPermissions } from "../../agent/index.js";

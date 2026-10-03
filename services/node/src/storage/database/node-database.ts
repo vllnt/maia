@@ -2,9 +2,9 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import type { ManagedPiHistoryTurn } from "@maiaos/agent/managed-worker/protocol";
-import type { FailureDetail } from "@maiaos/protocol";
 import type {
   CommandReceipt,
+  FailureDetail,
   LiveTerminalControllerAcquireParameters,
   LiveTerminalControllerAcquireResult,
   LiveTerminalControllerReleaseParameters,

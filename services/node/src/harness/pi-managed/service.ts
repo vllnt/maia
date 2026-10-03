@@ -1,5 +1,4 @@
-import type { FailureDetail } from "@maiaos/protocol";
-import type { Turn } from "@maiaos/protocol";
+import type { FailureDetail, Turn } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";

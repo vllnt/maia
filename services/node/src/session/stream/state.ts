@@ -1,5 +1,5 @@
-import type { FailureDetail } from "@maiaos/protocol";
 import {
+  type FailureDetail,
   MAX_SESSION_OPEN_ITEMS,
   SESSION_STREAM_SCHEMA_VERSION,
   type SessionItem,

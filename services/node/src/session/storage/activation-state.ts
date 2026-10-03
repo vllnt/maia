@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { FailureDetail } from "@maiaos/protocol";
-import type { Session } from "@maiaos/protocol";
+import type { FailureDetail, Session } from "@maiaos/protocol";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {

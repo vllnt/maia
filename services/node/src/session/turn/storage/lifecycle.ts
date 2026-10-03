@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import type { FailureDetail } from "@maiaos/protocol";
 import {
+  type FailureDetail,
   MAX_TURN_RESPONSE_BYTES,
   type Turn,
   type TurnTokenUsage,

@@ -1,5 +1,5 @@
-import type { FailureDetail } from "@maiaos/protocol";
 import {
+  type FailureDetail,
   MAX_SESSION_ATTACH_BATCH_RECORDS,
   MAX_SESSION_ATTACH_REPLAY_BYTES,
   MAX_SESSION_ATTACH_REPLAY_RECORDS,

@@ -1,7 +1,6 @@
 import { mkdir } from "node:fs/promises";
 
-import type { FailureDetail } from "@maiaos/protocol";
-import type { Connection } from "@maiaos/protocol";
+import type { Connection, FailureDetail } from "@maiaos/protocol";
 import {
   Clock,
   Deferred,

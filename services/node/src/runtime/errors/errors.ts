@@ -1,7 +1,7 @@
-import type { FailureDetail } from "@maiaos/protocol";
 import {
   ADOPTION_REFUSED_ERROR_CODE,
   APPROVAL_ERROR_CODES,
+  type FailureDetail,
   HOLD_ADMISSION_ERROR_CODE,
   INTERACTION_EXPIRED_ERROR_CODE,
   PORT_LEASE_ERROR_CODES,
