@@ -1,14 +1,16 @@
+import type { GroupRow, LeafRow } from "./row.js";
+
 /** The connection fragment of the command tree: group summaries and leaves. */
 
-export const CONNECTION_GROUPS = [
+export const CONNECTION_GROUPS: readonly GroupRow[] = [
   ["connection", "Worker account Connections."],
   ["integration", "Approve vendor executables."],
   ["integration codex", "The Codex integration."],
   ["integration claude-code", "The Claude Code integration."],
   ["provider", "Model-provider pools."],
-] as const;
+];
 
-export const CONNECTION_LEAVES = [
+export const CONNECTION_LEAVES: readonly LeafRow[] = [
   ["provider list", 1, "provider.pool.list", "List model-provider pools."],
   [
     "connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]",
@@ -165,4 +167,4 @@ export const CONNECTION_LEAVES = [
     "Use the installed vendor CLIs as system-default accounts.",
     { example: "maia setup --max-sessions 4", kind: "two-phase" },
   ],
-] as const;
+];

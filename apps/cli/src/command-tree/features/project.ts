@@ -1,6 +1,8 @@
+import type { GroupRow, LeafRow } from "./row.js";
+
 /** The project fragment of the command tree: group summaries and leaves. */
 
-export const PROJECT_GROUPS = [
+export const PROJECT_GROUPS: readonly GroupRow[] = [
   ["project", "Projects: registered repositories."],
   ["project guard", "A Project's guards."],
   ["project context", "A Project's context notes."],
@@ -10,9 +12,9 @@ export const PROJECT_GROUPS = [
   ["workspace execution", "A Workspace's execution settings."],
   ["workspace repo", "A Workspace's repositories."],
   ["container", "Workspace containers."],
-] as const;
+];
 
-export const PROJECT_LEAVES = [
+export const PROJECT_LEAVES: readonly LeafRow[] = [
   [
     "project add <repository> [--name <name>] [--command-id <id>]",
     0,
@@ -175,4 +177,4 @@ export const PROJECT_LEAVES = [
     "container.rename.confirm",
     "Confirm a previewed container rename.",
   ],
-] as const;
+];

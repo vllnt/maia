@@ -2526,7 +2526,7 @@ coordinator`, and the Node admits the coordinator tool operations and
   within 3,200. The help JSON shape changed (family pages became node
   pages); command paths, arguments and exit codes did not, which the 165
   historical usage lines, unchanged, confirm. Usage-error messages are
-  shorter, since the usage follows them. Summaries and help add 5.6 KB to
+  shorter, since the usage follows them. Summaries and help add 5.8 KB to
   the standalone executable after the family literals are removed, so its
   ceiling rises from 332 to 338 KiB.
 - **Links:** [CLI reference](./reference/cli.md#agent-contract),

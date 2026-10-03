@@ -1,15 +1,17 @@
+import type { GroupRow, LeafRow } from "./row.js";
+
 /** The session fragment of the command tree: group summaries and leaves. */
 
-export const SESSION_GROUPS = [
+export const SESSION_GROUPS: readonly GroupRow[] = [
   ["session", "Sessions: workers that run in a Workspace."],
   ["session inbox", "This Session's inbox."],
   ["session message", "Messages between Sessions."],
   ["session agent-permission", "Agent permission grants."],
   ["session relocate", "Move a Session to another placement."],
   ["turn", "Turns sent to a Session."],
-] as const;
+];
 
-export const SESSION_LEAVES = [
+export const SESSION_LEAVES: readonly LeafRow[] = [
   [
     "session archive <session-id> --expected-revision <revision> [--command-id <id>]",
     1,
@@ -203,4 +205,4 @@ export const SESSION_LEAVES = [
     "Wait for turns to finish.",
     { example: "maia --json turn wait turn_1 --timeout 600" },
   ],
-] as const;
+];

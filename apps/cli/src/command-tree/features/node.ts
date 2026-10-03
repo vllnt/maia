@@ -1,10 +1,12 @@
+import type { GroupRow, LeafRow } from "./row.js";
+
 /** The node fragment of the command tree: group summaries and leaves. */
 
-export const NODE_GROUPS = [
+export const NODE_GROUPS: readonly GroupRow[] = [
   ["node", "Remote Nodes over SSH (--node <name>)."],
-] as const;
+];
 
-export const NODE_LEAVES = [
+export const NODE_LEAVES: readonly LeafRow[] = [
   [
     "status",
     0,
@@ -33,4 +35,4 @@ export const NODE_LEAVES = [
     "Remove a registered remote Node.",
     { kind: "two-phase" },
   ],
-] as const;
+];

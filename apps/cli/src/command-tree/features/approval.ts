@@ -1,11 +1,13 @@
+import type { GroupRow, LeafRow } from "./row.js";
+
 /** The approval fragment of the command tree: group summaries and leaves. */
 
-export const APPROVAL_GROUPS = [
+export const APPROVAL_GROUPS: readonly GroupRow[] = [
   ["approvals", "What workers wait on a person for."],
   ["interaction", "Record-only questions to a person."],
-] as const;
+];
 
-export const APPROVAL_LEAVES = [
+export const APPROVAL_LEAVES: readonly LeafRow[] = [
   [
     "interaction create --input-stdin",
     1,
@@ -73,4 +75,4 @@ export const APPROVAL_LEAVES = [
     "Answer a worker's question.",
     { kind: "discriminant" },
   ],
-] as const;
+];

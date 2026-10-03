@@ -1,6 +1,8 @@
+import type { GroupRow, LeafRow } from "./row.js";
+
 /** The run fragment of the command tree: group summaries and leaves. */
 
-export const RUN_GROUPS = [
+export const RUN_GROUPS: readonly GroupRow[] = [
   ["run", "Orchestration runs and the durable Run ledger."],
   ["run task", "A run's tasks."],
   ["run inbox", "Run and dispatch inboxes."],
@@ -8,9 +10,9 @@ export const RUN_GROUPS = [
   ["run dispatch", "A run's dispatch."],
   ["run ledger", "The durable Run ledger."],
   ["run ledger task", "Ledger tasks."],
-] as const;
+];
 
-export const RUN_LEAVES = [
+export const RUN_LEAVES: readonly LeafRow[] = [
   [
     "run create <workspace-id> <terminal-id> --graph-stdin [--command-id <id>]",
     1,
@@ -114,4 +116,4 @@ export const RUN_LEAVES = [
     "run.ledger.task.settle",
     "Settle a ledger task with evidence.",
   ],
-] as const;
+];

@@ -1,12 +1,14 @@
+import type { GroupRow, LeafRow } from "./row.js";
+
 /** The terminal fragment of the command tree: group summaries and leaves. */
 
-export const TERMINAL_GROUPS = [
+export const TERMINAL_GROUPS: readonly GroupRow[] = [
   ["terminal", "Terminals in a Workspace."],
   ["terminal controller", "Control of a terminal."],
   ["terminal input", "Terminal input."],
-] as const;
+];
 
-export const TERMINAL_LEAVES = [
+export const TERMINAL_LEAVES: readonly LeafRow[] = [
   [
     "terminal create <workspace-id> [--interactive --columns <2..500> --rows <2..300>] [--command-id <id>]",
     1,
@@ -80,4 +82,4 @@ export const TERMINAL_LEAVES = [
     "terminal.session.close",
     "Close a terminal you control.",
   ],
-] as const;
+];

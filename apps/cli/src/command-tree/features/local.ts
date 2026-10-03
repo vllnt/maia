@@ -1,12 +1,14 @@
+import type { GroupRow, LeafRow } from "./row.js";
+
 /** The local fragment of the command tree: group summaries and leaves. */
 
-export const LOCAL_GROUPS = [
+export const LOCAL_GROUPS: readonly GroupRow[] = [
   ["agent extension", "Agent extensions."],
   ["presentation", "Read-only view specifications."],
   ["import", "Find sessions to adopt."],
-] as const;
+];
 
-export const LOCAL_LEAVES = [
+export const LOCAL_LEAVES: readonly LeafRow[] = [
   [
     "help [<command>...]",
     0,
@@ -88,4 +90,4 @@ export const LOCAL_LEAVES = [
     "Find Claude Code and Codex sessions to adopt.",
     { example: "maia --json import scan --source codex --since 7d" },
   ],
-] as const;
+];

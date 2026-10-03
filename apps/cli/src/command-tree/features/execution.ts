@@ -1,6 +1,8 @@
+import type { GroupRow, LeafRow } from "./row.js";
+
 /** The execution fragment of the command tree: group summaries and leaves. */
 
-export const EXECUTION_GROUPS = [
+export const EXECUTION_GROUPS: readonly GroupRow[] = [
   ["execution", "Execution environments, worktrees and placements."],
   ["execution command", "Commands in an execution instance."],
   ["execution file", "Files in an execution instance."],
@@ -10,9 +12,9 @@ export const EXECUTION_GROUPS = [
   ["execution placement", "Where Sessions and attempts run."],
   ["execution placement create", "Place a Session or attempt."],
   ["execution placement show", "Show a placement."],
-] as const;
+];
 
-export const EXECUTION_LEAVES = [
+export const EXECUTION_LEAVES: readonly LeafRow[] = [
   [
     "execution catalog",
     1,
@@ -107,4 +109,4 @@ export const EXECUTION_LEAVES = [
     "Show where a run attempt is placed.",
     { kind: "discriminant" },
   ],
-] as const;
+];

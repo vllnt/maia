@@ -4,6 +4,7 @@ export { EXECUTION_GROUPS, EXECUTION_LEAVES } from "./execution.js";
 export { LOCAL_GROUPS, LOCAL_LEAVES } from "./local.js";
 export { NODE_GROUPS, NODE_LEAVES } from "./node.js";
 export { PROJECT_GROUPS, PROJECT_LEAVES } from "./project.js";
+export type { GroupRow, LeafRow, TreeLeafKind, TreeOperation } from "./row.js";
 export { RUN_GROUPS, RUN_LEAVES } from "./run.js";
 export { SAFETY_GROUPS, SAFETY_LEAVES } from "./safety.js";
 export { SESSION_GROUPS, SESSION_LEAVES } from "./session.js";

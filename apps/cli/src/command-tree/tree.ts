@@ -1,10 +1,5 @@
 import { createHash } from "node:crypto";
 
-import type {
-  localNodeRequestPayloadSchema,
-  SessionAttachFrame,
-} from "@maiaos/sdk";
-
 import {
   APPROVAL_GROUPS,
   APPROVAL_LEAVES,
@@ -12,6 +7,8 @@ import {
   CONNECTION_LEAVES,
   EXECUTION_GROUPS,
   EXECUTION_LEAVES,
+  type GroupRow,
+  type LeafRow,
   LOCAL_GROUPS,
   LOCAL_LEAVES,
   NODE_GROUPS,
@@ -26,33 +23,11 @@ import {
   SESSION_LEAVES,
   TERMINAL_GROUPS,
   TERMINAL_LEAVES,
+  type TreeLeafKind,
+  type TreeOperation,
 } from "./features/index.js";
 
-/** A Node request method or stream operation a leaf calls. */
-export type TreeOperation =
-  | ReturnType<typeof localNodeRequestPayloadSchema.parse>["method"]
-  | SessionAttachFrame["operationId"];
-
-/**
- * How a leaf maps to operations, declared on the leaf: one operation by
- * default; `discriminant` leaves share one operation and fix a parameter;
- * `two-phase` leaves preview then confirm; `composite` leaves add local work
- * to their operations; `local` leaves call no Node operation.
- */
-export type TreeLeafKind =
-  "composite" | "discriminant" | "local" | "operation" | "two-phase";
-
-type LeafRow = readonly [
-  usage: string,
-  availability: 0 | 1,
-  operations: "" | readonly TreeOperation[] | TreeOperation,
-  summary: string,
-  extra?: {
-    readonly example?: string;
-    readonly kind?: Exclude<TreeLeafKind, "operation">;
-  },
-];
-type GroupRow = readonly [path: string, summary: string];
+export type { TreeLeafKind, TreeOperation } from "./features/index.js";
 
 export type TreeAvailability = "implemented" | "source_implemented_candidate";
 
@@ -87,7 +62,7 @@ const LEAVES: readonly LeafRow[] = [
   ...EXECUTION_LEAVES,
   ...SAFETY_LEAVES,
   ...LOCAL_LEAVES,
-] satisfies readonly LeafRow[];
+];
 
 const GROUPS: readonly GroupRow[] = [
   ...NODE_GROUPS,

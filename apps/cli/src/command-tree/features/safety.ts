@@ -1,13 +1,15 @@
+import type { GroupRow, LeafRow } from "./row.js";
+
 /** The safety fragment of the command tree: group summaries and leaves. */
 
-export const SAFETY_GROUPS = [
+export const SAFETY_GROUPS: readonly GroupRow[] = [
   ["hold", "Emergency holds on exact Projects and accounts."],
   ["receipt", "Outcomes of mutations by command ID."],
   ["context", "The Node or attached Session context."],
   ["port", "Advisory loopback port leases."],
-] as const;
+];
 
-export const SAFETY_LEAVES = [
+export const SAFETY_LEAVES: readonly LeafRow[] = [
   [
     "context show [--attached]",
     1,
@@ -85,4 +87,4 @@ export const SAFETY_LEAVES = [
     "hold.release.confirm",
     "Confirm a previewed hold release.",
   ],
-] as const;
+];
