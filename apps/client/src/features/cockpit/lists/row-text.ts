@@ -31,6 +31,17 @@ export const codeLabel = (code: string): string =>
 export const stateLabel = (state: PortfolioRow["state"]): string =>
   state === "waiting-approval" ? "Needs approval" : codeLabel(state);
 
+/** What a status reads from a row; runtime fields are absent elsewhere. */
+type StatusRow = Pick<OverviewRow, "reason" | "state"> &
+  Partial<Pick<OverviewRow, "health" | "turnRunning">>;
+
+/**
+ * A running Session whose live runtime is idle with no turn: its work
+ * finished, as the Node's runtime observation says.
+ */
+const finishedTurn = (row: StatusRow): boolean =>
+  row.state === "running" && row.health === "idle" && row.turnRunning === false;
+
 const ACTIVE_STATES: ReadonlySet<string> = new Set([
   "running",
   "starting",
@@ -42,22 +53,29 @@ const ACTIVE_STATES: ReadonlySet<string> = new Set([
  * needs a person, activity for what moves, a clock for what waits and a
  * check for what stopped.
  */
-export const rowGlyph = (
-  row: Pick<OverviewRow, "reason" | "state">,
-): IconGlyph => {
+export const rowGlyph = (row: StatusRow): IconGlyph => {
   if (row.reason !== undefined) return "circleAlert";
+  if (finishedTurn(row)) return "clock";
   if (ACTIVE_STATES.has(row.state)) return "activity";
   if (row.state === "idle") return "clock";
   return row.state === "stopped" ? "circleCheck" : "circleAlert";
 };
 
-/** An overview row's state word and tone: its attention reason, else its state. */
+/**
+ * An overview row's state word and tone: its attention reason, else its
+ * state, where a running Session whose runtime reports no turn reads Idle.
+ */
 export const overviewStatus = (
-  row: Pick<OverviewRow, "reason" | "state">,
-): { readonly label: string; readonly tone: BadgeTone } =>
-  row.reason === undefined
-    ? { label: stateLabel(row.state), tone: stateTone(row.state) }
-    : { label: attentionLabel(row.reason), tone: attentionTone(row.reason) };
+  row: StatusRow,
+): { readonly label: string; readonly tone: BadgeTone } => {
+  if (row.reason !== undefined)
+    return {
+      label: attentionLabel(row.reason),
+      tone: attentionTone(row.reason),
+    };
+  if (finishedTurn(row)) return { label: "Idle", tone: "neutral" };
+  return { label: stateLabel(row.state), tone: stateTone(row.state) };
+};
 
 /** An overview row's accessible name, in the triage lists' wording. */
 export const overviewLabel = (row: OverviewRow, selected: boolean): string =>

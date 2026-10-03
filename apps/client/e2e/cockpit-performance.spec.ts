@@ -241,8 +241,8 @@ test("@desktop cockpit stays responsive with 24 Workspaces, 96 Projects and 1,05
 }) => {
   test.setTimeout(120_000);
   const result = await measureFixture(page, "1x", SCALE_FIXTURE);
-  // One bounded index load: no per-row stream and no per-Project poll.
-  expect(result.reads["session.list"]).toBe(96);
+  // One bounded index load: whole-Node pages of 100, no read per Project.
+  expect(result.reads["session.list"]).toBe(11);
   expect(result.reads["session.observe"]).toBeLessThanOrEqual(2);
   expect(result.triageKeyMs.p95).toBeLessThan(100);
 });
@@ -252,6 +252,6 @@ test("@desktop cockpit stays responsive with the 2x fixture (48 / 192 / 2,112)",
 }) => {
   test.setTimeout(180_000);
   const result = await measureFixture(page, "2x", DOUBLE_FIXTURE);
-  expect(result.reads["session.list"]).toBe(192);
+  expect(result.reads["session.list"]).toBe(22);
   expect(result.triageKeyMs.p95).toBeLessThan(100);
 });

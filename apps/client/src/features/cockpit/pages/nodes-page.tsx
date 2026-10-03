@@ -1,28 +1,16 @@
 import { useMemo } from "react";
 
 import type { AppRoute } from "@maiaos/client-core/navigation";
-import type { NodeView } from "@maiaos/client-core/node-registry";
 import { View } from "@tamagui/core";
 
-import type { BadgeTone } from "../../../ui/atoms";
 import { ListRow } from "../../../ui/molecules";
 import { ListTemplate } from "../../shell";
 import { CockpitPage } from "../frame";
 import { useCockpitContext, usePageKeys } from "../provider";
 
-const NODES: AppRoute = { name: "nodes" };
+import { nodeHealth } from "./node-health";
 
-const HEALTH: Readonly<
-  Record<
-    NodeView["health"],
-    { readonly label: string; readonly tone: BadgeTone }
-  >
-> = {
-  offline: { label: "Offline", tone: "danger" },
-  ready: { label: "Connected", tone: "positive" },
-  stale: { label: "Not seen lately", tone: "warning" },
-  unknown: { label: "Checking…", tone: "neutral" },
-};
+const NODES: AppRoute = { name: "nodes" };
 
 /** `/nodes`: every Node this client can reach, with its health. */
 export function NodesPage() {
@@ -34,7 +22,7 @@ export function NodesPage() {
       <ListTemplate>
         <View gap="$space2" padding="$space1" role="list">
           {nodes.map((node) => {
-            const health = HEALTH[node.health];
+            const health = nodeHealth(node.health);
             const detail =
               node.kind === "local" ? "" : (node.lastFailure ?? "");
             return (

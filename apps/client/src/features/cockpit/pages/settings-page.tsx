@@ -8,11 +8,12 @@ import { router, useLocalSearchParams } from "expo-router";
 import { platformKeyboard } from "../../../platform";
 import { Button, Heading } from "../../../ui/atoms";
 import { ListRow } from "../../../ui/molecules";
-import { nodeStatusIndicatorModel, useNodeStatus } from "../../node-status";
 import { SplitTemplate, useDensity } from "../../shell";
 import { CockpitPage } from "../frame";
 import { ShortcutList } from "../overlays";
 import { useCockpitContext, usePageKeys } from "../provider";
+
+import { nodeHealth } from "./node-health";
 
 const SETTINGS: AppRoute = { name: "settings" };
 const NO_IDS: readonly string[] = [];
@@ -29,14 +30,13 @@ const sectionOf = (value: unknown): Section | undefined =>
   SECTIONS.find((section) => section.id === value)?.id;
 
 function NodeSection() {
-  const { navigation } = useCockpitContext();
-  const status = nodeStatusIndicatorModel(useNodeStatus());
+  const { navigation, nodes } = useCockpitContext();
+  const local = nodes.find((node) => node.kind === "local");
+  const status = nodeHealth(local?.health ?? "unknown");
   return (
     <View gap="$space3">
       <Text color="$foreground" fontSize="$body">
-        {status.detail === ""
-          ? status.label
-          : `${status.label} · ${status.detail}`}
+        {status.label}
       </Text>
       <View flexDirection="row" gap="$space2">
         <Button

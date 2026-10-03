@@ -111,7 +111,7 @@ const adoptWithSheets = async (page: Page, bring: Locator) => {
   // A declined sheet sends nothing and stops the batch.
   await Effect.runPromise(declineNextSheet(page));
   await bring.getByRole("button", { name: "Import 2" }).click();
-  await expect(bring.getByText(/Not sure it went through/u)).toBeVisible();
+  await expect(bring.getByText(/: Declined$/u)).toBeVisible();
   expect(await held(page)).toEqual(["session.adopt.confirm"]);
   expect(await callsOf(page, "session.adopt.confirm")).toEqual([]);
   await bring.getByRole("button", { name: "Import 2" }).click();

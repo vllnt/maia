@@ -34,6 +34,13 @@ void test("overview rows speak in the triage lists' words and label every code",
   } as const;
   assert.equal(overviewLabel(row, false), "Running: Backend, session_1");
   assert.deepEqual(overviewStatus(row), { label: "Running", tone: "positive" });
+  assert.deepEqual(
+    overviewStatus({ ...row, health: "idle", turnRunning: false }),
+    {
+      label: "Idle",
+      tone: "neutral",
+    },
+  );
   const stalled = { ...row, reason: "stalled" } as const;
   assert.equal(
     overviewLabel(stalled, true),
