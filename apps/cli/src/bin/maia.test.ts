@@ -66,9 +66,9 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // runners and formatters, two-phase leaves, doctor, completion and
 // suggestions add 16,080 packed bytes after the creation receipts; this review approves 16,200
 // more. Reviewed for references, folder defaults and Session titles (D-107):
-// the reference scope, typed call, rename leaf and list tables add 13,827
+// the reference scope, typed call, rename leaf and list tables add 14,101
 // packed bytes over the scope-first tree's 434,246; this review approves
-// 14,000 more.
+// 14,200 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -82,7 +82,7 @@ const APPROVED_PACKED_BYTES =
   12_500 +
   4200 +
   16_200 +
-  14_000;
+  14_200;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -117,9 +117,9 @@ const COMMAND_TREE_ENTRY_DELTA = 30;
 // twenty-one more modules, each with its declaration.
 const SCOPE_FIRST_TREE_ENTRY_DELTA = 42;
 // D-107: the reference scope (index, commands, resolver, tree and its index),
-// the typed call client and session rename: seven modules, each with its
-// declaration.
-const REFERENCE_ENTRY_DELTA = 14;
+// the typed call client, session rename and the command tree's placeholder
+// patterns: eight modules, each with its declaration.
+const REFERENCE_ENTRY_DELTA = 16;
 // EF2: the process runtime and its deferred Stdio reader (bootstrap/process,
 // bootstrap/stdio), the deferred CLI services (cli/services), the JSON
 // decoder and its deferred Schema half (command-line/json,
@@ -211,10 +211,10 @@ const EFFECT_ENTRY_DELTA = 12;
 // standalone bytes (1,344 left). The container index read (D-109) gives
 // 1,312,730 unpacked bytes and 836 more standalone bytes (508 left).
 // References, folder defaults, Session titles and list tables (D-107) give
-// 448,073 packed and 1,345,669 unpacked bytes and 6,116 more standalone
+// 448,347 packed and 1,346,554 unpacked bytes and 5,996 more standalone
 // bytes.
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 434_246;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_345_669;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_346_554;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -254,15 +254,15 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // 1,404 above that ceiling; 348 KiB leaves 1,668. Raised from 348 KiB for
 // references, folder defaults and Session titles (D-107): the resolver, the
 // typed call, the reference and rename leaves and list tables load on demand
-// but land in the one compressed bundle: 6,116 bytes, 5,608 above that
-// ceiling; 355 KiB leaves 1,560.
+// but land in the one compressed bundle: 5,996 bytes, 5,488 above that
+// ceiling; 355 KiB leaves 1,680.
 const STANDALONE_CEILING_BYTES = 355 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 361_960;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 361_840;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "26b9baa4f2ad626bb7e10cb30cb673a06474eabf5fd20f7d42a5b318787196c3";
+  "894b60cdb253984db4a3e2806c3ab46810e0874df3d7b0db56087dcd4c6962d8";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

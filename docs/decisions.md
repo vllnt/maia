@@ -2848,7 +2848,7 @@ coordinator`, and the Node admits the coordinator tool operations and
   wherever the Session is (lists, sibling workers in the same Project);
   this is the same owner's data and accepted. The typed call also checks a
   command's receipt targets the resource its request named. The
-  resolver, typed call, two leaves and list tables add 6,116 bytes to the
+  resolver, typed call, two leaves and list tables add 5,996 bytes to the
   standalone executable, so its ceiling rises from 348 to 355 KiB. A command
   without its required scope now asks the
   Node for a default, so it exits 69 instead of 64 when no Node runs.
