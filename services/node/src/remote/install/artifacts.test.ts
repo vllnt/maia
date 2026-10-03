@@ -27,11 +27,16 @@ const sha256 = (text: string) =>
 
 /** A release directory laid out as a linux-x64 build plus its worker package. */
 const makeRelease = async (
-  options: { readonly helper?: boolean; readonly helperDigest?: string } = {},
+  options: {
+    readonly cli?: boolean;
+    readonly helper?: boolean;
+    readonly helperDigest?: string;
+  } = {},
 ) => {
   const root = await mkdtemp(join(tmpdir(), "maia-release-"));
   roots.push(root);
   await writeFile(join(root, "maia-node.mjs"), "bundle");
+  if (options.cli ?? true) await writeFile(join(root, "maia.mjs"), "cli");
   await writeFile(join(root, "maia-process-host-linux-x64"), "helper");
   await writeFile(join(root, "node"), "runtime");
   const agent = join(root, "node_modules", "@maiaos", "agent");
@@ -85,7 +90,7 @@ const readError = (root: string) =>
   );
 
 describe("release artifacts", () => {
-  it("hashes the bundle, helper, runtime and worker package", async () => {
+  it("hashes the bundle, CLI, helper, runtime and worker package", async () => {
     const root = await makeRelease();
     const artifacts = await read(root);
     expect(artifacts.maiaVersion).toBe("0.1.0-canary.2");
@@ -95,6 +100,11 @@ describe("release artifacts", () => {
       sha256: sha256("bundle"),
     });
     expect(artifacts.runtime.sha256).toBe(sha256("runtime"));
+    expect(artifacts.cli).toEqual({
+      bytes: 3,
+      path: join(root, "maia.mjs"),
+      sha256: sha256("cli"),
+    });
     expect(artifacts.agent.files.map((file) => file.path)).toEqual(
       expect.arrayContaining([
         "package.json",
@@ -112,6 +122,15 @@ describe("release artifacts", () => {
       message: expect.stringContaining(
         "maia-process-host-linux-x64 does not match",
       ),
+    });
+  });
+
+  it("refuses a stage without the CLI worker MCP launches", async () => {
+    const root = await makeRelease({ cli: false });
+    expect(await readError(root)).toMatchObject({
+      code: "artifacts_invalid",
+      message:
+        "The release has no maia.mjs; stage apps/cli/dist/bin/maia.mjs beside maia-node.mjs.",
     });
   });
 

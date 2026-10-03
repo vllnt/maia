@@ -55,6 +55,10 @@ const ready = {
   method: "node.remote.install.preview",
   name: "vps",
   plan: {
+    cli: {
+      path: `${record.root}/versions/0.1.0-abcdefabcdef/bin/maia`,
+      sha256: "c".repeat(64),
+    },
     executorChanges: [],
     executors: [],
     keep: 3,

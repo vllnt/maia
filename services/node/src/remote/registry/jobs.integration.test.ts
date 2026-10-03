@@ -35,7 +35,7 @@ const LOCAL_KEYS = new Set([
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 
-/** A minimal linux-x64 stage: bundle, helper, manifest and the agent package. */
+/** A minimal linux-x64 stage: bundle, CLI, helper, manifest and the agent package. */
 const writeStage = async (directory: string): Promise<string> => {
   const agent = join(directory, "node_modules/@maiaos/agent");
   await mkdir(join(agent, "dist/managed-worker"), { recursive: true });
@@ -54,6 +54,7 @@ const writeStage = async (directory: string): Promise<string> => {
   const bundle = "console.log('bundle');\n";
   const helper = "helper\n";
   await writeFile(join(directory, "maia-node.mjs"), bundle);
+  await writeFile(join(directory, "maia.mjs"), "console.log('cli');\n");
   await writeFile(join(directory, "maia-process-host-linux-x64"), helper);
   const manifest = join(directory, "maia-node.release.json");
   await writeFile(

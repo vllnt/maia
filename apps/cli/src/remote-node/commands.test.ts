@@ -74,6 +74,10 @@ const ready = {
   method: "node.remote.install.preview",
   name: "vps-master",
   plan: {
+    cli: {
+      path: `${record.root}/versions/${record.releaseId}/bin/maia`,
+      sha256: "d".repeat(64),
+    },
     executorChanges: [],
     executors: record.executors,
     keep: 3,
@@ -176,6 +180,10 @@ void test("node add previews until the probe settles, confirms once and waits fo
   assert.match(
     result.stdout,
     /codex +\/home\/u\/\.nvm\/bin\/codex sha256:aaaaaaaaaaaa \(node \/home\/u\/\.nvm\/bin\/node\)/u,
+  );
+  assert.match(
+    result.stdout,
+    /maia +\/home\/u\/\.maia\/versions\/0\.1\.0-abcdefabcdef\/bin\/maia sha256:dddddddddddd \(worker MCP\)/u,
   );
   assert.match(result.stdout, /claude +unavailable: not found/u);
   assert.match(

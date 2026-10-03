@@ -149,7 +149,7 @@ describe("executor pins", () => {
   it("recovers the pinned directories from a unit PATH", () => {
     expect(
       pinnedDirectoriesFromPath(
-        `${NVM}/bin:/home/u/.maia/runtime/node-1/bin:/usr/local/bin:/usr/bin:/bin`,
+        `/home/u/.maia/versions/0.1.0-aaaaaaaaaaaa/bin:${NVM}/bin:/home/u/.maia/runtime/node-1/bin:/usr/local/bin:/usr/bin:/bin`,
         "/home/u/.maia",
       ),
     ).toEqual([`${NVM}/bin`]);

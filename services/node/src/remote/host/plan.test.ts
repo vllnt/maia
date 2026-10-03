@@ -15,7 +15,11 @@ import {
 
 const digest = (character: string) => character.repeat(64);
 
-const artifacts = (version = "0.0.0", bundle = "a"): ReleaseArtifacts => {
+const artifacts = (
+  version = "0.0.0",
+  bundle = "a",
+  cli = "f",
+): ReleaseArtifacts => {
   const files = [
     { bytes: 10, path: "dist/managed-worker/main.js", sha256: digest("d") },
   ];
@@ -31,6 +35,7 @@ const artifacts = (version = "0.0.0", bundle = "a"): ReleaseArtifacts => {
       path: "/build/maia-node.mjs",
       sha256: digest(bundle),
     },
+    cli: { bytes: 350_000, path: "/build/maia.mjs", sha256: digest(cli) },
     helper: {
       bytes: 60_000,
       path: "/build/maia-process-host-linux-x64",
@@ -70,6 +75,27 @@ describe("install plan", () => {
     expect(releaseIdFor(artifacts("0.0.0", "e"))).not.toBe(
       releaseIdFor(artifacts()),
     );
+    expect(releaseIdFor(artifacts("0.0.0", "a", "e"))).not.toBe(
+      releaseIdFor(artifacts()),
+    );
+  });
+
+  it("stages the CLI in the release's bin and puts it first on the unit's PATH", () => {
+    const plan = ready(supportedFacts({ root }));
+    const id = releaseIdFor(artifacts());
+    expect(plan.release.files.map(({ mode, name }) => [name, mode])).toEqual([
+      ["maia-node.mjs", "0600"],
+      ["maia-process-host-linux-x64", "0700"],
+      ["maia", "0700"],
+    ]);
+    expect(plan.release.cli).toEqual({
+      path: `${root}/versions/${id}/bin/maia`,
+      sha256: digest("f"),
+    });
+    expect(plan.service.environment).toContainEqual([
+      "PATH",
+      `${root}/versions/${id}/bin:${root}/runtime/node-cccccccccccc/bin:/usr/local/bin:/usr/bin:/bin`,
+    ]);
   });
 
   it("lays out a first install under the root and pins the unit to it", () => {
@@ -102,7 +128,9 @@ describe("install plan", () => {
       schema: "maia.remote-install/v1",
       unit: "maia-node-dev-s10.service",
     });
-    expect(plan.uploadBytes).toBe(3_000_000 + 60_000 + 10 + 126_000_000);
+    expect(plan.uploadBytes).toBe(
+      3_000_000 + 60_000 + 350_000 + 10 + 126_000_000,
+    );
   });
 
   it("uploads nothing again for the release that already runs", () => {
@@ -274,6 +302,22 @@ describe("rollback plan", () => {
     expect(rollback.service.execStart[1]).toBe(
       `${root}/versions/${first.manifest.active ?? ""}/maia-node.mjs`,
     );
+  });
+
+  it("puts the previous release's CLI on the PATH, never the one it leaves", () => {
+    const first = ready(supportedFacts({ root }));
+    const second = ready(installed(first.manifest), artifacts("0.1.0"));
+    const path = second.service.environment.find(([name]) => name === "PATH");
+    const facts = installed(second.manifest);
+    const rollback = planRollback({
+      ...facts,
+      unit: { ...facts.unit, path: path?.[1] ?? "" },
+    });
+    if (rollback._tag !== "Ready") throw new TypeError(rollback.message);
+    expect(rollback.service.environment).toContainEqual([
+      "PATH",
+      `${root}/versions/${first.manifest.active ?? ""}/bin:${root}/runtime/node-cccccccccccc/bin:/usr/local/bin:/usr/bin:/bin`,
+    ]);
   });
 
   it("refuses when the previous release is gone", () => {

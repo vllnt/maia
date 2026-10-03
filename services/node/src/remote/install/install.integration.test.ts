@@ -4,6 +4,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  realpath,
   rename,
   rm,
   symlink,
@@ -15,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { prepareWorkerMcp } from "../../harness/worker-mcp/index.js";
 import {
   type HostFacts,
   type InstallPlan,
@@ -46,6 +48,9 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const BIN = fileURLToPath(new URL("../../../dist/bin/", import.meta.url));
 const BUNDLE = join(BIN, "maia-node.mjs");
+const CLI = fileURLToPath(
+  new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
+);
 const PROFILE = "dev-test";
 const UNIT = "maia-node-dev-test.service";
 const ROOT = { kind: "home", segments: [".maia"] } as const;
@@ -91,10 +96,11 @@ const runWith = <TValue, TError>(
 
 const rootPath = () => join(home.home, ".maia");
 
-const artifactsWith = (helper: string) =>
+const artifactsWith = (helper: string, cli = CLI) =>
   Effect.all({
     agent: readAgentPackage(BUNDLE),
     bundle: hashFile(BUNDLE),
+    cli: hashFile(cli),
     helper: hashFile(helper),
     runtime: hashFile(process.execPath),
   }).pipe(Effect.map((files) => ({ ...files, maiaVersion })));
@@ -115,10 +121,10 @@ const factsNow = () =>
     ),
   );
 
-const planFor = (helper: string) =>
+const planFor = (helper: string, cli?: string) =>
   Effect.gen(function* () {
     const outcome = planInstall({
-      artifacts: yield* artifactsWith(helper),
+      artifacts: yield* artifactsWith(helper, cli),
       facts: yield* factsNow(),
       request: { host: "local", keepReleases: 2, profile: PROFILE },
     });
@@ -256,6 +262,14 @@ describe("remote install steps on a local host", () => {
         join(first.release.directory, "node_modules/@maiaos/agent"),
       ),
     ).toEqual(expect.arrayContaining(["README.md", "dist", "package.json"]));
+    const cli = join(first.release.directory, "bin", "maia");
+    expect(first.release.cli.path).toBe(cli);
+    expect(sha256(await readFile(cli))).toBe(first.release.cli.sha256);
+    const cliMode = await lstat(cli);
+    expect(cliMode.mode & 0o777).toBe(0o700);
+    expect(await readdir(join(first.release.directory, "bin"))).toEqual([
+      "maia",
+    ]);
     expect(await systemctlCalls()).toEqual([
       "--user daemon-reload",
       `--user is-enabled --quiet ${UNIT}`,
@@ -263,6 +277,34 @@ describe("remote install steps on a local host", () => {
       `--user restart ${UNIT}`,
     ]);
     expect(await readdir(rootPath())).not.toContain(".install-lock");
+  });
+
+  it("lets worker MCP launch the release's CLI from the unit's PATH alone", async () => {
+    const unit = await readFile(first.service.unitPath, "utf8");
+    const path = /^Environment=PATH=(.+)$/mu.exec(unit)?.[1] ?? "";
+    expect(path.split(":")[0]).toBe(join(first.release.directory, "bin"));
+    const worktree = join(home.home, "worktree");
+    await mkdir(join(worktree, "tmp"), { recursive: true });
+    const launch = await Effect.runPromise(
+      prepareWorkerMcp({
+        credential: {
+          ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
+          ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+        },
+        environment: { ["PATH"]: path },
+        temporaryDirectory: join(worktree, "tmp"),
+        worktree,
+      }),
+    );
+    // macOS reaches /tmp through a link; worker MCP pins canonical paths.
+    const canonical = (text: string) => text.replaceAll(home.home, realHome);
+    const realHome = await realpath(home.home);
+    expect(launch.args.slice(3)).toEqual([
+      canonical(path),
+      canonical(first.release.cli.path),
+      "mcp",
+      "--worker",
+    ]);
   });
 
   it("changes, uploads and restarts nothing on a second run", async () => {
@@ -435,6 +477,25 @@ describe("remote install steps on a local host", () => {
     );
     expect(error.detail).toContain("Another install holds");
     expect(await readdir(rootPath())).not.toContain(".install-lock");
+  });
+
+  it("refuses a release whose CLI reports another version", async () => {
+    const other = join(home.home, "maia-other");
+    await writeFile(
+      other,
+      '#!/usr/bin/env node\nconsole.log(JSON.stringify({ ok: true, result: { command: "version", name: "maia", version: "9.9.9" } }));\n',
+    );
+    const plan = await run(planFor(helperA, other));
+    const error = await run(
+      withInstallLock(lockOf(plan), (nonce) =>
+        uploadRelease(plan, nonce).pipe(
+          Effect.andThen(verifyRelease(plan, nonce)),
+        ),
+      ).pipe(Effect.flip),
+    );
+    expect(error.message).toBe(
+      `The installed bin/maia reports 9.9.9, not ${maiaVersion}.`,
+    );
   });
 
   it("removes nothing while systemd does not answer or the unit still runs", async () => {

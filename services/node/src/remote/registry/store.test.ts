@@ -17,6 +17,10 @@ const ACTOR = "actor_local_user";
 const PLAN_DIGEST = `sha256:${"c".repeat(64)}`;
 
 const plan: RemoteNodeInstallPlan = {
+  cli: {
+    path: "/home/u/.maia/versions/0.1.0-abcdefabcdef/bin/maia",
+    sha256: "c".repeat(64),
+  },
   executorChanges: [],
   executors: [
     {

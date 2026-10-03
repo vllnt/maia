@@ -12,6 +12,7 @@ import {
   BUNDLE_FILE,
   CHECKSUM_FILE,
   checksumLines,
+  CLI_FILE,
   type InstallPlan,
   type PlannedFile,
   RUNTIME_FILE,
@@ -293,14 +294,23 @@ const verifyPlaced = (input: CommitInput): readonly string[] => {
   ];
 };
 
+/** Where a release file lives once placed: the CLI goes under `bin/`, alone. */
+const placedPath = (name: string): string =>
+  name === CLI_FILE ? `bin/${CLI_FILE}` : name;
+
 const releaseCommit = (plan: InstallPlan): CommitInput => {
   const files = plan.release.files.map((file) => ({
-    path: file.name,
+    path: placedPath(file.name),
     sha256: file.sha256,
   }));
   requirePlainFiles(files);
+  const staging = stagingDirectory("versions", plan.release.id);
   return {
-    arrange: [],
+    arrange: [
+      `no_link ${staging}/bin`,
+      `mkdir -p ${staging}/bin`,
+      `mv -f ${staging}/${CLI_FILE} ${staging}/bin/${CLI_FILE}`,
+    ],
     checksums: checksumLines([
       ...files,
       ...plan.release.agent.files.map((file) => ({
@@ -336,13 +346,17 @@ const cleanEnvironment = (command: string): string =>
 /**
  * Records the release in the manifest, then moves verified staging
  * directories into place (or re-verifies the ones already there) and proves
- * the pinned runtime runs the bundle. Listing a directory before it exists
- * is harmless; a directory on disk that no manifest lists would not be.
+ * the pinned runtime runs the bundle and the CLI. Listing a directory before
+ * it exists is harmless; a directory on disk that no manifest lists would not be.
  */
 export const renderCommitScript = (
   step: LockedStep & { readonly plan: InstallPlan },
-): string =>
-  [
+): string => {
+  const runtime = shellQuote(
+    `${step.plan.runtime.directory}/bin/${RUNTIME_FILE}`,
+  );
+  const release = step.plan.release.directory;
+  return [
     ...lockedPrologue(step),
     ...writeManifest(step.plan.stagedManifest),
     ...[releaseCommit(step.plan), runtimeCommit(step.plan)].flatMap((input) => [
@@ -350,9 +364,13 @@ export const renderCommitScript = (
       ...placeStaging(input),
       ...verifyPlaced(input),
     ]),
-    `version=$(${cleanEnvironment(`${shellQuote(`${step.plan.runtime.directory}/bin/${RUNTIME_FILE}`)} ${shellQuote(`${step.plan.release.directory}/${BUNDLE_FILE}`)} --json version`)}) || fail "The pinned runtime cannot run the bundle."`,
+    `version=$(${cleanEnvironment(`${runtime} ${shellQuote(`${release}/${BUNDLE_FILE}`)} --json version`)}) || fail "The pinned runtime cannot run the bundle."`,
     `printf 'version=%s\\n' "$version"`,
+    // The CLI as worker MCP starts it, from a neutral cwd.
+    `cli=$(cd / && ${cleanEnvironment(`${runtime} ${shellQuote(`${release}/bin/${CLI_FILE}`)} --json version`)}) || fail "The pinned runtime cannot run bin/${CLI_FILE}."`,
+    `printf 'cli=%s\\n' "$cli"`,
   ].join("\n");
+};
 
 const activeRelease = (manifest: InstallManifest): InstalledRelease => {
   const release = manifest.releases.find(

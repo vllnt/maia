@@ -44,6 +44,7 @@ const readyPlan = (
     `  root     ${plan.root}  profile ${plan.profile}  unit ${plan.unitName}`,
     `  bridge   ${plan.launcherPath}`,
     `  PATH     ${plan.path}`,
+    `  maia     ${plan.cli.path} sha256:${plan.cli.sha256.slice(0, 12)} (worker MCP)`,
     ...plan.executors.map(executorLine),
     ...changeLines(plan),
     ...(plan.prune.releases.length === 0

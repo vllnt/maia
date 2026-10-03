@@ -24,6 +24,8 @@ export const MIN_KEEP_RELEASES = 2;
 const DISK_HEADROOM_BYTES = 256 * 1024 * 1024;
 
 export const BUNDLE_FILE = "maia-node.mjs";
+/** The release's `maia` CLI, under `bin/` so the unit's PATH can hold it alone. */
+export const CLI_FILE = "maia";
 export const HELPER_FILE = "maia-process-host-linux-x64";
 export const RUNTIME_FILE = "node";
 export const CHECKSUM_FILE = "SHA256SUMS";
@@ -59,6 +61,8 @@ export type AgentPackage = {
 export type ReleaseArtifacts = {
   readonly agent: AgentPackage;
   readonly bundle: ArtifactFile;
+  /** The CLI bundle worker MCP launches as `maia mcp --worker`. */
+  readonly cli: ArtifactFile;
   readonly helper: ArtifactFile;
   readonly maiaVersion: string;
   readonly runtime: ArtifactFile;
@@ -115,6 +119,8 @@ export type InstallPlan = {
   };
   readonly release: {
     readonly agent: AgentPackage;
+    /** Where the release's CLI lands: `bin/maia`, first on the unit's PATH. */
+    readonly cli: { readonly path: string; readonly sha256: string };
     readonly directory: string;
     readonly files: readonly PlannedFile[];
     readonly id: string;
@@ -165,6 +171,7 @@ export const releaseIdFor = (artifacts: ReleaseArtifacts): string =>
       artifacts.helper.sha256,
       artifacts.agent.sha256,
       artifacts.runtime.sha256,
+      artifacts.cli.sha256,
     ].join("\n"),
   ).slice(0, 12)}`;
 
@@ -199,11 +206,31 @@ export const serviceLocation = (input: {
 export const runtimeBinFor = (root: string, runtimeId: string): string =>
   `${root}/runtime/${runtimeId}/bin`;
 
+/** The release's own `bin/`: its `maia` CLI and nothing else. */
+export const releaseBinFor = (root: string, releaseId: string): string =>
+  `${root}/versions/${releaseId}/bin`;
+
 /**
- * The unit and launcher for one installed release; rollback reuses it. Its
- * PATH holds the pinned executor directories, the release's runtime and the
- * system directories, never the user's login PATH.
+ * The release's `bin/` first, so worker MCP launches the CLI of the running
+ * release, then the pinned executor directories, the release's runtime and
+ * the system directories, never the user's login PATH.
  */
+const unitPath = (input: {
+  readonly pathDirectories?: readonly string[];
+  readonly releaseId: string;
+  readonly root: string;
+  readonly runtimeId: string;
+}): string =>
+  [
+    ...new Set([
+      releaseBinFor(input.root, input.releaseId),
+      ...(input.pathDirectories ?? []),
+      runtimeBinFor(input.root, input.runtimeId),
+      ...SYSTEM_PATH,
+    ]),
+  ].join(":");
+
+/** The unit and launcher for one installed release; rollback reuses it. */
 export const serviceDefinition = (input: {
   readonly home: string;
   readonly pathDirectories?: readonly string[];
@@ -214,14 +241,11 @@ export const serviceDefinition = (input: {
 }): ServiceDefinition => {
   const location = serviceLocation(input);
   const runtimeBin = runtimeBinFor(input.root, input.runtimeId);
-  const path = [
-    ...new Set([...(input.pathDirectories ?? []), runtimeBin, ...SYSTEM_PATH]),
-  ].join(":");
   return {
     ...location,
     environment: [
       ["MAIA_HOME", input.root],
-      ["PATH", path],
+      ["PATH", unitPath(input)],
       ["XDG_RUNTIME_DIR", `${input.root}/run`],
       ["XDG_STATE_HOME", `${location.workingDirectory}/state`],
     ],
@@ -352,6 +376,7 @@ const PLAN_CHECKS = [
   "The host checks each uploaded file's SHA-256 before moving it into place.",
   "Activation re-checks every release and runtime file against its SHA256SUMS.",
   "The pinned runtime runs the bundle (maia-node --json version) and reports the release version.",
+  "The pinned runtime runs the release's bin/maia (maia --json version) and it reports the same version.",
   "Maia never overwrites a unit file without its header or a root without its manifest.",
   "The unit is active and its MainPID is the Node that answers node.status through the SSH bridge.",
   "node.status reports lifecycle ready and hard containment.",
@@ -371,6 +396,13 @@ const plannedFiles = (artifacts: ReleaseArtifacts): readonly PlannedFile[] => [
     name: HELPER_FILE,
     sha256: artifacts.helper.sha256,
     source: artifacts.helper.path,
+  },
+  {
+    bytes: artifacts.cli.bytes,
+    mode: "0700",
+    name: CLI_FILE,
+    sha256: artifacts.cli.sha256,
+    source: artifacts.cli.path,
   },
 ];
 
@@ -468,6 +500,10 @@ const releasePlan = (
   artifacts: ReleaseArtifacts,
 ): InstallPlan["release"] => ({
   agent: artifacts.agent,
+  cli: {
+    path: `${releaseBinFor(facts.root, identity.releaseId)}/${CLI_FILE}`,
+    sha256: artifacts.cli.sha256,
+  },
   directory: `${facts.root}/versions/${identity.releaseId}`,
   files: plannedFiles(artifacts),
   id: identity.releaseId,

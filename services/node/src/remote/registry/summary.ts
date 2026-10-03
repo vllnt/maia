@@ -81,6 +81,13 @@ const executorChanges = (
         ];
   });
 
+/** No change to report before this Node recorded an install. */
+const changesSince = (
+  recorded: RemoteNodeRecord | undefined,
+  executors: readonly RemoteNodeExecutor[],
+): RemoteNodeInstallPlan["executorChanges"] =>
+  recorded === undefined ? [] : executorChanges(recorded.executors, executors);
+
 const pathOf = (plan: InstallPlan): string =>
   plan.service.environment.find(([name]) => name === "PATH")?.[1] ?? "";
 
@@ -108,10 +115,8 @@ export const planSummary = (input: {
   const { uploadBytes } = plan;
   const executors = executorsOf(plan);
   return {
-    executorChanges:
-      recorded === undefined
-        ? []
-        : executorChanges(recorded.executors, executors),
+    cli: release.cli,
+    executorChanges: changesSince(recorded, executors),
     executors,
     keep,
     launcherPath: service.launcherPath,

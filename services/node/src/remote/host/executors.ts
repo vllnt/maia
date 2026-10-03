@@ -488,7 +488,7 @@ export const planExecutors = (
   };
 };
 
-/** The pinned directories a unit's PATH holds, without the runtime and system ones. */
+/** The pinned directories a unit's PATH holds, without the release, runtime and system ones. */
 export const pinnedDirectoriesFromPath = (
   path: string | undefined,
   root: string,
@@ -499,5 +499,6 @@ export const pinnedDirectoriesFromPath = (
       (directory) =>
         isPlainAbsolutePath(directory) &&
         !isSystem(directory) &&
-        !directory.startsWith(`${root}/runtime/`),
+        !directory.startsWith(`${root}/runtime/`) &&
+        !directory.startsWith(`${root}/versions/`),
     );

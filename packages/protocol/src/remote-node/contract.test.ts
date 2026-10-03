@@ -197,6 +197,10 @@ describe("remote Node operations", () => {
       method: "node.remote.install.preview",
       name: "vps",
       plan: {
+        cli: {
+          path: "/home/me/.maia/versions/0.1.0-abcdefabcdef/bin/maia",
+          sha256: "c".repeat(64),
+        },
         executorChanges: [],
         executors: [executor],
         keep: 3,

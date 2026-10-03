@@ -14,6 +14,7 @@ import { expect } from "vitest";
 import type { MakeExecutorRuntimes } from "../application/index.js";
 import { makeCodexExecutorRuntime } from "../harness/codex/index.js";
 import { WORKER_MCP_SERVER } from "../harness/worker-mcp/index.js";
+import { serviceDefinition } from "../remote/host/index.js";
 import { makeTestProcessResourceManager } from "../runtime/process/resource/index.js";
 
 import {
@@ -282,10 +283,57 @@ const codexOnPath =
       return (kind) => (kind === "codex-cli" ? codex : fakes(kind));
     });
 
-it.live.skipIf(
-  process.platform !== "linux" &&
-    !(process.platform === "darwin" && process.arch === "arm64"),
-)(
+/** Starts a coding Session on a Node whose PATH is `path`; returns its worker MCP config. */
+const workerMcpConfig = (root: string, path: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.writeFileString(
+      join(root, "codex.mjs"),
+      FAKE_CODEX_APP_SERVER_SOURCE,
+    );
+    yield* startFakeExecutorNode(root, codexOnPath(root, path, fs));
+    yield* setUpAsPerson(root);
+    const { workspaceId } = yield* projectAndWorkspace(root);
+    const created = (yield* cli(root, [
+      "session",
+      "create",
+      "--workspace",
+      workspaceId,
+      "--executor",
+      "codex-cli",
+      "--base",
+      "main",
+    ])) as {
+      readonly receipt: { readonly aggregateRevision: string };
+      readonly sessionId: string;
+    };
+    const started = (yield* cli(root, [
+      "session",
+      "start",
+      created.sessionId,
+      "--expected-revision",
+      created.receipt.aggregateRevision,
+      "--wait",
+    ])) as { readonly state: string };
+    expect(started.state).toBe("running");
+    const launches = (yield* fs.readFileString(
+      join(root, "codex.log.launches"),
+    ))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { readonly argv: string[] });
+    return launches
+      .at(-1)
+      ?.argv.find((argument) =>
+        argument.startsWith(`mcp_servers.${WORKER_MCP_SERVER}=`),
+      );
+  });
+
+const nativeHost =
+  process.platform === "linux" ||
+  (process.platform === "darwin" && process.arch === "arm64");
+
+it.live.skipIf(!nativeHost)(
   "a coding Session starts its worker MCP when the Node PATH names missing directories and a dangling node",
   () =>
     Effect.gen(function* () {
@@ -294,10 +342,6 @@ it.live.skipIf(
         directory: "/tmp",
         prefix: "maia-path-",
       });
-      yield* fs.writeFileString(
-        join(root, "codex.mjs"),
-        FAKE_CODEX_APP_SERVER_SOURCE,
-      );
       const bin = join(root, "bin");
       const owner = join(root, "owner-bin");
       yield* fs.makeDirectory(bin);
@@ -317,44 +361,50 @@ it.live.skipIf(
         "/usr/bin",
         "/bin",
       ].join(":");
-      yield* startFakeExecutorNode(root, codexOnPath(root, path, fs));
-      yield* setUpAsPerson(root);
-      const { workspaceId } = yield* projectAndWorkspace(root);
-      const created = (yield* cli(root, [
-        "session",
-        "create",
-        "--workspace",
-        workspaceId,
-        "--executor",
-        "codex-cli",
-        "--base",
-        "main",
-      ])) as {
-        readonly receipt: { readonly aggregateRevision: string };
-        readonly sessionId: string;
-      };
-      const started = (yield* cli(root, [
-        "session",
-        "start",
-        created.sessionId,
-        "--expected-revision",
-        created.receipt.aggregateRevision,
-        "--wait",
-      ])) as { readonly state: string };
-      expect(started.state).toBe("running");
-      const launches = (yield* fs.readFileString(
-        join(root, "codex.log.launches"),
-      ))
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as { readonly argv: string[] });
-      const config = launches
-        .at(-1)
-        ?.argv.find((argument) =>
-          argument.startsWith(`mcp_servers.${WORKER_MCP_SERVER}=`),
-        );
-      expect(config).toContain(
+      expect(yield* workerMcpConfig(root, path)).toContain(
         `${JSON.stringify(join(yield* fs.realPath(bin), "maia"))},"mcp","--worker"]`,
+      );
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  90_000,
+);
+
+it.live.skipIf(!nativeHost)(
+  "a remote install's unit PATH supplies the release's maia to worker MCP with no other CLI installed",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-unit-path-",
+      });
+      const releaseId = "0.0.0-0123456789ab";
+      const runtimeId = "node-0123456789ab";
+      const service = serviceDefinition({
+        home: root,
+        profile: "dogfood",
+        releaseId,
+        root,
+        runtimeId,
+      });
+      const path =
+        service.environment.find(([name]) => name === "PATH")?.[1] ?? "";
+      const release = join(root, "versions", releaseId, "bin");
+      yield* fs.makeDirectory(release, { recursive: true });
+      yield* fs.makeDirectory(join(root, "runtime", runtimeId, "bin"), {
+        recursive: true,
+      });
+      yield* fs.writeFileString(join(release, "maia"), "#!/bin/sh\nexit 0\n", {
+        mode: 0o700,
+      });
+      expect(path.split(":")).toEqual([
+        release,
+        join(root, "runtime", runtimeId, "bin"),
+        "/usr/local/bin",
+        "/usr/bin",
+        "/bin",
+      ]);
+      expect(yield* workerMcpConfig(root, path)).toContain(
+        `${JSON.stringify(join(yield* fs.realPath(release), "maia"))},"mcp","--worker"]`,
       );
     }).pipe(Effect.provide(interactionTestPlatform)),
   90_000,

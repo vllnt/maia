@@ -50,17 +50,21 @@ export type InstallReport = {
   readonly timings: InstallTimings;
 };
 
-const versionOutputSchema = Schema.fromJsonString(
-  Schema.Struct({
-    ok: Schema.Literal(true),
-    result: Schema.Struct({
-      command: Schema.Literal("version"),
-      name: Schema.Literal("maia-node"),
-      version: Schema.String,
+const versionOutputSchema = (name: "maia" | "maia-node") =>
+  Schema.fromJsonString(
+    Schema.Struct({
+      ok: Schema.Literal(true),
+      result: Schema.Struct({
+        command: Schema.Literal("version"),
+        name: Schema.Literal(name),
+        version: Schema.String,
+      }),
     }),
-  }),
-);
-const decodeVersionOutput = Schema.decodeUnknownOption(versionOutputSchema);
+  );
+const decodeVersionOutput = {
+  cli: Schema.decodeUnknownOption(versionOutputSchema("maia")),
+  node: Schema.decodeUnknownOption(versionOutputSchema("maia-node")),
+};
 
 type Upload = {
   readonly file: InstallPlan["runtime"]["file"];
@@ -115,22 +119,37 @@ export const uploadRelease = (plan: InstallPlan, nonce: string) =>
     ),
   );
 
+/** The version a `--json version` line reports, when it decodes. */
+const reportedVersion = (
+  decode: (typeof decodeVersionOutput)["cli"],
+  line: string | undefined,
+): string | undefined => Option.getOrUndefined(decode(line))?.result.version;
+
 /**
  * Moves the upload into place, records it in the staged manifest, and
- * proves the runtime runs this bundle.
+ * proves the runtime runs this bundle and its CLI at the release version.
  */
 export const verifyRelease = (plan: InstallPlan, nonce: string) =>
   runStep("Verify", renderCommitScript({ nonce, plan, root: plan.root })).pipe(
     Effect.flatMap((result) => {
-      const output = Option.getOrUndefined(
-        decodeVersionOutput(keyValues(result.stdout).get("version")),
-      );
-      return output?.result.version === plan.release.maiaVersion
+      const values = keyValues(result.stdout);
+      const expected = plan.release.maiaVersion;
+      const mismatch = [
+        [
+          "bundle",
+          reportedVersion(decodeVersionOutput.node, values.get("version")),
+        ],
+        [
+          "bin/maia",
+          reportedVersion(decodeVersionOutput.cli, values.get("cli")),
+        ],
+      ].find(([, version]) => version !== expected);
+      return mismatch === undefined
         ? Effect.void
         : Effect.fail(
             new RemoteInstallError({
               code: "step_failed",
-              message: `The installed bundle reports ${output?.result.version ?? "no version"}, not ${plan.release.maiaVersion}.`,
+              message: `The installed ${mismatch[0] ?? ""} reports ${mismatch[1] ?? "no version"}, not ${expected}.`,
             }),
           );
     }),

@@ -16,6 +16,8 @@ import {
 import { RemoteInstallError } from "./error.js";
 
 const BUNDLE_BASENAME = "maia-node.mjs";
+/** The `@maiaos/cli` build output, staged beside the Node bundle. */
+const CLI_BASENAME = "maia.mjs";
 const RELEASE_MANIFEST_SCHEMA = "maia.release-manifest/v1";
 const MAX_RELEASE_MANIFEST_BYTES = 1024 * 1024;
 const MAX_ARTIFACT_BYTES = 512 * 1024 * 1024;
@@ -217,9 +219,29 @@ export const readAgentPackage = (
   );
 
 /**
+ * The CLI worker MCP launches on the host. The host proves the runtime runs
+ * it at the release version before the release goes into place.
+ */
+const readCli = (path: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const present = yield* fileSystem
+      .exists(path)
+      .pipe(Effect.orElseSucceed(() => false));
+    return present
+      ? yield* hashFile(path)
+      : yield* Effect.fail(
+          invalid(
+            `The release has no ${CLI_BASENAME}; stage apps/cli/dist/bin/${CLI_BASENAME} beside ${BUNDLE_BASENAME}.`,
+          ),
+        );
+  });
+
+/**
  * Reads a Linux build's `maia-node.release.json` and the bundle and native
- * helper beside it, and checks both digests against the manifest. The host
- * later checks that the given Node.js runtime runs this bundle.
+ * helper beside it, and checks both digests against the manifest, then the
+ * CLI staged beside them. The host later checks that the given Node.js
+ * runtime runs the bundle and the CLI.
  */
 export const readReleaseArtifacts = (input: {
   readonly releaseManifest: string;
@@ -234,14 +256,15 @@ export const readReleaseArtifacts = (input: {
     const helperSha256 = yield* helperDigest(manifest);
     const directory = dirname(input.releaseManifest);
     const bundlePath = join(directory, BUNDLE_BASENAME);
-    const [bundle, helper, runtime, agent] = yield* Effect.all([
+    const [bundle, helper, runtime, agent, cli] = yield* Effect.all([
       hashExpected(bundlePath, manifest.application.sha256),
       hashExpected(join(directory, HELPER_FILE), helperSha256),
       hashFile(input.runtime),
       readAgentPackage(bundlePath),
+      readCli(join(directory, CLI_BASENAME)),
     ]);
     const maiaVersion = manifest.application.version;
-    return { agent, bundle, helper, maiaVersion, runtime };
+    return { agent, bundle, cli, helper, maiaVersion, runtime };
   }).pipe(
     Effect.catchTag("PlatformError", (error) =>
       Effect.fail(invalid(`Could not read the release: ${error.message}`)),

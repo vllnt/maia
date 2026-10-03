@@ -93,6 +93,8 @@ const executorChange = Schema.Struct({
 
 /** The install plan a person confirms; `planDigest` covers every detail of it. */
 export const remoteNodeInstallPlanEffectSchema = Schema.Struct({
+  /** The release's `maia` CLI worker MCP launches, first on the unit's PATH. */
+  cli: pinnedBinary,
   executorChanges: Schema.Array(executorChange).check(Schema.isMaxLength(2)),
   executors: Schema.Array(remoteNodeExecutorEffectSchema).check(
     Schema.isMaxLength(2),
@@ -101,7 +103,7 @@ export const remoteNodeInstallPlanEffectSchema = Schema.Struct({
   launcherPath: remoteNodePathEffectSchema,
   maiaVersion: text(64),
   mode: Schema.Literals(["install", "reinstall", "upgrade"]),
-  /** The unit's PATH: the pinned binaries' directories, the runtime, system directories. */
+  /** The unit's PATH: the release's bin, the pinned binaries' directories, the runtime, system directories. */
   path: text(4096),
   previousRelease: Schema.optional(remoteNodeReleaseIdEffectSchema),
   profile: remoteNodeProfileEffectSchema,

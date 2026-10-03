@@ -73,7 +73,7 @@ describe("bridge launcher", () => {
       `${MANAGED_HEADER}: the SSH stdio bridge to this Node.`,
       "unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT",
       "export MAIA_HOME='/home/ubuntu/.maia'",
-      "export PATH='/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin:/usr/local/bin:/usr/bin:/bin'",
+      "export PATH='/home/ubuntu/.maia/versions/0.0.0-0123456789ab/bin:/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin:/usr/local/bin:/usr/bin:/bin'",
       "export XDG_RUNTIME_DIR='/home/ubuntu/.maia/run'",
       "export XDG_STATE_HOME='/home/ubuntu/.maia/profiles/dev-s10/state'",
       "exec '/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin/node' '/home/ubuntu/.maia/versions/0.0.0-0123456789ab/maia-node.mjs' bridge --profile 'dev-s10'",
