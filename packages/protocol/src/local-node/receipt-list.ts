@@ -1,17 +1,23 @@
-import {
-  MAIA_FEATURE_OPERATIONS,
-  type MaiaFeatureOperationMethod,
-  type MaiaRegisteredFeatureOperation,
+import type {
+  MaiaFeatureOperationMethod,
+  MaiaRegisteredFeatureOperation,
 } from "../feature/index.js";
 
-import type { LocalNodeRequestMethod } from "./node-api/index.js";
+import {
+  LOCAL_NODE_REQUEST_METHODS,
+  type LocalNodeRequestMethod,
+} from "./node-api/index.js";
 
 /**
- * Methods without a feature descriptor that record a receipt under their own
- * method. A method leaves this list when its descriptor lands with
- * `policy.ownReceipt: true`.
+ * The methods `receipt.list` filters on: every method that records a receipt
+ * under its own method, sorted. TypeScript checks below that it holds each
+ * described method whose descriptor sets `policy.ownReceipt` and no other
+ * described method; the undescribed ones are the reviewed residual
+ * inventory. The list is static so the request schema, and every client that
+ * decodes it, does not carry the feature descriptors.
  */
-const UNDESCRIBED_RECEIPT_LIST_FILTER_METHODS = [
+export const RECEIPT_LIST_FILTER_METHODS = [
+  "approval.respond",
   "connection.capacity.set",
   "connection.create",
   "connection.gateway.create",
@@ -37,139 +43,98 @@ const UNDESCRIBED_RECEIPT_LIST_FILTER_METHODS = [
   "integration.remove.claude-code",
   "integration.remove.codex",
   "integration.remove.pi-rpc",
+  "interaction.cancel",
   "interaction.create",
+  "interaction.respond",
   "node.remote.install.confirm",
   "node.remote.remove.confirm",
+  "port.lease.acquire",
+  "port.lease.release",
+  "port.lease.renew",
   "project.context.record",
+  "project.create.confirm",
   "project.guard.confirm",
+  "project.register",
   "project.rename.confirm",
   "run.create",
   "run.dispatch.settle-terminal",
   "run.inbox.ack",
+  "run.ledger.create",
+  "run.ledger.task.dispatch",
+  "run.ledger.task.settle",
   "run.question.cancel",
   "run.question.open",
   "run.question.reply",
+  "session.adopt.confirm",
   "session.agent-permission.confirm",
+  "session.archive",
+  "session.create",
   "session.inbox.ack",
   "session.message.send",
+  "session.rename",
+  "session.resume",
   "session.spawn",
+  "session.start",
+  "session.stop",
+  "terminal.controller.acquire",
+  "terminal.controller.release",
   "terminal.controller.renew",
+  "terminal.controller.request",
+  "terminal.create",
+  "terminal.input.write",
   "terminal.mutation.reconcile",
   "terminal.observer.attach",
   "terminal.observer.detach",
+  "terminal.session.close",
   "terminal.session.delete",
+  "terminal.session.resize",
   "terminal.session.restart",
+  "terminal.session.signal",
+  "turn.interrupt",
+  "turn.send",
+  "voice.pi.relay",
   "workspace.execution.configure",
   "workspace.membership.attach",
   "workspace.repository.attach",
+  "workspace.select",
 ] as const satisfies readonly LocalNodeRequestMethod[];
-
-/**
- * Methods without a feature descriptor that record no receipt of their own.
- * System setup returns the connection.create and integration.apply receipts
- * it caused; voice managed confirmation returns the original turn.send
- * receipt. Neither is filterable under its own method.
- */
-const UNDESCRIBED_RECEIPT_LIST_NON_FILTER_METHODS = [
-  "container.create.preview",
-  "container.rename.preview",
-  "context.show",
-  "execution.catalog.get",
-  "execution.checkpoint.show",
-  "execution.placement.show",
-  "execution.relocation.plan",
-  "execution.relocation.show",
-  "execution.worktree.remove.plan",
-  "execution.worktree.status",
-  "harness.installed.list",
-  "hold.list",
-  "hold.place.preview",
-  "hold.release.preview",
-  "integration.plan.claude-code",
-  "integration.plan.codex",
-  "integration.plan.pi-rpc",
-  "integration.status.claude-code",
-  "integration.status.codex",
-  "integration.status.pi-rpc",
-  "monitor.bootstrap.create",
-  "node.remote.install.preview",
-  "node.remote.remove.preview",
-  "node.shutdown",
-  "project.context.list",
-  "project.context.show",
-  "project.guard.preview",
-  "project.rename.preview",
-  "provider.pool.list",
-  "run.inbox.check",
-  "runtime.probe",
-  "session.agent-permission.preview",
-  "session.inbox.check",
-  "terminal.observer.check",
-  "terminal.observer.resync",
-  "workspace.execution.show",
-] as const satisfies readonly LocalNodeRequestMethod[];
-
-type OwnReceiptOperation = Extract<
-  MaiaRegisteredFeatureOperation,
-  { readonly policy: { readonly ownReceipt: true } }
->;
-type OtherReceiptOperation = Extract<
-  MaiaRegisteredFeatureOperation,
-  { readonly policy: { readonly ownReceipt: false } }
->;
-type UndescribedMethod =
-  | (typeof UNDESCRIBED_RECEIPT_LIST_FILTER_METHODS)[number]
-  | (typeof UNDESCRIBED_RECEIPT_LIST_NON_FILTER_METHODS)[number];
 
 export type ReceiptListFilterMethod =
-  | (typeof UNDESCRIBED_RECEIPT_LIST_FILTER_METHODS)[number]
-  | OwnReceiptOperation["method"];
-type ReceiptListNonFilterMethod =
-  | (typeof UNDESCRIBED_RECEIPT_LIST_NON_FILTER_METHODS)[number]
-  | OtherReceiptOperation["method"];
-
-const isOwnReceiptOperation = (
-  operation: MaiaRegisteredFeatureOperation,
-): operation is OwnReceiptOperation => operation.policy.ownReceipt;
-const isOtherReceiptOperation = (
-  operation: MaiaRegisteredFeatureOperation,
-): operation is OtherReceiptOperation => !operation.policy.ownReceipt;
-
-/** The methods `receipt.list` filters on: every method that records its own receipt. */
-export const RECEIPT_LIST_FILTER_METHODS: readonly ReceiptListFilterMethod[] = [
-  ...MAIA_FEATURE_OPERATIONS.filter(isOwnReceiptOperation).map(
-    ({ method }) => method,
-  ),
-  ...UNDESCRIBED_RECEIPT_LIST_FILTER_METHODS,
-].toSorted();
-
-/** Every other method; `receipt.list` refuses a filter on them. */
-export const RECEIPT_LIST_NON_FILTER_METHODS: readonly ReceiptListNonFilterMethod[] =
-  [
-    ...MAIA_FEATURE_OPERATIONS.filter(isOtherReceiptOperation).map(
-      ({ method }) => method,
-    ),
-    ...UNDESCRIBED_RECEIPT_LIST_NON_FILTER_METHODS,
-  ].toSorted();
-
-type AssertExact<TLeft, TRight> = [TLeft] extends [TRight]
-  ? [TRight] extends [TLeft]
-    ? true
-    : never
-  : never;
-
-export const receiptListMethodCatalogIsPartitioned: AssertExact<
+  (typeof RECEIPT_LIST_FILTER_METHODS)[number];
+type ReceiptListNonFilterMethod = Exclude<
   LocalNodeRequestMethod,
-  ReceiptListFilterMethod | ReceiptListNonFilterMethod
-> = true;
-export const receiptListFilterIsDisjoint: [
-  Extract<ReceiptListFilterMethod, ReceiptListNonFilterMethod>,
+  ReceiptListFilterMethod
+>;
+
+const isNonFilterMethod = (
+  method: LocalNodeRequestMethod,
+): method is ReceiptListNonFilterMethod =>
+  !(RECEIPT_LIST_FILTER_METHODS as readonly string[]).includes(method);
+
+/**
+ * Every other method, in catalog order. System setup returns the
+ * connection.create and integration.apply receipts it caused; voice managed
+ * confirmation returns the original turn.send receipt. Neither is filterable
+ * under its own method, and `receipt.list` refuses a filter on them.
+ */
+export const RECEIPT_LIST_NON_FILTER_METHODS: readonly ReceiptListNonFilterMethod[] =
+  LOCAL_NODE_REQUEST_METHODS.filter(isNonFilterMethod);
+
+type OwnReceiptMethod = Extract<
+  MaiaRegisteredFeatureOperation,
+  { readonly policy: { readonly ownReceipt: true } }
+>["method"];
+type OtherReceiptMethod = Exclude<MaiaFeatureOperationMethod, OwnReceiptMethod>;
+
+/** Every described method that records its own receipt is filterable. */
+export const receiptListHasEveryOwnReceipt: [
+  Exclude<OwnReceiptMethod, ReceiptListFilterMethod>,
 ] extends [never]
   ? true
   : never = true;
-/** A described method never stays in an undescribed inventory. */
-export const receiptListInventoryIsUndescribed: [
-  Extract<MaiaFeatureOperationMethod, UndescribedMethod>,
+/** No described method that records no receipt of its own is filterable. */
+export const receiptListHasNoOtherReceipt: [
+  Extract<OtherReceiptMethod, ReceiptListFilterMethod>,
 ] extends [never]
   ? true
   : never = true;

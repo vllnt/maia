@@ -56,7 +56,8 @@ before it returns the client.
 - **Typed call.** `call(method, parameters, options)` serves every operation
   whose feature descriptor binds `sdk.operation: "call"` (today
   `reference.resolve` and `session.rename`; `LOCAL_NODE_CALL_METHODS` lists
-  them): parameters and results are typed from the protocol unions, the
+  them from a static table the type checker holds to the descriptors, so a
+  client does not bundle the feature registry): parameters and results are typed from the protocol unions, the
   payload is validated before sending, and the answer must name the method
   and, for a command, carry a receipt with the command ID sent. An
   unconfirmed command fails `outcome_unknown`. Such an operation has no

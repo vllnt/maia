@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
+import { MAIA_FEATURE_OPERATIONS } from "@maiaos/protocol/feature-registry";
 import { Effect } from "effect";
 
 import {
@@ -9,6 +10,8 @@ import {
   LOCAL_NODE_CALL_METHODS,
   MaiaClientError,
 } from "../index.js";
+
+import { LOCAL_NODE_CALL_COMMAND_METHODS } from "./call.js";
 
 const at = "2026-10-03T12:00:00.000Z";
 const session = {
@@ -139,8 +142,21 @@ void test("the typed call refuses another method's answer and invalid input", as
 });
 
 void test("the call-bound operations are the descriptors that bind the typed call", () => {
+  const bound = MAIA_FEATURE_OPERATIONS.filter(
+    ({ sdk }) => sdk.operation === "call",
+  );
   assert.deepEqual(LOCAL_NODE_CALL_METHODS, [
     "session.rename",
     "reference.resolve",
   ]);
+  assert.deepEqual(
+    LOCAL_NODE_CALL_METHODS,
+    bound.map(({ method }) => method),
+  );
+  assert.deepEqual(
+    LOCAL_NODE_CALL_COMMAND_METHODS,
+    bound
+      .filter(({ policy }) => policy.idempotency === "command-id")
+      .map(({ method }) => method),
+  );
 });

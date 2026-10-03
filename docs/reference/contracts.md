@@ -505,9 +505,11 @@ repeats the input with the digest and proof and returns `delivery` (`new` or
 `duplicate`) and a `CommandReceipt` (`schemaVersion: 1`;
 `packages/protocol/src/command-receipt`), retrievable with `receipt.get` and
 `receipt.list`. `receipt.list` filters on the methods that record a receipt
-under their own method: a described operation's `policy.ownReceipt`, plus a
-reviewed inventory of undescribed methods in
-`packages/protocol/src/local-node/receipt-list.ts`. Returning or reconciling
+under their own method, listed in
+`packages/protocol/src/local-node/receipt-list.ts`: a described operation is
+listed exactly when its `policy.ownReceipt` is true, which the type checker
+enforces, and the other entries are a reviewed inventory of undescribed
+methods. Returning or reconciling
 another operation's receipt (system setup, voice managed confirmation) does
 not make a method filterable. The generic contract below is the target.
 

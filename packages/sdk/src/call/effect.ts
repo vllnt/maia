@@ -3,7 +3,6 @@ import {
   type LocalNodeSuccessResult,
   localNodeSuccessResultSchema,
 } from "@maiaos/protocol";
-import { MAIA_FEATURE_OPERATIONS } from "@maiaos/protocol/feature-registry";
 import * as Effect from "effect/Effect";
 
 import {
@@ -12,18 +11,13 @@ import {
 } from "../request/effect.js";
 import { MaiaClientError } from "../request/index.js";
 
-import type {
-  LocalNodeCallMethod,
-  LocalNodeCallResult,
-  LocalNodeEffectCallClient,
+import {
+  LOCAL_NODE_CALL_COMMAND_METHODS,
+  LOCAL_NODE_CALL_METHODS,
+  type LocalNodeCallMethod,
+  type LocalNodeCallResult,
+  type LocalNodeEffectCallClient,
 } from "./call.js";
-
-/** The idempotency of each call-bound operation, read from its descriptor. */
-const CALL_IDEMPOTENCY: ReadonlyMap<string, string> = new Map(
-  MAIA_FEATURE_OPERATIONS.flatMap(({ method, policy, sdk }) =>
-    sdk.operation === "call" ? [[method, policy.idempotency] as const] : [],
-  ),
-);
 
 const isCallResult = <TMethod extends LocalNodeCallMethod>(
   result: LocalNodeSuccessResult,
@@ -88,20 +82,22 @@ export const makeCallOperation = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): LocalNodeEffectCallClient<MaiaClientError | TError> => ({
   call: (method, parameters, options) => {
-    const idempotency = CALL_IDEMPOTENCY.get(method);
     const payload = localNodeRequestPayloadSchema.safeParse({
       method,
       parameters,
     });
     if (!payload.success)
       return Effect.fail(invalidCall(method, payload.error));
-    if (idempotency === undefined) return Effect.fail(invalidCall(method));
+    if (!LOCAL_NODE_CALL_METHODS.includes(method))
+      return Effect.fail(invalidCall(method));
     const effect = request(
       payload.data,
       { parse: (value) => parseCallResult(method, parameters, value) },
       options,
     );
-    return idempotency === "command-id"
+    return (LOCAL_NODE_CALL_COMMAND_METHODS as readonly string[]).includes(
+      method,
+    )
       ? verifiedMutation(effect, options)
       : effect;
   },
