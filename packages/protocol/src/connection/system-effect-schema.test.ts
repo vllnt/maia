@@ -75,6 +75,12 @@ const receipt = (method: string, target: { id: string; type: string }) => ({
   updatedAt: "2026-10-02T10:00:00.000Z",
 });
 
+const parseCodex = (item: unknown) =>
+  detectResult.parse({
+    executors: [claude, item],
+    method: "connection.detect",
+  });
+
 const parseClaude = (item: unknown) =>
   detectResult.parse({
     executors: [item, codex],
@@ -93,6 +99,26 @@ describe("connection.detect", () => {
       detectResult.parse({
         ...value,
         executors: [{ ...claude, email: "person@example.com" }, codex],
+      }),
+    ).toThrow();
+  });
+
+  it("carries a worker prompt check for an installed Codex alone", () => {
+    expect(
+      ["ok", "failed", "inconclusive"].map(
+        (workerPrompt) =>
+          parseCodex({ ...codex, workerPrompt }).executors[1].workerPrompt,
+      ),
+    ).toEqual(["ok", "failed", "inconclusive"]);
+    expect(() => parseCodex({ ...codex, workerPrompt: "passed" })).toThrow();
+    expect(() => parseClaude({ ...claude, workerPrompt: "ok" })).toThrow();
+    expect(() =>
+      parseCodex({
+        auth: "unknown",
+        binary: { found: false },
+        executableApproved: false,
+        executor: "codex-cli",
+        workerPrompt: "ok",
       }),
     ).toThrow();
   });

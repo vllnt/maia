@@ -59,6 +59,34 @@ const hasAccount = (
       connection.executor === item.executor && connection.state === "enabled",
   );
 
+/**
+ * The Node's render of Codex's prompt with the worker keys (D-105): a Codex
+ * that ignores them sends every worker its Skills list again.
+ */
+const workerPromptChecks = (
+  item: DetectedExecutor,
+  version: string | undefined,
+): readonly DoctorCheck[] => {
+  const code = `${item.executor}.worker-prompt`;
+  switch (item.workerPrompt) {
+    case undefined:
+      return [];
+    case "ok":
+      return [{ code, ok: true }];
+    case "inconclusive":
+      return [{ code, detail: "probe inconclusive", ok: true }];
+    case "failed":
+      return [
+        {
+          code,
+          detail: `skills.* keys no longer honored by ${version === undefined ? "this Codex" : `Codex ${version}`}`,
+          next: "update Maia",
+          ok: false,
+        },
+      ];
+  }
+};
+
 const vendorChecks = (
   item: DetectedExecutor,
   connections: ConnectionListResult | undefined,
@@ -77,7 +105,12 @@ const vendorChecks = (
       next: `maia integration plan ${integration}`,
       ok: item.executableApproved,
     },
-  ].map((check) => (check.ok ? { code: check.code, ok: true } : check));
+    ...workerPromptChecks(item, item.binary.version),
+  ].map((check) =>
+    check.ok && check.detail === undefined
+      ? { code: check.code, ok: true }
+      : check,
+  );
 };
 
 const nodeChecks = (

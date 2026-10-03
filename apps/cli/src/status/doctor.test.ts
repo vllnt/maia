@@ -137,3 +137,61 @@ void test("doctor names the next command for each failure, and stops at an unrea
     ["node", false],
   ]);
 });
+
+/** A doctor run whose Node reports this Codex worker prompt check. */
+const withPrompt = (
+  workerPrompt?: ConnectionDetectResult["executors"][number]["workerPrompt"],
+  version?: string,
+) =>
+  run(
+    {
+      detectConnections: () =>
+        Effect.succeed({
+          ok: true,
+          value: detected(
+            codex({
+              binary: {
+                found: true,
+                onNodePath: true,
+                path: "/usr/local/bin/codex",
+                ...(version === undefined ? {} : { version }),
+              },
+              connection: {
+                connectionId: "connection_01",
+                name: "codex",
+                state: "enabled",
+              },
+              ...(workerPrompt === undefined ? {} : { workerPrompt }),
+            }),
+          ),
+        }),
+      listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+      readStatus: () => Effect.succeed(NODE_STATUS),
+    },
+    ["doctor"],
+  );
+
+void test("doctor shows the Node's Codex worker prompt check and fails when the keys stop working", async () => {
+  const ok = await withPrompt("ok", "0.160.0");
+  assert.equal(ok.code, 0);
+  assert.match(ok.stdout, /codex-cli\.worker-prompt: ok\n/u);
+
+  const inconclusive = await withPrompt("inconclusive", "0.160.0");
+  assert.equal(inconclusive.code, 0);
+  assert.match(
+    inconclusive.stdout,
+    /codex-cli\.worker-prompt: ok \(probe inconclusive\)\n/u,
+  );
+
+  const failed = await withPrompt("failed", "0.161.0");
+  assert.equal(failed.code, 70);
+  assert.match(
+    failed.stdout,
+    /codex-cli\.worker-prompt: failed \(skills\.\* keys no longer honored by Codex 0\.161\.0\); next: update Maia\n/u,
+  );
+  const unversioned = await withPrompt("failed");
+  assert.match(unversioned.stdout, /honored by this Codex\)/u);
+
+  const older = await withPrompt();
+  assert.doesNotMatch(older.stdout, /worker-prompt/u);
+});
