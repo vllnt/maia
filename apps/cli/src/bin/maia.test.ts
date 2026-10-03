@@ -219,9 +219,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // `maia mcp` still needs every descriptor for its coordinator tools.
 // Session task start failures, the setup cap note and archiving a Session
 // without a worktree give 1,350,004 unpacked bytes and 196 more standalone
-// bytes (864 left).
+// bytes (864 left). Reading the container index limit through the shared
+// page-size reader gives 1,349,720 unpacked bytes and 132 more standalone
+// bytes (732 left).
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 434_246;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_350_004;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_349_720;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -267,9 +269,9 @@ const STANDALONE_CEILING_BYTES = 355 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 362_656;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 362_788;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "d753c251c574d908f463b1135a45b2b4f392f18cae4664a58a6f538d112ebd47";
+  "d6be2e1c50c0f977760c9c8e043eeb0c82c4dbba9c135db99f2ce0ed8548a3d9";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
