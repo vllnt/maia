@@ -419,7 +419,7 @@ live item stream (S12b).
 #### Approvals and worker questions
 
 What running workers wait on a person for (S1, S4b;
-[decision](../decisions.md#d-083)).
+[decision](../decisions.md#d-086)).
 
 ```text
 … approvals list [--session <session-id>] [--all] [--limit <1..50>]

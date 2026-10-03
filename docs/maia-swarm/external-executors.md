@@ -459,7 +459,7 @@ its own worker's request ([approvals](#approvals-and-worker-questions)).
 
 ## Approvals and worker questions
 
-Status: source candidate (S1, S4b, [decision](../decisions.md#d-083)).
+Status: source candidate (S1, S4b, [decision](../decisions.md#d-086)).
 
 - **Who asks.** A reading Session never asks: its profile denies writes
   outright. A coding Session asks for what its profile denies. Codex runs
