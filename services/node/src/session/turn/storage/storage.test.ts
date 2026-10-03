@@ -711,14 +711,18 @@ describe("durable session turns", () => {
     const shown = [
       "failure_code = 'runtime-'",
       "failure_message = NULL",
+      "failure_code = NULL",
     ].flatMap((change) => {
       database
-        .prepare(`UPDATE session_turns SET ${change} WHERE turn_id = ?`)
+        .prepare(
+          `UPDATE session_turns SET failure_code = 'runtime_failed',
+            failure_message = 'Codex failed.', ${change} WHERE turn_id = ?`,
+        )
         .run(turn.id);
       return [showTurn(database, turn.id).turn, readTurn(database, turn.id)];
     });
 
-    expect(shown).toHaveLength(4);
+    expect(shown).toHaveLength(6);
     shown.forEach((read) => {
       expect(read).toMatchObject({
         failureReason: "runtime_failed",

@@ -103,10 +103,11 @@ export const listSessions = (
     .all(...clauses.flatMap((clause) => clause.values), limit + 1)
     .map(decodeSessionRow);
   const visible = rows.slice(0, limit);
+  const noteFailures = noteSessionFailures(database);
   const last = visible.at(-1);
   return sessionListResultSchema.parse({
     items: visible.map((row) =>
-      projectStoredSession(sessionFromRow(row, noteSessionFailures(database))),
+      projectStoredSession(sessionFromRow(row, noteFailures)),
     ),
     method: "session.list",
     ...(rows.length > limit && last !== undefined

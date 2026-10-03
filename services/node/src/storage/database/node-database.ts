@@ -2012,20 +2012,24 @@ const makeContextOperations = (
   ...makeLiveTerminalStorageOperations(database, semaphore),
 });
 
+const UNREADABLE_FAILURE_EVENTS = {
+  session: {
+    event: "maia.node.session_failure_unreadable",
+    field: "sessionId",
+  },
+  turn: { event: "maia.node.turn_failure_unreadable", field: "turnId" },
+} as const;
+
 /**
  * Every Session or turn read, public or inside a write, drops a stored
  * failure the protocol cannot carry and warns once per record.
  */
-const logUnreadableFailures = (database: DatabaseSync) =>
+const registerUnreadableFailureReporter = (database: DatabaseSync) =>
   Effect.map(Effect.context(), (services) => {
     const run = Effect.runForkWith(services);
     reportUnreadableFailures(database, ({ id, kind }) => {
-      run(
-        Effect.logWarning(
-          `maia.node.${kind}_failure_unreadable`,
-          new Map([[`${kind}Id`, id]]),
-        ),
-      );
+      const { event, field } = UNREADABLE_FAILURE_EVENTS[kind];
+      run(Effect.logWarning(event, new Map([[field, id]])));
     });
   });
 
@@ -2035,7 +2039,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   schemaVersion: number,
 ) {
   const semaphore = yield* Semaphore.make(1);
-  yield* logUnreadableFailures(database);
+  yield* registerUnreadableFailureReporter(database);
   yield* recoverNodeRuntimeStorage(database, schemaVersion);
   const observation = yield* acquireObservationCommits(database);
   return {

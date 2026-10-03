@@ -23,6 +23,13 @@ import {
   sessionStartRequestDigest,
 } from "../../session/storage/record/index.js";
 import {
+  claimNextQueuedTurn,
+  failTurn,
+  markTurnRunning,
+  sendTurn,
+  turnSendRequestDigest,
+} from "../../session/turn/storage/index.js";
+import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
 } from "../../testing/database.js";
@@ -1944,7 +1951,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     await release(recovered);
   });
 
-  it("warns once per Session whose stored failure it cannot read, however it reads it", async () => {
+  it("warns once per Session or turn whose stored failure it cannot read, however it reads it", async () => {
     const paths = await makePaths();
     const messages: unknown[] = [];
     const logger = Logger.make(({ message }) => {
@@ -2014,6 +2021,37 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
       },
       "2026-08-10T08:00:03.000Z",
     );
+    const turnParameters = {
+      commandId: "command_unreadable_turn",
+      expectedRevision: "3",
+      input: { text: "Prompt", type: "text" },
+      sessionId,
+    } as const;
+    const turnId = sendTurn(
+      seeding,
+      {
+        actorId,
+        parameters: turnParameters,
+        requestDigest: turnSendRequestDigest(turnParameters),
+      },
+      "2026-08-10T08:00:04.000Z",
+    ).turn.id;
+    claimNextQueuedTurn(seeding, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      seeding,
+      { runtimeTurnId: "runtime_turn_unreadable", turnId },
+      "2026-08-10T08:00:06.000Z",
+    );
+    failTurn(
+      seeding,
+      {
+        failure: { code: "runtime_failed", message: "Codex failed." },
+        reason: "runtime_failed",
+        state: "failed",
+        turnId,
+      },
+      "2026-08-10T08:00:07.000Z",
+    );
     failSessionActivation(
       seeding,
       {
@@ -2021,13 +2059,18 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
         reason: "runtime_exited",
         sessionId,
       },
-      "2026-08-10T08:00:05.000Z",
+      "2026-08-10T08:00:08.000Z",
     );
     seeding
       .prepare(
         "UPDATE session_runtime_activations SET failure_code = 'runtime-' WHERE session_id = ?",
       )
       .run(sessionId);
+    seeding
+      .prepare(
+        "UPDATE session_turns SET failure_code = 'runtime-' WHERE turn_id = ?",
+      )
+      .run(turnId);
     seeding.close();
 
     const reads = await Effect.runPromise(
@@ -2035,6 +2078,8 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
         resource.showSession(sessionId),
         resource.showSession(sessionId),
         resource.listSessions({}),
+        resource.showTurn(turnId),
+        resource.showTurn(turnId),
       ]),
     );
 
@@ -2042,12 +2087,15 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
       "session.show",
       "session.show",
       "session.list",
+      "turn.show",
+      "turn.show",
     ]);
     expect(messages).toEqual([
       [
         "maia.node.session_failure_unreadable",
         new Map([["sessionId", sessionId]]),
       ],
+      ["maia.node.turn_failure_unreadable", new Map([["turnId", turnId]])],
     ]);
     await release(resource);
   });
