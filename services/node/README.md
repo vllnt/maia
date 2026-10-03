@@ -136,7 +136,9 @@ also points at a canary build.
   list Sessions only in the credential's Project, before pagination; an
   explicit other Project is refused. Human and external-coordinator lists
   retain whole-Node visibility ([D-092](../../docs/decisions.md#d-092)). The Linux
-  helper denies worker trees reads of the runtime directory and auth file.
+  helper denies Claude Code trees reads of the runtime directory and auth
+  file; Codex's profile denies them to Codex commands
+  ([D-110](../../docs/decisions.md#d-110)).
   `session-guard/` keeps each Session's role, parent and depth and the
   per-Project depth, live-children, messages-per-minute and
   leases-per-Session limits (`project.guard.*`), checked in the write that

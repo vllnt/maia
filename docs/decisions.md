@@ -376,7 +376,8 @@ release and compatibility (D-042–D-044, D-072, D-080, D-085, D-112); telemetry
   hostile worker can still read the user's files and reach user services.
   Full isolation needs a per-executor filesystem allowlist and a separate
   account (not in v1). Source candidate.
-- **Links:** [Linux process host](./maia-swarm/external-executors.md#linux-process-host).
+- **Links:** [Linux process host](./maia-swarm/external-executors.md#linux-process-host);
+  Codex trees amended by [D-110](#d-110).
 
 <a id="d-020"></a>
 
@@ -2972,6 +2973,62 @@ worktree add`) has no default yet.
 - **Links:** [Workspace hierarchy](./clients/workspace-hierarchy-delivery.md),
   [client architecture](./clients/architecture.md), [D-012](#d-012),
   [D-102](#d-102), [D-106](#d-106).
+
+<a id="d-110"></a>
+
+## D-110 A Codex tree on Linux runs its own sandbox, and its profile carries Maia's read denials (2026-10-03) — status: accepted
+
+- **Decision:** amends D-019 and S18a for Codex Session trees. The Linux
+  process host takes a `vendor-sandbox` filesystem mode
+  (`MAIA_PROCESS_HOST_FILESYSTEM`), which the process manager selects for
+  the `codex-session` owner: the tree's Landlock domain handles no
+  filesystem right and keeps the signal and abstract socket scoping; its
+  cgroup, limits, `cgroup.kill`, seccomp filter, `no_new_privs` and the
+  once-a-second containment check are unchanged. The mode refuses read
+  denials (`filesystem_mode_invalid`). The Node writes the runtime directory
+  and the Maia auth file into Codex's `maia-read` and `maia-write` profiles
+  as `deny` entries on every platform, which hold even beneath a granted
+  folder, and on Linux grants the profile read access to Codex's own program
+  (the `@openai` scope folder of the npm package, or the approved binary).
+  Claude Code and other trees keep Maia's Landlock filesystem rules.
+- **Why:** the remote swarm smoke found every Codex Session on a Linux Node
+  failing at `thread/start`: Codex confines its commands with bubblewrap,
+  which makes the root mount a slave in a new mount namespace, and Landlock
+  refuses any mount change inside a domain that handles filesystem access
+  (`bwrap: Failed to make / slave`). A domain with only scoping lets
+  bubblewrap run, inside the helper's seccomp filter and cgroup too. Codex
+  0.157 then runs its program again inside bubblewrap and does not add it to
+  a profile that denies the root, so commands failed until the profile
+  granted it.
+- **Rejected:** Codex's `use_legacy_landlock` feature (0.157 refuses it for
+  any profile with restricted reads: "filesystem-restricted execution
+  requires bubblewrap"); dropping Codex's restricted reads on Linux (a worker
+  could read every file of the user's, which Maia's Landlock never stopped);
+  a mount namespace of the helper's own to keep `/sys` read-only (needs user
+  namespaces with capabilities, which Ubuntu's AppArmor withholds from
+  unconfined programs); refusing Codex on Linux, the interim guard this
+  replaces.
+- **Consequences:** inside a Codex tree, Maia no longer enforces the `/sys`
+  write denial or the read denials itself. Codex's sandbox does, for every
+  command the model runs (no `/sys`, no network, reads and writes as the
+  profile grants), and that is where a model-driven escape would start; the
+  app-server process, the worker MCP server it starts and anything Codex runs
+  outside its sandbox are trusted as the approved vendor binary, as in
+  macOS's cooperative tier. Such a process could raise its own cgroup's
+  limits or move a process out of the tree: the containment check fails the
+  run when the limits or the leader's cgroup change, but a descendant moved
+  to a sibling cgroup escapes `cgroup.kill` unseen. Whether a user's Codex
+  `allow` rules run a command outside the sandbox (D-101) now matters on
+  Linux too; it is still unverified. Claude Code on Linux uses bubblewrap
+  for its Bash sandbox as well and is not covered (no real run, by rule).
+  The Linux host checks add bubblewrap runs in both modes (refused by
+  default, running in `vendor-sandbox`), the scoping a `vendor-sandbox` tree
+  keeps, and the refused mode combinations; the macOS decoy qualification
+  adds a decoy auth file beneath the worktree that only the `deny` entry
+  keeps unreadable.
+- **Links:** [Linux process host](./maia-swarm/external-executors.md#linux-process-host),
+  [worker credential](./maia-swarm/external-executors.md#session-bound-worker-credential),
+  [D-019](#d-019), [D-101](#d-101).
 
 <a id="d-113"></a>
 

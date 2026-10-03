@@ -262,7 +262,11 @@ reaches the Node only with its own credential, never the operator's bearer.
   `/tmp`. The hostile `read-denial` target tries the files directly, by
   hard link, symbolic link, `O_PATH` reopen, rename and `/proc/self/root`,
   and reads none of them. Managed Pi workers (paused, S23) get no read
-  denial.
+  denial. Codex trees get none either: Codex's own bubblewrap sandbox cannot
+  start inside Landlock filesystem rules, so the Node writes both paths into
+  Codex's `maia-read` and `maia-write` profiles as `deny` entries, on every
+  platform, and they hold even beneath a granted folder
+  ([decision](../decisions.md#d-110)).
 - **macOS:** no such denial exists. A worker running as the same user can
   read the runtime directory and the auth file unless its vendor sandbox
   stops it (Codex `maia-read` denies reads outside the worktree; Claude's
@@ -356,6 +360,12 @@ A coding Session (S5) writes code in a worktree of its own
     worker's commands through `shell_environment_policy.set`, never the
     app-server's own environment, so Codex's Git outside the profile never
     reads a file the worker can write.
+  - On Linux, Codex's own program, read: the `@openai` scope folder of the
+    npm package (or the approved binary itself), because Codex's sandbox
+    starts the program again inside bubblewrap
+    ([decision](../decisions.md#d-110)). Both profiles, reading and coding,
+    get this grant, and both deny the Node's runtime directory and the Maia
+    auth file even beneath a granted folder.
 - Known limit (cooperative tier): Claude's own file tools run in the Claude
   process, outside its sandbox; the guard decides on the path as it is when
   the call arrives, so a worker that swaps in a link between that check and
@@ -769,9 +779,26 @@ confines each target before it runs:
   as `target_exec_failed`, not as an exit.
 - Landlock signal scoping needs Linux 6.12 or later; on an older kernel the
   helper refuses every launch with `landlock_unavailable`.
+- A Codex Session tree runs in the `vendor-sandbox` filesystem mode
+  ([decision](../decisions.md#d-110)): Codex confines each command it runs
+  with bubblewrap, which must change the mount topology, and Landlock
+  forbids that inside a domain that handles filesystem access. Its domain
+  keeps the signal and abstract socket scoping and handles no filesystem
+  right; the cgroup, limits, seccomp filter and containment check stay. The
+  `/sys` write denial and the read denials then rest on Codex's own profile
+  for every command the model runs; the app-server, the worker MCP server
+  and anything Codex runs outside its sandbox are trusted as the approved
+  binary. The mode refuses read denials (`filesystem_mode_invalid`). On
+  Linux the profile also grants read access to Codex's own program, which
+  its sandbox starts again inside bubblewrap.
 
-`services/node/native/process-host/testing/run-linux-host-checks.sh` runs 21
-lifecycle scenarios on the release and AddressSanitizer builds. Its hostile
+`services/node/native/process-host/testing/run-linux-host-checks.sh` runs 26
+lifecycle scenarios on the release and AddressSanitizer builds, five of them
+for the `vendor-sandbox` mode: bubblewrap (`/usr/bin/bwrap`, skipped where it
+is not installed) fails to start its sandbox by default and runs in that
+mode, a target in it still cannot signal or weaken its helper, open its
+pipes, `clone3` into another cgroup or reach an outside abstract socket, and
+the helper refuses an unknown mode and the mode with read denials. Its hostile
 `breakout` target tries to raise its limits, create a sibling cgroup, move
 itself out, `clone3` into another cgroup, signal or `prlimit` its helper, open
 the helper's pipes, reach an outside abstract socket and `chmod` its kill
@@ -792,10 +819,11 @@ switch; every attempt is refused and termination still proves cleanup.
   their cgroup descriptors and restore the delegated modes before each launch
   and removal; preventing those mode changes is part of S7.
 - Closing these gaps needs a per-executor filesystem allowlist and, for full
-  isolation, a separate worker account; neither is in v1. S18a denies Codex
-  and Claude Code trees reads of the Node runtime directory and the auth
-  file ([worker credential](#session-bound-worker-credential)); other
-  account roots under the state directory stay readable.
+  isolation, a separate worker account; neither is in v1. S18a denies Claude
+  Code trees, and Codex's own profile denies Codex commands, reads of the
+  Node runtime directory and the auth file
+  ([worker credential](#session-bound-worker-credential)); other account
+  roots under the state directory stay readable to Claude Code trees.
 
 ## Remote bootstrap and discovery
 

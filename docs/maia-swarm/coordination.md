@@ -172,8 +172,9 @@ a shared message board reached with one shared credential
   authority or consent.
 - **No shared credentials, and workers cannot read the operator's.** Each
   worker gets a Session-bound credential with a `worker` or `orchestrator`
-  role; on Linux, Landlock denies workers reads of the Node runtime directory
-  and the auth file (S18a, source candidate; macOS has no such denial). See
+  role; on Linux, Landlock denies Claude Code workers reads of the Node
+  runtime directory and the auth file (S18a, source candidate), and Codex's
+  own profile denies them to Codex commands on every platform (D-110). See
   [the worker credential](./external-executors.md#session-bound-worker-credential).
   Without this, roles mean nothing. Maia adds no secret broker
   ([decision](../decisions.md#d-031)).

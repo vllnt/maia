@@ -45,7 +45,9 @@ any deployment beyond loopback. Do not expose a Node outside `127.0.0.1`.
   Claude Code runs with Read, Grep and Glob confined to the worktree and no
   settings, hooks or MCP. Neither gets interactive approvals: Codex approval
   requests are declined. On Linux, workers run under the cgroup v2 process host
-  with Landlock, and launch fails closed without it.
+  with Landlock, and launch fails closed without it; a Codex tree keeps
+  Landlock's scoping but not its filesystem rules, which Codex's own
+  bubblewrap sandbox replaces for the commands it runs (D-110).
 - **Coordinator surface.** `maia mcp` exposes no account changes, executable
   approval, confirmations or interaction answers. Of the human-only
   operations it exposes only `turn.send`.
