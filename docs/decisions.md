@@ -2182,8 +2182,11 @@ coordinator`, and the Node admits the coordinator tool operations and
   open from the Session page header. The client's json-render renderer for
   the three portfolio lists ([D-052](#d-052)) is removed with the sidebar that
   mounted it; the Node and SDK presentation catalog stay, and routed pages
-  render the cockpit index directly until a page needs the catalog. Paging
-  slices the index in the client until a whole-Node `session.list` lands.
+  render the cockpit index directly until a page needs the catalog. The
+  index pages the whole-Node `session.list` ([D-083](#d-083)) and pages
+  slice it in the client; the attention list orders the Node's own reasons.
+  The client-core presentation module (Workspace directory and list views)
+  now has no client consumer apart from its `NodeChanges` service.
 - **Links:** [UI](./clients/ui.md),
   [client README](../apps/client/README.md),
   [client-core](../packages/client-core/README.md).
