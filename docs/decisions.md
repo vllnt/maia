@@ -2654,7 +2654,7 @@ coordinator`, and the Node admits the coordinator tool operations and
   preflight, `terminal.create`'s mode routing and optional-service checks;
   the SDK checks descriptor bindings instead of copying them. Deriving at
   runtime puts every descriptor wherever the request schema goes: the CLI
-  standalone grows by 5,204 bytes (pack +4,042) and the web renderer by
+  standalone grows by 5,084 bytes (pack +4,152) and the web renderer by
   66,556 bytes (11,186 gzip). One derivation is preferred to a second,
   hand-kept filter list; a test-pinned static list in local-node is the
   fallback if a client budget needs the bytes back.
