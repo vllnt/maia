@@ -818,8 +818,6 @@ export type CodexSessionLaunch = {
   readonly executable: string;
   /** A Session's app-server, or a short-lived account probe. */
   readonly owner: CodexProcessOwner | CodexSessionOwner;
-  /** Paths a Session's tree must not read (Linux helper, S18a). */
-  readonly readDenials?: readonly string[];
   readonly workingDirectory: string;
 };
 
@@ -837,9 +835,6 @@ const codexSessionLaunchRequest = (launch: CodexSessionLaunch) => ({
   executable: launch.executable,
   limits: codexSessionResourceLimits,
   owner: launch.owner,
-  ...(launch.readDenials === undefined
-    ? {}
-    : { readDenials: launch.readDenials }),
   standardInput: "pipe" as const,
   streamLimits: codexStreamLimits,
   workingDirectory: launch.workingDirectory,

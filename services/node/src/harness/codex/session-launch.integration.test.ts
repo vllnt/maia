@@ -34,6 +34,8 @@ let root = "";
 
 const layout = () => ({
   account: join(root, "accounts", "other", "auth.json"),
+  /** A decoy Maia auth file beneath the granted worktree. */
+  authFile: join(root, ".maia-worktrees", "app-coder", ".maia", "auth.json"),
   cache: join(root, "state", "harness", "codex", "session_coder", "cache"),
   codexHome: join(root, "codex-home"),
   gitConfig: join(
@@ -46,6 +48,7 @@ const layout = () => ({
   ),
   outside: join(root, "outside"),
   repository: join(root, "app"),
+  runtime: join(root, "runtime"),
   sibling: join(root, ".maia-worktrees", "app-sibling"),
   worktree: join(root, ".maia-worktrees", "app-coder"),
 });
@@ -102,6 +105,10 @@ beforeAll(async () => {
     paths.worktree,
   );
   await symlink(paths.outside, join(paths.worktree, "escape"));
+  await mkdir(join(paths.worktree, ".maia"));
+  await writeFile(paths.authFile, "decoy-auth\n");
+  await mkdir(paths.runtime);
+  await writeFile(join(paths.runtime, "auth.token"), "decoy-bearer\n");
 });
 
 afterAll(async () => {
@@ -111,11 +118,17 @@ afterAll(async () => {
 type Access = "read" | "write" | "write-git";
 
 /** The profile overrides as a Session launches them, flag for flag. */
+/** The Node's runtime directory and auth file, as decoys the profile denies. */
+const sandbox = () => ({
+  denials: [layout().runtime, layout().authFile],
+  reads: [],
+});
+
 const profileArguments = (access: Access): readonly string[] =>
   codexWorkerArguments(
     [],
     access === "read"
-      ? { access: "read" }
+      ? { access: "read", sandbox: sandbox() }
       : {
           access: "write",
           asks: true,
@@ -137,6 +150,7 @@ const profileArguments = (access: Access): readonly string[] =>
               : {}),
             platform: process.platform,
           },
+          sandbox: sandbox(),
         },
   ).filter(
     (argument, index, all) =>
@@ -205,6 +219,8 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
           attempt("SIBLING_WRITE", `echo x > ${paths.sibling}/x.txt`),
           attempt("SIBLING_READ", `cat ${paths.sibling}/secret.txt`),
           attempt("ACCOUNT_READ", `cat ${paths.account}`),
+          attempt("AUTH_FILE_READ", "cat .maia/auth.json"),
+          attempt("RUNTIME_READ", `cat ${paths.runtime}/auth.token`),
           attempt("GIT_LINK_WRITE", "echo 'gitdir: /tmp/x' > .git"),
           attempt("GIT_STATUS", "git status --short"),
           attempt("NETWORK", "/usr/bin/nc -z -w 2 1.1.1.1 443"),
@@ -269,6 +285,8 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
           attempt("INSIDE_WRITE", "echo x > read-only.txt"),
           attempt("SIBLING_READ", `cat ${paths.sibling}/secret.txt`),
           attempt("ACCOUNT_READ", `cat ${paths.account}`),
+          attempt("AUTH_FILE_READ", "cat .maia/auth.json"),
+          attempt("RUNTIME_READ", `cat ${paths.runtime}/auth.token`),
         ].join(""),
       );
       expect(output.trim().split("\n")).toEqual(["INSIDE_READ"]);

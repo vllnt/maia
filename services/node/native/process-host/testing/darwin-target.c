@@ -610,6 +610,36 @@ static int breakout(const char *socket_name) {
   }
   return wait_for_stop();
 }
+/*
+ * The part of the breakout a target with its own filesystem sandbox must
+ * still fail: Landlock scoping and seccomp, without the filesystem rules.
+ */
+static int scoped(const char *socket_name) {
+  char tree[4300];
+  char parent[4300];
+  char path[64];
+  if (tree_and_parent(tree, parent) != 0) {
+    return 40;
+  }
+  unsigned int escaped = 0U;
+  escaped |= kill(getppid(), SIGCONT) == 0 ? 16U : 0U;
+  escaped |= clone_into_sibling(parent, tree) ? 64U : 0U;
+  const struct rlimit no_core = {.rlim_cur = 0, .rlim_max = 0};
+  escaped |= prlimit(getppid(), RLIMIT_CORE, &no_core, NULL) == 0 ? 128U : 0U;
+  escaped |= reach_abstract_socket(socket_name) ? 256U : 0U;
+  (void)snprintf(path, sizeof(path), "/proc/%d/fd/1", (int)getppid());
+  const int helper_output = open(path, O_WRONLY | O_CLOEXEC);
+  if (helper_output >= 0) {
+    escaped |= 32U;
+    (void)close(helper_output);
+  }
+  char output[64];
+  const int size = snprintf(output, sizeof(output), "breakout:%u\n", escaped);
+  if (size <= 0 || write(STDOUT_FILENO, output, (size_t)size) != size) {
+    return 42;
+  }
+  return wait_for_stop();
+}
 #endif
 
 int main(int argument_count, char **arguments) {
@@ -652,6 +682,9 @@ int main(int argument_count, char **arguments) {
 #if defined(__linux__)
   if (strcmp(arguments[1], "breakout") == 0 && argument_count == 3) {
     return breakout(arguments[2]);
+  }
+  if (strcmp(arguments[1], "scoped") == 0 && argument_count == 3) {
+    return scoped(arguments[2]);
   }
   if (strcmp(arguments[1], "read-denial") == 0 && argument_count == 7) {
     return read_denial(arguments[2], arguments[3], arguments[4], arguments[5],

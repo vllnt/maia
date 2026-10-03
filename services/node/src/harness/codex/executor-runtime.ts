@@ -58,24 +58,6 @@ export const authorizedCodexExecutable = (
   });
 
 /**
- * Codex's own sandbox on Linux is bubblewrap, which must change the mount
- * topology, and Landlock forbids that inside the domain the Linux process
- * host gives every worker tree. Every Codex Session there would fail at
- * `thread/start`, so creation refuses it with the reason instead.
- */
-export const requireCodexPlatform = (
-  platform: NodeJS.Platform,
-): Effect.Effect<void, NodeRuntimeError> =>
-  platform === "linux"
-    ? Effect.fail(
-        makeNodeRuntimeError(
-          "command_not_implemented",
-          "Codex Sessions cannot run on a Linux Node yet: Codex's sandbox (bubblewrap) cannot start inside the Landlock domain of Maia's Linux process host. Run Codex Sessions on a macOS Node.",
-        ),
-      )
-    : Effect.void;
-
-/**
  * Codex CLI vendor executor: one app-server thread per durable Session, its
  * items streamed to attached viewers when the Node passes its streams.
  */
@@ -96,9 +78,7 @@ export const makeCodexExecutorRuntime = (
           ...(items === undefined ? {} : { items }),
           ...(preparation === undefined ? {} : { preparation }),
         }),
-      requireUsable: requireCodexPlatform(
-        dependencies.platform ?? process.platform,
-      ).pipe(Effect.andThen(dependencies.resolveExecutable()), Effect.asVoid),
+      requireUsable: dependencies.resolveExecutable().pipe(Effect.asVoid),
       runtimeName: "codex_session",
     },
     {

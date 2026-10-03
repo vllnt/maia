@@ -658,9 +658,13 @@ const snapshotReadDenials = (value: unknown): readonly string[] | undefined => {
     : undefined;
 };
 
+/**
+ * Claude Code trees alone get Landlock read denials. A Codex tree runs its own
+ * filesystem sandbox, which Landlock filesystem rules would break, so the
+ * Node writes the same denials into Codex's permission profile instead.
+ */
 const READ_DENIAL_OWNERS: ReadonlySet<string> = new Set([
   "claude-code-session",
-  "codex-session",
 ]);
 
 const validateReadDenials = (

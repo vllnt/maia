@@ -66,6 +66,7 @@ import {
 } from "./session.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
+  codexProgramReads,
   codexSessionCacheDirectory,
   codexSessionGitConfigFile,
   codexSessionLaunch,
@@ -509,7 +510,12 @@ describe("Codex app-server Session conversation", () => {
       platform: process.platform,
     };
     expect(launches.at(-1)?.argv).toEqual(
-      expect.arrayContaining([...codexWriteProfileArguments(grants)]),
+      expect.arrayContaining([
+        ...codexWriteProfileArguments(grants, {
+          denials: [],
+          reads: codexProgramReads(process.execPath, process.platform),
+        }),
+      ]),
     );
     expect(launches.at(-1)?.argv).toContain(
       `shell_environment_policy.set.GIT_CONFIG_GLOBAL=${JSON.stringify(gitConfigFile)}`,
@@ -745,7 +751,7 @@ describe("Codex app-server Session conversation", () => {
     expect(logged.trim().split("\n")).toHaveLength(1);
   });
 
-  it("asks the process host to deny the Session tree reads of the runtime directory and auth file", async () => {
+  it("denies the runtime directory and auth file in Codex's own profile, never through the process host", async () => {
     const { dependencies, harness } = await setup("happy");
     const readDenials = ["/run/user/1000/maia/abc", "/home/u/.maia/auth.json"];
     const launch = codexSessionLaunch({
@@ -755,22 +761,56 @@ describe("Codex app-server Session conversation", () => {
       disabledMcpServers: [],
       executable: "/usr/bin/codex",
       prefixArguments: [],
-      profile: { access: "read" },
-      readDenials,
+      profile: {
+        access: "read",
+        sandbox: { denials: readDenials, reads: ["/usr/bin/codex"] },
+      },
     });
-    expect(launch.readDenials).toEqual(readDenials);
+    expect(launch).not.toHaveProperty("readDenials");
+    expect(launch.arguments_).toContain(
+      'permissions.maia-read.filesystem={":root"="deny",":minimal"="read","/usr/bin/codex"="read","/run/user/1000/maia/abc"="deny","/home/u/.maia/auth.json"="deny",":workspace_roots"={"."="read"}}',
+    );
+  });
+
+  it("lets Codex on Linux read its own program, which its sandbox starts again", async () => {
     expect(
-      codexSessionLaunch({
-        activation: activation(harness.root),
-        base: dependencies.environment,
-        connection: connection(harness.root),
-        disabledMcpServers: [],
-        executable: "/usr/bin/codex",
-        prefixArguments: [],
-        profile: { access: "read" },
-        readDenials: [],
-      }),
-    ).not.toHaveProperty("readDenials");
+      codexProgramReads(
+        "/home/u/.local/share/codex-cli/node_modules/@openai/codex/bin/codex.js",
+        "linux",
+      ),
+    ).toEqual(["/home/u/.local/share/codex-cli/node_modules/@openai"]);
+    expect(codexProgramReads("/opt/codex/bin/codex", "linux")).toEqual([
+      "/opt/codex/bin/codex",
+    ]);
+    expect(
+      codexProgramReads(
+        "/opt/homebrew/lib/node_modules/@openai/codex/bin/codex.js",
+        "darwin",
+      ),
+    ).toEqual([]);
+    const { dependencies, harness } = await setup("happy");
+    const readDenials = ["/run/user/1000/maia/abc", "/home/u/.maia/auth.json"];
+    await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: { ...activation(harness.root), access: "write" },
+          dependencies: { ...dependencies, platform: "linux", readDenials },
+        }),
+      ),
+    );
+    const launchText = await readFile(`${harness.log}.launches`, "utf8");
+    const launches = launchText
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { argv: string[] });
+    const filesystem = launches
+      .at(-1)
+      ?.argv.find((argument) =>
+        argument.startsWith("permissions.maia-write.filesystem="),
+      );
+    expect(filesystem).toContain(`${JSON.stringify(process.execPath)}="read"`);
+    expect(filesystem).toContain('"/run/user/1000/maia/abc"="deny"');
+    expect(filesystem).toContain('"/home/u/.maia/auth.json"="deny"');
   });
 
   it("resumes the recorded thread after a restart", async () => {

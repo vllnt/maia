@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   helperEnvironment,
+  PROCESS_HOST_FILESYSTEM_VARIABLE,
   PROCESS_HOST_READ_DENIALS_VARIABLE,
 } from "./posix-bootstrap.js";
 
 const denials = ["/run/user/1000/maia/abc", "/home/u/.maia/auth.json"];
+const claude = { owner: { kind: "claude-code-session" as const } };
+const codex = { owner: { kind: "codex-session" as const } };
 
 describe("helper environment", () => {
   it("hands a Linux helper its read denials, one path per line, and nothing else", () => {
@@ -13,7 +16,12 @@ describe("helper environment", () => {
       "MAIA_PROCESS_HOST_DENY_READ",
     );
     (["linux-arm64", "linux-x64"] as const).forEach((targetTriple) => {
-      expect(helperEnvironment({ targetTriple }, denials)).toEqual(
+      expect(
+        helperEnvironment(
+          { targetTriple },
+          { ...claude, readDenials: denials },
+        ),
+      ).toEqual(
         Object.fromEntries([
           [PROCESS_HOST_READ_DENIALS_VARIABLE, denials.join("\n")],
         ]),
@@ -21,11 +29,43 @@ describe("helper environment", () => {
     });
   });
 
-  it("keeps every helper's environment empty without denials or off Linux", () => {
-    expect(helperEnvironment({ targetTriple: "linux-x64" })).toEqual({});
-    expect(helperEnvironment({ targetTriple: "linux-x64" }, [])).toEqual({});
+  it("tells a Linux helper that a Codex tree runs its own filesystem sandbox", () => {
+    expect(PROCESS_HOST_FILESYSTEM_VARIABLE).toBe(
+      "MAIA_PROCESS_HOST_FILESYSTEM",
+    );
+    (["linux-arm64", "linux-x64"] as const).forEach((targetTriple) => {
+      expect(helperEnvironment({ targetTriple }, codex)).toEqual(
+        Object.fromEntries([
+          [PROCESS_HOST_FILESYSTEM_VARIABLE, "vendor-sandbox"],
+        ]),
+      );
+    });
     expect(
-      helperEnvironment({ targetTriple: "darwin-arm64" }, denials),
+      helperEnvironment(
+        { targetTriple: "linux-x64" },
+        { owner: { kind: "codex-probe" } },
+      ),
     ).toEqual({});
+  });
+
+  it("keeps every helper's environment empty without denials or off Linux", () => {
+    expect(helperEnvironment({ targetTriple: "linux-x64" }, claude)).toEqual(
+      {},
+    );
+    expect(
+      helperEnvironment(
+        { targetTriple: "linux-x64" },
+        { ...claude, readDenials: [] },
+      ),
+    ).toEqual({});
+    expect(
+      helperEnvironment(
+        { targetTriple: "darwin-arm64" },
+        { ...claude, readDenials: denials },
+      ),
+    ).toEqual({});
+    expect(helperEnvironment({ targetTriple: "darwin-arm64" }, codex)).toEqual(
+      {},
+    );
   });
 });

@@ -41,7 +41,9 @@
  * The cgroup files belong to the user the target runs as, so the target is
  * confined before it runs: no new privileges; a Landlock domain that denies
  * every write under /sys (its limits, cgroup.procs, sibling cgroups) and any
- * signal or abstract socket outside its own tree; and a seccomp filter that
+ * signal or abstract socket outside its own tree (for a target that runs its
+ * own filesystem sandbox, only the signal and socket scoping); and a seccomp
+ * filter that
  * refuses clone3 (CLONE_INTO_CGROUP would place a child in another cgroup)
  * and resource or scheduling changes to any other process (prlimit would let
  * it kill the helper). The helper is not dumpable, so the target cannot open
@@ -1235,10 +1237,32 @@ static int maia_grant_reads_except(int ruleset, const char *path,
 }
 
 /*
+ * A target that runs its own filesystem sandbox: Codex confines the commands
+ * it runs with bubblewrap, which makes the root mount a slave in a new mount
+ * namespace, and Landlock refuses any mount change inside a domain that
+ * handles a filesystem right. The Node names such a tree in the helper's
+ * second variable, whose one value is `vendor-sandbox`; its domain then
+ * handles no filesystem right and keeps the signal and abstract socket
+ * scoping. It cannot be combined with read denials.
+ */
+#define MAIA_FILESYSTEM_MODE_VARIABLE "MAIA_PROCESS_HOST_FILESYSTEM"
+#define MAIA_FILESYSTEM_VENDOR_SANDBOX "vendor-sandbox"
+
+/* 0: Maia's rules, 1: the target's own sandbox, -1: an unknown value. */
+static int maia_filesystem_mode(void) {
+  const char *value = getenv(MAIA_FILESYSTEM_MODE_VARIABLE);
+  if (value == NULL) {
+    return 0;
+  }
+  return strcmp(value, MAIA_FILESYSTEM_VENDOR_SANDBOX) == 0 ? 1 : -1;
+}
+
+/*
  * The Landlock domain every target enters: writes everywhere except under
  * /sys, no signal to a process outside the domain, and, when the Node names
- * read denials, no file read beneath them. Without the scoped ABI there is
- * no hard containment, so the launch fails closed.
+ * read denials, no file read beneath them. A target with its own filesystem
+ * sandbox gets only the scoping. Without the scoped ABI there is no hard
+ * containment, so the launch fails closed.
  */
 static int maia_build_landlock_ruleset(maia_host *host) {
   const long abi = syscall(SYS_landlock_create_ruleset, NULL, 0U,
@@ -1251,10 +1275,15 @@ static int maia_build_landlock_ruleset(maia_host *host) {
     host->prepare_diagnostic = "cgroupfs_outside_sys";
     return -1;
   }
-  const __u64 rights = maia_landlock_write_rights(abi);
+  const int mode = maia_filesystem_mode();
+  const __u64 rights = mode == 1 ? 0ULL : maia_landlock_write_rights(abi);
   static maia_read_denials denials;
   if (maia_parse_read_denials(&denials) != 0) {
     host->prepare_diagnostic = "read_denial_invalid";
+    return -1;
+  }
+  if (mode < 0 || (mode == 1 && denials.count > 0U)) {
+    host->prepare_diagnostic = "filesystem_mode_invalid";
     return -1;
   }
   for (size_t index = 0U; index < denials.count; index += 1U) {
@@ -1276,6 +1305,9 @@ static int maia_build_landlock_ruleset(maia_host *host) {
     return -1;
   }
   host->landlock_ruleset = (int)ruleset;
+  if (mode == 1) {
+    return 0;
+  }
   if (maia_grant_top_level_writes(host->landlock_ruleset, rights) != 0) {
     host->prepare_diagnostic = "landlock_rules_failed";
     return -1;

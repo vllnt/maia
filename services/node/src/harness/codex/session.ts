@@ -50,6 +50,7 @@ import {
 } from "./session-channel.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
+  codexProgramReads,
   codexSessionCacheDirectory,
   codexSessionGitConfigFile,
   codexSessionHomeDirectory,
@@ -94,7 +95,10 @@ export type CodexExecutorDependencies = {
   readonly readConnection: (
     connectionId: string,
   ) => Effect.Effect<Connection, NodeRuntimeError>;
-  /** Paths every Session tree must not read: the runtime directory and auth file. */
+  /**
+   * Paths no Session may read: the runtime directory and auth file. Codex's
+   * own sandbox denies them through the Session's permission profile.
+   */
   readonly readDenials?: readonly string[];
   readonly recordLimit: (input: {
     readonly connectionId: string;
@@ -766,8 +770,16 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
  * preparation allowed it, reading its Project's Git metadata. It asks a
  * person its questions where the Node holds them; a reading worker never asks.
  */
-const workerProfile = (input: OpenInput): CodexWorkerProfile =>
-  input.activation.access === "write"
+const workerProfile = (
+  input: OpenInput,
+  executable: string,
+): CodexWorkerProfile => {
+  const platform = input.dependencies.platform ?? process.platform;
+  const sandbox = {
+    denials: input.dependencies.readDenials ?? [],
+    reads: codexProgramReads(executable, platform),
+  };
+  return input.activation.access === "write"
     ? {
         access: "write",
         asks: input.dependencies.approvals !== undefined,
@@ -777,13 +789,15 @@ const workerProfile = (input: OpenInput): CodexWorkerProfile =>
           ...(input.preparation?.gitRead === undefined
             ? {}
             : { gitRead: input.preparation.gitRead }),
-          platform: process.platform,
+          platform,
         },
         ...(workerSkillInjected(input.preparation?.skills ?? [])
           ? { instructions: MAIA_WORKER_SKILL.instructions }
           : {}),
+        sandbox,
       }
-    : { access: "read" };
+    : { access: "read", sandbox };
+};
 
 const workerFilesFailed = () =>
   makeNodeRuntimeError(
@@ -859,8 +873,7 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
     connection,
     ...(gateway === undefined ? {} : { gateway }),
     leasedPorts,
-    profile: workerProfile(input),
-    readDenials: input.dependencies.readDenials ?? [],
+    profile: workerProfile(input, resolved.executable),
   };
 });
 

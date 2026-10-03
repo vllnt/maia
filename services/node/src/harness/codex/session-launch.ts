@@ -23,15 +23,63 @@ import {
 import type { CodexSessionLaunch } from "./transport/index.js";
 
 /**
+ * Paths every worker profile names beside its grants. The Node's runtime
+ * directory and the Maia auth file stay unreadable even beneath a granted
+ * folder (a Project at the home folder): Codex's sandbox enforces this
+ * itself, because Maia's Linux process host cannot add Landlock filesystem
+ * rules to a Codex tree. On Linux the profile also lets Codex read its own
+ * program, which its sandbox starts again inside bubblewrap.
+ */
+export type CodexSandboxPaths = {
+  readonly denials: readonly string[];
+  readonly reads: readonly string[];
+};
+
+const CODEX_NPM_PACKAGE = "/node_modules/@openai/codex/";
+
+/**
+ * What a Linux profile must let Codex read to run its own sandbox: Codex
+ * 0.157 starts its program again inside bubblewrap and does not add it to a
+ * profile that denies the root. The npm package's launcher runs the native
+ * program from its platform package in the same `@openai` scope folder, so
+ * the profile grants that folder; any other approved executable is the
+ * program.
+ */
+export const codexProgramReads = (
+  executable: string,
+  platform: NodeJS.Platform,
+): readonly string[] => {
+  if (platform !== "linux") return [];
+  const at = executable.lastIndexOf(CODEX_NPM_PACKAGE);
+  return [
+    at === -1 ? executable : `${executable.slice(0, at)}/node_modules/@openai`,
+  ];
+};
+
+const tomlPath = (path: string): string => JSON.stringify(path);
+
+const sandboxEntries = (sandbox: CodexSandboxPaths): readonly string[] => [
+  ...sandbox.reads.map((path) => `${tomlPath(path)}="read"`),
+  ...sandbox.denials.map((path) => `${tomlPath(path)}="deny"`),
+];
+
+/**
  * Maia's first worker profile, verified against decoys: Codex may read the
  * worktree but not other folders, sibling account roots or credentials, and
  * the profile blocks writes and network.
  */
-export const codexReadOnlyProfileArguments: readonly string[] = [
+export const codexReadOnlyProfileArguments = (
+  sandbox: CodexSandboxPaths,
+): readonly string[] => [
   "-c",
   'permissions.maia-read.extends=":read-only"',
   "-c",
-  'permissions.maia-read.filesystem={":root"="deny",":minimal"="read",":workspace_roots"={"."="read"}}',
+  `permissions.maia-read.filesystem={${[
+    '":root"="deny"',
+    '":minimal"="read"',
+    ...sandboxEntries(sandbox),
+    '":workspace_roots"={"."="read"}',
+  ].join(",")}}`,
   "-c",
   'default_permissions="maia-read"',
   "-c",
@@ -81,12 +129,14 @@ const gitReadPaths = (grant: GitReadGrant): readonly string[] => [
   ...GIT_COMMON_READ_ENTRIES.map((entry) => join(grant.commonDirectory, entry)),
 ];
 
-const tomlPath = (path: string): string => JSON.stringify(path);
-
-const writeFilesystem = (grants: CodexWriteGrants): string =>
+const writeFilesystem = (
+  grants: CodexWriteGrants,
+  sandbox: CodexSandboxPaths,
+): string =>
   [
     '":root"="deny"',
     '":minimal"="read"',
+    ...sandboxEntries(sandbox),
     ...(grants.platform === "darwin"
       ? [`${tomlPath(MACOS_OPENSSL_CONFIG)}="read"`]
       : []),
@@ -126,11 +176,12 @@ export const codexWorkerCommandEnvironment = (
  */
 export const codexWriteProfileArguments = (
   grants: CodexWriteGrants,
+  sandbox: CodexSandboxPaths,
 ): readonly string[] => [
   "-c",
   'permissions.maia-write.extends=":read-only"',
   "-c",
-  `permissions.maia-write.filesystem={${writeFilesystem(grants)}}`,
+  `permissions.maia-write.filesystem={${writeFilesystem(grants, sandbox)}}`,
   "-c",
   'default_permissions="maia-write"',
   "-c",
@@ -155,16 +206,20 @@ export const CODEX_WORKER_ENABLED_FEATURES = [
 /**
  * A reading worker, or a coding worker with what its profile grants,
  * whether a person can answer its questions and, when its launch injected
- * the worker Skill, that Skill's instructions.
+ * the worker Skill, that Skill's instructions; either with the paths its
+ * profile names beside its grants.
  */
-export type CodexWorkerProfile =
+export type CodexWorkerProfile = {
+  readonly sandbox: CodexSandboxPaths;
+} & (
   | { readonly access: "read" }
   | {
       readonly access: "write";
       readonly asks: boolean;
       readonly grants: CodexWriteGrants;
       readonly instructions?: string;
-    };
+    }
+);
 
 /**
  * Vendor capabilities a worker never gets: each runs outside the permission
@@ -229,8 +284,8 @@ export const codexWorkerArguments = (
     ? CODEX_WORKER_ENABLED_FEATURES.flatMap((feature) => ["--enable", feature])
     : []),
   ...(profile.access === "write"
-    ? codexWriteProfileArguments(profile.grants)
-    : codexReadOnlyProfileArguments),
+    ? codexWriteProfileArguments(profile.grants, profile.sandbox)
+    : codexReadOnlyProfileArguments(profile.sandbox)),
   "-c",
   profile.access === "write" && profile.asks
     ? CODEX_CODING_APPROVAL_POLICY
@@ -357,8 +412,6 @@ type LaunchInput = {
   readonly prefixArguments: readonly string[];
   /** The Session's permission profile; a coding Session's names its grants. */
   readonly profile: CodexWorkerProfile;
-  /** Paths the Session's tree must not read: the runtime directory and auth file. */
-  readonly readDenials?: readonly string[];
   /** The Session's own credential and the Node origin; never the operator's bearer. */
   readonly sessionCredential?: Readonly<Record<string, string>>;
   readonly workerMcp?: WorkerMcpLaunch;
@@ -407,8 +460,5 @@ export const codexSessionLaunch = (input: LaunchInput): CodexSessionLaunch => ({
     sessionId: input.activation.sessionId,
     workspaceId: input.activation.workspaceId,
   },
-  ...(input.readDenials === undefined || input.readDenials.length === 0
-    ? {}
-    : { readDenials: input.readDenials }),
   workingDirectory: input.activation.workingDirectory,
 });

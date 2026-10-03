@@ -243,14 +243,14 @@ const worker = (): ProcessResourceLaunchRequest => ({
   ...request(),
   owner: {
     commandId: "command_01",
-    kind: "codex-session",
+    kind: "claude-code-session",
     sessionId: "session_01",
     workspaceId: "workspace_01",
   },
 });
 
 describe("worker read denials", () => {
-  it("keeps a Codex or Claude Code tree's exact absolute read denials in a frozen copy", () => {
+  it("keeps a Claude Code tree's exact absolute read denials in a frozen copy", () => {
     const readDenials = ["/run/user/1000/maia/abc", "/home/u/.maia/auth.json"];
     const normalized = normalizeProcessLaunch({ ...worker(), readDenials });
     expect(normalized).toMatchObject({
@@ -264,20 +264,24 @@ describe("worker read denials", () => {
     expect(
       validateProcessLaunch({
         ...worker(),
-        owner: {
-          commandId: "command_01",
-          kind: "claude-code-session",
-          sessionId: "session_01",
-          workspaceId: "workspace_01",
-        },
         readDenials: ["/tmp/maia/runtime"],
       }),
     ).toBeUndefined();
   });
 
-  it("refuses read denials for other owners, relative or unbounded paths and empty or long lists", () => {
+  it("refuses read denials for other owners, Codex included, relative or unbounded paths and empty or long lists", () => {
     [
       { ...request(), readDenials: ["/run/user/1000/maia"] },
+      {
+        ...worker(),
+        owner: {
+          commandId: "command_01",
+          kind: "codex-session" as const,
+          sessionId: "session_01",
+          workspaceId: "workspace_01",
+        },
+        readDenials: ["/run/user/1000/maia"],
+      },
       { ...worker(), readDenials: ["relative/runtime"] },
       { ...worker(), readDenials: ["/"] },
       { ...worker(), readDenials: ["/run/user/1000/maia/"] },

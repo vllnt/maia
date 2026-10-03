@@ -13,6 +13,8 @@ import {
 } from "../../../errors/index.js";
 import type {
   ProcessLaunchAuthorization,
+  ProcessOwnerKind,
+  ProcessResourceLaunchRequest,
   ProcessTreeContainment,
   RegisteredProcessResourceLaunchRequest,
 } from "../contract/index.js";
@@ -104,39 +106,63 @@ const verifyArtifactBinding = (
     },
   });
 
+/** What the helper's environment says about the tree it launches. */
+type HelperLaunch = Pick<ProcessResourceLaunchRequest, "readDenials"> & {
+  readonly owner: Pick<ProcessResourceLaunchRequest["owner"], "kind">;
+};
+
 type SpawnHelperInput = {
   readonly artifact: NativeProcessHostArtifactLease;
   readonly attachmentDescriptor?: number;
   readonly detached: boolean;
-  /** Linux helpers deny the tree reads beneath these paths before it runs. */
-  readonly readDenials?: readonly string[];
+  readonly launch: HelperLaunch;
   readonly targetDescriptor: number;
 };
 
-/** The Linux helper's one variable: its read denials, one absolute path per line. */
+/** A Linux helper's read denials, one absolute path per line. */
 export const PROCESS_HOST_READ_DENIALS_VARIABLE = "MAIA_PROCESS_HOST_DENY_READ";
+
+/** A Linux helper's filesystem mode for a tree that runs its own sandbox. */
+export const PROCESS_HOST_FILESYSTEM_VARIABLE = "MAIA_PROCESS_HOST_FILESYSTEM";
+
+/**
+ * Trees whose vendor confines its commands with its own filesystem sandbox,
+ * which Maia's Landlock filesystem rules would break: Codex's bubblewrap must
+ * change the mount topology, and Landlock forbids that in any domain that
+ * handles filesystem access. The Linux helper then keeps Landlock's signal
+ * and socket scoping, the cgroup and seccomp, and the Node writes the
+ * read denials into Codex's own permission profile instead.
+ */
+const VENDOR_SANDBOX_OWNERS: ReadonlySet<ProcessOwnerKind> = new Set([
+  "codex-session",
+]);
 
 /**
  * Helpers start with an empty environment. A Linux helper launching a
- * worker tree with read denials gets them here, before the launch frame;
- * the macOS helper has no read denial, so it never gets them.
+ * worker tree gets its read denials or, for a tree with its own sandbox, its
+ * filesystem mode here, before the launch frame; the macOS helper has
+ * neither, so it never gets them.
  */
 export const helperEnvironment = (
   artifact: Pick<NativeProcessHostArtifactLease, "targetTriple">,
-  readDenials?: readonly string[],
-): Readonly<Record<string, string>> =>
-  readDenials === undefined ||
-  readDenials.length === 0 ||
-  !artifact.targetTriple.startsWith("linux-")
-    ? {}
-    : Object.fromEntries([
-        [PROCESS_HOST_READ_DENIALS_VARIABLE, readDenials.join("\n")],
-      ]);
+  launch: HelperLaunch,
+): Readonly<Record<string, string>> => {
+  if (!artifact.targetTriple.startsWith("linux-")) return {};
+  const denials = launch.readDenials ?? [];
+  return Object.fromEntries([
+    ...(denials.length === 0
+      ? []
+      : [[PROCESS_HOST_READ_DENIALS_VARIABLE, denials.join("\n")] as const]),
+    ...(VENDOR_SANDBOX_OWNERS.has(launch.owner.kind)
+      ? [[PROCESS_HOST_FILESYSTEM_VARIABLE, "vendor-sandbox"] as const]
+      : []),
+  ]);
+};
 
 const spawnChild = (input: SpawnHelperInput): PosixHelper =>
   spawn(input.artifact.path, [], {
     detached: input.detached,
-    env: helperEnvironment(input.artifact, input.readDenials),
+    env: helperEnvironment(input.artifact, input.launch),
     shell: false,
     stdio: [
       "pipe",
@@ -444,9 +470,7 @@ const spawnVouchedHelper = (input: VouchedHelperInput) =>
           ? {}
           : { attachmentDescriptor: attachment.descriptor }),
         detached: input.request.owner.kind === "interactive-terminal",
-        ...(input.request.readDenials === undefined
-          ? {}
-          : { readDenials: input.request.readDenials }),
+        launch: input.request,
         targetDescriptor: target.descriptor,
       });
       return yield* attachment === undefined

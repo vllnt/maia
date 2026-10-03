@@ -249,13 +249,15 @@ static int spawn_helper(driver *state, const char *helper, const char *target) {
     char *const arguments[] = {(char *)helper, NULL};
     /*
      * The Node passes an empty environment, or for a worker tree its read
-     * denials; sanitizer runs add their options.
+     * denials or its filesystem mode; sanitizer runs add their options.
      */
     static char sanitizer[1024];
     static char denials[8192];
+    static char filesystem[256];
     const char *options = getenv("ASAN_OPTIONS");
     const char *denied = getenv("DRIVER_DENY_READ");
-    char *environment[] = {NULL, NULL, NULL};
+    const char *mode = getenv("DRIVER_FILESYSTEM");
+    char *environment[] = {NULL, NULL, NULL, NULL};
     size_t used = 0U;
     if (options != NULL) {
       (void)snprintf(sanitizer, sizeof(sanitizer), "ASAN_OPTIONS=%s", options);
@@ -265,6 +267,11 @@ static int spawn_helper(driver *state, const char *helper, const char *target) {
       (void)snprintf(denials, sizeof(denials),
                      "MAIA_PROCESS_HOST_DENY_READ=%s", denied);
       environment[used++] = denials;
+    }
+    if (mode != NULL) {
+      (void)snprintf(filesystem, sizeof(filesystem),
+                     "MAIA_PROCESS_HOST_FILESYSTEM=%s", mode);
+      environment[used++] = filesystem;
     }
     execve(helper, arguments, environment);
     _exit(121);
@@ -710,6 +717,84 @@ static int scenario_read_denial(driver *state, const char *target,
   return expect_clean(state) != 0 ? 1 : finish(state, 0);
 }
 
+/* Where the vendor-sandbox scenarios find bubblewrap, as Codex does. */
+#define DRIVER_BUBBLEWRAP "/usr/bin/bwrap"
+
+/*
+ * bubblewrap as the target, as Codex starts it for every command: it makes
+ * the root mount a slave in a new mount namespace. Inside Maia's default
+ * Landlock domain that is refused; with the vendor-sandbox filesystem mode
+ * it runs. A host without /usr/bin/bwrap skips the run and says so.
+ */
+static int scenario_bubblewrap(driver *state, const char *work,
+                               bool expect_success) {
+  if (access(DRIVER_BUBBLEWRAP, X_OK) != 0) {
+    (void)printf("SKIP %s not installed\n", DRIVER_BUBBLEWRAP);
+    return 0;
+  }
+  if (spawn_helper(state, getenv("DRIVER_HELPER"), DRIVER_BUBBLEWRAP) != 0) {
+    return fail("spawn helper");
+  }
+  const char *const arguments[] = {"--ro-bind", "/", "/", "/bin/true"};
+  if (send_launch(state, DRIVER_BUBBLEWRAP, arguments, 4U, work, &roomy) !=
+          0 ||
+      start(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("bubblewrap run");
+  }
+  const bool succeeded =
+      state->exited && state->exit_kind == 1U && state->exit_code == 0U;
+  if (succeeded != expect_success) {
+    (void)fprintf(stderr, "bubblewrap exit kind %u code %u\n",
+                  state->exit_kind, state->exit_code);
+    return fail(expect_success ? "bubblewrap could not start its sandbox"
+                               : "bubblewrap changed the mount topology");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A target with its own filesystem sandbox keeps everything but the
+ * filesystem rules: it cannot signal or weaken its helper, open its pipes,
+ * clone3 into another cgroup or reach an outside abstract socket.
+ */
+static int scenario_vendor_scoped(driver *state, const char *target,
+                                  const char *work) {
+  char socket_name[64];
+  (void)snprintf(socket_name, sizeof(socket_name), "maia-scoped-%d",
+                 (int)getpid());
+  const int listener = listen_abstract(socket_name);
+  const char *const arguments[] = {"scoped", socket_name};
+  if (listener < 0 ||
+      send_launch(state, target, arguments, 2U, work, &roomy) != 0 ||
+      start(state) != 0) {
+    return fail("scoped start");
+  }
+  const uint64_t deadline = now_milliseconds() + 5000U;
+  while (strstr(state->stdout_text, "breakout:") == NULL &&
+         now_milliseconds() < deadline) {
+    (void)pump(state, is_cleaned, 100);
+  }
+  unsigned int escaped = 999U;
+  const char *found = strstr(state->stdout_text, "breakout:");
+  if (found == NULL || sscanf(found, "breakout:%u", &escaped) != 1) {
+    return fail("the scoped target did not report");
+  }
+  if (terminate(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("terminate after scoped");
+  }
+  (void)close(listener);
+  if (escaped != 0U) {
+    (void)fprintf(stderr, "scoped mask %u (16 signalled helper, 32 opened "
+                          "helper pipe, 64 clone3 into another cgroup, 128 "
+                          "prlimit on helper, 256 abstract socket)\n",
+                  escaped);
+    return fail("the target escaped its scoping");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
 /* The files a read-denial run guards and the denials the Node would pass. */
 static int prepare_read_denial(const char *work, int variant) {
   char path[4200];
@@ -1024,8 +1109,23 @@ int main(int argument_count, char **arguments) {
     free(state);
     return fail("prepare read-denial files");
   }
+  const bool vendor_sandbox = strcmp(scenario, "vendor-sandbox") == 0;
+  const bool vendor_scoped = strcmp(scenario, "vendor-scoped") == 0;
+  const bool vendor_invalid = strcmp(scenario, "vendor-invalid") == 0;
+  const bool vendor_denials = strcmp(scenario, "vendor-denials") == 0;
+  if (vendor_sandbox || vendor_scoped || vendor_denials) {
+    (void)setenv("DRIVER_FILESYSTEM", "vendor-sandbox", 1);
+  } else if (vendor_invalid) {
+    (void)setenv("DRIVER_FILESYSTEM", "none", 1);
+  }
+  if (vendor_denials && prepare_read_denial(work, 0) != 0) {
+    free(state);
+    return fail("prepare read-denial files");
+  }
   if (strcmp(scenario, "replaced") == 0) {
     result = scenario_replaced(state, target, work);
+  } else if (vendor_sandbox || strcmp(scenario, "bubblewrap-refused") == 0) {
+    result = scenario_bubblewrap(state, work, vendor_sandbox);
   } else if (strcmp(scenario, "exec-failed") == 0) {
     result = scenario_exec_failed(state, work);
   } else if (spawn_helper(state, helper, target) != 0) {
@@ -1057,6 +1157,10 @@ int main(int argument_count, char **arguments) {
   } else if (read_denial_shared) {
     result = scenario_refused(state, target, work,
                               "read_denial_shared_ancestor");
+  } else if (vendor_scoped) {
+    result = scenario_vendor_scoped(state, target, work);
+  } else if (vendor_invalid || vendor_denials) {
+    result = scenario_refused(state, target, work, "filesystem_mode_invalid");
   } else if (strcmp(scenario, "neighbors") == 0) {
     result = scenario_neighbors(state, target, work);
   } else if (strcmp(scenario, "threads") == 0) {
