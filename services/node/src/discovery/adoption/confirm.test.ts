@@ -27,6 +27,7 @@ const ended = "0e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const live = "1e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const inWorktree = "2e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const later = "3e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
+const retried = "4e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
 let harness: DiscoveryHarness;
 let workspaceId = "";
@@ -64,6 +65,16 @@ const previewId = async (request: DiscoveryRequest) => {
   return result;
 };
 
+const retriedPreview = (nativeId: string): DiscoveryRequest => ({
+  method: "session.adopt.preview",
+  parameters: {
+    commandId: "command_adopt_retried",
+    executor: "claude-code",
+    nativeId,
+    workspaceId,
+  },
+});
+
 const confirm = (id: string): DiscoveryRequest => ({
   method: "session.adopt.confirm",
   parameters: { previewId: id },
@@ -77,6 +88,7 @@ beforeAll(async () => {
     { cwd: harness.repository, sessionId: live },
     { cwd: harness.worktree, sessionId: inWorktree },
     { cwd: harness.repository, sessionId: later },
+    { cwd: harness.repository, sessionId: retried },
   ];
   await Promise.all(
     sessions.map((session) =>
@@ -236,6 +248,27 @@ describe("session adoption", () => {
     const noEvidence = await fail(preview("claude-code", later));
     expect(noEvidence.message).toContain("attestEnded");
     await rm(unreadable);
+  });
+
+  it("replays a retried preview command and refuses one with other input", async () => {
+    const first = await previewId(retriedPreview(retried));
+    const replayed = await previewId(retriedPreview(retried));
+    expect(replayed.previewId).not.toBe(first.previewId);
+    expect(replayed).toEqual({ ...first, previewId: replayed.previewId });
+    const other = await fail(retriedPreview(later));
+    expect(other).toMatchObject({
+      code: "storage_conflict",
+      message: "The command identifier was already used for different input.",
+    });
+    const superseded = await fail(confirm(first.previewId));
+    expect(superseded.code).toBe("storage_conflict");
+    const adopted = await run(confirm(replayed.previewId));
+    expect(adopted).toMatchObject({ delivery: "new" });
+    const afterConfirm = await fail(retriedPreview(retried));
+    expect(afterConfirm).toMatchObject({
+      code: "storage_conflict",
+      message: expect.stringContaining("already confirmed"),
+    });
   });
 
   it("refuses a confirmation after its account changed", async () => {

@@ -10,7 +10,7 @@ import {
 import { issuePreviewProof } from "../../runtime/index.js";
 import type { PersistedCommandResult } from "../../storage/journal/index.js";
 import type { DiscoveryServices } from "../sessions/index.js";
-import type { PreviewKind } from "../storage/index.js";
+import type { PreviewKind, StoredPreview } from "../storage/index.js";
 
 /** Long enough for a person to read a preview and run `maia import apply`. */
 const PREVIEW_TTL_MILLISECONDS = 15 * 60 * 1000;
@@ -66,6 +66,16 @@ export const storePreview = (
   });
 };
 
+const decodeStored = <TPreview>(
+  previewJson: string,
+  parse: (value: unknown) => TPreview,
+  previewId: string,
+): Effect.Effect<TPreview, NodeRuntimeError> =>
+  Schema.decodeUnknownEffect(recordSchema)(previewJson).pipe(
+    Effect.mapError(corrupt),
+    Effect.map((json) => parse({ ...json, previewId })),
+  );
+
 /** A stored preview of the caller's, decoded with its ID put back. */
 export const readStoredPreview = Effect.fn("Discovery.readStoredPreview")(
   function* <TPreview>(
@@ -88,15 +98,93 @@ export const readStoredPreview = Effect.fn("Discovery.readStoredPreview")(
           "No preview has this ID for you; preview again.",
         ),
       );
-    const json = yield* Schema.decodeUnknownEffect(recordSchema)(
-      stored.previewJson,
-    ).pipe(Effect.mapError(corrupt));
     return {
-      preview: request.parse({ ...json, previewId: request.previewId }),
+      preview: yield* decodeStored(
+        stored.previewJson,
+        request.parse,
+        request.previewId,
+      ),
       state: stored.state,
     };
   },
 );
+
+const commandConflict = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "The command identifier was already used for different input.",
+  );
+
+/** A command's stored preview that may replay; an unknown or expired one previews anew. */
+const replayable = (
+  stored: StoredPreview | undefined,
+  actorId: string,
+  now: number,
+): Effect.Effect<StoredPreview | undefined, NodeRuntimeError> => {
+  if (stored === undefined) return Effect.succeed(stored);
+  if (stored.actorId !== actorId) return Effect.fail(commandConflict());
+  if (stored.state === "confirmed")
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "storage_conflict",
+        "This preview command was already confirmed; preview again with a new command ID.",
+      ),
+    );
+  return Effect.succeed(
+    now < Date.parse(stored.expiresAt) ? stored : undefined,
+  );
+};
+
+type ReplayRequest<TPreview> = {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly issued: { readonly now: number; readonly previewId: string };
+  readonly kind: PreviewKind;
+  readonly matches: (preview: TPreview) => boolean;
+  readonly parse: (value: unknown) => TPreview;
+};
+
+const reissue = Effect.fn("Discovery.reissuePreview")(function* <TPreview>(
+  services: DiscoveryServices,
+  request: ReplayRequest<TPreview>,
+  stored: StoredPreview,
+) {
+  const preview = yield* decodeStored(
+    stored.previewJson,
+    request.parse,
+    request.issued.previewId,
+  );
+  if (!request.matches(preview)) return yield* Effect.fail(commandConflict());
+  yield* services.database.reissueDiscoveryPreview({
+    actorId: request.actorId,
+    commandId: request.commandId,
+    kind: request.kind,
+    previewId: request.issued.previewId,
+  });
+  return preview;
+});
+
+/**
+ * A retried preview command answers with its stored, unexpired preview under
+ * a fresh ID (the earlier ID stops confirming). The same command ID with
+ * other input, another actor or an already confirmed preview conflicts.
+ */
+export const replayStoredPreview = <TPreview>(
+  services: DiscoveryServices,
+  request: ReplayRequest<TPreview>,
+): Effect.Effect<TPreview | undefined, NodeRuntimeError> =>
+  services.database
+    .readDiscoveryPreviewByCommand(request.kind, request.commandId)
+    .pipe(
+      Effect.flatMap((stored) =>
+        replayable(stored, request.actorId, request.issued.now),
+      ),
+      Effect.flatMap((stored) =>
+        stored === undefined
+          ? Effect.undefined
+          : reissue(services, request, stored),
+      ),
+    );
 
 export const requireUnexpired = Effect.fn("Discovery.requireUnexpired")(
   function* (expiresAt: string) {

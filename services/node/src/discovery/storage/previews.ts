@@ -25,22 +25,42 @@ const previewRowSchema = Schema.Struct({
   state: Schema.Literals(["confirmed", "open"]),
 });
 
+const PREVIEW_COLUMNS = `actor_id AS actorId, command_id AS commandId,
+  expires_at AS expiresAt, preview_json AS previewJson, state`;
+
+const decodeRow = (row: unknown): StoredPreview | undefined =>
+  row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(previewRowSchema)(row);
+
 export const readPreview = (
   database: DatabaseSync,
   kind: PreviewKind,
   previewId: string,
-): StoredPreview | undefined => {
-  const row = database
-    .prepare(
-      `SELECT actor_id AS actorId, command_id AS commandId,
-         expires_at AS expiresAt, preview_json AS previewJson, state
-       FROM discovery_previews WHERE preview_digest = ? AND kind = ?`,
-    )
-    .get(previewDigest(previewId), kind);
-  return row === undefined
-    ? undefined
-    : Schema.decodeUnknownSync(previewRowSchema)(row);
-};
+): StoredPreview | undefined =>
+  decodeRow(
+    database
+      .prepare(
+        `SELECT ${PREVIEW_COLUMNS} FROM discovery_previews
+         WHERE preview_digest = ? AND kind = ?`,
+      )
+      .get(previewDigest(previewId), kind),
+  );
+
+/** The preview a command stored, of any actor, so a retry can replay it. */
+export const readPreviewByCommand = (
+  database: DatabaseSync,
+  kind: PreviewKind,
+  commandId: string,
+): StoredPreview | undefined =>
+  decodeRow(
+    database
+      .prepare(
+        `SELECT ${PREVIEW_COLUMNS} FROM discovery_previews
+         WHERE command_id = ? AND kind = ?`,
+      )
+      .get(commandId, kind),
+  );
 
 const prunePreviews = (database: DatabaseSync, now: string): void => {
   const retained = new Date(
@@ -92,6 +112,33 @@ export const storePreview = (
       input.previewJson,
       input.expiresAt,
     );
+};
+
+/**
+ * Moves an open, unexpired preview to a new ID: Maia keeps the digest of
+ * an ID and never the ID, so a replay hands out a fresh one and the earlier
+ * ID stops confirming.
+ */
+export const reissuePreview = (
+  database: DatabaseSync,
+  input: Omit<PreviewInput, "expiresAt" | "previewJson">,
+  now: string,
+): void => {
+  const changed = database
+    .prepare(
+      `UPDATE discovery_previews SET preview_digest = ?
+       WHERE command_id = ? AND kind = ? AND actor_id = ? AND state = 'open'
+         AND expires_at > ?`,
+    )
+    .run(
+      previewDigest(input.previewId),
+      input.commandId,
+      input.kind,
+      input.actorId,
+      now,
+    ).changes;
+  if (Number(changed) !== 1)
+    throw conflict("The preview is no longer open; preview again.");
 };
 
 /** A preview confirms once; the row stays so a retry replays its receipt. */

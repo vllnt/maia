@@ -608,7 +608,11 @@ system-default`) and a Workspace of the same repository. The Session runs
   `maia session resume` continues the native session. A native session is
   adopted at most once.
 - Previews expire after 15 minutes; repeating a confirmation with the same
-  preview ID replays its receipt. `history` returns user and assistant text
+  preview ID replays its receipt. Repeating `adopt` with the same
+  `--command-id` and input replays the open preview under a new preview ID
+  (the Node keeps only a digest of each ID, so the earlier one stops
+  working); the same command ID with other input, or after confirmation,
+  fails with `storage_conflict`. `history` returns user and assistant text
   and one-line tool summaries, at most 50 messages of 4,000 characters per
   page; the Node keeps none of it.
 

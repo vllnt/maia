@@ -24,6 +24,7 @@ import {
   inputDigest,
   iso,
   issuePreview,
+  replayStoredPreview,
   storePreview,
 } from "./stored-preview.js";
 
@@ -166,10 +167,60 @@ const bindingOf = Effect.fn("Discovery.adoptionBinding")(function* (
   } satisfies Binding;
 });
 
+/** The request a stored preview answers; a replay needs every field equal. */
+const sameRequest =
+  (parameters: SessionAdoptPreviewParameters) =>
+  (stored: SessionAdoptPreviewResult): boolean =>
+    stored.attestEnded === (parameters.attestEnded === true) &&
+    stored.executor === parameters.executor &&
+    stored.nativeId === parameters.nativeId &&
+    stored.workspaceId === parameters.workspaceId;
+
+type PreviewRequest = {
+  readonly actorId: string;
+  readonly issued: Effect.Success<ReturnType<typeof issuePreview>>;
+  readonly parameters: SessionAdoptPreviewParameters;
+};
+
+const replayRequest = ({ actorId, issued, parameters }: PreviewRequest) => ({
+  actorId,
+  commandId: parameters.commandId,
+  issued,
+  kind: "adopt" as const,
+  matches: sameRequest(parameters),
+  parse: (value: unknown) => sessionAdoptPreviewResultSchema.parse(value),
+});
+
+const freshPreview = Effect.fn("Discovery.freshAdoptionPreview")(function* (
+  services: DiscoveryServices,
+  { actorId, issued, parameters }: PreviewRequest,
+) {
+  yield* requireUnclaimed(services, parameters);
+  const native = yield* requireNative(
+    yield* readNativeSession(services, { ...parameters, now: issued.now }),
+  );
+  yield* requireEnded(native, parameters.attestEnded === true);
+  const binding = yield* bindingOf(services, { actorId, native, parameters });
+  const preview = sessionAdoptPreviewResultSchema.parse({
+    ...binding,
+    expiresAt: issued.expiresAt,
+    inputDigest: inputDigest({ ...binding, method: "session.adopt.confirm" }),
+    issuedAt: issued.issuedAt,
+    lastActivityAt: iso(native.lastActivity),
+    liveness: native.liveness,
+    livenessEvidence: native.livenessEvidence,
+    method: "session.adopt.preview",
+    previewId: issued.previewId,
+  });
+  yield* storePreview(services, { actorId, kind: "adopt", preview });
+  return preview;
+});
+
 /**
  * Checks everything adoption needs and stores the exact adoption a person
  * confirms: an ended native session, a system-default account, no earlier
- * claim, and a Workspace of the same repository.
+ * claim, and a Workspace of the same repository. A retried command ID
+ * replays its stored preview; confirmation rechecks it all.
  */
 export const previewAdoption = Effect.fn("Discovery.previewAdoption")(
   function* (
@@ -177,25 +228,15 @@ export const previewAdoption = Effect.fn("Discovery.previewAdoption")(
     actorId: string,
     parameters: SessionAdoptPreviewParameters,
   ): Effect.fn.Return<SessionAdoptPreviewResult, NodeRuntimeError> {
-    const issued = yield* issuePreview("adopt");
-    yield* requireUnclaimed(services, parameters);
-    const native = yield* requireNative(
-      yield* readNativeSession(services, { ...parameters, now: issued.now }),
+    const request = {
+      actorId,
+      issued: yield* issuePreview("adopt"),
+      parameters,
+    };
+    const replayed = yield* replayStoredPreview(
+      services,
+      replayRequest(request),
     );
-    yield* requireEnded(native, parameters.attestEnded === true);
-    const binding = yield* bindingOf(services, { actorId, native, parameters });
-    const preview = sessionAdoptPreviewResultSchema.parse({
-      ...binding,
-      expiresAt: issued.expiresAt,
-      inputDigest: inputDigest({ ...binding, method: "session.adopt.confirm" }),
-      issuedAt: issued.issuedAt,
-      lastActivityAt: iso(native.lastActivity),
-      liveness: native.liveness,
-      livenessEvidence: native.livenessEvidence,
-      method: "session.adopt.preview",
-      previewId: issued.previewId,
-    });
-    yield* storePreview(services, { actorId, kind: "adopt", preview });
-    return preview;
+    return replayed ?? (yield* freshPreview(services, request));
   },
 );

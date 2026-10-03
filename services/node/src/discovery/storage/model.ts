@@ -77,6 +77,10 @@ export type DiscoveryDatabaseOperations = {
     kind: PreviewKind,
     previewId: string,
   ) => Effect.Effect<StoredPreview | undefined, NodeRuntimeError>;
+  readonly readDiscoveryPreviewByCommand: (
+    kind: PreviewKind,
+    commandId: string,
+  ) => Effect.Effect<StoredPreview | undefined, NodeRuntimeError>;
   readonly readSessionAdoption: (sessionId: string) => Effect.Effect<
     | undefined
     | {
@@ -91,6 +95,9 @@ export type DiscoveryDatabaseOperations = {
   readonly readSystemDefaultConnection: (
     executor: "claude-code" | "codex-cli",
   ) => Effect.Effect<SystemDefaultConnection | undefined, NodeRuntimeError>;
+  readonly reissueDiscoveryPreview: (
+    input: Omit<PreviewInput, "expiresAt" | "previewJson">,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly storeDiscoveryPreview: (
     input: PreviewInput,
   ) => Effect.Effect<void, NodeRuntimeError>;

@@ -10,7 +10,13 @@ import {
 } from "../../storage/journal/index.js";
 
 import type { DiscoveryDatabaseOperations } from "./model.js";
-import { consumePreview, readPreview, storePreview } from "./previews.js";
+import {
+  consumePreview,
+  readPreview,
+  readPreviewByCommand,
+  reissuePreview,
+  storePreview,
+} from "./previews.js";
 import {
   readAdoption,
   readConnection,
@@ -46,6 +52,7 @@ const makeReads = (
   | "readAdoptionTarget"
   | "readDiscoveryKnowledge"
   | "readDiscoveryPreview"
+  | "readDiscoveryPreviewByCommand"
   | "readSessionAdoption"
   | "readSessionNativeIdentity"
   | "readSystemDefaultConnection"
@@ -57,6 +64,8 @@ const makeReads = (
   readDiscoveryKnowledge: wrapStoreRead(() => readKnowledge(database)),
   readDiscoveryPreview: (kind, previewId) =>
     wrapStoreRead(() => readPreview(database, kind, previewId)),
+  readDiscoveryPreviewByCommand: (kind, commandId) =>
+    wrapStoreRead(() => readPreviewByCommand(database, kind, commandId)),
   readSessionAdoption: (sessionId) =>
     wrapStoreRead(() => readAdoption(database, sessionId)),
   readSessionNativeIdentity: (sessionId) =>
@@ -72,6 +81,10 @@ export const makeDiscoveryDatabaseOperations = (
 ): DiscoveryDatabaseOperations => ({
   ...makeReads(database),
   confirmAdoption: confirmAdoption(database, semaphore),
+  reissueDiscoveryPreview: (input) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) => {
+      reissuePreview(database, input, now);
+    }),
   storeDiscoveryPreview: (input) =>
     wrapStoreWrite(semaphore, Effect.void, (now) => {
       storePreview(database, input, now);
