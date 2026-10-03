@@ -333,7 +333,8 @@ A coding Session (S5) writes code in a worktree of its own
   another is added. When the Node cannot confirm the worktree it added, the
   create reconciles that unknown outcome itself, at once and on each retry of
   the same command ID: the exact worktree at the base commit completes it and
-  the Session uses it; an absent one fails it definitely. A person never runs
+  the Session uses it; an absent one fails it definitely, and a new create
+  then needs a new command ID. A person never runs
   `execution worktree reconcile` for a Session's worktree.
 - `session diff <session-id> [--stat]` (MCP `session_diff`) lists each
   changed file with its line counts, then the patch, cut at 48 KiB. An active

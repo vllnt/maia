@@ -217,9 +217,11 @@ const runGitResult = (
  * Git fails a `git worktree` command that lists the registered worktrees
  * while another adds one ("failed to read .git/worktrees/<name>/commondir"),
  * so parallel creates in one repository leave a branch without its
- * worktree. These commands run one at a time; each holds the slot for one
- * Git command under its deadline, and the Node's request admission bounds
- * the waiters.
+ * worktree. These commands run one at a time. Each holds the slot for one
+ * Git command under its 5-second deadline, and the Node API admits at most
+ * 10 requests at once (6 ordinary, 4 Session) besides the one pruning sweep,
+ * so a waiter waits for at most about 11 such commands. A request handler is
+ * never interrupted by its client, so the wait ends in the Git command.
  */
 const runWorktreeGit = (
   services: WorktreeServices,
@@ -1195,7 +1197,7 @@ export class ExecutionWorktreeGitAdapter extends Context.Service<
 export const executionWorktreeGitAdapterInternals = {
   branchExists,
   checkpointSettlement,
-  /** Dispatches as the adapter does, with its own worktree command slot. */
+  /** Dispatches as the adapter does, with a fresh worktree command slot per call. */
   dispatchPrepared: <
     TResult extends
       | ExecutionWorktreeCreateResult

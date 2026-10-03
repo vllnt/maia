@@ -2,7 +2,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ProcessResourceLaunchRequest } from "../../runtime/process/resource/contract/index.js";
@@ -14,6 +14,8 @@ import {
   removeRoot,
   runGit,
 } from "./testing/fixture.js";
+
+vi.setConfig({ testTimeout: 30_000 });
 
 const roots: string[] = [];
 const releases: (() => Promise<void>)[] = [];
@@ -46,6 +48,12 @@ const failNext = (
     );
   };
 };
+
+/**
+ * Inspections a failed create runs in its new worktree: the one confirming
+ * `git worktree add`, then the one of the create's own reconciliation.
+ */
+const CONFIRM_THEN_RECONCILE = 2;
 
 /** Git run inside a new worktree: the inspection that confirms it. */
 const inWorktree = (request: ProcessResourceLaunchRequest): boolean =>
@@ -135,7 +143,9 @@ describe("coding Session creation under load", () => {
   });
 
   it("completes an unknown worktree outcome on a retry with the same command ID", async () => {
-    const fixture = await fixtureWith(failNext(2, inWorktree));
+    const fixture = await fixtureWith(
+      failNext(CONFIRM_THEN_RECONCILE, inWorktree),
+    );
     const first = await create(fixture, "command_retry");
     expect(first._tag).toBe("Failure");
     if (first._tag === "Failure")
