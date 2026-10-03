@@ -89,7 +89,7 @@ void test("prints a leaf's usage, typed arguments, example and operation", () =>
 void test("lists a group's children and a leaf's several forms", () => {
   const session = formatNodeHelp(findNode(["session"]).node);
   assert.match(session, /^Usage: maia session <command>/u);
-  assert.match(session, /\n {2}relocate +Move a Session/u);
+  assert.match(session, /\n {2}turn +Turns sent to a Session\./u);
   assert.equal(
     formatNodeHelp(findNode(["login"]).node).includes("\n\n\n"),
     false,

@@ -7,8 +7,12 @@ import {
   type CommandContext,
   type CommandEffect,
   reportError,
-  writeStatusResult,
+  requireNoArguments,
+  writeNodeResult,
+  writeSuccess,
 } from "../command-line/index.js";
+
+import { formatHumanStatus, projectStatusResult } from "./output/index.js";
 
 const createUnavailableError = (): ProtocolError => ({
   code: "node_unavailable",
@@ -28,12 +32,24 @@ const unavailableError = (cause: Cause.Cause<unknown>): ProtocolError => {
     : createUnavailableError();
 };
 
-/** Any failure to read or report status is an unavailable Node (exit 69). */
-export const runStatusCommand = (context: CommandContext): CommandEffect =>
-  Effect.suspend(() => context.dependencies.readStatus()).pipe(
+/**
+ * `maia node status`, and its shortcut `maia status`: JSON is the compact
+ * projection, text the whole picture. Any failure to read or report status
+ * is an unavailable Node (exit 69).
+ */
+export const runNodeStatus = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.suspend(() => {
+    requireNoArguments(tokens, "Status");
+    return context.dependencies.readStatus();
+  }).pipe(
     Effect.flatMap((node) =>
       Effect.sync(() => {
-        writeStatusResult(node, context);
+        writeSuccess(projectStatusResult(node), context, () =>
+          formatHumanStatus({ command: "status", node }),
+        );
         return 0;
       }),
     ),
@@ -43,3 +59,20 @@ export const runStatusCommand = (context: CommandContext): CommandEffect =>
         : Effect.sync(() => reportError(unavailableError(cause), context)),
     ),
   );
+
+/** Prints a one-time loopback URL that opens the Node's admin page. */
+export const runNodeMonitor = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  requireNoArguments(tokens, "Monitor");
+  const create = context.dependencies.createMonitorBootstrap;
+  return create === undefined
+    ? Effect.die(new Error("No monitor."))
+    : Effect.map(create(), (result) =>
+        writeNodeResult(result, context, {
+          toResult: (value) => ({ command: "monitor" as const, result: value }),
+          toText: ({ result: value }) => `${value.url}\n`,
+        }),
+      );
+};

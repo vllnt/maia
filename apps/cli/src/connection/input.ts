@@ -58,15 +58,6 @@ export const readConnectionTarget = (tokens: readonly string[]) => {
   requirePositionals(parsed.positionals, 1);
   return { connectionId: parsed.positionals[0] };
 };
-export const readConnectionLogin = (tokens: readonly string[]) => {
-  const parsed = parseOptions(tokens, new Set(), new Set(["--device-code"]));
-  requirePositionals(parsed.positionals, 1);
-  const connectionId = parsed.positionals[0];
-  if (connectionId === undefined)
-    throw new CliArgumentError("The connection identifier is missing.");
-  return { connectionId, deviceCode: parsed.flags.has("--device-code") };
-};
-
 export const readConnectionCapacity = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
@@ -127,6 +118,9 @@ export const readConnectionState = (
   };
 };
 
-/** `maia connection models <connection>`: a bounded read of a gateway's models. */
-export const readConnectionModels = (tokens: readonly string[]) =>
-  readConnectionTarget(tokens);
+/** `maia connection models list --connection <connection>`: a bounded read of a gateway's models. */
+export const readConnectionModels = (tokens: readonly string[]) => {
+  const parsed = parseOptions(tokens, new Set(["--connection"]));
+  requirePositionals(parsed.positionals, 0);
+  return { connectionId: requireOption(parsed.options, "--connection") };
+};

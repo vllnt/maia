@@ -152,7 +152,7 @@ void test("Session presentation CLI forwards exact membership and Session cursor
       const cli = makeCli(dependencies as CliDependencies);
       const output = capture(JSON.stringify(input));
       const code = yield* cli(
-        ["presentation", "sessions", "--input-stdin", "--json"],
+        ["presentation", "session-list", "show", "--input-stdin", "--json"],
         "0.0.0",
         output.io,
       );
@@ -191,9 +191,9 @@ void test("presentation CLI preserves all read results and exact bounded inputs"
       });
       yield* Effect.forEach(
         [
-          [["catalog"], catalog],
-          [["directory", "--input-stdin"], directory],
-          [["projects", "--input-stdin"], projects],
+          [["catalog", "show"], catalog],
+          [["workspace-directory", "show", "--input-stdin"], directory],
+          [["project-list", "show", "--input-stdin"], projects],
         ] as const,
         ([tokens, result]) =>
           Effect.gen(function* () {
@@ -239,42 +239,45 @@ void test("presentation CLI rejects malformed input, authority and unsupported g
       };
       const cli = makeCli(dependencies as CliDependencies);
       const cases = [
-        { body: "{", tokens: ["directory", "--input-stdin"] },
+        { body: "{", tokens: ["workspace-directory", "show", "--input-stdin"] },
         {
           body: JSON.stringify({ ...parameters, actorId: "actor_forged" }),
-          tokens: ["directory", "--input-stdin"],
+          tokens: ["workspace-directory", "show", "--input-stdin"],
         },
         {
           body: JSON.stringify({
             ...parameters,
             catalogDigest: "sha256:" + "0".repeat(64),
           }),
-          tokens: ["directory", "--input-stdin"],
+          tokens: ["workspace-directory", "show", "--input-stdin"],
         },
         {
           body: JSON.stringify({ ...parameters, generation: -1 }),
-          tokens: ["directory", "--input-stdin"],
+          tokens: ["workspace-directory", "show", "--input-stdin"],
         },
         {
           body: JSON.stringify({ ...parameters, page: { limit: 101 } }),
-          tokens: ["directory", "--input-stdin"],
+          tokens: ["workspace-directory", "show", "--input-stdin"],
         },
-        { body: "{}", tokens: ["directory"] },
-        { body: "{}", tokens: ["directory", "--input-stdin", "--yes"] },
-        { body: "{}", tokens: ["catalog", "extra"] },
+        { body: "{}", tokens: ["workspace-directory", "show"] },
+        {
+          body: "{}",
+          tokens: ["workspace-directory", "show", "--input-stdin", "--yes"],
+        },
+        { body: "{}", tokens: ["catalog", "show", "extra"] },
         { body: "{}", tokens: ["unknown"] },
         {
           body: JSON.stringify(parameters),
-          tokens: ["projects", "--input-stdin"],
+          tokens: ["project-list", "show", "--input-stdin"],
         },
         {
           body: JSON.stringify({
             ...projectParameters,
             actorId: "actor_forged",
           }),
-          tokens: ["projects", "--input-stdin"],
+          tokens: ["project-list", "show", "--input-stdin"],
         },
-        { body: "{}", tokens: ["projects"] },
+        { body: "{}", tokens: ["project-list", "show"] },
       ];
       yield* Effect.forEach(cases, (entry) =>
         Effect.gen(function* () {
@@ -316,7 +319,13 @@ void test("presentation CLI preserves failure codes without exposing server diag
       const cli = makeCli(dependencies as CliDependencies);
       assert.notEqual(
         yield* cli(
-          ["presentation", "directory", "--input-stdin", "--json"],
+          [
+            "presentation",
+            "workspace-directory",
+            "show",
+            "--input-stdin",
+            "--json",
+          ],
           "0.0.0",
           output.io,
         ),

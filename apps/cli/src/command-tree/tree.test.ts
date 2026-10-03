@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CLI_COMMAND_NAMES } from "../cli/index.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_STREAM_INVENTORY,
 } from "../testing/node-operation-registry.js";
 
+import { parseUsage } from "./grammar.js";
 import {
   commandTree,
   createTreeDigest,
   findNode,
-  legacyUsage,
+  isNodeBacked,
+  TREE_FRAGMENTS,
   TREE_SECTIONS,
   type TreeNode,
   treeNodes,
@@ -23,13 +24,9 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:2fdd5121d7e6c31381afda1e05ce0b1c57e6a2ebbe025fd3d0ebe26622ef47e9";
-/** Leaves that also hold subcommands, until slice 2 reshapes them. */
-const LEAVES_WITH_SUBCOMMANDS = [
-  "agent",
-  "login",
-  "terminal controller request",
-] as const;
+  "sha256:abe5a99cdbe2af4bb17a23c68fa913c9efdce3a5f5ca736f8bc52b9aa38b769f";
+/** Leaves that also hold subcommands: `agent extension` and `login gateway`. */
+const LEAVES_WITH_SUBCOMMANDS = ["agent", "login"] as const;
 /** Leaves with more than one usage; every other leaf has one. */
 const LEAVES_WITH_FORMS = ["login", "agent"] as const;
 /** Surfaces the CLI does not offer and its help must not mention. */
@@ -40,11 +37,112 @@ const ABSENT_FRAGMENTS = [
   "delete",
   "--fields",
 ] as const;
+/** A leaf ends in one of these verbs, or names an enumerated vendor. */
+const LEAF_VERBS = new Set([
+  "ack",
+  "acquire",
+  "adopt",
+  "answer",
+  "apply",
+  "approve",
+  "archive",
+  "attach",
+  "cancel",
+  "check",
+  "claude-code",
+  "clear",
+  "close",
+  "codex",
+  "create",
+  "deny",
+  "detect",
+  "diff",
+  "digest",
+  "disable",
+  "dispatch",
+  "enable",
+  "import",
+  "install",
+  "interrupt",
+  "list",
+  "monitor",
+  "observe",
+  "open",
+  "place",
+  "plan",
+  "read",
+  "reconcile",
+  "record",
+  "register",
+  "release",
+  "remove",
+  "rename",
+  "renew",
+  "reply",
+  "request",
+  "resize",
+  "respond",
+  "resume",
+  "run",
+  "scan",
+  "select",
+  "send",
+  "set",
+  "settle",
+  "settle-terminal",
+  "show",
+  "signal",
+  "start",
+  "status",
+  "stop",
+  "wait",
+  "write",
+]);
+/** Paths off the rule, each with a reason: an AI gateway signs in at `login`. */
+const PATH_OVERRIDES: ReadonlySet<string> = new Set(["login gateway"]);
+/** Root leaves outside the verb rule: sign-in, the status shortcut and local commands. */
+const ROOT_LEAVES: ReadonlySet<string> = new Set([
+  "agent",
+  "completion",
+  "doctor",
+  "help",
+  "login",
+  "mcp",
+  "setup",
+  "status",
+  "version",
+]);
+/** The scope flags a list leaf may take; no other. */
+const SCOPE_FLAGS = new Set([
+  "--all",
+  "--connection",
+  "--instance",
+  "--project",
+  "--run",
+  "--session",
+  "--terminal",
+  "--workspace",
+]);
+/** Filters and paging a list leaf may take besides its scopes. */
+const LIST_FILTERS = new Set([
+  "--actor",
+  "--after",
+  "--attention",
+  "--limit",
+  "--method",
+  "--ready",
+  "--since",
+  "--state",
+  "--status",
+  "--until",
+]);
 const MAXIMUM_DEPTH = 4;
 const MAXIMUM_SUMMARY_LENGTH = 72;
 
 const leaves = (): TreeNode[] =>
   treeNodes().filter((node) => node.forms.length > 0);
+
+const pathOf = (node: TreeNode): string => node.path.join(" ");
 
 type Availability = "implemented" | "source_implemented_candidate";
 
@@ -70,14 +168,16 @@ const callable = new Map<string, Availability>([
 
 void test("maps every leaf to one operation, or a declared kind", () => {
   const findings = leaves().flatMap((node) => {
-    const path = node.path.join(" ");
+    const path = pathOf(node);
     const count = node.operations.length;
     const unknown = node.operations.filter((method) => !callable.has(method));
     return [
       ...unknown.map((method) => `${path}: ${method} is not CLI-callable`),
-      ...((node.kind === "operation" || node.kind === "discriminant") &&
+      ...((node.kind === "operation" ||
+        node.kind === "discriminant" ||
+        node.kind === "shortcut") &&
       count !== 1
-        ? [`${path}: ${node.kind} names ${String(count)} operations`]
+        ? [`${path}: ${node.kind ?? ""} names ${String(count)} operations`]
         : []),
       ...(node.kind === "local" && count !== 0
         ? [`${path}: a local leaf names operations`]
@@ -107,9 +207,11 @@ void test("gives every CLI-callable operation a leaf, shared only by declared ki
     [],
   );
   const shared = [...owners].flatMap(([method, nodes]) =>
-    nodes.length > 1 &&
     nodes.filter(
-      (node) => node.kind !== "discriminant" && node.kind !== "composite",
+      (node) =>
+        node.kind !== "discriminant" &&
+        node.kind !== "composite" &&
+        node.kind !== "shortcut",
     ).length > 1
       ? [method]
       : [],
@@ -128,34 +230,48 @@ void test("states each leaf's availability as its operations are classified", ()
   assert.deepEqual(findings, []);
 });
 
-void test("dispatches every root command and nothing outside the tree", () => {
-  assert.deepEqual(
-    commandTree()
-      .children.map((node) => node.name)
-      .toSorted(),
-    [...CLI_COMMAND_NAMES].toSorted(),
+void test("dispatches every leaf to an exported runner of its feature", async () => {
+  const findings = await Promise.all(
+    leaves().map(async (node) => {
+      if (node.run === undefined) return [`${pathOf(node)}: no runner`];
+      const [load, name] = node.run;
+      const runner: unknown = Reflect.get(await load(), name);
+      return typeof runner === "function"
+        ? []
+        : [`${pathOf(node)}: ${name} is not exported`];
+    }),
   );
+  assert.deepEqual(findings.flat(), []);
 });
 
-void test("orders every root command into exactly one help section", () => {
+void test("orders every root command into exactly one help section and one fragment", () => {
   const sectioned = TREE_SECTIONS.flatMap(([, names]) => names);
   assert.equal(new Set(sectioned).size, sectioned.length);
   assert.deepEqual(
     commandTree().children.map((node) => node.name),
     sectioned,
   );
+  const owners = TREE_FRAGMENTS.map(
+    (fragment) =>
+      new Set(fragment.leaves.map(([usage]) => usage.split(" ")[0] ?? "")),
+  );
+  const roots = owners.flatMap((owned) => [...owned]);
+  assert.equal(new Set(roots).size, roots.length);
 });
 
 void test("keeps groups summarised and leaves within the tree's shape", () => {
   const nodes = treeNodes();
   assert.deepEqual(
     nodes.flatMap((node) => {
-      const path = node.path.join(" ");
+      const path = pathOf(node);
       return [
         ...(node.summary === "" ? [`${path}: no summary`] : []),
         ...(node.summary.length > MAXIMUM_SUMMARY_LENGTH
           ? [`${path}: summary too long`]
           : []),
+        ...(/^[A-Z].*\.$/u.test(node.summary)
+          ? []
+          : [`${path}: summary is not one sentence`]),
         ...(node.path.length > MAXIMUM_DEPTH ? [`${path}: too deep`] : []),
         ...(node.forms.length === 0 && node.children.length === 0
           ? [`${path}: empty group`]
@@ -167,17 +283,112 @@ void test("keeps groups summarised and leaves within the tree's shape", () => {
   assert.deepEqual(
     nodes
       .filter((node) => node.forms.length > 0 && node.children.length > 0)
-      .map((node) => node.path.join(" "))
+      .map(pathOf)
       .toSorted(),
     [...LEAVES_WITH_SUBCOMMANDS],
   );
+});
+
+void test("ends every leaf below the root in a verb or an enumerated vendor", () => {
+  assert.deepEqual(
+    leaves()
+      .filter((node) =>
+        node.path.length === 1
+          ? !ROOT_LEAVES.has(node.name)
+          : !LEAF_VERBS.has(node.name) && !PATH_OVERRIDES.has(pathOf(node)),
+      )
+      .map(pathOf),
+    [],
+  );
+});
+
+void test("takes at most one positional reference, none on a list, scopes as flags", () => {
+  const findings = leaves()
+    .filter((node) => node.kind !== "local" && node.kind !== "composite")
+    .flatMap((node) =>
+      node.forms.flatMap((form) => {
+        const { args } = parseUsage(form.usage);
+        const references = args.filter(
+          (argument) =>
+            argument.name.startsWith("<") &&
+            argument.type === "id" &&
+            argument.repeated === undefined,
+        );
+        const unscoped = args.filter(
+          (argument) =>
+            argument.name.startsWith("--") &&
+            !SCOPE_FLAGS.has(argument.name) &&
+            !LIST_FILTERS.has(argument.name),
+        );
+        return [
+          ...(references.length > 1
+            ? [`${form.usage}: ${String(references.length)} positional IDs`]
+            : []),
+          ...(node.name === "list" && references.length > 0
+            ? [`${form.usage}: a list takes scopes as flags`]
+            : []),
+          ...(node.name === "list"
+            ? unscoped.map(
+                (argument) => `${form.usage}: ${argument.name} is no scope`,
+              )
+            : []),
+        ];
+      }),
+    );
+  assert.deepEqual(findings, []);
+});
+
+void test("offers --dry-run and --confirm-stdin on every two-phase leaf, --yes only where allowed", () => {
+  const yesLeaves = new Set(["node install", "node remove", "setup"]);
+  const findings = leaves().flatMap((node) => {
+    const usage = node.forms.map((form) => form.usage).join(" ");
+    return [
+      ...(node.kind === "two-phase" &&
+      !(usage.includes("--dry-run") && usage.includes("--confirm-stdin"))
+        ? [`${pathOf(node)}: two-phase without --dry-run and --confirm-stdin`]
+        : []),
+      ...(usage.includes("--yes") && !yesLeaves.has(pathOf(node))
+        ? [`${pathOf(node)}: --yes is not allowed here`]
+        : []),
+    ];
+  });
+  assert.deepEqual(findings, []);
+});
+
+void test("uses long kebab-case flags, durations and no leaf --profile or --node", () => {
+  const findings = leaves()
+    .filter(
+      (node) =>
+        node.name !== "agent" && pathOf(node) !== "agent extension digest",
+    )
+    .flatMap((node) =>
+      node.forms.flatMap((form) =>
+        parseUsage(form.usage)
+          .args.filter((argument) => argument.name.startsWith("-"))
+          .flatMap((argument) => [
+            ...(/^--[a-z][a-z0-9-]*$/u.test(argument.name) ||
+            argument.name === "--"
+              ? []
+              : [`${form.usage}: ${argument.name} is not a long kebab flag`]),
+            ...(argument.name === "--profile" || argument.name === "--node"
+              ? [`${form.usage}: ${argument.name} is global`]
+              : []),
+            ...((argument.name === "--timeout" ||
+              argument.name === "--stall-after") &&
+            argument.type !== "duration"
+              ? [`${form.usage}: ${argument.name} takes a duration`]
+              : []),
+          ]),
+      ),
+    );
+  assert.deepEqual(findings, []);
 });
 
 void test("gives more than one usage only to the declared leaves, and no absent surface", () => {
   assert.deepEqual(
     treeNodes()
       .filter((node) => node.forms.length > 1)
-      .map((node) => node.path.join(" ")),
+      .map(pathOf),
     [...LEAVES_WITH_FORMS],
   );
   const usages = treeUsages();
@@ -193,24 +404,21 @@ void test("gives more than one usage only to the declared leaves, and no absent 
   );
 });
 
-void test("finds the deepest node the leading tokens name", () => {
+void test("finds the deepest node the leading tokens name, and which reach a Node", () => {
   assert.deepEqual(findNode(["session", "show", "session_1"]).consumed, 2);
   assert.equal(findNode(["session", "show"]).node.kind, "operation");
   assert.equal(findNode(["sesion"]).node.path.length, 0);
   assert.equal(findNode([]).consumed, 0);
+  assert.equal(isNodeBacked(findNode(["session", "show"]).node), true);
+  assert.equal(isNodeBacked(findNode(["mcp"]).node), true);
+  assert.equal(isNodeBacked(findNode(["doctor"]).node), true);
+  assert.equal(isNodeBacked(findNode(["version"]).node), false);
+  assert.equal(isNodeBacked(findNode(["session"]).node), false);
 });
 
 void test("keeps every usage unique and the grammar identity stable", () => {
-  const usages = treeUsages().map(legacyUsage);
+  const usages = treeUsages();
   assert.equal(new Set(usages).size, usages.length);
-  assert.equal(
-    legacyUsage("session show <session-id>"),
-    "maia [--json] [--profile <name>] session show <session-id>",
-  );
-  assert.equal(
-    legacyUsage("agent extension digest <path>").startsWith("maia agent"),
-    true,
-  );
   assert.equal(createTreeDigest(), STABLE_TREE_DIGEST);
   assert.notEqual(createTreeDigest(usages.toReversed()), STABLE_TREE_DIGEST);
 });

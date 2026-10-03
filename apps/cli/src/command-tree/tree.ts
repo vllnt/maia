@@ -1,33 +1,22 @@
 import { createHash } from "node:crypto";
 
-import {
-  APPROVAL_GROUPS,
-  APPROVAL_LEAVES,
-  CONNECTION_GROUPS,
-  CONNECTION_LEAVES,
-  EXECUTION_GROUPS,
-  EXECUTION_LEAVES,
-  type GroupRow,
-  type LeafRow,
-  LOCAL_GROUPS,
-  LOCAL_LEAVES,
-  NODE_GROUPS,
-  NODE_LEAVES,
-  PROJECT_GROUPS,
-  PROJECT_LEAVES,
-  RUN_GROUPS,
-  RUN_LEAVES,
-  SAFETY_GROUPS,
-  SAFETY_LEAVES,
-  SESSION_GROUPS,
-  SESSION_LEAVES,
-  TERMINAL_GROUPS,
-  TERMINAL_LEAVES,
-  type TreeLeafKind,
-  type TreeOperation,
-} from "./features/index.js";
+import { CONNECTION_TREE } from "../connection/tree/index.js";
+import { EXECUTION_TREE } from "../execution/tree/index.js";
+import { SAFETY_TREE } from "../hold/tree/index.js";
+import { RUN_TREE } from "../orchestration/tree/index.js";
+import { PROJECT_TREE } from "../project-workspace/tree/index.js";
+import { NODE_TREE } from "../remote-node/tree/index.js";
+import { SESSION_TREE } from "../session/tree/index.js";
+import { TERMINAL_TREE } from "../terminal/tree/index.js";
 
-export type { TreeLeafKind, TreeOperation } from "./features/index.js";
+import { LOCAL_TREE } from "./local.js";
+import type {
+  LeafRow,
+  RunnerReference,
+  TreeFragment,
+  TreeLeafKind,
+  TreeOperation,
+} from "./row.js";
 
 export type TreeAvailability = "implemented" | "source_implemented_candidate";
 
@@ -46,66 +35,42 @@ export type TreeNode = {
   readonly forms: readonly TreeLeafForm[];
   readonly kind?: TreeLeafKind;
   readonly name: string;
+  /** A local leaf that still reaches a Node. */
+  readonly node?: true;
   readonly operations: readonly TreeOperation[];
   readonly path: readonly string[];
+  /** `--node` does not apply. */
+  readonly remote?: false;
+  readonly run?: RunnerReference;
   readonly summary: string;
 };
 
-const LEAVES: readonly LeafRow[] = [
-  ...NODE_LEAVES,
-  ...CONNECTION_LEAVES,
-  ...SESSION_LEAVES,
-  ...APPROVAL_LEAVES,
-  ...RUN_LEAVES,
-  ...PROJECT_LEAVES,
-  ...TERMINAL_LEAVES,
-  ...EXECUTION_LEAVES,
-  ...SAFETY_LEAVES,
-  ...LOCAL_LEAVES,
-];
-
-const GROUPS: readonly GroupRow[] = [
-  ...NODE_GROUPS,
-  ...CONNECTION_GROUPS,
-  ...SESSION_GROUPS,
-  ...APPROVAL_GROUPS,
-  ...RUN_GROUPS,
-  ...PROJECT_GROUPS,
-  ...TERMINAL_GROUPS,
-  ...EXECUTION_GROUPS,
-  ...SAFETY_GROUPS,
-  ...LOCAL_GROUPS,
+/** Every feature's fragment; each owns its root commands. */
+export const TREE_FRAGMENTS: readonly TreeFragment[] = [
+  NODE_TREE,
+  CONNECTION_TREE,
+  SESSION_TREE,
+  RUN_TREE,
+  PROJECT_TREE,
+  TERMINAL_TREE,
+  EXECUTION_TREE,
+  SAFETY_TREE,
+  LOCAL_TREE,
 ];
 
 /** Root commands in help order, by section. */
 export const TREE_SECTIONS = [
   ["Start and sign in", ["setup", "login", "status"]],
-  [
-    "Work",
-    [
-      "session",
-      "turn",
-      "approvals",
-      "approve",
-      "deny",
-      "answer",
-      "interaction",
-      "run",
-      "import",
-    ],
-  ],
+  ["Work", ["session", "run", "import"]],
   [
     "Resources",
     ["project", "workspace", "container", "terminal", "execution", "port"],
   ],
-  [
-    "Accounts and Nodes",
-    ["connection", "integration", "provider", "node", "monitor"],
-  ],
+  ["Accounts and Nodes", ["connection", "integration", "provider", "node"]],
   ["Safety and audit", ["hold", "receipt", "context"]],
   [
     "Clients and local",
-    ["presentation", "mcp", "agent", "help", "version", "recovery"],
+    ["presentation", "mcp", "agent", "help", "version", "doctor", "completion"],
   ],
 ] as const;
 
@@ -124,8 +89,11 @@ type MutableNode = {
   forms: TreeLeafForm[];
   kind?: TreeLeafKind;
   name: string;
+  node?: true;
   operations: TreeOperation[];
   path: string[];
+  remote?: false;
+  run?: RunnerReference;
   summary: string;
 };
 
@@ -157,8 +125,11 @@ const addLeaf = (root: MutableNode, row: LeafRow): void => {
   if (node.forms.length > 1) return;
   node.summary = summary;
   node.operations = operations === "" ? [] : [operations].flat();
-  node.kind = extra?.kind ?? "operation";
-  if (extra?.example !== undefined) node.example = extra.example;
+  node.kind = extra.kind ?? "operation";
+  node.run = extra.run;
+  if (extra.node !== undefined) node.node = extra.node;
+  if (extra.remote !== undefined) node.remote = extra.remote;
+  if (extra.example !== undefined) node.example = extra.example;
 };
 
 const sectionOrder: readonly string[] = TREE_SECTIONS.flatMap(
@@ -175,11 +146,15 @@ const buildTree = (): TreeNode => {
     summary: "Maia OS command line.",
   };
   sectionOrder.forEach((name) => nodeAt(root, [name]));
-  LEAVES.forEach((row) => {
-    addLeaf(root, row);
+  TREE_FRAGMENTS.forEach((fragment) => {
+    fragment.leaves.forEach((row) => {
+      addLeaf(root, row);
+    });
   });
-  GROUPS.forEach(([path, summary]) => {
-    nodeAt(root, path.split(" ")).summary = summary;
+  TREE_FRAGMENTS.forEach((fragment) => {
+    fragment.groups.forEach(([path, summary]) => {
+      nodeAt(root, path.split(" ")).summary = summary;
+    });
   });
   return root;
 };
@@ -213,16 +188,9 @@ export const findNode = (
 export const treeNodes = (node: TreeNode = commandTree()): TreeNode[] =>
   node.children.flatMap((child) => [child, ...treeNodes(child)]);
 
-const NODE_USAGE_PREFIX = "maia [--json] [--profile <name>] ";
-
-/** The usage line in its historical form, with the global options each family admitted. */
-export const legacyUsage = (usage: string): string => {
-  const root = usagePath(usage)[0];
-  if (root === "agent") return `maia ${usage}`;
-  if (root === "recovery" || root === "version" || root === "help")
-    return `maia [--json] ${usage}`;
-  return `${NODE_USAGE_PREFIX}${usage}`;
-};
+/** A leaf reaches a Node, so it admits `--profile` and `--node`. */
+export const isNodeBacked = (node: TreeNode): boolean =>
+  node.forms.length > 0 && (node.kind !== "local" || node.node === true);
 
 /** Every usage form in tree order. */
 export const treeUsages = (): string[] =>
@@ -230,6 +198,6 @@ export const treeUsages = (): string[] =>
 
 /** The identity of the command grammar: every usage line, in tree order. */
 export const createTreeDigest = (
-  usages: readonly string[] = treeUsages().map(legacyUsage),
+  usages: readonly string[] = treeUsages(),
 ): string =>
   `sha256:${createHash("sha256").update(usages.join("\n")).digest("hex")}`;

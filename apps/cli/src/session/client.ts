@@ -37,6 +37,7 @@ import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 
+import { makeRelocateClient } from "../execution/index.js";
 import {
   type CliNodeEffect,
   type CliNodeOperations,
@@ -46,7 +47,6 @@ import {
 import { makeAgentPermissionCliClient } from "./agent-permission.js";
 import { makeAttachClient } from "./attach-client.js";
 import { makeCodingSessionClient } from "./coding-client.js";
-import { makeRelocateClient } from "./relocate-client.js";
 
 export type CreateSessionInput = {
   /** A coding Session: its own worktree from this branch, tag or commit. */

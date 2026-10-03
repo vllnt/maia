@@ -101,7 +101,7 @@ const cases = [
     result: { items: [hold], method: "hold.list" },
   },
   {
-    action: ["place-preview", "--input-stdin"],
+    action: ["place", "--input-stdin", "--dry-run"],
     input: placeInput,
     operation: "previewHoldPlace",
     result: {
@@ -115,13 +115,13 @@ const cases = [
     },
   },
   {
-    action: ["place-confirm", "--input-stdin"],
+    action: ["place", "--confirm-stdin"],
     input: { ...placeInput, ...confirmation },
     operation: "confirmHoldPlace",
     result: placed,
   },
   {
-    action: ["release-preview", "--input-stdin"],
+    action: ["release", "--input-stdin", "--dry-run"],
     input: releaseInput,
     operation: "previewHoldRelease",
     result: {
@@ -132,7 +132,7 @@ const cases = [
     },
   },
   {
-    action: ["release-confirm", "--input-stdin"],
+    action: ["release", "--confirm-stdin"],
     input: { ...releaseInput, ...confirmation },
     operation: "confirmHoldRelease",
     result: released,
@@ -148,11 +148,12 @@ const capture = (input: unknown) => {
     },
     stdin: (request) =>
       Effect.sync(() => {
-        assert.deepEqual(request, {
-          label: "hold input",
-          maxBytes: 8192,
-          maxChunks: 32,
-        });
+        assert.ok(
+          [
+            '{"label":"hold input","maxBytes":8192,"maxChunks":32}',
+            '{"label":"preview","maxBytes":65536,"maxChunks":256}',
+          ].includes(JSON.stringify(request)),
+        );
         return JSON.stringify(input);
       }),
     stdout: (text) => {
@@ -226,9 +227,9 @@ const invalidSyntax = [
   ["list", "extra"],
   ["list", "--state", "all"],
   ["list", "--limit", "101"],
-  ["place-preview"],
-  ["place-confirm", "--yes"],
-  ["release-confirm", "--input-stdin", "extra"],
+  ["place", "--dry-run"],
+  ["place", "--confirm-stdin", "--yes"],
+  ["release", "--confirm-stdin", "extra"],
 ] as const;
 invalidSyntax.forEach((action) => {
   void test(`hold rejects syntax '${action.join(" ")}' before transport`, () =>
@@ -263,7 +264,7 @@ invalidSyntax.forEach((action) => {
         const cli = makeCli({} as CliDependencies);
         assert.equal(
           yield* cli(
-            ["--json", "hold", "place-confirm", "--input-stdin"],
+            ["--json", "hold", "place", "--confirm-stdin"],
             "0.0.0",
             output.io,
           ),
@@ -295,7 +296,7 @@ void test("an unverified hold confirmation keeps its exact recovery command ID",
       );
       assert.equal(
         yield* cli(
-          ["--json", "hold", "place-confirm", "--input-stdin"],
+          ["--json", "hold", "place", "--confirm-stdin"],
           "0.0.0",
           output.io,
         ),
@@ -323,9 +324,79 @@ void test("a held admission exits temporary and names the hold", () =>
           }),
       } as Partial<CliDependencies> as CliDependencies);
       assert.equal(
-        yield* cli(["session", "create", "workspace_01"], "0.0.0", output.io),
+        yield* cli(
+          ["session", "create", "--workspace", "workspace_01"],
+          "0.0.0",
+          output.io,
+        ),
         75,
       );
       assert.ok(output.stderr.join("").includes(holdId));
+    }),
+  ));
+
+void test("hold place confirms the --json --dry-run output piped back, without the preview's own fields", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const [, previewCase, confirmCase] = cases;
+      const preview = capture(previewCase.input);
+      const previewCli = makeCli(
+        dependencies("previewHoldPlace", () =>
+          Effect.succeed({ ok: true, value: previewCase.result }),
+        ),
+      );
+      assert.equal(
+        yield* previewCli(
+          ["--json", "hold", "place", "--input-stdin", "--dry-run"],
+          "0.0.0",
+          preview.io,
+        ),
+        0,
+      );
+      const piped = JSON.parse(preview.stdout.join("")) as unknown;
+      const confirmed: unknown[] = [];
+      const output = capture(piped);
+      const confirmCli = makeCli(
+        dependencies("confirmHoldPlace", (input) =>
+          Effect.sync(() => {
+            confirmed.push(input);
+            return { ok: true, value: confirmCase.result };
+          }),
+        ),
+      );
+      assert.equal(
+        yield* confirmCli(
+          ["--json", "hold", "place", "--confirm-stdin"],
+          "0.0.0",
+          output.io,
+        ),
+        0,
+      );
+      assert.deepEqual(confirmed, [confirmCase.input]);
+    }),
+  ));
+
+void test("hold place without a flag or a person previews nothing and names the flags", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const calls: unknown[] = [];
+      const output = capture(placeInput);
+      const cli = makeCli(
+        dependencies("previewHoldPlace", (input) =>
+          Effect.sync(() => {
+            calls.push(input);
+            return {
+              error: { code: "x", message: "x", retryable: false },
+              ok: false,
+            };
+          }),
+        ),
+      );
+      assert.equal(
+        yield* cli(["hold", "place", "--input-stdin"], "0.0.0", output.io),
+        64,
+      );
+      assert.deepEqual(calls, []);
+      assert.match(output.stderr.join(""), /--dry-run.*--confirm-stdin/u);
     }),
   ));

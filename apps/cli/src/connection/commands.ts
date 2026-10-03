@@ -13,6 +13,7 @@ import { Cause, Effect } from "effect";
 
 import {
   CliArgumentError,
+  type CliServices,
   type CommandContext,
   type CommandEffect,
   reportError,
@@ -28,21 +29,19 @@ import {
   readConnectionCapacity,
   readConnectionCreate,
   readConnectionList,
-  readConnectionLogin,
   readConnectionModels,
   readConnectionState,
   readConnectionTarget,
   readConnectionUsage,
 } from "./input.js";
-import { runVendorLogin, type VendorLoginOptions } from "./login.js";
+import type { VendorLoginOptions } from "./login.js";
 import {
   type ConnectionResult,
-  redactConnection,
+  formatConnectionResult,
   redactConnectionResult,
 } from "./output/index.js";
 import { ConnectionNodeError, resolveConnectionId } from "./resolve.js";
 import { signInThroughNode } from "./signin.js";
-import { runConnectionDetect } from "./system.js";
 
 const invalidInput = (error?: unknown) =>
   error instanceof CliArgumentError
@@ -138,8 +137,8 @@ const writeResponse = (
       command: response.value.method,
       result: redactConnectionResult(response.value),
     },
-    context.json,
-    context.io,
+    context,
+    formatConnectionResult,
   );
   return 0;
 };
@@ -152,75 +151,6 @@ const invoke = <TParameters, TResult extends ConnectionResult>(
       writeResponse(response, parameters, context),
     ),
   );
-
-const writeLogin = (
-  connection: Connection,
-  status: number,
-  context: CommandContext,
-): number => {
-  if (status !== 0)
-    return reportError(
-      {
-        code: "login_failed",
-        message: `The ${connection.executor} sign-in exited with status ${String(status)}.`,
-        retryable: true,
-      },
-      context,
-    );
-  writeSuccess(
-    {
-      command: "connection.login",
-      result: {
-        connection: redactConnection(connection),
-        method: "connection.login",
-      },
-    },
-    context.json,
-    context.io,
-  );
-  return 0;
-};
-const signIn = (
-  connection: Connection,
-  options: VendorLoginOptions,
-  context: CommandContext,
-) =>
-  connection.state === "enabled"
-    ? Effect.suspend(() =>
-        (context.dependencies.runVendorLogin ?? runVendorLogin)(
-          connection,
-          options,
-        ),
-      ).pipe(
-        Effect.catchDefect(Effect.fail),
-        Effect.mapError(() => new Error("The vendor sign-in could not start.")),
-        Effect.map((status) => writeLogin(connection, status, context)),
-      )
-    : Effect.fail(
-        new CliArgumentError("Enable the connection before signing in."),
-      );
-const login = (tokens: readonly string[], context: CommandContext) =>
-  Effect.gen(function* () {
-    const target = yield* Effect.try({
-      catch: invalidInput,
-      try: () => readConnectionLogin(tokens),
-    });
-    const shown = yield* request(
-      {
-        input: () => ({ connectionId: target.connectionId }),
-        operation: context.dependencies.showConnection,
-        parameters: connectionShowParametersSchema,
-      },
-      context,
-    );
-    return shown.response.ok
-      ? yield* signIn(
-          shown.response.value.connection,
-          { deviceCode: target.deviceCode },
-          context,
-        )
-      : writeResponse(shown.response, shown.parameters, context);
-  });
 
 const usage = (tokens: readonly string[], context: CommandContext) =>
   invoke(
@@ -237,97 +167,6 @@ const usage = (tokens: readonly string[], context: CommandContext) =>
     },
     context,
   );
-
-const showOne = (rest: readonly string[], context: CommandContext) =>
-  invoke(
-    {
-      input: () => readConnectionTarget(rest),
-      operation: context.dependencies.showConnection,
-      parameters: connectionShowParametersSchema,
-    },
-    context,
-  );
-const readOperations = (
-  action: string | undefined,
-  rest: readonly string[],
-  context: CommandContext,
-) => {
-  if (action === "list")
-    return invoke(
-      {
-        input: () => readConnectionList(rest),
-        operation: context.dependencies.listConnections,
-        parameters: connectionListParametersSchema,
-      },
-      context,
-    );
-  if (action === "show") return showOne(rest, context);
-  if (action === "detect") return runConnectionDetect(rest, context);
-  if (action === "models")
-    return invoke(
-      {
-        input: () => readConnectionModels(rest),
-        operation: context.dependencies.listConnectionModels,
-        parameters: connectionModelsListParametersSchema,
-      },
-      context,
-    );
-  return action === "usage"
-    ? usage(rest, context)
-    : Effect.fail(invalidInput());
-};
-const signInOperations = (
-  action: string | undefined,
-  rest: readonly string[],
-  context: CommandContext,
-) => {
-  if (action === "login") return login(rest, context);
-  return action === "signin"
-    ? signInThroughNode(rest, context)
-    : readOperations(action, rest, context);
-};
-const changeOperations = (
-  action: string | undefined,
-  rest: readonly string[],
-  context: CommandContext,
-) => {
-  if (action === "limit")
-    return invoke(
-      {
-        input: () => readConnectionCapacity(rest),
-        operation: context.dependencies.setConnectionCapacity,
-        parameters: connectionCapacitySetParametersSchema,
-      },
-      context,
-    );
-  if (action === "enable" || action === "disable")
-    return invoke(
-      {
-        input: () =>
-          readConnectionState(
-            rest,
-            action === "enable" ? "enabled" : "disabled",
-          ),
-        operation: context.dependencies.setConnectionState,
-        parameters: connectionStateSetParametersSchema,
-      },
-      context,
-    );
-  return signInOperations(action, rest, context);
-};
-const program = (tokens: readonly string[], context: CommandContext) => {
-  const [action, ...rest] = tokens;
-  if (action === "create")
-    return invoke(
-      {
-        input: () => readConnectionCreate(rest),
-        operation: context.dependencies.createConnection,
-        parameters: connectionCreateParametersSchema,
-      },
-      context,
-    );
-  return changeOperations(action, rest, context);
-};
 
 const reportFailure = (error: unknown, context: CommandContext): number => {
   if (error instanceof ConnectionNodeError)
@@ -348,13 +187,101 @@ const reportFailure = (error: unknown, context: CommandContext): number => {
   );
 };
 
-export const runConnectionCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect =>
-  program(tokens, context).pipe(
-    Effect.catch((error) => Effect.sync(() => reportFailure(error, context))),
+/** A connection leaf: it reports its failures and never throws them. */
+const leaf =
+  (
+    program: (
+      tokens: readonly string[],
+      context: CommandContext,
+    ) => Effect.Effect<number, unknown, CliServices>,
+  ) =>
+  (tokens: readonly string[], context: CommandContext): CommandEffect =>
+    Effect.suspend(() => program(tokens, context)).pipe(
+      Effect.catch((error) => Effect.sync(() => reportFailure(error, context))),
+    );
+
+/** `maia connection create`. */
+export const runConnectionCreate = leaf((tokens, context) =>
+  invoke(
+    {
+      input: () => readConnectionCreate(tokens),
+      operation: context.dependencies.createConnection,
+      parameters: connectionCreateParametersSchema,
+    },
+    context,
+  ),
+);
+
+/** `maia connection list`. */
+export const runConnectionList = leaf((tokens, context) =>
+  invoke(
+    {
+      input: () => readConnectionList(tokens),
+      operation: context.dependencies.listConnections,
+      parameters: connectionListParametersSchema,
+    },
+    context,
+  ),
+);
+
+/** `maia connection show <connection>`. */
+export const runConnectionShow = leaf((tokens, context) =>
+  invoke(
+    {
+      input: () => readConnectionTarget(tokens),
+      operation: context.dependencies.showConnection,
+      parameters: connectionShowParametersSchema,
+    },
+    context,
+  ),
+);
+
+/** `maia connection models list --connection <connection>`. */
+export const runConnectionModelsList = leaf((tokens, context) =>
+  invoke(
+    {
+      input: () => readConnectionModels(tokens),
+      operation: context.dependencies.listConnectionModels,
+      parameters: connectionModelsListParametersSchema,
+    },
+    context,
+  ),
+);
+
+/** `maia connection usage show <connection>`. */
+export const runConnectionUsageShow = leaf(usage);
+
+/** `maia connection login start <connection>`: the Node starts the vendor sign-in. */
+export const runConnectionLoginStart = leaf(signInThroughNode);
+
+/** `maia connection capacity set <connection> --max-sessions <1..16>`. */
+export const runConnectionCapacitySet = leaf((tokens, context) =>
+  invoke(
+    {
+      input: () => readConnectionCapacity(tokens),
+      operation: context.dependencies.setConnectionCapacity,
+      parameters: connectionCapacitySetParametersSchema,
+    },
+    context,
+  ),
+);
+
+const stateLeaf = (state: "disabled" | "enabled") =>
+  leaf((tokens, context) =>
+    invoke(
+      {
+        input: () => readConnectionState(tokens, state),
+        operation: context.dependencies.setConnectionState,
+        parameters: connectionStateSetParametersSchema,
+      },
+      context,
+    ),
   );
+
+/** `maia connection enable <connection>`. */
+export const runConnectionEnable = stateLeaf("enabled");
+/** `maia connection disable <connection>`. */
+export const runConnectionDisable = stateLeaf("disabled");
 
 export type VendorLogin = (
   connection: Connection,

@@ -176,6 +176,7 @@ void test("renders a durable typed terminal rejection", async () => {
       [
         "terminal",
         "create",
+        "--workspace",
         terminal.workspaceId,
         "--command-id",
         "command_terminal_01",
@@ -381,7 +382,11 @@ void test("projects compact list, show, read, and events JSON", async () => {
   });
 
   assert.equal(
-    await cli(["terminal", "events", live.id, "--json"], "0.0.0", capture.io),
+    await cli(
+      ["terminal", "events", "list", "--terminal", live.id, "--json"],
+      "0.0.0",
+      capture.io,
+    ),
     0,
   );
   assert.deepEqual(JSON.parse(capture.stdout[3] ?? ""), {
@@ -486,7 +491,11 @@ void test("prints legacy human TSV for live list, show, and events", async () =>
     "terminal_live_01\trunning\tlocal_user_interactive_terminal\tworkspace_01\n",
   );
   assert.equal(
-    await cli(["terminal", "events", terminal.id], "0.0.0", capture.io),
+    await cli(
+      ["terminal", "events", "list", "--terminal", terminal.id],
+      "0.0.0",
+      capture.io,
+    ),
     0,
   );
   assert.equal(capture.stdout[2], "1\tterminal.create.rejected\t7\n");
@@ -543,7 +552,15 @@ void test("rejects argv and oversized terminal pages before I/O", async () => {
 
   assert.equal(
     await cli(
-      ["terminal", "create", "workspace_01", "--", "/bin/sh", "--json"],
+      [
+        "terminal",
+        "create",
+        "--workspace",
+        "workspace_01",
+        "--",
+        "/bin/sh",
+        "--json",
+      ],
       "0.0.0",
       capture.io,
     ),
@@ -595,6 +612,7 @@ void test("parses the bounded interactive create and controller lifecycle", asyn
     await invoke([
       "terminal",
       "create",
+      "--workspace",
       "workspace_01",
       "--interactive",
       "--columns",
@@ -611,6 +629,8 @@ void test("parses the bounded interactive create and controller lifecycle", asyn
       "terminal",
       "controller",
       "request",
+      "create",
+      "--terminal",
       "terminal_01",
       "--terminal-generation",
       "1",
@@ -627,8 +647,9 @@ void test("parses the bounded interactive create and controller lifecycle", asyn
       "controller",
       "request",
       "show",
-      "terminal_01",
       "controller_request_01",
+      "--terminal",
+      "terminal_01",
       "--terminal-generation",
       "1",
     ]),
@@ -640,6 +661,7 @@ void test("parses the bounded interactive create and controller lifecycle", asyn
       "controller",
       "acquire",
       "terminal_01",
+      "--request",
       "controller_request_01",
       "--terminal-generation",
       "1",
@@ -935,6 +957,7 @@ void test("enforces viewport and lease caps and rejects unexposed methods", asyn
   await invoke([
     "terminal",
     "create",
+    "--workspace",
     "workspace_01",
     "--interactive",
     "--columns",
@@ -945,6 +968,7 @@ void test("enforces viewport and lease caps and rejects unexposed methods", asyn
   await invoke([
     "terminal",
     "create",
+    "--workspace",
     "workspace_01",
     "--interactive",
     "--columns",
@@ -954,6 +978,8 @@ void test("enforces viewport and lease caps and rejects unexposed methods", asyn
     "terminal",
     "controller",
     "request",
+    "create",
+    "--terminal",
     "terminal_01",
     "--terminal-generation",
     "1",
@@ -964,6 +990,8 @@ void test("enforces viewport and lease caps and rejects unexposed methods", asyn
     "terminal",
     "controller",
     "request",
+    "create",
+    "--terminal",
     "terminal_01",
     "--terminal-generation",
     "1",

@@ -71,17 +71,15 @@ export const readLedgerCreate = (
 ) => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--command-id"]),
+    new Set(["--command-id", "--workspace"]),
     new Set(["--graph-stdin"]),
   );
-  requirePositionals(parsed.positionals, 1);
+  requirePositionals(parsed.positionals, 0);
   if (!parsed.flags.has("--graph-stdin"))
     throw new CliArgumentError("Option '--graph-stdin' is required.");
+  const workspaceId = requireOption(parsed.options, "--workspace");
   return Effect.flatMap(readTasks(context), (tasks) =>
-    withCommandId(parsed.options, {
-      tasks,
-      workspaceId: parsed.positionals[0] ?? "",
-    }),
+    withCommandId(parsed.options, { tasks, workspaceId }),
   );
 };
 
@@ -100,20 +98,20 @@ export const readLedgerList = (tokens: readonly string[]) => {
 };
 
 export const readLedgerTasks = (tokens: readonly string[]) => {
-  const parsed = parseOptions(tokens, new Set(), new Set(["--ready"]));
-  requirePositionals(parsed.positionals, 1);
+  const parsed = parseOptions(tokens, new Set(["--run"]), new Set(["--ready"]));
+  requirePositionals(parsed.positionals, 0);
   return Effect.succeed({
-    runId: parsed.positionals[0] ?? "",
+    runId: requireOption(parsed.options, "--run"),
     ...(parsed.flags.has("--ready") ? { ready: true as const } : {}),
   });
 };
 
 export const readLedgerShow = (tokens: readonly string[]) => {
-  const parsed = parseOptions(tokens, new Set());
-  requirePositionals(parsed.positionals, 2);
+  const parsed = parseOptions(tokens, new Set(["--run"]));
+  requirePositionals(parsed.positionals, 1);
   return Effect.succeed({
-    runId: parsed.positionals[0] ?? "",
-    taskId: parsed.positionals[1] ?? "",
+    runId: requireOption(parsed.options, "--run"),
+    taskId: parsed.positionals[0] ?? "",
   });
 };
 
@@ -124,10 +122,11 @@ export const readLedgerDispatch = (tokens: readonly string[]) => {
       "--command-id",
       "--expected-session-revision",
       "--expected-task-revision",
+      "--run",
       "--session",
     ]),
   );
-  requirePositionals(parsed.positionals, 2);
+  requirePositionals(parsed.positionals, 1);
   return withCommandId(parsed.options, {
     expectedSessionRevision: readRevisionOption(
       parsed.options.get("--expected-session-revision"),
@@ -137,9 +136,9 @@ export const readLedgerDispatch = (tokens: readonly string[]) => {
       parsed.options.get("--expected-task-revision"),
       "--expected-task-revision",
     ),
-    runId: parsed.positionals[0] ?? "",
+    runId: requireOption(parsed.options, "--run"),
     sessionId: requireOption(parsed.options, "--session"),
-    taskId: parsed.positionals[1] ?? "",
+    taskId: parsed.positionals[0] ?? "",
   });
 };
 
@@ -156,9 +155,9 @@ const settleFields = (parsed: ReturnType<typeof parseOptions>) => {
       "--expected-task-revision",
     ),
     outcome: readOutcome(requireOption(parsed.options, "--outcome")),
-    runId: parsed.positionals[0] ?? "",
+    runId: requireOption(parsed.options, "--run"),
     sessionId: requireOption(parsed.options, "--session"),
-    taskId: parsed.positionals[1] ?? "",
+    taskId: parsed.positionals[0] ?? "",
     ...(turnId === undefined ? {} : { turnId }),
   };
 };
@@ -173,12 +172,13 @@ export const readLedgerSettle = (
       "--command-id",
       "--expected-task-revision",
       "--outcome",
+      "--run",
       "--session",
       "--turn",
     ]),
     new Set(["--evidence-stdin"]),
   );
-  requirePositionals(parsed.positionals, 2);
+  requirePositionals(parsed.positionals, 1);
   if (!parsed.flags.has("--evidence-stdin"))
     throw new CliArgumentError("Option '--evidence-stdin' is required.");
   const fields = settleFields(parsed);

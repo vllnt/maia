@@ -1,3 +1,4 @@
+export type { CliVersionResult } from "./commands.js";
 export {
   exampleFor,
   parseUsage,
@@ -17,18 +18,27 @@ export {
   leafExample,
   usageHint,
 } from "./help.js";
+export type {
+  GroupRow,
+  LeafRow,
+  LeafRunner,
+  RunnerReference,
+  TreeFragment,
+  TreeLeafKind,
+  TreeOperation,
+} from "./row.js";
+export { suggestPaths, unknownPathMessage } from "./suggest.js";
 export {
   commandTree,
   createTreeDigest,
   findNode,
-  legacyUsage,
+  isNodeBacked,
+  TREE_FRAGMENTS,
   TREE_SECTIONS,
   type TreeAvailability,
   type TreeLeafForm,
-  type TreeLeafKind,
   type TreeNode,
   treeNodes,
-  type TreeOperation,
   treeUsages,
   usagePath,
 } from "./tree.js";

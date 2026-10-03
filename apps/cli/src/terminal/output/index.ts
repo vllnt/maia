@@ -14,3 +14,12 @@ export {
   projectTerminalShowResult,
   terminalOutputAudience,
 } from "./compact-list.js";
+export {
+  type CliTerminalResult,
+  formatTerminalEvents,
+  formatTerminalList,
+  formatTerminalRead,
+  formatTerminalResult,
+  formatTerminalShow,
+  writeTerminalResult,
+} from "./human.js";

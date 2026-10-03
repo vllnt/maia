@@ -16,12 +16,14 @@ import {
   reportError,
   requireNoArguments,
   requirePositionals,
-  unknownCommand,
   writeSuccess,
 } from "../command-line/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
 
-import type { PresentationResult } from "./output/index.js";
+import {
+  formatPresentationResult,
+  type PresentationResult,
+} from "./output/index.js";
 
 const invalidInput = () => new CliArgumentError("Invalid presentation input.");
 const readPresentationOptions = (tokens: readonly string[]) => {
@@ -46,8 +48,8 @@ const writeResponse = (
   }
   writeSuccess(
     { command: response.value.method, result: response.value },
-    context.json,
-    context.io,
+    context,
+    formatPresentationResult,
   );
   return 0;
 };
@@ -122,49 +124,57 @@ const readPage = <TParameters, TResult extends PresentationResult>(
     });
     return yield* invoke(operation, parameters, context);
   });
-const commandProgram = (tokens: readonly string[], context: CommandContext) =>
-  Effect.gen(function* () {
-    const [action, ...rest] = tokens;
-    if (action === "catalog") return yield* catalog(rest, context);
-    if (action === "directory")
-      return yield* readPage(rest, context, {
-        operation: context.dependencies.showWorkspaceDirectory,
-        schema: presentationDirectoryParametersSchema,
-      });
-    if (action === "projects")
-      return yield* readPage(rest, context, {
-        operation: context.dependencies.showProjectList,
-        schema: presentationProjectListParametersSchema,
-      });
-    if (action === "sessions")
-      return yield* readPage(rest, context, {
-        operation: context.dependencies.showSessionList,
-        schema: presentationSessionListParametersSchema,
-      });
-    return yield* Effect.fail(unknownCommand());
-  });
+const reportFailure = (context: CommandContext) => (error: unknown) =>
+  Effect.sync(() =>
+    reportError(
+      {
+        code:
+          error instanceof CliArgumentError
+            ? "invalid_argument"
+            : "internal_error",
+        message:
+          error instanceof CliArgumentError
+            ? error.message
+            : "Presentation command failed.",
+        retryable: false,
+      },
+      context,
+    ),
+  );
 
-export const runPresentationCommand = (
+/** `maia presentation catalog show`. */
+export const runCatalogShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
-  commandProgram(tokens, context).pipe(
-    Effect.catch((error) =>
-      Effect.sync(() =>
-        reportError(
-          {
-            code:
-              error instanceof CliArgumentError
-                ? "invalid_argument"
-                : "internal_error",
-            message:
-              error instanceof CliArgumentError
-                ? error.message
-                : "Presentation command failed.",
-            retryable: false,
-          },
-          context,
-        ),
-      ),
-    ),
-  );
+  catalog(tokens, context).pipe(Effect.catch(reportFailure(context)));
+
+/** `maia presentation workspace-directory show --input-stdin`. */
+export const runWorkspaceDirectoryShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  readPage(tokens, context, {
+    operation: context.dependencies.showWorkspaceDirectory,
+    schema: presentationDirectoryParametersSchema,
+  }).pipe(Effect.catch(reportFailure(context)));
+
+/** `maia presentation project-list show --input-stdin`. */
+export const runProjectListShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  readPage(tokens, context, {
+    operation: context.dependencies.showProjectList,
+    schema: presentationProjectListParametersSchema,
+  }).pipe(Effect.catch(reportFailure(context)));
+
+/** `maia presentation session-list show --input-stdin`. */
+export const runSessionListShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  readPage(tokens, context, {
+    operation: context.dependencies.showSessionList,
+    schema: presentationSessionListParametersSchema,
+  }).pipe(Effect.catch(reportFailure(context)));

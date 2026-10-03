@@ -1,17 +1,11 @@
-import {
-  projectGuardConfirmParametersSchema,
-  SESSION_GUARD_BOUNDS,
-  type SessionGuardLimits,
-} from "@maiaos/sdk";
+import { SESSION_GUARD_BOUNDS, type SessionGuardLimits } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
   CliArgumentError,
-  type CommandContext,
-  decodeJsonText,
+  type ParsedOptions,
   parseOptions,
   readExpectedRevision,
-  recoverStdin,
   requirePositionals,
 } from "../command-line/index.js";
 import { commandIdentifier } from "../local-node/index.js";
@@ -52,19 +46,18 @@ const readLimits = (
 export const readGuardShow = (tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, new Set());
   requirePositionals(parsed.positionals, 1);
-  return Effect.succeed({ projectId: parsed.positionals[0] ?? "" });
+  return { projectId: parsed.positionals[0] ?? "" };
 };
 
+/** What `maia project guard set` takes besides its confirmation flags. */
+export const GUARD_OPTIONS: ReadonlySet<string> = new Set([
+  "--command-id",
+  "--expected-revision",
+  ...Object.values(LIMIT_OPTIONS),
+]);
+
 /** The command ID is the caller's or a fresh one; the confirmation repeats it. */
-export const readGuardPreview = (tokens: readonly string[]) => {
-  const parsed = parseOptions(
-    tokens,
-    new Set([
-      "--command-id",
-      "--expected-revision",
-      ...Object.values(LIMIT_OPTIONS),
-    ]),
-  );
+export const readGuardPreview = (parsed: ParsedOptions) => {
   requirePositionals(parsed.positionals, 1);
   const expectedRevision = readExpectedRevision(
     parsed.options.get("--expected-revision"),
@@ -78,39 +71,5 @@ export const readGuardPreview = (tokens: readonly string[]) => {
       limits,
       projectId: parsed.positionals[0] ?? "",
     }),
-  );
-};
-
-const invalidConfirmation = () =>
-  new CliArgumentError("Invalid Project guard confirmation input.");
-
-/**
- * Strict JSON on stdin: the preview's commandId, projectId,
- * expectedRevision, limits, inputDigest and proof, and nothing else.
- */
-export const readGuardConfirm = (
-  tokens: readonly string[],
-  context: CommandContext,
-) => {
-  const parsed = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
-  requirePositionals(parsed.positionals, 0);
-  const stdin = context.io.stdin;
-  if (!parsed.flags.has("--input-stdin") || stdin === undefined)
-    throw invalidConfirmation();
-  return recoverStdin(
-    stdin({
-      label: "Project guard confirmation",
-      maxBytes: 8192,
-      maxChunks: 32,
-    }),
-    invalidConfirmation,
-  ).pipe(
-    Effect.flatMap((text) => decodeJsonText(text, invalidConfirmation)),
-    Effect.flatMap((input) =>
-      Effect.try({
-        catch: invalidConfirmation,
-        try: () => projectGuardConfirmParametersSchema.parse(input),
-      }),
-    ),
   );
 };

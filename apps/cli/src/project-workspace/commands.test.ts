@@ -119,7 +119,11 @@ void test("classifies invalid cursors before I/O and renders mutation recovery",
   );
   assert.equal(listCalls, 0);
   assert.equal(
-    await cli(["project", "add", ".", "--json"], "0.0.0", recoveryCapture.io),
+    await cli(
+      ["project", "register", ".", "--json"],
+      "0.0.0",
+      recoveryCapture.io,
+    ),
     69,
   );
   assert.deepEqual(JSON.parse(recoveryCapture.stderr.join("")), {
@@ -229,7 +233,7 @@ void test("parses compact commands through injected project operations", async (
     await cli(
       [
         "project",
-        "add",
+        "register",
         "/code/maia",
         "--name",
         "Maia",
@@ -249,7 +253,7 @@ void test("parses compact commands through injected project operations", async (
   });
   assert.equal(
     JSON.parse(addCapture.stdout.join("")).result.command,
-    "project.add",
+    "project.register",
   );
 
   assert.equal(
@@ -303,7 +307,9 @@ void test("parses multi-project Workspace control with exact revision fences", a
         "membership",
         "attach",
         "workspace_01",
+        "--project",
         "project_02",
+        "--repository",
         "repository_02",
         "--expected-workspace-revision",
         "1",
@@ -317,7 +323,9 @@ void test("parses multi-project Workspace control with exact revision fences", a
         "workspace",
         "select",
         "workspace_01",
+        "--project",
         "project_02",
+        "--repository",
         "repository_02",
         "--expected-active-workspace-id",
         "workspace_01",
@@ -375,7 +383,9 @@ void test("rejects incomplete Workspace selection before I/O", async () => {
         "workspace",
         "select",
         "workspace_01",
+        "--project",
         "project_02",
+        "--repository",
         "repository_02",
         "--expected-workspace-revision",
         "1",
@@ -422,7 +432,7 @@ void test("bounds default list output and neutralizes terminal controls", async 
     await cli(["project", "list", "--json"], "0.0.0", jsonCapture.io),
     0,
   );
-  assert.equal(requestedLimit, 2);
+  assert.equal(requestedLimit, 20);
   assert.ok(Buffer.byteLength(jsonCapture.stdout.join(""), "utf8") <= 2048);
 
   const unsafeDependencies = makeDependencies({
@@ -488,8 +498,11 @@ void test("parses the exact W2 worktree and checkpoint command surface", async (
       "execution",
       "worktree",
       "create",
+      "--project",
       "project_01",
+      "--repository",
       "repository_01",
+      "--base",
       head,
       "--expected-project-revision",
       "1",
@@ -503,9 +516,11 @@ void test("parses the exact W2 worktree and checkpoint command surface", async (
       "execution",
       "worktree",
       "import",
-      "project_01",
-      "repository_01",
       "/tmp/worktree",
+      "--project",
+      "project_01",
+      "--repository",
+      "repository_01",
       "--expected-project-revision",
       "1",
       "--command-id",
@@ -541,6 +556,7 @@ void test("parses the exact W2 worktree and checkpoint command surface", async (
       "remove",
       "apply",
       "workspace_01",
+      "--plan",
       "plan_01",
       "--plan-digest",
       digest,
@@ -556,6 +572,7 @@ void test("parses the exact W2 worktree and checkpoint command surface", async (
       "execution",
       "checkpoint",
       "create",
+      "--instance",
       "exec_01",
       "--expected-instance-revision",
       "2",
@@ -690,6 +707,7 @@ void test("records lists and shows project context notes without a second confir
         "project",
         "context",
         "record",
+        "--project",
         "project_01",
         "--body-stdin",
         "--command-id",
@@ -713,7 +731,7 @@ void test("records lists and shows project context notes without a second confir
   const listCapture = createIo();
   assert.equal(
     await cli(
-      ["project", "context", "list", "project_01", "--json"],
+      ["project", "context", "list", "--project", "project_01", "--json"],
       "0.0.0",
       listCapture.io,
     ),
@@ -721,7 +739,7 @@ void test("records lists and shows project context notes without a second confir
   );
   assert.deepEqual(listInput, {
     afterCursor: "0",
-    limit: 2,
+    limit: 20,
     projectId: "project_01",
   });
   const showCapture = createIo();
@@ -765,7 +783,11 @@ void test("routes catalog and workspace show through their exact operations", as
   );
 
   assert.equal(
-    await cli(["execution", "catalog", "--json"], "0.0.0", catalogCapture.io),
+    await cli(
+      ["execution", "catalog", "show", "--json"],
+      "0.0.0",
+      catalogCapture.io,
+    ),
     69,
   );
   assert.equal(
@@ -818,7 +840,7 @@ void test("parses a bounded execution command after the argv separator", async (
   );
   assert.deepEqual(inputs, [
     {
-      argv: ["--flag", "value"],
+      argv: ["--flag", "value", "--json"],
       commandId: "command_run_01",
       executable: "/usr/bin/true",
       expectedRevision: "1",
@@ -847,8 +869,9 @@ void test("parses initial Session/Attempt placement create and show", async () =
       "execution",
       "placement",
       "create",
-      "session",
+      "--session",
       "session_01",
+      "--instance",
       "exec_01",
       "--expected-session-revision",
       "1",
@@ -863,10 +886,13 @@ void test("parses initial Session/Attempt placement create and show", async () =
       "execution",
       "placement",
       "create",
-      "attempt",
-      "run_01",
-      "task_01",
+      "--attempt",
       "attempt_01",
+      "--run",
+      "run_01",
+      "--task",
+      "task_01",
+      "--instance",
       "exec_01",
       "--expected-attempt-revision",
       "1",
@@ -877,8 +903,8 @@ void test("parses initial Session/Attempt placement create and show", async () =
       "--command-id",
       "command_attempt",
     ],
-    ["execution", "placement", "show", "session", "session_01"],
-    ["execution", "placement", "show", "attempt", "attempt_01"],
+    ["execution", "placement", "show", "--session", "session_01"],
+    ["execution", "placement", "show", "--attempt", "attempt_01"],
   ];
   const outcomes = await Promise.all(
     commands.map((command) =>
@@ -1043,7 +1069,7 @@ void test("parses separate set and clear commands into one mutation", async () =
         "execution",
         "set",
         "workspace_01",
-        "--profile",
+        "--execution-profile",
         "execution_profile_local_host",
         "--expected-revision",
         "1",
@@ -1109,7 +1135,7 @@ void test("rejects ambiguous set input before dependency I/O", async () => {
         "execution",
         "set",
         "workspace_01",
-        "--profile",
+        "--execution-profile",
         "execution_profile_local_host",
         "--policy",
         "placement_policy_local_default",

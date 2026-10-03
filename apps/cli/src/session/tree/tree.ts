@@ -1,0 +1,310 @@
+import type { TreeFragment } from "../../command-tree/index.js";
+
+const session = () => import("../index.js");
+const turn = () => import("../turn/index.js");
+const approval = () => import("../approval/index.js");
+const interaction = () => import("../interaction/index.js");
+const discovery = () => import("../../import/index.js");
+
+/** Sessions with their turns, approvals and questions, and session import. */
+export const SESSION_TREE: TreeFragment = {
+  groups: [
+    ["session", "Sessions: workers that run in a Workspace."],
+    ["session events", "A Session's events."],
+    ["session history", "Session transcripts."],
+    ["session inbox", "This Session's inbox."],
+    ["session message", "Messages between Sessions."],
+    ["session agent-permission", "Agent permission grants."],
+    ["session turn", "Turns sent to a Session."],
+    ["session approval", "What a worker waits on a person for."],
+    ["session interaction", "Record-only questions to a person."],
+    ["import", "Find sessions to adopt."],
+  ],
+  leaves: [
+    [
+      "session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>] [--message <text> | --prompt-stdin | --from-file <path>]",
+      0,
+      "session.create",
+      "Create a Session, optionally starting it with a first message.",
+      {
+        example:
+          "maia --json session create --workspace workspace_1 --executor codex-cli --message 'Fix the build' --command-id create-1",
+        run: [session, "runSessionCreate"],
+      },
+    ],
+    [
+      "session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]",
+      0,
+      "session.list",
+      "List Sessions of a Project, or all of them.",
+      {
+        example: "maia --json session list --all --attention",
+        run: [session, "runSessionList"],
+      },
+    ],
+    [
+      "session show <session-id>",
+      0,
+      "session.show",
+      "Show one Session.",
+      {
+        example: "maia --json session show session_1",
+        run: [session, "runSessionShow"],
+      },
+    ],
+    [
+      "session start <session-id> --expected-revision <revision> [--command-id <id>] [--wait [--timeout <duration>]]",
+      1,
+      "session.start",
+      "Start a Session; --wait returns once it runs.",
+      {
+        example:
+          "maia --json session start session_1 --expected-revision 1 --command-id start-1 --wait",
+        run: [session, "runSessionStart"],
+      },
+    ],
+    [
+      "session stop <session-id> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "session.stop",
+      "Stop a Session.",
+      {
+        example:
+          "maia --json session stop session_1 --expected-revision 2 --command-id stop-1",
+        run: [session, "runSessionStop"],
+      },
+    ],
+    [
+      "session resume <session-id> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "session.resume",
+      "Resume a stopped Session.",
+      { run: [session, "runSessionResume"] },
+    ],
+    [
+      "session archive <session-id> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "session.archive",
+      "Archive a Session and retire its worktree.",
+      {
+        example:
+          "maia --json session archive session_1 --expected-revision 3 --command-id archive-1",
+        run: [session, "runSessionArchive"],
+      },
+    ],
+    [
+      "session diff <session-id> [--stat]",
+      1,
+      "session.diff",
+      "Show the changes a coding Session made.",
+      {
+        example: "maia session diff session_1 --stat",
+        run: [session, "runSessionDiff"],
+      },
+    ],
+    [
+      "session observe [<session-id>...] [--stall-after <duration>]",
+      0,
+      "session.observe",
+      "Stream Session state changes and stalls.",
+      {
+        example: "maia --json session observe --stall-after 5m",
+        run: [session, "runSessionObserve"],
+      },
+    ],
+    [
+      "session attach <session-id> [--after <epoch>:<sequence>] [--no-follow]",
+      1,
+      "session.attach",
+      "Follow a Session's live items.",
+      {
+        example: "maia session attach session_1",
+        run: [session, "runSessionAttach"],
+      },
+    ],
+    [
+      "session events list --session <session-id> [--limit <1..32>] [--after <session-cursor>]",
+      0,
+      "session.events.list",
+      "List a Session's events.",
+      { run: [session, "runSessionEventsList"] },
+    ],
+    [
+      "session history read <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]",
+      1,
+      "session.history.read",
+      "Read a Session's or vendor session's history.",
+      { run: [discovery, "runHistoryRead"] },
+    ],
+    [
+      "session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>] [--dry-run] | --confirm-stdin)",
+      1,
+      ["session.adopt.preview", "session.adopt.confirm"],
+      "Adopt a Claude Code or Codex session after a preview.",
+      {
+        example:
+          "maia --json session adopt codex:019a --workspace workspace_1 --dry-run",
+        kind: "two-phase",
+        run: [discovery, "runAdopt"],
+      },
+    ],
+    [
+      "session agent-permission set (--input-stdin [--dry-run] | --confirm-stdin)",
+      1,
+      ["session.agent-permission.preview", "session.agent-permission.confirm"],
+      "Grant or change an agent permission after a preview.",
+      { kind: "two-phase", run: [session, "runAgentPermissionSet"] },
+    ],
+    [
+      "session message send --session <recipient-session-id> --attached --subject <text> --body-stdin [--command-id <id>]",
+      1,
+      "session.message.send",
+      "Send a message to another Session.",
+      { run: [session, "runSessionMessageSend"] },
+    ],
+    [
+      "session inbox check --attached [--limit <1..16>]",
+      1,
+      "session.inbox.check",
+      "Check this Session's inbox.",
+      { run: [session, "runSessionInboxCheck"] },
+    ],
+    [
+      "session inbox ack <delivery-id> --attached --expected-mailbox-revision <revision> [--command-id <id>]",
+      1,
+      "session.inbox.ack",
+      "Acknowledge one message delivered to this Session.",
+      { run: [session, "runSessionInboxAck"] },
+    ],
+    [
+      "session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--command-id <id>]",
+      1,
+      "turn.send",
+      "Send a turn to a Session from standard input.",
+      {
+        example:
+          "printf %s 'Explain the build' | maia --json session turn send --session session_1 --prompt-stdin --expected-revision 2 --command-id send-1",
+        run: [turn, "runTurnSend"],
+      },
+    ],
+    [
+      "session turn show <turn-id> [--include-content]",
+      1,
+      "turn.show",
+      "Show one turn, its usage and, with --include-content, its text.",
+      {
+        example: "maia --json session turn show turn_1 --include-content",
+        run: [turn, "runTurnShow"],
+      },
+    ],
+    [
+      "session turn wait <turn-id>... [--any] [--timeout <duration>]",
+      1,
+      "turn.wait",
+      "Wait for turns to finish; a failed turn exits non-zero.",
+      {
+        example: "maia --json session turn wait turn_1 --timeout 10m",
+        run: [turn, "runTurnWait"],
+      },
+    ],
+    [
+      "session turn interrupt <turn-id> --expected-session-revision <revision> [--command-id <id>]",
+      1,
+      "turn.interrupt",
+      "Interrupt a running turn at its Session's revision.",
+      {
+        example:
+          "maia --json session turn interrupt turn_1 --expected-session-revision 4 --command-id stop-turn-1",
+        run: [turn, "runTurnInterrupt"],
+      },
+    ],
+    [
+      "session approval list [--session <session-id>] [--all] [--limit <1..50>]",
+      1,
+      "approval.list",
+      "List what workers wait on a person for.",
+      {
+        example: "maia --json session approval list --all",
+        run: [approval, "runApprovalList"],
+      },
+    ],
+    [
+      "session approval show <approval-id>",
+      1,
+      "approval.show",
+      "Show one approval request.",
+      { run: [approval, "runApprovalShow"] },
+    ],
+    [
+      "session approval approve <approval-id> [--for-session] [--command-id <id>]",
+      1,
+      "approval.respond",
+      "Approve a worker's request.",
+      {
+        example:
+          "maia session approval approve approval_1 --command-id approve-1",
+        kind: "discriminant",
+        run: [approval, "runApprovalApprove"],
+      },
+    ],
+    [
+      "session approval deny <approval-id> [--reason <text>] [--command-id <id>]",
+      1,
+      "approval.respond",
+      "Deny a worker's request.",
+      { kind: "discriminant", run: [approval, "runApprovalDeny"] },
+    ],
+    [
+      "session approval answer <approval-id> (--text <answer> | --option <option-id>) [--command-id <id>]",
+      1,
+      "approval.respond",
+      "Answer a worker's question.",
+      { kind: "discriminant", run: [approval, "runApprovalAnswer"] },
+    ],
+    [
+      "session interaction create --input-stdin",
+      1,
+      "interaction.create",
+      "Ask a person a question for an idle Session.",
+      { run: [interaction, "runInteractionCreate"] },
+    ],
+    [
+      "session interaction list --session <session-id> --project <project-id> [--status <pending|answered|cancelled|expired>] [--limit <1..100>] [--after <cursor>]",
+      1,
+      "interaction.list",
+      "List a Session's questions.",
+      { run: [interaction, "runInteractionList"] },
+    ],
+    [
+      "session interaction show <interaction-id>",
+      1,
+      "interaction.show",
+      "Show one question.",
+      { run: [interaction, "runInteractionShow"] },
+    ],
+    [
+      "session interaction respond --input-stdin",
+      1,
+      "interaction.respond",
+      "Record an answer to a question.",
+      { run: [interaction, "runInteractionRespond"] },
+    ],
+    [
+      "session interaction cancel --input-stdin",
+      1,
+      "interaction.cancel",
+      "Cancel a question.",
+      { run: [interaction, "runInteractionCancel"] },
+    ],
+    [
+      "import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--after <cursor>]",
+      1,
+      "discovery.sessions.list",
+      "Find Claude Code and Codex sessions to adopt.",
+      {
+        example: "maia --json import scan --source codex --since 7d",
+        run: [discovery, "runScan"],
+      },
+    ],
+  ],
+};

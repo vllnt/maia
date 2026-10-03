@@ -99,25 +99,25 @@ const cases = [
     },
   },
   {
-    action: ["create-preview", "--input-stdin"],
+    action: ["create", "--input-stdin", "--dry-run"],
     input: createInput,
     operation: "previewContainerCreate",
     result: preview,
   },
   {
-    action: ["create-confirm", "--input-stdin"],
+    action: ["create", "--confirm-stdin"],
     input: { ...createInput, ...confirmation },
     operation: "confirmContainerCreate",
     result: created,
   },
   {
-    action: ["rename-preview", "--input-stdin"],
+    action: ["rename", "--input-stdin", "--dry-run"],
     input: renameInput,
     operation: "previewContainerRename",
     result: { ...renameInput, ...issued, method: "container.rename.preview" },
   },
   {
-    action: ["rename-confirm", "--input-stdin"],
+    action: ["rename", "--confirm-stdin"],
     input: { ...renameInput, ...confirmation },
     operation: "confirmContainerRename",
     result: renamed,
@@ -133,11 +133,12 @@ const capture = (input: unknown = createInput) => {
     },
     stdin: (request) =>
       Effect.sync(() => {
-        assert.deepEqual(request, {
-          label: "container input",
-          maxBytes: 8192,
-          maxChunks: 32,
-        });
+        assert.ok(
+          [
+            '{"label":"container input","maxBytes":8192,"maxChunks":32}',
+            '{"label":"preview","maxBytes":65536,"maxChunks":256}',
+          ].includes(JSON.stringify(request)),
+        );
         return JSON.stringify(input);
       }),
     stdout: (text) => {
@@ -246,10 +247,10 @@ const invalidSyntax = [
   ["show"],
   ["show", "all"],
   ["show", "container_01", "extra"],
-  ["create-preview"],
-  ["create-confirm", "--yes"],
-  ["rename-preview", "--input-stdin", "extra"],
-  ["rename-confirm", "--input-stdin", "--input-stdin"],
+  ["create", "--dry-run"],
+  ["create", "--confirm-stdin", "--yes"],
+  ["rename", "--input-stdin", "--dry-run", "extra"],
+  ["rename", "--confirm-stdin", "--input-stdin"],
 ] as const;
 invalidSyntax.forEach((action) => {
   void test(`container rejects syntax ${action.join(" ").slice(0, 80)} before transport`, () =>
@@ -287,7 +288,7 @@ invalidSyntax.forEach((action) => {
         const cli = makeCli({} as CliDependencies);
         assert.equal(
           yield* cli(
-            ["--json", "container", "create-confirm", "--input-stdin"],
+            ["--json", "container", "create", "--confirm-stdin"],
             "0.0.0",
             output.io,
           ),
@@ -346,7 +347,7 @@ void test("container errors are bounded and ambiguous confirmation preserves exa
       );
       assert.equal(
         yield* cli(
-          ["--json", "container", "create-confirm", "--input-stdin"],
+          ["--json", "container", "create", "--confirm-stdin"],
           "0.0.0",
           output.io,
         ),
@@ -397,7 +398,7 @@ void test("container handles malformed JSON, stdin rejection, SDK rejection and 
           };
           assert.equal(
             yield* cli(
-              ["--json", "container", "create-preview", "--input-stdin"],
+              ["--json", "container", "create", "--input-stdin", "--dry-run"],
               "0.0.0",
               io,
             ),

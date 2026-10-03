@@ -129,6 +129,7 @@ void test("session create --base makes a coding Session in its own worktree", as
   const created = await runCoding([
     "session",
     "create",
+    "--workspace",
     "workspace_main",
     "--executor",
     "codex-cli",
@@ -151,7 +152,7 @@ void test("session create --base makes a coding Session in its own worktree", as
   ]);
   assert.equal(
     created.output,
-    "session_coder\tconnection_codex\tworkspace_coder\tmaia/workspace_coder\n",
+    "session_coder\tconnection_codex\tworkspace_coder\tmaia/workspace_coder\nnext: maia session start session_coder --expected-revision 1 --wait\n",
   );
 });
 
@@ -178,7 +179,13 @@ void test("session create --base refuses a reading Session and unsafe refs befor
       ["--executor", "codex-cli", "--base", "--upload-pack=x"],
       ["--executor", "codex-cli", "--base", "main~1"],
     ].map((options) =>
-      runCoding(["session", "create", "workspace_main", ...options]),
+      runCoding([
+        "session",
+        "create",
+        "--workspace",
+        "workspace_main",
+        ...options,
+      ]),
     ),
   );
   assert.deepEqual(
@@ -230,7 +237,7 @@ void test("session archive sends the exact compare-and-set input", async () => {
   ]);
   assert.equal(
     archived.output,
-    `session_coder\tstopped\t3\tmaia/workspace_coder\tcommitted\t2026-10-02T13:00:00.000Z\n`,
+    `session_coder\tstopped\t3\tmaia/workspace_coder\tcommitted\tprune after 2026-10-02T13:00:00.000Z\n`,
   );
   const missing = await Promise.all([
     runCoding(["session", "archive", session.id]),

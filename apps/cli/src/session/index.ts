@@ -1,3 +1,5 @@
+export { runAgentPermissionSet } from "./agent-permission.js";
+export { runSessionAttach } from "./attach.js";
 export type {
   AttachSessionInput,
   SessionAttachStream,
@@ -12,9 +14,17 @@ export {
   type ArchiveSessionInput,
   type DiffSessionInput,
 } from "./coding-client.js";
-export { runSessionCommand } from "./commands.js";
+export { runSessionArchive, runSessionDiff } from "./coding-commands.js";
 export {
-  type ApplyExecutionRelocationInput,
-  type PlanExecutionRelocationInput,
-  type ReconcileExecutionRelocationInput,
-} from "./relocate-client.js";
+  runSessionCreate,
+  runSessionEventsList,
+  runSessionInboxAck,
+  runSessionInboxCheck,
+  runSessionList,
+  runSessionMessageSend,
+  runSessionObserve,
+  runSessionResume,
+  runSessionShow,
+  runSessionStart,
+  runSessionStop,
+} from "./commands.js";

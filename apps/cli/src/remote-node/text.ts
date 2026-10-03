@@ -96,7 +96,7 @@ export const listText = (
   })[],
 ): string =>
   nodes.length === 0
-    ? "No remote Nodes. Add one with: maia node add <host> --release <file> --node-runtime <file>\n"
+    ? "No remote Nodes. Add one with: maia node install <host> --release <file> --node-runtime <file>\n"
     : printable(
         `${nodes
           .map((node) =>

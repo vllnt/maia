@@ -16,6 +16,7 @@ import {
 import {
   callNode,
   ConnectionNodeError,
+  formatConnectionResult,
   redactConnectionResult,
 } from "../connection/index.js";
 import { newCliIdentifier } from "../local-node/index.js";
@@ -156,8 +157,8 @@ export const gatewayLogin = (
         );
       writeSuccess(
         { command: result.method, result: redactConnectionResult(result) },
-        context.json,
-        context.io,
+        context,
+        formatConnectionResult,
       );
       return 0;
     }),

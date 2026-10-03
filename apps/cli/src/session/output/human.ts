@@ -1,0 +1,289 @@
+import type {
+  AgentPermissionConfirmResult,
+  AgentPermissionPreviewResult,
+  SessionArchiveResult,
+  SessionCreateResult,
+  SessionDiffResult,
+  SessionEventsListResult,
+  SessionInboxAckResult,
+  SessionInboxCheckResult,
+  SessionListResult,
+  SessionMessageSendResult,
+  SessionObserveResult,
+  SessionShowResult,
+  SessionStartResult,
+} from "@maiaos/sdk";
+
+import {
+  cell,
+  type CliIo,
+  formatRows,
+  tab,
+  writeNodeResult,
+} from "../../command-line/index.js";
+import type { CliNodeResult } from "../../local-node/index.js";
+
+import { formatSessionDiff } from "./diff.js";
+import { formatFailure, formatSessionEvents } from "./failure.js";
+import { formatSessionObservation } from "./observe.js";
+import {
+  type CliSessionTasksResult,
+  formatSessionList,
+  formatSessionTasks,
+} from "./tasks.js";
+
+type CliSessionInboxCheckDelivery = {
+  readonly attemptCount: number;
+  readonly deliveryId: string;
+  readonly firstCheckedAt?: string;
+  readonly lastCheckedAt?: string;
+  readonly mailboxId: string;
+  readonly message: SessionInboxCheckResult["deliveries"][number]["message"];
+  readonly sequence: string;
+};
+
+export type CliSessionResult =
+  | {
+      readonly command: "session.agent-permission.confirm";
+      readonly result: AgentPermissionConfirmResult;
+    }
+  | {
+      readonly command: "session.agent-permission.preview";
+      readonly result: AgentPermissionPreviewResult;
+    }
+  | {
+      readonly command: "session.archive";
+      readonly result: {
+        readonly archive: SessionArchiveResult["archive"];
+        readonly delivery: SessionArchiveResult["delivery"];
+        readonly receipt: SessionArchiveResult["receipt"];
+        readonly revision: string;
+        readonly sessionId: string;
+        readonly state: SessionArchiveResult["session"]["state"];
+      };
+    }
+  | {
+      readonly command: "session.create";
+      readonly result: {
+        readonly delivery: SessionCreateResult["delivery"];
+        readonly executor?: SessionCreateResult["session"]["executor"];
+        readonly receipt: SessionCreateResult["receipt"];
+        readonly revision: string;
+        readonly sessionId: string;
+        readonly state: SessionCreateResult["session"]["state"];
+        readonly workspaceId: string;
+        readonly workspaceRevision: string;
+        readonly worktree?: SessionCreateResult["session"]["worktree"];
+      };
+    }
+  | {
+      readonly command: "session.create.tasks";
+      readonly result: CliSessionTasksResult;
+    }
+  | { readonly command: "session.diff"; readonly result: SessionDiffResult }
+  | {
+      readonly command: "session.events.list";
+      readonly result: SessionEventsListResult;
+    }
+  | {
+      readonly command: "session.inbox.ack";
+      readonly result: {
+        readonly delivery: SessionInboxAckResult["delivery"];
+        readonly deliveryRecord: {
+          readonly acknowledgedAt: string;
+          readonly acknowledgingSessionId: string;
+          readonly deliveryId: string;
+          readonly mailboxId: string;
+          readonly messageId: string;
+          readonly sequence: string;
+        };
+        readonly mailboxId: string;
+        readonly mailboxRevision: string;
+        readonly receipt: SessionInboxAckResult["receipt"];
+      };
+    }
+  | {
+      readonly command: "session.inbox.check";
+      readonly result: {
+        readonly count: number;
+        readonly deliveries: readonly CliSessionInboxCheckDelivery[];
+        readonly mailboxId: string;
+        readonly mailboxRevision: string;
+      };
+    }
+  | { readonly command: "session.list"; readonly result: SessionListResult }
+  | {
+      readonly command: "session.message.send";
+      readonly result: {
+        readonly delivery: SessionMessageSendResult["delivery"];
+        readonly deliveryId: string;
+        readonly mailboxId: string;
+        readonly message: Omit<
+          SessionMessageSendResult["message"],
+          "body" | "schemaVersion" | "subject"
+        >;
+        readonly receipt: SessionMessageSendResult["receipt"];
+        readonly sequence: string;
+      };
+    }
+  | {
+      readonly command: "session.observe";
+      readonly result: SessionObserveResult;
+    }
+  | {
+      readonly command: "session.resume" | "session.start" | "session.stop";
+      readonly result: {
+        readonly delivery: SessionStartResult["delivery"];
+        readonly receipt: SessionStartResult["receipt"];
+        readonly revision: string;
+        readonly sessionId: string;
+        readonly state: SessionStartResult["session"]["state"];
+      };
+    }
+  | { readonly command: "session.show"; readonly result: SessionShowResult };
+
+const formatSessionInbox = (
+  deliveries: Extract<
+    CliSessionResult,
+    { readonly command: "session.inbox.check" }
+  >["result"]["deliveries"],
+): string =>
+  formatRows(
+    deliveries,
+    (delivery) =>
+      `${delivery.deliveryId}\t${delivery.sequence}\t${cell(delivery.message.senderSessionId)}\t${cell(delivery.message.subject)}\t${cell(delivery.message.body)}`,
+  );
+
+/** The new Session, its account, and the worktree branch of a coding Session. */
+const formatSessionCreation = (
+  result: Extract<
+    CliSessionResult,
+    { readonly command: "session.create" }
+  >["result"],
+): string =>
+  `${tab([
+    result.sessionId,
+    ...(result.executor === undefined ? [] : [result.executor.connectionId]),
+    ...(result.worktree === undefined
+      ? []
+      : [result.workspaceId, result.worktree.branch]),
+  ])}\nnext: maia session start ${result.sessionId} --expected-revision ${result.revision} --wait\n`;
+
+const formatCodingSession = (
+  result: Extract<
+    CliSessionResult,
+    {
+      readonly command:
+        | "session.archive"
+        | "session.create"
+        | "session.create.tasks"
+        | "session.diff";
+    }
+  >,
+): string => {
+  if (result.command === "session.create")
+    return formatSessionCreation(result.result);
+  if (result.command === "session.create.tasks")
+    return formatSessionTasks(result.result);
+  if (result.command === "session.diff")
+    return formatSessionDiff(result.result);
+  const { archive, revision, sessionId, state } = result.result;
+  return `${tab([sessionId, state, revision, archive.branch, archive.snapshot, `prune after ${archive.pruneAfter}`])}\n`;
+};
+
+const formatAgentPermission = (
+  result: Extract<
+    CliSessionResult,
+    {
+      readonly command:
+        "session.agent-permission.confirm" | "session.agent-permission.preview";
+    }
+  >,
+): string =>
+  result.command === "session.agent-permission.preview"
+    ? `${result.result.sessionId}\t${result.result.expiresAt}\n`
+    : `${result.result.receipt.receiptId}\t${result.result.delivery}\n`;
+
+const formatSessionShow = ({
+  session,
+}: Extract<
+  CliSessionResult,
+  { readonly command: "session.show" }
+>["result"]): string =>
+  `${session.id}\t${session.state}\t${session.workspaceId}\n${formatFailure(session.failure)}`;
+
+/** A started, stopped or resumed Session; one still starting names how to wait for it. */
+const formatLifecycle = ({
+  revision,
+  sessionId,
+  state,
+}: Extract<
+  CliSessionResult,
+  { readonly command: "session.resume" | "session.start" | "session.stop" }
+>["result"]): string =>
+  `${sessionId}\t${state}\t${revision}\n${state === "starting" ? `next: maia session start ${sessionId} --expected-revision ${revision} --wait returns once it runs; maia session show ${sessionId} shows it now\n` : ""}`;
+
+type SessionResultOf<TCommand extends CliSessionResult["command"]> = Extract<
+  CliSessionResult,
+  { readonly command: TCommand }
+>["result"];
+
+const formatSessions = (result: SessionResultOf<"session.list">): string =>
+  result.items.length === 0 ? "No Sessions.\n" : formatSessionList(result);
+
+const formatInboxAck = ({
+  delivery,
+  deliveryRecord,
+  mailboxRevision,
+}: SessionResultOf<"session.inbox.ack">): string =>
+  `${tab([deliveryRecord.deliveryId, delivery, mailboxRevision])}\n`;
+
+const formatMessageSend = ({
+  delivery,
+  deliveryId,
+  sequence,
+}: SessionResultOf<"session.message.send">): string =>
+  `${tab([deliveryId, delivery, sequence])}\n`;
+
+/** Each Session result as a person reads it, with the next command where one follows. */
+export const formatSessionResult = (result: CliSessionResult): string => {
+  switch (result.command) {
+    case "session.agent-permission.confirm":
+    case "session.agent-permission.preview":
+      return formatAgentPermission(result);
+    case "session.archive":
+    case "session.create":
+    case "session.create.tasks":
+    case "session.diff":
+      return formatCodingSession(result);
+    case "session.events.list":
+      return formatSessionEvents(result.result.items);
+    case "session.inbox.ack":
+      return formatInboxAck(result.result);
+    case "session.inbox.check":
+      return formatSessionInbox(result.result.deliveries);
+    case "session.list":
+      return formatSessions(result.result);
+    case "session.message.send":
+      return formatMessageSend(result.result);
+    case "session.observe":
+      return formatSessionObservation(result.result);
+    case "session.show":
+      return formatSessionShow(result.result);
+    case "session.resume":
+    case "session.start":
+    case "session.stop":
+      return formatLifecycle(result.result);
+  }
+};
+
+/** Writes one Session leaf's result: JSON, or the text above. */
+export const writeSessionResult = <TValue>(
+  result: CliNodeResult<TValue>,
+  context: { readonly io: CliIo; readonly json: boolean },
+  map: (value: TValue) => CliSessionResult,
+): number =>
+  writeNodeResult(result, context, {
+    toResult: map,
+    toText: formatSessionResult,
+  });

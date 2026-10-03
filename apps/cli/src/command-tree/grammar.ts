@@ -66,6 +66,7 @@ const NAMED_TYPES: readonly (readonly [RegExp, string])[] = [
   [/(?:^|-)id$/u, "id"],
   [/(?:path|repository|dir|executable|\.json)$/u, "path"],
   [/^url$/u, "url"],
+  [/^duration$/u, "duration"],
   [/^(?:digest|sha256)$/u, "digest"],
   [/(?:timestamp|recorded-at)$/u, "timestamp"],
 ];
@@ -193,6 +194,7 @@ const SAMPLE_VALUES: readonly (readonly [RegExp, string])[] = [
   [/^<url>$/u, "https://example.com"],
   [/^<id>$/u, "id-1"],
   [/^<timestamp>$/u, "2026-01-01T00:00:00Z"],
+  [/^<duration>$/u, "30s"],
   [/^<text>$|^<answer>$/u, "'text'"],
 ];
 

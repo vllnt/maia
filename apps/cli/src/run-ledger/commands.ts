@@ -5,7 +5,6 @@ import {
   type CliServices,
   type CommandContext,
   type CommandEffect,
-  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
@@ -18,7 +17,10 @@ import {
   readLedgerShow,
   readLedgerTasks,
 } from "./input.js";
-import type { RunLedgerCliResult } from "./output/index.js";
+import {
+  formatRunLedgerResult,
+  type RunLedgerCliResult,
+} from "./output/index.js";
 
 const run = <TInput>(
   operation: ((input: TInput) => CliNodeEffect<RunLedgerCliResult>) | undefined,
@@ -30,84 +32,68 @@ const run = <TInput>(
   return input.pipe(
     Effect.flatMap(operation),
     Effect.map((result) =>
-      writeNodeResult(result, context, (value) => ({
-        command: value.method,
-        result: value,
-      })),
+      writeNodeResult(result, context, {
+        toResult: (value) => ({ command: value.method, result: value }),
+        toText: formatRunLedgerResult,
+      }),
     ),
   );
 };
 
-type LedgerAction = (
-  rest: readonly string[],
-  context: CommandContext,
-) => CommandEffect;
-
-const actions: ReadonlyMap<string, LedgerAction> = new Map<
-  string,
-  LedgerAction
->([
-  [
-    "create",
-    (rest, context) =>
-      run(
-        context.dependencies.createRunLedger,
-        readLedgerCreate(rest, context),
-        context,
-      ),
-  ],
-  [
-    "list",
-    (rest, context) =>
-      run(context.dependencies.listRunLedgers, readLedgerList(rest), context),
-  ],
-  [
-    "task dispatch",
-    (rest, context) =>
-      run(
-        context.dependencies.dispatchRunLedgerTask,
-        readLedgerDispatch(rest),
-        context,
-      ),
-  ],
-  [
-    "task list",
-    (rest, context) =>
-      run(
-        context.dependencies.listRunLedgerTasks,
-        readLedgerTasks(rest),
-        context,
-      ),
-  ],
-  [
-    "task settle",
-    (rest, context) =>
-      run(
-        context.dependencies.settleRunLedgerTask,
-        readLedgerSettle(rest, context),
-        context,
-      ),
-  ],
-  [
-    "task show",
-    (rest, context) =>
-      run(
-        context.dependencies.showRunLedgerTask,
-        readLedgerShow(rest),
-        context,
-      ),
-  ],
-]);
-
-/** `maia run ledger ...`: the Run ledger over executor Sessions. */
-export const runLedgerCommand = (
+/** `maia run ledger create --workspace <workspace-id> --graph-stdin`. */
+export const runLedgerCreate = (
   tokens: readonly string[],
   context: CommandContext,
-): CommandEffect => {
-  const [first = "", second = "", ...rest] = tokens;
-  const nested = first === "task" ? actions.get(`task ${second}`) : undefined;
-  if (nested !== undefined) return nested(rest, context);
-  const direct = first === "task" ? undefined : actions.get(first);
-  if (direct === undefined) throw unknownCommand();
-  return direct(tokens.slice(1), context);
-};
+): CommandEffect =>
+  run(
+    context.dependencies.createRunLedger,
+    readLedgerCreate(tokens, context),
+    context,
+  );
+
+/** `maia run ledger list --workspace <workspace-id>`. */
+export const runLedgerList = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(context.dependencies.listRunLedgers, readLedgerList(tokens), context);
+
+/** `maia run ledger task list --run <run-id>`. */
+export const runLedgerTaskList = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(
+    context.dependencies.listRunLedgerTasks,
+    readLedgerTasks(tokens),
+    context,
+  );
+
+/** `maia run ledger task show <task-id> --run <run-id>`. */
+export const runLedgerTaskShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(context.dependencies.showRunLedgerTask, readLedgerShow(tokens), context);
+
+/** `maia run ledger task dispatch <task-id> --run <run-id> --session <session-id>`. */
+export const runLedgerTaskDispatch = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(
+    context.dependencies.dispatchRunLedgerTask,
+    readLedgerDispatch(tokens),
+    context,
+  );
+
+/** `maia run ledger task settle <task-id> --run <run-id> --session <session-id>`. */
+export const runLedgerTaskSettle = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(
+    context.dependencies.settleRunLedgerTask,
+    readLedgerSettle(tokens, context),
+    context,
+  );

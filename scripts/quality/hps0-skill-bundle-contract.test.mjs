@@ -5,7 +5,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -29,12 +28,11 @@ import {
   parseRegistryInventory,
   parseSkillFrontmatter,
 } from "./hps0-skill-bundle-contract.mjs";
+import { listTreeSourcePaths } from "./registry-parity.mjs";
 
 const fixtureRoot = hps0FixtureRoot(repositoryRoot);
-const featureRoot = join(repositoryRoot, "apps/cli/src/command-tree/features");
-const registrySource = readdirSync(featureRoot)
-  .filter((name) => name.endsWith(".ts") && !name.includes(".test."))
-  .map((name) => readFileSync(join(featureRoot, name), "utf8"))
+const registrySource = listTreeSourcePaths(repositoryRoot)
+  .map((path) => readFileSync(join(repositoryRoot, path), "utf8"))
   .join("\n");
 const inventory = parseRegistryInventory(registrySource);
 

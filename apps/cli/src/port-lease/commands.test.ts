@@ -122,7 +122,7 @@ const fixture = (result: unknown) =>
 const cases = [
   {
     argv: [
-      "lease",
+      "acquire",
       "--purpose",
       "web",
       "--session",
@@ -172,11 +172,14 @@ const cases = [
 ] as const;
 
 cases.forEach((entry) => {
-  void test(`port ${entry.argv[0]} maps to one SDK operation and prints its result`, () =>
+  void test(`port lease ${entry.argv[0]} maps to one SDK operation and prints its result`, () =>
     Effect.runPromise(
       Effect.gen(function* () {
         const output = yield* fixture(entry.result);
-        assert.equal(yield* output.run(["--json", "port", ...entry.argv]), 0);
+        assert.equal(
+          yield* output.run(["--json", "port", "lease", ...entry.argv]),
+          0,
+        );
         assert.deepEqual(yield* Ref.get(output.requests), [
           { method: entry.result.method, parameters: entry.parameters },
         ]);
@@ -193,7 +196,7 @@ void test("port text output marks ports in use and keeps one line per lease", ()
   Effect.runPromise(
     Effect.gen(function* () {
       const output = yield* fixture(listed);
-      assert.equal(yield* output.run(["port", "list"]), 0);
+      assert.equal(yield* output.run(["port", "lease", "list"]), 0);
       assert.equal(
         (yield* Ref.get(output.stdout)).join(""),
         "port_lease_01\t41000*,41001\tactive\tsession:session_01\tweb\trevision=1\texpires=2026-10-01T12:15:00.000Z\n",
@@ -205,12 +208,16 @@ void test("port rejects a missing purpose, a bad count and an unknown action bef
   Effect.runPromise(
     Effect.gen(function* () {
       const output = yield* fixture(acquired);
-      assert.equal(yield* output.run(["--json", "port", "lease"]), 64);
+      assert.equal(
+        yield* output.run(["--json", "port", "lease", "acquire"]),
+        64,
+      );
       assert.equal(
         yield* output.run([
           "--json",
           "port",
           "lease",
+          "acquire",
           "--purpose",
           "web",
           "--count",

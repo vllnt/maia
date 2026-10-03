@@ -1,5 +1,7 @@
 import type { ReceiptListResult } from "@maiaos/sdk";
 
+import { tab } from "../command-line/index.js";
+
 type CliReceiptListItem = {
   readonly commandId: ReceiptListResult["items"][number]["commandId"];
   readonly createdAt: ReceiptListResult["items"][number]["createdAt"];
@@ -38,3 +40,24 @@ export const projectReceiptListResult = (
   items: value.items.map(projectReceiptListItem),
   ...(value.nextCursor === undefined ? {} : { nextCursor: value.nextCursor }),
 });
+
+/** The page header, then one line per receipt. */
+export const formatReceiptList = (result: CliReceiptListResult): string => {
+  const header = tab([
+    result.command,
+    String(result.count),
+    result.nextCursor ?? "-",
+  ]);
+  if (result.items.length === 0) return `${header}\n`;
+  return `${header}\n${result.items
+    .map((item) =>
+      tab([
+        item.commandId,
+        item.method,
+        item.state,
+        item.target.type,
+        item.target.id,
+      ]),
+    )
+    .join("\n")}\n`;
+};

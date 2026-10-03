@@ -21,7 +21,7 @@ export const PROJECT_GUARD_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] project guard show <project-id>",
+      cli: true,
       coordinator: {
         description:
           "Show a Project's fan-out guards: the depth of child Sessions, live children per parent Session, messages per Session per minute and leases per Session. Revision 0 means the defaults; only a person changes them.",

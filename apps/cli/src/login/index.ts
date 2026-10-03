@@ -1,2 +1,2 @@
 export { type AgentProviderAccess } from "./agent-provider.js";
-export { runLoginCommand } from "./commands.js";
+export { runLogin, runLoginGateway } from "./commands.js";

@@ -1,15 +1,49 @@
 import * as Effect from "effect/Effect";
 
 import {
+  cell,
   type CommandContext,
   type CommandEffect,
+  formatRows,
   parseOptions,
   requirePositionals,
-  unknownCommand,
+  tab,
   writeNodeResult,
 } from "../command-line/index.js";
 
-const runProviderList = (
+type ProviderPool = {
+  readonly availableCredentialCount: number;
+  readonly credentialCount: number;
+  readonly default: boolean;
+  readonly model: string;
+  readonly poolId: string;
+  readonly providerId: string;
+};
+
+type CliProviderPools = {
+  readonly command: "provider.pool.list";
+  readonly result: {
+    readonly pools: readonly ProviderPool[];
+    readonly releaseQualified: boolean;
+  };
+};
+
+const formatPools = ({ result }: CliProviderPools): string =>
+  formatRows(
+    result.pools,
+    (pool) =>
+      tab([
+        cell(pool.poolId),
+        cell(pool.providerId),
+        cell(pool.model),
+        `${String(pool.availableCredentialCount)}/${String(pool.credentialCount)}`,
+        pool.default ? "default" : "-",
+      ]),
+    "No model-provider pools.",
+  );
+
+/** `maia provider pool list`. */
+export const runProviderPoolList = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -20,27 +54,21 @@ const runProviderList = (
     if (operation === undefined)
       return yield* Effect.die(new Error("Missing provider client."));
     const result = yield* operation();
-    return writeNodeResult(result, context, (value) => ({
-      command: "provider.list",
-      result: {
-        pools: value.pools.map((pool) => ({
-          availableCredentialCount: pool.availableCredentialCount,
-          credentialCount: pool.credentialCount,
-          default: pool.default,
-          model: pool.model,
-          poolId: pool.poolId,
-          providerId: pool.providerId,
-        })),
-        releaseQualified: value.releaseQualified,
-      },
-    }));
+    return writeNodeResult(result, context, {
+      toResult: (value): CliProviderPools => ({
+        command: "provider.pool.list",
+        result: {
+          pools: value.pools.map((pool) => ({
+            availableCredentialCount: pool.availableCredentialCount,
+            credentialCount: pool.credentialCount,
+            default: pool.default,
+            model: pool.model,
+            poolId: pool.poolId,
+            providerId: pool.providerId,
+          })),
+          releaseQualified: value.releaseQualified,
+        },
+      }),
+      toText: formatPools,
+    });
   });
-
-export const runProviderCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [subcommand, ...rest] = tokens;
-  if (subcommand === "list") return runProviderList(rest, context);
-  throw unknownCommand();
-};

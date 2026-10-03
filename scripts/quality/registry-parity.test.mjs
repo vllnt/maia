@@ -69,7 +69,7 @@ void test("locks the current public inventory from source registries", () => {
   );
   assert.equal(
     report.cases.some(
-      (entry) => entry.helpUsage === "maia [--json] help [<command>...]",
+      (entry) => entry.helpUsage === "maia help [<command>...]",
     ),
     true,
   );
@@ -235,16 +235,16 @@ void test("exposes runtime-discriminated Turn as release-disabled candidates", (
     "callable_source_candidate_release_disabled",
   );
   assert.equal(turnInterrupt?.releaseStatus, "source_implemented_candidate");
-  assert.equal(turnInterrupt?.helpFamily, "turn");
+  assert.equal(turnInterrupt?.helpFamily, "session");
   assert.equal(turnInterrupt?.presentation.cli, "lossless");
   assert.equal(turnInterrupt?.sdkOperation, "interruptTurn");
   assert.equal(turnInterrupt?.kind, "mutation");
   const turnSend = report.cases.find((entry) => entry.method === "turn.send");
   const turnShow = report.cases.find((entry) => entry.method === "turn.show");
   assert.equal(turnSend?.helpAvailability, "source_implemented_candidate");
-  assert.equal(turnSend?.helpFamily, "turn");
+  assert.equal(turnSend?.helpFamily, "session");
   assert.equal(turnShow?.helpAvailability, "source_implemented_candidate");
-  assert.equal(turnShow?.helpFamily, "turn");
+  assert.equal(turnShow?.helpFamily, "session");
   assert.equal(turnSend?.kind, "mutation");
   assert.equal(turnShow?.kind, "read");
   assert.equal(turnInterrupt?.recovery, "outcome_unknown_receipt_replay");
@@ -273,7 +273,7 @@ void test("marks named CLI compact projectors without compacting the SDK", () =>
   const { report } = currentReport();
   assert.equal(
     report.cases.filter((entry) => entry.presentation.cli === "compact").length,
-    14,
+    15,
   );
   assert.equal(
     report.cases.every(
@@ -327,20 +327,22 @@ void test("parses protocol and help family contracts without executing a node", 
   );
 });
 
-const TREE_FRAGMENT_FIXTURE = `export const NODE_GROUPS = [["node", "Remote Nodes."]] as const;
-export const NODE_LEAVES = [
-  ["status", 0, "node.status", "Show readiness."],
-  [
-    "node add <host> [--yes]",
-    1,
-    ["node.remote.install.preview", "node.remote.install.confirm"],
-    "Install a Node.",
-    { kind: "two-phase" },
+const TREE_FRAGMENT_FIXTURE = `export const NODE_TREE: TreeFragment = {
+  groups: [["node", "This Node, and remote Nodes."]],
+  leaves: [
+    ["status", 0, "node.status", "Show readiness.", { run: status }],
+    [
+      "node install <host> [--yes]",
+      1,
+      ["node.remote.install.preview", "node.remote.install.confirm"],
+      "Install a Node.",
+      { kind: "two-phase", run: install },
+    ],
+    // ["node gone", 1, "node.gone", "Commented out.", { run: gone }],
+    ["agent [prompt]", 0, "", "Run the agent.", { kind: "local", run: agent }],
+    ["version", 0, "", "Show the version.", { kind: "local", run: version }],
   ],
-  // ["node gone", 1, "node.gone", "Commented out."],
-  ["agent [prompt]", 0, "", "Run the agent.", { kind: "local" }],
-  ["version", 0, "", "Show the version.", { kind: "local" }],
-] as const;
+};
 `;
 
 const EXPECTED_FIXTURE_LEAVES = [
@@ -348,13 +350,13 @@ const EXPECTED_FIXTURE_LEAVES = [
     availability: "implemented",
     family: "status",
     operations: ["node.status"],
-    usage: "maia [--json] [--profile <name>] status",
+    usage: "maia status",
   },
   {
     availability: "source_implemented_candidate",
     family: "node",
     operations: ["node.remote.install.preview", "node.remote.install.confirm"],
-    usage: "maia [--json] [--profile <name>] node add <host> [--yes]",
+    usage: "maia node install <host> [--yes]",
   },
   {
     availability: "implemented",
@@ -366,45 +368,37 @@ const EXPECTED_FIXTURE_LEAVES = [
     availability: "implemented",
     family: "version",
     operations: [],
-    usage: "maia [--json] version",
+    usage: "maia version",
   },
 ];
 
-void test("parses command-tree leaves with their historical usage prefixes", () => {
+void test("parses command-tree leaves as a person types them", () => {
   assert.deepEqual(
     parseTreeLeaves(TREE_FRAGMENT_FIXTURE),
     EXPECTED_FIXTURE_LEAVES,
   );
-  assert.equal(
-    legacyUsage("help [<command>...]"),
-    "maia [--json] help [<command>...]",
-  );
+  assert.equal(legacyUsage("help [<command>...]"), "maia help [<command>...]");
 });
 
 void test("flags command tree leaf rows the parser would skip", () => {
-  const fragment = `export const NODE_LEAVES: readonly LeafRow[] = [
-  ["status", 0, "node.status", "Show readiness."],
-  [
-    \`monitor \${suffix}\`,
-    0,
-    "monitor.bootstrap.create",
-    "A template the parser cannot read.",
+  const fragment = `export const NODE_TREE: TreeFragment = {
+  groups: [],
+  leaves: [
+    ["status", 0, "node.status", "Show readiness.", { run: status }],
+    [
+      \`monitor \${suffix}\`,
+      0,
+      "monitor.bootstrap.create",
+      "A template the parser cannot read.",
+      { run: monitor },
+    ],
   ],
-];
+};
 `;
-  assert.deepEqual(inspectTreeFragment("node.ts", fragment), [
-    "node.ts: 1 command tree leaf rows could not be parsed",
+  assert.deepEqual(inspectTreeFragment("tree.ts", fragment), [
+    "tree.ts: 1 command tree leaf rows could not be parsed",
   ]);
-  assert.deepEqual(
-    inspectTreeFragment(
-      "node.ts",
-      TREE_FRAGMENT_FIXTURE.replaceAll("] as const;", "];").replace(
-        "NODE_LEAVES = [",
-        "NODE_LEAVES: readonly LeafRow[] = [",
-      ),
-    ),
-    [],
-  );
+  assert.deepEqual(inspectTreeFragment("tree.ts", TREE_FRAGMENT_FIXTURE), []);
 });
 
 void test("joins classified inventory rows to their tree usages", () => {
@@ -427,12 +421,7 @@ void test("joins classified inventory rows to their tree usages", () => {
   const leaves = parseTreeLeaves(TREE_FRAGMENT_FIXTURE);
   assert.deepEqual(
     joinTreeUsages(inventory, leaves).map((row) => row.usage),
-    [
-      "maia [--json] [--profile <name>] status",
-      "maia [--json] [--profile <name>] node add <host> [--yes]",
-      false,
-      false,
-    ],
+    ["maia status", "maia node install <host> [--yes]", false, false],
   );
 });
 
@@ -451,7 +440,7 @@ void test("joins stream inventory rows to their tree usages", () => {
       {
         operationId: "node.status",
         sdkStream: "statusEffect",
-        usage: "maia [--json] [--profile <name>] status",
+        usage: "maia status",
       },
     ],
   );
@@ -462,49 +451,29 @@ const currentHelpRows = () =>
     (entry) => entry.helpAvailability !== "omitted",
   );
 
-void test("keeps Agent and dependency-free help free of runtime profiles", () => {
+void test("writes every help usage once, without the global options", () => {
   const helpRows = currentHelpRows();
-  const agentRows = helpRows.filter((entry) => entry.helpFamily === "agent");
-  const dependencyFreeRows = helpRows.filter((entry) =>
-    ["recovery", "version"].includes(String(entry.helpFamily)),
-  );
-  assert.equal(agentRows.length, 4);
   assert.equal(
-    agentRows.every(
+    helpRows.every(
       (entry) =>
         entry.helpUsage !== false &&
-        entry.helpUsage.startsWith("maia agent") &&
-        !entry.helpUsage.includes("--profile <name>"),
+        entry.helpUsage.startsWith("maia ") &&
+        !/\[--json\]|--profile <name>\]/u.test(entry.helpUsage),
     ),
     true,
   );
-  assert.deepEqual(
-    dependencyFreeRows.map((entry) => entry.helpUsage).toSorted(),
-    ["maia [--json] recovery", "maia [--json] version"],
-  );
-});
-
-void test("advertises the runtime profile on every Node-backed help row", () => {
-  const helpRows = currentHelpRows();
-  const nodeRows = helpRows.filter(
-    (entry) =>
-      !["agent", "help", "recovery", "version"].includes(
-        String(entry.helpFamily),
-      ),
-  );
   assert.equal(
-    nodeRows.every(
-      (entry) =>
-        entry.helpUsage !== false &&
-        entry.helpUsage.startsWith("maia [--json] [--profile <name>] "),
-    ),
-    true,
+    helpRows.filter((entry) => entry.helpFamily === "agent").length,
+    4,
   );
   assert.deepEqual(
     helpRows
-      .filter((entry) => entry.helpFamily === "help")
-      .map((entry) => entry.helpUsage),
-    ["maia [--json] help [<command>...]"],
+      .filter((entry) =>
+        ["doctor", "help", "version"].includes(String(entry.helpFamily)),
+      )
+      .map((entry) => entry.helpUsage)
+      .toSorted(),
+    ["maia doctor", "maia help [<command>...]", "maia version"],
   );
 });
 
@@ -567,12 +536,14 @@ void test("parses compile-time feature operations", () => {
   assert.deepEqual(parseFeatureOperations(featureOperationFixture), [
     {
       cli: false,
+      commandId: false,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       method: "voice.orchestrator.tool.call",
       mobile: false,
       nodeHandler: "voice",
       releaseQualified: false,
+      revisionGuard: false,
       risk: "reversible",
       sdkClient: "voice-orchestrator",
       sdkOperation: "callVoiceOrchestratorTool",
@@ -596,16 +567,20 @@ void test("parses a coordinator tool projection and rejects a missing one", () =
   );
 });
 
-void test("parses portfolio operations with exact existing CLI usage", () => {
-  const usage =
-    "maia [--json] [--profile <name>] container list [--limit <1..100>] [--after <cursor>]";
+void test("parses portfolio operations with a boolean CLI projection", () => {
   const source = featureOperationFixture
     .replace("VOICE_FEATURE_OPERATIONS", "PORTFOLIO_FEATURE_OPERATIONS")
-    .replace("cli: false", `cli: "${usage}"`);
-  assert.equal(parseFeatureOperations(source)[0]?.cli, usage);
+    .replace("cli: false", "cli: true");
+  assert.equal(parseFeatureOperations(source)[0]?.cli, true);
   assert.deepEqual(
     parseFeatureOperations(
       source.replace("PORTFOLIO_FEATURE_OPERATIONS", "UNREGISTERED_OPERATIONS"),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    parseFeatureOperations(
+      featureOperationFixture.replace("cli: false", 'cli: "maia old usage"'),
     ),
     [],
   );

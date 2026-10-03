@@ -9,7 +9,7 @@ import { makeCli } from "../index.js";
 import { runWithCliServices, unexpected } from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 
-import { runStatusCommand } from "./command.js";
+import { runNodeStatus } from "./command.js";
 import { projectStatusResult } from "./output/index.js";
 
 const makeDependencies = (
@@ -88,10 +88,15 @@ void test("prints the monitor URL for humans and the exact bootstrap result for 
   const cli = makeCli(dependencies);
   const human = createIo();
   const json = createIo();
-  assert.equal(await Effect.runPromise(cli(["monitor"], "0.0.0", human.io)), 0);
+  assert.equal(
+    await Effect.runPromise(cli(["node", "monitor"], "0.0.0", human.io)),
+    0,
+  );
   assert.deepEqual(human.stdout, [`${result.url}\n`]);
   assert.equal(
-    await Effect.runPromise(cli(["monitor", "--json"], "0.0.0", json.io)),
+    await Effect.runPromise(
+      cli(["node", "monitor", "--json"], "0.0.0", json.io),
+    ),
     0,
   );
   assert.deepEqual(JSON.parse(json.stdout.join("")), {
@@ -107,7 +112,7 @@ void test("renders bounded human and JSON status results", async () => {
 
   assert.equal(
     await runWithCliServices(
-      runStatusCommand({
+      runNodeStatus([], {
         dependencies,
         io: human.io,
         json: false,
@@ -135,7 +140,7 @@ void test("renders bounded human and JSON status results", async () => {
   assert.match(human.stdout.join(""), /rss-bytes unavailable/u);
   assert.equal(
     await runWithCliServices(
-      runStatusCommand({
+      runNodeStatus([], {
         dependencies,
         io: json.io,
         json: true,
@@ -251,7 +256,7 @@ void test("returns a stable unavailable result", async () => {
 
   assert.equal(
     await runWithCliServices(
-      runStatusCommand({
+      runNodeStatus([], {
         dependencies,
         io: capture.io,
         json: true,

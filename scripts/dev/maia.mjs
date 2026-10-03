@@ -17,9 +17,8 @@ import {
 } from "./environment.mjs";
 import {
   ensureMaiaHome,
-  isolatedEnvironment,
+  isolatedCliEnvironment,
   readIsolation,
-  withDevelopmentProfile,
 } from "./isolation.mjs";
 
 /** @param {ReadonlyArray<string>} arguments_ @param {NodeJS.ProcessEnv} environment */
@@ -59,13 +58,8 @@ const runOwnCli = () => {
     recorded === undefined ? undefined : ensureMaiaHome(recorded);
   const arguments_ = process.argv.slice(2);
   return run(
-    [
-      artifact,
-      ...(isolation === undefined
-        ? arguments_
-        : withDevelopmentProfile(arguments_, isolation.profile)),
-    ],
-    isolatedEnvironment(isolation, process.env),
+    [artifact, ...arguments_],
+    isolatedCliEnvironment(isolation, process.env),
   );
 };
 

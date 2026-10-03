@@ -4,7 +4,6 @@ import {
   type CliServices,
   type CommandContext,
   type CommandEffect,
-  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
@@ -15,7 +14,10 @@ import {
   readPortRelease,
   readPortRenew,
 } from "./input.js";
-import type { PortLeaseCliResult } from "./output/index.js";
+import {
+  formatPortLeaseResult,
+  type PortLeaseCliResult,
+} from "./output/index.js";
 
 const run = <TInput>(
   operation: ((input: TInput) => CliNodeEffect<PortLeaseCliResult>) | undefined,
@@ -27,53 +29,38 @@ const run = <TInput>(
   return input.pipe(
     Effect.flatMap(operation),
     Effect.map((result) =>
-      writeNodeResult(result, context, (value) => ({
-        command: value.method,
-        result: value,
-      })),
+      writeNodeResult(result, context, {
+        toResult: (value) => ({ command: value.method, result: value }),
+        toText: formatPortLeaseResult,
+      }),
     ),
   );
 };
 
-type PortAction = (
-  rest: readonly string[],
-  context: CommandContext,
-) => CommandEffect;
-
-const actions: ReadonlyMap<string, PortAction> = new Map<string, PortAction>([
-  [
-    "lease",
-    (rest, context) =>
-      run(context.dependencies.acquirePortLease, readPortLease(rest), context),
-  ],
-  [
-    "list",
-    (rest, context) =>
-      run(context.dependencies.listPortLeases, readPortList(rest), context),
-  ],
-  [
-    "release",
-    (rest, context) =>
-      run(
-        context.dependencies.releasePortLease,
-        readPortRelease(rest),
-        context,
-      ),
-  ],
-  [
-    "renew",
-    (rest, context) =>
-      run(context.dependencies.renewPortLease, readPortRenew(rest), context),
-  ],
-]);
-
-/** `maia port lease|renew|release|list`: advisory TCP port leases. */
-export const runPortCommand = (
+/** Leases free ports for one labelled purpose. */
+export const runPortLeaseAcquire = (
   tokens: readonly string[],
   context: CommandContext,
-): CommandEffect => {
-  const [action = "", ...rest] = tokens;
-  const selected = actions.get(action);
-  if (selected === undefined) throw unknownCommand();
-  return selected(rest, context);
-};
+): CommandEffect =>
+  run(context.dependencies.acquirePortLease, readPortLease(tokens), context);
+
+/** `maia port lease list`. */
+export const runPortLeaseList = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(context.dependencies.listPortLeases, readPortList(tokens), context);
+
+/** `maia port lease release <lease-id>`. */
+export const runPortLeaseRelease = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(context.dependencies.releasePortLease, readPortRelease(tokens), context);
+
+/** `maia port lease renew <lease-id>`. */
+export const runPortLeaseRenew = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(context.dependencies.renewPortLease, readPortRenew(tokens), context);

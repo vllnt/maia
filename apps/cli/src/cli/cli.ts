@@ -1,6 +1,8 @@
 import type { ProtocolError } from "@maiaos/sdk";
 import * as Cause from "effect/Cause";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 
 import {
@@ -9,16 +11,24 @@ import {
   type CliDependencies,
   type CliIo,
   type CommandContext,
-  type CommandEffect,
   parseArguments,
   type ParsedArguments,
+  readGlobalValue,
   reportError,
-  requireNoArguments,
-  takeGlobalOption,
-  writeNodeResult,
   writeSuccess,
 } from "../command-line/index.js";
-import { runReceiptCommand } from "../command-receipt/index.js";
+import {
+  createHelpTree,
+  createNodeHelp,
+  findNode,
+  formatNodeHelp,
+  formatRootHelp,
+  isNodeBacked,
+  type LeafRunner,
+  type TreeNode,
+  unknownPathMessage,
+  usageHint,
+} from "../command-tree/index.js";
 import type {
   CliNodeBinding,
   CliNodeConnector,
@@ -29,240 +39,17 @@ export type {
   CliDependencies,
   CliErrorOutput,
   CliIo,
-  CliStatusResult,
   CliSuccessOutput,
   CliSuccessResult,
-  CliVersionResult,
 } from "../command-line/index.js";
-export type { CliHelpResult } from "../command-tree/index.js";
-
-const VERSION_ALIASES = new Set(["version", "--version", "-v"]);
+export type { CliHelpResult, CliVersionResult } from "../command-tree/index.js";
+export type { CliStatusResult } from "../status/index.js";
 
 const createArgumentError = (message: string): ProtocolError => ({
   code: "invalid_argument",
   message,
   retryable: false,
 });
-
-type CliCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-) => CommandEffect;
-
-/** A command that needs none of the CLI's services. */
-type PlainCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-) => Effect.Effect<number, CliArgumentError>;
-
-const runVersionCommand: PlainCommand = (rest, context) =>
-  Effect.sync(() => {
-    requireNoArguments(rest, "Version");
-    writeSuccess(
-      { command: "version", name: "maia", version: context.version },
-      context.json,
-      context.io,
-    );
-    return 0;
-  });
-
-const runAgentCommand: CliCommand = (rest, context) => {
-  if (context.json) {
-    return Effect.fail(
-      new CliArgumentError(
-        "Global '--json' is not supported by maia agent; use '--json-events' with print mode.",
-      ),
-    );
-  }
-  const operation = context.dependencies.runAgent;
-  if (operation === undefined) {
-    return Effect.fail(
-      new CliArgumentError("The Maia agent harness is unavailable."),
-    );
-  }
-  return Effect.orDie(operation(rest, context.io));
-};
-
-const runMonitorCommand: CliCommand = (rest, context) => {
-  requireNoArguments(rest, "Monitor");
-  const create = context.dependencies.createMonitorBootstrap;
-  return create === undefined
-    ? Effect.die(new Error("No monitor."))
-    : Effect.map(create(), (result) =>
-        writeNodeResult(result, context, (value) => ({
-          command: "monitor",
-          result: value,
-        })),
-      );
-};
-
-/** A command whose module loads when the command runs. */
-const lazyCommand =
-  <TModule>(
-    load: () => Promise<TModule>,
-    command: (module: TModule) => CliCommand,
-  ): CliCommand =>
-  (tokens, context) =>
-    Effect.promise(load).pipe(
-      Effect.flatMap((module) => command(module)(tokens, context)),
-    );
-
-const runStatus: CliCommand = (rest, context) => {
-  requireNoArguments(rest, "Status");
-  return lazyCommand(
-    () => import("../status/index.js"),
-    (module) => () => module.runStatusCommand(context),
-  )(rest, context);
-};
-
-const approvalCommand = (verb: "answer" | "approvals" | "approve" | "deny") =>
-  lazyCommand(
-    () => import("../approval/index.js"),
-    (module) => module.runApprovalCommand(verb),
-  );
-
-const PRODUCT_COMMANDS = {
-  agent: runAgentCommand,
-  answer: approvalCommand("answer"),
-  approvals: approvalCommand("approvals"),
-  approve: approvalCommand("approve"),
-  connection: lazyCommand(
-    () => import("../connection/index.js"),
-    (module) => module.runConnectionCommand,
-  ),
-  container: lazyCommand(
-    () => import("../container/index.js"),
-    (module) => module.runContainerCommand,
-  ),
-  context: lazyCommand(
-    () => import("../context/index.js"),
-    (module) => module.runContextCommand,
-  ),
-  deny: approvalCommand("deny"),
-  execution: lazyCommand(
-    () => import("../project-workspace/index.js"),
-    (module) => module.runExecutionCommand,
-  ),
-  hold: lazyCommand(
-    () => import("../hold/index.js"),
-    (module) => module.runHoldCommand,
-  ),
-  import: lazyCommand(
-    () => import("../import/index.js"),
-    (module) => module.runImportCommand,
-  ),
-  integration: lazyCommand(
-    () => import("../integration/index.js"),
-    (module) => module.runIntegrationCommand,
-  ),
-  interaction: lazyCommand(
-    () => import("../interaction/index.js"),
-    (module) => module.runInteractionCommand,
-  ),
-  login: lazyCommand(
-    () => import("../login/index.js"),
-    (module) => module.runLoginCommand,
-  ),
-  mcp: lazyCommand(
-    () => import("../mcp/index.js"),
-    (module) => module.runMcpCommand,
-  ),
-  node: lazyCommand(
-    () => import("../remote-node/index.js"),
-    (module) => module.runNodeCommand,
-  ),
-  port: lazyCommand(
-    () => import("../port-lease/index.js"),
-    (module) => module.runPortCommand,
-  ),
-  presentation: lazyCommand(
-    () => import("../presentation/index.js"),
-    (module) => module.runPresentationCommand,
-  ),
-  project: lazyCommand(
-    () => import("../project-workspace/index.js"),
-    (module) => module.runProjectCommand,
-  ),
-  provider: lazyCommand(
-    () => import("../provider/index.js"),
-    (module) => module.runProviderCommand,
-  ),
-  receipt: runReceiptCommand,
-  run: ((tokens, context) =>
-    tokens[0] === "ledger"
-      ? lazyCommand(
-          () => import("../run-ledger/index.js"),
-          (module) => module.runLedgerCommand,
-        )(tokens.slice(1), context)
-      : lazyCommand(
-          () => import("../orchestration/index.js"),
-          (module) => module.runOrchestrationCommand,
-        )(tokens, context)) satisfies CliCommand,
-  session: lazyCommand(
-    () => import("../session/index.js"),
-    (module) => module.runSessionCommand,
-  ),
-  setup: lazyCommand(
-    () => import("../connection/index.js"),
-    (module) => module.runSetupCommand,
-  ),
-  terminal: lazyCommand(
-    () => import("../terminal/index.js"),
-    (module) => module.runTerminalCommand,
-  ),
-  turn: lazyCommand(
-    () => import("../turn/index.js"),
-    (module) => module.runTurnCommand,
-  ),
-  workspace: lazyCommand(
-    () => import("../project-workspace/index.js"),
-    (module) => module.runWorkspaceCommand,
-  ),
-} as const;
-
-/** Every root command this CLI dispatches; `recovery` and `agent` also start in the bootstrap. */
-export const CLI_COMMAND_NAMES: readonly string[] = [
-  "help",
-  "monitor",
-  "recovery",
-  "status",
-  "version",
-  ...Object.keys(PRODUCT_COMMANDS),
-];
-
-/**
- * Runs a command with the CLI's services, which load with the first such
- * command: `help` and `--version` never load them.
- */
-const withCliServices = (
-  command: CommandEffect,
-): Effect.Effect<number, CliArgumentError> =>
-  Effect.promise(() => import("./services.js")).pipe(
-    Effect.flatMap((services) => services.provideCliServices(command)),
-  );
-
-const runCommand: PlainCommand = (tokens, context) => {
-  const [command = "", ...rest] = tokens;
-  if (VERSION_ALIASES.has(command)) return runVersionCommand(rest, context);
-  if (command === "status") return withCliServices(runStatus(rest, context));
-  if (command === "monitor")
-    return withCliServices(runMonitorCommand(rest, context));
-  const product = PRODUCT_COMMANDS[command as keyof typeof PRODUCT_COMMANDS] as
-    (typeof PRODUCT_COMMANDS)[keyof typeof PRODUCT_COMMANDS] | undefined;
-  if (product !== undefined) return withCliServices(product(rest, context));
-  if (command.startsWith("-"))
-    return Effect.fail(new CliArgumentError("Command has an unknown option."));
-  return Effect.sync(() =>
-    reportError(
-      {
-        code: "command_not_implemented",
-        message: "Command not implemented.",
-        retryable: false,
-      },
-      context,
-    ),
-  );
-};
 
 /** The registered remote Node `--node` names, and the invocation's scope for its bridge. */
 export type CliRemoteNode = {
@@ -288,83 +75,106 @@ type ParsedInvocation =
   | { readonly exitCode: number; readonly ok: false }
   | { readonly ok: true; readonly parsed: ParsedArguments };
 
-// eslint-disable-next-line max-lines-per-function -- Parsing reports bounded failures before dependency loading.
+const invalidInvocation = (
+  message: string,
+  output: { readonly io: CliIo; readonly json: boolean },
+): ParsedInvocation => ({
+  exitCode: reportError(createArgumentError(message), output),
+  ok: false,
+});
+
 const parseInvocation = (input: CliInvocation): ParsedInvocation => {
-  if (!argumentsAreBounded(input.arguments_)) {
-    return {
-      exitCode: reportError(
-        createArgumentError("Command arguments exceed the limit."),
-        { io: input.io, json: input.arguments_.includes("--json") },
-      ),
-      ok: false,
-    };
-  }
+  const output = { io: input.io, json: input.arguments_.includes("--json") };
+  if (!argumentsAreBounded(input.arguments_))
+    return invalidInvocation("Command arguments exceed the limit.", output);
   try {
     const parsed = parseArguments(input.arguments_);
-    if (parsed.jsonFlagCount > 1) {
-      return {
-        exitCode: reportError(
-          createArgumentError("Option '--json' may be used only once."),
-          { io: input.io, json: true },
-        ),
-        ok: false,
-      };
-    }
-    return { ok: true, parsed };
+    return parsed.jsonFlagCount > 1
+      ? invalidInvocation("Option '--json' may be used only once.", {
+          io: input.io,
+          json: true,
+        })
+      : { ok: true, parsed };
   } catch (error) {
     if (!(error instanceof CliArgumentError)) throw error;
-    return {
-      exitCode: reportError(createArgumentError(error.message), {
-        io: input.io,
-        json: input.arguments_.includes("--json"),
-      }),
-      ok: false,
-    };
+    return invalidInvocation(error.message, output);
   }
 };
 
-const NODE_BACKED_COMMANDS = new Set([
-  "answer",
-  "approvals",
-  "approve",
-  "connection",
-  "container",
-  "context",
-  "deny",
-  "execution",
-  "hold",
-  "import",
-  "integration",
-  "interaction",
-  "login",
-  "mcp",
-  "monitor",
-  "node",
-  "port",
-  "presentation",
-  "project",
-  "provider",
-  "receipt",
-  "run",
-  "session",
-  "setup",
-  "status",
-  "terminal",
-  "turn",
-  "workspace",
-]);
+const readVariable = (name: string) =>
+  Effect.map(
+    Effect.orElseSucceed(Config.option(Config.String(name)), Option.none),
+    (value) => Option.getOrUndefined(value),
+  );
 
-/** `--node` reaches another Node's own commands; `maia node` manages this Node's registry. */
-const requireRemoteCommand = (parsed: ParsedArguments): void => {
-  const command = parsed.tokens[0];
-  if (command === "node")
+/**
+ * `MAIA_PROFILE`, `MAIA_NODE` and `MAIA_NO_INPUT` stand in for their flags; a
+ * flag wins. A variable applies to the leaves that take its option.
+ */
+const environmentOptions = Effect.gen(function* () {
+  return {
+    node: yield* readVariable("MAIA_NODE"),
+    noInput: yield* readVariable("MAIA_NO_INPUT"),
+    profile: yield* readVariable("MAIA_PROFILE"),
+  };
+});
+
+type EnvironmentOptions = Effect.Success<typeof environmentOptions>;
+
+const fromEnvironment = (
+  option: "--node" | "--profile",
+  value: string | undefined,
+): string | undefined =>
+  value === undefined || value === ""
+    ? undefined
+    : readGlobalValue(option, value);
+
+/** Refuses a global option the leaf does not take. */
+const checkGlobalOptions = (
+  parsed: ParsedArguments,
+  leaf: TreeNode,
+  remote: boolean,
+): void => {
+  if (parsed.node !== undefined && !remote)
     throw new CliArgumentError(
-      "Option '--node' does not apply to maia node, which manages this Node's registry.",
+      leaf.remote === false
+        ? `Option '--node' does not apply to 'maia ${leaf.path.join(" ")}', which manages this machine's Nodes.`
+        : "Option '--node' is supported only by Node-backed commands.",
     );
-  if (command === undefined || !NODE_BACKED_COMMANDS.has(command))
+  if (parsed.profile !== undefined && !isNodeBacked(leaf))
     throw new CliArgumentError(
-      "Option '--node' is supported only by Node-backed commands.",
+      "Option '--profile' is supported only by Node-backed commands.",
     );
+};
+
+/** `MAIA_NO_INPUT` set to anything but empty or `0` forbids prompts. */
+const noInputFrom = (value: string | undefined): boolean =>
+  value !== undefined && value !== "" && value !== "0";
+
+/** Applies the environment, then checks the leaf takes the options it got. */
+const resolveOptions = (
+  parsed: ParsedArguments,
+  leaf: TreeNode,
+  environment: EnvironmentOptions,
+): ParsedArguments => {
+  const nodeBacked = isNodeBacked(leaf);
+  const remote = nodeBacked && leaf.remote !== false;
+  checkGlobalOptions(parsed, leaf, remote);
+  const node =
+    parsed.node ??
+    (remote ? fromEnvironment("--node", environment.node) : undefined);
+  const profile =
+    parsed.profile ??
+    (nodeBacked
+      ? fromEnvironment("--profile", environment.profile)
+      : undefined);
+  const noInput = parsed.noInput || noInputFrom(environment.noInput);
+  return {
+    ...parsed,
+    noInput,
+    ...(node === undefined ? {} : { node }),
+    ...(profile === undefined ? {} : { profile }),
+  };
 };
 
 const resolveInvocationDependencies = (
@@ -372,21 +182,13 @@ const resolveInvocationDependencies = (
   parsed: ParsedArguments,
   scope?: Scope.Scope,
 ): CliDependencies => {
-  if (parsed.node !== undefined) requireRemoteCommand(parsed);
-  if (parsed.profile !== undefined || parsed.node !== undefined) {
-    const command = parsed.tokens[0];
-    if (command === undefined || !NODE_BACKED_COMMANDS.has(command)) {
-      throw new CliArgumentError(
-        "Option '--profile' is supported only by Node-backed commands.",
-      );
-    }
-    if (typeof source !== "function") {
+  if (typeof source !== "function") {
+    if (parsed.profile !== undefined || parsed.node !== undefined)
       throw new CliArgumentError(
         "This CLI dependency binding does not support '--profile' or '--node'.",
       );
-    }
+    return source;
   }
-  if (typeof source !== "function") return source;
   return parsed.node === undefined || scope === undefined
     ? source(parsed.profile)
     : source(parsed.profile, { name: parsed.node, scope });
@@ -402,7 +204,7 @@ const commandContext = (
     parsed,
     scope,
   ),
-  io: input.io,
+  io: parsed.noInput ? { ...input.io, interactive: false } : input.io,
   json: parsed.json,
   ...(parsed.node === undefined ? {} : { node: parsed.node }),
   ...(parsed.profile === undefined ? {} : { profile: parsed.profile }),
@@ -410,8 +212,6 @@ const commandContext = (
 });
 
 type ErrorContext = { readonly io: CliIo; readonly json: boolean };
-
-const loadCommandTree = () => import("../command-tree/index.js");
 
 /**
  * A usage error reports invalid_argument (exit 64) with the nearest
@@ -421,23 +221,19 @@ const reportFailure = (
   error: unknown,
   context: ErrorContext,
   tokens: readonly string[],
-): Effect.Effect<number> =>
+): number =>
   error instanceof CliArgumentError
-    ? Effect.map(Effect.promise(loadCommandTree), (tree) =>
-        reportError(createArgumentError(error.message), {
-          ...context,
-          usage: tree.usageHint(tokens),
-        }),
-      )
-    : Effect.sync(() =>
-        reportError(
-          {
-            code: "internal_error",
-            message: "Maia CLI command failed.",
-            retryable: false,
-          },
-          context,
-        ),
+    ? reportError(createArgumentError(error.message), {
+        ...context,
+        usage: usageHint(tokens),
+      })
+    : reportError(
+        {
+          code: "internal_error",
+          message: "Maia CLI command failed.",
+          retryable: false,
+        },
+        context,
       );
 
 /** Reports a failed invocation; a thrown CliArgumentError is a usage error. */
@@ -455,37 +251,11 @@ const reportFailures = (
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause)
         ? Effect.interrupt
-        : reportFailure(Cause.squash(cause), context, tokens),
+        : Effect.sync(() =>
+            reportFailure(Cause.squash(cause), context, tokens),
+          ),
     ),
   );
-
-/**
- * `--profile` after the command path is the global option unless that
- * command takes its own `--profile`; `maia agent` reads its own arguments.
- */
-const resolveTrailingProfile = (
-  parsed: ParsedArguments,
-): Effect.Effect<ParsedArguments> => {
-  const end = parsed.tokens.indexOf("--");
-  const head = end === -1 ? parsed.tokens : parsed.tokens.slice(0, end);
-  if (parsed.tokens[0] === "agent" || !head.includes("--profile"))
-    return Effect.succeed(parsed);
-  return Effect.map(Effect.promise(loadCommandTree), (tree) => {
-    const { node } = tree.findNode(parsed.tokens);
-    const owned = node.forms.some((form) =>
-      tree
-        .parseUsage(form.usage)
-        .args.some((argument) => argument.name === "--profile"),
-    );
-    if (owned) return parsed;
-    const taken = takeGlobalOption(parsed.tokens, "--profile", parsed.profile);
-    return {
-      ...parsed,
-      ...(taken.value === undefined ? {} : { profile: taken.value }),
-      tokens: taken.tokens,
-    };
-  });
-};
 
 const isHelpInvocation = (parsed: ParsedArguments): boolean =>
   parsed.help || parsed.tokens[0] === undefined || parsed.tokens[0] === "help";
@@ -497,43 +267,83 @@ const isHelpInvocation = (parsed: ParsedArguments): boolean =>
 const runHelp = (
   input: CliInvocation,
   parsed: ParsedArguments,
-): Effect.Effect<number> =>
-  Effect.map(Effect.promise(loadCommandTree), (tree) => {
+): Effect.Effect<number, CliArgumentError> =>
+  Effect.sync(() => {
     const strict = parsed.tokens[0] === "help";
-    const path = strict ? parsed.tokens.slice(1) : parsed.tokens;
-    const { consumed, node } = tree.findNode(path);
+    const end = parsed.tokens.indexOf("--");
+    const tokens = end === -1 ? parsed.tokens : parsed.tokens.slice(0, end);
+    const path = strict ? tokens.slice(1) : tokens;
+    const { consumed, node } = findNode(path);
     if (consumed < path.length && (strict || node.forms.length === 0))
-      throw new CliArgumentError("Help does not include that command.");
-    if (parsed.json) {
-      writeSuccess(
-        node.path.length === 0
-          ? tree.createHelpTree(input.version)
-          : tree.createNodeHelp(input.version, node),
-        true,
-        input.io,
-      );
-    } else {
-      input.io.stdout(
-        node.path.length === 0
-          ? tree.formatRootHelp(input.version)
-          : tree.formatNodeHelp(node),
-      );
-    }
+      throw new CliArgumentError(unknownPathMessage(path));
+    const root = node.path.length === 0;
+    writeSuccess(
+      root
+        ? createHelpTree(input.version)
+        : createNodeHelp(input.version, node),
+      { io: input.io, json: parsed.json },
+      () => (root ? formatRootHelp(input.version) : formatNodeHelp(node)),
+    );
     return 0;
   });
+
+/** The leaf the leading tokens name; a group or an unknown word is a usage error. */
+const findLeaf = (
+  typed: readonly string[],
+): { readonly leaf: TreeNode; readonly rest: readonly string[] } => {
+  const tokens =
+    typed[0] === "--version" ? ["version", ...typed.slice(1)] : typed;
+  const { consumed, node } = findNode(tokens);
+  if (node.forms.length === 0)
+    throw new CliArgumentError(unknownPathMessage(tokens));
+  return { leaf: node, rest: tokens.slice(consumed) };
+};
+
+/** Loads the leaf's feature module and runs its runner with the CLI's services. */
+const runLeaf = (
+  leaf: TreeNode,
+  rest: readonly string[],
+  context: CommandContext,
+): Effect.Effect<number, CliArgumentError> => {
+  const reference = leaf.run;
+  if (reference === undefined) return Effect.die(new Error("No runner."));
+  const [load, name] = reference;
+  return Effect.promise(() => import("./services.js")).pipe(
+    Effect.flatMap((services) =>
+      services.provideCliServices(
+        Effect.flatMap(Effect.promise(load), (module) => {
+          const runner: unknown = Reflect.get(module, name);
+          return typeof runner === "function"
+            ? (runner as LeafRunner)(rest, context)
+            : Effect.die(new Error(`No runner ${name}.`));
+        }),
+      ),
+    ),
+  );
+};
 
 const runParsed = (
   input: CliInvocation,
   parsed: ParsedArguments,
 ): Effect.Effect<number, CliArgumentError> => {
   if (isHelpInvocation(parsed)) return runHelp(input, parsed);
-  const run = (scope?: Scope.Scope) =>
-    Effect.suspend(() =>
-      runCommand(parsed.tokens, commandContext(input, parsed, scope)),
-    );
-  return parsed.node === undefined
-    ? run()
-    : Effect.scoped(Effect.flatMap(Effect.scope, run));
+  return Effect.gen(function* () {
+    const { leaf, rest } = findLeaf(parsed.tokens);
+    const resolved = resolveOptions(parsed, leaf, yield* environmentOptions);
+    if (
+      parsed.node === undefined &&
+      resolved.node !== undefined &&
+      !parsed.json
+    )
+      input.io.stderr(`node: ${resolved.node} (MAIA_NODE)\n`);
+    const run = (scope?: Scope.Scope) =>
+      Effect.suspend(() =>
+        runLeaf(leaf, rest, commandContext(input, resolved, scope)),
+      );
+    return yield* resolved.node === undefined
+      ? run()
+      : Effect.scoped(Effect.flatMap(Effect.scope, run));
+  });
 };
 
 const executeCli = (input: CliInvocation): Effect.Effect<number> =>
@@ -542,9 +352,7 @@ const executeCli = (input: CliInvocation): Effect.Effect<number> =>
     if (!invocation.ok) return Effect.succeed(invocation.exitCode);
     const { parsed } = invocation;
     return reportFailures(
-      Effect.flatMap(resolveTrailingProfile(parsed), (resolved) =>
-        runParsed(input, resolved),
-      ),
+      runParsed(input, parsed),
       { io: input.io, json: parsed.json },
       parsed.tokens,
     );
@@ -570,19 +378,19 @@ const loadProvider = () => import("../provider/index.js");
 const loadOrchestration = () => import("../orchestration/index.js");
 const loadSession = () => import("../session/index.js");
 const loadTerminal = () => import("../terminal/index.js");
-const loadTurn = () => import("../turn/index.js");
+const loadTurn = () => import("../session/turn/index.js");
 const loadStatus = () => import("../status/index.js");
 const loadContext = () => import("../context/index.js");
 const loadContainer = () => import("../container/index.js");
 const loadHold = () => import("../hold/index.js");
 const loadImport = () => import("../import/index.js");
-const loadInteraction = () => import("../interaction/index.js");
+const loadInteraction = () => import("../session/interaction/index.js");
 const loadConnection = () => import("../connection/index.js");
 const loadIntegration = () => import("../integration/index.js");
 const loadPresentation = () => import("../presentation/index.js");
 const loadMcp = () => import("../mcp/index.js");
 const loadPortLease = () => import("../port-lease/index.js");
-const loadApproval = () => import("../approval/index.js");
+const loadApproval = () => import("../session/approval/index.js");
 const loadRemoteNode = () => import("../remote-node/index.js");
 const loadRunLedger = () => import("../run-ledger/index.js");
 const loadProjectGuard = () => import("../project-guard/index.js");

@@ -2,10 +2,22 @@ export {
   type ConnectionCliDependencies,
   makeConnectionClient,
 } from "./client.js";
-export { runConnectionCommand, type VendorLogin } from "./commands.js";
+export {
+  runConnectionCapacitySet,
+  runConnectionCreate,
+  runConnectionDisable,
+  runConnectionEnable,
+  runConnectionList,
+  runConnectionLoginStart,
+  runConnectionModelsList,
+  runConnectionShow,
+  runConnectionUsageShow,
+  type VendorLogin,
+} from "./commands.js";
 export { runVendorLogin } from "./login.js";
 export {
   describeConnection,
+  formatConnectionResult,
   redactConnection,
   redactConnectionResult,
 } from "./output/index.js";
@@ -13,5 +25,6 @@ export {
   callNode,
   ConnectionNodeError,
   findConnectionByName,
+  resolveConnectionId,
 } from "./resolve.js";
-export { runSetupCommand } from "./system.js";
+export { runConnectionDetect, runSetup } from "./system.js";

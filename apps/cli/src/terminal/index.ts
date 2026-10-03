@@ -1,2 +1,18 @@
 export { type CreateTerminalInput, makeTerminalClient } from "./client.js";
-export { runTerminalCommand } from "./commands.js";
+export {
+  runTerminalCreate,
+  runTerminalEventsList,
+  runTerminalList,
+  runTerminalRead,
+  runTerminalShow,
+} from "./commands.js";
+export {
+  runControllerAcquire,
+  runControllerRelease,
+  runControllerRequestCreate,
+  runControllerRequestShow,
+  runTerminalClose,
+  runTerminalInputWrite,
+  runTerminalResize,
+  runTerminalSignal,
+} from "./control-commands.js";

@@ -93,6 +93,7 @@ const cases = [
   {
     argv: [
       "create",
+      "--workspace",
       "workspace_01",
       "--graph-stdin",
       "--command-id",
@@ -131,12 +132,12 @@ const cases = [
     result: { items: [run], method: "run.ledger.list" },
   },
   {
-    argv: ["task", "list", "run_01", "--ready"],
+    argv: ["task", "list", "--run", "run_01", "--ready"],
     parameters: { ready: true, runId: "run_01" },
     result: { items: [], method: "run.ledger.task.list", run },
   },
   {
-    argv: ["task", "show", "run_01", "task_01"],
+    argv: ["task", "show", "task_01", "--run", "run_01"],
     parameters: { runId: "run_01", taskId: "task_01" },
     result: { method: "run.ledger.task.show", task: settledTask },
   },
@@ -144,8 +145,9 @@ const cases = [
     argv: [
       "task",
       "dispatch",
-      "run_01",
       "task_01",
+      "--run",
+      "run_01",
       "--session",
       "session_01",
       "--expected-task-revision",
@@ -187,8 +189,9 @@ const cases = [
     argv: [
       "task",
       "settle",
-      "run_01",
       "task_01",
+      "--run",
+      "run_01",
       "--session",
       "session_01",
       "--outcome",
@@ -294,7 +297,7 @@ void test("run ledger text output names each Task's state, revision and last dis
         run,
       });
       assert.equal(
-        yield* output.run(["run", "ledger", "task", "list", "run_01"]),
+        yield* output.run(["run", "ledger", "task", "list", "--run", "run_01"]),
         0,
       );
       assert.equal(
@@ -319,8 +322,9 @@ void test("run ledger rejects a bad outcome, a missing graph flag and an unknown
           "ledger",
           "task",
           "settle",
-          "run_01",
           "task_01",
+          "--run",
+          "run_01",
           "--session",
           "session_01",
           "--outcome",
@@ -329,8 +333,21 @@ void test("run ledger rejects a bad outcome, a missing graph flag and an unknown
           "2",
           "--evidence-stdin",
         ]),
-        yield* output.run(["run", "ledger", "create", "workspace_01"]),
-        yield* output.run(["run", "ledger", "task", "cancel", "run_01"]),
+        yield* output.run([
+          "run",
+          "ledger",
+          "create",
+          "--workspace",
+          "workspace_01",
+        ]),
+        yield* output.run([
+          "run",
+          "ledger",
+          "task",
+          "cancel",
+          "--run",
+          "run_01",
+        ]),
       ];
       assert.deepEqual(exits, [64, 64, 64]);
       assert.deepEqual(yield* Ref.get(output.requests), []);

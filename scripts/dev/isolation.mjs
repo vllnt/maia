@@ -27,42 +27,6 @@ export const developmentProfilePattern =
   /^dev-[a-z0-9][a-z0-9-]*-[0-9a-f]{6}$/u;
 
 /**
- * Commands the CLI resolves through a Node profile. Keep this list equal to
- * NODE_BACKED_COMMANDS in apps/cli/src/cli/cli.ts; isolation.test.mjs
- * compares them.
- */
-export const nodeBackedCommands = Object.freeze([
-  "answer",
-  "approvals",
-  "approve",
-  "connection",
-  "container",
-  "context",
-  "deny",
-  "execution",
-  "hold",
-  "import",
-  "integration",
-  "interaction",
-  "login",
-  "mcp",
-  "monitor",
-  "node",
-  "port",
-  "presentation",
-  "project",
-  "provider",
-  "receipt",
-  "run",
-  "session",
-  "setup",
-  "status",
-  "terminal",
-  "turn",
-  "workspace",
-]);
-
-/**
  * The Git administrative directory of a linked worktree, named by the
  * worktree's `.git` file; undefined for a main checkout or a non-Git
  * directory.
@@ -177,29 +141,6 @@ export const writeIsolation = (root, { name, profile }) => {
 };
 
 /**
- * Prepends `--profile` when the command resolves a Node and the caller did not
- * choose a profile. Leading `--json` and `--profile` are the CLI's global
- * options.
- * @param {ReadonlyArray<string>} arguments_ @param {string} profile
- */
-export const withDevelopmentProfile = (arguments_, profile) => {
-  const command = arguments_.find(
-    (token, index) =>
-      token !== "--json" &&
-      token !== "--profile" &&
-      arguments_[index - 1] !== "--profile",
-  );
-  const commandIndex =
-    command === undefined ? arguments_.length : arguments_.indexOf(command);
-  const chosen = arguments_.slice(0, commandIndex).includes("--profile");
-  return command !== undefined &&
-    nodeBackedCommands.includes(command) &&
-    !chosen
-    ? ["--profile", profile, ...arguments_]
-    : [...arguments_];
-};
-
-/**
  * @param {Isolation | undefined} isolation
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  * @returns {NodeJS.ProcessEnv}
@@ -208,6 +149,22 @@ export const isolatedEnvironment = (isolation, environment) =>
   isolation === undefined
     ? { ...environment }
     : { ...environment, ["MAIA_HOME"]: isolation.maiaHome };
+
+/**
+ * The CLI's environment in a dev worktree: its MAIA_HOME, and the dev Node
+ * profile as MAIA_PROFILE, which the CLI applies to the commands that reach a
+ * Node. A caller's own MAIA_PROFILE, or a `--profile` flag, wins.
+ * @param {Isolation | undefined} isolation
+ * @param {Readonly<NodeJS.ProcessEnv>} environment
+ * @returns {NodeJS.ProcessEnv}
+ */
+export const isolatedCliEnvironment = (isolation, environment) =>
+  isolation === undefined
+    ? { ...environment }
+    : {
+        ...isolatedEnvironment(isolation, environment),
+        ["MAIA_PROFILE"]: environment.MAIA_PROFILE ?? isolation.profile,
+      };
 
 const effectiveUserIdentity = () =>
   typeof process.getuid === "function"

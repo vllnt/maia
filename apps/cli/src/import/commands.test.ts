@@ -125,13 +125,14 @@ const history = {
   offset: 0,
 };
 
-const capture = () => {
+const capture = (stdin?: string) => {
   const stdout: string[] = [];
   const stderr: string[] = [];
   const io: CliIo = {
     stderr: (text) => {
       stderr.push(text);
     },
+    ...(stdin === undefined ? {} : { stdin: () => Effect.succeed(stdin) }),
     stdout: (text) => {
       stdout.push(text);
     },
@@ -155,11 +156,11 @@ const recording = (calls: Calls) => {
   } as Partial<CliDependencies> as CliDependencies;
 };
 
-const run = (arguments_: readonly string[]) =>
+const run = (arguments_: readonly string[], stdin?: string) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const calls: Calls = {};
-      const output = capture();
+      const output = capture(stdin);
       const code = yield* makeCli(recording(calls))(
         arguments_,
         "0.0.0",
@@ -211,12 +212,14 @@ void test("import scan prints one compact line per session", async () => {
   );
 });
 
-void test("session adopt-confirm confirms an adoption and names the resume", async () => {
-  const { calls, output } = await run([
-    "session",
-    "adopt-confirm",
-    adoptPreviewId,
-  ]);
+void test("session adopt --confirm-stdin confirms a piped preview and names the resume", async () => {
+  const { calls, output } = await run(
+    ["session", "adopt", "--confirm-stdin"],
+    JSON.stringify({
+      ok: true,
+      result: { command: "session.adopt.preview", result: adoptPreview },
+    }),
+  );
   assert.deepEqual(calls.confirmSessionAdopt, [adoptPreviewId]);
   assert.match(
     output.stdout.join(""),
@@ -231,17 +234,19 @@ void test("session adopt previews and session history reads a native target", as
     `claude:${nativeId}`,
     "--workspace",
     "workspace_01",
+    "--dry-run",
   ]);
   assert.deepEqual(adopt.calls.previewSessionAdopt, [
     { executor: "claude-code", nativeId, workspaceId: "workspace_01" },
   ]);
   assert.match(
     adopt.output.stdout.join(""),
-    /maia session adopt-confirm adopt_/u,
+    /\| maia session adopt --confirm-stdin/u,
   );
   const read = await run([
     "session",
     "history",
+    "read",
     `claude:${nativeId}`,
     "--limit",
     "2",
@@ -266,7 +271,7 @@ void test("session adopt previews and session history reads a native target", as
   ["session", "adopt-confirm", "hold_x"],
   ["session", "adopt", nativeId, "--workspace", "w"],
   ["session", "adopt", `codex:${nativeId}`],
-  ["session", "history", "claude:x", "--limit", "51"],
+  ["session", "history", "read", "claude:x", "--limit", "51"],
 ].forEach((arguments_) => {
   void test(`rejects '${arguments_.join(" ")}' before transport`, async () => {
     const { calls, code, output } = await run(["--json", ...arguments_]);

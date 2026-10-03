@@ -297,7 +297,7 @@ void test("setup without a person needs --yes and --json prints both results", a
   assert.equal(refused.requests.length, 1);
   assert.match(
     refused.out.join("") + refused.errors.join(""),
-    /Confirm with --yes/u,
+    /No person can confirm here: preview with '--dry-run', then pipe that preview to '--confirm-stdin', or confirm at once with '--yes'/u,
   );
 
   const json = fixture({

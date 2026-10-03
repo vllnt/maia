@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
+
+import type { CliDependencies, CliIo } from "../index.js";
+import { makeTestCli } from "../testing/cli.js";
+
+import { CLI_PROTOCOL_VERSION } from "./commands.js";
+
+const capture = () => {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const io: CliIo = {
+    stderr: (text) => stderr.push(text),
+    stdout: (text) => stdout.push(text),
+  };
+  return { io, stderr, stdout };
+};
+
+const cli = makeTestCli({} as CliDependencies);
+
+void test("version prints the version alone, and JSON adds the protocol", async () => {
+  assert.equal(CLI_PROTOCOL_VERSION, MAIA_PROTOCOL_VERSION);
+  const text = capture();
+  assert.equal(await cli(["--version"], "1.2.3", text.io), 0);
+  assert.deepEqual(text.stdout, ["1.2.3\n"]);
+  const json = capture();
+  assert.equal(await cli(["version", "--json"], "1.2.3", json.io), 0);
+  assert.deepEqual(JSON.parse(json.stdout.join("")), {
+    ok: true,
+    result: {
+      command: "version",
+      name: "maia",
+      protocol: MAIA_PROTOCOL_VERSION,
+      version: "1.2.3",
+    },
+  });
+  const short = capture();
+  assert.equal(await cli(["-v"], "1.2.3", short.io), 64);
+  assert.match(short.stderr.join(""), /Unknown option '-v'/u);
+});
+
+void test("completion prints one shell's script, and refuses others and --json", async () => {
+  const zsh = capture();
+  assert.equal(await cli(["completion", "zsh"], "0.0.0", zsh.io), 0);
+  assert.match(
+    zsh.stdout.join(""),
+    /bashcompinit[\s\S]*complete -F _maia maia/u,
+  );
+  const results = await Promise.all(
+    [
+      ["completion"],
+      ["completion", "powershell"],
+      ["completion", "bash", "extra"],
+      ["--json", "completion", "bash"],
+    ].map((argv) => cli(argv, "0.0.0", capture().io)),
+  );
+  assert.deepEqual(results, [64, 64, 64, 64]);
+});

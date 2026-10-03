@@ -1,0 +1,183 @@
+import type {
+  ConnectionDetectResult,
+  ConnectionListResult,
+  DetectedExecutor,
+} from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import {
+  type CliServices,
+  type CommandContext,
+  type CommandEffect,
+  requireNoArguments,
+  writeSuccess,
+} from "../command-line/index.js";
+import type { CliNodeEffect } from "../local-node/index.js";
+
+/** One check that changes nothing; a failed one names the next command to run. */
+export type DoctorCheck = {
+  readonly code: string;
+  readonly detail?: string;
+  readonly next?: string;
+  readonly ok: boolean;
+};
+
+export type CliDoctorResult = {
+  readonly checks: readonly DoctorCheck[];
+  readonly command: "doctor";
+  readonly ok: boolean;
+  readonly version: string;
+};
+
+const EXIT_FAILED = 70;
+
+/** The words `maia integration` and `maia login` use for an executor. */
+const vendorWords = (
+  executor: DetectedExecutor["executor"],
+): { readonly integration: string; readonly login: string } =>
+  executor === "codex-cli"
+    ? { integration: "codex", login: "codex" }
+    : { integration: "claude-code", login: "claude" };
+
+/** The Node's answer, or nothing when it failed: doctor reports, never throws. */
+const answer = <TValue>(effect: CliNodeEffect<TValue> | undefined) =>
+  effect === undefined
+    ? Effect.undefined
+    : Effect.map(
+        Effect.orElseSucceed(effect, () => ({ ok: false as const })),
+        (result) => (result.ok ? result.value : undefined),
+      );
+
+const hasAccount = (
+  item: DetectedExecutor,
+  connections: ConnectionListResult | undefined,
+): boolean =>
+  item.connection?.state === "enabled" ||
+  (connections?.items ?? []).some(
+    (connection) =>
+      connection.executor === item.executor && connection.state === "enabled",
+  );
+
+const vendorChecks = (
+  item: DetectedExecutor,
+  connections: ConnectionListResult | undefined,
+): readonly DoctorCheck[] => {
+  const { integration, login } = vendorWords(item.executor);
+  if (!item.binary.found)
+    return [{ code: item.executor, detail: "not installed", ok: true }];
+  return [
+    {
+      code: `${item.executor}.account`,
+      next: `maia setup, or maia login ${login}`,
+      ok: hasAccount(item, connections),
+    },
+    {
+      code: `${item.executor}.executable`,
+      next: `maia integration plan ${integration}`,
+      ok: item.executableApproved,
+    },
+  ].map((check) => (check.ok ? { code: check.code, ok: true } : check));
+};
+
+const nodeChecks = (
+  detected: ConnectionDetectResult | undefined,
+  connections: ConnectionListResult | undefined,
+): readonly DoctorCheck[] => {
+  if (detected === undefined)
+    return [{ code: "vendors", next: "maia connection detect", ok: false }];
+  const checks = detected.executors.flatMap((item) =>
+    vendorChecks(item, connections),
+  );
+  const usable = detected.executors.some(
+    (item) =>
+      item.binary.found &&
+      item.executableApproved &&
+      hasAccount(item, connections),
+  );
+  return [
+    ...checks,
+    ...(usable
+      ? []
+      : [
+          {
+            code: "worker",
+            detail: "no Claude Code or Codex worker is ready",
+            next: "install Claude Code or Codex, then maia setup",
+            ok: false,
+          },
+        ]),
+  ];
+};
+
+const formatDoctor = (result: CliDoctorResult): string =>
+  `Maia doctor ${result.ok ? "ok" : "failed"}\n${result.checks
+    .map(
+      (check) =>
+        `  ${check.code}: ${check.ok ? "ok" : "failed"}${check.detail === undefined ? "" : ` (${check.detail})`}${check.ok || check.next === undefined ? "" : `; next: ${check.next}`}\n`,
+    )
+    .join("")}`;
+
+/** The Node's lifecycle, or nothing when it does not answer. */
+const readLifecycle = (
+  dependencies: CommandContext["dependencies"],
+): Effect.Effect<string | undefined, never, CliServices> =>
+  Effect.map(
+    Effect.option(
+      Effect.map(
+        Effect.suspend(() => dependencies.readStatus()),
+        (node) => node.lifecycle,
+      ),
+    ),
+    Option.getOrUndefined,
+  );
+
+const nodeCheck = (lifecycle: string | undefined): DoctorCheck =>
+  lifecycle === undefined
+    ? {
+        code: "node",
+        next: "maia-node --desktop, or pnpm dev:node in a dev worktree",
+        ok: false,
+      }
+    : { code: "node", detail: lifecycle, ok: true };
+
+/** Every check; the vendor checks need a Node that answers. */
+const readChecks = (
+  context: CommandContext,
+): Effect.Effect<readonly DoctorCheck[], never, CliServices> =>
+  Effect.gen(function* () {
+    const { dependencies, version } = context;
+    const lifecycle = yield* readLifecycle(dependencies);
+    const base: readonly DoctorCheck[] = [
+      { code: "cli", detail: version, ok: true },
+      nodeCheck(lifecycle),
+    ];
+    if (lifecycle === undefined) return base;
+    const detected = yield* answer(dependencies.detectConnections?.({}));
+    const connections = yield* answer(
+      dependencies.listConnections?.({ limit: 100 }),
+    );
+    return [...base, ...nodeChecks(detected, connections)];
+  });
+
+/**
+ * `maia doctor`: checks, changing nothing, of this CLI, the Node, the vendor CLIs,
+ * their accounts and approved executables. Doctor calls no model.
+ */
+export const runDoctor = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    requireNoArguments(tokens, "Doctor");
+    const checks = yield* readChecks(context);
+    const ok = checks.every((check) => check.ok);
+    const result: CliDoctorResult = {
+      checks,
+      command: "doctor",
+      ok,
+      version: context.version,
+    };
+    writeSuccess(result, context, formatDoctor);
+    return ok ? 0 : EXIT_FAILED;
+  });

@@ -10,25 +10,17 @@ import {
   readCursor,
   readPageSize,
   requirePositionals,
-  unknownCommand,
-  writeNodeResult,
 } from "../command-line/index.js";
 
 import { readTerminalColumns, readTerminalRows } from "./arguments.js";
 import type { CreateTerminalInput } from "./client.js";
-import {
-  runTerminalClose,
-  runTerminalControllerCommand,
-  runTerminalInputCommand,
-  runTerminalResize,
-  runTerminalSignal,
-} from "./control-commands.js";
 import {
   projectTerminalEventsResult,
   projectTerminalListResult,
   projectTerminalReadResult,
   projectTerminalShowResult,
   terminalOutputAudience,
+  writeTerminalResult,
 } from "./output/index.js";
 
 type UnavailableTerminalCreateResult = Extract<
@@ -52,7 +44,7 @@ const summarizeTerminalCreation = (result: TerminalCreateResult) => {
 };
 
 const readTerminalEventPageSize = (value: string | undefined): number => {
-  if (value === undefined) return 2;
+  if (value === undefined) return 20;
   if (!/^(?:[1-9]|[12]\d|3[0-2])$/u.test(value)) {
     throw new CliArgumentError(
       "Option '--limit' must be an integer from 1 to 32 for terminal events.",
@@ -76,13 +68,13 @@ const parseTerminalCreate = (
 ): { readonly parsed: ParsedOptions; readonly workspaceId: string } => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--columns", "--command-id", "--rows"]),
+    new Set(["--columns", "--command-id", "--rows", "--workspace"]),
     new Set(["--interactive"]),
   );
-  requirePositionals(parsed.positionals, 1);
-  const workspaceId = parsed.positionals[0];
+  requirePositionals(parsed.positionals, 0);
+  const workspaceId = parsed.options.get("--workspace");
   if (workspaceId === undefined) {
-    throw new CliArgumentError("The workspace identifier is missing.");
+    throw new CliArgumentError("Option '--workspace' is required.");
   }
   return { parsed, workspaceId };
 };
@@ -115,7 +107,7 @@ const makeTerminalCreateInput = (
       };
 };
 
-const runTerminalCreate = (
+export const runTerminalCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -123,7 +115,7 @@ const runTerminalCreate = (
     const { parsed, workspaceId } = parseTerminalCreate(tokens);
     const input = makeTerminalCreateInput(parsed, workspaceId);
     const result = yield* context.dependencies.createTerminal(input);
-    return writeNodeResult(result, context, (value) => ({
+    return writeTerminalResult(result, context, (value) => ({
       command: "terminal.create",
       result: summarizeTerminalCreation(value),
     }));
@@ -146,7 +138,7 @@ const parseTerminalList = (tokens: readonly string[]) => {
   };
 };
 
-const runTerminalList = (
+export const runTerminalList = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -154,7 +146,7 @@ const runTerminalList = (
     const page = parseTerminalList(tokens);
     const { workspaceId } = page;
     const result = yield* context.dependencies.listTerminals(page);
-    return writeNodeResult(result, context, (value) =>
+    return writeTerminalResult(result, context, (value) =>
       projectTerminalListResult(
         value,
         workspaceId,
@@ -163,7 +155,7 @@ const runTerminalList = (
     );
   });
 
-const runTerminalShow = (
+export const runTerminalShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -175,33 +167,37 @@ const runTerminalShow = (
       throw new CliArgumentError("The terminal identifier is missing.");
     }
     const result = yield* context.dependencies.showTerminal(terminalId);
-    return writeNodeResult(result, context, (value) =>
+    return writeTerminalResult(result, context, (value) =>
       projectTerminalShowResult(value, terminalOutputAudience(context.json)),
     );
   });
 
-const runTerminalEvents = (
+/** `maia terminal events list --terminal <terminal-id>`. */
+export const runTerminalEventsList = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-    requirePositionals(parsed.positionals, 1);
-    const terminalId = parsed.positionals[0];
+    const parsed = parseOptions(
+      tokens,
+      new Set(["--after", "--limit", "--terminal"]),
+    );
+    requirePositionals(parsed.positionals, 0);
+    const terminalId = parsed.options.get("--terminal");
     if (terminalId === undefined) {
-      throw new CliArgumentError("The terminal identifier is missing.");
+      throw new CliArgumentError("Option '--terminal' is required.");
     }
     const result = yield* context.dependencies.listTerminalEvents({
       afterTerminalCursor: readCursor(parsed.options.get("--after")),
       limit: readTerminalEventPageSize(parsed.options.get("--limit")),
       terminalId,
     });
-    return writeNodeResult(result, context, (value) =>
+    return writeTerminalResult(result, context, (value) =>
       projectTerminalEventsResult(value, terminalOutputAudience(context.json)),
     );
   });
 
-const runTerminalRead = (
+export const runTerminalRead = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -217,24 +213,5 @@ const runTerminalRead = (
       limit: readTerminalChunkPageSize(parsed.options.get("--limit")),
       terminalId,
     });
-    return writeNodeResult(result, context, projectTerminalReadResult);
+    return writeTerminalResult(result, context, projectTerminalReadResult);
   });
-
-export const runTerminalCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [subcommand, ...rest] = tokens;
-  if (subcommand === "close") return runTerminalClose(rest, context);
-  if (subcommand === "controller")
-    return runTerminalControllerCommand(rest, context);
-  if (subcommand === "create") return runTerminalCreate(rest, context);
-  if (subcommand === "events") return runTerminalEvents(rest, context);
-  if (subcommand === "input") return runTerminalInputCommand(rest, context);
-  if (subcommand === "list") return runTerminalList(rest, context);
-  if (subcommand === "read") return runTerminalRead(rest, context);
-  if (subcommand === "resize") return runTerminalResize(rest, context);
-  if (subcommand === "show") return runTerminalShow(rest, context);
-  if (subcommand === "signal") return runTerminalSignal(rest, context);
-  throw unknownCommand();
-};

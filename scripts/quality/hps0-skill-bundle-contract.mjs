@@ -161,41 +161,27 @@ export const parseSkillFrontmatter = (text) => {
     : { fields: parsed.fields, findings: parsed.findings };
 };
 
-/** @param {ReadonlyArray<string>} words */
-const commandFromWords = (words) => {
-  const second = words[1];
-  if (
-    words[0] === "run" &&
-    (second === "task" ||
-      second === "inbox" ||
-      second === "question" ||
-      second === "dispatch")
-  ) {
-    return words.slice(0, 3).join(" ");
-  }
-  if (words[0] === "workspace" && second === "repo") {
-    return words.slice(0, 3).join(" ");
-  }
-  if (words[0] === "runtime" && second === "probe") {
-    return words.slice(0, 3).join(" ");
-  }
-  if (words[0] === "terminal" && second === "controller") {
-    return words.slice(0, 3).join(" ");
-  }
-  if (words[0] === "status" || words[0] === "help" || words[0] === "version") {
-    return words[0];
-  }
-  return words.slice(0, 2).join(" ");
+const WORD = /^[a-z][a-z0-9-]*$/u;
+
+/**
+ * The command path a usage names: its leading words, before the first
+ * argument or option. Help, status and version take a family or nothing.
+ * @param {string} usage
+ */
+const commandFromUsage = (usage) => {
+  const tokens = usage.trim().split(/\s+/u);
+  const end = tokens.findIndex((token) => !WORD.test(token));
+  const words = end === -1 ? tokens : tokens.slice(0, end);
+  const first = words[0] ?? "";
+  return first === "status" || first === "help" || first === "version"
+    ? first
+    : words.join(" ");
 };
 
 /** @param {string} markdown */
 export const extractSkillCommands = (markdown) =>
   [...markdown.matchAll(/`maia(?:\s+--json)?\s+([^`]+)`/gu)].map((match) =>
-    commandFromWords(
-      (match[1] ?? "")
-        .split(/\s+/u)
-        .filter((token) => /^[a-z][a-z0-9-]*$/u.test(token)),
-    ),
+    commandFromUsage(match[1] ?? ""),
   );
 
 /** @param {string} markdown */
@@ -401,12 +387,7 @@ export const parseRegistryInventory = (source) => {
   const candidates = new Set();
   const pattern = /\[\s*"([a-z][^"]*)",\s*([01]),\s*(?:"[a-z]|\[)/gu;
   [...source.matchAll(pattern)].forEach((match) => {
-    const captured = match[1] ?? "";
-    const route = commandFromWords(
-      captured
-        .split(/\s+/u)
-        .filter((token) => /^[a-z][a-z0-9-]*$/u.test(token)),
-    );
+    const route = commandFromUsage(match[1] ?? "");
     if (match[2] === "0") implemented.add(route);
     else candidates.add(route);
   });

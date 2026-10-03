@@ -104,7 +104,9 @@ void test("preserves exact graph stdin overflow and invalid UTF-8 errors", async
         "--json",
         "run",
         "create",
+        "--workspace",
         "workspace_01",
+        "--terminal",
         "terminal_01",
         "--graph-stdin",
       ],
@@ -125,7 +127,9 @@ void test("preserves exact graph stdin overflow and invalid UTF-8 errors", async
         "--json",
         "run",
         "create",
+        "--workspace",
         "workspace_01",
+        "--terminal",
         "terminal_01",
         "--graph-stdin",
       ],
@@ -419,7 +423,11 @@ void test("prints a compact deterministic empty Task list JSON projection", asyn
   );
   const capture = captureIo();
   assert.equal(
-    await cli(["--json", "run", "task", "list", "run_01"], "0.0.0", capture.io),
+    await cli(
+      ["--json", "run", "task", "list", "--run", "run_01"],
+      "0.0.0",
+      capture.io,
+    ),
     0,
   );
   const output = capture.stdout.join("");
@@ -472,7 +480,7 @@ void test("prints compact Task list JSON and human TSV without objectives", asyn
   const json = captureIo();
   assert.equal(
     await cli(
-      ["--json", "run", "task", "list", "run_01", "--limit", "1"],
+      ["--json", "run", "task", "list", "--run", "run_01", "--limit", "1"],
       "0.0.0",
       json.io,
     ),
@@ -522,7 +530,7 @@ void test("prints compact Task list JSON and human TSV without objectives", asyn
 
   const human = captureIo();
   assert.equal(
-    await cli(["run", "task", "list", "run_01"], "0.0.0", human.io),
+    await cli(["run", "task", "list", "--run", "run_01"], "0.0.0", human.io),
     0,
   );
   assert.equal(
@@ -546,7 +554,11 @@ void test("prints compact Task list JSON and human TSV without objectives", asyn
     }),
   );
   assert.equal(
-    await emptyCli(["run", "task", "list", "run_01"], "0.0.0", empty.io),
+    await emptyCli(
+      ["run", "task", "list", "--run", "run_01"],
+      "0.0.0",
+      empty.io,
+    ),
     0,
   );
   assert.equal(empty.stdout.join(""), "run.task.list\trun_01\t0\t-\n");
@@ -576,7 +588,7 @@ void test("prints compact deterministic Task show JSON without a protocol wrappe
   const capture = captureIo();
   assert.equal(
     await cli(
-      ["--json", "run", "task", "show", "run_01", "task_root"],
+      ["--json", "run", "task", "show", "task_root", "--run", "run_01"],
       "0.0.0",
       capture.io,
     ),
@@ -641,7 +653,7 @@ void test("prints two-line human Task show TSV and sanitizes only the objective"
   const human = captureIo();
   assert.equal(
     await cli(
-      ["run", "task", "show", "run_01", "task_root"],
+      ["run", "task", "show", "task_root", "--run", "run_01"],
       "0.0.0",
       human.io,
     ),
@@ -660,11 +672,20 @@ void test("prints two-line human Task show TSV and sanitizes only the objective"
 void test("rejects --scope, --run, omitted identifiers, and unknown Task show IDs", async () => {
   const cli = makeTestCli(makeDependencies());
   const usageCases = [
-    ["--json", "run", "task", "show", "run_01", "--scope", "current"],
-    ["--json", "run", "task", "show", "run_01", "--run", "run_01"],
-    ["--json", "run", "task", "show", "run_01", "--session-id", "session_01"],
+    ["--json", "run", "task", "show", "--run", "run_01", "--scope", "current"],
+    ["--json", "run", "task", "show", "--run", "run_01", "--run", "run_01"],
+    [
+      "--json",
+      "run",
+      "task",
+      "show",
+      "--run",
+      "run_01",
+      "--session-id",
+      "session_01",
+    ],
     ["--json", "run", "task", "show"],
-    ["--json", "run", "task", "show", "run_01"],
+    ["--json", "run", "task", "show", "--run", "run_01"],
   ] as const;
   await Promise.all(
     usageCases.map(async (arguments_) => {
@@ -688,7 +709,7 @@ void test("rejects --scope, --run, omitted identifiers, and unknown Task show ID
   );
   assert.equal(
     await missingCli(
-      ["--json", "run", "task", "show", "run_01", "task_missing"],
+      ["--json", "run", "task", "show", "task_missing", "--run", "run_01"],
       "0.0.0",
       missing.io,
     ),
@@ -736,7 +757,7 @@ void test("prints compact deterministic Dispatch show JSON without a protocol wr
   const capture = captureIo();
   assert.equal(
     await cli(
-      ["--json", "run", "dispatch", "show", "run_01"],
+      ["--json", "run", "dispatch", "show", "--run", "run_01"],
       "0.0.0",
       capture.io,
     ),
@@ -797,7 +818,7 @@ void test("includes alphabetical failure in compact JSON and a second TSV line",
   const json = captureIo();
   assert.equal(
     await cli(
-      ["--json", "run", "dispatch", "show", "run_01"],
+      ["--json", "run", "dispatch", "show", "--run", "run_01"],
       "0.0.0",
       json.io,
     ),
@@ -822,7 +843,11 @@ void test("includes alphabetical failure in compact JSON and a second TSV line",
   });
   const human = captureIo();
   assert.equal(
-    await cli(["run", "dispatch", "show", "run_01"], "0.0.0", human.io),
+    await cli(
+      ["run", "dispatch", "show", "--run", "run_01"],
+      "0.0.0",
+      human.io,
+    ),
     0,
   );
   assert.equal(
@@ -851,7 +876,11 @@ void test("prints one-line human Dispatch show TSV without sanitizing enums", as
   );
   const human = captureIo();
   assert.equal(
-    await cli(["run", "dispatch", "show", "run_01"], "0.0.0", human.io),
+    await cli(
+      ["run", "dispatch", "show", "--run", "run_01"],
+      "0.0.0",
+      human.io,
+    ),
     0,
   );
   assert.equal(
@@ -863,11 +892,47 @@ void test("prints one-line human Dispatch show TSV without sanitizing enums", as
 void test("rejects --scope, --run, --from, --task, --preamble, omitted run-id, and unknown Dispatch show IDs", async () => {
   const cli = makeTestCli(makeDependencies());
   const usageCases = [
-    ["--json", "run", "dispatch", "show", "run_01", "--scope", "current"],
-    ["--json", "run", "dispatch", "show", "run_01", "--run", "run_01"],
-    ["--json", "run", "dispatch", "show", "run_01", "--from", "term_host"],
-    ["--json", "run", "dispatch", "show", "run_01", "--task", "task_leaf"],
-    ["--json", "run", "dispatch", "show", "run_01", "--preamble", "injected"],
+    [
+      "--json",
+      "run",
+      "dispatch",
+      "show",
+      "--run",
+      "run_01",
+      "--scope",
+      "current",
+    ],
+    ["--json", "run", "dispatch", "show", "--run", "run_01", "--run", "run_01"],
+    [
+      "--json",
+      "run",
+      "dispatch",
+      "show",
+      "--run",
+      "run_01",
+      "--from",
+      "term_host",
+    ],
+    [
+      "--json",
+      "run",
+      "dispatch",
+      "show",
+      "--run",
+      "run_01",
+      "--task",
+      "task_leaf",
+    ],
+    [
+      "--json",
+      "run",
+      "dispatch",
+      "show",
+      "--run",
+      "run_01",
+      "--preamble",
+      "injected",
+    ],
     ["--json", "run", "dispatch", "show"],
   ] as const;
   await Promise.all(
@@ -892,7 +957,7 @@ void test("rejects --scope, --run, --from, --task, --preamble, omitted run-id, a
   );
   assert.equal(
     await missingCli(
-      ["--json", "run", "dispatch", "show", "run_missing"],
+      ["--json", "run", "dispatch", "show", "--run", "run_missing"],
       "0.0.0",
       missing.io,
     ),
@@ -903,11 +968,20 @@ void test("rejects --scope, --run, --from, --task, --preamble, omitted run-id, a
 void test("rejects --scope, --run, omitted run-id, and limit 33 on Task list", async () => {
   const cli = makeTestCli(makeDependencies());
   const cases = [
-    ["--json", "run", "task", "list", "run_01", "--scope", "current"],
-    ["--json", "run", "task", "list", "run_01", "--run", "run_01"],
-    ["--json", "run", "task", "list", "run_01", "--session-id", "session_01"],
+    ["--json", "run", "task", "list", "--run", "run_01", "--scope", "current"],
+    ["--json", "run", "task", "list", "--run", "run_01", "--run", "run_01"],
+    [
+      "--json",
+      "run",
+      "task",
+      "list",
+      "--run",
+      "run_01",
+      "--session-id",
+      "session_01",
+    ],
     ["--json", "run", "task", "list"],
-    ["--json", "run", "task", "list", "run_01", "--limit", "33"],
+    ["--json", "run", "task", "list", "--run", "run_01", "--limit", "33"],
   ] as const;
   await Promise.all(
     cases.map(async (arguments_) => {
@@ -924,7 +998,9 @@ void test("rejects irrelevant options and never admits Question body or answer t
       "run",
       "question",
       "open",
+      "--run",
       "run_01",
+      "--dispatch",
       "dispatch_01",
       "--expected-question-revision",
       "1",
@@ -933,9 +1009,11 @@ void test("rejects irrelevant options and never admits Question body or answer t
       "run",
       "question",
       "reply",
-      "run_01",
-      "dispatch_01",
       "question_01",
+      "--run",
+      "run_01",
+      "--dispatch",
+      "dispatch_01",
       "--subject",
       "not-allowed",
     ],
@@ -943,8 +1021,9 @@ void test("rejects irrelevant options and never admits Question body or answer t
       "run",
       "dispatch",
       "settle-terminal",
-      "run_01",
       "dispatch_01",
+      "--run",
+      "run_01",
       "--expected-question-revision",
       "1",
     ],
@@ -952,7 +1031,9 @@ void test("rejects irrelevant options and never admits Question body or answer t
       "run",
       "question",
       "open",
+      "--run",
       "run_01",
+      "--dispatch",
       "dispatch_01",
       "--body",
       "must-not-enter-argv",
@@ -989,7 +1070,9 @@ void test("reads coordinator Question body from bounded stdin without a caller-s
     "run",
     "question",
     "open",
+    "--run",
     "run_01",
+    "--dispatch",
     "dispatch_01",
     "--subject",
     "Choice needed",
@@ -1020,7 +1103,9 @@ void test("validates all Question metadata before reading private stdin", async 
     "run",
     "question",
     "open",
+    "--run",
     "run_01",
+    "--dispatch",
     "dispatch_01",
     "--subject",
     "Choice needed",
@@ -1036,9 +1121,11 @@ void test("validates all Question metadata before reading private stdin", async 
     "run",
     "question",
     "reply",
-    "run_01",
-    "dispatch_01",
     "question_01",
+    "--run",
+    "run_01",
+    "--dispatch",
+    "dispatch_01",
     "--answer-stdin",
     "--expected-question-revision",
     "1",
@@ -1180,6 +1267,7 @@ const inboxCheckArguments = [
   "run",
   "inbox",
   "check",
+  "--run",
   "run_01",
   "--owner",
   "dispatch",
@@ -1379,6 +1467,7 @@ void test("prints human TSV header and one stable line per delivery", async () =
         "run",
         "inbox",
         "check",
+        "--run",
         "run_01",
         "--owner",
         "dispatch",
@@ -1415,6 +1504,7 @@ void test("prints human TSV header and one stable line per delivery", async () =
         "run",
         "inbox",
         "check",
+        "--run",
         "run_01",
         "--owner",
         "dispatch",
@@ -1441,6 +1531,7 @@ void test("sanitizes only the human TSV inbox subject while keeping JSON lossles
     "run",
     "inbox",
     "check",
+    "--run",
     "run_01",
     "--owner",
     "dispatch",
@@ -1569,13 +1660,13 @@ const inboxAckArguments = [
   "run",
   "inbox",
   "ack",
+  "delivery_01",
+  "--run",
   "run_01",
   "--owner",
   "dispatch",
   "--owner-id",
   "dispatch_01",
-  "--delivery-id",
-  "delivery_01",
   "--expected-mailbox-revision",
   "1",
   "--coordinator-epoch",
@@ -1650,13 +1741,13 @@ void test("prints compact inbox ack human TSV and keeps questionId on JSON", asy
     "run",
     "inbox",
     "ack",
+    "delivery_01",
+    "--run",
     "run_01",
     "--owner",
     "dispatch",
     "--owner-id",
     "dispatch_01",
-    "--delivery-id",
-    "delivery_01",
     "--expected-mailbox-revision",
     "1",
     "--coordinator-epoch",
@@ -1687,7 +1778,7 @@ void test("rejects --scope, --run, and identity selectors on explicit inbox ack"
   );
 });
 
-void test("rejects --scope, --run, and identity selectors on explicit inbox check", async () => {
+void test("rejects --scope, a second --run, and identity selectors on explicit inbox check", async () => {
   const cli = makeTestCli(makeDependencies());
   const cases = [
     [...inboxCheckArguments, "--scope", "current"],
@@ -1698,7 +1789,10 @@ void test("rejects --scope, --run, and identity selectors on explicit inbox chec
     cases.map(async (arguments_) => {
       const capture = captureIo();
       assert.equal(await cli([...arguments_], "0.0.0", capture.io), 64);
-      assert.match(capture.stderr.join(""), /unknown option/u);
+      assert.match(
+        capture.stderr.join(""),
+        /unknown option|may be used only once/u,
+      );
       assert.doesNotMatch(capture.stderr.join(""), /mailbox_not_applicable/u);
     }),
   );
@@ -1853,7 +1947,9 @@ void test("rejects --brief, --full, --include, --scope, and --run on aggregate c
       "--json",
       "run",
       "create",
+      "--workspace",
       "workspace_01",
+      "--terminal",
       "terminal_01",
       "--graph-stdin",
       "--brief",
@@ -1863,9 +1959,11 @@ void test("rejects --brief, --full, --include, --scope, and --run on aggregate c
       "run",
       "question",
       "cancel",
-      "run_01",
-      "dispatch_01",
       "question_01",
+      "--run",
+      "run_01",
+      "--dispatch",
+      "dispatch_01",
       "--expected-run-revision",
       "1",
       "--expected-dispatch-revision",
@@ -1882,8 +1980,9 @@ void test("rejects --brief, --full, --include, --scope, and --run on aggregate c
       "run",
       "dispatch",
       "settle-terminal",
-      "run_01",
       "dispatch_01",
+      "--run",
+      "run_01",
       "--expected-run-revision",
       "1",
       "--expected-dispatch-revision",

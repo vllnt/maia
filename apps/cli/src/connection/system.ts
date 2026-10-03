@@ -1,21 +1,30 @@
-import type {
-  ConnectionDetectResult,
-  ConnectionSystemConfirmResult,
-  ConnectionSystemPreviewResult,
-  DetectedExecutor,
-  ProtocolError,
+import {
+  type ConnectionDetectResult,
+  connectionSystemConfirmParametersSchema,
+  type ConnectionSystemConfirmResult,
+  type ConnectionSystemPreviewResult,
+  type DetectedExecutor,
+  type ProtocolError,
 } from "@maiaos/sdk";
 import type * as Crypto from "effect/Crypto";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 
 import {
+  askToConfirm,
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  confirmParameters,
+  EXIT_CANCELLED,
+  type ParsedOptions,
   parseOptions,
+  promptOrRefuse,
+  readPipedPreview,
   reportError,
+  requestedTwoPhaseMode,
   requirePositionals,
+  TWO_PHASE_FLAGS,
 } from "../command-line/index.js";
 import {
   type CliNodeEffect,
@@ -172,56 +181,35 @@ const confirmedText = (result: ConnectionSystemConfirmResult): string =>
     )
     .join("") || "Nothing changed.\n";
 
-const readSetup = (tokens: readonly string[]) => {
-  const { flags, options, positionals } = parseOptions(
-    tokens,
-    new Set(["--command-id", "--max-sessions"]),
-    new Set(["--yes"]),
-  );
-  requirePositionals(positionals, 0);
-  const sessions = options.get("--max-sessions");
+const readSetup = (parsed: ParsedOptions) => {
+  requirePositionals(parsed.positionals, 0);
+  const sessions = parsed.options.get("--max-sessions");
   if (sessions !== undefined && !/^(?:[1-9]|1[0-6])$/u.test(sessions))
     throw new CliArgumentError("--max-sessions must be 1 to 16.");
   return {
-    commandId: options.get("--command-id"),
+    commandId: parsed.options.get("--command-id"),
     ...(sessions === undefined
       ? {}
       : { maxConcurrentSessions: Number(sessions) }),
-    yes: flags.has("--yes"),
   };
 };
 
-/** Asks the person to confirm; `--yes` confirms for a script. */
-const confirmed = (
-  context: CommandContext,
-  yes: boolean,
-): Effect.Effect<boolean, CliArgumentError> => {
-  if (yes) return Effect.succeed(true);
-  const { interactive, prompt } = context.io;
-  if (interactive !== true || prompt === undefined || context.json)
-    return Effect.fail(
-      new CliArgumentError(
-        "Confirm with --yes when no person is at a terminal.",
-      ),
-    );
-  return Effect.map(prompt("Use them? [y/N] "), (answer) =>
-    ["y", "yes"].includes((answer ?? "").toLowerCase()),
-  );
+type SetupPreview = ReturnType<typeof markPreview> & {
+  readonly maxConcurrentSessions?: number;
 };
 
-const confirm = (
-  context: CommandContext,
-  preview: ConnectionSystemPreviewResult,
-  maxConcurrentSessions: number | undefined,
-) =>
-  required(
-    context.dependencies.confirmSystemConnections?.({
-      commandId: preview.commandId,
-      inputDigest: preview.inputDigest,
-      ...(maxConcurrentSessions === undefined ? {} : { maxConcurrentSessions }),
-      proof: preview.proof,
-    }),
-  );
+/** The confirmation binds the preview's digest and proof, and the limit it previewed. */
+const confirm = (context: CommandContext, preview: object) =>
+  Effect.gen(function* () {
+    const parameters = yield* confirmParameters(
+      connectionSystemConfirmParametersSchema,
+      preview,
+      ["items"],
+    );
+    return yield* required(
+      context.dependencies.confirmSystemConnections?.(parameters),
+    );
+  });
 
 const preview = (
   context: CommandContext,
@@ -238,7 +226,6 @@ const preview = (
     ),
   );
 
-/** Shows a plan with nothing to confirm: done when a CLI is in use, unavailable otherwise. */
 /**
  * A plan with nothing to confirm: done when a CLI is in use, otherwise a
  * `resource_not_found` failure (exit 66) whose message lists why setup
@@ -270,27 +257,80 @@ const settled = (
   );
 };
 
-/** `maia setup`: detect, show what Maia will use, confirm, then set it up. */
-export const runSetupCommand = (
+const writeConfirmed = (
+  context: CommandContext,
+  result: ConnectionSystemConfirmResult,
+  plan?: ConnectionSystemPreviewResult,
+): number => {
+  write(
+    context,
+    {
+      command: "setup",
+      result: {
+        ...(plan === undefined ? {} : { preview: markPreview(plan) }),
+        result,
+      },
+    },
+    confirmedText(result),
+  );
+  return 0;
+};
+
+/** The preview a confirmation sends back, with the session limit asked for. */
+const withSessionLimit = (
+  plan: Parameters<typeof markPreview>[0],
+  maxConcurrentSessions: number | undefined,
+): SetupPreview => ({
+  ...markPreview(plan),
+  ...(maxConcurrentSessions === undefined ? {} : { maxConcurrentSessions }),
+});
+
+const writeDryRun = (
+  context: CommandContext,
+  plan: Parameters<typeof previewText>[0],
+  withLimit: SetupPreview,
+): number => {
+  write(
+    context,
+    { command: "connection.system.preview", result: withLimit },
+    `${previewText(plan)}Confirm with: maia --json setup --dry-run | maia setup --confirm-stdin\n`,
+  );
+  return 0;
+};
+
+/**
+ * `maia setup`: the Node previews what Maia will use, a person confirms (or
+ * `--yes`), then the Node sets it up. `--dry-run` prints the preview and
+ * `--confirm-stdin` confirms one piped back.
+ */
+export const runSetup = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const input = readSetup(tokens);
-    const plan = yield* preview(context, input);
-    if (!plan.items.some(hasWork)) return settled(context, plan);
-    if (!context.json) context.io.stdout(previewText(plan));
-    if (!(yield* confirmed(context, input.yes))) {
-      context.io.stderr("Cancelled; nothing changed.\n");
-      return 1;
-    }
-    const result = yield* confirm(context, plan, input.maxConcurrentSessions);
-    write(
-      context,
-      { command: "setup", result: { preview: markPreview(plan), result } },
-      confirmedText(result),
+    const parsed = parseOptions(
+      tokens,
+      new Set(["--command-id", "--max-sessions"]),
+      new Set(["--yes", ...TWO_PHASE_FLAGS]),
     );
-    return 0;
+    const input = readSetup(parsed);
+    const requested = requestedTwoPhaseMode(parsed.flags, true);
+    if (requested === "confirm-stdin")
+      return writeConfirmed(
+        context,
+        yield* confirm(context, yield* readPipedPreview(context)),
+      );
+    const plan = yield* preview(context, input);
+    const withLimit = withSessionLimit(plan, input.maxConcurrentSessions);
+    if (requested === "dry-run") return writeDryRun(context, plan, withLimit);
+    if (!plan.items.some(hasWork)) return settled(context, plan);
+    const mode = requested ?? promptOrRefuse(context, true);
+    if (!context.json) context.io.stdout(previewText(plan));
+    if (mode === "prompt" && !(yield* askToConfirm(context, "Use them?"))) {
+      context.io.stderr("Cancelled; nothing changed.\n");
+      return EXIT_CANCELLED;
+    }
+    return writeConfirmed(context, yield* confirm(context, withLimit), plan);
   }).pipe(Effect.catch(reportSetupFailure(context)));
 
 const reportSetupFailure = (context: CommandContext) => (error: unknown) =>

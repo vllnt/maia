@@ -133,7 +133,7 @@ void test("runs recovery before enforcing the Node version", async () => {
   };
 
   const recoveryInput = {
-    ...input(["--json", "recovery"], capture.io),
+    ...input(["--json", "doctor"], capture.io),
     currentNodeVersion: "0.0.0",
   };
   assert.equal(
@@ -201,10 +201,10 @@ void test("leaves recovery help to the product CLI", async () => {
   };
   assert.equal(
     await Effect.runPromise(
-      runMaiaBootstrap(input(["recovery", "--help"], capture.io), dependencies),
+      runMaiaBootstrap(input(["doctor", "--help"], capture.io), dependencies),
     ),
     0,
   );
-  assert.deepEqual(forwarded, [["recovery", "--help"]]);
+  assert.deepEqual(forwarded, [["doctor", "--help"]]);
   assert.deepEqual(capture.stdout, []);
 });

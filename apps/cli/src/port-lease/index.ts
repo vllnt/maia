@@ -2,4 +2,9 @@ export {
   makePortLeaseClient,
   type PortLeaseCliDependencies,
 } from "./client.js";
-export { runPortCommand } from "./commands.js";
+export {
+  runPortLeaseAcquire,
+  runPortLeaseList,
+  runPortLeaseRelease,
+  runPortLeaseRenew,
+} from "./commands.js";

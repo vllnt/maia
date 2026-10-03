@@ -1,5 +1,4 @@
 export {
-  CLI_COMMAND_NAMES,
   type CliDependencies,
   type CliDependencyResolver,
   type CliErrorOutput,

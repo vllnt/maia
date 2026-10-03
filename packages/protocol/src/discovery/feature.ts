@@ -25,7 +25,7 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
+      cli: true,
       coordinator: {
         description:
           "List Claude Code and Codex sessions on this machine that Maia did not start: metadata only (ids, directory, repository, last activity, live or ended), grouped by Git repository. Content fields need includeContentFields. Next page: cursor set to the result nextCursor.",
@@ -54,7 +54,7 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session adopt <claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -77,7 +77,7 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session adopt-confirm <adopt-preview-id>",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -100,7 +100,7 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session history <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]",
+      cli: true,
       coordinator: {
         description:
           "Read a bounded page of a native Claude Code or Codex session's past messages (text and summarized tool calls), by adopted Session or native id. Nothing is stored.",

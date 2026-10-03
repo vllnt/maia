@@ -15,12 +15,12 @@ import * as Fiber from "effect/Fiber";
 
 import {
   parseArguments,
+  readDuration,
   reportError,
-  takeGlobalOption,
 } from "../command-line/index.js";
 import { createHelpTree, createTreeDigest } from "../command-tree/index.js";
 import { type CliIo, makeCli } from "../index.js";
-import { makeTestCli, runTestCli } from "../testing/cli.js";
+import { makeTestCli, runTestCli, testEnvironment } from "../testing/cli.js";
 import { CLI_NODE_OPERATION_INVENTORY } from "../testing/node-operation-registry.js";
 import {
   absentNodeConnector,
@@ -93,7 +93,12 @@ void test("prints stable JSON help and version results", async () => {
   );
   assert.deepEqual(JSON.parse(versionCapture.stdout.join("")), {
     ok: true,
-    result: { command: "version", name: "maia", version: "0.0.0" },
+    result: {
+      command: "version",
+      name: "maia",
+      protocol: "maia.protocol/v1alpha1",
+      version: "0.0.0",
+    },
   });
 });
 
@@ -179,7 +184,7 @@ void test("rejects unknown options, duplicate flags, and extra arguments", async
   const oversizedCapture = createIo();
 
   assert.equal(await runTestCli(["--verbose"], "0.0.0", optionCapture.io), 64);
-  assert.match(optionCapture.stderr.join(""), /unknown option/u);
+  assert.match(optionCapture.stderr.join(""), /Unknown option '--verbose'/u);
   assert.equal(
     await runTestCli(["version", "extra"], "0.0.0", extraCapture.io),
     64,
@@ -244,29 +249,35 @@ void test("validates a leading Node profile without consuming command or Agent t
 
   assert.deepEqual(
     parseArguments([
-      "--profile",
-      "runtime-a",
       "workspace",
       "execution",
       "set",
       "workspace_01",
-      "--profile",
+      "--execution-profile",
       "execution_profile_01",
+      "--profile",
+      "runtime-a",
     ]),
     {
       help: false,
       json: false,
       jsonFlagCount: 0,
+      noInput: false,
       profile: "runtime-a",
       tokens: [
         "workspace",
         "execution",
         "set",
         "workspace_01",
-        "--profile",
+        "--execution-profile",
         "execution_profile_01",
       ],
     },
+  );
+  assert.throws(
+    () =>
+      parseArguments(["--profile", "runtime-a", "status", "--profile", "b"]),
+    /Option '--profile' may be used only once\./u,
   );
 
   const agentArguments: (readonly string[])[] = [];
@@ -321,7 +332,18 @@ void test("reads global options and help anywhere before --", async () => {
       json: false,
       jsonFlagCount: 0,
       node: "box-1",
+      noInput: false,
       tokens: ["session", "show", "s1", "--", "-h"],
+    },
+  );
+  assert.deepEqual(
+    parseArguments(["session", "list", "--all", "--no-input", "--json"]),
+    {
+      help: false,
+      json: true,
+      jsonFlagCount: 1,
+      noInput: true,
+      tokens: ["session", "list", "--all"],
     },
   );
   assert.throws(
@@ -352,11 +374,15 @@ void test("reads global options and help anywhere before --", async () => {
     "foo",
   ]);
   assert.deepEqual(
-    takeGlobalOption(
-      ["status", "--profile", "rt", "--", "--profile", "foo"],
-      "--profile",
-    ),
-    { tokens: ["status", "--", "--profile", "foo"], value: "rt" },
+    parseArguments(["status", "--profile", "rt", "--", "--profile", "--json"]),
+    {
+      help: false,
+      json: false,
+      jsonFlagCount: 0,
+      noInput: false,
+      profile: "rt",
+      tokens: ["status", "--", "--profile", "--json"],
+    },
   );
   const profiles: (string | undefined)[] = [];
   const cli = makeTestCli((profile, remote) => {
@@ -454,7 +480,12 @@ void test("executes the built maia binary for version and errors", () => {
   assert.equal(version.stderr, "");
   assert.deepEqual(JSON.parse(version.stdout), {
     ok: true,
-    result: { command: "version", name: "maia", version: "0.0.0" },
+    result: {
+      command: "version",
+      name: "maia",
+      protocol: "maia.protocol/v1alpha1",
+      version: "0.0.0",
+    },
   });
   assert.equal(incomplete.error, undefined);
   assert.equal(incomplete.status, 64);
@@ -468,7 +499,10 @@ void test("executes the built maia binary for version and errors", () => {
   });
   assert.equal(turn.error, undefined);
   assert.equal(turn.status, 64);
-  assert.match(turn.stderr, /maia turn <command>/u);
+  assert.match(
+    turn.stderr,
+    /Unknown command 'turn'\. Did you mean 'maia session turn'/u,
+  );
 });
 
 void test("built turn interruption reports unavailable for an empty runtime root", () =>
@@ -487,10 +521,11 @@ void test("built turn interruption reports unavailable for an empty runtime root
             process.execPath,
             [
               CLI_BIN_PATH,
+              "session",
               "turn",
               "interrupt",
               "turn_01",
-              "--expected-revision",
+              "--expected-session-revision",
               "1",
               "--json",
             ],
@@ -520,8 +555,8 @@ void test("built turn interruption reports unavailable for an empty runtime root
 void test("ordinary runCli exposes the release-disabled turn grammar", async () => {
   const capture = createIo();
 
-  assert.equal(await runTestCli(["turn"], "0.0.0", capture.io), 64);
-  assert.match(capture.stderr.join(""), /maia turn <command>/u);
+  assert.equal(await runTestCli(["session", "turn"], "0.0.0", capture.io), 64);
+  assert.match(capture.stderr.join(""), /maia session turn <command>/u);
 });
 
 void test("keeps concrete default wiring out of the published index", async () => {
@@ -574,7 +609,12 @@ void test("runs independently of package metadata and dependencies", async () =>
     assert.equal(result.status, 0);
     assert.deepEqual(JSON.parse(result.stdout), {
       ok: true,
-      result: { command: "version", name: "maia", version: "0.0.0" },
+      result: {
+        command: "version",
+        name: "maia",
+        protocol: "maia.protocol/v1alpha1",
+        version: "0.0.0",
+      },
     });
   } finally {
     await rm(stage, { force: true, recursive: true });
@@ -637,3 +677,94 @@ void test("interrupting a pending Node operation writes nothing and ends interru
       assert.deepEqual([capture.stdout, capture.stderr], [[], []]);
     }),
   ));
+
+void test("MAIA_PROFILE, MAIA_NODE and MAIA_NO_INPUT stand in for their flags; a flag wins", async () => {
+  const bindings: (readonly [string | undefined, string | undefined])[] = [];
+  const cli = makeCli((profile, remote) => {
+    bindings.push([profile, remote?.name]);
+    return scriptedDependencies(absentNodeConnector)(profile, remote);
+  });
+  const run = (
+    argv: readonly string[],
+    variables: readonly (readonly [string, string])[],
+    io: CliIo = createIo().io,
+  ) =>
+    Effect.runPromise(
+      cli(argv, "0.0.0", io).pipe(Effect.provide(testEnvironment(variables))),
+    );
+  await run(["status", "--json"], [["MAIA_PROFILE", "from-env"]]);
+  await run(
+    ["status", "--json", "--profile", "from-flag"],
+    [["MAIA_PROFILE", "from-env"]],
+  );
+  assert.deepEqual(bindings, [
+    ["from-env", undefined],
+    ["from-flag", undefined],
+  ]);
+  const routed = createIo();
+  await run(["status"], [["MAIA_NODE", "box"]], routed.io);
+  assert.equal(bindings.at(-1)?.[1], "box");
+  assert.match(routed.stderr.join(""), /^node: box \(MAIA_NODE\)\n/u);
+  const versionIo = createIo();
+  assert.equal(
+    await run(
+      ["version"],
+      [
+        ["MAIA_PROFILE", "from-env"],
+        ["MAIA_NODE", "box"],
+      ],
+      versionIo.io,
+    ),
+    0,
+  );
+  assert.deepEqual(versionIo.stdout, ["0.0.0\n"]);
+  const bad = createIo();
+  assert.equal(
+    await run(["status"], [["MAIA_PROFILE", "bad/name"]], bad.io),
+    64,
+  );
+  assert.match(bad.stderr.join(""), /Option '--profile' is invalid/u);
+  const nodeList = createIo();
+  await run(["--json", "node", "list"], [["MAIA_NODE", "box"]], nodeList.io);
+  assert.equal(bindings.at(-1)?.[1], undefined);
+  const refused = createIo();
+  assert.equal(
+    await run(["--node", "box", "node", "list"], [], refused.io),
+    64,
+  );
+  assert.match(refused.stderr.join(""), /manages this machine's Nodes/u);
+
+  const asked: string[] = [];
+  const prompting: CliIo = {
+    ...createIo().io,
+    interactive: true,
+    prompt: (question) =>
+      Effect.sync(() => {
+        asked.push(question);
+        return "y";
+      }),
+  };
+  const noInput = await run(
+    ["hold", "place", "--input-stdin"],
+    [["MAIA_NO_INPUT", "1"]],
+    prompting,
+  );
+  const flagged = await run(
+    ["hold", "place", "--input-stdin", "--no-input"],
+    [],
+    prompting,
+  );
+  assert.deepEqual([noInput, flagged, asked], [64, 64, []]);
+});
+
+void test("reads durations as 30s, 10m or 1h within a range", () => {
+  assert.equal(readDuration("30s", "--timeout", { max: 3600, min: 1 }), 30);
+  assert.equal(readDuration("10m", "--timeout", { max: 3600, min: 1 }), 600);
+  assert.equal(readDuration("1h", "--timeout", { max: 3600, min: 1 }), 3600);
+  ["30", "0s", "2h", "1.5m", "-1s", "m"].forEach((value) => {
+    assert.throws(
+      () => readDuration(value, "--timeout", { max: 3600, min: 1 }),
+      /Option '--timeout' must be a duration from 1s to 1h, such as 30s, 10m or 1h\./u,
+    );
+  });
+});

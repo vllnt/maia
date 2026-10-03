@@ -14,7 +14,7 @@
       "project list",
       "receipt show",
       "session create",
-      "session events",
+      "session events list",
       "session list",
       "session observe",
       "session show",
@@ -24,15 +24,15 @@
     "planned": [],
     "sourceCandidatesReleaseDisabled": [
       "connection list",
-      "connection usage",
+      "connection usage show",
       "session resume",
       "session start",
       "session stop",
-      "turn interrupt",
-      "turn send",
-      "turn show",
-      "turn wait"
+      "session turn interrupt",
+      "session turn send",
+      "session turn show",
+      "session turn wait"
     ]
   },
-  "claimsDigest": "594de55304a4dc18e166346bbba07fe12cdb4af682b34b1dbd8941e43b4bdd25"
+  "claimsDigest": "a9b68ed92ccaa6ccd581a9be050424b8d1112c38c37bf187fa6f0dab496c838b"
 }

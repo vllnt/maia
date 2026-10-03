@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import type { CliDependencies, CliIo } from "../command-line/index.js";
 import { runWithCliServices, unexpected } from "../testing/cli.js";
 
-import { runReceiptCommand } from "./command.js";
+import { runReceiptList, runReceiptShow } from "./command.js";
 
 const recordedAt = "2026-08-15T12:00:00.000Z";
 
@@ -113,7 +113,7 @@ void test("parses and renders a receipt lookup beside its command", async () => 
 
   assert.equal(
     await runWithCliServices(
-      runReceiptCommand(["show", "command_01"], {
+      runReceiptShow(["command_01"], {
         dependencies,
         io: capture.io,
         json: true,
@@ -153,7 +153,7 @@ void test("lists receipts through listReceipts with the default page size", asyn
 
   assert.equal(
     await runWithCliServices(
-      runReceiptCommand(["list"], {
+      runReceiptList([], {
         dependencies,
         io: capture.io,
         json: true,
@@ -197,9 +197,8 @@ void test("forwards bounded receipt list filters to listReceipts", async () => {
 
   assert.equal(
     await runWithCliServices(
-      runReceiptCommand(
+      runReceiptList(
         [
-          "list",
           "--limit",
           "1",
           "--after",
@@ -240,7 +239,7 @@ void test("rejects receipt list page sizes outside 1..32 before I/O", async () =
       const capture = createIo();
       await assert.rejects(
         runWithCliServices(
-          runReceiptCommand(["list", "--limit", limit], {
+          runReceiptList(["--limit", limit], {
             dependencies,
             io: capture.io,
             json: true,
@@ -272,7 +271,7 @@ void test("prints compact human TSV without result, digest, or paths", async () 
 
   assert.equal(
     await runWithCliServices(
-      runReceiptCommand(["list"], {
+      runReceiptList([], {
         dependencies,
         io: capture.io,
         json: false,

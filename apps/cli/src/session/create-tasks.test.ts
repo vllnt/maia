@@ -114,6 +114,7 @@ void test("--message creates one Session in the named Workspace and sends the te
     "--json",
     "session",
     "create",
+    "--workspace",
     "workspace_01",
     "--executor",
     "codex-cli",
@@ -147,6 +148,41 @@ void test("--message creates one Session in the named Workspace and sends the te
       },
     },
   });
+});
+
+void test("--command-id with --message names the one Session's create, start and send", async () => {
+  const argv = [
+    "session",
+    "create",
+    "--workspace",
+    "workspace_01",
+    "--executor",
+    "codex-cli",
+    "--message",
+    "Fix it.",
+    "--command-id",
+    "create-1",
+  ];
+  const first = await runTasks(argv);
+  const retry = await runTasks(argv);
+  assert.equal(first.code, 0);
+  assert.deepEqual(
+    first.ran.map((plan) => plan.items.map((entry) => entry.commands)),
+    [[{ create: "create-1", send: "create-1.send", start: "create-1.start" }]],
+  );
+  assert.deepEqual(retry.ran, first.ran);
+  const long = await runTasks([
+    "session",
+    "create",
+    "--workspace",
+    "workspace_01",
+    "--message",
+    "Fix it.",
+    "--command-id",
+    "c".repeat(123),
+  ]);
+  assert.equal(long.code, 64);
+  assert.deepEqual(long.ran, []);
 });
 
 void test("--from-file makes one Session per line in the Project's default Workspace, one compact line each", async () => {
@@ -199,7 +235,14 @@ void test("--prompt-stdin reads the task from standard input", async () => {
 
 void test("a refused line sends nothing and is a usage error", async () => {
   const result = await runTasks(
-    ["session", "create", "workspace_01", "--message", "too long"],
+    [
+      "session",
+      "create",
+      "--workspace",
+      "workspace_01",
+      "--message",
+      "too long",
+    ],
     { refusals: [{ line: 1, reason: "too_long" }] },
   );
   assert.equal(result.code, 64);
@@ -234,7 +277,15 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
     stage: "unknown",
   };
   const unknown = await runTasks(
-    ["--json", "session", "create", "workspace_01", "--message", "go"],
+    [
+      "--json",
+      "session",
+      "create",
+      "--workspace",
+      "workspace_01",
+      "--message",
+      "go",
+    ],
     { outcomes: () => [lost] },
   );
   assert.equal(unknown.code, 76);
@@ -266,7 +317,7 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
     ],
   );
   const text = await runTasks(
-    ["session", "create", "workspace_01", "--message", "go"],
+    ["session", "create", "--workspace", "workspace_01", "--message", "go"],
     { outcomes: () => [lost] },
   );
   assert.equal(
@@ -274,7 +325,7 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
     "1\tunknown\tsession_0\t-\tturn.send:outcome_unknown\treceipt_create_0,receipt_start_0\tcommand_send_0\n",
   );
   const refused = await runTasks(
-    ["session", "create", "workspace_01", "--message", "go"],
+    ["session", "create", "--workspace", "workspace_01", "--message", "go"],
     {
       outcomes: () => [
         {
@@ -304,20 +355,30 @@ void test("task options are exclusive and need a target before any request", asy
   const invalid = await Promise.all(
     [
       ["session", "create", "--message", "go"],
-      ["session", "create", "workspace_01", "--message", "  "],
+      ["session", "create", "--workspace", "workspace_01", "--message", "  "],
       [
         "session",
         "create",
+        "--workspace",
         "workspace_01",
         "--message",
         "",
         "--from-file",
         "tasks.txt",
       ],
-      ["session", "create", "workspace_01", "--message", "a", "--prompt-stdin"],
       [
         "session",
         "create",
+        "--workspace",
+        "workspace_01",
+        "--message",
+        "a",
+        "--prompt-stdin",
+      ],
+      [
+        "session",
+        "create",
+        "--workspace",
         "workspace_01",
         "--workspace",
         "w",
@@ -327,11 +388,12 @@ void test("task options are exclusive and need a target before any request", asy
       [
         "session",
         "create",
+        "--workspace",
         "workspace_01",
         "--command-id",
         "c",
-        "--message",
-        "a",
+        "--from-file",
+        "tasks.txt",
       ],
       [
         "session",

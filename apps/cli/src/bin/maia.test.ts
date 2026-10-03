@@ -26,11 +26,11 @@ const CLI_METAFILE_PATH = fileURLToPath(
 const SKILL_COPIES = [
   {
     bundle: "maia-cli",
-    digest: "3d301aec020ab64eb43b90b2ba7ddd58ddf0fcf6ac8c36094850a60df0ebb287",
+    digest: "2e72e2251028b7197dce55585e42e93dc0702823e8abab6e20ce25eecdc9a6db",
   },
   {
     bundle: "maia-orchestration",
-    digest: "d7dc3238cd43c01bf95c4069a90f3924eff8eae3acf67fca0de9a095b5d204d8",
+    digest: "6200bd91cc07c7aacf501f54d27e92a4fa91d25b4db24aba851a499866d07877",
   },
 ] as const;
 const MAX_SKILL_BYTES = 64 * 1024;
@@ -61,7 +61,11 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // hint; this review approves 12,500 more. Reviewed for M0 (D-102): the
 // coordinator tools and the receipt-list filter derived from the feature
 // registry bring every feature descriptor into the bundle, 4,152 packed bytes
-// after the command tree; this review approves 4,200 more.
+// after the command tree; this review approves 4,200 more. Reviewed for the
+// scope-first command tree (D-106): fragments beside their features, leaf
+// runners and formatters, two-phase leaves, doctor, completion and
+// suggestions add 15,433 packed bytes after the creation receipts; this review approves 15,500
+// more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -73,7 +77,8 @@ const APPROVED_PACKED_BYTES =
   5000 +
   6000 +
   12_500 +
-  4200;
+  4200 +
+  15_500;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -101,6 +106,12 @@ const FAILURE_ENTRY_DELTA = 2;
 // fragments (index, row and ten features) add sixteen modules with their
 // declarations; the old help registry's two go.
 const COMMAND_TREE_ENTRY_DELTA = 30;
+// D-106: fragments move beside their features (a tree scope each), the
+// approval, interaction and turn scopes move under session, relocation moves
+// to a new execution scope, and leaf formatters, two-phase leaves, doctor,
+// completion and suggestions add modules: twenty more modules, each with its
+// declaration.
+const SCOPE_FIRST_TREE_ENTRY_DELTA = 40;
 // EF2: the process runtime and its deferred Stdio reader (bootstrap/process,
 // bootstrap/stdio), the deferred CLI services (cli/services), the JSON
 // decoder and its deferred Schema half (command-line/json,
@@ -185,9 +196,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // carries every descriptor: 418,166 packed and 1,256,950 unpacked bytes, and
 // 5,084 more standalone bytes. Printing each created Session's receipt IDs
 // and reconcile command gives 1,257,078 unpacked bytes and adds 156
-// standalone bytes (3,916 left).
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 418_166;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_257_078;
+// standalone bytes (3,916 left). The scope-first command tree (D-106) gives
+// 433,599 packed and 1,305,831 unpacked bytes, and 5,640 more
+// standalone bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 433_599;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_305_831;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -220,14 +233,18 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // deriving the coordinator tools and the receipt-list filter at runtime brings
 // the feature registry's descriptors into the one compressed bundle (not the
 // startup path); its 5,084 bytes are 3,096 above that ceiling; 345 KiB leaves
-// 4,072.
-const STANDALONE_CEILING_BYTES = 345 * 1024;
+// 4,072. Raised from 345 KiB for the scope-first command tree (D-106): each
+// leaf loads its runner on demand, which keeps the startup path free of Node
+// clients, but the one compressed bundle carries every leaf's formatter, the
+// two-phase prompts, doctor, completion and command suggestions: 5,640 bytes,
+// 1,724 above that ceiling; 348 KiB leaves 1,348.
+const STANDALONE_CEILING_BYTES = 348 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 349_364;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 355_004;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "8ceeb5d4ec6075258265e12cdab5250ed4e1f918f5b5caffd01b554ace0ac1d4";
+  "3c1969fb094272297ce9421f074573bae47bc425eb6fb5504e068a9fc83e97a7";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -443,7 +460,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       S12B_ENTRY_DELTA +
       S4B_ENTRY_DELTA +
       FAILURE_ENTRY_DELTA +
-      COMMAND_TREE_ENTRY_DELTA -
+      COMMAND_TREE_ENTRY_DELTA +
+      SCOPE_FIRST_TREE_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });
@@ -455,7 +473,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 105_233);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 108_305);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
@@ -527,7 +545,7 @@ void test("keeps skill and guidance out of the built command tree", () => {
     assert.equal(absent.status, 64);
     assert.equal(
       JSON.parse(absent.stderr).error.message,
-      "Help does not include that command.",
+      `Unknown command '${family}'.`,
     );
   });
 });

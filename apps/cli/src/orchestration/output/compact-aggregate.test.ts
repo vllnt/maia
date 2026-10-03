@@ -13,14 +13,6 @@ import type {
 } from "@maiaos/sdk";
 
 import {
-  formatInboxAck,
-  formatQuestionCancel,
-  formatQuestionOpen,
-  formatRunCreate,
-  formatRunShow,
-} from "../../command-line/index.js";
-
-import {
   projectDispatchSettleResult,
   projectInboxAckResult,
   projectOrchestrationAggregate,
@@ -30,6 +22,13 @@ import {
   projectRunCreateResult,
   projectRunShowResult,
 } from "./compact-aggregate.js";
+import {
+  formatInboxAck,
+  formatQuestionCancel,
+  formatQuestionOpen,
+  formatRunCreate,
+  formatRunShow,
+} from "./human.js";
 
 const recordedAt = "2026-08-11T20:00:00.000Z";
 const schemaVersion = "maia.orchestration/v1" as const;

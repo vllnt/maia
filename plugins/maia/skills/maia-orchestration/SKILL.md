@@ -138,7 +138,7 @@ and the others (`result.availableProviders`). It changes nothing.
   list uses, such as `codex-2`) creates the account and returns
   `result.result.login` with `verificationUrl` and `userCode`. Give both to the
   user, who signs in on any device, then confirm with
-  `maia --json connection usage <name> --refresh`. The code expires after 15
+  `maia --json connection usage show <name> --refresh`. The code expires after 15
   minutes; the same command with the same name returns a new code.
 - Claude Code signs in only at a terminal: ask the user to run
   `maia login claude` there.
@@ -156,18 +156,19 @@ Every tool has a CLI command; always pass `--json`. A result is
 `result.result.session.revision` where the tool returns `session.revision`.
 Prompts go on stdin:
 
-- `maia --json session create <workspace-id> --executor <codex-cli|claude-code> --command-id <id>`
+- `maia --json session create --workspace <workspace-id> --executor <codex-cli|claude-code> --command-id <id>`
 - `maia --json session start <session-id> --expected-revision <revision> --command-id <id>`
 - `maia --json session show <session-id>`
-- `printf '%s' "$PROMPT" | maia --json turn send <session-id> --prompt-stdin --expected-revision <revision> --command-id <id>`
-- `maia --json turn wait <turn-id> <turn-id> --timeout 600` blocks until every
-  turn settles (`--any` for the first); exit 74 means still running.
-- `maia --json turn show <turn-id> --include-content`
-- `maia --json turn interrupt <turn-id> --expected-revision <session-revision> --command-id <id>`
+- `printf '%s' "$PROMPT" | maia --json session turn send --session <session-id> --prompt-stdin --expected-revision <revision> --command-id <id>`
+- `maia --json session turn wait <turn-id> <turn-id> --timeout 10m` blocks until every
+  turn settles (`--any` for the first); exit 74 means still running, 70 a
+  failed turn.
+- `maia --json session turn show <turn-id> --include-content`
+- `maia --json session turn interrupt <turn-id> --expected-session-revision <revision> --command-id <id>`
 - `maia --json session stop <session-id> --expected-revision <revision> --command-id <id>`
   and `maia --json session resume` with the same arguments
-- `maia --json session observe [<session-id>...] --stall-after 180`,
-  `maia --json session events <session-id> --after <session-cursor>`,
+- `maia --json session observe [<session-id>...] --stall-after 3m`,
+  `maia --json session events list --session <session-id> --after <session-cursor>`,
   `maia --json receipt show <command-id>`, `maia --json project list`,
   `maia --json workspace list --project <project-id>`,
   `maia --json connection list` and `maia --json status`
@@ -177,6 +178,7 @@ Prompts go on stdin:
 | 64   | Invalid usage                     | Fix the command; the message names the field         |
 | 66   | Unknown id                        | Re-list; never invent ids                            |
 | 69   | Node unavailable                  | Tell the user to start the Node                      |
+| 70   | A waited turn failed              | `session turn show` it for the failure               |
 | 74   | Wait deadline reached             | Wait again or intervene                              |
 | 75   | Revision changed, full or limited | Retry at the revision the message names, same id     |
 | 76   | Outcome unknown                   | `maia --json receipt show <command-id>` before retry |

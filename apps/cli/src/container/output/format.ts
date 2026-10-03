@@ -33,9 +33,11 @@ export const formatContainerResult = ({
 }: CliContainerResult): string => {
   switch (result.method) {
     case "container.list":
-      return result.items
-        .map((item) => `${item.id}\t${cell(item.name)}\t${item.revision}\n`)
-        .join("");
+      return result.items.length === 0
+        ? "No containers.\n"
+        : result.items
+            .map((item) => `${item.id}\t${cell(item.name)}\t${item.revision}\n`)
+            .join("");
     case "container.show":
       return `${result.container.id}\t${cell(result.container.name)}\t${result.container.revision}\n${result.projects.map((item) => `${item.id}\t${cell(item.name)}\t${item.revision}\n`).join("")}`;
     case "container.create.preview":

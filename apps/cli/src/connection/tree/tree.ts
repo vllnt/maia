@@ -1,0 +1,213 @@
+import type { TreeFragment } from "../../command-tree/index.js";
+
+const connection = () => import("../index.js");
+const login = () => import("../../login/index.js");
+const integration = () => import("../../integration/index.js");
+const provider = () => import("../../provider/index.js");
+
+const loginRunner = [login, "runLogin"] as const;
+
+/** Sign-in, worker accounts, vendor executables and model-provider pools. */
+export const CONNECTION_TREE: TreeFragment = {
+  groups: [
+    ["connection", "Worker account Connections."],
+    ["connection login", "Sign-ins the Node starts."],
+    ["connection usage", "A Connection's usage."],
+    ["connection models", "Models a Connection offers."],
+    ["connection capacity", "A Connection's Session limit."],
+    ["integration", "Approve vendor executables."],
+    ["integration plan", "Plan approving a vendor executable."],
+    ["integration status", "A vendor integration's status."],
+    ["integration apply", "Approve a vendor executable with a plan."],
+    ["integration remove", "Remove a vendor integration."],
+    ["provider", "Model providers."],
+    ["provider pool", "Model-provider pools."],
+  ],
+  leaves: [
+    [
+      "setup [--max-sessions <1..16>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      1,
+      ["connection.system.preview", "connection.system.confirm"],
+      "Use the installed vendor CLIs as system-default accounts.",
+      {
+        example: "maia setup --max-sessions 4",
+        kind: "two-phase",
+        run: [connection, "runSetup"],
+      },
+    ],
+    [
+      "login",
+      1,
+      "",
+      "List worker accounts and model providers.",
+      { kind: "composite", run: loginRunner },
+    ],
+    [
+      "login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..16>]",
+      1,
+      "",
+      "Add or re-sign a Claude Code or Codex account.",
+      {
+        example: "maia login codex --name codex-2 --device-code",
+        kind: "composite",
+        run: loginRunner,
+      },
+    ],
+    [
+      "login <model-provider> [--api-key-stdin]",
+      1,
+      "",
+      "Sign in a model provider for Maia's agent.",
+      { kind: "composite", run: loginRunner },
+    ],
+    [
+      "login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>] [--command-id <id>]",
+      1,
+      "connection.gateway.create",
+      "Add an AI gateway Connection with its API key.",
+      { run: [login, "runLoginGateway"] },
+    ],
+    [
+      "connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]",
+      1,
+      "connection.create",
+      "Create a worker account Connection.",
+      { run: [connection, "runConnectionCreate"] },
+    ],
+    [
+      "connection list [--limit <1..100>] [--after <cursor>]",
+      1,
+      "connection.list",
+      "List Connections.",
+      {
+        example: "maia --json connection list",
+        run: [connection, "runConnectionList"],
+      },
+    ],
+    [
+      "connection show <connection>",
+      1,
+      "connection.show",
+      "Show one Connection by name or ID.",
+      { run: [connection, "runConnectionShow"] },
+    ],
+    [
+      "connection detect",
+      1,
+      "connection.detect",
+      "Detect the installed vendor CLIs.",
+      {
+        example: "maia --json connection detect",
+        run: [connection, "runConnectionDetect"],
+      },
+    ],
+    [
+      "connection login start <connection> [--device-code] [--command-id <id>]",
+      1,
+      "connection.login.start",
+      "Start a Node-side sign-in for a Connection.",
+      { run: [connection, "runConnectionLoginStart"] },
+    ],
+    [
+      "connection usage show <connection> [--refresh]",
+      1,
+      "connection.usage.show",
+      "Show a Connection's usage.",
+      { run: [connection, "runConnectionUsageShow"] },
+    ],
+    [
+      "connection models list --connection <connection>",
+      1,
+      "connection.models.list",
+      "List the models a Connection offers.",
+      { run: [connection, "runConnectionModelsList"] },
+    ],
+    [
+      "connection capacity set <connection> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "connection.capacity.set",
+      "Set a Connection's Session limit.",
+      { run: [connection, "runConnectionCapacitySet"] },
+    ],
+    [
+      "connection enable <connection> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "connection.state.set",
+      "Enable a Connection.",
+      { kind: "discriminant", run: [connection, "runConnectionEnable"] },
+    ],
+    [
+      "connection disable <connection> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "connection.state.set",
+      "Disable a Connection.",
+      { kind: "discriminant", run: [connection, "runConnectionDisable"] },
+    ],
+    [
+      "integration plan codex",
+      1,
+      "integration.plan.codex",
+      "Plan approving the Codex executable.",
+      {
+        example: "maia integration plan codex",
+        run: [integration, "runPlanCodex"],
+      },
+    ],
+    [
+      "integration plan claude-code",
+      1,
+      "integration.plan.claude-code",
+      "Plan approving the Claude Code executable.",
+      { run: [integration, "runPlanClaudeCode"] },
+    ],
+    [
+      "integration status codex",
+      1,
+      "integration.status.codex",
+      "Show the Codex integration status.",
+      { run: [integration, "runStatusCodex"] },
+    ],
+    [
+      "integration status claude-code",
+      1,
+      "integration.status.claude-code",
+      "Show the Claude Code integration status.",
+      { run: [integration, "runStatusClaudeCode"] },
+    ],
+    [
+      "integration apply codex --plan <plan-id> [--command-id <id>]",
+      1,
+      "integration.apply.codex",
+      "Approve the Codex executable with a plan.",
+      { run: [integration, "runApplyCodex"] },
+    ],
+    [
+      "integration apply claude-code --plan <plan-id> [--command-id <id>]",
+      1,
+      "integration.apply.claude-code",
+      "Approve the Claude Code executable with a plan.",
+      { run: [integration, "runApplyClaudeCode"] },
+    ],
+    [
+      "integration remove codex [--command-id <id>]",
+      1,
+      "integration.remove.codex",
+      "Remove the Codex integration.",
+      { run: [integration, "runRemoveCodex"] },
+    ],
+    [
+      "integration remove claude-code [--command-id <id>]",
+      1,
+      "integration.remove.claude-code",
+      "Remove the Claude Code integration.",
+      { run: [integration, "runRemoveClaudeCode"] },
+    ],
+    [
+      "provider pool list",
+      1,
+      "provider.pool.list",
+      "List model-provider pools.",
+      { run: [provider, "runProviderPoolList"] },
+    ],
+  ],
+};

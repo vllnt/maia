@@ -25,7 +25,7 @@ export const NODE_STATUS_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] status",
+      cli: true,
       coordinator: {
         description:
           "Report whether the local Maia Node is ready, with its storage and process health.",

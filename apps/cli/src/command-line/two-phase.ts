@@ -1,0 +1,375 @@
+import * as Effect from "effect/Effect";
+
+import type { CliNodeResult } from "../local-node/index.js";
+
+import type { CommandContext } from "./context.js";
+import {
+  CliArgumentError,
+  parseOptions,
+  recoverStdin,
+  requirePositionals,
+} from "./input/index.js";
+import { decodeJsonText } from "./json.js";
+
+/**
+ * How a two-phase leaf confirms: `prompt` asks the person at the terminal;
+ * `dry-run` stops after the Node's preview; `confirm-stdin` confirms a
+ * preview piped back; `yes` confirms at once where a leaf offers it.
+ */
+export type TwoPhaseMode = "confirm-stdin" | "dry-run" | "prompt" | "yes";
+
+/** The flags every two-phase leaf takes. */
+export const TWO_PHASE_FLAGS: readonly string[] = [
+  "--confirm-stdin",
+  "--dry-run",
+];
+
+/** A person can answer a prompt: a terminal, no `--json`, no `--no-input`. */
+export const canPrompt = (context: CommandContext): boolean =>
+  context.io.interactive === true &&
+  context.io.prompt !== undefined &&
+  !context.json;
+
+/** The confirmation flag a leaf got, if any; two of them are a usage error. */
+export const requestedTwoPhaseMode = (
+  flags: ReadonlySet<string>,
+  offersYes = false,
+): Exclude<TwoPhaseMode, "prompt"> | undefined => {
+  const offered = [...TWO_PHASE_FLAGS, ...(offersYes ? ["--yes"] : [])];
+  const chosen = offered.filter((flag) => flags.has(flag));
+  if (chosen.length > 1)
+    throw new CliArgumentError(
+      `Use one of ${offered.map((flag) => `'${flag}'`).join(", ")}.`,
+    );
+  const [flag] = chosen;
+  if (flag === "--dry-run") return "dry-run";
+  if (flag === "--confirm-stdin") return "confirm-stdin";
+  return flag === "--yes" ? "yes" : undefined;
+};
+
+/** Without a flag a person at a terminal confirms; anywhere else the leaf names its flags. */
+export const promptOrRefuse = (
+  context: CommandContext,
+  offersYes = false,
+): "prompt" => {
+  if (canPrompt(context)) return "prompt";
+  throw new CliArgumentError(
+    `No person can confirm here: preview with '--dry-run', then pipe that preview to '--confirm-stdin'${offersYes ? ", or confirm at once with '--yes'" : ""}.`,
+  );
+};
+
+/**
+ * Reads the leaf's confirmation flags. Without one, a person at a terminal
+ * confirms; anywhere else the leaf fails and names its flags.
+ */
+export const readTwoPhaseMode = (
+  flags: ReadonlySet<string>,
+  context: CommandContext,
+  offersYes = false,
+): TwoPhaseMode =>
+  requestedTwoPhaseMode(flags, offersYes) ?? promptOrRefuse(context, offersYes);
+
+const MAX_PREVIEW_BYTES = 64 * 1024;
+
+const invalidPreview = () =>
+  new CliArgumentError(
+    "The piped preview is invalid; pipe the output of the same command with '--json --dry-run'.",
+  );
+
+/** The `--json --dry-run` envelope, its result, or the preview alone. */
+const unwrapPreview = (value: unknown): unknown => {
+  const envelope =
+    typeof value === "object" && value !== null && "ok" in value
+      ? Reflect.get(value, "result")
+      : value;
+  return typeof envelope === "object" &&
+    envelope !== null &&
+    "command" in envelope &&
+    "result" in envelope
+    ? Reflect.get(envelope, "result")
+    : envelope;
+};
+
+/** Reads the preview piped to `--confirm-stdin`; its confirmation checks the fields. */
+export const readPipedPreview = (
+  context: CommandContext,
+): Effect.Effect<object, CliArgumentError> =>
+  Effect.gen(function* () {
+    const stdin = context.io.stdin;
+    if (stdin === undefined)
+      return yield* new CliArgumentError("Standard input is unavailable.");
+    const text = yield* stdin({
+      label: "preview",
+      maxBytes: MAX_PREVIEW_BYTES,
+      maxChunks: 256,
+    });
+    const preview = unwrapPreview(yield* decodeJsonText(text, invalidPreview));
+    return typeof preview === "object" && preview !== null
+      ? preview
+      : yield* invalidPreview();
+  });
+
+/** What a confirmation takes from a preview, checked by its parameters' schema. */
+export const confirmParameters = <TParameters>(
+  schema: {
+    readonly safeParse: (
+      input: unknown,
+    ) =>
+      | { readonly data: TParameters; readonly success: true }
+      | { readonly success: false };
+  },
+  preview: object,
+  previewOnly: readonly string[] = [],
+): Effect.Effect<TParameters, CliArgumentError> => {
+  const parsed = schema.safeParse(confirmationOf(preview, previewOnly));
+  return parsed.success
+    ? Effect.succeed(parsed.data)
+    : Effect.fail(invalidPreview());
+};
+
+/** A preview's fields without its preview-side ones: what its confirm takes. */
+export const confirmationOf = (
+  preview: object,
+  previewOnly: readonly string[] = [],
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(preview).filter(
+      ([key]) =>
+        ![
+          "actorId",
+          "expiresAt",
+          "issuedAt",
+          "method",
+          ...previewOnly,
+        ].includes(key),
+    ),
+  );
+
+/** Asks the person at the terminal; `y` or `yes` confirms, any other answer declines. */
+export const askToConfirm = (
+  context: CommandContext,
+  question: string,
+): Effect.Effect<boolean> => {
+  const prompt = context.io.prompt;
+  if (prompt === undefined) return Effect.succeed(false);
+  return Effect.map(prompt(`${question} [y/N] `), (answer) =>
+    ["y", "yes"].includes((answer ?? "").toLowerCase()),
+  );
+};
+
+/** Exit code of a confirmation the person declined: nothing changed. */
+export const EXIT_CANCELLED = 1;
+
+/** What one two-phase leaf runs: its Node calls, what it prints and asks. */
+export type TwoPhaseSpec<TPreview extends object, TConfirm, TRequirements> = {
+  /** Takes a preview this run made, or one piped back to `--confirm-stdin`. */
+  readonly confirm: (
+    preview: object,
+  ) => Effect.Effect<CliNodeResult<TConfirm>, CliArgumentError, TRequirements>;
+  readonly context: CommandContext;
+  readonly describe: (preview: TPreview) => string;
+  readonly mode: TwoPhaseMode;
+  readonly preview: () => Effect.Effect<
+    CliNodeResult<TPreview>,
+    CliArgumentError,
+    TRequirements
+  >;
+  readonly question: string;
+  readonly writeConfirm: (result: CliNodeResult<TConfirm>) => number;
+  readonly writePreview: (result: CliNodeResult<TPreview>) => number;
+};
+
+/** Shows the preview to the person at the terminal; false when they decline. */
+const personConfirms = (
+  context: CommandContext,
+  description: string,
+  question: string,
+): Effect.Effect<boolean> =>
+  Effect.gen(function* () {
+    context.io.stderr(description);
+    if (yield* askToConfirm(context, question)) return true;
+    context.io.stderr("Cancelled; nothing changed.\n");
+    return false;
+  });
+
+/**
+ * Runs one two-phase leaf: the Node's preview, then its confirmation as the
+ * mode allows. `describe` is the preview a person reads before the prompt.
+ */
+export const runTwoPhase = <TPreview extends object, TConfirm, TRequirements>(
+  spec: TwoPhaseSpec<TPreview, TConfirm, TRequirements>,
+): Effect.Effect<number, CliArgumentError, TRequirements> =>
+  Effect.gen(function* () {
+    const { context, mode } = spec;
+    if (mode === "confirm-stdin") {
+      const piped = yield* readPipedPreview(context);
+      return spec.writeConfirm(yield* spec.confirm(piped));
+    }
+    const { confirm, describe, question, writeConfirm, writePreview } = spec;
+    const previewed = yield* spec.preview();
+    if (mode === "dry-run" || !previewed.ok) return writePreview(previewed);
+    if (
+      mode === "prompt" &&
+      !(yield* personConfirms(context, describe(previewed.value), question))
+    )
+      return EXIT_CANCELLED;
+    return writeConfirm(yield* confirm(previewed.value));
+  });
+
+type SafeParser<TValue> = {
+  readonly safeParse: (
+    input: unknown,
+  ) =>
+    | { readonly data: TValue; readonly success: true }
+    | { readonly success: false };
+};
+
+/**
+ * An unverified confirmation names the command ID it sent, never one the
+ * answer claims, so `maia receipt show` reconciles the right command.
+ */
+const withRecovery = <TValue>(
+  result: CliNodeResult<TValue>,
+  parameters: unknown,
+): CliNodeResult<TValue> => {
+  if (result.ok || result.error.code !== "outcome_unknown") return result;
+  const commandId: unknown =
+    typeof parameters === "object" && parameters !== null
+      ? Reflect.get(parameters, "commandId")
+      : undefined;
+  const { recovery: _claimed, ...failure } = result;
+  return typeof commandId === "string"
+    ? { ...failure, recovery: { commandId } }
+    : failure;
+};
+
+/** A two-phase leaf whose preview input is JSON on standard input. */
+export type InputTwoPhaseSpec<
+  TPreviewParameters,
+  TPreview extends object,
+  TConfirmParameters,
+  TConfirm,
+  TRequirements,
+> = {
+  readonly confirm?: (
+    parameters: TConfirmParameters,
+  ) => Effect.Effect<CliNodeResult<TConfirm>, never, TRequirements>;
+  readonly confirmSchema: SafeParser<TConfirmParameters>;
+  readonly context: CommandContext;
+  readonly describe: (preview: TPreview) => string;
+  readonly label: string;
+  readonly preview?: (
+    parameters: TPreviewParameters,
+  ) => Effect.Effect<CliNodeResult<TPreview>, never, TRequirements>;
+  /** Preview-side fields the confirmation omits, beyond issue and expiry times. */
+  readonly previewOnly?: readonly string[];
+  readonly previewSchema: SafeParser<TPreviewParameters>;
+  readonly question: string;
+  readonly tokens: readonly string[];
+  readonly write: (result: CliNodeResult<TConfirm | TPreview>) => number;
+};
+
+const unavailableOperation = (label: string) =>
+  new CliArgumentError(`This CLI cannot send the ${label}.`);
+
+/** Reads and checks the preview input, then asks the Node for its preview. */
+const previewFromStdin = <TPreviewParameters, TPreview, TRequirements>(
+  context: CommandContext,
+  spec: {
+    readonly label: string;
+    readonly preview?: (
+      parameters: TPreviewParameters,
+    ) => Effect.Effect<CliNodeResult<TPreview>, never, TRequirements>;
+    readonly previewSchema: SafeParser<TPreviewParameters>;
+  },
+): Effect.Effect<CliNodeResult<TPreview>, CliArgumentError, TRequirements> =>
+  Effect.gen(function* () {
+    const invalid = () => new CliArgumentError(`The ${spec.label} is invalid.`);
+    const stdin = context.io.stdin;
+    if (stdin === undefined) return yield* invalid();
+    const text = yield* recoverStdin(
+      stdin({ label: spec.label, maxBytes: 8192, maxChunks: 32 }),
+      invalid,
+    );
+    const input = spec.previewSchema.safeParse(
+      yield* decodeJsonText(text, invalid),
+    );
+    if (!input.success) return yield* invalid();
+    return spec.preview === undefined
+      ? yield* unavailableOperation(spec.label)
+      : yield* spec.preview(input.data);
+  });
+
+/** Checks a preview's confirmation fields and sends them, naming the command ID sent. */
+const confirmPreview = <TConfirmParameters, TConfirm, TRequirements>(
+  spec: {
+    readonly confirm?: (
+      parameters: TConfirmParameters,
+    ) => Effect.Effect<CliNodeResult<TConfirm>, never, TRequirements>;
+    readonly confirmSchema: SafeParser<TConfirmParameters>;
+    readonly label: string;
+    readonly previewOnly?: readonly string[];
+  },
+  previewed: object,
+): Effect.Effect<CliNodeResult<TConfirm>, CliArgumentError, TRequirements> =>
+  Effect.flatMap(
+    confirmParameters(spec.confirmSchema, previewed, spec.previewOnly),
+    (parameters) =>
+      spec.confirm === undefined
+        ? Effect.fail(unavailableOperation(spec.label))
+        : Effect.map(spec.confirm(parameters), (result) =>
+            withRecovery(result, parameters),
+          ),
+  );
+
+/** Reads the input-stdin leaf's flags: one of input or confirmation, never both. */
+const readInputMode = (
+  tokens: readonly string[],
+  context: CommandContext,
+): TwoPhaseMode => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(),
+    new Set(["--input-stdin", ...TWO_PHASE_FLAGS]),
+  );
+  requirePositionals(parsed.positionals, 0);
+  const mode = readTwoPhaseMode(parsed.flags, context);
+  if ((mode === "confirm-stdin") === parsed.flags.has("--input-stdin"))
+    throw new CliArgumentError(
+      "Use one of '--input-stdin' or '--confirm-stdin'.",
+    );
+  return mode;
+};
+
+/**
+ * A two-phase leaf whose preview input is JSON on standard input:
+ * `--input-stdin [--dry-run]` previews (and confirms at a terminal), and
+ * `--confirm-stdin` confirms a piped preview.
+ */
+export const runInputTwoPhase = <
+  TPreviewParameters,
+  TPreview extends object,
+  TConfirmParameters,
+  TConfirm,
+  TRequirements,
+>(
+  spec: InputTwoPhaseSpec<
+    TPreviewParameters,
+    TPreview,
+    TConfirmParameters,
+    TConfirm,
+    TRequirements
+  >,
+): Effect.Effect<number, CliArgumentError, TRequirements> =>
+  Effect.suspend(() =>
+    runTwoPhase({
+      confirm: (previewed) => confirmPreview(spec, previewed),
+      context: spec.context,
+      describe: spec.describe,
+      mode: readInputMode(spec.tokens, spec.context),
+      preview: () => previewFromStdin(spec.context, spec),
+      question: spec.question,
+      writeConfirm: spec.write,
+      writePreview: spec.write,
+    }),
+  );

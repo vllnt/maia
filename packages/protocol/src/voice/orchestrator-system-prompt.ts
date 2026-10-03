@@ -6,7 +6,7 @@ export const VOICE_ORCHESTRATOR_REVIEWED_SKILL = Object.freeze({
   id: "maia-orchestration",
   schemaVersion: "maia.skill/v1",
   sha256:
-    "sha256:d7dc3238cd43c01bf95c4069a90f3924eff8eae3acf67fca0de9a095b5d204d8",
+    "sha256:6200bd91cc07c7aacf501f54d27e92a4fa91d25b4db24aba851a499866d07877",
   source: "apps/cli/guidance/maia-orchestration/SKILL.md",
 });
 
@@ -31,4 +31,4 @@ export const VOICE_ORCHESTRATOR_SYSTEM_PROMPT = [
 ].join("\n");
 
 export const VOICE_ORCHESTRATOR_SYSTEM_PROMPT_SHA256 =
-  "sha256:e7ae2883a60e68d88d5533238f87f96bc5b9a4f1f576878039aa49323c78cad5";
+  "sha256:babd9e79331d4d7dbb7891584d437c0815c8d3c8f2241fb0d28242e38e088190";

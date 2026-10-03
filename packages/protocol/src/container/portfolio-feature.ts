@@ -21,7 +21,7 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] container list [--limit <1..100>] [--after <cursor>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -44,7 +44,7 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] container show <container-id> [--limit <1..100>] [--after <cursor>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -67,7 +67,7 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]",
+      cli: true,
       coordinator: {
         description: `List Sessions with state, revision and attention: one Project, or the whole Node without projectId; filter by states or attention: true. First page: omit afterCursor; next page: afterCursor set to the result nextCursor. limit defaults to ${String(DEFAULT_SESSION_LIST_PAGE_SIZE)}.`,
         destructive: false,
@@ -94,7 +94,7 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session show <session-id>",
+      cli: true,
       coordinator: {
         description:
           "Show one Session: state, revision (needed by every Session mutation) and executor.",

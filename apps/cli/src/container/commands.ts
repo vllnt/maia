@@ -11,37 +11,24 @@ import { Effect } from "effect";
 
 import {
   CliArgumentError,
+  type CliServices,
   type CommandContext,
   type CommandEffect,
-  decodeJsonText,
   parseOptions,
   readPageSize,
-  recoverStdin,
   reportError,
   requirePositionals,
-  unknownCommand,
+  runInputTwoPhase,
   writeSuccess,
 } from "../command-line/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
 
-import type { ContainerResult } from "./output/index.js";
+import { type ContainerResult, formatContainerResult } from "./output/index.js";
 
 type Parser<T> = { readonly parse: (input: unknown) => T };
 
 const invalidInput = () =>
   new CliArgumentError("Invalid container operation input.");
-
-const readInput = (tokens: readonly string[], context: CommandContext) => {
-  const parsed = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
-  requirePositionals(parsed.positionals, 0);
-  const stdin = context.io.stdin;
-  if (!parsed.flags.has("--input-stdin") || stdin === undefined)
-    throw invalidInput();
-  return recoverStdin(
-    stdin({ label: "container input", maxBytes: 8192, maxChunks: 32 }),
-    invalidInput,
-  ).pipe(Effect.flatMap((text) => decodeJsonText(text, invalidInput)));
-};
 
 const readPage = (action: "list" | "show", tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
@@ -85,14 +72,19 @@ const writeResponse = (
         message: "Container operation failed.",
         retryable: error.retryable,
       },
-      { ...context, ...recoveryFor(error.code, parameters) },
+      {
+        ...context,
+        ...(response.recovery === undefined
+          ? recoveryFor(error.code, parameters)
+          : { recovery: response.recovery }),
+      },
     );
   }
   const value = response.value;
   writeSuccess(
     { command: value.method, result: value },
-    context.json,
-    context.io,
+    context,
+    formatContainerResult,
   );
   return 0;
 };
@@ -121,88 +113,91 @@ const invoke = <TParameters, TResult extends ContainerResult>(
     });
   });
 
-// eslint-disable-next-line max-lines-per-function -- Six explicit routes bind each public SDK input schema without operation inference.
-const commandProgram = (tokens: readonly string[], context: CommandContext) => {
-  const [action, ...rest] = tokens;
-  const dependencies = context.dependencies;
-  if (action === "list")
-    return invoke(
+const reportFailure = (context: CommandContext) => (error: unknown) =>
+  Effect.sync(() =>
+    reportError(
       {
-        input: Effect.succeed(readPage(action, rest)),
-        operation: dependencies.listContainers,
-        parameters: containerListParametersSchema,
+        code:
+          error instanceof CliArgumentError
+            ? "invalid_argument"
+            : "internal_error",
+        message:
+          error instanceof CliArgumentError
+            ? error.message
+            : "Container command failed.",
+        retryable: false,
       },
       context,
-    );
-  if (action === "show")
-    return invoke(
-      {
-        input: Effect.succeed(readPage(action, rest)),
-        operation: dependencies.showContainer,
-        parameters: containerShowParametersSchema,
-      },
-      context,
-    );
-  if (action === "create-preview")
-    return invoke(
-      {
-        input: readInput(rest, context),
-        operation: dependencies.previewContainerCreate,
-        parameters: containerCreatePreviewParametersSchema,
-      },
-      context,
-    );
-  if (action === "create-confirm")
-    return invoke(
-      {
-        input: readInput(rest, context),
-        operation: dependencies.confirmContainerCreate,
-        parameters: containerCreateConfirmParametersSchema,
-      },
-      context,
-    );
-  if (action === "rename-preview")
-    return invoke(
-      {
-        input: readInput(rest, context),
-        operation: dependencies.previewContainerRename,
-        parameters: containerRenamePreviewParametersSchema,
-      },
-      context,
-    );
-  if (action === "rename-confirm")
-    return invoke(
-      {
-        input: readInput(rest, context),
-        operation: dependencies.confirmContainerRename,
-        parameters: containerRenameConfirmParametersSchema,
-      },
-      context,
-    );
-  throw unknownCommand();
-};
-
-export const runContainerCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect =>
-  commandProgram(tokens, context).pipe(
-    Effect.catch((error) =>
-      Effect.sync(() =>
-        reportError(
-          {
-            code:
-              error instanceof CliArgumentError
-                ? "invalid_argument"
-                : "internal_error",
-            message:
-              error instanceof CliArgumentError
-                ? error.message
-                : "Container command failed.",
-            retryable: false,
-          },
-          context,
-        ),
-      ),
     ),
   );
+
+const leaf =
+  (
+    program: (
+      tokens: readonly string[],
+      context: CommandContext,
+    ) => Effect.Effect<number, unknown, CliServices>,
+  ) =>
+  (tokens: readonly string[], context: CommandContext): CommandEffect =>
+    Effect.suspend(() => program(tokens, context)).pipe(
+      Effect.catch(reportFailure(context)),
+    );
+
+/** `maia container list`. */
+export const runContainerList = leaf((tokens, context) =>
+  invoke(
+    {
+      input: Effect.succeed(readPage("list", tokens)),
+      operation: context.dependencies.listContainers,
+      parameters: containerListParametersSchema,
+    },
+    context,
+  ),
+);
+
+/** `maia container show <container-id>`. */
+export const runContainerShow = leaf((tokens, context) =>
+  invoke(
+    {
+      input: Effect.succeed(readPage("show", tokens)),
+      operation: context.dependencies.showContainer,
+      parameters: containerShowParametersSchema,
+    },
+    context,
+  ),
+);
+
+/** `maia container create`: a new container after a preview. */
+export const runContainerCreate = leaf((tokens, context) =>
+  runInputTwoPhase({
+    confirm: context.dependencies.confirmContainerCreate,
+    confirmSchema: containerCreateConfirmParametersSchema,
+    context,
+    describe: (preview) =>
+      formatContainerResult({ command: preview.method, result: preview }),
+    label: "container input",
+    preview: context.dependencies.previewContainerCreate,
+    previewOnly: ["containerId"],
+    previewSchema: containerCreatePreviewParametersSchema,
+    question: "Create this container?",
+    tokens,
+    write: (result) => writeResponse(result, undefined, context),
+  }),
+);
+
+/** `maia container rename`: a new name after a preview. */
+export const runContainerRename = leaf((tokens, context) =>
+  runInputTwoPhase({
+    confirm: context.dependencies.confirmContainerRename,
+    confirmSchema: containerRenameConfirmParametersSchema,
+    context,
+    describe: (preview) =>
+      formatContainerResult({ command: preview.method, result: preview }),
+    label: "container input",
+    preview: context.dependencies.previewContainerRename,
+    previewSchema: containerRenamePreviewParametersSchema,
+    question: "Rename this container?",
+    tokens,
+    write: (result) => writeResponse(result, undefined, context),
+  }),
+);

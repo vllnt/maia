@@ -15,13 +15,6 @@ import {
 } from "@maiaos/sdk";
 
 import {
-  formatTerminalEvents,
-  formatTerminalList,
-  formatTerminalRead,
-  formatTerminalShow,
-} from "../../command-line/index.js";
-
-import {
   projectTerminalChunk,
   projectTerminalEvent,
   projectTerminalEventsResult,
@@ -30,6 +23,12 @@ import {
   projectTerminalReadResult,
   projectTerminalShowResult,
 } from "./compact-list.js";
+import {
+  formatTerminalEvents,
+  formatTerminalList,
+  formatTerminalRead,
+  formatTerminalShow,
+} from "./human.js";
 
 const recordedAt = "2026-08-11T22:00:00.000Z";
 const HARD_LIST_BYTES = 64 * 1024;
@@ -653,7 +652,7 @@ void test("prints byte-identical legacy human TSV for live rows and events", () 
   const empty = formatTerminalList(
     projectTerminalListResult(protocolList([]), "workspace_01", "human"),
   );
-  assert.equal(empty, "");
+  assert.equal(empty, "No terminals.\n");
   const one = formatTerminalList(
     projectTerminalListResult(
       protocolList([liveTerminal], "2"),

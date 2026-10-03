@@ -16,7 +16,9 @@ import {
   readExpectedRevision,
   readPageSize,
   requirePositionals,
-  unknownCommand,
+} from "../command-line/index.js";
+
+import {
   writeDispatchSettleResult,
   writeDispatchShowResult,
   writeInboxAckResult,
@@ -29,7 +31,7 @@ import {
   writeRunShowResult,
   writeTaskListResult,
   writeTaskShowResult,
-} from "../command-line/index.js";
+} from "./output/index.js";
 
 type Parsed = ReturnType<typeof parseOptions>;
 
@@ -70,18 +72,18 @@ const questionScope = (parsed: Parsed, runId: string, dispatchId: string) => ({
 const parseRunCreateScope = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--command-id"]),
+    new Set(["--command-id", "--terminal", "--workspace"]),
     new Set(["--graph-stdin"]),
   );
-  requirePositionals(parsed.positionals, 2);
+  requirePositionals(parsed.positionals, 0);
   if (!parsed.flags.has("--graph-stdin")) {
     throw new CliArgumentError("Option '--graph-stdin' is required.");
   }
-  const [workspaceId, terminalId] = parsed.positionals;
-  if (workspaceId === undefined || terminalId === undefined) {
-    throw new CliArgumentError("The Run scope is incomplete.");
-  }
-  return { parsed, terminalId, workspaceId } as const;
+  return {
+    parsed,
+    terminalId: requireOption(parsed, "--terminal"),
+    workspaceId: requireOption(parsed, "--workspace"),
+  } as const;
 };
 
 const readTaskGraph = (context: CommandContext) => {
@@ -112,7 +114,8 @@ const readTaskGraph = (context: CommandContext) => {
   );
 };
 
-const runCreate = (
+/** `maia run create --workspace <workspace-id> --terminal <terminal-id> --graph-stdin`. */
+export const runCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -128,7 +131,8 @@ const runCreate = (
     return writeRunCreateResult(result, context);
   });
 
-const runShow = (
+/** `maia run show <run-id>`. */
+export const runShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -142,7 +146,8 @@ const runShow = (
     return writeRunShowResult(result, context);
   });
 
-const runList = (
+/** `maia run list --workspace <workspace-id>`. */
+export const runList = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -174,16 +179,18 @@ const readTaskListPageSize = (value: string | undefined): number => {
   return Number(value);
 };
 
-const runTaskList = (
+/** `maia run task list --run <run-id>`. */
+export const runTaskList = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-    requirePositionals(parsed.positionals, 1);
-    const runId = parsed.positionals[0];
-    if (runId === undefined)
-      throw new CliArgumentError("The Run ID is missing.");
+    const parsed = parseOptions(
+      tokens,
+      new Set(["--after", "--limit", "--run"]),
+    );
+    requirePositionals(parsed.positionals, 0);
+    const runId = requireOption(parsed, "--run");
     const result = yield* context.dependencies.listTasks({
       afterCursor: readCursor(parsed.options.get("--after")),
       limit: readTaskListPageSize(parsed.options.get("--limit")),
@@ -192,16 +199,18 @@ const runTaskList = (
     return writeTaskListResult(result, context);
   });
 
-const runTaskShow = (
+/** `maia run task show <task-id> --run <run-id>`. */
+export const runTaskShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(tokens, new Set());
-    requirePositionals(parsed.positionals, 2);
-    const [runId, taskId] = parsed.positionals;
-    if (runId === undefined || taskId === undefined) {
-      throw new CliArgumentError("The Task show scope is incomplete.");
+    const parsed = parseOptions(tokens, new Set(["--run"]));
+    requirePositionals(parsed.positionals, 1);
+    const runId = requireOption(parsed, "--run");
+    const taskId = parsed.positionals[0];
+    if (taskId === undefined) {
+      throw new CliArgumentError("The Task ID is missing.");
     }
     const result = yield* context.dependencies.showTask({ runId, taskId });
     return writeTaskShowResult(result, context);
@@ -219,19 +228,24 @@ const inboxOwner = (parsed: Parsed, runId: string) => {
   return { id, kind } as const;
 };
 
-const inboxCheck = (
+/** `maia run inbox check --run <run-id>`. */
+export const runInboxCheck = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(
       tokens,
-      new Set(["--coordinator-epoch", "--limit", "--owner", "--owner-id"]),
+      new Set([
+        "--coordinator-epoch",
+        "--limit",
+        "--owner",
+        "--owner-id",
+        "--run",
+      ]),
     );
-    requirePositionals(parsed.positionals, 1);
-    const runId = parsed.positionals[0];
-    if (runId === undefined)
-      throw new CliArgumentError("The Run ID is missing.");
+    requirePositionals(parsed.positionals, 0);
+    const runId = requireOption(parsed, "--run");
     const limitValue = parsed.options.get("--limit") ?? "8";
     if (!/^(?:[1-9]|1[0-6])$/u.test(limitValue)) {
       throw new CliArgumentError("Option '--limit' must be from 1 to 16.");
@@ -248,25 +262,27 @@ const inboxCheck = (
 const inboxAckOptions = new Set([
   "--command-id",
   "--coordinator-epoch",
-  "--delivery-id",
   "--expected-mailbox-revision",
   "--owner",
   "--owner-id",
+  "--run",
 ]);
 
-const inboxAck = (
+/** `maia run inbox ack <delivery-id> --run <run-id>`. */
+export const runInboxAck = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, inboxAckOptions);
     requirePositionals(parsed.positionals, 1);
-    const runId = parsed.positionals[0];
-    if (runId === undefined)
-      throw new CliArgumentError("The Run ID is missing.");
+    const runId = requireOption(parsed, "--run");
+    const deliveryId = parsed.positionals[0];
+    if (deliveryId === undefined)
+      throw new CliArgumentError("The delivery ID is missing.");
     const result = yield* context.dependencies.acknowledgeRunDelivery({
       coordinatorEpoch: coordinatorEpoch(parsed),
-      deliveryId: requireOption(parsed, "--delivery-id"),
+      deliveryId,
       expectedMailboxRevision: revision(parsed, "--expected-mailbox-revision"),
       owner: inboxOwner(parsed, runId),
       runId,
@@ -280,40 +296,38 @@ const questionScopeOptions = [
   "--coordinator-epoch",
   "--expected-dispatch-revision",
   "--expected-run-revision",
+  "--run",
 ] as const;
 
-const runDispatchIdentifiers = (
-  parsed: Parsed,
-  label: "Dispatch" | "Question",
-) => {
-  requirePositionals(parsed.positionals, 2);
-  const [runId, dispatchId] = parsed.positionals;
-  if (runId === undefined || dispatchId === undefined) {
-    throw new CliArgumentError(`The ${label} scope is incomplete.`);
-  }
-  return { dispatchId, runId } as const;
+/** `--run` and `--dispatch` name a question's dispatch. */
+const runDispatchIdentifiers = (parsed: Parsed) => {
+  requirePositionals(parsed.positionals, 0);
+  return {
+    dispatchId: requireOption(parsed, "--dispatch"),
+    runId: requireOption(parsed, "--run"),
+  } as const;
 };
 
+/** The question acted on, in the dispatch `--run` and `--dispatch` name. */
 const questionIdentifiers = (parsed: Parsed) => {
-  requirePositionals(parsed.positionals, 3);
-  const [runId, dispatchId, questionId] = parsed.positionals;
-  if (
-    runId === undefined ||
-    dispatchId === undefined ||
-    questionId === undefined
-  ) {
-    throw new CliArgumentError("The Question scope is incomplete.");
-  }
-  return { dispatchId, questionId, runId } as const;
+  requirePositionals(parsed.positionals, 1);
+  const questionId = parsed.positionals[0];
+  if (questionId === undefined)
+    throw new CliArgumentError("The Question ID is missing.");
+  return {
+    dispatchId: requireOption(parsed, "--dispatch"),
+    questionId,
+    runId: requireOption(parsed, "--run"),
+  } as const;
 };
 
 const parseQuestionOpen = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
-    new Set([...questionScopeOptions, "--subject"]),
+    new Set([...questionScopeOptions, "--dispatch", "--subject"]),
     new Set(["--body-stdin"]),
   );
-  const identifiers = runDispatchIdentifiers(parsed, "Question");
+  const identifiers = runDispatchIdentifiers(parsed);
   if (!parsed.flags.has("--body-stdin")) {
     throw new CliArgumentError("Option '--body-stdin' is required.");
   }
@@ -333,7 +347,8 @@ const parseQuestionOpen = (tokens: readonly string[]) => {
   return input;
 };
 
-const questionOpen = (
+/** `maia run question open --run <run-id> --dispatch <dispatch-id>`. */
+export const runQuestionOpen = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -357,7 +372,11 @@ const questionOpen = (
 const parseQuestionReply = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
-    new Set([...questionScopeOptions, "--expected-question-revision"]),
+    new Set([
+      ...questionScopeOptions,
+      "--dispatch",
+      "--expected-question-revision",
+    ]),
     new Set(["--answer-stdin"]),
   );
   const identifiers = questionIdentifiers(parsed);
@@ -381,7 +400,8 @@ const parseQuestionReply = (tokens: readonly string[]) => {
   return input;
 };
 
-const questionReply = (
+/** `maia run question reply <question-id> --run <run-id> --dispatch <dispatch-id>`. */
+export const runQuestionReply = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -402,14 +422,19 @@ const questionReply = (
     return writeQuestionReplyResult(result, context);
   });
 
-const questionCancel = (
+/** `maia run question cancel <question-id> --run <run-id> --dispatch <dispatch-id>`. */
+export const runQuestionCancel = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(
       tokens,
-      new Set([...questionScopeOptions, "--expected-question-revision"]),
+      new Set([
+        ...questionScopeOptions,
+        "--dispatch",
+        "--expected-question-revision",
+      ]),
     );
     const { dispatchId, questionId, runId } = questionIdentifiers(parsed);
     const result = yield* context.dependencies.cancelRunQuestion({
@@ -423,67 +448,33 @@ const questionCancel = (
     return writeQuestionCancelResult(result, context);
   });
 
-const runDispatchShow = (
+/** `maia run dispatch show --run <run-id>`. */
+export const runDispatchShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(tokens, new Set());
-    requirePositionals(parsed.positionals, 1);
-    const runId = parsed.positionals[0];
-    if (runId === undefined)
-      throw new CliArgumentError("The Run ID is missing.");
+    const parsed = parseOptions(tokens, new Set(["--run"]));
+    requirePositionals(parsed.positionals, 0);
+    const runId = requireOption(parsed, "--run");
     const result = yield* context.dependencies.showDispatch(runId);
     return writeDispatchShowResult(result, context);
   });
 
-const dispatchSettle = (
+/** `maia run dispatch settle-terminal <dispatch-id> --run <run-id>`. */
+export const runDispatchSettleTerminal = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(questionScopeOptions));
-    const { dispatchId, runId } = runDispatchIdentifiers(parsed, "Dispatch");
+    requirePositionals(parsed.positionals, 1);
+    const runId = requireOption(parsed, "--run");
+    const dispatchId = parsed.positionals[0];
+    if (dispatchId === undefined)
+      throw new CliArgumentError("The Dispatch ID is missing.");
     const result = yield* context.dependencies.settleRunDispatchTerminal(
       questionScope(parsed, runId, dispatchId),
     );
     return writeDispatchSettleResult(result, context);
   });
-
-const runDispatchCommand = (
-  nested: string | undefined,
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  if (nested === "show") return runDispatchShow(tokens, context);
-  if (nested === "settle-terminal") return dispatchSettle(tokens, context);
-  throw unknownCommand();
-};
-
-export const runOrchestrationCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [subcommand, nested, ...rest] = tokens;
-  if (subcommand === "create") return runCreate(tokens.slice(1), context);
-  if (subcommand === "list") return runList(tokens.slice(1), context);
-  if (subcommand === "show") return runShow(tokens.slice(1), context);
-  if (subcommand === "task" && nested === "list")
-    return runTaskList(rest, context);
-  if (subcommand === "task" && nested === "show")
-    return runTaskShow(rest, context);
-  if (subcommand === "inbox" && nested === "check")
-    return inboxCheck(rest, context);
-  if (subcommand === "inbox" && nested === "ack")
-    return inboxAck(rest, context);
-  if (subcommand === "question" && nested === "open")
-    return questionOpen(rest, context);
-  if (subcommand === "question" && nested === "reply")
-    return questionReply(rest, context);
-  if (subcommand === "question" && nested === "cancel")
-    return questionCancel(rest, context);
-  if (subcommand === "dispatch") {
-    return runDispatchCommand(nested, rest, context);
-  }
-  throw unknownCommand();
-};

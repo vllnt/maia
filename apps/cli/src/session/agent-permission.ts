@@ -3,20 +3,17 @@ import {
   agentPermissionConfirmParametersSchema,
   type AgentPermissionPreviewParameters,
   agentPermissionPreviewParametersSchema,
+  type AgentPermissionPreviewResult,
 } from "@maiaos/sdk";
-import { Effect } from "effect";
 
 import {
-  CliArgumentError,
   type CommandContext,
   type CommandEffect,
-  decodeJsonText,
-  parseOptions,
-  requirePositionals,
-  unknownCommand,
-  writeNodeResult,
+  runInputTwoPhase,
 } from "../command-line/index.js";
 import type { CliNodeOperations } from "../local-node/index.js";
+
+import { writeSessionResult } from "./output/index.js";
 
 export const makeAgentPermissionCliClient = (node: CliNodeOperations) => ({
   confirmAgentPermission: (input: AgentPermissionConfirmParameters) =>
@@ -36,83 +33,32 @@ export const makeAgentPermissionCliClient = (node: CliNodeOperations) => ({
     ),
 });
 
-type AgentPermissionStdin = NonNullable<CommandContext["io"]["stdin"]>;
-
-type AgentPermissionInvocation = {
-  readonly action: "confirm" | "preview";
-  readonly stdin: AgentPermissionStdin;
-};
-
-const requireAgentPermissionInvocation = (
+/**
+ * `maia session agent-permission set`: the Node previews the grant from
+ * `--input-stdin`, then a person confirms, or `--confirm-stdin` confirms a
+ * piped preview.
+ */
+export const runAgentPermissionSet = (
   tokens: readonly string[],
   context: CommandContext,
-): AgentPermissionInvocation => {
-  const [action, ...rest] = tokens;
-  if (action !== "preview" && action !== "confirm") throw unknownCommand();
-  const parsed = parseOptions(rest, new Set(), new Set(["--input-stdin"]));
-  requirePositionals(parsed.positionals, 0);
-  if (!parsed.flags.has("--input-stdin") || context.io.stdin === undefined)
-    throw new CliArgumentError("Bounded JSON '--input-stdin' is required.");
-  return { action, stdin: context.io.stdin };
-};
-
-const readAgentPermissionInput = (stdin: AgentPermissionStdin) =>
-  Effect.gen(function* () {
-    const text = yield* stdin({
-      label: "Agent permission input",
-      maxBytes: 8192,
-      maxChunks: 32,
-    });
-    return yield* decodeJsonText(
-      text,
-      () =>
-        new CliArgumentError(
-          "Agent permission input must be a strict JSON operation input.",
-        ),
-    );
+): CommandEffect =>
+  runInputTwoPhase({
+    confirm: context.dependencies.confirmAgentPermission,
+    confirmSchema: agentPermissionConfirmParametersSchema,
+    context,
+    describe: describePreview,
+    label: "Agent permission input",
+    preview: context.dependencies.previewAgentPermission,
+    previewSchema: agentPermissionPreviewParametersSchema,
+    question: "Grant this permission?",
+    tokens,
+    write: (result) =>
+      writeSessionResult(result, context, (value) =>
+        value.method === "session.agent-permission.preview"
+          ? { command: value.method, result: value }
+          : { command: value.method, result: value },
+      ),
   });
 
-const previewAgentPermission = (input: unknown, context: CommandContext) =>
-  Effect.gen(function* () {
-    const parameters = agentPermissionPreviewParametersSchema.safeParse(input);
-    const operation = context.dependencies.previewAgentPermission;
-    if (!parameters.success || operation === undefined)
-      throw new CliArgumentError("Invalid Agent permission preview input.");
-    const result = yield* operation(parameters.data);
-    return yield* Effect.sync(() =>
-      writeNodeResult(result, context, (value) => ({
-        command: "session.agent-permission.preview",
-        result: value,
-      })),
-    );
-  });
-
-const confirmAgentPermission = (input: unknown, context: CommandContext) =>
-  Effect.gen(function* () {
-    const parameters = agentPermissionConfirmParametersSchema.safeParse(input);
-    const operation = context.dependencies.confirmAgentPermission;
-    if (!parameters.success || operation === undefined)
-      throw new CliArgumentError(
-        "Invalid Agent permission confirmation input.",
-      );
-    const result = yield* operation(parameters.data);
-    return yield* Effect.sync(() =>
-      writeNodeResult(result, context, (value) => ({
-        command: "session.agent-permission.confirm",
-        result: value,
-      })),
-    );
-  });
-
-export const runAgentPermissionCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const { action, stdin } = requireAgentPermissionInvocation(tokens, context);
-  return Effect.gen(function* () {
-    const input = yield* readAgentPermissionInput(stdin);
-    return yield* action === "preview"
-      ? previewAgentPermission(input, context)
-      : confirmAgentPermission(input, context);
-  });
-};
+const describePreview = (preview: AgentPermissionPreviewResult): string =>
+  `Session ${preview.sessionId} in Workspace ${preview.workspaceId} may call: ${preview.operationIds.join(", ")}\nDefinition: ${preview.definitionRef.key}@${preview.definitionRef.version}\n`;

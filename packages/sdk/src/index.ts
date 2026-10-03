@@ -401,6 +401,7 @@ export type {
   ExecutionCatalogGetResult,
   ExecutionProfile,
   ExecutionProviderDescriptor,
+  FailureDetail,
   InstalledHarnessListParameters,
   InstalledHarnessListResult,
   IntegrationApplyClaudeCodeParameters,

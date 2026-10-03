@@ -10,11 +10,10 @@ import {
   type CommandEffect,
   parseOptions,
   requirePositionals,
-  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 
-import { projectReceiptListResult } from "./compact-list.js";
+import { formatReceiptList, projectReceiptListResult } from "./compact-list.js";
 
 const readReceiptListPageSize = (value: string | undefined): number => {
   if (value === undefined) return DEFAULT_RECEIPT_LIST_PAGE_SIZE;
@@ -60,7 +59,8 @@ const readReceiptListParameters = (
   };
 };
 
-const runReceiptList = (
+/** `maia receipt list`. */
+export const runReceiptList = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -68,10 +68,14 @@ const runReceiptList = (
     const result = yield* context.dependencies.listReceipts(
       readReceiptListParameters(tokens),
     );
-    return writeNodeResult(result, context, projectReceiptListResult);
+    return writeNodeResult(result, context, {
+      toResult: projectReceiptListResult,
+      toText: formatReceiptList,
+    });
   });
 
-const runReceiptShow = (
+/** `maia receipt show <command-id>`. */
+export const runReceiptShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -83,19 +87,12 @@ const runReceiptShow = (
       throw new CliArgumentError("The command identifier is missing.");
     }
     const result = yield* context.dependencies.getReceipt(commandId);
-    return writeNodeResult(result, context, (value) => ({
-      command: "receipt.show",
-      result: value,
-    }));
-  });
-
-export const runReceiptCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect =>
-  Effect.gen(function* () {
-    const [subcommand, ...rest] = tokens;
-    if (subcommand === "list") return yield* runReceiptList(rest, context);
-    if (subcommand === "show") return yield* runReceiptShow(rest, context);
-    throw unknownCommand();
+    return writeNodeResult(result, context, {
+      toResult: (value) => ({
+        command: "receipt.show" as const,
+        result: value,
+      }),
+      toText: ({ result: { receipt } }) =>
+        `${receipt.receiptId}\t${receipt.state}\t${receipt.target.type}:${receipt.target.id}\n`,
+    });
   });

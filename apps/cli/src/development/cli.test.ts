@@ -29,7 +29,12 @@ void test("runs the product CLI with the package manifest version when executed 
   assert.equal(result.stderr, "");
   assert.deepEqual(JSON.parse(result.stdout), {
     ok: true,
-    result: { command: "version", name: "maia", version: PACKAGE_VERSION },
+    result: {
+      command: "version",
+      name: "maia",
+      protocol: "maia.protocol/v1alpha1",
+      version: PACKAGE_VERSION,
+    },
   });
 });
 

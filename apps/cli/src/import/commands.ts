@@ -4,17 +4,16 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  parseOptions,
+  readTwoPhaseMode,
   reportError,
-  unknownCommand,
+  requirePositionals,
+  runTwoPhase,
+  TWO_PHASE_FLAGS,
 } from "../command-line/index.js";
 import type { CliNodeResult } from "../local-node/index.js";
 
-import {
-  readAdopt,
-  readAdoptPreviewId,
-  readHistory,
-  readScan,
-} from "./input.js";
+import { readAdopt, readHistory, readScan } from "./input.js";
 import {
   formatAdoptConfirm,
   formatAdoptPreview,
@@ -53,16 +52,6 @@ const required = <TName extends keyof Dependencies>(
   return operation === undefined ? missingClient() : Effect.succeed(operation);
 };
 
-const runScan = (tokens: readonly string[], context: CommandContext) =>
-  Effect.gen(function* () {
-    const input = readScan(tokens);
-    const list = yield* required(context, "listDiscoveredSessions");
-    return write(yield* list(input), context, {
-      command: "discovery.sessions.list",
-      format: formatScan,
-    });
-  });
-
 const failed = (context: CommandContext) => (error: unknown) =>
   Effect.sync(() =>
     reportError(
@@ -82,19 +71,24 @@ const failed = (context: CommandContext) => (error: unknown) =>
   );
 
 /** `maia import scan`. */
-export const runImportCommand = (
+export const runScan = (
   tokens: readonly string[],
   context: CommandContext,
-): CommandEffect => {
-  const [action, ...rest] = tokens;
-  const program = Effect.suspend(() => {
-    if (action === "scan") return runScan(rest, context);
-    return Effect.fail(unknownCommand());
-  });
-  return program.pipe(Effect.catch(failed(context)));
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = readScan(tokens);
+    const list = yield* required(context, "listDiscoveredSessions");
+    return write(yield* list(input), context, {
+      command: "discovery.sessions.list",
+      format: formatScan,
+    });
+  }).pipe(Effect.catch(failed(context)));
 
-const runHistory = (tokens: readonly string[], context: CommandContext) =>
+/** `maia session history read <session-id|claude:<id>|codex:<id>>`. */
+export const runHistoryRead = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
   Effect.gen(function* () {
     const input = readHistory(tokens);
     const read = yield* required(context, "readSessionHistory");
@@ -102,41 +96,59 @@ const runHistory = (tokens: readonly string[], context: CommandContext) =>
       command: "session.history.read",
       format: formatHistory,
     });
-  });
+  }).pipe(Effect.catch(failed(context)));
 
-const runAdoptConfirm = (tokens: readonly string[], context: CommandContext) =>
-  Effect.gen(function* () {
-    const previewId = readAdoptPreviewId(tokens);
-    const confirm = yield* required(context, "confirmSessionAdopt");
-    return write(yield* confirm(previewId), context, {
-      command: "session.adopt.confirm",
-      format: formatAdoptConfirm,
-    });
-  });
-
-const runAdopt = (tokens: readonly string[], context: CommandContext) =>
-  Effect.gen(function* () {
-    const input = readAdopt(tokens);
-    const preview = yield* required(context, "previewSessionAdopt");
-    return write(yield* preview(input), context, {
-      command: "session.adopt.preview",
-      format: formatAdoptPreview,
-    });
-  });
-
-const sessionCommand = (subcommand: SessionDiscoverySubcommand) => {
-  if (subcommand === "adopt") return runAdopt;
-  return subcommand === "history" ? runHistory : runAdoptConfirm;
+const previewIdOf = (preview: object): string => {
+  const previewId: unknown = Reflect.get(preview, "previewId");
+  if (typeof previewId !== "string" || !previewId.startsWith("adopt_"))
+    throw new CliArgumentError(
+      "The piped preview is invalid; pipe the output of 'maia --json session adopt … --dry-run'.",
+    );
+  return previewId;
 };
 
-export type SessionDiscoverySubcommand = "adopt" | "adopt-confirm" | "history";
+/** The adopt leaf's options and how it confirms; a piped confirmation takes no session. */
+const readAdoptMode = (tokens: readonly string[], context: CommandContext) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--workspace"]),
+    new Set(["--attest-ended", ...TWO_PHASE_FLAGS]),
+  );
+  const mode = readTwoPhaseMode(parsed.flags, context);
+  if (mode === "confirm-stdin") requirePositionals(parsed.positionals, 0);
+  return { mode, parsed };
+};
 
-/** `maia session history|adopt|adopt-confirm`, loaded on first use. */
-export const runSessionDiscoveryCommand = (
-  subcommand: SessionDiscoverySubcommand,
+/**
+ * `maia session adopt`: the Node previews the adoption, then a person
+ * confirms at the terminal, or `--confirm-stdin` confirms a piped preview.
+ */
+export const runAdopt = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
-  Effect.suspend(() => sessionCommand(subcommand)(tokens, context)).pipe(
-    Effect.catch(failed(context)),
-  );
+  Effect.gen(function* () {
+    const { mode, parsed } = readAdoptMode(tokens, context);
+    const previewSessionAdopt = yield* required(context, "previewSessionAdopt");
+    const confirmSessionAdopt = yield* required(context, "confirmSessionAdopt");
+    return yield* runTwoPhase({
+      confirm: (preview) =>
+        Effect.suspend(() => confirmSessionAdopt(previewIdOf(preview))),
+      context,
+      describe: formatAdoptPreview,
+      mode,
+      preview: () =>
+        Effect.suspend(() => previewSessionAdopt(readAdopt(parsed))),
+      question: "Adopt this session?",
+      writeConfirm: (result) =>
+        write(result, context, {
+          command: "session.adopt.confirm",
+          format: formatAdoptConfirm,
+        }),
+      writePreview: (result) =>
+        write(result, context, {
+          command: "session.adopt.preview",
+          format: formatAdoptPreview,
+        }),
+    });
+  }).pipe(Effect.catch(failed(context)));

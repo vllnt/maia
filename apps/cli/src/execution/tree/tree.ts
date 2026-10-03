@@ -1,0 +1,140 @@
+import type { TreeFragment } from "../../command-tree/index.js";
+
+const execution = () => import("../../project-workspace/index.js");
+const relocation = () => import("../index.js");
+
+/** Execution environments, worktrees, placements and relocations. */
+export const EXECUTION_TREE: TreeFragment = {
+  groups: [
+    ["execution", "Execution environments, worktrees and placements."],
+    ["execution catalog", "The execution environments this Node offers."],
+    ["execution command", "Commands in an execution instance."],
+    ["execution file", "Files in an execution instance."],
+    ["execution checkpoint", "Execution checkpoints."],
+    ["execution worktree", "Project worktrees."],
+    ["execution worktree remove", "Reviewed worktree removal."],
+    ["execution placement", "Where Sessions and attempts run."],
+    ["execution relocation", "Move a Session to another placement."],
+  ],
+  leaves: [
+    [
+      "execution catalog show",
+      1,
+      "execution.catalog.get",
+      "List the execution environments this Node offers.",
+      { run: [execution, "runExecutionCatalogShow"] },
+    ],
+    [
+      "execution command run <instance-id> --expected-revision <revision> [--command-id <id>] -- <absolute-executable> [arguments...]",
+      1,
+      "execution.command.run",
+      "Run one command in an execution instance.",
+      { run: [execution, "runExecutionCommandRun"] },
+    ],
+    [
+      "execution file read <instance-id> <relative-path> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "execution.file.read",
+      "Read one file from an execution instance.",
+      { run: [execution, "runExecutionFileRead"] },
+    ],
+    [
+      "execution checkpoint create --instance <instance-id> --expected-instance-revision <revision> [--command-id <id>]",
+      1,
+      "execution.checkpoint.create",
+      "Checkpoint an execution instance.",
+      { run: [execution, "runExecutionCheckpointCreate"] },
+    ],
+    [
+      "execution checkpoint show <checkpoint-id>",
+      1,
+      "execution.checkpoint.show",
+      "Show one execution checkpoint.",
+      { run: [execution, "runExecutionCheckpointShow"] },
+    ],
+    [
+      "execution worktree create --project <project-id> --repository <repository-id> --base <base-revision> --expected-project-revision <revision> [--command-id <id>]",
+      1,
+      "execution.worktree.create",
+      "Create a Git worktree for a Project repository.",
+      { run: [execution, "runExecutionWorktreeCreate"] },
+    ],
+    [
+      "execution worktree import <root-path> --project <project-id> --repository <repository-id> --expected-project-revision <revision> [--command-id <id>]",
+      1,
+      "execution.worktree.import",
+      "Import an existing worktree into a Project.",
+      { run: [execution, "runExecutionWorktreeImport"] },
+    ],
+    [
+      "execution worktree status <workspace-id>",
+      1,
+      "execution.worktree.status",
+      "Show a worktree's status.",
+      { run: [execution, "runExecutionWorktreeStatus"] },
+    ],
+    [
+      "execution worktree reconcile <operation-id> --expected-operation-revision <revision> [--command-id <id>]",
+      1,
+      "execution.worktree.reconcile",
+      "Finish an interrupted worktree operation.",
+      { run: [execution, "runExecutionWorktreeReconcile"] },
+    ],
+    [
+      "execution worktree remove plan <workspace-id>",
+      1,
+      "execution.worktree.remove.plan",
+      "Plan the removal of a worktree.",
+      { run: [execution, "runExecutionWorktreeRemovePlan"] },
+    ],
+    [
+      "execution worktree remove apply <workspace-id> --plan <plan-id> --plan-digest <digest> --expected-workspace-revision <revision> [--command-id <id>]",
+      1,
+      "execution.worktree.remove.apply",
+      "Remove a worktree with a reviewed plan.",
+      { run: [execution, "runExecutionWorktreeRemoveApply"] },
+    ],
+    [
+      "execution placement create (--session <session-id> --expected-session-revision <revision> | --attempt <attempt-id> --run <run-id> --task <task-id> --expected-attempt-revision <revision>) --instance <instance-id> --expected-workspace-revision <revision> --expected-instance-revision <revision> [--command-id <id>]",
+      1,
+      "execution.placement.create",
+      "Place a Session or run attempt on an execution instance.",
+      { run: [execution, "runExecutionPlacementCreate"] },
+    ],
+    [
+      "execution placement show (--session <session-id> | --attempt <attempt-id>)",
+      1,
+      "execution.placement.show",
+      "Show where a Session or run attempt is placed.",
+      { run: [execution, "runExecutionPlacementShow"] },
+    ],
+    [
+      "execution relocation plan <session-id> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch>",
+      1,
+      "execution.relocation.plan",
+      "Plan moving a Session to another placement.",
+      { run: [relocation, "runRelocationPlan"] },
+    ],
+    [
+      "execution relocation apply <session-id> --plan <plan-id> --plan-digest <digest> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch> [--command-id <id>]",
+      1,
+      "execution.relocation.apply",
+      "Move a Session with a reviewed plan.",
+      { run: [relocation, "runRelocationApply"] },
+    ],
+    [
+      "execution relocation show <relocation-id>",
+      1,
+      "execution.relocation.show",
+      "Show one relocation.",
+      { run: [relocation, "runRelocationShow"] },
+    ],
+    [
+      "execution relocation reconcile <relocation-id> --expected-operation-revision <revision> [--command-id <id>]",
+      1,
+      "execution.relocation.reconcile",
+      "Finish an interrupted relocation.",
+      { run: [relocation, "runRelocationReconcile"] },
+    ],
+  ],
+};

@@ -7,12 +7,13 @@ export {
   type ParsedOptions,
   parseOptions,
   readCursor,
+  readDuration,
   readExpectedRevision,
+  readGlobalValue,
   readPageSize,
   readRevisionOption,
   requireNoArguments,
   requirePositionals,
-  takeGlobalOption,
   unknownCommand,
 } from "./arguments.js";
 export {

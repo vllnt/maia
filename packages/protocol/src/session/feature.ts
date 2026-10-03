@@ -21,7 +21,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session create (<workspace-id> | --workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>] [--message <text> | --prompt-stdin | --from-file <path>]",
+      cli: true,
       coordinator: {
         description:
           'Create a Session in a Workspace. Set executor ("codex-cli" or "claude-code") to let the Node pick the account with the most usage left, or connectionId to bind one account; a gateway connectionId also needs executor and may take a model; expectedRevision is "0". Without worktree the worker only reads the Workspace; with worktree.baseRef (a branch, tag or commit) it codes in its own new worktree on branch maia/<workspace-id>. Choose a unique commandId and reuse it to retry. The result\'s session.id is the sessionId the other Session tools take.',
@@ -49,7 +49,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session start <session-id> --expected-revision <revision> [--command-id <id>] [--wait]",
+      cli: true,
       coordinator: {
         description:
           "Admit a created Session for launch at its current revision. The receipt confirms admission only; poll session_show until the state is running, which also returns the revision turn_send needs. Fails as saturated when the Node, the account slots or its limit window are full.",
@@ -77,7 +77,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session stop <session-id> --expected-revision <revision> [--command-id <id>]",
+      cli: true,
       coordinator: {
         description:
           "Stop a Session at its current revision: queued turns fail, a running turn settles outcome-unknown, and the Session keeps its vendor thread for resume.",
@@ -105,7 +105,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session resume <session-id> --expected-revision <revision> [--command-id <id>]",
+      cli: true,
       coordinator: {
         description:
           "Resume a stopped or failed Session at its current revision, on its recorded vendor thread when it has one.",
@@ -133,7 +133,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session archive <session-id> --expected-revision <revision> [--command-id <id>]",
+      cli: true,
       coordinator: {
         description:
           "Archive a coding Session at its current revision: stop it, commit any uncommitted work to its branch (kept) and remove its worktree after a delay. Merging, rebasing and pull requests stay with a person.",
@@ -161,7 +161,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session diff <session-id> [--stat]",
+      cli: true,
       coordinator: {
         description:
           "Show what a coding Session changed against its base revision: each file with its line counts and, unless stat is true, the patch (truncated past 48 KiB).",
@@ -189,7 +189,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session observe [<session-id>...] [--stall-after <10..86400 seconds>]",
+      cli: true,
       coordinator: {
         description:
           "Live runtime view of running Sessions (or the listed ones): running turn and elapsed time, activity, idle time, process usage and health (idle, working, stalled).",
@@ -217,7 +217,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] session events <session-id> [--limit <1..32>] [--after <session-cursor>]",
+      cli: true,
       coordinator: {
         description:
           'Durable Session history, up to 32 events per page. First page: afterSessionCursor "0"; next page: nextSessionCursor.',
@@ -245,7 +245,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "message", "receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] turn send <session-id> --prompt-stdin --expected-revision <revision> [--command-id <id>]",
+      cli: true,
       coordinator: {
         description:
           "Send one text prompt to a running Session at its current revision (session_show, or the sessionRevision of its newest turn); the turn queues behind any running turn. A stale revision fails with a message naming the current one.",
@@ -273,7 +273,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] turn wait <turn-id>... [--any] [--timeout <1..86400 seconds>]",
+      cli: true,
       coordinator: {
         description:
           "Hold up to waitMilliseconds (at most 4000, so one call stays inside the 5-second request deadline) until all (mode all) or any (mode any) listed turns settle; call again to keep waiting.",
@@ -301,7 +301,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] turn show <turn-id> [--include-content]",
+      cli: true,
       coordinator: {
         description:
           "Show one turn: state, revision, failure reason and, once completed, the response text.",
@@ -329,7 +329,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] turn interrupt <turn-id> --expected-revision <revision> [--command-id <id>]",
+      cli: true,
       coordinator: {
         description:
           "Interrupt a running turn at its Session's current revision (session_show, or turn_show's sessionRevision when it is the Session's newest turn). A stale revision fails with a message naming the current one.",

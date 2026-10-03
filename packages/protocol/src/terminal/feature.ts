@@ -24,7 +24,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal create <workspace-id> [--interactive --columns <2..500> --rows <2..300>] [--command-id <id>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -47,7 +47,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -70,7 +70,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal show <terminal-id>",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -93,7 +93,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal events <terminal-id> [--limit <1..32>] [--after <terminal-cursor>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -116,7 +116,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal read <terminal-id> [--limit <1..8>] [--after <chunk-cursor>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -139,7 +139,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal controller request <terminal-id> --terminal-generation <1..65535> --lease-ms <1000..30000> [--command-id <id>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -162,7 +162,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal controller request show <terminal-id> <controller-request-id> --terminal-generation <1..65535>",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -185,7 +185,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal controller acquire <terminal-id> <controller-request-id> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -208,7 +208,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal controller release <terminal-id> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -231,7 +231,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal input write <terminal-id> --input-stdin --input-id <id> --input-sequence <1..2147483647> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -254,7 +254,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal resize <terminal-id> --columns <2..500> --rows <2..300> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -277,7 +277,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal signal <terminal-id> --signal <hangup|interrupt|terminate> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -300,7 +300,7 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] terminal close <terminal-id> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,

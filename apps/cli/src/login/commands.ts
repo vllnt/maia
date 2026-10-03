@@ -20,6 +20,7 @@ import { listAgentProviders, signInAgentProvider } from "./agent-provider.js";
 import { loginFailureMessage } from "./failure.js";
 import { gatewayLogin } from "./gateway.js";
 import { runLoginMenu } from "./menu.js";
+import { formatLoginList } from "./output/index.js";
 import {
   signInHere,
   signInThroughNode,
@@ -58,8 +59,8 @@ const listLogins = (context: CommandContext) =>
             .map((item) => item.id),
           command: "login.list",
         },
-        context.json,
-        context.io,
+        context,
+        formatLoginList,
       );
       return 0;
     }),
@@ -116,8 +117,8 @@ const providerLogin = (tokens: readonly string[], context: CommandContext) =>
     Effect.map((provider) => {
       writeSuccess(
         { command: "login", providerId: provider.id },
-        context.json,
-        context.io,
+        context,
+        ({ providerId }) => `${providerId} stored in Maia auth.json\n`,
       );
       return 0;
     }),
@@ -184,7 +185,7 @@ const reportFailure = (error: unknown, context: CommandContext): number => {
  * use, and the Maia agent's model providers through Pi (one credential per
  * provider).
  */
-export const runLoginCommand = (
+export const runLogin = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -193,3 +194,9 @@ export const runLoginCommand = (
       Effect.sync(() => reportFailure(error, context)),
     ),
   );
+
+/** `maia login gateway`: an AI gateway any worker can use. */
+export const runLoginGateway = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => runLogin(["gateway", ...tokens], context);

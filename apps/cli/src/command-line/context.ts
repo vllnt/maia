@@ -87,16 +87,19 @@ import type {
 import type * as Crypto from "effect/Crypto";
 import type * as Effect from "effect/Effect";
 
-import type { ApprovalCliDependencies } from "../approval/index.js";
 import type {
   ConnectionCliDependencies,
   VendorLogin,
 } from "../connection/index.js";
 import type { ContainerCliDependencies } from "../container/index.js";
+import type {
+  ApplyExecutionRelocationInput,
+  PlanExecutionRelocationInput,
+  ReconcileExecutionRelocationInput,
+} from "../execution/index.js";
 import type { HoldCliDependencies } from "../hold/index.js";
 import type { DiscoveryCliDependencies } from "../import/index.js";
 import type { IntegrationCliDependencies } from "../integration/index.js";
-import type { InteractionCliDependencies } from "../interaction/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
 import type { AgentProviderAccess } from "../login/index.js";
 import type { McpCliDependencies } from "../mcp/index.js";
@@ -123,28 +126,27 @@ import type {
 } from "../project-workspace/index.js";
 import type { RemoteNodeCliDependencies } from "../remote-node/index.js";
 import type { RunLedgerCliDependencies } from "../run-ledger/index.js";
+import type { ApprovalCliDependencies } from "../session/approval/index.js";
 import type {
-  ApplyExecutionRelocationInput,
   ArchiveSessionInput,
   AttachSessionInput,
   CreateSessionInput,
   DiffSessionInput,
   ListSessionsInput,
   makeSessionClient,
-  PlanExecutionRelocationInput,
-  ReconcileExecutionRelocationInput,
   SessionAttachStream,
   StartSessionInput,
 } from "../session/index.js";
-import type {
-  CreateTerminalInput,
-  makeTerminalClient,
-} from "../terminal/index.js";
+import type { InteractionCliDependencies } from "../session/interaction/index.js";
 import type {
   InterruptTurnInput,
   SendTurnInput,
   WaitTurnsInput,
-} from "../turn/index.js";
+} from "../session/turn/index.js";
+import type {
+  CreateTerminalInput,
+  makeTerminalClient,
+} from "../terminal/index.js";
 
 import type { CliArgumentError } from "./input/index.js";
 import type { CliIo } from "./output.js";

@@ -12,8 +12,6 @@ import {
   type CommandEffect,
   parseOptions,
   requirePositionals,
-  unknownCommand,
-  writeNodeResult,
 } from "../command-line/index.js";
 
 import {
@@ -26,6 +24,7 @@ import {
   readTerminalRows,
   terminalControllerFenceOptionNames,
 } from "./arguments.js";
+import { writeTerminalResult } from "./output/index.js";
 
 const optionNames = (...additional: readonly string[]): ReadonlySet<string> =>
   new Set([...terminalControllerFenceOptionNames, ...additional]);
@@ -33,6 +32,15 @@ const optionNames = (...additional: readonly string[]): ReadonlySet<string> =>
 const commandId = (options: ReadonlyMap<string, string>) => {
   const value = options.get("--command-id");
   return value === undefined ? {} : { commandId: value };
+};
+
+const requiredTerminalOption = (
+  options: ReadonlyMap<string, string>,
+): string => {
+  const terminalId = options.get("--terminal");
+  if (terminalId === undefined)
+    throw new CliArgumentError("Option '--terminal' is required.");
+  return terminalId;
 };
 
 const requiredTerminalId = (positionals: readonly string[]): string => {
@@ -43,15 +51,19 @@ const requiredTerminalId = (positionals: readonly string[]): string => {
   return terminalId;
 };
 
-const runControllerRequestShow = (
+/** `maia terminal controller request show <request-id> --terminal <terminal-id>`. */
+export const runControllerRequestShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(tokens, new Set(["--terminal-generation"]));
-    requirePositionals(parsed.positionals, 2);
-    const terminalId = requiredTerminalId(parsed.positionals);
-    const controllerRequestId = parsed.positionals[1];
+    const parsed = parseOptions(
+      tokens,
+      new Set(["--terminal", "--terminal-generation"]),
+    );
+    requirePositionals(parsed.positionals, 1);
+    const terminalId = requiredTerminalOption(parsed.options);
+    const controllerRequestId = parsed.positionals[0];
     if (controllerRequestId === undefined) {
       throw new CliArgumentError(
         "The controller request identifier is missing.",
@@ -62,32 +74,36 @@ const runControllerRequestShow = (
       terminalGeneration: readTerminalGeneration(parsed),
       terminalId,
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeTerminalResult(result, context, (value) => ({
       command: "terminal.controller.request.show",
       result: value,
     }));
   });
 
-const runControllerRequest = (
+/** `maia terminal controller request create --terminal <terminal-id>`. */
+export const runControllerRequestCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    if (tokens[0] === "show")
-      return yield* runControllerRequestShow(tokens.slice(1), context);
     const parsed = parseOptions(
       tokens,
-      new Set(["--command-id", "--lease-ms", "--terminal-generation"]),
+      new Set([
+        "--command-id",
+        "--lease-ms",
+        "--terminal",
+        "--terminal-generation",
+      ]),
     );
-    requirePositionals(parsed.positionals, 1);
-    const terminalId = requiredTerminalId(parsed.positionals);
+    requirePositionals(parsed.positionals, 0);
+    const terminalId = requiredTerminalOption(parsed.options);
     const result = yield* context.dependencies.requestTerminalController({
       ...commandId(parsed.options),
       requestedLeaseDurationMs: readTerminalLeaseDuration(parsed),
       terminalGeneration: readTerminalGeneration(parsed),
       terminalId,
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeTerminalResult(result, context, (value) => ({
       command: "terminal.controller.request",
       result: value,
     }));
@@ -96,11 +112,16 @@ const runControllerRequest = (
 const readControllerAcquireInput = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--command-id", "--expected-revision", "--terminal-generation"]),
+    new Set([
+      "--command-id",
+      "--expected-revision",
+      "--request",
+      "--terminal-generation",
+    ]),
   );
-  requirePositionals(parsed.positionals, 2);
+  requirePositionals(parsed.positionals, 1);
   const terminalId = requiredTerminalId(parsed.positionals);
-  const controllerRequestId = parsed.positionals[1];
+  const controllerRequestId = parsed.options.get("--request");
   if (controllerRequestId === undefined) {
     throw new CliArgumentError("The controller request identifier is missing.");
   }
@@ -129,7 +150,8 @@ const requireAdmittedTerminalWriteScope = (scope: TerminalWriteScope): void => {
   }
 };
 
-const runControllerAcquire = (
+/** Takes control of a terminal with a granted controller request. */
+export const runControllerAcquire = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -137,7 +159,7 @@ const runControllerAcquire = (
     const result = yield* context.dependencies.acquireTerminalController(
       readControllerAcquireInput(tokens),
     );
-    return writeNodeResult(result, context, (value) => ({
+    return writeTerminalResult(result, context, (value) => ({
       command: "terminal.controller.acquire",
       result: value,
     }));
@@ -175,7 +197,8 @@ const readTerminalWriteScope = (
   return scope;
 };
 
-const runControllerRelease = (
+/** `maia terminal controller release <terminal-id>`. */
+export const runControllerRelease = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -187,22 +210,11 @@ const runControllerRelease = (
       ...commandId(parsed.options),
       ...readTerminalControllerFence(parsed, terminalId),
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeTerminalResult(result, context, (value) => ({
       command: "terminal.controller.release",
       result: value,
     }));
   });
-
-export const runTerminalControllerCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [subcommand, ...rest] = tokens;
-  if (subcommand === "acquire") return runControllerAcquire(rest, context);
-  if (subcommand === "release") return runControllerRelease(rest, context);
-  if (subcommand === "request") return runControllerRequest(rest, context);
-  throw unknownCommand();
-};
 
 const readTerminalInput = (
   context: CommandContext,
@@ -217,16 +229,13 @@ const readTerminalInput = (
   });
 };
 
-export const runTerminalInputCommand = (
+/** `maia terminal input write <terminal-id> --input-stdin`. */
+export const runTerminalInputWrite = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const [subcommand, ...rest] = tokens;
-    if (subcommand !== "write") {
-      throw unknownCommand();
-    }
-    const scope = readTerminalWriteScope(rest);
+    const scope = readTerminalWriteScope(tokens);
     const input = yield* readTerminalInput(context);
     if (input.length === 0) {
       throw new CliArgumentError("Terminal input must not be empty.");
@@ -235,7 +244,7 @@ export const runTerminalInputCommand = (
       ...scope,
       bytesBase64: Buffer.from(input, "utf8").toString("base64"),
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeTerminalResult(result, context, (value) => ({
       command: "terminal.input.write",
       result: value,
     }));
@@ -274,7 +283,7 @@ export const runTerminalResize = (
       columns: readTerminalColumns(parsed.options.get("--columns")),
       rows: readTerminalRows(parsed.options.get("--rows")),
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeTerminalResult(result, context, (value) => ({
       command: "terminal.resize",
       result: value,
     }));
@@ -288,7 +297,7 @@ export const runTerminalSignal = (
     const result = yield* context.dependencies.signalTerminal(
       readTerminalSignalInput(tokens),
     );
-    return writeNodeResult(result, context, (value) => ({
+    return writeTerminalResult(result, context, (value) => ({
       command: "terminal.signal",
       result: value,
     }));
@@ -306,7 +315,7 @@ export const runTerminalClose = (
       ...commandId(parsed.options),
       ...readTerminalControllerFence(parsed, terminalId),
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeTerminalResult(result, context, (value) => ({
       command: "terminal.close",
       result: value,
     }));

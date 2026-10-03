@@ -21,7 +21,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] connection detect",
+      cli: true,
       coordinator: {
         description:
           "Detect the installed Claude Code and Codex CLIs on this Node: binary path and version, sign-in kind (vendor-login, custom-endpoint with its host, none or unknown), the system-default account and whether the executable is approved. Reads nothing secret; a person runs maia setup to use them.",
@@ -49,7 +49,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
-      cli: "maia [--json] [--profile <name>] setup [--max-sessions <1..16>] [--yes] [--command-id <id>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -72,7 +72,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] setup [--max-sessions <1..16>] [--yes] [--command-id <id>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
@@ -95,7 +95,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] connection list [--limit <1..100>] [--after <cursor>]",
+      cli: true,
       coordinator: {
         description:
           'List accounts (Connections): claude-code and codex-cli worker accounts and AI gateways (executor "gateway"), with state, slot cap and limitedUntil. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.',
@@ -123,7 +123,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] connection usage <connection-id> [--refresh]",
+      cli: true,
       coordinator: {
         description:
           "Show an account's usage: 5-hour and weekly windows (usedPercent, resetsAt), plan, and reset credits. Set refresh to read the vendor now.",
@@ -151,7 +151,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] connection show <connection-id>",
+      cli: true,
       coordinator: {
         description: "Show one account (Connection).",
         destructive: false,
@@ -178,7 +178,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] connection models <connection-id>",
+      cli: true,
       coordinator: {
         description:
           "List the models a gateway Connection serves, read from the gateway now. Pass an id as model to session_create with that connectionId.",

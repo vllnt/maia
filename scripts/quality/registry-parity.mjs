@@ -64,8 +64,10 @@ const SOURCE_PATHS = {
   voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
 
-/** The command tree's feature fragments: every CLI usage, authored once. */
-const TREE_SOURCE_DIRECTORY = "apps/cli/src/command-tree/features";
+/** The CLI source root; each feature's fragment is its `tree/tree.ts`. */
+const TREE_SOURCE_DIRECTORY = "apps/cli/src";
+/** The fragment of the CLI's local commands, beside the tree itself. */
+const LOCAL_TREE_SOURCE = "apps/cli/src/command-tree/local.ts";
 
 /** Every compile-time feature descriptor source of the protocol registry. */
 const FEATURE_SOURCE_PATHS = [
@@ -227,13 +229,15 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 
 /**
  * @typedef {Readonly<{
- *   cli: string | false;
+ *   cli: boolean;
+ *   commandId: boolean;
  *   coordinator: boolean;
  *   desktop: string | false;
  *   method: string;
  *   mobile: string | false;
  *   nodeHandler: string;
  *   releaseQualified: boolean;
+ *   revisionGuard: boolean;
  *   risk: string;
  *   sdkClient: string;
  *   sdkOperation: string;
@@ -465,17 +469,11 @@ export const parseContractMethods = (source) =>
   quotedMatches(source, /LocalNodeRequest<\s*"([a-z][a-z0-9.-]*)"/gu);
 
 /**
- * A tree usage in its historical form, with the global options each family
- * admitted; the CLI's `legacyUsage` applies the same rule.
+ * A tree usage as a person types it; the global options are the same for
+ * every command, so no usage repeats them.
  * @param {string} usage
  */
-export const legacyUsage = (usage) => {
-  const root = usage.split(" ")[0];
-  if (root === "agent") return `maia ${usage}`;
-  if (root === "recovery" || root === "version" || root === "help")
-    return `maia [--json] ${usage}`;
-  return `maia [--json] [--profile <name>] ${usage}`;
-};
+export const legacyUsage = (usage) => `maia ${usage}`;
 
 /**
  * @typedef {Readonly<{
@@ -682,7 +680,8 @@ const parseFeatureCoordinatorProjection = (source) => {
  * @returns {false | Pick<FeatureOperation, "cli" | "coordinator" | "desktop" | "mobile" | "voice">}
  */
 const parseFeatureProjections = (source) => {
-  const cli = parseFeatureProjection(source, "cli");
+  const cliValue = /\bcli:\s*(true|false)\b/u.exec(source)?.[1];
+  const cli = cliValue === undefined ? undefined : cliValue === "true";
   const coordinator = parseFeatureCoordinatorProjection(source);
   const desktop = parseFeatureProjection(source, "desktop");
   const mobile = parseFeatureProjection(source, "mobile");
@@ -751,9 +750,11 @@ const parseFeatureOperation = (method, source) => {
   return [
     {
       ...projections,
+      commandId: /\bidempotency:\s*"command-id"/u.test(source),
       method,
       nodeHandler: fields.nodeHandler,
       releaseQualified: fields.releaseQualified === "true",
+      revisionGuard: /\brevisionGuard:\s*true\b/u.test(source),
       risk: fields.risk,
       sdkClient: fields.sdkClient,
       sdkOperation: fields.sdkOperation,
@@ -956,11 +957,12 @@ const buildHelpOnlyCase = (help) => ({
 
 /** @param {string} usage */
 const isHelpOnlyUsage = (usage) =>
-  usage === "maia [--json] version" ||
-  usage.startsWith("maia [--json] help") ||
-  usage === "maia [--json] recovery" ||
-  usage === "maia [--json] [--profile <name>] mcp [--worker]" ||
-  usage.startsWith("maia [--json] [--profile <name>] login") ||
+  usage === "maia version" ||
+  usage.startsWith("maia help") ||
+  usage === "maia doctor" ||
+  usage.startsWith("maia completion") ||
+  usage === "maia mcp [--worker]" ||
+  usage.startsWith("maia login") ||
   usage.startsWith("maia agent");
 
 /** @param {ReadonlyArray<string>} left @param {ReadonlyArray<string>} right */
@@ -1100,16 +1102,14 @@ const CALLABLE_CLI_CLASSIFICATIONS = new Set([
 
 /** @param {FeatureOperation} operation @param {InventoryRow | undefined} inventory */
 const featureCliClassificationMatches = (operation, inventory) =>
-  operation.cli === false
-    ? inventory?.classification ===
-      "internal_test_only_source_candidate_release_disabled"
-    : CALLABLE_CLI_CLASSIFICATIONS.has(inventory?.classification ?? "");
+  operation.cli
+    ? CALLABLE_CLI_CLASSIFICATIONS.has(inventory?.classification ?? "")
+    : inventory?.classification ===
+      "internal_test_only_source_candidate_release_disabled";
 
 /** @param {FeatureOperation} operation @param {InventoryRow | undefined} inventory */
 const featureCliProjectionMatches = (operation, inventory) =>
-  operation.cli === false
-    ? inventory?.usage === false
-    : inventory?.usage === operation.cli;
+  operation.cli ? inventory?.usage !== false : inventory?.usage === false;
 
 /**
  * @param {Readonly<{
@@ -1260,8 +1260,46 @@ const inspectCatalogPairs = (sources) => [
   ...inspectFeatureRegistry(sources),
 ];
 
+/**
+ * Operations whose leaf binds the guard another way, each with its reason:
+ * `approval.respond` shows the person the request and binds its digest.
+ */
+const GRAMMAR_POLICY_EXEMPTIONS = new Set(["approval.respond"]);
+
+/**
+ * The grammar follows each operation's policy: a revision guard needs an
+ * `--expected-*` flag and command-ID idempotency a `--command-id` flag. A
+ * two-phase leaf carries both in the preview it confirms from stdin.
+ * @param {CatalogSources} sources
+ */
+const inspectGrammarPolicy = (sources) => {
+  const policy = new Map(
+    sources.featureOperations.map((operation) => [operation.method, operation]),
+  );
+  return sources.inventory.flatMap((row) => {
+    const operation = policy.get(row.method);
+    if (
+      operation === undefined ||
+      row.usage === false ||
+      row.usage.includes("--confirm-stdin") ||
+      row.usage.includes("--input-stdin") ||
+      GRAMMAR_POLICY_EXEMPTIONS.has(row.method)
+    )
+      return [];
+    return [
+      ...(operation.revisionGuard && !row.usage.includes("--expected-")
+        ? [`CLI usage lacks a revision flag for ${row.method}`]
+        : []),
+      ...(operation.commandId && !row.usage.includes("--command-id")
+        ? [`CLI usage lacks --command-id for ${row.method}`]
+        : []),
+    ];
+  });
+};
+
 /** @param {CatalogSources} sources */
 const inspectSourceAgreement = (sources) => [
+  ...inspectGrammarPolicy(sources),
   ...inspectCatalogPairs(sources),
   ...inspectCompactFiles(sources.compactFiles, sources.compactSources),
 ];
@@ -1274,7 +1312,7 @@ const isTurnMethod = (entry) =>
 const isMisclassifiedTurnCase = (entry) =>
   entry.classification !== "callable_source_candidate_release_disabled" ||
   entry.helpAvailability !== "source_implemented_candidate" ||
-  entry.helpFamily !== "turn" ||
+  entry.helpFamily !== "session" ||
   entry.presentation.cli !== "lossless" ||
   entry.releaseStatus !== "source_implemented_candidate";
 
@@ -1664,15 +1702,25 @@ const readRequiredSource = (root, path) => {
  * @param {string} root
  * @returns {ReadonlyArray<string>}
  */
-const listTreeSourcePaths = (root) => {
-  try {
-    return readdirSync(absolutePath(root, TREE_SOURCE_DIRECTORY))
-      .filter((name) => name.endsWith(".ts") && !name.includes(".test."))
-      .toSorted()
-      .map((name) => `${TREE_SOURCE_DIRECTORY}/${name}`);
-  } catch {
-    return [];
-  }
+export const listTreeSourcePaths = (root) => {
+  /** @param {string} relative @param {number} depth @returns {ReadonlyArray<string>} */
+  const walk = (relative, depth) => {
+    if (depth > 3) return [];
+    try {
+      return readdirSync(absolutePath(root, relative), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .flatMap((entry) => {
+          const child = `${relative}/${entry.name}`;
+          return entry.name === "tree"
+            ? [`${child}/tree.ts`]
+            : walk(child, depth + 1);
+        });
+    } catch {
+      return [];
+    }
+  };
+  const fragments = walk(TREE_SOURCE_DIRECTORY, 0).toSorted();
+  return fragments.length === 0 ? [] : [...fragments, LOCAL_TREE_SOURCE];
 };
 
 /**
@@ -1685,11 +1733,11 @@ const listTreeSourcePaths = (root) => {
 export const inspectTreeFragment = (path, source) => {
   const openers = [
     ...stripSourceComments(source).matchAll(
-      /_LEAVES: readonly LeafRow\[\] = \[([\s\S]*?)\n\];/gu,
+      /\bleaves: \[([\s\S]*?)\n {2}\],\n\};/gu,
     ),
   ].reduce(
     (total, match) =>
-      total + [...(match[1] ?? "").matchAll(/^ {2}\[/gmu)].length,
+      total + [...(match[1] ?? "").matchAll(/^ {4}\[/gmu)].length,
     0,
   );
   const parsed = parseTreeLeaves(source).length;

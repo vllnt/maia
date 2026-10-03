@@ -79,8 +79,9 @@ const confirmed = {
   },
 } as const;
 const previewArguments = [
-  "preview",
+  "set",
   "project_01",
+  "--dry-run",
   "--expected-revision",
   "0",
   "--max-depth",
@@ -108,9 +109,9 @@ const fixture = (
     stdin: (request) =>
       Effect.sync(() => {
         assert.deepEqual(request, {
-          label: "Project guard confirmation",
-          maxBytes: 8192,
-          maxChunks: 32,
+          label: "preview",
+          maxBytes: 65_536,
+          maxChunks: 256,
         });
         return JSON.stringify(input);
       }),
@@ -213,13 +214,7 @@ void test("project guard preview text shows current and proposed limits without 
 void test("project guard confirm sends the exact stdin confirmation and prints the receipt", async () => {
   const output = answering({ ok: true, result: confirmed });
   assert.equal(
-    await output.run([
-      "--json",
-      "project",
-      "guard",
-      "confirm",
-      "--input-stdin",
-    ]),
+    await output.run(["--json", "project", "guard", "set", "--confirm-stdin"]),
     0,
   );
   assert.deepEqual(output.requests, [
@@ -231,7 +226,7 @@ void test("project guard confirm sends the exact stdin confirmation and prints t
   });
   const text = answering({ ok: true, result: confirmed });
   assert.equal(
-    await text.run(["project", "guard", "confirm", "--input-stdin"]),
+    await text.run(["project", "guard", "set", "--confirm-stdin"]),
     0,
   );
   assert.equal(
@@ -248,13 +243,7 @@ void test("an unknown confirmation outcome names its command id to reconcile", a
     },
   }));
   assert.equal(
-    await output.run([
-      "--json",
-      "project",
-      "guard",
-      "confirm",
-      "--input-stdin",
-    ]),
+    await output.run(["--json", "project", "guard", "set", "--confirm-stdin"]),
     76,
   );
   assert.deepEqual(JSON.parse(output.stderr.join("")), {
@@ -288,13 +277,14 @@ void test("project guard rejects bad limits, inexact confirmations and unknown a
     ].map((tokens) => output.run(["--json", "project", "guard", ...tokens])),
   );
   assert.deepEqual(codes, [64, 64, 64, 64, 64, 64, 64, 64, 64]);
-  assert.match(
-    output.stderr[1] ?? "",
-    /Option '--max-depth' must be an integer from 1 to 4\./u,
+  assert.ok(
+    output.stderr.some((line) =>
+      line.includes("Option '--max-depth' must be an integer from 1 to 4."),
+    ),
   );
   const inexact = await Promise.all(
     [
-      { ...confirmation, method: "project.guard.preview" },
+      { ...confirmation, expectedRevision: "x" },
       { ...confirmation, proof: "short" },
       change,
     ].map(async (input) => {
@@ -303,8 +293,8 @@ void test("project guard rejects bad limits, inexact confirmations and unknown a
         "--json",
         "project",
         "guard",
-        "confirm",
-        "--input-stdin",
+        "set",
+        "--confirm-stdin",
       ]);
       return [code, refused.requests.length];
     }),

@@ -21,7 +21,7 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt", "task"],
     projections: {
-      cli: "maia [--json] [--profile <name>] run ledger create <workspace-id> --graph-stdin [--command-id <id>]",
+      cli: true,
       coordinator: {
         description:
           "Record a Run ledger: a task graph (tasks[].clientKey, dependsOn, objective) in a Workspace whose tasks you dispatch to executor Sessions. Choose a unique commandId and reuse it to retry.",
@@ -49,7 +49,7 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] run ledger list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]",
+      cli: true,
       coordinator: {
         description:
           "List a Workspace's Run ledgers with their state and task counts, to find your Run again after a restart. Next page: afterCursor set to the result nextCursor.",
@@ -77,7 +77,7 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] run ledger task list <run-id> [--ready]",
+      cli: true,
       coordinator: {
         description:
           "List a Run's tasks with state (blocked, ready, active, succeeded, stopped), revision and dispatches (Session, turn). Set ready to true for exactly the tasks a dispatch accepts now. This is the coordinator's whole state.",
@@ -105,7 +105,7 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] run ledger task show <run-id> <task-id>",
+      cli: true,
       coordinator: {
         description:
           "Show one task with its objective and every dispatch's settlement evidence.",
@@ -133,7 +133,7 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "message", "receipt", "task"],
     projections: {
-      cli: "maia [--json] [--profile <name>] run ledger task dispatch <run-id> <task-id> --session <session-id> --expected-task-revision <revision> --expected-session-revision <revision> [--command-id <id>]",
+      cli: true,
       coordinator: {
         description:
           "Dispatch a ready task to a running codex-cli or claude-code Session in the Run's Workspace: the Node queues the task objective as a turn at the task's and Session's current revisions. Wait on the returned turn. Reuse commandId to retry.",
@@ -161,7 +161,7 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt", "task"],
     projections: {
-      cli: "maia [--json] [--profile <name>] run ledger task settle <run-id> <task-id> --session <session-id> --outcome <succeeded|failed> --expected-task-revision <revision> --evidence-stdin [--turn <turn-id>] [--command-id <id>]",
+      cli: true,
       coordinator: {
         description:
           'Settle a task\'s active dispatch once its turn settled: outcome "succeeded" (needs a completed turn) or "failed", the dispatch Session, optional later turnId and evidence. A third failed dispatch stops the task. Reuse commandId to retry.',

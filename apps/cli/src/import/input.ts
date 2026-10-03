@@ -5,6 +5,7 @@ import type {
 
 import {
   CliArgumentError,
+  type ParsedOptions,
   parseOptions,
   readPageSize,
   requirePositionals,
@@ -42,11 +43,11 @@ export const readScan = (
 ): DiscoverySessionsListParameters => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--cursor", "--limit", "--root", "--since", "--source"]),
+    new Set(["--after", "--limit", "--root", "--since", "--source"]),
     new Set(["--include-content"]),
   );
   requirePositionals(parsed.positionals, 0);
-  const cursor = parsed.options.get("--cursor");
+  const cursor = parsed.options.get("--after");
   const root = parsed.options.get("--root");
   const sinceDays = readDays(parsed.options.get("--since"));
   return {
@@ -116,12 +117,8 @@ export const readHistory = (
   };
 };
 
-export const readAdopt = (tokens: readonly string[]) => {
-  const parsed = parseOptions(
-    tokens,
-    new Set(["--command-id", "--workspace"]),
-    new Set(["--attest-ended"]),
-  );
+/** An adoption's target and options; `--dry-run` and `--confirm-stdin` choose how it confirms. */
+export const readAdopt = (parsed: ParsedOptions) => {
   requirePositionals(parsed.positionals, 1);
   const workspaceId = parsed.options.get("--workspace");
   if (workspaceId === undefined)
@@ -135,16 +132,4 @@ export const readAdopt = (tokens: readonly string[]) => {
     ...readNativeTarget(parsed.positionals[0] ?? ""),
     workspaceId,
   };
-};
-
-/** One adoption preview ID, the form `maia session adopt` prints. */
-export const readAdoptPreviewId = (tokens: readonly string[]): string => {
-  const parsed = parseOptions(tokens, new Set());
-  requirePositionals(parsed.positionals, 1);
-  const [previewId = ""] = parsed.positionals;
-  if (!previewId.startsWith("adopt_"))
-    throw new CliArgumentError(
-      "The adoption preview ID must start with adopt_.",
-    );
-  return previewId;
 };

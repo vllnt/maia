@@ -69,7 +69,8 @@ export type MaiaFeatureCoordinatorTool = {
 };
 
 export type MaiaFeatureExposurePolicy = {
-  readonly cli: false | string;
+  /** The CLI has a leaf for this operation; its command tree owns the path and grammar. */
+  readonly cli: boolean;
   /** `false`: no coordinator tool, and the Node refuses the coordinator principal. */
   readonly coordinator: false | MaiaFeatureCoordinatorTool;
   readonly desktop: "reviewed-renderer-local-node" | false;

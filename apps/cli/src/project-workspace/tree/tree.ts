@@ -1,0 +1,190 @@
+import type { TreeFragment } from "../../command-tree/index.js";
+
+const project = () => import("../index.js");
+const guard = () => import("../../project-guard/index.js");
+const container = () => import("../../container/index.js");
+
+/** Projects, their Workspaces and containers. */
+export const PROJECT_TREE: TreeFragment = {
+  groups: [
+    ["project", "Projects: registered repositories."],
+    ["project guard", "A Project's guards."],
+    ["project context", "A Project's context notes."],
+    ["workspace", "Workspaces of a Project."],
+    ["workspace context", "The active Workspace context."],
+    ["workspace membership", "Repositories attached to a Workspace."],
+    ["workspace execution", "A Workspace's execution settings."],
+    ["workspace repository", "A Workspace's repositories."],
+    ["container", "Workspace containers."],
+  ],
+  leaves: [
+    [
+      "project register <path> [--name <name>] [--command-id <id>]",
+      0,
+      "project.register",
+      "Register a Git repository as a Project.",
+      {
+        example:
+          "maia --json project register . --name app --command-id project-1",
+        run: [project, "runProjectRegister"],
+      },
+    ],
+    [
+      "project list [--limit <1..100>] [--after <cursor>]",
+      0,
+      "project.list",
+      "List Projects.",
+      {
+        example: "maia --json project list --limit 20",
+        run: [project, "runProjectList"],
+      },
+    ],
+    [
+      "project show <project-id>",
+      0,
+      "project.show",
+      "Show one Project.",
+      { run: [project, "runProjectShow"] },
+    ],
+    [
+      "project create (--input-stdin [--dry-run] | --confirm-stdin)",
+      1,
+      ["project.create.preview", "project.create.confirm"],
+      "Create a Project after a preview.",
+      { kind: "two-phase", run: [project, "runProjectCreate"] },
+    ],
+    [
+      "project rename (--input-stdin [--dry-run] | --confirm-stdin)",
+      1,
+      ["project.rename.preview", "project.rename.confirm"],
+      "Rename a Project after a preview.",
+      { kind: "two-phase", run: [project, "runProjectRename"] },
+    ],
+    [
+      "project guard show <project-id>",
+      1,
+      "project.guard.show",
+      "Show a Project's guards.",
+      { run: [guard, "runProjectGuardShow"] },
+    ],
+    [
+      "project guard set (<project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>] [--dry-run] | --confirm-stdin)",
+      1,
+      ["project.guard.preview", "project.guard.confirm"],
+      "Set a Project's guards after a preview.",
+      { kind: "two-phase", run: [guard, "runProjectGuardSet"] },
+    ],
+    [
+      "project context record --project <project-id> --body-stdin [--command-id <id>]",
+      0,
+      "project.context.record",
+      "Record a context note for a Project.",
+      { run: [project, "runProjectContextRecord"] },
+    ],
+    [
+      "project context list --project <project-id> [--limit <1..100>] [--after <cursor>]",
+      0,
+      "project.context.list",
+      "List a Project's context notes.",
+      { run: [project, "runProjectContextList"] },
+    ],
+    [
+      "project context show <note-id>",
+      0,
+      "project.context.show",
+      "Show one context note.",
+      { run: [project, "runProjectContextShow"] },
+    ],
+    [
+      "workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]",
+      0,
+      "workspace.list",
+      "List a Project's Workspaces.",
+      { run: [project, "runWorkspaceList"] },
+    ],
+    [
+      "workspace show <workspace-id>",
+      0,
+      "workspace.show",
+      "Show one Workspace.",
+      { run: [project, "runWorkspaceShow"] },
+    ],
+    [
+      "workspace select <workspace-id> --project <project-id> --repository <repository-id> --expected-active-workspace-id <workspace-id> --expected-active-context-revision <revision> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]",
+      1,
+      "workspace.select",
+      "Select the active Workspace.",
+      { run: [project, "runWorkspaceSelect"] },
+    ],
+    [
+      "workspace context show",
+      1,
+      "workspace.context.show",
+      "Show the active Workspace context.",
+      { run: [project, "runWorkspaceContextShow"] },
+    ],
+    [
+      "workspace execution show <workspace-id>",
+      1,
+      "workspace.execution.show",
+      "Show a Workspace's execution settings.",
+      { run: [project, "runWorkspaceExecutionShow"] },
+    ],
+    [
+      "workspace execution set <workspace-id> (--execution-profile <profile-id> | --policy <policy-id>) --expected-revision <revision> [--command-id <id>]",
+      1,
+      "workspace.execution.configure",
+      "Set a Workspace's execution profile or policy.",
+      { kind: "discriminant", run: [project, "runWorkspaceExecutionSet"] },
+    ],
+    [
+      "workspace execution clear <workspace-id> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "workspace.execution.configure",
+      "Clear a Workspace's execution settings.",
+      { kind: "discriminant", run: [project, "runWorkspaceExecutionClear"] },
+    ],
+    [
+      "workspace membership attach <workspace-id> --project <project-id> --repository <repository-id> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]",
+      1,
+      "workspace.membership.attach",
+      "Attach a Project repository to a Workspace.",
+      { run: [project, "runWorkspaceMembershipAttach"] },
+    ],
+    [
+      "workspace repository attach <path> --workspace <workspace-id> --expected-revision <revision> [--name <name>] [--command-id <id>]",
+      0,
+      "workspace.repository.attach",
+      "Attach a repository to a Workspace.",
+      { run: [project, "runWorkspaceRepositoryAttach"] },
+    ],
+    [
+      "container list [--limit <1..100>] [--after <cursor>]",
+      1,
+      "container.list",
+      "List containers.",
+      { run: [container, "runContainerList"] },
+    ],
+    [
+      "container show <container-id> [--limit <1..100>] [--after <cursor>]",
+      1,
+      "container.show",
+      "Show one container and its Projects.",
+      { run: [container, "runContainerShow"] },
+    ],
+    [
+      "container create (--input-stdin [--dry-run] | --confirm-stdin)",
+      1,
+      ["container.create.preview", "container.create.confirm"],
+      "Create a container after a preview.",
+      { kind: "two-phase", run: [container, "runContainerCreate"] },
+    ],
+    [
+      "container rename (--input-stdin [--dry-run] | --confirm-stdin)",
+      1,
+      ["container.rename.preview", "container.rename.confirm"],
+      "Rename a container after a preview.",
+      { kind: "two-phase", run: [container, "runContainerRename"] },
+    ],
+  ],
+};

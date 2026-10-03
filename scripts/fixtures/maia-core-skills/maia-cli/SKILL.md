@@ -29,18 +29,18 @@ and `maia help <family> --json` as the command allowlist.
 ## Implemented foundation
 
 - `maia --json status`
-- `maia --json project add <repository>`
+- `maia --json project register <path>`
 - `maia --json project list`
 - `maia --json project show <project-id>`
 - `maia --json workspace list --project <project-id>`
 - `maia --json workspace show <workspace-id>`
-- `maia --json workspace repo add <workspace-id> <repository> --expected-revision <revision>`
+- `maia --json workspace repository attach <path> --workspace <workspace-id> --expected-revision <revision>`
 - `maia --json receipt list`
 - `maia --json receipt show <command-id>`
-- `maia --json session create <workspace-id>`
+- `maia --json session create --workspace <workspace-id>`
 - `maia --json session list --project <project-id>`
 - `maia --json session show <session-id>`
-- `maia --json session events <session-id>`
+- `maia --json session events list --session <session-id>`
 - `maia agent`
 - `maia agent --print --no-session -- <prompt>`
 - `maia agent --json-events --no-session -- <prompt>`

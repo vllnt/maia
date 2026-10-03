@@ -10,6 +10,7 @@ import {
   callNode,
   ConnectionNodeError,
   findConnectionByName,
+  formatConnectionResult,
   redactConnection,
   redactConnectionResult,
   runVendorLogin,
@@ -148,8 +149,8 @@ export const writeSignedIn = (
         method: "connection.login",
       },
     },
-    context.json,
-    context.io,
+    context,
+    formatConnectionResult,
   );
   return 0;
 };
@@ -189,8 +190,8 @@ export const signInThroughNode = (
     const started = yield* startDeviceCodeLogin(context, connection);
     writeSuccess(
       { command: started.method, result: redactConnectionResult(started) },
-      context.json,
-      context.io,
+      context,
+      formatConnectionResult,
     );
     return 0;
   });

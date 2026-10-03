@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MaiaClientError, turnSendParametersSchema } from "@maiaos/sdk";
+import {
+  MAIA_PROTOCOL_VERSION,
+  MaiaClientError,
+  turnSendParametersSchema,
+} from "@maiaos/sdk";
 import type { NodeApiEffectDiscoveryOptions } from "@maiaos/sdk/node/effect";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { TestClock } from "effect/testing";
 
 import { type CliIo, makeCli } from "../index.js";
 import { runWithCliServices, testEnvironment } from "../testing/cli.js";
@@ -378,3 +384,58 @@ void test("an orphaned Session origin never discovers the operator", async () =>
   assert.notEqual(await cli.run(["--json", "status"]), 0);
   assert.equal(cli.discoveries.length, 0);
 });
+
+const saturatedTransport = (refusals: number, requests: unknown[]) => ({
+  request: (envelope: {
+    readonly messageId: string;
+    readonly payload: unknown;
+  }) => {
+    requests.push(envelope.payload);
+    return requests.length <= refusals
+      ? Promise.reject(new MaiaClientError("saturated", "Full."))
+      : Promise.resolve({
+          correlationId: envelope.messageId,
+          kind: "response" as const,
+          messageId: "response_01",
+          payload: { ok: true as const, result: NODE_STATUS },
+          protocolVersion: MAIA_PROTOCOL_VERSION,
+        });
+  },
+});
+
+void test("retries a saturated Node with the same request body, then reports it", () =>
+  runWithCliServices(
+    Effect.gen(function* () {
+      const requests: unknown[] = [];
+      const node = makeCliNodeOperations({
+        connector: () =>
+          Effect.succeed(scriptedConnection(saturatedTransport(2, requests))),
+      });
+      const fiber = yield* Effect.forkChild(
+        node.runNodeClientOperation((client, options) =>
+          client.status(options),
+        ),
+      );
+      yield* TestClock.adjust("5 seconds");
+      const answered = yield* Fiber.join(fiber);
+      assert.equal(answered.ok, true);
+      assert.equal(requests.length, 3);
+      assert.deepEqual(
+        new Set(requests.map((payload) => JSON.stringify(payload))).size,
+        1,
+      );
+
+      const always: unknown[] = [];
+      const exhausted = yield* Effect.forkChild(
+        makeCliNodeOperations({
+          connector: () =>
+            Effect.succeed(scriptedConnection(saturatedTransport(99, always))),
+        }).runNodeClientOperation((client, options) => client.status(options)),
+      );
+      yield* TestClock.adjust("30 seconds");
+      const refused = yield* Fiber.join(exhausted);
+      assert.equal(refused.ok, false);
+      assert.equal(refused.ok ? "" : refused.error.code, "saturated");
+      assert.equal(always.length, 5);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));

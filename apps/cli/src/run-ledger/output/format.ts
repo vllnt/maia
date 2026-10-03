@@ -51,6 +51,7 @@ const lines = (result: RunLedgerCliResult): readonly string[] => {
       return [runLine(result.run), ...result.tasks.map(taskLine)];
     case "run.ledger.list":
       return [
+        ...(result.items.length === 0 ? ["No ledger runs."] : []),
         ...result.items.map(runLine),
         ...(result.nextCursor === undefined
           ? []

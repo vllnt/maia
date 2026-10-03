@@ -17,6 +17,7 @@ import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Schedule from "effect/Schedule";
 
 export type CliMutationRecovery = {
   readonly commandId: string;
@@ -385,6 +386,27 @@ const discoveryOptionsOf = (
   return Effect.isEffect(source) ? source : Effect.succeed(source);
 };
 
+/** The Node turned the request away before admitting it: the Node is full. */
+export const isSaturated = (error: unknown): boolean => {
+  if (maiaClientErrorCode(error) === "saturated") return true;
+  const remoteError =
+    error instanceof Error && "remoteError" in error
+      ? error.remoteError
+      : undefined;
+  const parsed = protocolErrorSchema.safeParse(remoteError);
+  return parsed.success && parsed.data.code === "saturated";
+};
+
+/**
+ * A full Node admits nothing, so a retry is safe: four more attempts over
+ * about 1.5 s, jittered so parallel callers spread out. Each attempt is a new
+ * request; its parameters, command ID included, stay the same.
+ */
+export const SATURATION_RETRY = Schedule.exponential("100 millis").pipe(
+  Schedule.jittered,
+);
+const SATURATION_RETRIES = 4;
+
 /** Runs an SDK operation on the connected client under a fresh request ID. */
 const nodeClientOperation =
   (
@@ -394,8 +416,16 @@ const nodeClientOperation =
     completeOperation(
       Effect.gen(function* () {
         const connection = yield* connect;
-        const messageId = yield* newCliIdentifier("request");
-        return yield* operation(connection.client, { messageId });
+        return yield* newCliIdentifier("request").pipe(
+          Effect.flatMap((messageId) =>
+            operation(connection.client, { messageId }),
+          ),
+          Effect.retry({
+            schedule: SATURATION_RETRY,
+            times: SATURATION_RETRIES,
+            while: isSaturated,
+          }),
+        );
       }),
       recovery,
     );

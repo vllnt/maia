@@ -12,21 +12,21 @@
   "commandClaims": {
     "implemented": [
       "status",
-      "project add",
+      "project register",
       "project list",
       "project show",
       "receipt list",
       "receipt show",
       "session create",
-      "session events",
+      "session events list",
       "session list",
       "session show",
       "workspace list",
       "workspace show",
-      "workspace repo add"
+      "workspace repository attach"
     ],
     "sourceCandidatesReleaseDisabled": ["context show", "session start"],
     "planned": []
   },
-  "claimsDigest": "f9c1d60cbe218daea9632fbc9d896cfb6b00dd72c6a3dec3c977fb2454815a42"
+  "claimsDigest": "e34b216666352a48e9ae7e3499421abe57c3d0b9cb58a478720eed003d8f0a9b"
 }

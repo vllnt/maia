@@ -36,31 +36,21 @@ type MaiaBootstrapInput = {
 
 const EXIT_SOFTWARE = 70;
 const EXIT_UNAVAILABLE = 69;
-const EXIT_USAGE = 64;
 
-/** `maia recovery`'s own arguments; with -h or --help the product CLI shows its help. */
-const recoveryArguments = (
-  arguments_: readonly string[],
-): readonly string[] | undefined => {
-  if (arguments_.includes("-h") || arguments_.includes("--help"))
-    return undefined;
-  if (arguments_[0] === "recovery") return arguments_.slice(1);
-  if (arguments_[0] === "--json" && arguments_[1] === "recovery") {
-    return ["--json", ...arguments_.slice(2)];
-  }
-  return undefined;
-};
+/** `maia doctor` without help: the bootstrap checks the installation first. */
+const isDoctor = (arguments_: readonly string[]): boolean =>
+  !arguments_.includes("-h") &&
+  !arguments_.includes("--help") &&
+  arguments_.find((token) => !token.startsWith("-")) === "doctor";
 
 export const isAgentInvocation = (arguments_: readonly string[]): boolean =>
   arguments_[0] === "agent";
 
 const reportBootstrapFailure = (
-  subject: "Agent" | "CLI" | "recovery",
+  subject: "Agent" | "CLI",
   io: CliIo,
 ): number => {
-  const next =
-    subject === "recovery" ? "reinstall Maia" : "run 'maia recovery'";
-  io.stderr(`Maia ${subject} could not start; ${next}.\n`);
+  io.stderr(`Maia ${subject} could not start; run 'maia doctor'.\n`);
   return EXIT_SOFTWARE;
 };
 
@@ -92,15 +82,15 @@ const probePayloads = (dependencies: MaiaBootstrapDependencies) =>
     ),
   ]).pipe(Effect.map(([cliPayload, agent]) => ({ agent, cliPayload })));
 
-const formatRecovery = (
-  ok: boolean,
+const formatInstallation = (
   checks: readonly { readonly code: string; readonly ok: boolean }[],
-): string => {
-  const next = ok ? "maia agent -ne" : "reinstall Maia";
-  return `Maia recovery ${ok ? "ok" : "failed"}\n${checks
-    .map((check) => `  ${check.code}: ${check.ok ? "ok" : "failed"}`)
-    .join("\n")}\n  next: ${next}\n`;
-};
+): string =>
+  `Maia doctor failed\n${checks
+    .map(
+      (check) =>
+        `  ${check.code}: ${check.ok ? "ok" : "failed; next: reinstall Maia"}`,
+    )
+    .join("\n")}\n`;
 
 type RecoveryOutput = {
   readonly arguments_: readonly string[];
@@ -108,35 +98,35 @@ type RecoveryOutput = {
   readonly input: MaiaBootstrapInput;
 };
 
-const writeRecoveryResult = (output: RecoveryOutput): boolean => {
+/** A broken installation: the product CLI cannot run its own doctor. */
+const writeInstallationFailure = (output: RecoveryOutput): number => {
   const { arguments_, checks, input } = output;
-  const ok = checks.every((check) => check.ok);
   const result = {
-    checks,
-    command: "recovery",
-    ok,
-    repair: ok ? "none" : "reinstall",
+    checks: checks.map((check) =>
+      check.ok ? check : { ...check, next: "reinstall Maia" },
+    ),
+    command: "doctor",
+    ok: false,
     version: input.version,
   };
   input.io.stdout(
     arguments_.includes("--json")
-      ? `${JSON.stringify({ ok, result })}\n`
-      : formatRecovery(ok, checks),
+      ? `${JSON.stringify({ ok: true, result })}\n`
+      : formatInstallation(checks),
   );
-  return ok;
+  return EXIT_SOFTWARE;
 };
 
-const runRecovery = (
-  arguments_: readonly string[],
+/**
+ * `maia doctor` checks the bootstrap, the Node runtime and both payloads
+ * first; a sound installation then runs the product CLI's doctor, which
+ * checks the Node and accounts.
+ */
+const runDoctor = (
   input: MaiaBootstrapInput,
   dependencies: MaiaBootstrapDependencies,
-): Effect.Effect<number> => {
-  const option = arguments_.join(",");
-  if (option !== "" && option !== "--json") {
-    input.io.stderr("maia recovery: Usage: maia [--json] recovery\n");
-    return Effect.succeed(EXIT_USAGE);
-  }
-  return Effect.map(probePayloads(dependencies), (payloads) => {
+): Effect.Effect<number> =>
+  Effect.flatMap(probePayloads(dependencies), (payloads) => {
     const checks = [
       { code: "bootstrap", ok: true },
       {
@@ -146,11 +136,16 @@ const runRecovery = (
       { code: "cli_payload", ok: payloads.cliPayload },
       { code: "agent", ok: payloads.agent },
     ];
-    return writeRecoveryResult({ arguments_, checks, input })
-      ? 0
-      : EXIT_SOFTWARE;
+    return checks.every((check) => check.ok)
+      ? runProductCli(input, dependencies)
+      : Effect.succeed(
+          writeInstallationFailure({
+            arguments_: input.arguments_,
+            checks,
+            input,
+          }),
+        );
   });
-};
 
 const requireSupportedNode = (
   input: MaiaBootstrapInput,
@@ -222,7 +217,7 @@ const runProductCli = (
   });
 
 /**
- * The process program: recovery, the Node version gate, then the agent or the
+ * The process program: doctor, the Node version gate, then the agent or the
  * product CLI, each loaded when it runs. It never fails; every outcome
  * is an exit code.
  */
@@ -231,9 +226,7 @@ export const runMaiaBootstrap = (
   dependencies: MaiaBootstrapDependencies,
 ): Effect.Effect<number> =>
   Effect.suspend(() => {
-    const recovery = recoveryArguments(input.arguments_);
-    if (recovery !== undefined)
-      return runRecovery(recovery, input, dependencies);
+    if (isDoctor(input.arguments_)) return runDoctor(input, dependencies);
     const unsupportedNode = requireSupportedNode(input);
     if (unsupportedNode !== undefined) return Effect.succeed(unsupportedNode);
     return isAgentInvocation(input.arguments_)

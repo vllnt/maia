@@ -20,14 +20,13 @@ import {
   createProfileName,
   developmentProfilePattern,
   ensureMaiaHome,
+  isolatedCliEnvironment,
   isolatedEnvironment,
   isolatedMaiaHome,
   isolationPath,
-  nodeBackedCommands,
   nodeState,
   profileDirectories,
   readIsolation,
-  withDevelopmentProfile,
   writeIsolation,
 } from "./isolation.mjs";
 
@@ -114,40 +113,25 @@ void test("rejects a foreign MAIA_HOME, the default profile and main checkouts",
   }
 });
 
-void test("adds the dev profile to Node-backed commands only", () => {
-  assert.deepEqual(withDevelopmentProfile(["status"], profile), [
-    "--profile",
+void test("gives the CLI the dev profile as MAIA_PROFILE unless the caller chose one", () => {
+  const isolation = {
+    maiaHome: "/tmp/maia-home",
+    name: "alpha",
     profile,
-    "status",
-  ]);
-  assert.deepEqual(
-    withDevelopmentProfile(["--json", "session", "list"], profile),
-    ["--profile", profile, "--json", "session", "list"],
-  );
-  [
-    ["--profile", "other", "status"],
-    ["help"],
-    ["agent", "--print", "status"],
-    ["--version"],
-    [],
-  ].forEach((arguments_) => {
-    assert.deepEqual(withDevelopmentProfile(arguments_, profile), arguments_);
+    schemaVersion: 1,
+  };
+  const base = { ["PATH"]: "/bin" };
+  assert.deepEqual(isolatedCliEnvironment(isolation, base), {
+    ...base,
+    ["MAIA_HOME"]: "/tmp/maia-home",
+    ["MAIA_PROFILE"]: profile,
   });
-});
-
-void test("knows the same Node-backed commands as the CLI", () => {
-  const source = readFileSync(
-    join(repositoryRoot, "apps/cli/src/cli/cli.ts"),
-    "utf8",
+  assert.equal(
+    isolatedCliEnvironment(isolation, { ...base, ["MAIA_PROFILE"]: "mine" })
+      .MAIA_PROFILE,
+    "mine",
   );
-  const declaration = /NODE_BACKED_COMMANDS = new Set\(\[([^\]]*)\]\)/u.exec(
-    source,
-  );
-  assert.ok(declaration?.[1], "NODE_BACKED_COMMANDS is missing from the CLI");
-  const names = [...declaration[1].matchAll(/"([a-z-]+)"/gu)].map(
-    (match) => match[1],
-  );
-  assert.deepEqual([...nodeBackedCommands].toSorted(), names.toSorted());
+  assert.deepEqual(isolatedCliEnvironment(undefined, base), base);
 });
 
 /**

@@ -9,7 +9,10 @@ import { commandIdentifier } from "../local-node/index.js";
 
 import { readConnectionSignin } from "./input.js";
 import { localBrowserAvailable } from "./login.js";
-import { redactConnectionResult } from "./output/index.js";
+import {
+  formatConnectionResult,
+  redactConnectionResult,
+} from "./output/index.js";
 import { callNode, resolveConnectionId } from "./resolve.js";
 
 type SigninInput = ReturnType<typeof readConnectionSignin>;
@@ -46,7 +49,7 @@ const startSignin = (context: CommandContext, input: SigninInput) =>
   });
 
 /**
- * `maia connection signin <connection>`: the Node starts the vendor sign-in
+ * `maia connection login start <connection>`: the Node starts the vendor sign-in
  * and returns the link or code to open. For a Node on another machine, or a
  * client without a terminal; `add` and `login` sign in from this terminal.
  */
@@ -59,8 +62,8 @@ export const signInThroughNode = (
     Effect.map((started) => {
       writeSuccess(
         { command: started.method, result: redactConnectionResult(started) },
-        context.json,
-        context.io,
+        context,
+        formatConnectionResult,
       );
       return 0;
     }),

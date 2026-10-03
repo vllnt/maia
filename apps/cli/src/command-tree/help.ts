@@ -1,4 +1,5 @@
 import { exampleFor, parseUsage, type TreeArgument } from "./grammar.js";
+import type { TreeLeafKind } from "./row.js";
 import {
   commandTree,
   createTreeDigest,
@@ -6,7 +7,6 @@ import {
   TREE_SECTIONS,
   type TreeAvailability,
   type TreeLeafForm,
-  type TreeLeafKind,
   type TreeNode,
 } from "./tree.js";
 
@@ -29,21 +29,23 @@ export const CLI_CONTRACT = {
     [77, "not permitted"],
   ],
   grammar:
-    "<x> is a value, [x] optional, (a | b) one of, <a|b> a choice, <1..100> an integer range, x... repeats; 'maia <command> --help --json' lists typed arguments.",
+    "<x> is a value, [x] optional, (a | b) one of, <a|b> a choice, <1..100> an integer range, <duration> 30s, 10m or 1h, x... repeats; 'maia <command> --help --json' lists typed arguments.",
   idempotency:
     "A mutation that guards a revision takes the current --expected-revision (or a named --expected-*-revision); --command-id <id> names the mutation, and a retry with the same command ID replays the first result.",
   input:
-    "Prompts appear only when stdin and stderr are terminals and --json is absent; otherwise a confirming command fails and names its flag.",
+    "Prompts appear only when stdin and stderr are terminals and --json and --no-input (MAIA_NO_INPUT=1) are absent; otherwise a command that confirms fails (exit 64) and names its flags. A two-phase command previews with --dry-run and confirms that preview from stdin with --confirm-stdin.",
   pagination:
     "Lists take --limit and --after <cursor>; pass the result's nextCursor as --after.",
-  precedence: "An explicit flag wins over the environment and defaults.",
-  version: 1,
+  precedence:
+    "A flag wins over its environment variable (MAIA_PROFILE, MAIA_NODE, MAIA_NO_INPUT), which wins over the default.",
+  version: 2,
 } as const;
 
 const GLOBAL_OPTIONS = [
   "--json",
   "--profile <name>",
   "--node <name>",
+  "--no-input",
   "-h|--help",
 ] as const;
 const GLOBAL_LINE = `Global options: ${GLOBAL_OPTIONS.join(", ")} (anywhere before --)`;
@@ -269,7 +271,7 @@ export const formatRootHelp = (version: string): string => {
   return `${[
     `Maia CLI ${version}`,
     "",
-    `Usage: maia [--json] [--profile <name>] [--node <name>] <command> [-h|--help]`,
+    `Usage: maia [--json] [--profile <name>] [--node <name>] [--no-input] <command> [-h|--help]`,
     ...sections,
     "",
     "Run 'maia <command> --help' for one command; 'maia help --json' describes every command.",

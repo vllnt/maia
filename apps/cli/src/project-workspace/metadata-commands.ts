@@ -11,39 +11,16 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
-  decodeJsonText,
-  parseOptions,
-  recoverStdin,
   reportError,
-  requirePositionals,
-  unknownCommand,
+  runInputTwoPhase,
   writeSuccess,
 } from "../command-line/index.js";
-import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
+import type { CliNodeResult } from "../local-node/index.js";
 
-import type { ProjectMetadataResult } from "./output/index.js";
-
-type Parser<T> = { readonly parse: (input: unknown) => T };
-const invalidInput = () =>
-  new CliArgumentError("Invalid Project operation input.");
-
-const readInput = (tokens: readonly string[], context: CommandContext) => {
-  const parsed = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
-  requirePositionals(parsed.positionals, 0);
-  const stdin = context.io.stdin;
-  if (!parsed.flags.has("--input-stdin") || stdin === undefined)
-    throw invalidInput();
-  return recoverStdin(
-    stdin({ label: "Project input", maxBytes: 8192, maxChunks: 32 }),
-    invalidInput,
-  ).pipe(Effect.flatMap((text) => decodeJsonText(text, invalidInput)));
-};
-
-type Operation<TParameters, TResult extends ProjectMetadataResult> = {
-  readonly input: Effect.Effect<unknown, CliArgumentError>;
-  readonly operation?: (parameters: TParameters) => CliNodeEffect<TResult>;
-  readonly parameters: Parser<TParameters>;
-};
+import {
+  formatProjectMetadataResult,
+  type ProjectMetadataResult,
+} from "./output/index.js";
 
 const recoveryFor = (code: string, parameters: unknown) =>
   code === "outcome_unknown" &&
@@ -68,105 +45,75 @@ const writeResponse = (
         message: "Project operation failed.",
         retryable: error.retryable,
       },
-      { ...context, ...recoveryFor(error.code, parameters) },
+      {
+        ...context,
+        ...(response.recovery === undefined
+          ? recoveryFor(error.code, parameters)
+          : { recovery: response.recovery }),
+      },
     );
   }
   writeSuccess(
     { command: response.value.method, result: response.value },
-    context.json,
-    context.io,
+    context,
+    formatProjectMetadataResult,
   );
   return 0;
 };
 
-const invoke = <TParameters, TResult extends ProjectMetadataResult>(
-  spec: Operation<TParameters, TResult>,
-  context: CommandContext,
-) =>
-  Effect.gen(function* () {
-    const input = yield* spec.input;
-    const parameters = yield* Effect.try({
-      catch: invalidInput,
-      try: () => spec.parameters.parse(input),
-    });
-    const operation = spec.operation;
-    if (operation === undefined)
-      return yield* Effect.fail(new Error("Missing Project client."));
-    const response = yield* Effect.suspend(() => operation(parameters)).pipe(
-      Effect.catchDefect(() =>
-        Effect.fail(new Error("Project request failed.")),
-      ),
-    );
-    return yield* Effect.try({
-      catch: () => new Error("Invalid Project result."),
-      try: () => writeResponse(response, parameters, context),
-    });
-  });
+const reportFailure = (context: CommandContext) => (error: unknown) =>
+  Effect.sync(() =>
+    reportError(
+      {
+        code:
+          error instanceof CliArgumentError
+            ? "invalid_argument"
+            : "internal_error",
+        message:
+          error instanceof CliArgumentError
+            ? error.message
+            : "Project command failed.",
+        retryable: false,
+      },
+      context,
+    ),
+  );
 
-// eslint-disable-next-line max-lines-per-function -- Four explicit routes bind the public SDK schemas without operation inference.
-const commandProgram = (tokens: readonly string[], context: CommandContext) => {
-  const [action, ...rest] = tokens;
-  const dependencies = context.dependencies;
-  if (action === "create-preview")
-    return invoke(
-      {
-        input: readInput(rest, context),
-        operation: dependencies.previewProjectCreate,
-        parameters: projectCreatePreviewParametersSchema,
-      },
-      context,
-    );
-  if (action === "create-confirm")
-    return invoke(
-      {
-        input: readInput(rest, context),
-        operation: dependencies.confirmProjectCreate,
-        parameters: projectCreateConfirmParametersSchema,
-      },
-      context,
-    );
-  if (action === "rename-preview")
-    return invoke(
-      {
-        input: readInput(rest, context),
-        operation: dependencies.previewProjectRename,
-        parameters: projectRenamePreviewParametersSchema,
-      },
-      context,
-    );
-  if (action === "rename-confirm")
-    return invoke(
-      {
-        input: readInput(rest, context),
-        operation: dependencies.confirmProjectRename,
-        parameters: projectRenameConfirmParametersSchema,
-      },
-      context,
-    );
-  throw unknownCommand();
-};
-
-export const runProjectMetadataCommand = (
+/** `maia project create`: a new Project after a preview. */
+export const runProjectCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
-  commandProgram(tokens, context).pipe(
-    Effect.catch((error) =>
-      Effect.sync(() =>
-        reportError(
-          {
-            code:
-              error instanceof CliArgumentError
-                ? "invalid_argument"
-                : "internal_error",
-            message:
-              error instanceof CliArgumentError
-                ? error.message
-                : "Project command failed.",
-            retryable: false,
-          },
-          context,
-        ),
-      ),
-    ),
-  );
+  runInputTwoPhase({
+    confirm: context.dependencies.confirmProjectCreate,
+    confirmSchema: projectCreateConfirmParametersSchema,
+    context,
+    describe: (preview) =>
+      formatProjectMetadataResult({ command: preview.method, result: preview }),
+    label: "Project input",
+    preview: context.dependencies.previewProjectCreate,
+    previewOnly: ["projectId"],
+    previewSchema: projectCreatePreviewParametersSchema,
+    question: "Create this Project?",
+    tokens,
+    write: (result) => writeResponse(result, undefined, context),
+  }).pipe(Effect.catch(reportFailure(context)));
+
+/** `maia project rename`: a new name after a preview. */
+export const runProjectRename = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  runInputTwoPhase({
+    confirm: context.dependencies.confirmProjectRename,
+    confirmSchema: projectRenameConfirmParametersSchema,
+    context,
+    describe: (preview) =>
+      formatProjectMetadataResult({ command: preview.method, result: preview }),
+    label: "Project input",
+    preview: context.dependencies.previewProjectRename,
+    previewSchema: projectRenamePreviewParametersSchema,
+    question: "Rename this Project?",
+    tokens,
+    write: (result) => writeResponse(result, undefined, context),
+  }).pipe(Effect.catch(reportFailure(context)));

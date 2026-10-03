@@ -2,5 +2,5 @@ export {
   makeRemoteNodeClient,
   type RemoteNodeCliDependencies,
 } from "./client.js";
-export { runNodeCommand } from "./commands.js";
+export { runNodeInstall, runNodeList, runNodeRemove } from "./commands.js";
 export { makeRemoteNodeConnector, remoteVendorLogin } from "./connector.js";

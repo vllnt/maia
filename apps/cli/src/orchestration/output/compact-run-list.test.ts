@@ -4,12 +4,11 @@ import test from "node:test";
 import type { OrchestrationRun, OrchestrationRunListResult } from "@maiaos/sdk";
 import { orchestrationRunListResultSchema } from "@maiaos/sdk";
 
-import { formatRunList } from "../../command-line/index.js";
-
 import {
   projectRunListItem,
   projectRunListResult,
 } from "./compact-run-list.js";
+import { formatRunList } from "./human.js";
 
 const recordedAt = "2026-08-11T20:00:00.000Z";
 const schemaVersion = "maia.orchestration/v1" as const;

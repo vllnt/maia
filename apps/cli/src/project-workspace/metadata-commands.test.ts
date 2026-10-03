@@ -56,6 +56,12 @@ const receipt = {
   target: { id: project.id, type: "project" },
   updatedAt: issued.issuedAt,
 };
+/** The two-phase leaf for a retired `<verb>-preview` or `<verb>-confirm` action. */
+const argumentsOf = (action: string): readonly string[] =>
+  action.endsWith("preview")
+    ? [action.split("-")[0] ?? "", "--input-stdin", "--dry-run"]
+    : [action.split("-")[0] ?? "", "--confirm-stdin"];
+
 const cases = [
   {
     action: "create-preview",
@@ -122,11 +128,12 @@ const capture = (input: unknown) => {
     },
     stdin: (request) =>
       Effect.sync(() => {
-        assert.deepEqual(request, {
-          label: "Project input",
-          maxBytes: 8192,
-          maxChunks: 32,
-        });
+        assert.ok(
+          [
+            '{"label":"preview","maxBytes":65536,"maxChunks":256}',
+            '{"label":"Project input","maxBytes":8192,"maxChunks":32}',
+          ].includes(JSON.stringify(request)),
+        );
         return JSON.stringify(input);
       }),
     stdout: (text) => {
@@ -161,8 +168,7 @@ cases.forEach((entry) => {
                 [
                   ...(json ? ["--json"] : []),
                   "project",
-                  entry.action,
-                  "--input-stdin",
+                  ...argumentsOf(entry.action),
                 ],
                 "0.0.0",
                 output.io,
@@ -193,20 +199,23 @@ void test("Project rejects shortcuts, forged fields, entire previews, missing fe
   Effect.runPromise(
     Effect.gen(function* () {
       const invalid = [
-        { args: ["create-confirm", "--yes"], input: create },
-        { args: ["create-preview"], input: create },
-        { args: ["rename-preview", "--input-stdin", "extra"], input: rename },
+        { args: ["create", "--confirm-stdin", "--yes"], input: create },
+        { args: ["create", "--dry-run"], input: create },
         {
-          args: ["create-preview", "--input-stdin"],
+          args: ["rename", "--input-stdin", "--dry-run", "extra"],
+          input: rename,
+        },
+        {
+          args: ["create", "--input-stdin", "--dry-run"],
           input: { ...create, projectId: "project_forged" },
         },
         {
-          args: ["create-preview", "--input-stdin"],
+          args: ["create", "--input-stdin", "--dry-run"],
           input: { ...create, expectedContainerRevision: "0" },
         },
-        { args: ["create-confirm", "--input-stdin"], input: cases[0].result },
+        { args: ["create", "--confirm-stdin"], input: cases[0].result },
         {
-          args: ["rename-confirm", "--input-stdin"],
+          args: ["rename", "--confirm-stdin"],
           input: { ...rename, ...confirmation, actorId: "actor_forged" },
         },
       ];
@@ -251,7 +260,7 @@ void test("Project error projection hides diagnostics and binds ambiguous recove
       );
       assert.equal(
         yield* cli(
-          ["--json", "project", "create-confirm", "--input-stdin"],
+          ["--json", "project", "create", "--confirm-stdin"],
           "0.0.0",
           output.io,
         ),
@@ -295,7 +304,7 @@ void test("Project committed-but-invalid acknowledgements preserve exact command
             );
             assert.equal(
               yield* cli(
-                ["--json", "project", entry.action, "--input-stdin"],
+                ["--json", "project", ...argumentsOf(entry.action)],
                 "0.0.0",
                 output.io,
               ),
@@ -340,7 +349,7 @@ void test("Project stdin and SDK failures never reflect raw causes", () =>
           };
           assert.equal(
             yield* cli(
-              ["--json", "project", "create-preview", "--input-stdin"],
+              ["--json", "project", "create", "--input-stdin", "--dry-run"],
               "0.0.0",
               io,
             ),

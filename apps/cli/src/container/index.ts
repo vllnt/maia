@@ -2,4 +2,9 @@ export {
   type ContainerCliDependencies,
   makeContainerClient,
 } from "./client.js";
-export { runContainerCommand } from "./commands.js";
+export {
+  runContainerCreate,
+  runContainerList,
+  runContainerRename,
+  runContainerShow,
+} from "./commands.js";

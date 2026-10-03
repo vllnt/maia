@@ -6,7 +6,8 @@ const MAX_ARGUMENT_BYTES = 16 * 1024;
 const MAX_ARGUMENT_COUNT = 32;
 const MAX_TOKEN_BYTES = 4096;
 const MAX_SIGNED_INT_64 = 9_223_372_036_854_775_807n;
-const DEFAULT_PAGE_SIZE = 2;
+/** The protocol's default page size. */
+const DEFAULT_PAGE_SIZE = 20;
 
 export type ParsedArguments = {
   /** `-h` or `--help` appeared before `--`. */
@@ -15,6 +16,8 @@ export type ParsedArguments = {
   readonly jsonFlagCount: number;
   /** The registered remote Node that `--node` addresses, if any. */
   readonly node?: string;
+  /** `--no-input`: never prompt, as without a terminal. */
+  readonly noInput: boolean;
   readonly profile?: string;
   readonly tokens: readonly string[];
 };
@@ -46,129 +49,99 @@ export const argumentsAreBounded = (arguments_: readonly string[]): boolean =>
 
 const PROFILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const NODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/u;
-type LeadingOption = "--node" | "--profile";
+type ValueOption = "--node" | "--profile";
+type GlobalFlag = "--help" | "--json" | "--no-input" | "-h";
 
-const patternFor = (option: LeadingOption): RegExp =>
-  option === "--node" ? NODE_PATTERN : PROFILE_PATTERN;
+const GLOBAL_FLAGS: ReadonlySet<string> = new Set<GlobalFlag>([
+  "--help",
+  "--json",
+  "--no-input",
+  "-h",
+]);
 
-const isLeadingOption = (token: string | undefined): token is LeadingOption =>
-  token === "--node" || token === "--profile";
-
-const readLeadingOption = (
-  prefix: readonly string[],
-  option: LeadingOption,
-): string | undefined => {
-  const indexes = prefix.flatMap((token, index) =>
-    token === option ? [index] : [],
-  );
-  if (indexes.length > 1) {
-    throw new CliArgumentError(`Option '${option}' may be used only once.`);
-  }
-  const index = indexes[0];
-  if (index === undefined) return undefined;
-  const value = prefix[index + 1];
-  if (value === undefined || value.startsWith("--")) {
+/** A `--profile` or `--node` value names a profile or a registered Node. */
+export const readGlobalValue = (
+  option: ValueOption,
+  value: string | undefined,
+): string => {
+  if (value === undefined || value.startsWith("-"))
     throw new CliArgumentError(`Option '${option}' requires a value.`);
-  }
-  if (!patternFor(option).test(value)) {
+  if (!(option === "--node" ? NODE_PATTERN : PROFILE_PATTERN).test(value))
     throw new CliArgumentError(`Option '${option}' is invalid.`);
-  }
   return value;
 };
 
-/** `--json`, `--profile <name>` and `--node <name>` before the command. */
-const extractLeadingOptions = (
-  arguments_: readonly string[],
-): {
-  readonly node?: string;
-  readonly profile?: string;
-  readonly tokens: readonly string[];
-} => {
-  const commandIndex = arguments_.findIndex(
-    (token, index) =>
-      token !== "--json" &&
-      !isLeadingOption(token) &&
-      !isLeadingOption(arguments_[index - 1]),
-  );
-  const prefixEnd = commandIndex === -1 ? arguments_.length : commandIndex;
-  const prefix = arguments_.slice(0, prefixEnd);
-  const node = readLeadingOption(prefix, "--node");
-  const profile = readLeadingOption(prefix, "--profile");
-  return {
-    ...(node === undefined ? {} : { node }),
-    ...(profile === undefined ? {} : { profile }),
-    tokens: [
-      ...prefix.filter(
-        (token, index) =>
-          !isLeadingOption(token) && !isLeadingOption(prefix[index - 1]),
-      ),
-      ...arguments_.slice(prefixEnd),
-    ],
-  };
+type GlobalScan = {
+  readonly flags: Map<string, number>;
+  readonly tokens: string[];
+  readonly values: Map<ValueOption, string>;
 };
 
-const HELP_FLAGS: ReadonlySet<string> = new Set(["-h", "--help"]);
-
-/**
- * `--node`, `--profile`, `-h` and `--help` may appear anywhere before `--`;
- * the CLI never reads them after it, and `-h` and `--help` are never an
- * option's value. The CLI reads `--json` anywhere, as before.
- */
-const optionEnd = (tokens: readonly string[]): number => {
-  const end = tokens.indexOf("--");
-  return end === -1 ? tokens.length : end;
-};
-
-/**
- * Takes one global option after the command path. A leading one already
- * taken counts as its single use.
- */
-export const takeGlobalOption = (
+const scanToken = (
+  scan: GlobalScan,
   tokens: readonly string[],
-  option: LeadingOption,
-  leading?: string,
-): { readonly tokens: readonly string[]; readonly value?: string } => {
-  const end = optionEnd(tokens);
-  const index = tokens.indexOf(option);
-  if (index === -1 || index >= end) {
-    return { tokens, ...(leading === undefined ? {} : { value: leading }) };
+  index: number,
+): number => {
+  const token = tokens[index] ?? "";
+  if (GLOBAL_FLAGS.has(token)) {
+    scan.flags.set(token, (scan.flags.get(token) ?? 0) + 1);
+    return 1;
   }
-  if (
-    leading !== undefined ||
-    tokens.slice(0, end).includes(option, index + 1)
-  ) {
-    throw new CliArgumentError(`Option '${option}' may be used only once.`);
+  if (token === "--node" || token === "--profile") {
+    if (scan.values.has(token))
+      throw new CliArgumentError(`Option '${token}' may be used only once.`);
+    scan.values.set(token, readGlobalValue(token, tokens[index + 1]));
+    return 2;
   }
-  const value = readLeadingOption(tokens.slice(index, end), option);
-  return {
-    tokens: [...tokens.slice(0, index), ...tokens.slice(index + 2)],
-    ...(value === undefined ? {} : { value }),
-  };
+  scan.tokens.push(token);
+  return 1;
 };
 
+const scanFrom = (
+  scan: GlobalScan,
+  tokens: readonly string[],
+  index: number,
+): void => {
+  if (index >= tokens.length) return;
+  scanFrom(scan, tokens, index + scanToken(scan, tokens, index));
+};
+
+/** `maia agent` reads its own arguments, global options included. */
+const agentArguments = (arguments_: readonly string[]): ParsedArguments => ({
+  help: false,
+  json: false,
+  jsonFlagCount: 0,
+  noInput: false,
+  tokens: arguments_,
+});
+
+/**
+ * The global options, anywhere before `--`: `--json`, `--profile <name>`,
+ * `--node <name>`, `--no-input`, `-h` and `--help`. After `--` every token
+ * belongs to the command, `--json` included. `maia agent` reads its own
+ * arguments.
+ */
 export const parseArguments = (
   arguments_: readonly string[],
 ): ParsedArguments => {
-  if (arguments_[0] === "agent") {
-    return { help: false, json: false, jsonFlagCount: 0, tokens: arguments_ };
-  }
-  const extracted = extractLeadingOptions(arguments_);
-  const node = takeGlobalOption(extracted.tokens, "--node", extracted.node);
-  const end = optionEnd(node.tokens);
-  const head = node.tokens.slice(0, end);
-  const jsonFlagCount = extracted.tokens.filter(
-    (argument) => argument === "--json",
-  ).length;
+  if (arguments_[0] === "agent") return agentArguments(arguments_);
+  const end = arguments_.indexOf("--");
+  const head = end === -1 ? arguments_ : arguments_.slice(0, end);
+  const scan: GlobalScan = { flags: new Map(), tokens: [], values: new Map() };
+  scanFrom(scan, head, 0);
+  if ((scan.flags.get("--no-input") ?? 0) > 1)
+    throw new CliArgumentError("Option '--no-input' may be used only once.");
+  const node = scan.values.get("--node");
+  const profile = scan.values.get("--profile");
+  const jsonFlagCount = scan.flags.get("--json") ?? 0;
   return {
-    help: head.some((token) => HELP_FLAGS.has(token)),
+    help: scan.flags.has("-h") || scan.flags.has("--help"),
     json: jsonFlagCount > 0,
     jsonFlagCount,
-    ...(node.value === undefined ? {} : { node: node.value }),
-    ...(extracted.profile === undefined ? {} : { profile: extracted.profile }),
-    tokens: [
-      ...head.filter((token) => !HELP_FLAGS.has(token)),
-      ...node.tokens.slice(end),
-    ].filter((argument) => argument !== "--json"),
+    noInput: scan.flags.has("--no-input"),
+    ...(node === undefined ? {} : { node }),
+    ...(profile === undefined ? {} : { profile }),
+    tokens: [...scan.tokens, ...(end === -1 ? [] : arguments_.slice(end))],
   };
 };
 
@@ -322,3 +295,31 @@ export const readRevisionOption = (
 
 export const readExpectedRevision = (value: string | undefined): string =>
   readRevisionOption(value, "--expected-revision");
+
+const DURATION = /^([1-9]\d{0,5})(s|m|h)$/u;
+const unitSeconds = (unit: string | undefined): number => {
+  if (unit === "h") return 3600;
+  return unit === "m" ? 60 : 1;
+};
+
+const describeSeconds = (seconds: number): string => {
+  if (seconds % 3600 === 0) return `${String(seconds / 3600)}h`;
+  return seconds % 60 === 0
+    ? `${String(seconds / 60)}m`
+    : `${String(seconds)}s`;
+};
+
+/** A duration such as `30s`, `10m` or `1h`, in seconds within a range. */
+export const readDuration = (
+  value: string,
+  option: `--${string}`,
+  range: { readonly max: number; readonly min: number },
+): number => {
+  const match = DURATION.exec(value);
+  const seconds = match === null ? 0 : Number(match[1]) * unitSeconds(match[2]);
+  if (seconds < range.min || seconds > range.max)
+    throw new CliArgumentError(
+      `Option '${option}' must be a duration from ${describeSeconds(range.min)} to ${describeSeconds(range.max)}, such as 30s, 10m or 1h.`,
+    );
+  return seconds;
+};

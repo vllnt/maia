@@ -1,0 +1,580 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import * as Effect from "effect/Effect";
+
+import type { CliDependencies, CliIo } from "../../index.js";
+import { makeTestCli, unexpected } from "../../testing/cli.js";
+
+const makeDependencies = (
+  overrides: Partial<CliDependencies> = {},
+): CliDependencies => ({
+  acknowledgeRunDelivery: unexpected,
+  acquireTerminalController: unexpected,
+  attachWorkspaceRepository: unexpected,
+  cancelRunQuestion: unexpected,
+  checkRunInbox: unexpected,
+  closeTerminal: unexpected,
+  createRun: unexpected,
+  createSession: unexpected,
+  createTerminal: unexpected,
+  getReceipt: unexpected,
+  interruptTurn: unexpected,
+  listProjectContext: unexpected,
+  listProjects: unexpected,
+  listReceipts: unexpected,
+  listRuns: unexpected,
+  listSessionEvents: unexpected,
+  listSessions: unexpected,
+  listTasks: unexpected,
+  listTerminalEvents: unexpected,
+  listTerminals: unexpected,
+  listWorkspaces: unexpected,
+  openRunQuestion: unexpected,
+  readStatus: unexpected,
+  readTerminal: unexpected,
+  recordProjectContext: unexpected,
+  registerProject: unexpected,
+  releaseTerminalController: unexpected,
+  replyRunQuestion: unexpected,
+  requestTerminalController: unexpected,
+  resizeTerminal: unexpected,
+  sendTurn: unexpected,
+  settleRunDispatchTerminal: unexpected,
+  showCurrentContext: unexpected,
+  showDispatch: unexpected,
+  showProject: unexpected,
+  showProjectContext: unexpected,
+  showRun: unexpected,
+  showSession: unexpected,
+  showTask: unexpected,
+  showTerminal: unexpected,
+  showTerminalControllerRequest: unexpected,
+  showTurn: unexpected,
+  showWorkspace: unexpected,
+  signalTerminal: unexpected,
+  startSession: unexpected,
+  writeTerminalInput: unexpected,
+  ...overrides,
+});
+
+const createIo = (prompt = "Inspect the repository.") => {
+  const stderr: string[] = [];
+  const stdout: string[] = [];
+  const io: CliIo = {
+    stderr: (text) => stderr.push(text),
+    stdin: () => Effect.succeed(prompt),
+    stdout: (text) => stdout.push(text),
+  };
+  return { io, stderr, stdout };
+};
+
+const createdAt = "2026-08-10T08:00:00.000Z";
+const turn = {
+  createdAt,
+  id: "turn_01",
+  input: { text: "Inspect the repository.", type: "text" },
+  revision: "1",
+  schemaVersion: 1,
+  sessionId: "session_01",
+  sessionRevision: "4",
+  state: "queued",
+  updatedAt: createdAt,
+} as const;
+
+const TURN_INTERRUPT_COMPACT_BUDGET_BYTES = 768;
+const TURN_INTERRUPT_AUDIT_TARGET_BYTES = 480;
+const TURN_INTERRUPT_AUDIT_TOKEN_ESTIMATE = 120;
+
+void test("parses compact turn send, show, and interrupt commands", async () => {
+  let sendInput: unknown;
+  let interruptInput: unknown;
+  let shownTurnId = "";
+  const receipt = {
+    actorId: "actor_local_user",
+    aggregateRevision: "1",
+    commandId: "command_turn_01",
+    createdAt,
+    eventCursor: "8",
+    method: "turn.send",
+    receiptId: "receipt_turn_01",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: turn.id, type: "turn" },
+    updatedAt: createdAt,
+  } as const;
+  const interruptedTurn = {
+    ...turn,
+    revision: "5",
+    state: "interrupted",
+  } as const;
+  const interruptReceipt = {
+    ...receipt,
+    aggregateRevision: "5",
+    commandId: "command_t01",
+    method: "turn.interrupt",
+  } as const;
+  const cli = makeTestCli(
+    makeDependencies({
+      interruptTurn: (input) => {
+        interruptInput = input;
+        return Effect.succeed({
+          ok: true,
+          value: {
+            delivery: "new",
+            method: "turn.interrupt",
+            receipt: interruptReceipt,
+            turn: interruptedTurn,
+          },
+        });
+      },
+      sendTurn: (input) => {
+        sendInput = input;
+        return Effect.succeed({
+          ok: true,
+          value: { delivery: "new", method: "turn.send", receipt, turn },
+        });
+      },
+      showTurn: (turnId) => {
+        shownTurnId = turnId;
+        return Effect.succeed({
+          ok: true,
+          value: { method: "turn.show", turn },
+        });
+      },
+    }),
+  );
+  const sendCapture = createIo();
+  const interruptCapture = createIo();
+  const interruptJsonCapture = createIo();
+  const interruptGeneratedCapture = createIo();
+  const showCapture = createIo();
+  const showJsonCapture = createIo();
+  const showContentCapture = createIo();
+
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "send",
+        "--session",
+        turn.sessionId,
+        "--prompt-stdin",
+        "--expected-revision",
+        "3",
+        "--command-id",
+        receipt.commandId,
+        "--json",
+      ],
+      "0.0.0",
+      sendCapture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(sendInput, {
+    commandId: receipt.commandId,
+    expectedRevision: "3",
+    prompt: turn.input.text,
+    sessionId: turn.sessionId,
+  });
+  assert.deepEqual(JSON.parse(sendCapture.stdout.join("")).result.result, {
+    delivery: "new",
+    receipt,
+    revision: "1",
+    sessionId: turn.sessionId,
+    state: "queued",
+    turnId: turn.id,
+  });
+
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "interrupt",
+        turn.id,
+        "--expected-session-revision",
+        "4",
+        "--command-id",
+        interruptReceipt.commandId,
+      ],
+      "0.0.0",
+      interruptCapture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(interruptInput, {
+    commandId: interruptReceipt.commandId,
+    expectedRevision: "4",
+    turnId: turn.id,
+  });
+  assert.equal(interruptCapture.stdout.join(""), "turn_01\tinterrupted\t5\n");
+
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "interrupt",
+        turn.id,
+        "--expected-session-revision",
+        "4",
+        "--json",
+      ],
+      "0.0.0",
+      interruptJsonCapture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(interruptInput, {
+    expectedRevision: "4",
+    turnId: turn.id,
+  });
+  const interruptJson = interruptJsonCapture.stdout.join("");
+  const interruptCompact = JSON.parse(interruptJson).result.result as {
+    readonly delivery: string;
+    readonly receipt: typeof interruptReceipt;
+    readonly revision: string;
+    readonly sessionId: string;
+    readonly state: string;
+    readonly turnId: string;
+  };
+  assert.deepEqual(interruptCompact, {
+    delivery: "new",
+    receipt: interruptReceipt,
+    revision: "5",
+    sessionId: turn.sessionId,
+    state: "interrupted",
+    turnId: turn.id,
+  });
+  assert.deepEqual(Object.keys(interruptCompact).toSorted(), [
+    "delivery",
+    "receipt",
+    "revision",
+    "sessionId",
+    "state",
+    "turnId",
+  ]);
+  assert.doesNotMatch(
+    interruptJson,
+    /nativeRequired|phase|runtimeTurnId|threadId|"input"|responseText|tokenUsage/u,
+  );
+  const interruptJsonBytes = Buffer.byteLength(interruptJson, "utf8");
+  assert.ok(interruptJsonBytes < TURN_INTERRUPT_COMPACT_BUDGET_BYTES);
+  assert.equal(interruptJsonBytes, TURN_INTERRUPT_AUDIT_TARGET_BYTES);
+  assert.equal(
+    Math.ceil(interruptJsonBytes / 4),
+    TURN_INTERRUPT_AUDIT_TOKEN_ESTIMATE,
+  );
+
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "interrupt",
+        turn.id,
+        "--expected-session-revision",
+        "4",
+      ],
+      "0.0.0",
+      interruptGeneratedCapture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(interruptInput, {
+    expectedRevision: "4",
+    turnId: turn.id,
+  });
+
+  assert.equal(
+    await cli(["session", "turn", "show", turn.id], "0.0.0", showCapture.io),
+    0,
+  );
+  assert.equal(shownTurnId, turn.id);
+  assert.equal(showCapture.stdout.join(""), "turn_01\tqueued\t1\tsession_01\n");
+
+  assert.equal(
+    await cli(
+      ["session", "turn", "show", turn.id, "--json"],
+      "0.0.0",
+      showJsonCapture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(JSON.parse(showJsonCapture.stdout.join("")).result.result, {
+    contentIncluded: false,
+    method: "turn.show",
+    turn: {
+      id: turn.id,
+      inputBytes: 23,
+      revision: "1",
+      sessionId: turn.sessionId,
+      sessionRevision: "4",
+      state: "queued",
+    },
+  });
+  assert.ok(Buffer.byteLength(showJsonCapture.stdout.join(""), "utf8") < 512);
+
+  assert.equal(
+    await cli(
+      ["session", "turn", "show", turn.id, "--include-content", "--json"],
+      "0.0.0",
+      showContentCapture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(
+    JSON.parse(showContentCapture.stdout.join("")).result.result,
+    {
+      contentIncluded: true,
+      method: "turn.show",
+      turn,
+    },
+  );
+});
+
+void test("turn show tells a person why a turn failed", async () => {
+  const failure = {
+    code: "authentication_failed",
+    message: "The model provider rejected the credentials (HTTP 401).",
+  };
+  const cli = makeTestCli(
+    makeDependencies({
+      showTurn: () =>
+        Effect.succeed({
+          ok: true,
+          value: {
+            method: "turn.show",
+            turn: {
+              ...turn,
+              failure,
+              failureReason: "runtime_failed",
+              revision: "4",
+              state: "failed",
+            },
+          },
+        }),
+    }),
+  );
+  const capture = createIo();
+  assert.equal(
+    await cli(["session", "turn", "show", turn.id], "0.0.0", capture.io),
+    0,
+  );
+  assert.equal(
+    capture.stdout.join(""),
+    "turn_01\tfailed\t4\tsession_01\nfailed: authentication_failed: The model provider rejected the credentials (HTTP 401).\n",
+  );
+});
+
+void test("rejects invalid turn input before SDK I/O", async () => {
+  let calls = 0;
+  const cli = makeTestCli(
+    makeDependencies({
+      interruptTurn: () => {
+        calls += 1;
+        return unexpected();
+      },
+      sendTurn: () => {
+        calls += 1;
+        return unexpected();
+      },
+    }),
+  );
+
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "send",
+        "--session",
+        "session_01",
+        "--prompt-stdin",
+        "--expected-revision",
+        "9223372036854775808",
+      ],
+      "0.0.0",
+      createIo().io,
+    ),
+    64,
+  );
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "send",
+        "--session",
+        "session_01",
+        "--expected-revision",
+        "1",
+      ],
+      "0.0.0",
+      createIo().io,
+    ),
+    64,
+  );
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "interrupt",
+        "turn_01",
+        "--expected-session-revision",
+        "9223372036854775808",
+      ],
+      "0.0.0",
+      createIo().io,
+    ),
+    64,
+  );
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "interrupt",
+        "turn_01",
+        "--prompt-stdin",
+        "--expected-session-revision",
+        "1",
+      ],
+      "0.0.0",
+      createIo().io,
+    ),
+    64,
+  );
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "interrupt",
+        "turn_01",
+        "--include-content",
+        "--expected-session-revision",
+        "1",
+      ],
+      "0.0.0",
+      createIo().io,
+    ),
+    64,
+  );
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "interrupt",
+        "turn_01",
+        "--runtime-turn-id",
+        "codex_turn_01",
+        "--expected-session-revision",
+        "1",
+      ],
+      "0.0.0",
+      createIo().io,
+    ),
+    64,
+  );
+  assert.equal(
+    await cli(
+      ["session", "turn", "interrupt", "turn_01"],
+      "0.0.0",
+      createIo().io,
+    ),
+    64,
+  );
+  assert.equal(calls, 0);
+});
+
+void test("routes ordinary turn commands to the node boundary", async () => {
+  let stdinCalls = 0;
+  let sdkCalls = 0;
+  const dependencies = makeDependencies({
+    interruptTurn: () => {
+      sdkCalls += 1;
+      return unexpected();
+    },
+    sendTurn: () => {
+      sdkCalls += 1;
+      return unexpected();
+    },
+    showTurn: () => {
+      sdkCalls += 1;
+      return unexpected();
+    },
+  });
+  const cli = makeTestCli(dependencies);
+  const capture = createIo();
+  const io: CliIo = {
+    ...capture.io,
+    stdin: () =>
+      Effect.sync(() => {
+        stdinCalls += 1;
+        return "This must not be read.";
+      }),
+  };
+
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "send",
+        "--session",
+        "session_01",
+        "--prompt-stdin",
+        "--expected-revision",
+        "1",
+        "--json",
+      ],
+      "0.0.0",
+      io,
+    ),
+    70,
+  );
+  assert.equal(
+    await cli(["session", "turn", "show", "turn_01", "--json"], "0.0.0", io),
+    70,
+  );
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "turn",
+        "interrupt",
+        "turn_01",
+        "--expected-session-revision",
+        "1",
+        "--json",
+      ],
+      "0.0.0",
+      io,
+    ),
+    70,
+  );
+  assert.equal(stdinCalls, 1);
+  assert.equal(sdkCalls, 3);
+
+  const helpCapture = createIo();
+  assert.equal(await cli(["help", "--json"], "0.0.0", helpCapture.io), 0);
+  const help = JSON.parse(helpCapture.stdout.join("")) as {
+    readonly result: {
+      readonly commands: readonly {
+        readonly children?: readonly { readonly name: string }[];
+        readonly name: string;
+      }[];
+    };
+  };
+  assert.equal(
+    help.result.commands
+      .find((command) => command.name === "session")
+      ?.children?.some((child) => child.name === "turn"),
+    true,
+  );
+});

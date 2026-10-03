@@ -81,7 +81,7 @@ export const formatAdoptPreview = (preview: SessionAdoptPreviewResult) =>
     ),
     line(
       "confirm",
-      `maia session adopt-confirm ${preview.previewId}`,
+      `printf '{"previewId":"${preview.previewId}"}' | maia session adopt --confirm-stdin`,
       `expires ${preview.expiresAt}`,
     ),
   ].join("");

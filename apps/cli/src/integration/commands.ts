@@ -4,16 +4,24 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  type NodeResultPresenter,
   parseOptions,
   reportError,
   requirePositionals,
-  unknownCommand,
-  writeIntegrationApplyResult,
-  writeIntegrationPlanResult,
-  writeIntegrationRemoveResult,
-  writeIntegrationStatusResult,
+  writeNodeResult,
 } from "../command-line/index.js";
 import { commandIdentifier } from "../local-node/index.js";
+
+import {
+  type CliIntegrationApply,
+  type CliIntegrationPlan,
+  type CliIntegrationRemove,
+  type CliIntegrationStatus,
+  formatIntegrationApply,
+  formatIntegrationPlan,
+  formatIntegrationRemove,
+  formatIntegrationStatus,
+} from "./output.js";
 
 type Vendor = "claude-code" | "codex";
 type Dependencies = CommandContext["dependencies"];
@@ -73,13 +81,48 @@ const missingClient = (context: CommandContext): number =>
     context,
   );
 
-const readCommandId = (tokens: readonly string[], positionals: number) => {
-  const parsed = parseOptions(tokens, new Set(["--command-id"]));
-  requirePositionals(parsed.positionals, positionals);
+const readCommandId = (
+  tokens: readonly string[],
+  options: readonly string[] = [],
+) => {
+  const parsed = parseOptions(tokens, new Set(["--command-id", ...options]));
+  requirePositionals(parsed.positionals, 0);
   return {
     commandId: parsed.options.get("--command-id"),
-    positionals: parsed.positionals,
+    options: parsed.options,
   };
+};
+
+const APPLY_PRESENTER: NodeResultPresenter<
+  CliIntegrationApply["result"],
+  CliIntegrationApply
+> = {
+  toResult: (result) => ({ command: "integration.apply", result }),
+  toText: formatIntegrationApply,
+};
+
+const PLAN_PRESENTER: NodeResultPresenter<
+  CliIntegrationPlan["result"],
+  CliIntegrationPlan
+> = {
+  toResult: (result) => ({ command: "integration.plan", result }),
+  toText: formatIntegrationPlan,
+};
+
+const REMOVE_PRESENTER: NodeResultPresenter<
+  CliIntegrationRemove["result"],
+  CliIntegrationRemove
+> = {
+  toResult: (result) => ({ command: "integration.remove", result }),
+  toText: formatIntegrationRemove,
+};
+
+const STATUS_PRESENTER: NodeResultPresenter<
+  CliIntegrationStatus["result"],
+  CliIntegrationStatus
+> = {
+  toResult: (result) => ({ command: "integration.status", result }),
+  toText: formatIntegrationStatus,
 };
 
 const runReads = (
@@ -93,10 +136,10 @@ const runReads = (
     if (input.action === "plan")
       return operations.plan === undefined
         ? missingClient(context)
-        : writeIntegrationPlanResult(yield* operations.plan(), context);
+        : writeNodeResult(yield* operations.plan(), context, PLAN_PRESENTER);
     return operations.status === undefined
       ? missingClient(context)
-      : writeIntegrationStatusResult(yield* operations.status(), context);
+      : writeNodeResult(yield* operations.status(), context, STATUS_PRESENTER);
   });
 
 const runApply = (
@@ -105,17 +148,18 @@ const runApply = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = readCommandId(rest, 1);
-    const planId = parsed.positionals[0];
+    const parsed = readCommandId(rest, ["--plan"]);
+    const planId = parsed.options.get("--plan");
     if (planId === undefined)
-      throw new CliArgumentError("The plan ID is missing.");
+      throw new CliArgumentError("Option '--plan' is required.");
     const commandId = yield* commandIdentifier(parsed.commandId);
     const { apply } = vendorOperations(context.dependencies, vendor, commandId);
     return apply === undefined
       ? missingClient(context)
-      : writeIntegrationApplyResult(
+      : writeNodeResult(
           yield* apply({ commandId, planId }),
           context,
+          APPLY_PRESENTER,
         );
   });
 
@@ -127,9 +171,7 @@ const runMutations = (
   Effect.gen(function* () {
     if (input.action === "apply")
       return yield* runApply(input.vendor, rest, context);
-    const commandId = yield* commandIdentifier(
-      readCommandId(rest, 0).commandId,
-    );
+    const commandId = yield* commandIdentifier(readCommandId(rest).commandId);
     const { remove } = vendorOperations(
       context.dependencies,
       input.vendor,
@@ -137,22 +179,24 @@ const runMutations = (
     );
     return remove === undefined
       ? missingClient(context)
-      : writeIntegrationRemoveResult(yield* remove(), context);
+      : writeNodeResult(yield* remove(), context, REMOVE_PRESENTER);
   });
 
-const isVendor = (value: string | undefined): value is Vendor =>
-  value === "codex" || value === "claude-code";
+type Action = "apply" | "plan" | "remove" | "status";
+
+const integrationLeaf =
+  (action: Action, vendor: Vendor) =>
+  (tokens: readonly string[], context: CommandContext): CommandEffect =>
+    action === "plan" || action === "status"
+      ? runReads({ action, vendor }, tokens, context)
+      : runMutations({ action, vendor }, tokens, context);
 
 /** A person approves the exact vendor binary that executor Sessions launch. */
-export const runIntegrationCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [vendor, action, ...rest] = tokens;
-  if (!isVendor(vendor)) throw unknownCommand();
-  if (action === "plan" || action === "status")
-    return runReads({ action, vendor }, rest, context);
-  if (action === "apply" || action === "remove")
-    return runMutations({ action, vendor }, rest, context);
-  throw unknownCommand();
-};
+export const runPlanCodex = integrationLeaf("plan", "codex");
+export const runStatusCodex = integrationLeaf("status", "codex");
+export const runApplyCodex = integrationLeaf("apply", "codex");
+export const runRemoveCodex = integrationLeaf("remove", "codex");
+export const runPlanClaudeCode = integrationLeaf("plan", "claude-code");
+export const runStatusClaudeCode = integrationLeaf("status", "claude-code");
+export const runApplyClaudeCode = integrationLeaf("apply", "claude-code");
+export const runRemoveClaudeCode = integrationLeaf("remove", "claude-code");

@@ -174,11 +174,16 @@ void test("grant CLI preserves bounded stdin and exact preview/confirm JSON; hum
           Effect.gen(function* () {
             const capture = createIo((options) =>
               Effect.sync(() => {
-                assert.deepEqual(options, {
-                  label: "Agent permission input",
-                  maxBytes: 8192,
-                  maxChunks: 32,
-                });
+                assert.deepEqual(
+                  options,
+                  action === "preview"
+                    ? {
+                        label: "Agent permission input",
+                        maxBytes: 8192,
+                        maxChunks: 32,
+                      }
+                    : { label: "preview", maxBytes: 65_536, maxChunks: 256 },
+                );
                 return JSON.stringify(
                   action === "preview" ? grantInput : grantConfirmation,
                 );
@@ -189,8 +194,10 @@ void test("grant CLI preserves bounded stdin and exact preview/confirm JSON; hum
                 [
                   "session",
                   "agent-permission",
-                  action,
-                  "--input-stdin",
+                  "set",
+                  ...(action === "preview"
+                    ? ["--input-stdin", "--dry-run"]
+                    : ["--confirm-stdin"]),
                   ...(json ? ["--json"] : []),
                 ],
                 "0.0.0",
@@ -234,7 +241,7 @@ void test("grant CLI rejects malformed stdin and authority before calling the SD
       );
       yield* Effect.forEach(
         [
-          ["preview", "{", ["--input-stdin"]],
+          ["preview", "{", ["--input-stdin", "--dry-run"]],
           [
             "preview",
             JSON.stringify({
@@ -242,7 +249,7 @@ void test("grant CLI rejects malformed stdin and authority before calling the SD
               actorId: "caller",
               proof: grantConfirmation.proof,
             }),
-            ["--input-stdin"],
+            ["--input-stdin", "--dry-run"],
           ],
           [
             "preview",
@@ -250,32 +257,32 @@ void test("grant CLI rejects malformed stdin and authority before calling the SD
               ...grantInput,
               operationIds: ["session.agent-permission.confirm"],
             }),
-            ["--input-stdin"],
+            ["--input-stdin", "--dry-run"],
           ],
-          ["confirm", JSON.stringify(grantInput), ["--input-stdin"]],
+          ["confirm", JSON.stringify(grantInput), ["--confirm-stdin"]],
           [
             "confirm",
             JSON.stringify({ ...grantConfirmation, proof: "invalid" }),
-            ["--input-stdin"],
+            ["--confirm-stdin"],
           ],
           ["confirm", JSON.stringify(grantConfirmation), []],
           [
             "confirm",
             JSON.stringify(grantConfirmation),
-            ["--input-stdin", "--yes"],
+            ["--confirm-stdin", "--yes"],
           ],
           [
             "confirm",
             JSON.stringify(grantConfirmation),
-            ["--input-stdin", "--input-stdin"],
+            ["--confirm-stdin", "--dry-run"],
           ],
         ] as const,
-        ([action, text, flags]) =>
+        ([, text, flags]) =>
           Effect.gen(function* () {
             const capture = createIo(() => Effect.succeed(text));
             const code = yield* Effect.promise(() =>
               cli(
-                ["session", "agent-permission", action, ...flags, "--json"],
+                ["session", "agent-permission", "set", ...flags, "--json"],
                 "0.0.0",
                 capture.io,
               ),
@@ -319,6 +326,7 @@ void test("preserves pinned selection and returned definition metadata", async (
       [
         "session",
         "create",
+        "--workspace",
         session.workspaceId,
         "--command-id",
         receipt.commandId,
@@ -373,6 +381,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
       [
         "session",
         "create",
+        "--workspace",
         session.workspaceId,
         "--command-id",
         receipt.commandId,
@@ -395,6 +404,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
       [
         "session",
         "create",
+        "--workspace",
         session.workspaceId,
         "--command-id",
         receipt.commandId,
@@ -406,7 +416,10 @@ void test("lets the Node pick the account for an executor kind", async () => {
     ),
     0,
   );
-  assert.equal(text.stdout.join(""), `${session.id}\tconnection_codex_2\n`);
+  assert.equal(
+    text.stdout.join(""),
+    `${session.id}\tconnection_codex_2\nnext: maia session start ${session.id} --expected-revision 1 --wait\n`,
+  );
   await Effect.runPromise(
     Effect.forEach(
       [
@@ -427,7 +440,14 @@ void test("lets the Node pick the account for an executor kind", async () => {
           const refused = createIo();
           const exitCode = yield* Effect.promise(() =>
             makeTestCli(makeDependencies())(
-              ["session", "create", session.workspaceId, ...options, "--json"],
+              [
+                "session",
+                "create",
+                "--workspace",
+                session.workspaceId,
+                ...options,
+                "--json",
+              ],
               "0.0.0",
               refused.io,
             ),
@@ -437,6 +457,69 @@ void test("lets the Node pick the account for an executor kind", async () => {
         }),
     ),
   );
+});
+
+/** Creates a Session on the connection a person names. */
+const createOnConnection = (connection: string) => [
+  "session",
+  "create",
+  "--workspace",
+  session.workspaceId,
+  "--connection",
+  connection,
+  "--json",
+];
+
+void test("session create --connection takes an account's name and sends its ID", async () => {
+  const created: unknown[] = [];
+  const cli = makeTestCli(
+    makeDependencies({
+      createSession: (input) => {
+        created.push(input.connectionId);
+        return Effect.succeed({
+          ok: true,
+          value: {
+            delivery: "new",
+            method: "session.create",
+            receipt,
+            session,
+          },
+        });
+      },
+      listConnections: () =>
+        Effect.succeed({
+          ok: true,
+          value: {
+            items: [
+              {
+                configRoot: { kind: "system-default" },
+                connectionId: "connection_vercel",
+                createdAt: receipt.createdAt,
+                executor: "claude-code",
+                maxConcurrentSessions: 4,
+                name: "vercel",
+                revision: "1",
+                schemaVersion: 1,
+                state: "enabled",
+                updatedAt: receipt.createdAt,
+              },
+            ],
+            method: "connection.list",
+          },
+        } as never),
+    }),
+  );
+  assert.equal(
+    await cli(createOnConnection("vercel"), "0.0.0", createIo().io),
+    0,
+  );
+  const unknown = createIo();
+  assert.equal(
+    await cli(createOnConnection("nobody"), "0.0.0", unknown.io),
+    64,
+  );
+  assert.match(unknown.stderr.join(""), /No connection is named 'nobody'/u);
+  assert.deepEqual(created, ["connection_vercel"]);
 });
 
 void test("binds a gateway connection with the executor and model it serves", async () => {
@@ -473,6 +556,7 @@ void test("binds a gateway connection with the executor and model it serves", as
       [
         "session",
         "create",
+        "--workspace",
         session.workspaceId,
         "--command-id",
         receipt.commandId,
@@ -530,7 +614,14 @@ void test("rejects partial, malformed, duplicate, and unknown selection flags be
           const capture = createIo();
           const exitCode = yield* Effect.promise(() =>
             makeTestCli(makeDependencies())(
-              ["session", "create", session.workspaceId, ...options, "--json"],
+              [
+                "session",
+                "create",
+                "--workspace",
+                session.workspaceId,
+                ...options,
+                "--json",
+              ],
               "0.0.0",
               capture.io,
             ),
@@ -574,7 +665,7 @@ void test("session spawn fails closed for every harness without dispatch", () =>
           message: string;
         };
         assert.equal(error.code, "invalid_argument");
-        assert.match(error.message, /runtime qualification is incomplete/u);
+        assert.match(error.message, /Unknown command 'spawn'/u);
       }),
     ).pipe(Effect.asVoid),
   ));
@@ -639,6 +730,7 @@ void test("parses compact durable session commands", async () => {
       [
         "session",
         "create",
+        "--workspace",
         session.workspaceId,
         "--command-id",
         receipt.commandId,
@@ -660,7 +752,14 @@ void test("parses compact durable session commands", async () => {
 
   assert.equal(
     await cli(
-      ["session", "create", session.workspaceId, "--runtime", "pi"],
+      [
+        "session",
+        "create",
+        "--workspace",
+        session.workspaceId,
+        "--runtime",
+        "pi",
+      ],
       "0.0.0",
       piCreateCapture.io,
     ),
@@ -670,7 +769,17 @@ void test("parses compact durable session commands", async () => {
 
   assert.equal(
     await cli(
-      ["session", "events", session.id, "--after", "1", "--limit", "2"],
+      [
+        "session",
+        "events",
+        "list",
+        "--session",
+        session.id,
+        "--after",
+        "1",
+        "--limit",
+        "2",
+      ],
       "0.0.0",
       eventCapture.io,
     ),
@@ -818,6 +927,7 @@ void test("routes explicit attached Session send, check, and ack", async () => {
         "session",
         "message",
         "send",
+        "--session",
         message.recipientSessionId,
         "--attached",
         "--subject",
@@ -898,6 +1008,7 @@ void test("rejects attached Session identity overrides before I/O", async () => 
         "session",
         "message",
         "send",
+        "--session",
         "session_recipient",
         "--attached",
         "--subject",
@@ -936,7 +1047,15 @@ void test("rejects unsupported runtime and cursor input before I/O", async () =>
 
   assert.equal(
     await cli(
-      ["session", "create", "workspace_01", "--runtime", "pi", "--json"],
+      [
+        "session",
+        "create",
+        "--workspace",
+        "workspace_01",
+        "--runtime",
+        "pi",
+        "--json",
+      ],
       "0.0.0",
       runtimeCapture.io,
     ),
@@ -947,6 +1066,7 @@ void test("rejects unsupported runtime and cursor input before I/O", async () =>
       [
         "session",
         "create",
+        "--workspace",
         "workspace_01",
         "--runtime",
         "codex",
@@ -964,6 +1084,8 @@ void test("rejects unsupported runtime and cursor input before I/O", async () =>
       [
         "session",
         "events",
+        "list",
+        "--session",
         "session_01",
         "--after",
         "9223372036854775808",
@@ -1142,7 +1264,7 @@ void test("session observe sends every live Session or the named ids", async () 
     "session_live",
     "session_parked",
     "--stall-after",
-    "60",
+    "60s",
   ]);
   assert.equal(all.code, 0);
   assert.deepEqual(all.calls, [{}]);
@@ -1194,6 +1316,7 @@ void test("session create --role reaches the Node; another role is refused befor
         "--json",
         "session",
         "create",
+        "--workspace",
         session.workspaceId,
         "--command-id",
         receipt.commandId,
@@ -1219,7 +1342,15 @@ void test("session create --role reaches the Node; another role is refused befor
   const refused = createIo();
   assert.equal(
     await cli(
-      ["--json", "session", "create", session.workspaceId, "--role", "admin"],
+      [
+        "--json",
+        "session",
+        "create",
+        "--workspace",
+        session.workspaceId,
+        "--role",
+        "admin",
+      ],
       "0.0.0",
       refused.io,
     ),
@@ -1284,7 +1415,7 @@ void test("session list --all filters the whole Node by state and attention and 
   );
   const project = await runList(["session", "list", "--project", "project_01"]);
   assert.deepEqual(project.calls, [
-    { afterCursor: "0", limit: 2, projectId: "project_01" },
+    { afterCursor: "0", limit: 20, projectId: "project_01" },
   ]);
   const ambiguous = await Promise.all(
     [

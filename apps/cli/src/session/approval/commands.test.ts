@@ -1,0 +1,329 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
+import { Effect, Ref } from "effect";
+
+import { type CliIo, makeCli } from "../../index.js";
+import {
+  scriptedConnection,
+  scriptedConnector,
+  scriptedDependencies,
+} from "../../testing/scripted-node.js";
+
+const digest = `sha256:${"d".repeat(64)}`;
+const pending = {
+  approvalId: "approval_01",
+  createdAt: "2026-10-03T12:00:00.000Z",
+  executor: "codex-cli",
+  expiresAt: "2026-10-03T12:10:00.000Z",
+  forSessionOffered: true,
+  kind: "command",
+  reason: "Writes outside the worktree.",
+  requestDigest: digest,
+  revision: "1",
+  schemaVersion: "maia.approval/v1",
+  sessionId: "session_01",
+  status: "pending",
+  summary: "touch /tmp/outside\n(in /work)",
+  turnId: "turn_01",
+  workspaceId: "workspace_01",
+} as const;
+const question = {
+  ...pending,
+  forSessionOffered: false,
+  kind: "question",
+  options: [
+    { label: "Postgres", optionId: "option_1" },
+    { label: "SQLite", optionId: "option_2" },
+  ],
+  summary: "Database\nWhich one?",
+} as const;
+
+const resolved = (input: {
+  readonly approval: typeof pending | typeof question;
+  readonly commandId: string;
+  readonly resolution: Record<string, unknown>;
+  readonly status: string;
+}) => ({
+  approval: {
+    ...input.approval,
+    resolution: {
+      actorId: "actor_local_user",
+      resolvedAt: "2026-10-03T12:01:00.000Z",
+      ...input.resolution,
+    },
+    revision: "2",
+    status: input.status,
+  },
+  commandId: input.commandId,
+  delivery: "new",
+  method: "approval.respond",
+  receipt: {
+    actorId: "actor_local_user",
+    aggregateRevision: "2",
+    commandId: input.commandId,
+    createdAt: "2026-10-03T12:01:00.000Z",
+    eventCursor: "5",
+    method: "approval.respond",
+    receiptId: "receipt_01",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: "approval_01", type: "approval" },
+    updatedAt: "2026-10-03T12:01:00.000Z",
+  },
+});
+
+const methodOf = (payload: unknown): string =>
+  typeof payload === "object" &&
+  payload !== null &&
+  "method" in payload &&
+  typeof payload.method === "string"
+    ? payload.method
+    : "";
+
+const fixture = (
+  results: Readonly<Record<string, unknown>>,
+  person?: { readonly reply: string },
+) =>
+  Effect.gen(function* () {
+    const stdout = yield* Ref.make<readonly string[]>([]);
+    const stderr = yield* Ref.make<readonly string[]>([]);
+    const requests = yield* Ref.make<readonly unknown[]>([]);
+    const io: CliIo = {
+      ...(person === undefined
+        ? {}
+        : {
+            interactive: true,
+            prompt: () => Effect.succeed(person.reply),
+          }),
+      stderr: (text) => {
+        Effect.runSync(Ref.update(stderr, (values) => [...values, text]));
+      },
+      stdout: (text) => {
+        Effect.runSync(Ref.update(stdout, (values) => [...values, text]));
+      },
+    };
+    const transport = {
+      request: (envelope: {
+        readonly messageId: string;
+        readonly payload: unknown;
+      }) =>
+        Effect.runPromise(
+          Ref.update(requests, (values) => [...values, envelope.payload]).pipe(
+            Effect.as({
+              correlationId: envelope.messageId,
+              kind: "response" as const,
+              messageId: "response_01",
+              payload: {
+                ok: true as const,
+                result:
+                  results[methodOf(envelope.payload).replace("approval.", "")],
+              },
+              protocolVersion: MAIA_PROTOCOL_VERSION,
+            }),
+          ),
+        ),
+    };
+    const cli = makeCli(
+      scriptedDependencies(scriptedConnector(scriptedConnection(transport))),
+    );
+    return {
+      requests,
+      run: (argv: readonly string[]) => cli(argv, "0.0.0", io),
+      stderr,
+      stdout,
+    };
+  });
+
+const shown = { approval: pending, method: "approval.show" };
+
+void test("approvals list maps its filters to one SDK operation and prints each request in full", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({
+        list: { items: [pending], method: "approval.list" },
+      });
+      assert.equal(
+        yield* output.run([
+          "session",
+          "approval",
+          "list",
+          "--session",
+          "session_01",
+          "--all",
+          "--limit",
+          "5",
+        ]),
+        0,
+      );
+      assert.deepEqual(yield* Ref.get(output.requests), [
+        {
+          method: "approval.list",
+          parameters: { limit: 5, pendingOnly: false, sessionId: "session_01" },
+        },
+      ]);
+      assert.equal(
+        (yield* Ref.get(output.stdout)).join(""),
+        "approval_01\tcommand\tpending\tsession=session_01\tturn=turn_01\texpires=2026-10-03T12:10:00.000Z\n    touch /tmp/outside\n    (in /work)\n  reason: Writes outside the worktree.\n",
+      );
+    }),
+  ));
+
+void test("approve, deny and answer refuse anyone who is not a person at a terminal", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({ show: shown });
+      const codes = yield* Effect.forEach(
+        [
+          ["session", "approval", "approve", "approval_01"],
+          ["session", "approval", "deny", "approval_01"],
+          ["session", "approval", "answer", "approval_01", "--text", "yes"],
+        ],
+        (argv) => output.run(["--json", ...argv]),
+      );
+      assert.deepEqual(codes, [64, 64, 64]);
+      assert.deepEqual(yield* Ref.get(output.requests), []);
+      assert.match(
+        (yield* Ref.get(output.stderr)).join(""),
+        /Only a person can approve/u,
+      );
+    }),
+  ));
+
+void test("approve shows the exact request, asks the person and binds the answer to its digest", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const responded = resolved({
+        approval: pending,
+        commandId: "command_ok",
+        resolution: { forSession: true },
+        status: "approved",
+      });
+      const output = yield* fixture(
+        { respond: responded, show: shown },
+        { reply: "y" },
+      );
+      assert.equal(
+        yield* output.run([
+          "--json",
+          "session",
+          "approval",
+          "approve",
+          "approval_01",
+          "--for-session",
+          "--command-id",
+          "command_ok",
+        ]),
+        0,
+      );
+      assert.deepEqual(yield* Ref.get(output.requests), [
+        { method: "approval.show", parameters: { approvalId: "approval_01" } },
+        {
+          method: "approval.respond",
+          parameters: {
+            approvalId: "approval_01",
+            commandId: "command_ok",
+            decision: "approve_for_session",
+            requestDigest: digest,
+          },
+        },
+      ]);
+      assert.match(
+        (yield* Ref.get(output.stderr)).join(""),
+        /touch \/tmp\/outside/u,
+      );
+    }),
+  ));
+
+void test("approve without a yes sends no decision", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({ show: shown }, { reply: "" });
+      assert.notEqual(
+        yield* output.run(["session", "approval", "approve", "approval_01"]),
+        0,
+      );
+      assert.deepEqual(yield* Ref.get(output.requests), [
+        { method: "approval.show", parameters: { approvalId: "approval_01" } },
+      ]);
+    }),
+  ));
+
+void test("deny sends the reason and answer sends an option's label", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const denied = yield* fixture(
+        {
+          respond: resolved({
+            approval: pending,
+            commandId: "command_deny",
+            resolution: { reason: "Not now." },
+            status: "denied",
+          }),
+          show: shown,
+        },
+        { reply: "" },
+      );
+      assert.equal(
+        yield* denied.run([
+          "--json",
+          "session",
+          "approval",
+          "deny",
+          "approval_01",
+          "--reason",
+          "Not now.",
+          "--command-id",
+          "command_deny",
+        ]),
+        0,
+      );
+      assert.deepEqual((yield* Ref.get(denied.requests))[1], {
+        method: "approval.respond",
+        parameters: {
+          approvalId: "approval_01",
+          commandId: "command_deny",
+          decision: "deny",
+          reason: "Not now.",
+          requestDigest: digest,
+        },
+      });
+      const answered = yield* fixture(
+        {
+          respond: resolved({
+            approval: question,
+            commandId: "command_answer",
+            resolution: { answer: "SQLite" },
+            status: "answered",
+          }),
+          show: { approval: question, method: "approval.show" },
+        },
+        { reply: "" },
+      );
+      assert.equal(
+        yield* answered.run([
+          "--json",
+          "session",
+          "approval",
+          "answer",
+          "approval_01",
+          "--option",
+          "option_2",
+          "--command-id",
+          "command_answer",
+        ]),
+        0,
+      );
+      assert.deepEqual((yield* Ref.get(answered.requests))[1], {
+        method: "approval.respond",
+        parameters: {
+          answer: "SQLite",
+          approvalId: "approval_01",
+          commandId: "command_answer",
+          decision: "answer",
+          requestDigest: digest,
+        },
+      });
+    }),
+  ));

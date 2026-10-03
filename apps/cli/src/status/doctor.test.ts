@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { ConnectionDetectResult, ConnectionListResult } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+import { constVoid } from "effect/Function";
+
+import type { CliDependencies, CliIo } from "../index.js";
+import { makeTestCli } from "../testing/cli.js";
+import { NODE_STATUS } from "../testing/node-status.js";
+
+const codex = (
+  overrides: Partial<ConnectionDetectResult["executors"][number]>,
+): ConnectionDetectResult["executors"][number] => ({
+  accountKind: "chatgpt",
+  auth: "vendor-login",
+  binary: {
+    found: true,
+    onNodePath: true,
+    path: "/usr/local/bin/codex",
+    version: "0.160.0",
+  },
+  executableApproved: true,
+  executor: "codex-cli",
+  ...overrides,
+});
+
+const detected = (
+  codexItem: ConnectionDetectResult["executors"][number],
+): ConnectionDetectResult => ({
+  executors: [
+    {
+      auth: "unknown",
+      binary: { found: false },
+      executableApproved: false,
+      executor: "claude-code",
+    },
+    codexItem,
+  ],
+  method: "connection.detect",
+});
+
+const accounts = (
+  items: ConnectionListResult["items"],
+): ConnectionListResult => ({ items, method: "connection.list" });
+
+const run = async (
+  dependencies: Partial<CliDependencies>,
+  argv: readonly string[] = ["--json", "doctor"],
+) => {
+  const stdout: string[] = [];
+  const io: CliIo = {
+    stderr: constVoid,
+    stdout: (text) => stdout.push(text),
+  };
+  const code = await makeTestCli(dependencies as CliDependencies)(
+    argv,
+    "1.0.0",
+    io,
+  );
+  return { code, stdout: stdout.join("") };
+};
+
+const checksOf = (stdout: string) =>
+  (
+    JSON.parse(stdout) as {
+      readonly result: {
+        readonly checks: readonly {
+          readonly code: string;
+          readonly ok: boolean;
+        }[];
+      };
+    }
+  ).result.checks.map((check) => [check.code, check.ok]);
+
+void test("doctor passes when the Node runs and a worker has an account and an approved executable", async () => {
+  const { code, stdout } = await run({
+    detectConnections: () =>
+      Effect.succeed({
+        ok: true,
+        value: detected(
+          codex({
+            connection: {
+              connectionId: "connection_01",
+              name: "codex",
+              state: "enabled",
+            },
+          }),
+        ),
+      }),
+    listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+    readStatus: () => Effect.succeed(NODE_STATUS),
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(checksOf(stdout), [
+    ["cli", true],
+    ["node", true],
+    ["claude-code", true],
+    ["codex-cli.account", true],
+    ["codex-cli.executable", true],
+  ]);
+});
+
+void test("doctor names the next command for each failure, and stops at an unreachable Node", async () => {
+  const missing = await run(
+    {
+      detectConnections: () =>
+        Effect.succeed({
+          ok: true,
+          value: detected(codex({ executableApproved: false })),
+        }),
+      listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+      readStatus: () => Effect.succeed(NODE_STATUS),
+    },
+    ["doctor"],
+  );
+  assert.equal(missing.code, 70);
+  assert.match(
+    missing.stdout,
+    /codex-cli\.account: failed; next: maia setup, or maia login codex\n/u,
+  );
+  assert.match(
+    missing.stdout,
+    /codex-cli\.executable: failed; next: maia integration plan codex\n/u,
+  );
+  assert.match(
+    missing.stdout,
+    /worker: failed \(no Claude Code or Codex worker is ready\)/u,
+  );
+
+  const offline = await run({
+    readStatus: () => Effect.fail(new Error("refused")),
+  });
+  assert.equal(offline.code, 70);
+  assert.deepEqual(checksOf(offline.stdout), [
+    ["cli", true],
+    ["node", false],
+  ]);
+});

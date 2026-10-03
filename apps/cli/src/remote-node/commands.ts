@@ -1,13 +1,15 @@
 import { resolve } from "node:path";
 import process from "node:process";
 
-import type {
-  ProtocolError,
-  RemoteNodeInstallConfirmParameters,
-  RemoteNodeInstallPreviewParameters,
-  RemoteNodeInstallPreviewResult,
-  RemoteNodeRecord,
-  RemoteNodeRemoveConfirmParameters,
+import {
+  type ProtocolError,
+  type RemoteNodeInstallConfirmParameters,
+  remoteNodeInstallConfirmParametersSchema,
+  type RemoteNodeInstallPreviewParameters,
+  type RemoteNodeInstallPreviewResult,
+  type RemoteNodeRecord,
+  type RemoteNodeRemoveConfirmParameters,
+  remoteNodeRemoveConfirmParametersSchema,
 } from "@maiaos/sdk";
 import type * as Crypto from "effect/Crypto";
 import * as Data from "effect/Data";
@@ -16,14 +18,21 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 
 import {
+  askToConfirm,
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  confirmParameters,
   missingArgument,
+  type ParsedOptions,
   parseOptions,
+  promptOrRefuse,
+  readPipedPreview,
   reportError,
+  requestedTwoPhaseMode,
   requirePositionals,
-  unknownCommand,
+  TWO_PHASE_FLAGS,
+  type TwoPhaseMode,
 } from "../command-line/index.js";
 import {
   type CliNodeEffect,
@@ -91,8 +100,8 @@ const ADD_OPTIONS = new Set([
   "--keep",
   "--name",
   "--node-runtime",
-  "--profile",
   "--release",
+  "--remote-profile",
   "--root",
 ]);
 
@@ -105,12 +114,9 @@ const optionalBinaries = (options: ReadonlyMap<string, string>) => {
   };
 };
 
-const readAdd = (tokens: readonly string[]) => {
-  const { flags, options, positionals } = parseOptions(
-    tokens,
-    ADD_OPTIONS,
-    new Set(["--yes"]),
-  );
+const CONFIRM_FLAGS = new Set(["--yes", ...TWO_PHASE_FLAGS]);
+
+const readAdd = ({ options, positionals }: ParsedOptions) => {
   requirePositionals(positionals, 1);
   const host = positionals[0] ?? "";
   const release = options.get("--release");
@@ -124,31 +130,46 @@ const readAdd = (tokens: readonly string[]) => {
       keep: readKeep(options.get("--keep")),
       name: options.get("--name") ?? nameFromHost(host),
       nodeRuntime: resolve(process.cwd(), runtime),
-      profile: options.get("--profile") ?? "default",
+      profile: options.get("--remote-profile") ?? "default",
       release: resolve(process.cwd(), release),
       root: options.get("--root") ?? "~/.maia",
     },
-    yes: flags.has("--yes"),
   };
 };
 
-/** Asks the person to confirm; `--yes` confirms for a script. */
+/** The leaf asks a person at a terminal; `--yes` and `--confirm-stdin` confirm for a script. */
 const confirmed = (
   context: CommandContext,
   question: string,
-  yes: boolean,
-): Effect.Effect<boolean, CliArgumentError> => {
-  if (yes) return Effect.succeed(true);
-  const { interactive, prompt } = context.io;
-  if (interactive !== true || prompt === undefined || context.json)
-    return Effect.fail(
-      new CliArgumentError(
-        "Confirm with --yes when no person is at a terminal.",
-      ),
-    );
-  return Effect.map(prompt(`${question} [y/N] `), (answer) =>
-    ["y", "yes"].includes((answer ?? "").toLowerCase()),
-  );
+  mode: TwoPhaseMode,
+): Effect.Effect<boolean> =>
+  mode === "prompt" ? askToConfirm(context, question) : Effect.succeed(true);
+
+/** What `--dry-run` prints and `--confirm-stdin` reads back: the request and its preview. */
+type Planned<TParameters, TPreview> = {
+  readonly parameters: TParameters;
+  readonly preview: TPreview;
+};
+
+/** A piped plan's request with the preview's digests and proof, as its confirmation takes them. */
+const pipedPlan = (piped: object): object => {
+  const parameters: unknown = Reflect.get(piped, "parameters");
+  const preview: unknown = Reflect.get(piped, "preview");
+  if (
+    typeof parameters !== "object" ||
+    parameters === null ||
+    typeof preview !== "object" ||
+    preview === null
+  )
+    return {};
+  const planDigest: unknown = Reflect.get(preview, "planDigest");
+  return {
+    ...parameters,
+    inputDigest: Reflect.get(preview, "inputDigest"),
+    ...(planDigest === undefined ? {} : { planDigest }),
+    proof: Reflect.get(preview, "proof"),
+    waitMs: WAIT_MS,
+  };
 };
 
 const notSettled = () =>
@@ -223,76 +244,128 @@ const install = (
   );
 };
 
-const add = (tokens: readonly string[], context: CommandContext) =>
+const finishInstall = (
+  context: CommandContext,
+  confirmation: RemoteNodeInstallConfirmParameters,
+) =>
   Effect.gen(function* () {
-    const input = readAdd(tokens);
-    const commandId = yield* commandIdentifier(input.commandId);
-    const parameters = { ...input.parameters, commandId };
-    const preview = yield* previewUntilSettled(context, parameters);
-    if (preview.state !== "ready" || !context.json)
-      write(
-        context,
-        { command: "node.add", result: preview },
-        planText(preview),
-      );
-    if (preview.state !== "ready") return EXIT_UNAVAILABLE;
-    const question = `Install this plan on ${parameters.host} as ${parameters.name}?`;
-    if (!(yield* confirmed(context, question, input.yes)))
-      return cancelled(context);
-    const { inputDigest, planDigest, proof } = preview;
-    const result = yield* install(context, {
-      ...parameters,
-      inputDigest,
-      planDigest,
-      proof,
-      waitMs: WAIT_MS,
-    });
-    write(context, { command: "node.add", result }, installedText(result.node));
+    const result = yield* install(context, confirmation);
+    write(
+      context,
+      { command: "node.remote.install.confirm", result },
+      installedText(result.node),
+    );
     return exitFor(result.node);
   });
 
-const list = (tokens: readonly string[], context: CommandContext) =>
+const runConfirmedInstall = (context: CommandContext) =>
+  Effect.flatMap(readPipedPreview(context), (piped) =>
+    Effect.flatMap(
+      confirmParameters(
+        remoteNodeInstallConfirmParametersSchema,
+        pipedPlan(piped),
+      ),
+      (confirmation) => finishInstall(context, confirmation),
+    ),
+  );
+
+/** Probes the host and previews the plan; prints it unless a JSON confirmation follows. */
+const planInstall = (
+  context: CommandContext,
+  parsed: ParsedOptions,
+  requested: TwoPhaseMode | undefined,
+) =>
   Effect.gen(function* () {
-    const { flags, positionals } = parseOptions(
-      tokens,
-      new Set(),
-      new Set(["--all"]),
-    );
-    requirePositionals(positionals, 0);
-    const listed = yield* required(
-      operation(context.dependencies.listRemoteNodes)({
-        includeRemoved: flags.has("--all"),
-      }),
-    );
-    const nodes = yield* Effect.forEach(
-      listed.nodes,
-      (node) =>
-        Effect.map(checkReachability(node), (reachability) => ({
-          ...node,
-          reachability,
-        })),
-      { concurrency: 4 },
-    );
-    write(
-      context,
-      { command: "node.list", result: { nodes } },
-      listText(nodes),
-    );
-    return 0;
+    const input = readAdd(parsed);
+    const commandId = yield* commandIdentifier(input.commandId);
+    const parameters = { ...input.parameters, commandId };
+    const preview = yield* previewUntilSettled(context, parameters);
+    const planned: Planned<typeof parameters, typeof preview> = {
+      parameters,
+      preview,
+    };
+    if (preview.state !== "ready" || !context.json || requested === "dry-run")
+      write(
+        context,
+        { command: "node.remote.install.preview", result: planned },
+        planText(preview),
+      );
+    return planned;
   });
 
-const readRemove = (tokens: readonly string[]) => {
-  const { flags, options, positionals } = parseOptions(
-    tokens,
-    new Set(["--command-id"]),
-    new Set(["--purge", "--yes"]),
+/** `maia node install <host>`: probe, preview the plan, confirm, then install over SSH. */
+export const runNodeInstall = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  guarded(
+    Effect.gen(function* () {
+      const parsed = parseOptions(tokens, ADD_OPTIONS, CONFIRM_FLAGS);
+      const requested = requestedTwoPhaseMode(parsed.flags, true);
+      if (requested === "confirm-stdin")
+        return yield* runConfirmedInstall(context);
+      const planned = yield* planInstall(context, parsed, requested);
+      const { parameters, preview } = planned;
+      if (preview.state !== "ready") return EXIT_UNAVAILABLE;
+      if (requested === "dry-run") return 0;
+      const mode = requested ?? promptOrRefuse(context, true);
+      const question = `Install this plan on ${parameters.host} as ${parameters.name}?`;
+      if (!(yield* confirmed(context, question, mode)))
+        return cancelled(context);
+      const { inputDigest, planDigest, proof } = preview;
+      const proven = { inputDigest, planDigest, proof, waitMs: WAIT_MS };
+      return yield* finishInstall(context, { ...parameters, ...proven });
+    }),
+    context,
   );
+
+/** Each Node with whether this machine reaches it now, four checks at a time. */
+const withReachability = (nodes: readonly RemoteNodeRecord[]) =>
+  Effect.forEach(
+    nodes,
+    (node) =>
+      Effect.map(checkReachability(node), (reachability) => ({
+        ...node,
+        reachability,
+      })),
+    { concurrency: 4 },
+  );
+
+/** `maia node list`: the remote Nodes this machine registered, with reachability. */
+export const runNodeList = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  guarded(
+    Effect.gen(function* () {
+      const { flags, positionals } = parseOptions(
+        tokens,
+        new Set(),
+        new Set(["--all"]),
+      );
+      requirePositionals(positionals, 0);
+      const listed = yield* required(
+        operation(context.dependencies.listRemoteNodes)({
+          includeRemoved: flags.has("--all"),
+        }),
+      );
+      const nodes = yield* withReachability(listed.nodes);
+      write(
+        context,
+        { command: "node.remote.list", result: { nodes } },
+        listText(nodes),
+      );
+      return 0;
+    }),
+    context,
+  );
+
+const readRemove = ({ flags, options, positionals }: ParsedOptions) => {
   requirePositionals(positionals, 1);
   return {
     commandId: options.get("--command-id"),
     name: positionals[0] ?? "",
     purge: flags.has("--purge"),
-    yes: flags.has("--yes"),
   };
 };
 
@@ -326,9 +399,36 @@ const uninstall = (
     JOB_DEADLINE,
   );
 
-const remove = (tokens: readonly string[], context: CommandContext) =>
+const finishRemove = (
+  context: CommandContext,
+  confirmation: RemoteNodeRemoveConfirmParameters,
+) =>
   Effect.gen(function* () {
-    const input = readRemove(tokens);
+    const result = yield* uninstall(context, confirmation);
+    write(
+      context,
+      { command: "node.remote.remove.confirm", result },
+      removedText(result.node),
+    );
+    return exitFor(result.node);
+  });
+
+const confirmPipedRemove = (context: CommandContext) =>
+  Effect.gen(function* () {
+    const piped = yield* readPipedPreview(context);
+    return yield* finishRemove(
+      context,
+      yield* confirmParameters(
+        remoteNodeRemoveConfirmParametersSchema,
+        pipedPlan(piped),
+      ),
+    );
+  });
+
+/** The registered Node's removal request and the Node's preview of it. */
+const planRemove = (context: CommandContext, parsed: ParsedOptions) =>
+  Effect.gen(function* () {
+    const input = readRemove(parsed);
     const node = yield* registered(context, input.name);
     const removal = {
       commandId: yield* commandIdentifier(input.commandId),
@@ -339,31 +439,51 @@ const remove = (tokens: readonly string[], context: CommandContext) =>
     const preview = yield* required(
       operation(context.dependencies.previewRemoteNodeRemove)(removal),
     );
-    const question = removeQuestion(node, input.purge);
-    if (!(yield* confirmed(context, question, input.yes)))
-      return cancelled(context);
-    const { inputDigest, proof } = preview;
-    const result = yield* uninstall(context, {
-      ...removal,
-      inputDigest,
-      proof,
-      waitMs: WAIT_MS,
-    });
-    write(
-      context,
-      { command: "node.remove", result },
-      removedText(result.node),
-    );
-    return exitFor(result.node);
+    return { preview, question: removeQuestion(node, input.purge), removal };
   });
 
-const route = (tokens: readonly string[], context: CommandContext) => {
-  const [action, ...rest] = tokens;
-  if (action === "add") return add(rest, context);
-  if (action === "list") return list(rest, context);
-  if (action === "remove") return remove(rest, context);
-  throw unknownCommand();
+const writeRemovePreview = (
+  context: CommandContext,
+  { preview, question, removal }: Effect.Success<ReturnType<typeof planRemove>>,
+): number => {
+  write(
+    context,
+    {
+      command: "node.remote.remove.preview",
+      result: { parameters: removal, preview },
+    },
+    `${question}\n`,
+  );
+  return 0;
 };
+
+/** `maia node remove <node>`: preview the removal, confirm, then uninstall. */
+export const runNodeRemove = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  guarded(
+    Effect.gen(function* () {
+      const parsed = parseOptions(
+        tokens,
+        new Set(["--command-id"]),
+        new Set(["--purge", ...CONFIRM_FLAGS]),
+      );
+      const requested = requestedTwoPhaseMode(parsed.flags, true);
+      if (requested === "confirm-stdin")
+        return yield* confirmPipedRemove(context);
+      const { preview, question, removal } = yield* planRemove(context, parsed);
+      if (requested === "dry-run")
+        return writeRemovePreview(context, { preview, question, removal });
+      const mode = requested ?? promptOrRefuse(context, true);
+      if (!(yield* confirmed(context, question, mode)))
+        return cancelled(context);
+      const { inputDigest, proof } = preview;
+      const proven = { inputDigest, proof, waitMs: WAIT_MS };
+      return yield* finishRemove(context, { ...removal, ...proven });
+    }),
+    context,
+  );
 
 const failure = (error: unknown): ProtocolError => {
   if (error instanceof NodeCommandError) return error.error;
@@ -375,12 +495,12 @@ const failure = (error: unknown): ProtocolError => {
   };
 };
 
-/** `maia node add|list|remove`: the remote Nodes this Node installed over SSH. */
-export const runNodeCommand = (
-  tokens: readonly string[],
+/** A node leaf: it reports its failures and never throws them. */
+const guarded = (
+  program: Effect.Effect<number, unknown, Crypto.Crypto>,
   context: CommandContext,
 ): CommandEffect =>
-  Effect.suspend(() => route(tokens, context)).pipe(
+  Effect.suspend(() => program).pipe(
     Effect.catch((error: unknown) =>
       Effect.sync(() => reportError(failure(error), context)),
     ),

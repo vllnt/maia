@@ -8,8 +8,9 @@ import {
   parseOptions,
   readExpectedRevision,
   requirePositionals,
-  writeNodeResult,
 } from "../command-line/index.js";
+
+import { writeSessionResult } from "./output/index.js";
 
 const requireSessionId = (positionals: readonly string[]): string => {
   const sessionId = positionals[0];
@@ -33,7 +34,7 @@ export const runSessionDiff = (
       sessionId: requireSessionId(parsed.positionals),
       stat: parsed.flags.has("--stat"),
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeSessionResult(result, context, (value) => ({
       command: "session.diff",
       result: value,
     }));
@@ -73,7 +74,7 @@ export const runSessionArchive = (
       ),
       sessionId: requireSessionId(parsed.positionals),
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeSessionResult(result, context, (value) => ({
       command: "session.archive",
       result: summarizeArchive(value),
     }));

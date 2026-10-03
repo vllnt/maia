@@ -187,7 +187,7 @@ void test("rejects identity selectors and unknown options", async () => {
   );
   assert.match(
     capture.stderr.join(""),
-    /does not accept additional arguments/u,
+    /unknown option|no positional arguments/u,
   );
 });
 
@@ -207,7 +207,7 @@ void test("rejects descriptor, credential, and identity selectors beside attache
         );
         assert.match(
           capture.stderr.join(""),
-          /does not accept additional arguments/u,
+          /unknown option|no positional arguments/u,
         );
       },
     ),

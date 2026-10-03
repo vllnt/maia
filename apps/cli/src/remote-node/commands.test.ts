@@ -142,7 +142,7 @@ const runCli = (
 
 const ADD = [
   "node",
-  "add",
+  "install",
   "vps-master",
   "--release",
   "/stage/maia-node.release.json",
@@ -207,7 +207,7 @@ void test("node add needs a person or --yes, and a blocked host changes nothing"
   const node = scriptedNode([["node.remote.install.preview", [ready]]]);
   const refused = await runCli([...ADD, "--json"], node);
   assert.equal(refused.code, 64);
-  assert.match(refused.stderr, /Confirm with --yes/u);
+  assert.match(refused.stderr, /confirm at once with '--yes'/u);
   assert.equal(
     node.calls.some((call) => call.method === "node.remote.install.confirm"),
     false,

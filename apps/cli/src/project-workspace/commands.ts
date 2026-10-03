@@ -20,10 +20,7 @@ import {
   readPageSize,
   readRevisionOption,
   requirePositionals,
-  unknownCommand,
-  writeNodeResult,
 } from "../command-line/index.js";
-import { runProjectGuardCommand } from "../project-guard/index.js";
 
 import type {
   AttachRepositoryInput,
@@ -32,7 +29,11 @@ import type {
   RunExecutionCommandInput,
   SelectWorkspaceInput,
 } from "./client.js";
-import { runProjectMetadataCommand } from "./metadata-commands.js";
+import {
+  writeExecutionResult,
+  writeProjectResult,
+  writeWorkspaceResult,
+} from "./output/index.js";
 
 const summarizeProjectRegistration = (result: ProjectRegisterResult) => ({
   checkoutId: result.checkout.id,
@@ -54,7 +55,8 @@ const summarizeRepositoryAttachment = (
   workspaceRevision: result.workspace.revision,
 });
 
-const runProjectAdd = (
+/** `maia project register <path>`. */
+export const runProjectRegister = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -72,13 +74,13 @@ const runProjectAdd = (
       ...(commandId === undefined ? {} : { commandId }),
       ...(name === undefined ? {} : { name }),
     });
-    return writeNodeResult(result, context, (value) => ({
-      command: "project.add",
+    return writeProjectResult(result, context, (value) => ({
+      command: "project.register",
       result: summarizeProjectRegistration(value),
     }));
   });
 
-const runProjectList = (
+export const runProjectList = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -89,13 +91,13 @@ const runProjectList = (
       afterCursor: readCursor(parsed.options.get("--after")),
       limit: readPageSize(parsed.options.get("--limit")),
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeProjectResult(result, context, (value) => ({
       command: "project.list",
       result: value,
     }));
   });
 
-const runProjectShow = (
+export const runProjectShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -107,7 +109,7 @@ const runProjectShow = (
       throw new CliArgumentError("The project identifier is missing.");
     }
     const result = yield* context.dependencies.showProject(projectId);
-    return writeNodeResult(result, context, (value) => ({
+    return writeProjectResult(result, context, (value) => ({
       command: "project.show",
       result: value,
     }));
@@ -134,15 +136,15 @@ const readProjectContextBody = (context: CommandContext) => {
 const parseProjectContextRecord = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--command-id"]),
+    new Set(["--command-id", "--project"]),
     new Set(["--body-stdin"]),
   );
-  requirePositionals(parsed.positionals, 1);
+  requirePositionals(parsed.positionals, 0);
   if (!parsed.flags.has("--body-stdin"))
     throw new CliArgumentError("Option '--body-stdin' is required.");
-  const projectId = parsed.positionals[0];
+  const projectId = parsed.options.get("--project");
   if (projectId === undefined) {
-    throw new CliArgumentError("The project identifier is missing.");
+    throw new CliArgumentError("Option '--project' is required.");
   }
   const commandId = parsed.options.get("--command-id");
   return {
@@ -151,7 +153,7 @@ const parseProjectContextRecord = (tokens: readonly string[]) => {
   };
 };
 
-const runProjectContextRecord = (
+export const runProjectContextRecord = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -161,35 +163,38 @@ const runProjectContextRecord = (
       ...parsed,
       body: yield* readProjectContextBody(context),
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeProjectResult(result, context, (value) => ({
       command: "project.context.record",
       result: summarizeProjectContextRecord(value),
     }));
   });
 
-const runProjectContextList = (
+export const runProjectContextList = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-    requirePositionals(parsed.positionals, 1);
-    const projectId = parsed.positionals[0];
+    const parsed = parseOptions(
+      tokens,
+      new Set(["--after", "--limit", "--project"]),
+    );
+    requirePositionals(parsed.positionals, 0);
+    const projectId = parsed.options.get("--project");
     if (projectId === undefined) {
-      throw new CliArgumentError("The project identifier is missing.");
+      throw new CliArgumentError("Option '--project' is required.");
     }
     const result = yield* context.dependencies.listProjectContext({
       afterCursor: readCursor(parsed.options.get("--after")),
       limit: readPageSize(parsed.options.get("--limit")),
       projectId,
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeProjectResult(result, context, (value) => ({
       command: "project.context.list",
       result: value,
     }));
   });
 
-const runProjectContextShow = (
+export const runProjectContextShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -203,44 +208,14 @@ const runProjectContextShow = (
       );
     }
     const result = yield* context.dependencies.showProjectContext(noteId);
-    return writeNodeResult(result, context, (value) => ({
+    return writeProjectResult(result, context, (value) => ({
       command: "project.context.show",
       result: value,
     }));
   });
 
-const runProjectContextCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [action, ...rest] = tokens;
-  if (action === "record") return runProjectContextRecord(rest, context);
-  if (action === "list") return runProjectContextList(rest, context);
-  if (action === "show") return runProjectContextShow(rest, context);
-  throw unknownCommand();
-};
-
-export const runProjectCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [subcommand, ...rest] = tokens;
-  if (
-    subcommand === "create-preview" ||
-    subcommand === "create-confirm" ||
-    subcommand === "rename-preview" ||
-    subcommand === "rename-confirm"
-  )
-    return runProjectMetadataCommand(tokens, context);
-  if (subcommand === "add") return runProjectAdd(rest, context);
-  if (subcommand === "context") return runProjectContextCommand(rest, context);
-  if (subcommand === "guard") return runProjectGuardCommand(rest, context);
-  if (subcommand === "list") return runProjectList(rest, context);
-  if (subcommand === "show") return runProjectShow(rest, context);
-  throw unknownCommand();
-};
-
-const runExecutionCatalog = (
+/** `maia execution catalog show`. */
+export const runExecutionCatalogShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -250,7 +225,7 @@ const runExecutionCatalog = (
     const operation = context.dependencies.readExecutionCatalog;
     if (operation === undefined) throw new Error("Missing execution client.");
     const result = yield* operation();
-    return writeNodeResult(result, context, (value) => ({
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.catalog",
       result: value,
     }));
@@ -275,7 +250,7 @@ const parseExecutionFileRead = (tokens: readonly string[]) => {
   };
 };
 
-const runExecutionFileRead = (
+export const runExecutionFileRead = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -291,7 +266,7 @@ const runExecutionFileRead = (
       relativePath,
       ...(commandId === undefined ? {} : { commandId }),
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.file.read",
       result: value,
     }));
@@ -324,7 +299,7 @@ const readExecutionCommandRun = (
   };
 };
 
-const runExecutionCommandRun = (
+export const runExecutionCommandRun = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -332,7 +307,7 @@ const runExecutionCommandRun = (
     const operation = context.dependencies.runExecutionCommand;
     if (operation === undefined) throw new Error("Missing execution client.");
     const result = yield* operation(readExecutionCommandRun(tokens));
-    return writeNodeResult(result, context, (value) => ({
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.command.run",
       result: value,
     }));
@@ -346,24 +321,22 @@ const requiredPlacementIdentity = (
   throw new CliArgumentError(message);
 };
 
-const placementCreateCommonOptions = [
+const PLACEMENT_CREATE_OPTIONS = new Set([
+  "--attempt",
   "--command-id",
-  "--expected-instance-revision",
-  "--expected-workspace-revision",
-] as const;
-const sessionPlacementCreateOptions = new Set([
-  ...placementCreateCommonOptions,
-  "--expected-session-revision",
-]);
-const attemptPlacementCreateOptions = new Set([
-  ...placementCreateCommonOptions,
   "--expected-attempt-revision",
+  "--expected-instance-revision",
+  "--expected-session-revision",
+  "--expected-workspace-revision",
+  "--instance",
+  "--run",
+  "--session",
+  "--task",
 ]);
 
-const readSessionPlacementCreate = (tokens: readonly string[]) => {
-  const parsed = parseOptions(tokens, sessionPlacementCreateOptions);
-  requirePositionals(parsed.positionals, 2);
-  const [sessionId, instanceId] = parsed.positionals;
+const readSessionPlacementCreate = (parsed: ParsedOptions) => {
+  const sessionId = parsed.options.get("--session");
+  const instanceId = parsed.options.get("--instance");
   if (sessionId === undefined || instanceId === undefined)
     throw new CliArgumentError("The Session placement identity is incomplete.");
   const commandId = parsed.options.get("--command-id");
@@ -385,8 +358,11 @@ const readSessionPlacementCreate = (tokens: readonly string[]) => {
   };
 };
 
-const readAttemptPlacementIdentity = (positionals: readonly string[]) => {
-  const [runId, taskId, attemptId, instanceId] = positionals;
+const readAttemptPlacementIdentity = (options: ReadonlyMap<string, string>) => {
+  const runId = options.get("--run");
+  const taskId = options.get("--task");
+  const attemptId = options.get("--attempt");
+  const instanceId = options.get("--instance");
   return {
     attemptId: requiredPlacementIdentity(
       attemptId,
@@ -404,10 +380,8 @@ const readAttemptPlacementIdentity = (positionals: readonly string[]) => {
   };
 };
 
-const readAttemptPlacementCreate = (tokens: readonly string[]) => {
-  const parsed = parseOptions(tokens, attemptPlacementCreateOptions);
-  requirePositionals(parsed.positionals, 4);
-  const identity = readAttemptPlacementIdentity(parsed.positionals);
+const readAttemptPlacementCreate = (parsed: ParsedOptions) => {
+  const identity = readAttemptPlacementIdentity(parsed.options);
   const commandId = parsed.options.get("--command-id");
   return {
     attemptId: identity.attemptId,
@@ -429,57 +403,59 @@ const readAttemptPlacementCreate = (tokens: readonly string[]) => {
   };
 };
 
-const readExecutionPlacementCreate = (
-  kind: string | undefined,
-  tokens: readonly string[],
-) => {
-  if (kind === "session") return readSessionPlacementCreate(tokens);
-  if (kind === "attempt") return readAttemptPlacementCreate(tokens);
-  throw new CliArgumentError("Placement kind must be session or attempt.");
+/** `--session` places a Session; `--attempt` with `--run` and `--task` a run attempt. */
+const readExecutionPlacementCreate = (tokens: readonly string[]) => {
+  const parsed = parseOptions(tokens, PLACEMENT_CREATE_OPTIONS);
+  requirePositionals(parsed.positionals, 0);
+  const session = parsed.options.has("--session");
+  if (session === parsed.options.has("--attempt"))
+    throw new CliArgumentError("Use one of '--session' or '--attempt'.");
+  return session
+    ? readSessionPlacementCreate(parsed)
+    : readAttemptPlacementCreate(parsed);
 };
 
-const runExecutionPlacementCreate = (
+export const runExecutionPlacementCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const [kind, ...rest] = tokens;
     const operation = context.dependencies.createExecutionPlacement;
     if (operation === undefined) throw new Error("Missing placement client.");
-    const result = yield* operation(readExecutionPlacementCreate(kind, rest));
-    return writeNodeResult(result, context, (value) => ({
+    const result = yield* operation(readExecutionPlacementCreate(tokens));
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.placement.create",
       result: value,
     }));
   });
 
-const runExecutionPlacementShow = (
+export const runExecutionPlacementShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(tokens, new Set());
-    requirePositionals(parsed.positionals, 2);
-    const [kind, ownerId] = parsed.positionals;
-    if ((kind !== "session" && kind !== "attempt") || ownerId === undefined)
-      throw new CliArgumentError("The placement lookup identity is invalid.");
+    const parsed = parseOptions(tokens, new Set(["--attempt", "--session"]));
+    requirePositionals(parsed.positionals, 0);
+    const session = parsed.options.get("--session");
+    const attempt = parsed.options.get("--attempt");
+    if ((session === undefined) === (attempt === undefined))
+      throw new CliArgumentError("Use one of '--session' or '--attempt'.");
+    const kind = session === undefined ? "attempt" : "session";
+    const ownerId = session ?? attempt ?? "";
     const operation = context.dependencies.showExecutionPlacement;
     if (operation === undefined) throw new Error("Missing placement client.");
     const result = yield* operation({ kind, ownerId });
-    return writeNodeResult(result, context, (value) => ({
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.placement.show",
       result: value,
     }));
   });
 
-const runExecutionPlacement = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [operation, ...rest] = tokens;
-  if (operation === "create") return runExecutionPlacementCreate(rest, context);
-  if (operation === "show") return runExecutionPlacementShow(rest, context);
-  throw unknownCommand();
+/** An option the leaf requires; without it the usage is incomplete. */
+const requiredOption = (parsed: ParsedOptions, name: `--${string}`): string => {
+  const value = parsed.options.get(name);
+  if (value === undefined) throw missingArgument();
+  return value;
 };
 
 const worktreeCommandId = (parsed: ParsedOptions) => {
@@ -490,30 +466,29 @@ const worktreeCommandId = (parsed: ParsedOptions) => {
 const readExecutionWorktreeCreate = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--command-id", "--expected-project-revision"]),
+    new Set([
+      "--base",
+      "--command-id",
+      "--expected-project-revision",
+      "--project",
+      "--repository",
+    ]),
   );
-  requirePositionals(parsed.positionals, 3);
-  const [projectId, repositoryId, baseRevision] = parsed.positionals;
-  if (
-    projectId === undefined ||
-    repositoryId === undefined ||
-    baseRevision === undefined
-  )
-    throw missingArgument();
+  requirePositionals(parsed.positionals, 0);
   return {
-    baseRevision,
+    baseRevision: requiredOption(parsed, "--base"),
     expectedProjectRevision: readRevisionOption(
       parsed.options.get("--expected-project-revision"),
       "--expected-project-revision",
     ),
     kind: "git-worktree" as const,
-    projectId,
-    repositoryId,
+    projectId: requiredOption(parsed, "--project"),
+    repositoryId: requiredOption(parsed, "--repository"),
     ...worktreeCommandId(parsed),
   };
 };
 
-const runExecutionWorktreeCreate = (
+export const runExecutionWorktreeCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -521,7 +496,7 @@ const runExecutionWorktreeCreate = (
     const operation = context.dependencies.createExecutionWorktree;
     if (operation === undefined) throw new Error("Missing worktree client.");
     const result = yield* operation(readExecutionWorktreeCreate(tokens));
-    return writeNodeResult(result, context, (value) => ({
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.worktree.create",
       result: value,
     }));
@@ -530,30 +505,30 @@ const runExecutionWorktreeCreate = (
 const readExecutionWorktreeImport = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--command-id", "--expected-project-revision"]),
+    new Set([
+      "--command-id",
+      "--expected-project-revision",
+      "--project",
+      "--repository",
+    ]),
   );
-  requirePositionals(parsed.positionals, 3);
-  const [projectId, repositoryId, rootPath] = parsed.positionals;
-  if (
-    projectId === undefined ||
-    repositoryId === undefined ||
-    rootPath === undefined
-  )
-    throw missingArgument();
+  requirePositionals(parsed.positionals, 1);
+  const [rootPath] = parsed.positionals;
+  if (rootPath === undefined) throw missingArgument();
   return {
     expectedProjectRevision: readRevisionOption(
       parsed.options.get("--expected-project-revision"),
       "--expected-project-revision",
     ),
     kind: "git-worktree" as const,
-    projectId,
-    repositoryId,
+    projectId: requiredOption(parsed, "--project"),
+    repositoryId: requiredOption(parsed, "--repository"),
     rootPath,
     ...worktreeCommandId(parsed),
   };
 };
 
-const runExecutionWorktreeImport = (
+export const runExecutionWorktreeImport = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -561,13 +536,13 @@ const runExecutionWorktreeImport = (
     const operation = context.dependencies.importExecutionWorktree;
     if (operation === undefined) throw new Error("Missing worktree client.");
     const result = yield* operation(readExecutionWorktreeImport(tokens));
-    return writeNodeResult(result, context, (value) => ({
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.worktree.import",
       result: value,
     }));
   });
 
-const runExecutionWorktreeStatus = (
+export const runExecutionWorktreeStatus = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -580,7 +555,7 @@ const runExecutionWorktreeStatus = (
     const operation = context.dependencies.showExecutionWorktreeStatus;
     if (operation === undefined) throw new Error("Missing worktree client.");
     const result = yield* operation(workspaceId);
-    return writeNodeResult(result, context, (value) => ({
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.worktree.status",
       result: value,
     }));
@@ -604,7 +579,7 @@ const readExecutionWorktreeReconcile = (tokens: readonly string[]) => {
   };
 };
 
-const runExecutionWorktreeReconcile = (
+export const runExecutionWorktreeReconcile = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -612,13 +587,13 @@ const runExecutionWorktreeReconcile = (
     const operation = context.dependencies.reconcileExecutionWorktree;
     if (operation === undefined) throw new Error("Missing worktree client.");
     const result = yield* operation(readExecutionWorktreeReconcile(tokens));
-    return writeNodeResult(result, context, (value) => ({
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.worktree.reconcile",
       result: value,
     }));
   });
 
-const runExecutionWorktreeRemovePlan = (
+export const runExecutionWorktreeRemovePlan = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -631,7 +606,7 @@ const runExecutionWorktreeRemovePlan = (
     const operation = context.dependencies.planExecutionWorktreeRemove;
     if (operation === undefined) throw new Error("Missing worktree client.");
     const result = yield* operation(workspaceId);
-    return writeNodeResult(result, context, (value) => ({
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.worktree.remove.plan",
       result: value,
     }));
@@ -640,30 +615,29 @@ const runExecutionWorktreeRemovePlan = (
 const readExecutionWorktreeRemove = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--command-id", "--expected-workspace-revision", "--plan-digest"]),
+    new Set([
+      "--command-id",
+      "--expected-workspace-revision",
+      "--plan",
+      "--plan-digest",
+    ]),
   );
-  requirePositionals(parsed.positionals, 2);
-  const [workspaceId, planId] = parsed.positionals;
-  const planDigest = parsed.options.get("--plan-digest");
-  if (
-    workspaceId === undefined ||
-    planId === undefined ||
-    planDigest === undefined
-  )
-    throw missingArgument();
+  requirePositionals(parsed.positionals, 1);
+  const [workspaceId] = parsed.positionals;
+  if (workspaceId === undefined) throw missingArgument();
   return {
     expectedWorkspaceRevision: readRevisionOption(
       parsed.options.get("--expected-workspace-revision"),
       "--expected-workspace-revision",
     ),
-    planDigest,
-    planId,
+    planDigest: requiredOption(parsed, "--plan-digest"),
+    planId: requiredOption(parsed, "--plan"),
     workspaceId,
     ...worktreeCommandId(parsed),
   };
 };
 
-const runExecutionWorktreeRemoveApply = (
+export const runExecutionWorktreeRemoveApply = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -671,39 +645,13 @@ const runExecutionWorktreeRemoveApply = (
     const operation = context.dependencies.removeExecutionWorktree;
     if (operation === undefined) throw new Error("Missing worktree client.");
     const result = yield* operation(readExecutionWorktreeRemove(tokens));
-    return writeNodeResult(result, context, (value) => ({
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.worktree.remove.apply",
       result: value,
     }));
   });
 
-const runExecutionWorktreeRemove = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [operation, ...rest] = tokens;
-  if (operation === "plan")
-    return runExecutionWorktreeRemovePlan(rest, context);
-  if (operation === "apply")
-    return runExecutionWorktreeRemoveApply(rest, context);
-  throw unknownCommand();
-};
-
-const runExecutionWorktree = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [operation, ...rest] = tokens;
-  if (operation === "create") return runExecutionWorktreeCreate(rest, context);
-  if (operation === "import") return runExecutionWorktreeImport(rest, context);
-  if (operation === "status") return runExecutionWorktreeStatus(rest, context);
-  if (operation === "reconcile")
-    return runExecutionWorktreeReconcile(rest, context);
-  if (operation === "remove") return runExecutionWorktreeRemove(rest, context);
-  throw unknownCommand();
-};
-
-const runExecutionCheckpointShow = (
+export const runExecutionCheckpointShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -716,24 +664,25 @@ const runExecutionCheckpointShow = (
     const operation = context.dependencies.showExecutionCheckpoint;
     if (operation === undefined) throw new Error("Missing checkpoint client.");
     const result = yield* operation(checkpointId);
-    return writeNodeResult(result, context, (value) => ({
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.checkpoint.show",
       result: value,
     }));
   });
 
-const runExecutionCheckpointCreate = (
+export const runExecutionCheckpointCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(
       tokens,
-      new Set(["--command-id", "--expected-instance-revision"]),
+      new Set(["--command-id", "--expected-instance-revision", "--instance"]),
     );
-    requirePositionals(parsed.positionals, 1);
-    const instanceId = parsed.positionals[0];
-    if (instanceId === undefined) throw missingArgument();
+    requirePositionals(parsed.positionals, 0);
+    const instanceId = parsed.options.get("--instance");
+    if (instanceId === undefined)
+      throw new CliArgumentError("Option '--instance' is required.");
     const operation = context.dependencies.createExecutionCheckpoint;
     if (operation === undefined) throw new Error("Missing checkpoint client.");
     const result = yield* operation({
@@ -744,42 +693,13 @@ const runExecutionCheckpointCreate = (
       instanceId,
       ...worktreeCommandId(parsed),
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeExecutionResult(result, context, (value) => ({
       command: "execution.checkpoint.create",
       result: value,
     }));
   });
 
-const runExecutionCheckpoint = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [operation, ...rest] = tokens;
-  if (operation === "create")
-    return runExecutionCheckpointCreate(rest, context);
-  if (operation === "show") return runExecutionCheckpointShow(rest, context);
-  throw unknownCommand();
-};
-
-export const runExecutionCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [subcommand, ...rest] = tokens;
-  if (subcommand === "catalog") return runExecutionCatalog(rest, context);
-  if (subcommand === "checkpoint") return runExecutionCheckpoint(rest, context);
-  if (subcommand === "command" && rest[0] === "run") {
-    return runExecutionCommandRun(rest.slice(1), context);
-  }
-  if (subcommand === "file" && rest[0] === "read") {
-    return runExecutionFileRead(rest.slice(1), context);
-  }
-  if (subcommand === "placement") return runExecutionPlacement(rest, context);
-  if (subcommand === "worktree") return runExecutionWorktree(rest, context);
-  throw unknownCommand();
-};
-
-const runWorkspaceList = (
+export const runWorkspaceList = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -798,7 +718,7 @@ const runWorkspaceList = (
       limit: readPageSize(parsed.options.get("--limit")),
       projectId,
     });
-    return writeNodeResult(result, context, (value) => ({
+    return writeWorkspaceResult(result, context, (value) => ({
       command: "workspace.list",
       result: value,
     }));
@@ -806,6 +726,8 @@ const runWorkspaceList = (
 
 const WORKSPACE_CONTEXT_REVISION_OPTIONS = new Set([
   "--command-id",
+  "--project",
+  "--repository",
   "--expected-active-context-revision",
   "--expected-active-workspace-id",
   "--expected-context-revision",
@@ -822,9 +744,12 @@ const readRequiredStringOption = (
   return value;
 };
 
-const readWorkspaceContextPositionals = (positionals: readonly string[]) => {
-  requirePositionals(positionals, 3);
-  const [workspaceId, projectId, repositoryId] = positionals;
+/** The Workspace acted on, with the Project repository `--project` and `--repository` name. */
+const readWorkspaceContextIdentity = (parsed: ParsedOptions) => {
+  requirePositionals(parsed.positionals, 1);
+  const [workspaceId] = parsed.positionals;
+  const projectId = parsed.options.get("--project");
+  const repositoryId = parsed.options.get("--repository");
   if (
     workspaceId === undefined ||
     projectId === undefined ||
@@ -841,7 +766,7 @@ const parseWorkspaceContextMutation = (
   readonly options: ReadonlyMap<string, string>;
 } => {
   const parsed = parseOptions(tokens, WORKSPACE_CONTEXT_REVISION_OPTIONS);
-  const identity = readWorkspaceContextPositionals(parsed.positionals);
+  const identity = readWorkspaceContextIdentity(parsed);
   const commandId = parsed.options.get("--command-id");
   return {
     input: {
@@ -877,7 +802,7 @@ const readWorkspaceSelection = (
   };
 };
 
-const runWorkspaceMembershipAttach = (
+export const runWorkspaceMembershipAttach = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -887,13 +812,13 @@ const runWorkspaceMembershipAttach = (
     const result = yield* operation(
       parseWorkspaceContextMutation(tokens).input,
     );
-    return writeNodeResult(result, context, (value) => ({
+    return writeWorkspaceResult(result, context, (value) => ({
       command: "workspace.membership.attach",
       result: value,
     }));
   });
 
-const runWorkspaceSelect = (
+export const runWorkspaceSelect = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -901,13 +826,13 @@ const runWorkspaceSelect = (
     const operation = context.dependencies.selectWorkspace;
     if (operation === undefined) throw new Error("Missing Workspace client.");
     const result = yield* operation(readWorkspaceSelection(tokens));
-    return writeNodeResult(result, context, (value) => ({
+    return writeWorkspaceResult(result, context, (value) => ({
       command: "workspace.select",
       result: value,
     }));
   });
 
-const runWorkspaceContextShow = (
+export const runWorkspaceContextShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -917,13 +842,13 @@ const runWorkspaceContextShow = (
     const operation = context.dependencies.showWorkspaceContext;
     if (operation === undefined) throw new Error("Missing Workspace client.");
     const result = yield* operation();
-    return writeNodeResult(result, context, (value) => ({
+    return writeWorkspaceResult(result, context, (value) => ({
       command: "workspace.context.show",
       result: value,
     }));
   });
 
-const runWorkspaceShow = (
+export const runWorkspaceShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -935,26 +860,29 @@ const runWorkspaceShow = (
       throw new CliArgumentError("The workspace identifier is missing.");
     }
     const result = yield* context.dependencies.showWorkspace(workspaceId);
-    return writeNodeResult(result, context, (value) => ({
+    return writeWorkspaceResult(result, context, (value) => ({
       command: "workspace.show",
       result: value,
     }));
   });
 
-const parseWorkspaceRepositoryAdd = (
+const parseWorkspaceRepositoryAttach = (
   tokens: readonly string[],
 ): AttachRepositoryInput => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--command-id", "--expected-revision", "--name"]),
+    new Set(["--command-id", "--expected-revision", "--name", "--workspace"]),
   );
-  requirePositionals(parsed.positionals, 2);
-  const [workspaceId, path] = parsed.positionals;
+  requirePositionals(parsed.positionals, 1);
+  const [path] = parsed.positionals;
+  const workspaceId = parsed.options.get("--workspace");
   const expectedRevision = readExpectedRevision(
     parsed.options.get("--expected-revision"),
   );
   if (workspaceId === undefined || path === undefined) {
-    throw new CliArgumentError("Workspace and repository are required.");
+    throw new CliArgumentError(
+      "A repository path and '--workspace' are required.",
+    );
   }
   const commandId = parsed.options.get("--command-id");
   const name = parsed.options.get("--name");
@@ -967,15 +895,16 @@ const parseWorkspaceRepositoryAdd = (
   };
 };
 
-const runWorkspaceRepositoryAdd = (
+/** `maia workspace repository attach <path> --workspace <workspace-id>`. */
+export const runWorkspaceRepositoryAttach = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const input = parseWorkspaceRepositoryAdd(tokens);
+    const input = parseWorkspaceRepositoryAttach(tokens);
     const result = yield* context.dependencies.attachWorkspaceRepository(input);
-    return writeNodeResult(result, context, (value) => ({
-      command: "workspace.repo.add",
+    return writeWorkspaceResult(result, context, (value) => ({
+      command: "workspace.repository.attach",
       result: summarizeRepositoryAttachment(value),
     }));
   });
@@ -997,7 +926,7 @@ const readExecutionSelection = (
 ): WorkspaceExecutionSelection => {
   if ((profileId === undefined) === (policyId === undefined)) {
     throw new CliArgumentError(
-      "Exactly one of '--profile' or '--policy' is required.",
+      "Exactly one of '--execution-profile' or '--policy' is required.",
     );
   }
   return profileId === undefined
@@ -1030,7 +959,7 @@ const readExecutionInput = (
     new Set([
       "--command-id",
       "--expected-revision",
-      ...(operation === "set" ? ["--policy", "--profile"] : []),
+      ...(operation === "set" ? ["--execution-profile", "--policy"] : []),
     ]),
   );
   const common = readExecutionMutation(parsed);
@@ -1040,13 +969,13 @@ const readExecutionInput = (
         ...common,
         operation,
         selection: readExecutionSelection(
-          parsed.options.get("--profile"),
+          parsed.options.get("--execution-profile"),
           parsed.options.get("--policy"),
         ),
       };
 };
 
-const runWorkspaceExecutionShow = (
+export const runWorkspaceExecutionShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -1060,52 +989,28 @@ const runWorkspaceExecutionShow = (
     const operation = context.dependencies.showWorkspaceExecution;
     if (operation === undefined) throw new Error("Missing execution client.");
     const result = yield* operation(workspaceId);
-    return writeNodeResult(result, context, (value) => ({
+    return writeWorkspaceResult(result, context, (value) => ({
       command: "workspace.execution.show",
       result: value,
     }));
   });
 
-const runWorkspaceExecutionCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [subcommand, ...rest] = tokens;
-  if (subcommand === "show") return runWorkspaceExecutionShow(rest, context);
-  if (subcommand === "set" || subcommand === "clear") {
-    const operation = context.dependencies.configureWorkspaceExecution;
-    if (operation === undefined) throw new Error("Missing execution client.");
+const configureExecution =
+  (operation: "clear" | "set") =>
+  (tokens: readonly string[], context: CommandContext): CommandEffect => {
+    const configure = context.dependencies.configureWorkspaceExecution;
+    if (configure === undefined) throw new Error("Missing execution client.");
     return Effect.map(
-      operation(readExecutionInput(subcommand, rest)),
+      configure(readExecutionInput(operation, tokens)),
       (result) =>
-        writeNodeResult(result, context, (value) => ({
+        writeWorkspaceResult(result, context, (value) => ({
           command: "workspace.execution.configure",
           result: summarizeExecutionConfiguration(value),
         })),
     );
-  }
-  throw unknownCommand();
-};
+  };
 
-export const runWorkspaceCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect => {
-  const [subcommand, ...rest] = tokens;
-  if (subcommand === "context" && rest[0] === "show") {
-    return runWorkspaceContextShow(rest.slice(1), context);
-  }
-  if (subcommand === "list") return runWorkspaceList(rest, context);
-  if (subcommand === "execution") {
-    return runWorkspaceExecutionCommand(rest, context);
-  }
-  if (subcommand === "membership" && rest[0] === "attach") {
-    return runWorkspaceMembershipAttach(rest.slice(1), context);
-  }
-  if (subcommand === "select") return runWorkspaceSelect(rest, context);
-  if (subcommand === "show") return runWorkspaceShow(rest, context);
-  if (subcommand === "repo" && rest[0] === "add") {
-    return runWorkspaceRepositoryAdd(rest.slice(1), context);
-  }
-  throw unknownCommand();
-};
+/** `maia workspace execution set <workspace-id> (--execution-profile <id> | --policy <id>)`. */
+export const runWorkspaceExecutionSet = configureExecution("set");
+/** `maia workspace execution clear <workspace-id>`. */
+export const runWorkspaceExecutionClear = configureExecution("clear");

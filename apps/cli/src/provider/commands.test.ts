@@ -56,7 +56,7 @@ const assertNoCredentials = (capture: ReturnType<typeof createIo>): void => {
 void test("lists provider pool summaries as concise text without credentials", async () => {
   const capture = createIo();
   const exitCode = await makeTestCli(dependencies)(
-    ["provider", "list"],
+    ["provider", "pool", "list"],
     "0.0.0",
     capture.io,
   );
@@ -73,7 +73,7 @@ void test("lists provider pool summaries as concise text without credentials", a
 void test("lists provider pool summaries as bounded JSON without credentials", async () => {
   const capture = createIo();
   const exitCode = await makeTestCli(dependencies)(
-    ["provider", "list", "--json"],
+    ["provider", "pool", "list", "--json"],
     "0.0.0",
     capture.io,
   );
@@ -83,7 +83,7 @@ void test("lists provider pool summaries as bounded JSON without credentials", a
   assert.deepEqual(JSON.parse(capture.stdout.join("")), {
     ok: true,
     result: {
-      command: "provider.list",
+      command: "provider.pool.list",
       result: {
         pools: [
           {
@@ -104,8 +104,8 @@ void test("lists provider pool summaries as bounded JSON without credentials", a
 
 (
   [
-    ["provider", "list", "extra"],
-    ["provider", "list", "--limit", "1"],
+    ["provider", "pool", "list", "extra"],
+    ["provider", "pool", "list", "--limit", "1"],
   ] as const
 ).forEach((arguments_) => {
   void test(`rejects unsupported provider list input: ${arguments_.join(" ")}`, async () => {

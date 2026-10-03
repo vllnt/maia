@@ -145,7 +145,7 @@ test("keeps optional projections explicit and fail-closed", () => {
     MAIA_FEATURE_OPERATIONS.every(
       ({ policy, projections }) =>
         !policy.releaseQualified &&
-        (projections.cli === false || projections.cli.startsWith("maia ")) &&
+        typeof projections.cli === "boolean" &&
         (projections.desktop === "reviewed-renderer-local-node" ||
           !projections.desktop) &&
         !projections.mobile,
@@ -208,7 +208,7 @@ test("registers only reviewed versioned inputs and no ambient automation", () =>
       id: "voice-orchestrator-system-prompt",
       schemaVersion: "maia.voice-orchestrator-system/v1",
       sha256:
-        "sha256:e7ae2883a60e68d88d5533238f87f96bc5b9a4f1f576878039aa49323c78cad5",
+        "sha256:babd9e79331d4d7dbb7891584d437c0815c8d3c8f2241fb0d28242e38e088190",
       source: "packages/protocol/src/voice/orchestrator-system-prompt.ts",
     },
   ]);
@@ -240,8 +240,7 @@ test("projects only CLI-first local-node operations to the reviewed Desktop rend
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
         projections.desktop === "reviewed-renderer-local-node" &&
-        projections.cli !== false &&
-        projections.cli.startsWith("maia ") &&
+        projections.cli &&
         projections.mobile === false &&
         projections.voice === false &&
         sdk.client === "local-node" &&

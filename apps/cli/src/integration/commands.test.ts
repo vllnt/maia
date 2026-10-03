@@ -53,13 +53,14 @@ void test("integration codex commands map to the four authorization operations",
   Effect.runPromise(
     Effect.gen(function* () {
       const output = yield* fixture();
-      yield* output.run(["--json", "integration", "codex", "plan"]);
-      yield* output.run(["--json", "integration", "codex", "status"]);
+      yield* output.run(["--json", "integration", "plan", "codex"]);
+      yield* output.run(["--json", "integration", "status", "codex"]);
       yield* output.run([
         "--json",
         "integration",
-        "codex",
         "apply",
+        "codex",
+        "--plan",
         "plan_codex_01",
         "--command-id",
         "command_apply",
@@ -67,8 +68,8 @@ void test("integration codex commands map to the four authorization operations",
       yield* output.run([
         "--json",
         "integration",
-        "codex",
         "remove",
+        "codex",
         "--command-id",
         "command_remove",
       ]);
@@ -91,13 +92,14 @@ void test("integration claude-code commands map to their own four operations", (
   Effect.runPromise(
     Effect.gen(function* () {
       const output = yield* fixture();
-      yield* output.run(["--json", "integration", "claude-code", "plan"]);
-      yield* output.run(["--json", "integration", "claude-code", "status"]);
+      yield* output.run(["--json", "integration", "plan", "claude-code"]);
+      yield* output.run(["--json", "integration", "status", "claude-code"]);
       yield* output.run([
         "--json",
         "integration",
-        "claude-code",
         "apply",
+        "claude-code",
+        "--plan",
         "plan_claude_code_01",
         "--command-id",
         "command_apply",
@@ -105,8 +107,8 @@ void test("integration claude-code commands map to their own four operations", (
       yield* output.run([
         "--json",
         "integration",
-        "claude-code",
         "remove",
+        "claude-code",
         "--command-id",
         "command_remove",
       ]);
@@ -129,11 +131,11 @@ const invalid = [
   ["integration"],
   ["integration", "pi-rpc", "plan"],
   ["integration", "codex"],
-  ["integration", "codex", "apply"],
-  ["integration", "codex", "plan", "extra"],
-  ["integration", "codex", "grant"],
+  ["integration", "apply", "codex"],
+  ["integration", "plan", "codex", "extra"],
+  ["integration", "grant", "codex"],
   ["integration", "claude", "plan"],
-  ["integration", "claude-code", "apply"],
+  ["integration", "apply", "claude-code"],
 ] as const;
 invalid.forEach((argv, index) => {
   void test(`integration rejects malformed input case ${String(index)} before any request`, () =>

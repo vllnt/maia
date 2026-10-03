@@ -1,0 +1,145 @@
+import type { TreeFragment } from "../../command-tree/index.js";
+
+const run = () => import("../index.js");
+const ledger = () => import("../../run-ledger/index.js");
+
+/** Orchestration runs and the durable Run ledger. */
+export const RUN_TREE: TreeFragment = {
+  groups: [
+    ["run", "Orchestration runs and the durable Run ledger."],
+    ["run task", "A run's tasks."],
+    ["run inbox", "Run and dispatch inboxes."],
+    ["run question", "Questions on a dispatch."],
+    ["run dispatch", "A run's dispatch."],
+    ["run ledger", "The durable Run ledger."],
+    ["run ledger task", "Ledger tasks."],
+  ],
+  leaves: [
+    [
+      "run create --workspace <workspace-id> --terminal <terminal-id> --graph-stdin [--command-id <id>]",
+      1,
+      "run.create",
+      "Create an orchestration run from a task graph.",
+      { run: [run, "runCreate"] },
+    ],
+    [
+      "run list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]",
+      1,
+      "run.list",
+      "List a Workspace's runs.",
+      { run: [run, "runList"] },
+    ],
+    [
+      "run show <run-id>",
+      1,
+      "run.show",
+      "Show one run.",
+      { run: [run, "runShow"] },
+    ],
+    [
+      "run task list --run <run-id> [--limit <1..32>] [--after <cursor>]",
+      1,
+      "run.task.list",
+      "List a run's tasks.",
+      { run: [run, "runTaskList"] },
+    ],
+    [
+      "run task show <task-id> --run <run-id>",
+      1,
+      "run.task.show",
+      "Show one run task.",
+      { run: [run, "runTaskShow"] },
+    ],
+    [
+      "run inbox check --run <run-id> --owner <run|dispatch> --owner-id <id> --coordinator-epoch 1 [--limit <1..16>]",
+      1,
+      "run.inbox.check",
+      "Check a run or dispatch inbox.",
+      { run: [run, "runInboxCheck"] },
+    ],
+    [
+      "run inbox ack <delivery-id> --run <run-id> --owner <run|dispatch> --owner-id <id> --expected-mailbox-revision <revision> --coordinator-epoch 1 [--command-id <id>]",
+      1,
+      "run.inbox.ack",
+      "Acknowledge one inbox delivery.",
+      { run: [run, "runInboxAck"] },
+    ],
+    [
+      "run question open --run <run-id> --dispatch <dispatch-id> --subject <text> --body-stdin --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1 [--command-id <id>]",
+      1,
+      "run.question.open",
+      "Open a question on a dispatch.",
+      { run: [run, "runQuestionOpen"] },
+    ],
+    [
+      "run question reply <question-id> --run <run-id> --dispatch <dispatch-id> --answer-stdin --expected-run-revision <revision> --expected-dispatch-revision <revision> --expected-question-revision <revision> --coordinator-epoch 1 [--command-id <id>]",
+      1,
+      "run.question.reply",
+      "Reply to a dispatch question.",
+      { run: [run, "runQuestionReply"] },
+    ],
+    [
+      "run question cancel <question-id> --run <run-id> --dispatch <dispatch-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --expected-question-revision <revision> --coordinator-epoch 1 [--command-id <id>]",
+      1,
+      "run.question.cancel",
+      "Cancel a dispatch question.",
+      { run: [run, "runQuestionCancel"] },
+    ],
+    [
+      "run dispatch show --run <run-id>",
+      1,
+      "run.dispatch.show",
+      "Show a run's dispatch.",
+      { run: [run, "runDispatchShow"] },
+    ],
+    [
+      "run dispatch settle-terminal <dispatch-id> --run <run-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1 [--command-id <id>]",
+      1,
+      "run.dispatch.settle-terminal",
+      "Settle a dispatch whose terminal ended.",
+      { run: [run, "runDispatchSettleTerminal"] },
+    ],
+    [
+      "run ledger create --workspace <workspace-id> --graph-stdin [--command-id <id>]",
+      1,
+      "run.ledger.create",
+      "Create a ledger run from a task graph.",
+      { run: [ledger, "runLedgerCreate"] },
+    ],
+    [
+      "run ledger list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]",
+      1,
+      "run.ledger.list",
+      "List a Workspace's ledger runs.",
+      { run: [ledger, "runLedgerList"] },
+    ],
+    [
+      "run ledger task list --run <run-id> [--ready]",
+      1,
+      "run.ledger.task.list",
+      "List a ledger run's tasks.",
+      { run: [ledger, "runLedgerTaskList"] },
+    ],
+    [
+      "run ledger task show <task-id> --run <run-id>",
+      1,
+      "run.ledger.task.show",
+      "Show one ledger task.",
+      { run: [ledger, "runLedgerTaskShow"] },
+    ],
+    [
+      "run ledger task dispatch <task-id> --run <run-id> --session <session-id> --expected-task-revision <revision> --expected-session-revision <revision> [--command-id <id>]",
+      1,
+      "run.ledger.task.dispatch",
+      "Dispatch a ledger task to a Session.",
+      { run: [ledger, "runLedgerTaskDispatch"] },
+    ],
+    [
+      "run ledger task settle <task-id> --run <run-id> --session <session-id> --outcome <succeeded|failed> --expected-task-revision <revision> --evidence-stdin [--turn <turn-id>] [--command-id <id>]",
+      1,
+      "run.ledger.task.settle",
+      "Settle a ledger task with evidence.",
+      { run: [ledger, "runLedgerTaskSettle"] },
+    ],
+  ],
+};

@@ -17,7 +17,7 @@ import {
 } from "../command-line/index.js";
 
 import type { CreateSessionInput } from "./client.js";
-import type { CliSessionTaskItem } from "./output/index.js";
+import { type CliSessionTaskItem, formatSessionTasks } from "./output/index.js";
 import { readTaskFile } from "./task-file.js";
 
 /** Exit categories of a batch that ran: an item unknown, or one refused. */
@@ -30,6 +30,8 @@ export type SessionTaskSource =
   | { readonly kind: "stdin" };
 
 export type SessionTasksRequest = {
+  /** Names the one Session: its create, start and send reuse it on retry. */
+  readonly commandId?: string;
   readonly projectId?: string;
   readonly selection: Omit<CreateSessionInput, "workspaceId">;
   readonly source: SessionTaskSource;
@@ -95,6 +97,36 @@ const reportItem = (
   };
 };
 
+/** The longest command ID that still leaves room for its `.start` and `.send` steps. */
+const MAX_TASK_COMMAND_ID_LENGTH = 122;
+
+/** One task's steps take the caller's command ID, so a retry replays them. */
+const withCommandId = (
+  plan: SessionCreationPlan,
+  commandId: string | undefined,
+): SessionCreationPlan => {
+  if (commandId === undefined) return plan;
+  if (plan.items.length !== 1)
+    throw new CliArgumentError(
+      "Option '--command-id' names one Session; the input holds several tasks.",
+    );
+  if (commandId.length > MAX_TASK_COMMAND_ID_LENGTH)
+    throw new CliArgumentError(
+      `Option '--command-id' takes at most ${String(MAX_TASK_COMMAND_ID_LENGTH)} characters with a first message.`,
+    );
+  return {
+    ...plan,
+    items: plan.items.map((item) => ({
+      ...item,
+      commands: {
+        create: commandId,
+        send: `${commandId}.send`,
+        start: `${commandId}.start`,
+      },
+    })),
+  };
+};
+
 const exitCode = (items: readonly CliSessionTaskItem[]): number => {
   if (items.some((item) => item.stage === "unknown"))
     return EXIT_OUTCOME_UNKNOWN;
@@ -123,7 +155,7 @@ export const runSessionTasks = (
       return yield* new CliArgumentError("The task text is empty.");
     const planned = yield* planSessions(toInput(request, text));
     if (!planned.ok) return reportError(planned.error, context);
-    const plan = planned.value;
+    const plan = withCommandId(planned.value, request.commandId);
     const [refusal] = plan.refusals;
     if (refusal !== undefined)
       return yield* new CliArgumentError(refusalMessage(refusal));
@@ -135,8 +167,8 @@ export const runSessionTasks = (
         command: "session.create.tasks",
         result: { items, workspaceId: plan.workspaceId },
       },
-      context.json,
-      context.io,
+      context,
+      ({ result }) => formatSessionTasks(result),
     );
     return exitCode(items);
   });

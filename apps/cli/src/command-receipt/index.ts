@@ -1,2 +1,5 @@
-export { runReceiptCommand } from "./command.js";
-export { type CliReceiptListResult } from "./compact-list.js";
+export { runReceiptList, runReceiptShow } from "./command.js";
+export {
+  type CliReceiptListResult,
+  formatReceiptList,
+} from "./compact-list.js";

@@ -18,7 +18,7 @@ worker, waiter, harness, or model turn.
 ## Identity
 
 Supply explicit ids. Do not infer a Run from the terminal, cwd, Git, or
-environment. Do not use `--scope current`, `--run`, `--from`, or `--preamble`.
+environment. Do not use `--scope current`, `--from`, or `--preamble`.
 
 After `run create`, keep `run.id`, `run.revision`, `dispatch.id`,
 `dispatch.revision`, both mailbox ids and revisions, and `receipt.commandId`
@@ -29,18 +29,18 @@ from the compact CLI projection. Recover a Task objective with
 
 Label every invocation as release-disabled when you describe it.
 
-- `maia --json run create <workspace-id> <terminal-id> --graph-stdin`
+- `maia --json run create --workspace <workspace-id> --terminal <terminal-id> --graph-stdin`
 - `maia --json run list --workspace <workspace-id>`
 - `maia --json run show <run-id>`
-- `maia --json run task list <run-id>`
-- `maia --json run task show <run-id> <task-id>`
-- `maia --json run inbox check <run-id> --owner <run|dispatch> --owner-id <id> --coordinator-epoch 1`
-- `maia --json run inbox ack <run-id> --owner <run|dispatch> --owner-id <id> --delivery-id <id> --expected-mailbox-revision <revision> --coordinator-epoch 1`
-- `maia --json run question open <run-id> <dispatch-id> --subject <text> --body-stdin --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1`
-- `maia --json run question reply <run-id> <dispatch-id> <question-id> --answer-stdin --expected-run-revision <revision> --expected-dispatch-revision <revision> --expected-question-revision <revision> --coordinator-epoch 1`
-- `maia --json run question cancel <run-id> <dispatch-id> <question-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --expected-question-revision <revision> --coordinator-epoch 1`
-- `maia --json run dispatch show <run-id>`
-- `maia --json run dispatch settle-terminal <run-id> <dispatch-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1`
+- `maia --json run task list --run <run-id>`
+- `maia --json run task show <task-id> --run <run-id>`
+- `maia --json run inbox check --run <run-id> --owner <run|dispatch> --owner-id <id> --coordinator-epoch 1`
+- `maia --json run inbox ack <delivery-id> --run <run-id> --owner <run|dispatch> --owner-id <id> --expected-mailbox-revision <revision> --coordinator-epoch 1`
+- `maia --json run question open --run <run-id> --dispatch <dispatch-id> --subject <text> --body-stdin --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1`
+- `maia --json run question reply <question-id> --run <run-id> --dispatch <dispatch-id> --answer-stdin --expected-run-revision <revision> --expected-dispatch-revision <revision> --expected-question-revision <revision> --coordinator-epoch 1`
+- `maia --json run question cancel <question-id> --run <run-id> --dispatch <dispatch-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --expected-question-revision <revision> --coordinator-epoch 1`
+- `maia --json run dispatch show --run <run-id>`
+- `maia --json run dispatch settle-terminal <dispatch-id> --run <run-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1`
 
 Put the Task graph, Question body, and reply answer on stdin.
 

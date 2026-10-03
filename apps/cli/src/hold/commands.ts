@@ -12,35 +12,21 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
-  decodeJsonText,
   parseOptions,
   readPageSize,
-  recoverStdin,
   reportError,
   requirePositionals,
-  unknownCommand,
+  runInputTwoPhase,
   writeSuccess,
 } from "../command-line/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
 
-import type { HoldResult } from "./output/index.js";
+import { formatHoldResult, type HoldResult } from "./output/index.js";
 
 type Parser<T> = { readonly parse: (input: unknown) => T };
 
 const invalidInput = () =>
   new CliArgumentError("Invalid hold operation input.");
-
-const readInput = (tokens: readonly string[], context: CommandContext) => {
-  const parsed = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
-  requirePositionals(parsed.positionals, 0);
-  const stdin = context.io.stdin;
-  if (!parsed.flags.has("--input-stdin") || stdin === undefined)
-    throw invalidInput();
-  return recoverStdin(
-    stdin({ label: "hold input", maxBytes: 8192, maxChunks: 32 }),
-    invalidInput,
-  ).pipe(Effect.flatMap((text) => decodeJsonText(text, invalidInput)));
-};
 
 const readList = (tokens: readonly string[]) => {
   const parsed = parseOptions(
@@ -87,13 +73,15 @@ const writeResponse = (
     const error = protocolErrorSchema.parse(response.error);
     return reportError(error, {
       ...context,
-      ...recoveryFor(error.code, parameters),
+      ...(response.recovery === undefined
+        ? recoveryFor(error.code, parameters)
+        : { recovery: response.recovery }),
     });
   }
   writeSuccess(
     { command: response.value.method, result: response.value },
-    context.json,
-    context.io,
+    context,
+    formatHoldResult,
   );
   return 0;
 };
@@ -120,91 +108,76 @@ const invoke = <TParameters, TResult extends HoldResult>(
     });
   });
 
-const placeProgram = (
-  action: "place-confirm" | "place-preview",
-  tokens: readonly string[],
-  context: CommandContext,
-) =>
-  action === "place-preview"
-    ? invoke(
-        {
-          input: readInput(tokens, context),
-          operation: context.dependencies.previewHoldPlace,
-          parameters: holdPlacePreviewParametersSchema,
-        },
-        context,
-      )
-    : invoke(
-        {
-          input: readInput(tokens, context),
-          operation: context.dependencies.confirmHoldPlace,
-          parameters: holdPlaceConfirmParametersSchema,
-        },
-        context,
-      );
-
-const releaseProgram = (
-  action: "release-confirm" | "release-preview",
-  tokens: readonly string[],
-  context: CommandContext,
-) =>
-  action === "release-preview"
-    ? invoke(
-        {
-          input: readInput(tokens, context),
-          operation: context.dependencies.previewHoldRelease,
-          parameters: holdReleasePreviewParametersSchema,
-        },
-        context,
-      )
-    : invoke(
-        {
-          input: readInput(tokens, context),
-          operation: context.dependencies.confirmHoldRelease,
-          parameters: holdReleaseConfirmParametersSchema,
-        },
-        context,
-      );
-
-const commandProgram = (tokens: readonly string[], context: CommandContext) => {
-  const [action, ...rest] = tokens;
-  if (action === "list")
-    return invoke(
+const reportFailure = (context: CommandContext) => (error: unknown) =>
+  Effect.sync(() =>
+    reportError(
       {
-        input: Effect.succeed(readList(rest)),
+        code:
+          error instanceof CliArgumentError
+            ? "invalid_argument"
+            : "internal_error",
+        message:
+          error instanceof CliArgumentError
+            ? error.message
+            : "Hold command failed.",
+        retryable: false,
+      },
+      context,
+    ),
+  );
+
+/** `maia hold list`. */
+export const runHoldList = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.suspend(() =>
+    invoke(
+      {
+        input: Effect.succeed(readList(tokens)),
         operation: context.dependencies.listHolds,
         parameters: holdListParametersSchema,
       },
       context,
-    );
-  if (action === "place-preview" || action === "place-confirm")
-    return placeProgram(action, rest, context);
-  if (action === "release-preview" || action === "release-confirm")
-    return releaseProgram(action, rest, context);
-  throw unknownCommand();
-};
+    ),
+  ).pipe(Effect.catch(reportFailure(context)));
 
-export const runHoldCommand = (
+/** `maia hold place`: a person confirms the previewed hold; it offers no `--yes`. */
+export const runHoldPlace = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
-  commandProgram(tokens, context).pipe(
-    Effect.catch((error) =>
-      Effect.sync(() =>
-        reportError(
-          {
-            code:
-              error instanceof CliArgumentError
-                ? "invalid_argument"
-                : "internal_error",
-            message:
-              error instanceof CliArgumentError
-                ? error.message
-                : "Hold command failed.",
-            retryable: false,
-          },
-          context,
-        ),
-      ),
-    ),
-  );
+  runInputTwoPhase({
+    confirm: context.dependencies.confirmHoldPlace,
+    confirmSchema: holdPlaceConfirmParametersSchema,
+    context,
+    describe: (preview) =>
+      formatHoldResult({ command: preview.method, result: preview }),
+    label: "hold input",
+    preview: context.dependencies.previewHoldPlace,
+    previewOnly: ["holdId", "sessions"],
+    previewSchema: holdPlacePreviewParametersSchema,
+    question: "Place this hold?",
+    tokens,
+    write: (result) => writeResponse(result, undefined, context),
+  }).pipe(Effect.catch(reportFailure(context)));
+
+/** `maia hold release`: a person confirms the previewed release. */
+export const runHoldRelease = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  runInputTwoPhase({
+    confirm: context.dependencies.confirmHoldRelease,
+    confirmSchema: holdReleaseConfirmParametersSchema,
+    context,
+    describe: (preview) =>
+      formatHoldResult({ command: preview.method, result: preview }),
+    label: "hold input",
+    preview: context.dependencies.previewHoldRelease,
+    previewOnly: ["targets"],
+    previewSchema: holdReleasePreviewParametersSchema,
+    question: "Release this hold?",
+    tokens,
+    write: (result) => writeResponse(result, undefined, context),
+  }).pipe(Effect.catch(reportFailure(context)));

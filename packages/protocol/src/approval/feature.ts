@@ -21,10 +21,10 @@ export const APPROVAL_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] approvals list [--session <session-id>] [--all] [--limit <1..50>]",
+      cli: true,
       coordinator: {
         description:
-          "List what workers wait on a person for: command and patch approvals, tool calls outside their profile and questions, pending by default (pendingOnly false adds resolved ones), optionally for one Session. Only a person answers them, with maia approve, deny or answer; tell the user what is waiting.",
+          "List what workers wait on a person for: command and patch approvals, tool calls outside their profile and questions, pending by default (pendingOnly false adds resolved ones), optionally for one Session. Only a person answers them, with maia session approval approve, deny or answer; tell the user what is waiting.",
         destructive: false,
         readOnly: true,
       },
@@ -49,7 +49,7 @@ export const APPROVAL_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      cli: "maia [--json] [--profile <name>] approvals show <approval-id>",
+      cli: true,
       coordinator: {
         description:
           "Show one approval request: the exact command, patch summary, tool call or question, its Session, turn, expiry and how it was resolved.",
@@ -77,7 +77,7 @@ export const APPROVAL_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] approve <approval-id> [--for-session] [--command-id <id>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,

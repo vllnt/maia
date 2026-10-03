@@ -159,7 +159,7 @@ const cases = [
     shown: { items: [redacted], method: "connection.list" },
   },
   {
-    argv: ["models", "connection_01"],
+    argv: ["models", "list", "--connection", "connection_01"],
     parameters: { connectionId: "connection_01" },
     result: modelsListed,
     shown: modelsListed,
@@ -193,7 +193,8 @@ const cases = [
   },
   {
     argv: [
-      "limit",
+      "capacity",
+      "set",
       "connection_01",
       "--max-sessions",
       "16",
@@ -238,52 +239,6 @@ cases.forEach((entry) => {
       }),
     ));
 });
-
-void test("connection login shows the account then runs the vendor sign-in", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const logins: unknown[] = [];
-      const output = yield* fixture(
-        { connection, method: "connection.show" },
-        logins,
-      );
-      assert.equal(
-        yield* output.run([
-          "--json",
-          "connection",
-          "login",
-          "connection_01",
-          "--device-code",
-        ]),
-        0,
-      );
-      assert.deepEqual(logins, [
-        { connectionId: "connection_01", options: { deviceCode: true } },
-      ]);
-      const printed = (yield* Ref.get(output.stdout)).join("");
-      assert.ok(printed.includes("connection.login"));
-      assert.ok(!printed.includes(secretPath));
-    }),
-  ));
-
-void test("disabled connections refuse sign-in before the vendor CLI runs", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const logins: unknown[] = [];
-      const output = yield* fixture(
-        {
-          connection: { ...connection, state: "disabled" },
-          method: "connection.show",
-        },
-        logins,
-      );
-      assert.notEqual(
-        yield* output.run(["--json", "connection", "login", "connection_01"]),
-        0,
-      );
-      assert.deepEqual(logins, []);
-    }),
-  ));
 
 void test("vendor environment sets or unsets exactly the account variable", () =>
   withFakeVendors(
@@ -364,16 +319,17 @@ const invalid = [
   ["list", "--limit", "101"],
   ["show"],
   ["enable", "connection_01"],
-  ["limit", "connection_01", "--expected-revision", "1"],
+  ["capacity", "set", "connection_01", "--expected-revision", "1"],
   [
-    "limit",
+    "capacity",
+    "set",
     "connection_01",
     "--max-sessions",
     "17",
     "--expected-revision",
     "1",
   ],
-  ["limit", "connection_01", "--max-sessions", "4"],
+  ["capacity", "set", "connection_01", "--max-sessions", "4"],
   ["login"],
   ["remove", "connection_01"],
 ] as const;
@@ -396,7 +352,13 @@ void test("connection models prints one model id per line and what it left out",
     Effect.gen(function* () {
       const output = yield* fixture(modelsListed);
       assert.equal(
-        yield* output.run(["connection", "models", "connection_01"]),
+        yield* output.run([
+          "connection",
+          "models",
+          "list",
+          "--connection",
+          "connection_01",
+        ]),
         0,
       );
       assert.equal(

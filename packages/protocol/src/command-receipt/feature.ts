@@ -21,7 +21,7 @@ export const RECEIPT_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] receipt show <command-id>",
+      cli: true,
       coordinator: {
         description:
           "Show the receipt of a command id; use it before retrying after an unknown outcome.",
@@ -49,7 +49,7 @@ export const RECEIPT_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "receipt"],
     projections: {
-      cli: "maia [--json] [--profile <name>] receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]",
+      cli: true,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
