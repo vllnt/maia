@@ -136,8 +136,8 @@ export const readPosixUser: Effect.Effect<PosixUser, NodeRuntimeError> =
 export const PRIVATE_GROUP_SHELL_FUNCTION = [
   "private_gid() {",
   '  [ -n "$3" ] && [ -n "$4" ] || return 1',
-  `  u="$3" g="$4" awk -F: '$3 ~ /^[0-9]+$/ && $3 == ENVIRON["g"] + 0 { n++; if ($1 != ENVIRON["u"] || ($4 != "" && $4 != ENVIRON["u"])) bad = 1 } END { exit (n == 1 && !bad) ? 0 : 1 }' "$2" || return 1`,
-  `  u="$3" g="$4" awk -F: '$4 ~ /^[0-9]+$/ && $4 == ENVIRON["g"] + 0 && $1 != ENVIRON["u"] { bad = 1 } END { exit bad ? 1 : 0 }' "$1" || return 1`,
+  `  u="$3" g="$4" awk -F: '$3 ~ /^[0-9]+$/ && $3 == ENVIRON["g"] + 0 { n++; if ($1 != ENVIRON["u"] "" || ($4 != "" && $4 != ENVIRON["u"] "")) bad = 1 } END { exit (n == 1 && !bad) ? 0 : 1 }' "$2" || return 1`,
+  `  u="$3" g="$4" awk -F: '$4 ~ /^[0-9]+$/ && $4 == ENVIRON["g"] + 0 && $1 != ENVIRON["u"] "" { bad = 1 } END { exit bad ? 1 : 0 }' "$1" || return 1`,
   "  printf '%s' \"$4\"",
   "}",
 ].join("\n");

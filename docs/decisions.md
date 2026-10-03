@@ -3165,7 +3165,8 @@ PATH` until a person installed one by hand. Shipping it in the release
   refused with a message that names the entry script. The vouch covers that
   script alone, not the native binary it starts or the Node.js interpreter.
   Like D-085, the rule reads only the local account files and the mode bits,
-  not directory-service members or ACLs. A platform without POSIX user ids
+  not directory-service members or ACLs, and skips a line whose gid is not
+  plain digits, as glibc does. A platform without POSIX user ids
   fails closed instead of skipping the owner check.
 - **Links:** [D-085](#d-085), [remote install](./operations.md#remote-node-install),
   [vendor executors](./maia-swarm/external-executors.md#codex-executor).

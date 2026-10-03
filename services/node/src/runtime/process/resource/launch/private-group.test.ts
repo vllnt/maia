@@ -143,12 +143,18 @@ const GROUP_CASES: readonly {
     user: "u",
   },
   {
-    expected: 1000,
     gid: 1000,
     group: GROUP,
-    name: "a commented passwd entry with another primary gid",
-    passwd: `${PASSWD}#v:x:1001:0::/home/v:/bin/sh\n`,
+    name: "a commented passwd entry with the same primary gid",
+    passwd: `${PASSWD}#v:x:1001:1000::/home/v:/bin/sh\n`,
     user: "u",
+  },
+  {
+    gid: 1000,
+    group: "1000:x:1000:\n",
+    name: "a numeric user name compared as text",
+    passwd: "1e3:x:1000:1000::/home/u:/bin/sh\n",
+    user: "1e3",
   },
 ];
 
