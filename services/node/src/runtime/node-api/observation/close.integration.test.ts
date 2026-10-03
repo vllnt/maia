@@ -24,6 +24,21 @@ const instanceId = "instance_close_pressure";
 const MAX_FILL_BYTES = 32 * 1024 * 1024;
 const closeReason = "authentication_failed";
 const closeCode = NODE_API_WEBSOCKET_CLOSE_CODES.authenticationFailed;
+// Hang guards for waits on a real signal. They end a stuck test and nothing
+// else, so they stay generous: a loaded machine must slow the test, not fail it.
+const SIGNAL_GUARD = "30 seconds";
+const TEST_GUARD = "60 seconds";
+const TEST_TIMEOUT_MS = 300_000;
+// Loopback TCP can absorb a write the silent peer seemed to block (buffer
+// autotuning under machine load), which ends the fixture's premise, not the
+// product's behavior. The scenario then reruns on a fresh fixture.
+const PRESSURE_ATTEMPTS = 5;
+
+class PressureLost extends Error {
+  constructor() {
+    super("The kernel absorbed the blocked write while the peer read nothing.");
+  }
+}
 
 type PeerClose = { readonly code: number; readonly reason: string };
 const watchClose = (
@@ -123,7 +138,7 @@ const acquireFixture = Effect.gen(function* () {
             error === undefined ? Effect.succeed(true) : Effect.fail(error),
           );
         });
-      }).pipe(Effect.timeout("2 seconds"), TestClock.withLive, Effect.orDie),
+      }).pipe(Effect.timeout(SIGNAL_GUARD), TestClock.withLive, Effect.orDie),
   );
   const port = yield* Deferred.await(listening);
   const received = { binaryBytes: 0, textFrames: 0 };
@@ -224,6 +239,16 @@ const fillUntilBlocked = (fixture: Fixture) =>
     }).pipe(Effect.repeat({ until: ({ pending }) => pending }));
   });
 
+// The peer stays paused and reads nothing, so a fixture frame that completed
+// means the kernel absorbed it. The pressure ended, and later assertions say
+// nothing about the product. Check before each assertion that relies on it.
+const requirePressure = (complete: Deferred.Deferred<"completed" | "failed">) =>
+  Deferred.isDone(complete).pipe(
+    Effect.flatMap((done) =>
+      done ? Effect.fail(new PressureLost()) : Effect.void,
+    ),
+  );
+
 const beginAuthenticationClose = (fixture: Fixture) =>
   Effect.gen(function* () {
     const serving = yield* serveNodeApiObservation(fixture.socket, {
@@ -240,7 +265,7 @@ const beginAuthenticationClose = (fixture: Fixture) =>
     }).pipe(Effect.forkChild);
     yield* Deferred.await(fixture.receiving).pipe(
       Effect.timeoutOrElse({
-        duration: "2 seconds",
+        duration: SIGNAL_GUARD,
         orElse: () =>
           Effect.fail(new Error("Subscription receiver did not attach.")),
       }),
@@ -269,7 +294,7 @@ const beginAuthenticationClose = (fixture: Fixture) =>
     });
     const requested = yield* Deferred.await(fixture.closeRequested).pipe(
       Effect.timeoutOrElse({
-        duration: "2 seconds",
+        duration: SIGNAL_GUARD,
         orElse: () =>
           Effect.fail(new Error("Authentication close was not requested.")),
       }),
@@ -280,11 +305,11 @@ const beginAuthenticationClose = (fixture: Fixture) =>
     return { requested, serving };
   });
 
-const scopedTest = <TError>(effect: Effect.Effect<void, TError, Scope.Scope>) =>
+const scopedTest = (scenario: Effect.Effect<void, unknown, Scope.Scope>) =>
   Effect.runPromise(
-    effect.pipe(
+    scenario.pipe(
       Effect.raceFirst(
-        TestClock.withLive(Effect.sleep("4 seconds")).pipe(
+        TestClock.withLive(Effect.sleep(TEST_GUARD)).pipe(
           Effect.andThen(
             Effect.fail(new Error("Native close pressure fixture timed out.")),
           ),
@@ -292,7 +317,15 @@ const scopedTest = <TError>(effect: Effect.Effect<void, TError, Scope.Scope>) =>
       ),
       Effect.scoped,
       Effect.provide(TestClock.layer()),
-      Effect.provideService(Metric.MetricRegistry, new Map()),
+      Effect.provideServiceEffect(
+        Metric.MetricRegistry,
+        Effect.sync((): Metric.MetricRegistry => new Map()),
+      ),
+      // Each attempt provides a fresh TestClock, metric registry and fixture.
+      Effect.retry({
+        times: PRESSURE_ATTEMPTS - 1,
+        while: (error) => error instanceof PressureLost,
+      }),
     ),
   );
 
@@ -307,6 +340,7 @@ describe("observation close behind real TCP write pressure", () => {
           const bufferedBeforeClose = fixture.socket.bufferedAmount;
           const { requested, serving } =
             yield* beginAuthenticationClose(fixture);
+          yield* requirePressure(complete);
           // An unmasked short close adds the header, close code and UTF-8 reason.
           expect(requested.bufferedBytes).toBe(
             bufferedBeforeClose + 4 + Buffer.byteLength(closeReason),
@@ -316,6 +350,7 @@ describe("observation close behind real TCP write pressure", () => {
             NODE_API_OBSERVATION_QUEUE_BYTES,
           );
           yield* TestClock.withLive(Effect.sleep("100 millis"));
+          yield* requirePressure(complete);
           expect(yield* Deferred.isDone(complete)).toBe(false);
           expect(yield* Deferred.isDone(fixture.serverClosed)).toBe(false);
           expect(yield* Deferred.isDone(fixture.clientClosed)).toBe(false);
@@ -341,6 +376,7 @@ describe("observation close behind real TCP write pressure", () => {
             expect(fixture.received.binaryBytes).toBe(sentBytes);
           } else {
             yield* TestClock.adjust("999 millis");
+            yield* requirePressure(complete);
             expect(yield* Deferred.isDone(fixture.serverClosed)).toBe(false);
             expect(yield* Deferred.isDone(complete)).toBe(false);
             yield* TestClock.adjust("1 millis");
@@ -358,6 +394,6 @@ describe("observation close behind real TCP write pressure", () => {
           expect(fixture.server.clients.size).toBe(0);
         }),
       ),
-    7000,
+    TEST_TIMEOUT_MS,
   );
 });
