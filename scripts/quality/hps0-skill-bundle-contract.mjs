@@ -391,22 +391,23 @@ const bundlePathEscapes = (directory, relativePath) => {
 };
 
 /**
+ * Node-backed command routes from the CLI command tree's feature fragments:
+ * leaf rows `["<usage>", 0 | 1, <operations>, ...]` that name an operation.
  * @param {string} source
  * @returns {{ candidates: Set<string>; implemented: Set<string> }}
  */
 export const parseRegistryInventory = (source) => {
   const implemented = new Set();
   const candidates = new Set();
-  const pattern =
-    /\[\s*([01]),\s*"[^"]+",\s*"[^"]+",\s*"maia \[--json\] ([^"]+)"/gu;
+  const pattern = /\[\s*"([a-z][^"]*)",\s*([01]),\s*(?:"[a-z]|\[)/gu;
   [...source.matchAll(pattern)].forEach((match) => {
-    const captured = match[2] ?? "";
+    const captured = match[1] ?? "";
     const route = commandFromWords(
       captured
         .split(/\s+/u)
         .filter((token) => /^[a-z][a-z0-9-]*$/u.test(token)),
     );
-    if (match[1] === "0") implemented.add(route);
+    if (match[2] === "0") implemented.add(route);
     else candidates.add(route);
   });
   return { candidates, implemented };

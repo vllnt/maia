@@ -495,16 +495,41 @@ export const collectOrcaGuideIdentities = (wrapper, observe) => {
     : unavailable("orca_guide_unavailable");
 };
 
+/**
+ * The availability of every usage below one `maia help --json` tree node: a
+ * leaf states its own, or each of its forms', and a group its children's.
+ * @param {unknown} node
+ * @returns {string[]}
+ */
+const usageAvailabilities = (node) => {
+  if (!isRecord(node)) return [];
+  const forms = Array.isArray(node.forms) ? node.forms : [];
+  const children = Array.isArray(node.children) ? node.children : [];
+  const own = readString(node, "availability");
+  return [
+    ...(own === undefined || forms.length > 0 ? [] : [own]),
+    ...forms.flatMap((form) => {
+      const availability = readString(form, "availability");
+      return availability === undefined ? [] : [availability];
+    }),
+    ...children.flatMap(usageAvailabilities),
+  ];
+};
+
 /** @param {unknown} row */
 const parseMaiaFamily = (row) => {
-  const candidateUsageCount = readInteger(row, "candidateUsageCount");
-  const implementedUsageCount = readInteger(row, "implementedUsageCount");
   const name = readString(row, "name");
-  return candidateUsageCount === undefined ||
-    implementedUsageCount === undefined ||
-    name === undefined
-    ? undefined
-    : { candidateUsageCount, implementedUsageCount, name };
+  if (name === undefined) return;
+  const availabilities = usageAvailabilities(row);
+  return {
+    candidateUsageCount: availabilities.filter(
+      (availability) => availability === "source_implemented_candidate",
+    ).length,
+    implementedUsageCount: availabilities.filter(
+      (availability) => availability === "implemented",
+    ).length,
+    name,
+  };
 };
 
 /** @param {unknown[]} commands */

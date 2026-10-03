@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -30,10 +31,11 @@ import {
 } from "./hps0-skill-bundle-contract.mjs";
 
 const fixtureRoot = hps0FixtureRoot(repositoryRoot);
-const registrySource = readFileSync(
-  join(repositoryRoot, "apps/cli/src/testing/node-operation-registry.ts"),
-  "utf8",
-);
+const featureRoot = join(repositoryRoot, "apps/cli/src/command-tree/features");
+const registrySource = readdirSync(featureRoot)
+  .filter((name) => name.endsWith(".ts") && !name.includes(".test."))
+  .map((name) => readFileSync(join(featureRoot, name), "utf8"))
+  .join("\n");
 const inventory = parseRegistryInventory(registrySource);
 
 /**
@@ -178,54 +180,6 @@ void test("command claims are honest against the node-operation registry", () =>
   });
 });
 
-// S11: the import family grows the index to 2,751 bytes.
-// S14: the node family grows the index to 2,868 bytes.
-// Setup: the setup family grows the index to 2,991 bytes.
-// S4b: the approvals family grows the index to 3,134 bytes.
-const HELP_INDEX_BUDGET_BYTES = 3200;
-const HELP_FAMILY_BUDGET_BYTES = 2048;
-const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
-// S19: the Run ledger's six usages grow the run page to 3,662 bytes.
-const HELP_RUN_FAMILY_BUDGET_BYTES = 3712;
-// S18 `--role` and S5 coding Sessions grow the session page to 3,494 bytes.
-// S11: session adopt, adopt-confirm and history grow the session page to
-// 3,999 bytes; S12b `session attach` grows it to 4,161.
-// S44's task options, `session list --all`, `--state`, `--attention` and
-// `session start --wait` grow the session page to 4,338 bytes.
-const HELP_SESSION_FAMILY_BUDGET_BYTES = 4352;
-const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
-const CANONICAL_HELP_USAGE_COUNT = 165;
-const HELP_FAMILY_NAMES = [
-  "context",
-  "execution",
-  "help",
-  "project",
-  "receipt",
-  "run",
-  "session",
-  "status",
-  "terminal",
-  "version",
-  "workspace",
-  "monitor",
-  "turn",
-  "agent",
-  "provider",
-  "recovery",
-  "container",
-  "interaction",
-  "presentation",
-  "connection",
-  "integration",
-  "mcp",
-  "login",
-  "port",
-  "hold",
-  "import",
-  "node",
-  "setup",
-  "approvals",
-];
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "controller renew",
@@ -234,17 +188,10 @@ const ABSENT_HELP_FRAGMENTS = [
   "--agent",
   "--fields",
 ];
+const HELP_PROCESS_MAX_BUFFER_BYTES = 256 * 1024;
 
 /** @typedef {{ availability?: string; usage?: string }} HelpUsageRow */
-
-/** @param {string} family */
-const helpFamilyBudget = (family) => {
-  if (family === "execution") return HELP_EXECUTION_FAMILY_BUDGET_BYTES;
-  if (family === "run") return HELP_RUN_FAMILY_BUDGET_BYTES;
-  if (family === "session") return HELP_SESSION_FAMILY_BUDGET_BYTES;
-  if (family === "terminal") return HELP_TERMINAL_FAMILY_BUDGET_BYTES;
-  return HELP_FAMILY_BUDGET_BYTES;
-};
+/** @typedef {{ availability?: string; children?: HelpNode[]; forms?: HelpUsageRow[]; usage?: string }} HelpNode */
 
 /** @param {unknown} availability */
 const isClosedHelpAvailability = (availability) =>
@@ -252,93 +199,62 @@ const isClosedHelpAvailability = (availability) =>
   availability === "source_implemented_candidate";
 
 /**
+ * Every usage the built CLI's `maia help --json` tree describes.
  * @param {string} cli
- * @param {ReadonlyArray<string>} tokens
+ * @returns {{ json: string; registryDigest: unknown; rows: HelpUsageRow[] }}
  */
-const spawnMaiaHelpJson = (cli, tokens) => {
-  const spawned = spawnSync(process.execPath, [cli, ...tokens], {
+const readBuiltTree = (cli) => {
+  const spawned = spawnSync(process.execPath, [cli, "help", "--json"], {
     encoding: "utf8",
+    maxBuffer: HELP_PROCESS_MAX_BUFFER_BYTES,
     timeout: 15_000,
   });
-  const label = tokens[1] ?? "index";
-  assert.equal(spawned.status, 0, label);
-  assert.equal(spawned.stderr, "", label);
-  const parsed = /** @type {{ result?: unknown }} */ (
-    JSON.parse(spawned.stdout)
-  );
-  assert.equal(isPlainObject(parsed.result), true, label);
+  assert.equal(spawned.status, 0);
+  assert.equal(spawned.stderr, "");
+  const parsed =
+    /** @type {{ result?: { commands?: HelpNode[]; registryDigest?: unknown } }} */ (
+      JSON.parse(spawned.stdout)
+    );
+  /** @param {HelpNode} node @returns {HelpUsageRow[]} */
+  const visit = (node) => [
+    ...(node.usage === undefined ? [] : [node]),
+    ...(node.forms ?? []),
+    ...(node.children ?? []).flatMap(visit),
+  ];
+  const rows = (parsed.result?.commands ?? []).flatMap(visit);
+  rows.forEach((row) => {
+    assert.equal(isClosedHelpAvailability(row.availability), true);
+    assert.equal(typeof row.usage, "string");
+  });
   return {
-    bytes: Buffer.byteLength(spawned.stdout, "utf8"),
     json: spawned.stdout,
-    result: /** @type {Record<string, unknown>} */ (parsed.result),
+    registryDigest: parsed.result?.registryDigest,
+    rows,
   };
 };
 
 /**
- * @param {string} cli
- * @param {string} family
- */
-const readFamilyUsageRows = (cli, family) => {
-  const page = spawnMaiaHelpJson(cli, ["help", family, "--json"]);
-  assert.ok(page.bytes <= helpFamilyBudget(family), family);
-  assert.equal(page.result.family, family, family);
-  assert.equal(page.json.includes("skill"), false, family);
-  /** @type {HelpUsageRow[]} */
-  const rows = [];
-  const incoming = Array.isArray(page.result.usage) ? page.result.usage : [];
-  incoming.forEach((row) => {
-    assert.equal(isPlainObject(row), true, family);
-    const usageRow = /** @type {HelpUsageRow} */ (row);
-    assert.equal(isClosedHelpAvailability(usageRow.availability), true, family);
-    assert.equal(typeof usageRow.usage, "string", family);
-    rows.push(usageRow);
-  });
-  return rows;
-};
-
-/**
- * @param {string} cli
- * @param {string} family
+ * @param {ReadonlyArray<HelpUsageRow>} rows
  * @param {ReadonlyArray<string>} claims
  */
-const assertClaimsOnFamilyPage = (cli, family, claims) => {
-  const rows = readFamilyUsageRows(cli, family);
+const assertClaimsInTree = (rows, claims) => {
   claims.forEach((claim) => {
     assert.ok(
-      rows.some((row) => String(row.usage).includes(` ${claim}`)),
+      rows.some((row) => String(row.usage).startsWith(`maia ${claim}`)),
       claim,
     );
   });
-  return rows;
 };
 
-/** @param {{ bytes: number; json: string; result: Record<string, unknown> }} index */
-const assertClassifiedHelpIndex = (index) => {
-  assert.equal(index.result.usage, undefined);
-  assert.ok(index.bytes <= HELP_INDEX_BUDGET_BYTES);
-  assert.match(String(index.result.registryDigest), /^sha256:[0-9a-f]{64}$/u);
-  const commands = Array.isArray(index.result.commands)
-    ? index.result.commands
-    : [];
-  assert.deepEqual(
-    commands.map((command) =>
-      isPlainObject(command) ? command.name : undefined,
-    ),
-    HELP_FAMILY_NAMES,
-  );
-  assert.equal(index.json.includes("skill"), false);
-};
-
-/** @param {string} cli */
-const assertFamilyPageUnion = (cli) => {
-  const union = HELP_FAMILY_NAMES.flatMap((family) =>
-    readFamilyUsageRows(cli, family).map((row) => String(row.usage)),
-  );
-  assert.equal(union.length, CANONICAL_HELP_USAGE_COUNT);
-  assert.equal(new Set(union).size, CANONICAL_HELP_USAGE_COUNT);
+/** @param {{ json: string; registryDigest: unknown; rows: HelpUsageRow[] }} tree */
+const assertTreeOmitsAbsentSurfaces = (tree) => {
+  assert.match(String(tree.registryDigest), /^sha256:[0-9a-f]{64}$/u);
+  assert.equal(tree.json.includes("skill"), false);
+  const usages = tree.rows.map((row) => String(row.usage));
+  assert.equal(new Set(usages).size, usages.length);
   ABSENT_HELP_FRAGMENTS.forEach((fragment) => {
     assert.equal(
-      union.some((usage) =>
+      usages.some((usage) =>
         fragment === "--agent"
           ? /--agent(?=[\s\]"\\]|$)/u.test(usage)
           : usage.includes(fragment),
@@ -349,33 +265,32 @@ const assertFamilyPageUnion = (cli) => {
   });
 };
 
-/** @param {string} cli */
-const assertGoldenClaimsOnFamilyPages = (cli) => {
+void test("the built help tree covers claimed verbs when the CLI exists", () => {
+  const cli = join(repositoryRoot, "apps/cli/dist/bin/maia.mjs");
+  if (!existsSync(cli)) return;
+  const tree = readBuiltTree(cli);
+  assertTreeOmitsAbsentSurfaces(tree);
   const cliClaims = /** @type {Record<string, unknown>} */ (
     readJson("maia-cli/registry-lock.json").commandClaims
   );
-  /** @type {string[]} */ (cliClaims.implemented).forEach((claim) => {
-    assertClaimsOnFamilyPage(cli, claim.split(" ")[0] ?? "", [claim]);
-  });
+  assertClaimsInTree(
+    tree.rows,
+    /** @type {string[]} */ (cliClaims.implemented),
+  );
   const runClaims = /** @type {string[]} */ (
     /** @type {Record<string, unknown>} */ (
       readJson("maia-orchestration/registry-lock.json").commandClaims
     ).sourceCandidatesReleaseDisabled
   );
-  const runRows = assertClaimsOnFamilyPage(cli, "run", runClaims);
+  assertClaimsInTree(tree.rows, runClaims);
+  const runRows = tree.rows.filter((row) =>
+    runClaims.some((claim) => String(row.usage).startsWith(`maia ${claim}`)),
+  );
   assert.ok(runRows.length > 0);
   assert.equal(
     runRows.every((row) => row.availability === "source_implemented_candidate"),
     true,
   );
-};
-
-void test("built classified help index and family pages cover claimed verbs when the CLI exists", () => {
-  const cli = join(repositoryRoot, "apps/cli/dist/bin/maia.mjs");
-  if (!existsSync(cli)) return;
-  assertClassifiedHelpIndex(spawnMaiaHelpJson(cli, ["help", "--json"]));
-  assertFamilyPageUnion(cli);
-  assertGoldenClaimsOnFamilyPages(cli);
 });
 
 void test("core SKILL.md does not teach planned verbs and only uses claimed commands", () => {

@@ -16,30 +16,25 @@ import test from "node:test";
 import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
-  EXPECTED_HELP_CANDIDATE_COUNT,
-  EXPECTED_HELP_FAMILY_COUNT,
-  EXPECTED_HELP_IMPLEMENTED_COUNT,
-  EXPECTED_HELP_USAGE_COUNT,
-  EXPECTED_REGISTRY_DIGEST,
   inspectRegistryParity,
   inspectSnapshotContent,
-  inspectTerminalFenceSuffixes,
+  joinTreeUsages,
+  legacyUsage,
   MAXIMUM_FLAG_BYTES,
   MAXIMUM_SCAN_FILE_BYTES,
   MAXIMUM_SOURCE_BYTES,
   parseCliInventory,
+  parseCliStreamInventory,
   parseContractMethods,
   parseDesktopConfirmationExemptions,
   parseDesktopReviewedMethods,
   parseFeatureOperations,
-  parseHelpFamilyNames,
-  parseHelpUsageRows,
   parseNodeFeatureHandlers,
   parseProtocolMethods,
   parseRegistryParityArgv,
   parseSdkFeatureBindings,
   parseSdkOperations,
-  parseTerminalFenceSuffix,
+  parseTreeLeaves,
   parseVoiceToolBindings,
   REGISTRY_PARITY_SCHEMA_VERSION,
   serializeRegistryParityReport,
@@ -68,12 +63,16 @@ void test("locks the current public inventory from source registries", () => {
   assert.equal(report.ok, true);
   assert.equal(report.winClaim, false);
   assert.equal(report.schemaVersion, REGISTRY_PARITY_SCHEMA_VERSION);
-  assert.equal(report.helpUsageCount, EXPECTED_HELP_USAGE_COUNT);
-  assert.equal(report.helpImplementedCount, EXPECTED_HELP_IMPLEMENTED_COUNT);
-  assert.equal(report.helpCandidateCount, EXPECTED_HELP_CANDIDATE_COUNT);
-  assert.equal(report.helpFamilyCount, EXPECTED_HELP_FAMILY_COUNT);
-  assert.equal(report.registryDigest, EXPECTED_REGISTRY_DIGEST);
-  assert.equal(report.cases.length, 191);
+  assert.equal(
+    report.helpUsageCount,
+    report.helpImplementedCount + report.helpCandidateCount,
+  );
+  assert.equal(
+    report.cases.some(
+      (entry) => entry.helpUsage === "maia [--json] help [<command>...]",
+    ),
+    true,
+  );
 });
 
 // The old 107 count missed project.context.{list,record,show} and session.spawn
@@ -326,69 +325,110 @@ void test("parses protocol and help family contracts without executing a node", 
     ),
     ["node.status", "turn.interrupt"],
   );
+});
+
+const TREE_FRAGMENT_FIXTURE = `export const NODE_GROUPS = [["node", "Remote Nodes."]] as const;
+export const NODE_LEAVES = [
+  ["status", 0, "node.status", "Show readiness."],
+  [
+    "node add <host> [--yes]",
+    1,
+    ["node.remote.install.preview", "node.remote.install.confirm"],
+    "Install a Node.",
+    { kind: "two-phase" },
+  ],
+  // ["node gone", 1, "node.gone", "Commented out."],
+  ["agent [prompt]", 0, "", "Run the agent.", { kind: "local" }],
+  ["version", 0, "", "Show the version.", { kind: "local" }],
+] as const;
+`;
+
+const EXPECTED_FIXTURE_LEAVES = [
+  {
+    availability: "implemented",
+    family: "status",
+    operations: ["node.status"],
+    usage: "maia [--json] [--profile <name>] status",
+  },
+  {
+    availability: "source_implemented_candidate",
+    family: "node",
+    operations: ["node.remote.install.preview", "node.remote.install.confirm"],
+    usage: "maia [--json] [--profile <name>] node add <host> [--yes]",
+  },
+  {
+    availability: "implemented",
+    family: "agent",
+    operations: [],
+    usage: "maia agent [prompt]",
+  },
+  {
+    availability: "implemented",
+    family: "version",
+    operations: [],
+    usage: "maia [--json] version",
+  },
+];
+
+void test("parses command-tree leaves with their historical usage prefixes", () => {
   assert.deepEqual(
-    parseHelpFamilyNames(
-      'export const HELP_FAMILY_NAMES = [\n  "help",\n  "status",\n] as const;\n',
-    ),
-    ["help", "status"],
+    parseTreeLeaves(TREE_FRAGMENT_FIXTURE),
+    EXPECTED_FIXTURE_LEAVES,
+  );
+  assert.equal(
+    legacyUsage("help [<command>...]"),
+    "maia [--json] help [<command>...]",
   );
 });
 
-void test("parses fenced help rows and classified inventory rows", () => {
-  const help = parseHelpUsageRows(
-    'const terminalFencedUsage = (prefix: string): string =>\n  `${prefix} --controller-id <id> --derived-fence`;\nconst HELP_USAGE_ROWS = [\n  {\n    availability: "implemented",\n    family: "status",\n    usage: "maia [--json] status",\n  },\n  {\n    availability: "source_implemented_candidate",\n    family: "terminal",\n    usage: terminalFencedUsage(\n      "maia [--json] terminal close <terminal-id>",\n    ),\n  },\n] as const;\n',
-  );
-  assert.equal(help.length, 2);
-  assert.equal(help[0]?.usage, "maia [--json] status");
-  assert.equal(
-    help[1]?.usage,
-    "maia [--json] terminal close <terminal-id> --controller-id <id> --derived-fence",
-  );
-  const inventory = parseCliInventory(
-    'const inventoryRows = [\n  [0, "node.status", "status", "maia [--json] status"],\n  [3, "turn.interrupt", "interruptTurn"],\n  [4, "terminal.controller.renew"],\n] as const satisfies readonly InventoryRow[];\n',
-  );
+void test("joins classified inventory rows to their tree usages", () => {
+  const inventory = parseCliInventory(`const inventoryRows = [
+  [0, "node.status", "status"],
+  [1, "node.remote.install.confirm", "confirmRemoteNodeInstall"],
+  [3, "turn.interrupt", "interruptTurn"],
+  [4, "terminal.controller.renew"],
+] as const satisfies readonly InventoryRow[];
+`);
   assert.deepEqual(
     inventory.map((row) => row.classification),
     [
       "callable_foundation",
+      "callable_source_candidate_release_disabled",
       "internal_test_only_source_candidate_release_disabled",
       "unavailable_protocol_only",
     ],
   );
+  const leaves = parseTreeLeaves(TREE_FRAGMENT_FIXTURE);
+  assert.deepEqual(
+    joinTreeUsages(inventory, leaves).map((row) => row.usage),
+    [
+      "maia [--json] [--profile <name>] status",
+      "maia [--json] [--profile <name>] node add <host> [--yes]",
+      false,
+      false,
+    ],
+  );
 });
 
-const TUPLE_HELP_PREFIX_FIXTURE =
-  'export const HELP_FAMILY_NAMES = ["status", "monitor", "agent", "version", "recovery"] as const;\nconst implemented = "implemented";\nconst candidate = "source_implemented_candidate";\nconst usagePrefix = "maia [--json] [--profile <name>] ";\nconst dependencyFreeUsagePrefix = "maia [--json] ";\nconst option = " [--option <value>]";\nconst HELP_USAGE_ROWS = [\n  [implemented, 0, "status"],\n  [candidate, 1, `monitor${option}`],\n  [implemented, 2, "agent [prompt]"],\n  [implemented, 3, "version"],\n  [implemented, 4, "recovery"],\n] as const;\n';
-
-void test("parses tuple help rows with their deliberate surface prefixes", () => {
-  const tupleHelp = parseHelpUsageRows(TUPLE_HELP_PREFIX_FIXTURE);
-  assert.deepEqual(tupleHelp, [
-    {
-      availability: "implemented",
-      family: "status",
-      usage: "maia [--json] [--profile <name>] status",
-    },
-    {
-      availability: "source_implemented_candidate",
-      family: "monitor",
-      usage: "maia [--json] [--profile <name>] monitor [--option <value>]",
-    },
-    {
-      availability: "implemented",
-      family: "agent",
-      usage: "maia agent [prompt]",
-    },
-    {
-      availability: "implemented",
-      family: "version",
-      usage: "maia [--json] version",
-    },
-    {
-      availability: "implemented",
-      family: "recovery",
-      usage: "maia [--json] recovery",
-    },
-  ]);
+void test("joins stream inventory rows to their tree usages", () => {
+  const leaves = parseTreeLeaves(TREE_FRAGMENT_FIXTURE);
+  assert.deepEqual(
+    parseCliStreamInventory(
+      `const streamInventoryRows = [
+  ["node.status", "statusEffect"],
+  ["session.gone", "goneEffect"],
+] as const satisfies readonly StreamInventoryRow[];
+`,
+      leaves,
+    ),
+    [
+      {
+        operationId: "node.status",
+        sdkStream: "statusEffect",
+        usage: "maia [--json] [--profile <name>] status",
+      },
+    ],
+  );
 });
 
 const currentHelpRows = () =>
@@ -434,9 +474,11 @@ void test("advertises the runtime profile on every Node-backed help row", () => 
     ),
     true,
   );
-  assert.equal(
-    helpRows.some((entry) => entry.helpFamily === "help"),
-    false,
+  assert.deepEqual(
+    helpRows
+      .filter((entry) => entry.helpFamily === "help")
+      .map((entry) => entry.helpUsage),
+    ["maia [--json] help [<command>...]"],
   );
 });
 
@@ -728,32 +770,6 @@ void test("does not treat commented-out protocol methods as live", () => {
       'export const LOCAL_NODE_REQUEST_METHODS = [\n  "node.status",\n  // "turn.interrupt",\n  /* "turn.send", */\n  "receipt.list", // "turn.show"\n] as const;\n',
     ),
     ["node.status", "receipt.list"],
-  );
-});
-
-void test("derives the terminal fence suffix from the help source", () => {
-  assert.equal(
-    parseTerminalFenceSuffix(
-      'const derived = " --derived-fence";\nconst terminalFencedUsage = (prefix: string): string =>\n  `${prefix}${derived}`;\n',
-    ),
-    " --derived-fence",
-  );
-  assert.equal(
-    parseTerminalFenceSuffix("export const HELP_USAGE = [];\n"),
-    false,
-  );
-  assert.deepEqual(
-    parseHelpUsageRows(
-      'const HELP_USAGE_ROWS = [\n  {\n    availability: "implemented",\n    family: "terminal",\n    usage: terminalFencedUsage("maia [--json] terminal close <terminal-id>"),\n  },\n] as const;\n',
-    ),
-    [],
-  );
-  assert.deepEqual(
-    inspectTerminalFenceSuffixes(
-      "const terminalFencedUsage = (prefix: string): string => `${prefix} --alpha`;\n",
-      "const terminalFencedUsage = (prefix: string): string => `${prefix} --beta`;\n",
-    ),
-    ["terminal fence suffix drifted between help and inventory"],
   );
 });
 

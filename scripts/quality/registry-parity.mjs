@@ -1,19 +1,16 @@
 import { Buffer } from "node:buffer";
 import console from "node:console";
-import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
-export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 165;
-export const EXPECTED_HELP_IMPLEMENTED_COUNT = 24;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 141;
-export const EXPECTED_HELP_FAMILY_COUNT = 29;
-export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:ac6c8a744e1e93741abe513394f9d6e2b7e40e18d5d48542699b40e0f1fcc09f";
+/**
+ * v3: CLI usages come from the command tree's feature fragments; the CLI's
+ * typed tree test owns the usage counts and the grammar digest.
+ */
+export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v3";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
@@ -23,11 +20,6 @@ const MAXIMUM_OUTPUT_BYTES = 64 * 1024;
 const MAXIMUM_INVENTORY_OUTPUT_BYTES = 256 * 1024;
 const MAXIMUM_ARGV = 1;
 export const MAXIMUM_FLAG_BYTES = 16;
-
-const TERMINAL_FENCE_SUFFIX_PATTERN =
-  /const terminalFencedUsage = \(prefix: string\): string =>\s*`\$\{prefix\}([^`]+)`/u;
-const STRING_CONSTANT_PATTERN =
-  /const\s+([A-Za-z][A-Za-z0-9]*)\s*=\s*"([^"]*)";/gu;
 
 const CLASSIFICATIONS = [
   "callable_foundation",
@@ -45,7 +37,6 @@ const SOURCE_PATHS = {
   compactTerminal: "apps/cli/src/terminal/output/compact-list.ts",
   contract: "packages/protocol/src/local-node/contract.ts",
   desktopBridge: "apps/desktop/src-tauri/src/node_methods.rs",
-  help: "apps/cli/src/command-line/help.ts",
   inventory: "apps/cli/src/testing/node-operation-registry.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
@@ -73,6 +64,20 @@ const SOURCE_PATHS = {
   sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
+
+/** The command tree's feature fragments: every CLI usage, authored once. */
+const TREE_SOURCE_PATHS = [
+  "approval",
+  "connection",
+  "execution",
+  "local",
+  "node",
+  "project",
+  "run",
+  "safety",
+  "session",
+  "terminal",
+].map((feature) => `apps/cli/src/command-tree/features/${feature}.ts`);
 
 /** Every compile-time feature descriptor source of the protocol registry. */
 const FEATURE_SOURCE_PATHS = [
@@ -300,7 +305,6 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   helpImplementedIsAgentsImplemented: false;
  *   helpUsageCount: number;
  *   ok: boolean;
- *   registryDigest: string;
  *   schemaVersion: string;
  *   turnInterruptPublic: boolean;
  *   turnOmittedFromHelp: boolean;
@@ -331,7 +335,6 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   contract: RequiredSource;
  *   desktopBridge: RequiredSource;
  *   features: ReadonlyArray<RequiredSource>;
- *   help: RequiredSource;
  *   inventory: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
@@ -356,6 +359,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoiceManagedTurn: RequiredSource;
  *   sdkVoiceOrchestrator: RequiredSource;
  *   sdkVoicePiRelay: RequiredSource;
+ *   tree: ReadonlyArray<RequiredSource>;
  *   voicePolicy: RequiredSource;
  * }>} RegistrySources
  */
@@ -391,8 +395,6 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 /**
  * @typedef {Readonly<{
  *   cases: ReadonlyArray<RegistryParityCase>;
- *   digest: string;
- *   families: ReadonlyArray<string>;
  *   findings: ReadonlyArray<string>;
  *   helpRows: ReadonlyArray<HelpUsageRow>;
  *   voiceToolBindings: ReadonlyArray<VoiceToolBinding>;
@@ -404,7 +406,6 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   contractMethods: ReadonlyArray<string>;
  *   desktopExemptions: ReadonlyArray<string> | false;
  *   desktopMethods: ReadonlyArray<DesktopMethod>;
- *   families: ReadonlyArray<string>;
  *   featureOperations: ReadonlyArray<FeatureOperation>;
  *   helpRows: ReadonlyArray<HelpUsageRow>;
  *   inventory: ReadonlyArray<InventoryRow>;
@@ -420,82 +421,6 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 
 /** @param {string} root @param {string} path */
 const absolutePath = (root, path) => resolve(root, ...path.split("/"));
-
-/**
- * @param {string} source
- * @returns {Map<string, string>}
- */
-const parseStringConstants = (source) =>
-  new Map(
-    [...source.matchAll(STRING_CONSTANT_PATTERN)].flatMap((match) =>
-      match[1] === undefined || match[2] === undefined
-        ? []
-        : [[match[1], match[2]]],
-    ),
-  );
-
-/**
- * @param {string} template
- * @param {ReadonlyMap<string, string>} constants
- * @returns {string | false}
- */
-const expandStaticTemplate = (template, constants) => {
-  let complete = true;
-  const expanded = template.replaceAll(
-    /\$\{([A-Za-z][A-Za-z0-9]*)\}/gu,
-    (_match, name) => {
-      if (typeof name !== "string") {
-        complete = false;
-        return "";
-      }
-      const value = constants.get(name);
-      if (value === undefined) complete = false;
-      return value ?? "";
-    },
-  );
-  return complete && !expanded.includes("${") ? expanded : false;
-};
-
-/**
- * @param {string} source
- * @returns {string | false}
- */
-export const parseTerminalFenceSuffix = (source) => {
-  const match = TERMINAL_FENCE_SUFFIX_PATTERN.exec(source);
-  const suffix = match?.[1];
-  if (suffix === undefined || suffix.length === 0) return false;
-  return expandStaticTemplate(suffix, parseStringConstants(source));
-};
-
-/**
- * @param {string} helpSource
- * @param {string} inventorySource
- * @returns {ReadonlyArray<string>}
- */
-export const inspectTerminalFenceSuffixes = (helpSource, inventorySource) => {
-  const helpSuffix = parseTerminalFenceSuffix(helpSource);
-  const inventorySuffix = parseTerminalFenceSuffix(inventorySource);
-  return [
-    ...(helpSuffix === false
-      ? ["terminal fence suffix could not be parsed from help source"]
-      : []),
-    ...(inventorySuffix === false
-      ? ["terminal fence suffix could not be parsed from CLI inventory"]
-      : []),
-    ...(helpSuffix !== false &&
-    inventorySuffix !== false &&
-    helpSuffix !== inventorySuffix
-      ? ["terminal fence suffix drifted between help and inventory"]
-      : []),
-  ];
-};
-
-/** @param {string} usage @param {string} suffix */
-const expandFencedUsage = (usage, suffix) => `${usage}${suffix}`;
-
-/** @param {readonly string[]} usages */
-const createHelpRegistryDigest = (usages) =>
-  `sha256:${createHash("sha256").update(usages.join("\n")).digest("hex")}`;
 
 /**
  * @param {string} path
@@ -558,150 +483,72 @@ export const parseContractMethods = (source) =>
   quotedMatches(source, /LocalNodeRequest<\s*"([a-z][a-z0-9.-]*)"/gu);
 
 /**
+ * A tree usage in its historical form, with the global options each family
+ * admitted; the CLI's `legacyUsage` applies the same rule.
+ * @param {string} usage
+ */
+export const legacyUsage = (usage) => {
+  const root = usage.split(" ")[0];
+  if (root === "agent") return `maia ${usage}`;
+  if (root === "recovery" || root === "version" || root === "help")
+    return `maia [--json] ${usage}`;
+  return `maia [--json] [--profile <name>] ${usage}`;
+};
+
+/**
+ * @typedef {Readonly<{
+ *   availability: "implemented" | "source_implemented_candidate";
+ *   family: string;
+ *   operations: ReadonlyArray<string>;
+ *   usage: string;
+ * }>} TreeLeafRow
+ */
+
+/**
+ * Leaf rows of one command-tree feature fragment:
+ * `["<usage>", 0 | 1, "<operation>" | ["<operation>", ...] | "", ...]`.
  * @param {string} source
- * @returns {ReadonlyArray<string>}
+ * @returns {ReadonlyArray<TreeLeafRow>}
  */
-export const parseHelpFamilyNames = (source) => {
-  const block =
-    /export const HELP_FAMILY_NAMES = \[([\s\S]*?)\] as const/u.exec(source);
-  return block === null ? [] : quotedMatches(block[1] ?? "", /"([a-z]+)"/gu);
-};
-
-/**
- * @param {string | undefined} fenced
- * @param {string | undefined} plain
- * @param {string | false} suffix
- */
-const expandUsagePrefix = (fenced, plain, suffix) => {
-  if (fenced !== undefined) {
-    return suffix === false ? false : expandFencedUsage(fenced, suffix);
-  }
-  if (plain !== undefined) return plain;
-  return false;
-};
-
-/**
- * @param {RegExpMatchArray} match
- * @param {ReadonlyMap<string, string>} constants
- * @param {string | false} suffix
- * @returns {string | false}
- */
-const parseTupleUsage = (match, constants, suffix) => {
-  const template = match[5];
-  const expanded =
-    template === undefined
-      ? undefined
-      : expandStaticTemplate(template, constants);
-  return expanded === false
-    ? false
-    : expandUsagePrefix(match[3], match[4] ?? expanded, suffix);
-};
-
-/**
- * @param {string} tail
- * @param {string} nodePrefix
- * @param {string} dependencyFreePrefix
- */
-const formatTupleHelpUsage = (tail, nodePrefix, dependencyFreePrefix) => {
-  if (tail.startsWith("agent ")) return `maia ${tail}`;
-  return `${
-    tail === "recovery" || tail === "version"
-      ? dependencyFreePrefix
-      : nodePrefix
-  }${tail}`;
-};
-
-/**
- * @param {string} source
- * @param {string | false} suffix
- * @returns {ReadonlyArray<HelpUsageRow>}
- */
-const parseTupleHelpUsageRows = (source, suffix) => {
-  const families = parseHelpFamilyNames(source);
-  const constants = parseStringConstants(source);
-  const nodePrefix = constants.get("usagePrefix");
-  if (nodePrefix === undefined) return [];
-  const dependencyFreePrefix =
-    constants.get("dependencyFreeUsagePrefix") ?? nodePrefix;
-  const pattern =
-    /\[\s*(implemented|candidate),\s*(\d+),\s*(?:terminalFencedUsage\(\s*"([^"]+)"\s*,?\s*\)|"([^"]+)"|`([^`]+)`)\s*,?\s*\]/gu;
-  return [...source.matchAll(pattern)].flatMap((match) => {
-    const family = families[Number(match[2])];
-    const tail = parseTupleUsage(match, constants, suffix);
-    if (family === undefined || tail === false) return [];
-    /** @type {"implemented" | "source_implemented_candidate"} */
-    const availability =
-      match[1] === "implemented"
-        ? "implemented"
-        : "source_implemented_candidate";
-    return [
-      {
-        availability,
-        family,
-        usage: formatTupleHelpUsage(tail, nodePrefix, dependencyFreePrefix),
-      },
-    ];
-  });
-};
-
-/**
- * @param {string} source
- * @returns {ReadonlyArray<HelpUsageRow>}
- */
-export const parseHelpUsageRows = (source) => {
-  const suffix = parseTerminalFenceSuffix(source);
-  const pattern =
-    /\{\s*availability:\s*"(implemented|source_implemented_candidate)",\s*family:\s*"([a-z]+)",\s*usage:\s*(?:terminalFencedUsage\(\s*"([^"]+)"\s*,?\s*\)|"([^"]+)")\s*,?\s*\}/gu;
-  const objectRows = [...source.matchAll(pattern)].flatMap((match) => {
-    const availability = match[1];
-    const family = match[2];
-    const usage = expandUsagePrefix(match[3], match[4], suffix);
-    if (
-      (availability !== "implemented" &&
-        availability !== "source_implemented_candidate") ||
-      family === undefined ||
-      usage === false
-    ) {
-      return [];
-    }
-    /** @type {HelpUsageRow} */
+export const parseTreeLeaves = (source) =>
+  [
+    ...stripSourceComments(source).matchAll(
+      /\[\s*"([a-z][^"]*)",\s*([01]),\s*(""|"[a-z][a-z0-9.-]*"|\[[^\]]*\])/gu,
+    ),
+  ].flatMap((match) => {
+    const usage = match[1];
+    if (usage === undefined) return [];
+    /** @type {TreeLeafRow} */
     const row = {
-      availability,
-      family,
-      usage,
+      availability:
+        match[2] === "0" ? "implemented" : "source_implemented_candidate",
+      family: usage.split(" ")[0] ?? "",
+      operations: quotedMatches(match[3] ?? "", /"([a-z][a-z0-9.-]*)"/gu),
+      usage: legacyUsage(usage),
     };
     return [row];
   });
-  return [...objectRows, ...parseTupleHelpUsageRows(source, suffix)];
-};
 
 /**
- * @param {RegExpMatchArray} match
- * @param {string | false} suffix
+ * Each inventory row once per tree usage that names its method; a method no
+ * leaf names keeps `usage: false`.
+ * @param {ReadonlyArray<InventoryRow>} inventory
+ * @param {ReadonlyArray<TreeLeafRow>} leaves
  * @returns {ReadonlyArray<InventoryRow>}
  */
-const parseInventoryMatch = (match, suffix) => {
-  const indexToken = match[1];
-  const method = match[2];
-  if (indexToken === undefined || method === undefined) return [];
-  const index = Number(indexToken);
-  const classification = CLASSIFICATIONS[index];
-  if (!Number.isInteger(index) || classification === undefined) return [];
-  /** @type {InventoryRow} */
-  const row = {
-    classification,
-    method,
-    sdkOperation: match[3] ?? false,
-    usage: expandUsagePrefix(match[4], match[5], suffix),
-  };
-  const additional =
-    match[7] === undefined
-      ? [match[6]].filter((usage) => usage !== undefined)
-      : quotedMatches(match[7], /"([^"]+)"/gu);
-  return [row, ...additional.map((usage) => ({ ...row, usage }))];
-};
+export const joinTreeUsages = (inventory, leaves) =>
+  inventory.flatMap((row) => {
+    const usages = leaves
+      .filter((leaf) => leaf.operations.includes(row.method))
+      .map((leaf) => leaf.usage);
+    return usages.length === 0
+      ? [row]
+      : usages.map((usage) => ({ ...row, usage }));
+  });
 
 /**
+ * `[classification, method, sdkOperation?]` rows; the command tree holds
+ * every usage.
  * @param {string} source
  * @returns {ReadonlyArray<InventoryRow>}
  */
@@ -711,12 +558,21 @@ export const parseCliInventory = (source) => {
       source,
     );
   if (block === null) return [];
-  const suffix = parseTerminalFenceSuffix(source);
   const pattern =
-    /\[\s*([0-4])\s*,\s*"([a-z][a-z0-9.-]*)"(?:\s*,\s*"([A-Za-z][A-Za-z0-9]*)"(?:\s*,\s*(?:terminalFencedUsage\(\s*"([^"]+)"\s*,?\s*\)|"([^"]+)")(?:\s*,\s*(?:"([^"]+)"|\[((?:\s*"[^"]+"\s*,?)+)\s*\]))?)?)?\s*,?\s*\]/gu;
-  return [...(block[1] ?? "").matchAll(pattern)].flatMap((match) =>
-    parseInventoryMatch(match, suffix),
-  );
+    /\[\s*([0-4])\s*,\s*"([a-z][a-z0-9.-]*)"(?:\s*,\s*"([A-Za-z][A-Za-z0-9]*)")?\s*,?\s*\]/gu;
+  return [...(block[1] ?? "").matchAll(pattern)].flatMap((match) => {
+    const classification = CLASSIFICATIONS[Number(match[1])];
+    const method = match[2];
+    if (classification === undefined || method === undefined) return [];
+    /** @type {InventoryRow} */
+    const row = {
+      classification,
+      method,
+      sdkOperation: match[3] ?? false,
+      usage: false,
+    };
+    return [row];
+  });
 };
 
 /**
@@ -728,23 +584,32 @@ export const parseCliInventory = (source) => {
  */
 
 /**
- * CLI commands of Node stream operations: `[operation, SDK stream, usage]`.
+ * Node stream operations the CLI reads: `[operation, SDK stream]`, with the
+ * usage of the tree leaf that names the operation.
  * @param {string} source
+ * @param {ReadonlyArray<TreeLeafRow>} [leaves]
  * @returns {ReadonlyArray<StreamInventoryRow>}
  */
-export const parseCliStreamInventory = (source) => {
+export const parseCliStreamInventory = (source, leaves = []) => {
   const block =
     /const streamInventoryRows = \[([\s\S]*?)\] as const satisfies readonly StreamInventoryRow\[\]/u.exec(
       source,
     );
   if (block === null) return [];
   const pattern =
-    /\[\s*"([a-z][a-z0-9.-]*)"\s*,\s*"([A-Za-z][A-Za-z0-9]*)"\s*,\s*"([^"]+)"\s*,?\s*\]/gu;
-  return [...(block[1] ?? "").matchAll(pattern)].flatMap((match) =>
-    match[1] === undefined || match[2] === undefined || match[3] === undefined
+    /\[\s*"([a-z][a-z0-9.-]*)"\s*,\s*"([A-Za-z][A-Za-z0-9]*)"\s*,?\s*\]/gu;
+  return [...(block[1] ?? "").matchAll(pattern)].flatMap((match) => {
+    const operationId = match[1];
+    const sdkStream = match[2];
+    const usage = leaves.find((leaf) =>
+      leaf.operations.includes(operationId ?? ""),
+    )?.usage;
+    return operationId === undefined ||
+      sdkStream === undefined ||
+      usage === undefined
       ? []
-      : [{ operationId: match[1], sdkStream: match[2], usage: match[3] }],
-  );
+      : [{ operationId, sdkStream, usage }];
+  });
 };
 
 /** @param {string} source @returns {ReadonlyArray<string>} */
@@ -1124,6 +989,7 @@ const buildHelpOnlyCase = (help) => ({
 /** @param {string} usage */
 const isHelpOnlyUsage = (usage) =>
   usage === "maia [--json] version" ||
+  usage.startsWith("maia [--json] help") ||
   usage === "maia [--json] recovery" ||
   usage === "maia [--json] [--profile <name>] mcp [--worker]" ||
   usage.startsWith("maia [--json] [--profile <name>] login") ||
@@ -1452,61 +1318,6 @@ const inspectSourceAgreement = (sources) => [
   ...inspectCompactFiles(sources.compactFiles, sources.compactSources),
 ];
 
-/** @param {string} label @param {number} actual @param {number} expected */
-const countFinding = (label, actual, expected) =>
-  actual === expected
-    ? []
-    : [`${label} is ${String(actual)}, expected ${String(expected)}`];
-
-/**
- * @param {ReadonlyArray<RegistryParityCase>} helpCases
- * @param {ReadonlyArray<string>} families
- */
-const inspectHelpFamilyRules = (helpCases, families) => [
-  ...countFinding(
-    "help family count",
-    families.length,
-    EXPECTED_HELP_FAMILY_COUNT,
-  ),
-  ...(families.includes("help")
-    ? []
-    : ["classified help index is missing the help family"]),
-  ...(helpCases.some((entry) => entry.helpFamily === "help")
-    ? ["help family must have zero usage rows"]
-    : []),
-];
-
-/**
- * @param {ReadonlyArray<RegistryParityCase>} helpCases
- * @param {ReadonlyArray<string>} families
- */
-const inspectHelpCounts = (helpCases, families) => {
-  const implemented = helpCases.filter(
-    (entry) => entry.helpAvailability === "implemented",
-  );
-  const candidates = helpCases.filter(
-    (entry) => entry.helpAvailability === "source_implemented_candidate",
-  );
-  return [
-    ...countFinding(
-      "help usage count",
-      helpCases.length,
-      EXPECTED_HELP_USAGE_COUNT,
-    ),
-    ...countFinding(
-      "help implemented count",
-      implemented.length,
-      EXPECTED_HELP_IMPLEMENTED_COUNT,
-    ),
-    ...countFinding(
-      "help candidate count",
-      candidates.length,
-      EXPECTED_HELP_CANDIDATE_COUNT,
-    ),
-    ...inspectHelpFamilyRules(helpCases, families),
-  ];
-};
-
 /** @param {RegistryParityCase} entry */
 const isTurnMethod = (entry) =>
   typeof entry.method === "string" && entry.method.startsWith("turn.");
@@ -1548,11 +1359,8 @@ const inspectTurnInvariants = (cases) => {
   ];
 };
 
-/**
- * @param {ReadonlyArray<RegistryParityCase>} cases
- * @param {string} digest
- */
-const inspectReleaseInvariants = (cases, digest) => {
+/** @param {ReadonlyArray<RegistryParityCase>} cases */
+const inspectReleaseInvariants = (cases) => {
   const implemented = cases.filter(
     (entry) => entry.helpAvailability === "implemented",
   );
@@ -1561,37 +1369,17 @@ const inspectReleaseInvariants = (cases, digest) => {
       entry.releaseStatus === "help_implemented_not_agents_implemented",
   );
   return [
-    ...(digest === EXPECTED_REGISTRY_DIGEST
-      ? []
-      : [
-          `help registry digest drifted from the locked ${String(EXPECTED_HELP_USAGE_COUNT)}-row identity`,
-        ]),
     ...(implemented.length === labeled.length
       ? []
       : ["help implemented rows must not claim AGENTS Implemented"]),
   ];
 };
 
-/**
- * @param {ReadonlyArray<RegistryParityCase>} cases
- * @param {ReadonlyArray<string>} families
- * @param {string} digest
- */
-const inspectLockedInvariants = (cases, families, digest) => {
-  // One usage may front a preview and its confirmation (maia node add).
-  const helpCases = [
-    ...new Map(
-      cases
-        .filter((entry) => entry.helpAvailability !== "omitted")
-        .map((entry) => [entry.helpUsage, entry]),
-    ).values(),
-  ];
-  return [
-    ...inspectHelpCounts(helpCases, families),
-    ...inspectTurnInvariants(cases),
-    ...inspectReleaseInvariants(cases, digest),
-  ];
-};
+/** @param {ReadonlyArray<RegistryParityCase>} cases */
+const inspectLockedInvariants = (cases) => [
+  ...inspectTurnInvariants(cases),
+  ...inspectReleaseInvariants(cases),
+];
 
 /**
  * A CLI command of a Node stream operation: a read that resumes from a cursor.
@@ -1955,10 +1743,10 @@ const loadRegistrySources = (root) => {
     contract: read(SOURCE_PATHS.contract),
     desktopBridge: read(SOURCE_PATHS.desktopBridge),
     features: FEATURE_SOURCE_PATHS.map(read),
-    help: read(SOURCE_PATHS.help),
     inventory: read(SOURCE_PATHS.inventory),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
+    tree: TREE_SOURCE_PATHS.map(read),
     voicePolicy: read(SOURCE_PATHS.voicePolicy),
   };
 };
@@ -1974,7 +1762,7 @@ const sourcesAreComplete = (sources) =>
   sources.contract.content !== false &&
   sources.desktopBridge.content !== false &&
   sources.features.every(({ content }) => content !== false) &&
-  sources.help.content !== false &&
+  sources.tree.every(({ content }) => content !== false) &&
   sources.inventory.content !== false &&
   sources.methods.content !== false &&
   sources.nodeFeatureHandlers.content !== false &&
@@ -2020,7 +1808,6 @@ const emptyParseFinding = (label, count) =>
 
 /**
  * @param {Readonly<{
- *   families: ReadonlyArray<string>;
  *   help: ReadonlyArray<HelpUsageRow>;
  *   inventory: ReadonlyArray<InventoryRow>;
  *   protocol: ReadonlyArray<string>;
@@ -2029,10 +1816,9 @@ const emptyParseFinding = (label, count) =>
  */
 const parseFailureFindings = (parsed) => [
   ...emptyParseFinding("protocol method catalog", parsed.protocol.length),
-  ...emptyParseFinding("help usage rows", parsed.help.length),
+  ...emptyParseFinding("command tree leaves", parsed.help.length),
   ...emptyParseFinding("CLI operation inventory", parsed.inventory.length),
   ...emptyParseFinding("SDK LocalNodeClient", parsed.sdk.length),
-  ...emptyParseFinding("help family names", parsed.families.length),
 ];
 
 /** @param {ReadonlyArray<RegistryParityCase>} cases */
@@ -2052,14 +1838,13 @@ const finishInspection = (input) => {
     helpCandidateCount: input.helpRows.filter(
       (row) => row.availability === "source_implemented_candidate",
     ).length,
-    helpFamilyCount: input.families.length,
+    helpFamilyCount: new Set(input.helpRows.map((row) => row.family)).size,
     helpImplementedCount: input.helpRows.filter(
       (row) => row.availability === "implemented",
     ).length,
     helpImplementedIsAgentsImplemented: /** @type {const} */ (false),
     helpUsageCount: input.helpRows.length,
     ok: uniqueFindings.length === 0,
-    registryDigest: input.digest,
     schemaVersion: REGISTRY_PARITY_SCHEMA_VERSION,
     turnInterruptPublic: hasPublicTurn(input.cases),
     turnOmittedFromHelp: !input.helpRows.some(
@@ -2101,8 +1886,35 @@ const parseAllSdkOperations = (required) => {
   );
 };
 
+/**
+ * The CLI's usages, from the command tree, and the inventory and stream
+ * rows joined to them.
+ * @param {RegistrySources} required
+ */
+const parseCliSources = (required) => {
+  const leaves = required.tree.flatMap((source) =>
+    parseTreeLeaves(requiredText(source)),
+  );
+  return {
+    helpRows: leaves.map(({ availability, family, usage }) => ({
+      availability,
+      family,
+      usage,
+    })),
+    inventory: joinTreeUsages(
+      parseCliInventory(requiredText(required.inventory)),
+      leaves,
+    ),
+    streamInventory: parseCliStreamInventory(
+      requiredText(required.inventory),
+      leaves,
+    ),
+  };
+};
+
 /** @param {RegistrySources} required @returns {ParsedSources} */
 const parseLoadedSources = (required) => ({
+  ...parseCliSources(required),
   contractMethods: parseContractMethods(requiredText(required.contract)),
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
@@ -2110,12 +1922,9 @@ const parseLoadedSources = (required) => ({
   desktopMethods: parseDesktopReviewedMethods(
     requiredText(required.desktopBridge),
   ),
-  families: parseHelpFamilyNames(requiredText(required.help)),
   featureOperations: required.features.flatMap((source) =>
     parseFeatureOperations(requiredText(source)),
   ),
-  helpRows: parseHelpUsageRows(requiredText(required.help)),
-  inventory: parseCliInventory(requiredText(required.inventory)),
   nodeFeatureHandlers: parseNodeFeatureHandlers(
     requiredText(required.nodeFeatureHandlers),
   ),
@@ -2124,7 +1933,6 @@ const parseLoadedSources = (required) => ({
     requiredText(required.sdkFeatureBindings),
   ),
   sdkOperations: parseAllSdkOperations(required),
-  streamInventory: parseCliStreamInventory(requiredText(required.inventory)),
   streamOperations: parseStreamOperationIds(requiredText(required.methods)),
   voiceToolBindings: parseVoiceToolBindings(requiredText(required.voicePolicy)),
 });
@@ -2151,7 +1959,6 @@ const catalogFromParsed = (parsed, snapshot) => ({
 /** @param {ParsedSources} parsed */
 const loadedParseFindings = (parsed) => [
   ...parseFailureFindings({
-    families: parsed.families,
     help: parsed.helpRows,
     inventory: parsed.inventory,
     protocol: parsed.protocolMethods,
@@ -2185,20 +1992,16 @@ const loadedFindings = (parsed, snapshot, root) => {
     parsed.inventory,
     parsed.streamInventory,
   );
-  const digest = createHelpRegistryDigest(
-    parsed.helpRows.map((row) => row.usage),
-  );
   const catalog = {
     ...catalogFromParsed(parsed, snapshot),
     compactSources: loadCompactSources(root),
   };
   return {
     cases,
-    digest,
     findings: [
       ...loadedParseFindings(parsed),
       ...inspectSourceAgreement(catalog),
-      ...inspectLockedInvariants(cases, parsed.families, digest),
+      ...inspectLockedInvariants(cases),
       ...snapshot.findings,
       ...snapshot.snapshotFindings,
     ],
@@ -2215,15 +2018,7 @@ const inspectLoadedRegistry = (root, required, snapshot) => {
   const loaded = loadedFindings(parsed, snapshot, root);
   return finishInspection({
     cases: loaded.cases,
-    digest: loaded.digest,
-    families: parsed.families,
-    findings: [
-      ...inspectTerminalFenceSuffixes(
-        requiredText(required.help),
-        requiredText(required.inventory),
-      ),
-      ...loaded.findings,
-    ],
+    findings: loaded.findings,
     helpRows: parsed.helpRows,
     voiceToolBindings: parsed.voiceToolBindings,
   });
@@ -2240,8 +2035,6 @@ export const inspectRegistryParity = ({ root = repositoryRoot } = {}) => {
   if (requiredFindings.length > 0 || !sourcesAreComplete(required)) {
     return finishInspection({
       cases: [],
-      digest: "",
-      families: [],
       findings: [
         ...requiredFindings,
         ...snapshot.findings,
@@ -2271,7 +2064,6 @@ export const serializeRegistryParityReport = (report, includeCases) => {
           report.helpImplementedIsAgentsImplemented,
         helpUsageCount: report.helpUsageCount,
         ok: report.ok,
-        registryDigest: report.registryDigest,
         schemaVersion: report.schemaVersion,
         turnInterruptPublic: report.turnInterruptPublic,
         turnOmittedFromHelp: report.turnOmittedFromHelp,

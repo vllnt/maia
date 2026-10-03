@@ -114,8 +114,15 @@ const maiaCatalogObservation = () =>
       ok: true,
       result: {
         commands: allFamilies.map((name) => ({
-          candidateUsageCount: 0,
-          implementedUsageCount: 1,
+          children: [
+            {
+              availability: "implemented",
+              kind: "operation",
+              name: "show",
+              usage: `maia ${name} show`,
+            },
+          ],
+          kind: "group",
           name,
         })),
         registryDigest: "registry-fixture",
