@@ -5,6 +5,7 @@ import {
   connectionsFor,
   EXECUTOR_KINDS,
   type ExecutorKind,
+  type ExecutorReadiness,
   type ExecutorStatus,
   executorStatuses,
   type PortfolioIndex,
@@ -32,14 +33,22 @@ const EXECUTOR_LABELS: Readonly<Record<ExecutorKind, string>> = {
 const counted = (count: number, noun: string) =>
   count === 0 ? "" : `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
 
-/** An executor's readiness from its accounts; the Node still decides. */
+const READINESS: Readonly<Record<ExecutorReadiness, string>> = {
+  ["not-approved"]: "not approved",
+  ["not-installed"]: "not installed",
+  ready: "",
+  ["signed-out"]: "signed out",
+};
+
+/** An executor's readiness and accounts; the Node still decides. */
 const statusLabel = (status?: ExecutorStatus) => {
-  if (status === undefined) return "reading accounts…";
+  if (status === undefined) return "…";
   const parts = [
+    status.readiness === undefined ? "" : READINESS[status.readiness],
     counted(status.accounts, "account"),
     counted(status.gateways, "gateway"),
   ].filter((part) => part !== "");
-  return parts.length === 0 ? "no account yet" : parts.join(", ");
+  return parts.length === 0 ? "no account" : parts.join(", ");
 };
 
 function Label({ children }: { readonly children: string }) {
@@ -123,8 +132,8 @@ function ExecutorPicker({
     () =>
       choices.connections === undefined
         ? undefined
-        : executorStatuses(choices.connections),
-    [choices.connections],
+        : executorStatuses(choices.connections, choices.detected),
+    [choices.connections, choices.detected],
   );
   const {
     connectionId: _connection,

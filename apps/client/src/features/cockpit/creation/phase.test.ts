@@ -13,23 +13,24 @@ import {
 
 const outcome = (stage: CreationOutcome["stage"]): CreationOutcome => ({
   index: 0,
-  receipts: [],
   sent: {},
   stage,
 });
 
-void test("per-item results show receipts or the exact refusal", () => {
+void test("per-item results show nothing extra or the exact refusal", () => {
   assert.equal(
     outcomeDetail({ ...outcome("sent"), sessionId: "session_1" }),
-    "0 receipts · session_1",
+    "",
   );
   assert.equal(
     outcomeDetail({
       ...outcome("refused"),
       error: {
+        _tag: "MaiaError",
         code: "saturated",
-        operation: "session.start",
-        reason: "refused",
+        kind: "refused",
+        operationId: "session.start",
+        retryable: true,
       },
     }),
     "session.start: saturated",

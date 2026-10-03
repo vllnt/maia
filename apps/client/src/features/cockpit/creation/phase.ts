@@ -17,7 +17,7 @@ export type CreationPhase =
   | { readonly kind: "previewing" };
 
 export const stageTone = (stage: CreationOutcome["stage"]) => {
-  if (stage === "sent" || stage === "created") return "positive" as const;
+  if (stage === "sent" || stage === "started") return "positive" as const;
   if (stage === "refused") return "danger" as const;
   if (stage === "unknown") return "warning" as const;
   return "neutral" as const;
@@ -26,13 +26,10 @@ export const stageTone = (stage: CreationOutcome["stage"]) => {
 export const taskOf = (preview: CreationPreview, index: number): string =>
   preview.items[index]?.task ?? "(no first message)";
 
-export const outcomeDetail = (outcome: CreationOutcome): string => {
-  if (outcome.error !== undefined)
-    return `${outcome.error.operation}: ${outcome.error.code ?? outcome.error.reason}`;
-  const session =
-    outcome.sessionId === undefined ? "" : ` · ${outcome.sessionId}`;
-  return `${String(outcome.receipts.length)} receipts${session}`;
-};
+export const outcomeDetail = (outcome: CreationOutcome): string =>
+  outcome.error === undefined
+    ? ""
+    : `${outcome.error.operationId}: ${outcome.error.code ?? outcome.error.kind}`;
 
 /** Items a retry repeats with their original commands. */
 export const unfinished = (outcomes: readonly CreationOutcome[]): boolean =>

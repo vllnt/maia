@@ -692,6 +692,34 @@
   const handlers = new Map(
     /** @type {[string, CockpitHandler][]} */ ([
       [
+        "connection.detect",
+        () => ({
+          executors: [
+            {
+              auth: "none",
+              binary: {
+                found: true,
+                onNodePath: true,
+                path: "/usr/local/bin/claude",
+              },
+              executableApproved: true,
+              executor: "claude-code",
+            },
+            {
+              auth: "vendor-login",
+              binary: {
+                found: true,
+                onNodePath: true,
+                path: "/usr/local/bin/codex",
+              },
+              executableApproved: true,
+              executor: "codex-cli",
+            },
+          ],
+          method: "connection.detect",
+        }),
+      ],
+      [
         "connection.list",
         (parameters) => ({
           ...page(connections, parameters),

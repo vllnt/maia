@@ -6,19 +6,22 @@ import {
   type CreationDraft,
   type CreationOutcome,
   type CreationPreview,
+  detectExecutors,
   type ExecutorConnection,
+  type ExecutorDetection,
   listCreationConnections,
   makeSessionCreation,
 } from "@maiaos/client-core/cockpit";
-import { Effect, Result } from "effect";
+import { Effect, Option, Result } from "effect";
 
 import { launchEffect, runEffectSync } from "../../../platform/runtime";
 
 import type { CreationPhase } from "./phase";
 
-/** Every account and gateway on the Node, once it answers. */
+/** Every account and gateway on the Node, and its detected CLIs, once it answers. */
 export type CreationChoices = {
   readonly connections?: readonly ExecutorConnection[];
+  readonly detected?: readonly ExecutorDetection[];
 };
 
 export type CreationDraftInput = Omit<
@@ -26,21 +29,37 @@ export type CreationDraftInput = Omit<
   "projectId" | "workspaceId"
 > & { readonly projectId?: string };
 
-/** Reads the Node's accounts and gateways once per sheet. */
+/**
+ * Reads the Node's accounts and gateways, and what it detects of the
+ * executor CLIs, once per sheet. A Node without detection shows counts.
+ */
 function useChoices(client: CockpitClient): CreationChoices {
-  const [connections, setConnections] =
-    useState<readonly ExecutorConnection[]>();
+  const [choices, setChoices] = useState<CreationChoices>({});
   useEffect(
     () =>
-      launchEffect(Effect.result(listCreationConnections(client)), {
-        onExit: (exit) => {
-          if (exit._tag === "Success" && Result.isSuccess(exit.value))
-            setConnections(exit.value.success);
+      launchEffect(
+        Effect.all(
+          [
+            listCreationConnections(client),
+            Effect.option(detectExecutors(client)),
+          ],
+          { concurrency: 2 },
+        ).pipe(Effect.result),
+        {
+          onExit: (exit) => {
+            if (exit._tag !== "Success" || !Result.isSuccess(exit.value))
+              return;
+            const [connections, detected] = exit.value.success;
+            setChoices({
+              connections,
+              ...(Option.isSome(detected) ? { detected: detected.value } : {}),
+            });
+          },
         },
-      }),
+      ),
     [client],
   );
-  return connections === undefined ? {} : { connections };
+  return choices;
 }
 
 type Reporter = (outcomes: readonly CreationOutcome[]) => Effect.Effect<void>;
