@@ -42,3 +42,4 @@ export {
   type RunLedgerTaskSummary,
   runLedgerTaskSummarySchema,
 } from "./contract.js";
+export { RUN_LEDGER_FEATURE } from "./feature.js";

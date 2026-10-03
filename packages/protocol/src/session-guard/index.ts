@@ -29,3 +29,4 @@ export {
   type SessionRole,
   sessionRoleSchema,
 } from "./contract.js";
+export { PROJECT_GUARD_FEATURE } from "./feature.js";

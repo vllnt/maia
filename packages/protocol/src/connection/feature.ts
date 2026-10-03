@@ -21,7 +21,12 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       cli: "maia [--json] [--profile <name>] connection detect",
-      coordinator: false,
+      coordinator: {
+        description:
+          "Detect the installed Claude Code and Codex CLIs on this Node: binary path and version, sign-in kind (vendor-login, custom-endpoint with its host, none or unknown), the system-default account and whether the executable is approved. Reads nothing secret; a person runs maia setup to use them.",
+        destructive: false,
+        readOnly: true,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -87,7 +92,12 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       cli: "maia [--json] [--profile <name>] connection list [--limit <1..100>] [--after <cursor>]",
-      coordinator: false,
+      coordinator: {
+        description:
+          'List accounts (Connections): claude-code and codex-cli worker accounts and AI gateways (executor "gateway"), with state, slot cap and limitedUntil. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.',
+        destructive: false,
+        readOnly: true,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -109,12 +119,70 @@ export const CONNECTION_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       cli: "maia [--json] [--profile <name>] connection usage <connection-id> [--refresh]",
-      coordinator: false,
+      coordinator: {
+        description:
+          "Show an account's usage: 5-hour and weekly windows (usedPercent, resetsAt), plan, and reset credits. Set refresh to read the vendor now.",
+        destructive: false,
+        readOnly: true,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showConnectionUsage" },
+  },
+  {
+    method: "connection.show",
+    nodeHandler: "connection",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      cli: "maia [--json] [--profile <name>] connection show <connection-id>",
+      coordinator: {
+        description: "Show one account (Connection).",
+        destructive: false,
+        readOnly: true,
+      },
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "showConnection" },
+  },
+  {
+    method: "connection.models.list",
+    nodeHandler: "connection",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      cli: "maia [--json] [--profile <name>] connection models <connection-id>",
+      coordinator: {
+        description:
+          "List the models a gateway Connection serves, read from the gateway now. Pass an id as model to session_create with that connectionId.",
+        destructive: false,
+        readOnly: true,
+      },
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "listConnectionModels" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

@@ -25,7 +25,12 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       cli: "maia [--json] [--profile <name>] import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
-      coordinator: false,
+      coordinator: {
+        description:
+          "List Claude Code and Codex sessions on this machine that Maia did not start: metadata only (ids, directory, repository, last activity, live or ended), grouped by Git repository. Content fields need includeContentFields. Next page: cursor set to the result nextCursor.",
+        destructive: false,
+        readOnly: true,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -76,6 +81,33 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmSessionAdopt" },
+  },
+  {
+    method: "session.history.read",
+    nodeHandler: "discovery",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      cli: "maia [--json] [--profile <name>] session history <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]",
+      coordinator: {
+        description:
+          "Read a bounded page of a native Claude Code or Codex session's past messages (text and summarized tool calls), by adopted Session or native id. Nothing is stored.",
+        destructive: false,
+        readOnly: true,
+      },
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "readSessionHistory" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

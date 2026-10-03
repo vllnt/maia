@@ -6,10 +6,13 @@ import { DISCOVERY_FEATURE } from "../discovery/index.js";
 import { INTERACTION_FEATURE } from "../interaction/index.js";
 import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
 import { RUN_FEATURE } from "../orchestration/index.js";
+import { PORT_LEASE_FEATURE } from "../port-lease/index.js";
 import { PRESENTATION_FEATURE } from "../presentation/index.js";
 import { PROJECT_WORKSPACE_FEATURE } from "../project-workspace/index.js";
 import { REMOTE_NODE_FEATURE } from "../remote-node/index.js";
+import { RUN_LEDGER_FEATURE } from "../run-ledger/index.js";
 import { SESSION_FEATURE } from "../session/index.js";
+import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
 import { TERMINAL_FEATURE } from "../terminal/index.js";
 import { VOICE_FEATURE } from "../voice/index.js";
 
@@ -17,6 +20,7 @@ import type {
   MaiaFeatureDescriptor,
   MaiaFeatureSdkBinding,
 } from "./descriptor/index.js";
+import { NODE_STATUS_FEATURE } from "./node-status.js";
 
 export {
   VOICE_FEATURE,
@@ -55,6 +59,10 @@ type RegisteredFeatures = readonly [
   typeof TERMINAL_FEATURE,
   typeof DISCOVERY_FEATURE,
   typeof REMOTE_NODE_FEATURE,
+  typeof NODE_STATUS_FEATURE,
+  typeof PROJECT_GUARD_FEATURE,
+  typeof PORT_LEASE_FEATURE,
+  typeof RUN_LEDGER_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -71,6 +79,10 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   TERMINAL_FEATURE,
   DISCOVERY_FEATURE,
   REMOTE_NODE_FEATURE,
+  NODE_STATUS_FEATURE,
+  PROJECT_GUARD_FEATURE,
+  PORT_LEASE_FEATURE,
+  RUN_LEDGER_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

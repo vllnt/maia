@@ -24,11 +24,25 @@ import {
 
 /** The CLI-first Desktop features, without voice, portfolio and remote Nodes. */
 const desktopFeatures: readonly MaiaFeatureDescriptor[] =
-  MAIA_FEATURE_REGISTRY.filter(
-    ({ id }) => id !== "voice" && id !== "portfolio" && id !== "remote-node",
+  MAIA_FEATURE_REGISTRY.filter(({ id }) =>
+    [
+      "approval",
+      "connection",
+      "discovery",
+      "interaction",
+      "presentation",
+      "project-workspace",
+      "receipt",
+      "run",
+      "session",
+      "terminal",
+    ].includes(id),
   );
+/** Their Desktop operations; coordinator reads such as `connection.show` stay off Desktop. */
 const desktopOperations: readonly MaiaFeatureOperationDescriptor[] =
-  desktopFeatures.flatMap((feature) => feature.operations);
+  desktopFeatures
+    .flatMap((feature) => feature.operations)
+    .filter(({ projections }) => projections.desktop !== false);
 
 const operation = (
   method: (typeof MAIA_FEATURE_OPERATIONS)[number]["method"],
@@ -62,6 +76,10 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "terminal",
       "discovery",
       "remote-node",
+      "node-status",
+      "project-guard",
+      "port-lease",
+      "run-ledger",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -72,7 +90,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 72);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 87);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -117,6 +135,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "terminal.session.signal",
       "terminal.session.close",
       "session.adopt.confirm",
+      "run.ledger.task.dispatch",
     ],
   );
 });

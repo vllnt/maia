@@ -1,14 +1,19 @@
-import type { LocalNodeRequestPayload } from "@maiaos/protocol";
+import type {
+  LocalNodeRequestPayload,
+  LocalNodeStatusResult,
+} from "@maiaos/protocol";
 import type {
   MaiaFeatureNodeHandler,
   MaiaFeatureNodeHandlerMethod,
 } from "@maiaos/protocol/feature-registry";
+import type { Effect } from "effect";
 
 import { executeApprovalRequest } from "../approval/index.js";
 import { executeConnectionRequest } from "../connection/index.js";
 import { executeDiscoveryRequest } from "../discovery/index.js";
 import { executeInteractionRequest } from "../interaction/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
+import { executePortLeaseRequest } from "../port-lease/index.js";
 import { executePresentationRequest } from "../presentation/index.js";
 import {
   executeProjectMetadataRequest,
@@ -16,8 +21,10 @@ import {
   executeProjectWorkspaceRequest,
 } from "../project-workspace/application/index.js";
 import { executeRemoteNodeRequest } from "../remote/registry/index.js";
+import { executeRunLedgerRequest } from "../run-ledger/index.js";
 import { executeSessionRequest } from "../session/application/index.js";
 import { executeTurnRequest } from "../session/turn/application/index.js";
+import { executeProjectGuardRequest } from "../session-guard/index.js";
 import {
   executeLiveTerminalRequest,
   executeTerminalRequest,
@@ -103,17 +110,44 @@ const liveTerminalOperations = (
   request: FeatureRequest<typeof executeLiveTerminalRequest, "terminalLive">,
 ) => executeLiveTerminalRequest(services, request);
 
+const portLeaseOperations = (
+  services: ExecutorServices<typeof executePortLeaseRequest>,
+  request: FeatureRequest<typeof executePortLeaseRequest, "portLease">,
+) => executePortLeaseRequest(services, request);
+const runLedgerOperations = (
+  services: ExecutorServices<typeof executeRunLedgerRequest>,
+  request: FeatureRequest<typeof executeRunLedgerRequest, "runLedger">,
+) => executeRunLedgerRequest(services, request);
+const projectGuardOperations = (
+  services: ExecutorServices<typeof executeProjectGuardRequest>,
+  request: FeatureRequest<typeof executeProjectGuardRequest, "projectGuard">,
+) => executeProjectGuardRequest(services, request);
+/** The Node API answers `node.status` itself, before any control dispatch. */
+const nodeStatusOperations = (
+  services: {
+    readonly status: () => Effect.Effect<LocalNodeStatusResult>;
+  },
+  _request: Extract<
+    LocalNodeRequestPayload,
+    { readonly method: MaiaFeatureNodeHandlerMethod<"nodeStatus"> }
+  >,
+) => services.status();
+
 export const NODE_FEATURE_HANDLERS = {
   approval: approvalOperations,
   connection: connectionOperations,
   container: containerOperations,
   discovery: discoveryOperations,
   interaction: interactionOperations,
+  nodeStatus: nodeStatusOperations,
+  portLease: portLeaseOperations,
   presentation: presentationOperations,
+  projectGuard: projectGuardOperations,
   projectMetadata: projectMetadataOperations,
   projectWorkspace: projectWorkspaceOperations,
   remoteNode: remoteNodeOperations,
   run: runOperations,
+  runLedger: runLedgerOperations,
   session: sessionOperations,
   terminal: terminalOperations,
   terminalLive: liveTerminalOperations,

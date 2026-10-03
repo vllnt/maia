@@ -28,3 +28,4 @@ export {
   portLeaseRenewResultSchema,
   portLeaseSchema,
 } from "./contract.js";
+export { PORT_LEASE_FEATURE } from "./feature.js";

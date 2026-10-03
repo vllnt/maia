@@ -21,7 +21,12 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       cli: "maia [--json] [--profile <name>] project list [--limit <1..100>] [--after <cursor>]",
-      coordinator: false,
+      coordinator: {
+        description:
+          "List Projects. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.",
+        destructive: false,
+        readOnly: true,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -43,7 +48,11 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       cli: "maia [--json] [--profile <name>] project show <project-id>",
-      coordinator: false,
+      coordinator: {
+        description: "Show one Project and its repositories.",
+        destructive: false,
+        readOnly: true,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -153,7 +162,12 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       cli: "maia [--json] [--profile <name>] workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]",
-      coordinator: false,
+      coordinator: {
+        description:
+          "List a Project's Workspaces; a Session runs in exactly one Workspace. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.",
+        destructive: false,
+        readOnly: true,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -175,7 +189,11 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       cli: "maia [--json] [--profile <name>] workspace show <workspace-id>",
-      coordinator: false,
+      coordinator: {
+        description: "Show one Workspace.",
+        destructive: false,
+        readOnly: true,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

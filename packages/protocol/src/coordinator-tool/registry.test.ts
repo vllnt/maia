@@ -2,6 +2,7 @@ import * as JsonSchema from "effect/JsonSchema";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
+import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import {
   LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
@@ -25,7 +26,35 @@ const exposure = (operation: string): string | undefined =>
     ([method]) => method === operation,
   )?.[1];
 
+const byOperation = (
+  tools: readonly {
+    readonly description: string;
+    readonly destructive: boolean;
+    readonly operation: string;
+    readonly readOnly: boolean;
+  }[],
+) =>
+  new Map(
+    tools.map(({ description, destructive, operation, readOnly }) => [
+      operation,
+      { description, destructive, readOnly },
+    ]),
+  );
+
 describe("coordinator tool registry", () => {
+  it("is seeded exactly into the feature descriptors", () => {
+    const described = MAIA_FEATURE_OPERATIONS.flatMap(
+      ({ method, projections }) =>
+        projections.coordinator === false
+          ? []
+          : [{ ...projections.coordinator, operation: method }],
+    );
+    expect(described).toHaveLength(COORDINATOR_TOOL_OPERATIONS.length);
+    expect(byOperation(described)).toEqual(
+      byOperation(coordinatorToolDefinitions()),
+    );
+  });
+
   it("reads a parameter schema for every request method", () => {
     const parameters = requestParametersEffectSchemas();
     expect([...parameters.keys()].toSorted()).toEqual(

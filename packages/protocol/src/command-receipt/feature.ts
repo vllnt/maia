@@ -21,7 +21,12 @@ export const RECEIPT_FEATURE_OPERATIONS = [
     primitives: ["read", "receipt"],
     projections: {
       cli: "maia [--json] [--profile <name>] receipt show <command-id>",
-      coordinator: false,
+      coordinator: {
+        description:
+          "Show the receipt of a command id; use it before retrying after an unknown outcome.",
+        destructive: false,
+        readOnly: true,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

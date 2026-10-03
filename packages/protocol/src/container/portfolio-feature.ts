@@ -2,6 +2,7 @@ import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
 } from "../feature/descriptor/index.js";
+import { DEFAULT_SESSION_LIST_PAGE_SIZE } from "../session/index.js";
 
 /** Portfolio read projections grant no resource authority. */
 export const PORTFOLIO_FEATURE_OPERATIONS = [
@@ -64,7 +65,11 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       cli: "maia [--json] [--profile <name>] session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]",
-      coordinator: false,
+      coordinator: {
+        description: `List Sessions with state, revision and attention: one Project, or the whole Node without projectId; filter by states or attention: true. First page: omit afterCursor; next page: afterCursor set to the result nextCursor. limit defaults to ${String(DEFAULT_SESSION_LIST_PAGE_SIZE)}.`,
+        destructive: false,
+        readOnly: true,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -86,7 +91,12 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       cli: "maia [--json] [--profile <name>] session show <session-id>",
-      coordinator: false,
+      coordinator: {
+        description:
+          "Show one Session: state, revision (needed by every Session mutation) and executor.",
+        destructive: false,
+        readOnly: true,
+      },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

@@ -82,6 +82,10 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/terminal/feature.ts",
   "packages/protocol/src/discovery/feature.ts",
   "packages/protocol/src/remote-node/feature.ts",
+  "packages/protocol/src/feature/node-status.ts",
+  "packages/protocol/src/session-guard/feature.ts",
+  "packages/protocol/src/port-lease/feature.ts",
+  "packages/protocol/src/run-ledger/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
