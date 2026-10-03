@@ -48,7 +48,9 @@ const MOVING: ReadonlySet<SessionState> = new Set([
  * that is not idle. A running Session whose live runtime is idle with no
  * turn has finished its work and rests, as the Node's runtime says.
  */
-export const isWorking = (row: PortfolioRow): boolean =>
+export const isWorking = (
+  row: Pick<PortfolioRow, "health" | "state" | "turnRunning">,
+): boolean =>
   MOVING.has(row.state) &&
   !(row.state === "running" && row.health === "idle" && !row.turnRunning);
 

@@ -1,8 +1,4 @@
-import {
-  type CockpitState,
-  filterPortfolioRows,
-  isWorking,
-} from "@maiaos/client-core/cockpit";
+import { type CockpitState, isWorking } from "@maiaos/client-core/cockpit";
 
 import type { BadgeTone } from "../../../ui/atoms";
 
@@ -31,7 +27,8 @@ const emptySummaries = (state: CockpitState, workspaceId: string) =>
 
 /**
  * Each Project's counts, where working means what the Home statistics
- * count: a finished turn rests.
+ * count: a finished turn rests. One pass over the Sessions, each counted
+ * from its state and live runtime, with no row built or sorted.
  */
 export const summarizeProjects = (
   state: CockpitState,
@@ -39,17 +36,19 @@ export const summarizeProjects = (
 ): readonly ProjectSummary[] => {
   const flagged = new Set(state.attention.map((item) => item.sessionId));
   const counted = emptySummaries(state, workspaceId);
-  filterPortfolioRows(state.index, state.runtimes, {
-    scope: { kind: "workspace", workspaceId },
-    states: [],
-    text: "",
-  }).forEach((row) => {
-    const prior = counted.get(row.projectId);
+  state.index.sessions.forEach((session) => {
+    const prior = counted.get(session.projectId);
     if (prior === undefined) return;
-    counted.set(row.projectId, {
+    const runtime = state.runtimes.get(session.id);
+    const working = isWorking({
+      ...(runtime === undefined ? {} : { health: runtime.health }),
+      state: session.state,
+      turnRunning: runtime?.turn !== undefined,
+    });
+    counted.set(session.projectId, {
       ...prior,
-      attention: prior.attention + (flagged.has(row.sessionId) ? 1 : 0),
-      running: prior.running + (isWorking(row) ? 1 : 0),
+      attention: prior.attention + (flagged.has(session.id) ? 1 : 0),
+      running: prior.running + (working ? 1 : 0),
       sessions: prior.sessions + 1,
     });
   });
