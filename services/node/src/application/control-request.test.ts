@@ -1,7 +1,8 @@
-import type {
-  LocalNodeRequestPayload,
-  SessionShowResult,
-  TurnShowResult,
+import {
+  ADOPTION_REFUSED_ERROR_CODE,
+  type LocalNodeRequestPayload,
+  type SessionShowResult,
+  type TurnShowResult,
 } from "@maiaos/protocol";
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
@@ -1051,5 +1052,251 @@ describe("local control Session lifecycle routing", () => {
     );
     expect(failure).toMatchObject({ code: "saturated", retryable: true });
     expect(calls).toEqual(["runtime.stop"]);
+  });
+});
+
+/** Feature dispatch keeps each operation's context, guards and optional services. */
+const attachedCredential = Uint8Array.from([7, 7, 7]);
+
+/** A service whose every method records its call and fails with its name. */
+const recording = (name: string, calls: string[]): object =>
+  new Proxy(
+    {},
+    {
+      get: (_target, key) => () => {
+        calls.push(`${name}.${String(key)}`);
+        return Effect.fail(
+          makeNodeRuntimeError("storage_conflict", `${name}.${String(key)}`),
+        );
+      },
+    },
+  );
+
+const withServices = (
+  base: Parameters<typeof executeLocalControlRequest>[0],
+  overrides: Readonly<Record<string, unknown>>,
+): Parameters<typeof executeLocalControlRequest>[0] =>
+  Object.create(
+    base,
+    Object.fromEntries(
+      Object.entries(overrides).map(([key, value]) => [key, { value }]),
+    ),
+  ) as Parameters<typeof executeLocalControlRequest>[0];
+
+const executeWith = (
+  composed: Parameters<typeof executeLocalControlRequest>[0],
+  request: Parameters<typeof executeLocalControlRequest>[1],
+  context: Parameters<typeof executeLocalControlRequest>[2],
+) =>
+  Effect.runPromise(
+    executeLocalControlRequest(composed, request, context).pipe(
+      Effect.provideService(RepositoryInspector, inspector),
+      Effect.flip,
+    ),
+  );
+
+const operatorRecordRequests = [
+  ["approval.list", { limit: 10 }, /^Approvals require/u],
+  [
+    "approval.respond",
+    {
+      approvalId: "approval_01",
+      commandId: "command_01",
+      decision: "approve",
+      requestDigest: `sha256:${"a".repeat(64)}`,
+    },
+    /^Approvals require/u,
+  ],
+  ["connection.list", { limit: 10 }, /^Connections require/u],
+  [
+    "connection.show",
+    { connectionId: "connection_01" },
+    /^Connections require/u,
+  ],
+  ["discovery.sessions.list", {}, /operator/u],
+  ["session.history.read", { sessionId: "session_01" }, /operator/u],
+  ["interaction.list", { limit: 10 }, /^External interactions require/u],
+  ["port.lease.list", { limit: 10 }, /^Port leases require/u],
+  [
+    "run.ledger.list",
+    { limit: 10, workspaceId: "workspace_01" },
+    /^The Run ledger requires/u,
+  ],
+  ["node.remote.list", {}, /operator/u],
+  ["presentation.catalog.show", {}, /^Presentation requires/u],
+] as const;
+
+type AdoptionRecord = {
+  readonly executor: string;
+  readonly nativeId: string;
+};
+
+const adoptedResume = (
+  calls: string[],
+  options: { readonly adoption?: AdoptionRecord; readonly discovery: boolean },
+) => {
+  const base = lifecycleServices("stopped", calls);
+  return withServices(base, {
+    database: {
+      ...base.database,
+      readSessionAdoption: () =>
+        Effect.sync(() => {
+          calls.push("database.readSessionAdoption");
+          return options.adoption;
+        }),
+    },
+    ...(options.discovery
+      ? {
+          discovery: {
+            claude: recording("claude", calls),
+            codex: {
+              show: () =>
+                Effect.sync(() => {
+                  calls.push("codex.show");
+                }),
+            },
+            fileSystem: recording("fileSystem", calls),
+          },
+        }
+      : {}),
+  });
+};
+
+const adoptedResumeRequest = {
+  method: "session.resume",
+  parameters: {
+    commandId: "command_resume_adopted",
+    expectedRevision: "1",
+    sessionId: "session_blocked",
+  },
+} as const;
+
+describe("local control feature dispatch", () => {
+  it.each(operatorRecordRequests)(
+    "forwards an attached credential to %s, which refuses it before any service",
+    async (method, parameters, message) => {
+      const calls: string[] = [];
+      const composed = withServices(makeInaccessibleServices(), {
+        database: recording("database", calls),
+        discovery: {
+          claude: recording("claude", calls),
+          codex: recording("codex", calls),
+          fileSystem: recording("fileSystem", calls),
+        },
+      });
+      const failure = await executeWith(
+        composed,
+        { method, parameters } as Parameters<
+          typeof executeLocalControlRequest
+        >[1],
+        {
+          commandId: "command_attached",
+          invocationCredential: attachedCredential,
+        },
+      );
+      expect(failure).toMatchObject({ code: "authentication_failed" });
+      expect(failure.message).toMatch(message);
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["approval.list", { limit: 10 }],
+    ["port.lease.list", { limit: 10 }],
+    ["discovery.sessions.list", {}],
+    ["session.history.read", { sessionId: "session_01" }],
+  ] as const)(
+    "fails %s closed when its optional service is absent",
+    async (method, parameters) => {
+      const failure = await executeWith(
+        makeInaccessibleServices(),
+        { method, parameters } as Parameters<
+          typeof executeLocalControlRequest
+        >[1],
+        "command_unavailable",
+      );
+      expect(failure).toMatchObject({
+        code: "command_not_implemented",
+        retryable: false,
+      });
+    },
+  );
+
+  it("routes a legacy terminal.create to storage and an interactive one to the live runtime", async () => {
+    const calls: string[] = [];
+    const legacy = await executeWith(
+      withServices(activatedServices, {
+        database: recording("database", calls),
+      }),
+      {
+        method: "terminal.create",
+        parameters: {
+          commandId: "command_terminal_legacy",
+          expectedRevision: "0",
+          workspaceId: "workspace_legacy",
+        },
+      },
+      "command_terminal_legacy",
+    );
+    expect(legacy).toMatchObject({ code: "storage_conflict" });
+    expect(legacy.message).toMatch(/^database\./u);
+    expect(calls.length).toBeGreaterThan(0);
+    calls.splice(0);
+    const interactive = await executeWith(
+      withServices(activatedServices, {
+        database: recording("database", calls),
+      }),
+      terminalRequests.find(
+        ({ method }) => method === "terminal.create",
+      ) as Parameters<typeof executeLocalControlRequest>[1],
+      "command_terminal_live",
+    );
+    expect(interactive).toMatchObject({
+      code: "storage_conflict",
+      message: "terminal.create",
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses an adopted Session it cannot prove idle before stopping or resuming anything", async () => {
+    const calls: string[] = [];
+    const failure = await executeWith(
+      adoptedResume(calls, {
+        adoption: { executor: "codex-cli", nativeId: "thread_01" },
+        discovery: true,
+      }),
+      adoptedResumeRequest,
+      "command_resume_adopted",
+    );
+    expect(failure).toMatchObject({ code: ADOPTION_REFUSED_ERROR_CODE });
+    expect(calls).toEqual(["database.readSessionAdoption", "codex.show"]);
+  });
+
+  it("resumes a Session without an adoption only after the preflight", async () => {
+    const calls: string[] = [];
+    const failure = await executeWith(
+      adoptedResume(calls, { discovery: true }),
+      adoptedResumeRequest,
+      "command_resume_adopted",
+    );
+    expect(failure).toMatchObject({ code: "storage_conflict" });
+    expect(calls).toEqual([
+      "database.readSessionAdoption",
+      "runtime.stop",
+      "database.resume",
+    ]);
+  });
+
+  it("skips the adoption preflight on a Node built without discovery", async () => {
+    const calls: string[] = [];
+    await executeWith(
+      adoptedResume(calls, {
+        adoption: { executor: "codex-cli", nativeId: "thread_01" },
+        discovery: false,
+      }),
+      adoptedResumeRequest,
+      "command_resume_adopted",
+    );
+    expect(calls).toEqual(["runtime.stop", "database.resume"]);
   });
 });
