@@ -1,8 +1,8 @@
 # Maia CLI, model tool, and JSON reference
 
 Status: **Implemented** and **Source candidate** commands under
-[Commands today](#commands-today) are verified against `apps/cli/src` (help
-registry `apps/cli/src/command-line/help.ts`) on 2026-10-01, as
+[Commands today](#commands-today) are verified against `apps/cli/src` (the
+command tree in `apps/cli/src/command-tree/`) on 2026-10-03, as
 `maia help --json` reports them. Everything else is **Planned** for the
 ROADMAP slice named beside it (S5, S12–S21, R1, R7, R8, R10a, R11, MN0–MN5,
 T2, RL2–RL4).
@@ -24,11 +24,14 @@ no current command changes meaning before then.
 
 1. `packages/protocol` owns every operation ID, schema, error, risk class,
    authority scope, event and receipt policy. Each CLI usage maps to one
-   registered operation. The test inventory in
-   `apps/cli/src/testing/node-operation-registry.ts` lists them;
-   `apps/cli/src/command-line/help.test.ts` checks the help registry against
-   it, and `scripts/quality/registry-parity.mjs` checks it against the
-   protocol registry.
+   registered operation. Each command is authored once, as a leaf of the
+   command tree's feature fragments (`apps/cli/src/command-tree/features/`),
+   with its usage, availability, operations and kind. The typed tree test
+   checks every leaf against the inventory in
+   `apps/cli/src/testing/node-operation-registry.ts`, which the compiler
+   holds exhaustive over the protocol methods and SDK operations, and
+   `scripts/quality/registry-parity.mjs` checks the tree's usages against the
+   protocol feature descriptors ([decision](../decisions.md#d-103)).
 2. CLI, SDK, MCP, voice and model tools project the same operation-owned data.
 3. Lists are bounded and cursor-paginated: `--limit`, `--after <cursor>`, and
    `nextCursor` in the result. Cursors are opaque.
@@ -60,20 +63,23 @@ no current command changes meaning before then.
 
 ```text
 maia [--json] [--profile <name>] [--node <name>] <node-backed command> ...
-maia [--json] help [<family>]
+maia [--json] help [<command>...]
+maia [--json] <command>... (-h | --help)
 maia [--json] version
 maia [--json] recovery
 maia agent ...
 ```
 
-- `--json` may appear once, anywhere after `maia`; it is not parsed under
-  `maia agent`.
-- `--profile <name>` comes before the command and selects an existing local
-  Maia Node profile for that invocation only (default `default`). It is not a
-  configuration or execution profile: a `--profile` after the command keeps
-  that command's meaning (`workspace execution set --profile <profile-id>`).
-  Help, version, recovery, `maia agent` and model-provider login reject it.
-- `--node <name>` comes before the command and routes a Node-backed command,
+- Global options (`--json`, `--profile`, `--node`, `-h`/`--help`) may appear
+  once each, before or after the command, but never after `--`; none is
+  parsed under `maia agent`.
+- `--profile <name>` selects an existing local Maia Node profile for that
+  invocation only (default `default`). It is not a configuration or
+  execution profile: a command that takes its own `--profile`
+  (`workspace execution set --profile <profile-id>`, `node add --profile
+<name>`) keeps it after the command path. Version, recovery, `maia agent`
+  and model-provider login reject it; help ignores it.
+- `--node <name>` routes a Node-backed command,
   `maia mcp` included, to a remote Node the local Node registered
   (`maia node add`), through one SSH stdio bridge per invocation. It needs
   the Node `ready` and fails closed (`node_unavailable`, exit 69) without
@@ -83,8 +89,11 @@ codex|claude` runs the pinned vendor sign-in on that host over `ssh -t`.
 - `maia agent` forwards every following token to the Agent unchanged.
 - Arguments outside `maia agent` are bounded: at most 32 tokens, 4 KiB per
   token, 16 KiB in total.
-- `help`, `--help` and `-h` print the index; `version`, `--version` and `-v`
-  print the version.
+- `maia help` prints the root commands by section; `maia help <command>...`
+  and `-h` or `--help` anywhere print one command: a group lists its
+  subcommands, a leaf its usage, typed arguments, an example and its
+  operation. `--help` after a leaf's arguments still shows that leaf. Help
+  never reaches a Node. `version`, `--version` and `-v` print the version.
 - `connection` commands accept the account name wherever they take
   `<connection-id>`.
 - Inside a Codex or Claude Code Session the Node launched,
@@ -112,7 +121,8 @@ projection, usually the operation result under `result.result`:
 ```
 
 A failure writes one line to stderr; `recovery` appears when a mutation's
-outcome is unknown. (`maia recovery` is the exception: it always writes its
+outcome is unknown, and a usage error (exit 64) adds the nearest command's
+`usage` lines and a `hint` with an example and the help to run. (`maia recovery` is the exception: it always writes its
 check result to stdout.)
 
 ```json
@@ -129,8 +139,8 @@ check result to stdout.)
 
 Error codes are lowercase protocol codes (`invalid_argument`,
 `resource_not_found`, `saturated`, ...). Without `--json`, errors print
-`maia: <message>` and, for an unknown outcome, the `maia receipt show` command
-to run.
+`maia: <message>`, then the usage and hint of a usage error or, for an
+unknown outcome, the `maia receipt show` command to run.
 
 | Exit | Meaning                                                                |
 | ---: | ---------------------------------------------------------------------- |
@@ -147,11 +157,33 @@ to run.
 `maia agent` exits 2 on any error it reports itself, and 70 when the Agent
 payload cannot load.
 
+### Agent contract
+
+LLM agents and scripts can rely on these; human text may change, they may
+not. `maia help --json` returns the same rules as its `contract` block, with
+every command in `commands`.
+
+- Pass `--json` and read `result`; failures are one JSON line on stderr with
+  the exit codes above.
+- Discover commands with `maia help --json`: every group and leaf with its
+  summary, kind, availability, usage, example and operations. `maia
+<command>... --help --json` adds the leaf's typed arguments: type, choices,
+  integer range, required and repeatable. In a usage, `<x>` is a value,
+  `[x]` optional, `(a | b)` one of, `<a|b>` a choice, `<1..100>` an integer
+  range and `x...` repeatable.
+- The CLI prompts only when stdin and stderr are terminals and `--json` is
+  absent; otherwise a command that needs a person fails and names its flag.
+- Mutations take the current `--expected-revision` (or a named
+  `--expected-*-revision`) and a `--command-id` you choose. After exit 76,
+  run `maia receipt show <command-id>`, then retry with the same command ID.
+- Lists take `--limit` and `--after <cursor>`; pass `nextCursor` as `--after`.
+- An explicit flag wins over the environment and defaults.
+
 ## Commands today
 
-`maia help --json` lists every family with its counts of implemented and
-candidate usages; `maia help <family> --json` lists each usage with its
-`availability` (`implemented` or `source_implemented_candidate`). A source
+`maia help --json` lists every command with each usage's `availability`
+(`implemented` or `source_implemented_candidate`); `maia help <command>...
+--json` describes one command. A source
 candidate is callable from a source build but release-disabled. Below, `…`
 stands for `maia [--json] [--profile <name>]`.
 

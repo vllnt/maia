@@ -2486,3 +2486,48 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Links:** [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
   [approvals and worker questions](./maia-swarm/external-executors.md#approvals-and-worker-questions),
   [D-075](#d-075), [D-086](#d-086).
+
+<a id="d-103"></a>
+
+## D-103 One command tree describes every CLI command, and help answers on every node (2026-10-03) — status: accepted
+
+- **Decision:** owner-approved CLI reorganization, slice 1 (paths unchanged).
+  Each command is authored once, as a leaf row of a feature fragment in
+  `apps/cli/src/command-tree/features/`: its usage, availability, operations,
+  a declared kind (`operation`, `discriminant`, `two-phase`, `composite` or
+  `local`), a summary and an optional example. The tree replaces the help
+  rows, the test inventory's usage strings and the families' usage literals.
+  `-h` and `--help` work on every node and `maia help <command>...` names
+  one; human root help is a section index. `maia help --json` describes the
+  whole tree (summary, kind, availability, usage, example, operations) with
+  a versioned `contract` block; a command's `--help --json` adds typed
+  arguments read from its usage. A usage error (exit 64) adds the nearest
+  command's `usage` and a `hint`. `--node`, `--profile` and `-h`/`--help`
+  are global anywhere before `--`; a command that takes its own `--profile`
+  keeps it until slice 2 renames those flags. Registry parity reads the
+  fragments and drops its usage-count and digest pins (schema v3); the typed
+  tree test owns them: every leaf names CLI-callable operations or declares
+  its kind, every callable operation has a leaf, a shared operation only
+  under declared kinds, availability equals the inventory classification,
+  every root command is dispatched and sectioned, and one grammar digest.
+  The protocol descriptors' `projections.cli` usage strings stay, checked
+  against the tree, until slice 2 makes them booleans.
+- **Why:** each usage existed four times, help was flat (19.8 KB at the root,
+  no help on leaves) and an LLM operator needs one machine-readable
+  description of the commands and of the stable output contract.
+- **Rejected:** a generated help snapshot (another pin to re-measure);
+  typed arguments in the whole-tree JSON (94 KB against 60 KB); dispatching
+  from the tree now (slice 2, with the folder move); loading help from a
+  separate chunk to save bytes (the standalone executable is one compressed
+  bundle, so a lazy import saves start time, not bytes).
+- **Consequences:** amends the CLI rule against a default full usage dump:
+  the JSON root lists every command, without typed arguments, within a
+  64 KiB budget; one node's help stays within 2,560 bytes and the human root
+  within 3,200. The help JSON shape changed (family pages became node
+  pages); command paths, arguments and exit codes did not, which the 165
+  historical usage lines, unchanged, confirm. Usage-error messages are
+  shorter, since the usage follows them. Summaries and help add 5.6 KB to
+  the standalone executable after the family literals are removed, so its
+  ceiling rises from 332 to 338 KiB.
+- **Links:** [CLI reference](./reference/cli.md#agent-contract),
+  [CLI README](../apps/cli/README.md#commands).

@@ -366,7 +366,7 @@ Source map (current folders; new code follows the [source organization contract]
 | Managed worker                  | `packages/agent/src/managed-worker/`                                                              |
 | Agent definitions and grants    | `packages/protocol/src/agent/`, `services/node/src/agent/`                                        |
 | Pi Session adapters             | `services/node/src/harness/pi-rpc/`, `pi-managed/`, shared scheduler in `harness/conversation/`   |
-| CLI                             | `apps/cli/src/` and `apps/cli/src/command-line/help.ts`                                           |
+| CLI                             | `apps/cli/src/` and the command tree in `apps/cli/src/command-tree/`                              |
 
 Each slice changes protocol, SDK, CLI, Node, worker, docs and contract tests together.
 

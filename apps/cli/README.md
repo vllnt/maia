@@ -51,8 +51,12 @@ maia --json session archive <session-id> --expected-revision <revision> --comman
 
 ## Commands
 
-`maia help` lists every usage line; `maia help --json` separates implemented
-commands from source candidates; `maia help <family>` shows one family.
+`maia help` lists the root commands by section, and `-h` or `--help` works on
+every command (`maia session start --help`). `maia help --json` describes
+every command, with its availability (implemented or source candidate),
+example and operation, plus the [agent contract](../../docs/reference/cli.md#agent-contract);
+`maia <command> --help --json` adds typed arguments. One command tree in
+`src/command-tree/` authors each command once.
 
 | Family                                    | What it does                                                                             |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -72,13 +76,15 @@ commands from source candidates; `maia help <family>` shows one family.
 | `node`                                    | Remote Nodes over SSH: add, list, remove; `--node <name>` routes any command to one      |
 | `recovery`, `version`                     | Model-free installation check and version                                                |
 
-Global options come first: `maia [--json] [--profile <name>] <command>`.
-`--profile` selects a local Node runtime profile, not a configuration profile.
+Global options may go anywhere before `--`:
+`maia [--json] [--profile <name>] [--node <name>] <command>`. `--profile`
+selects a local Node runtime profile, not a configuration profile.
 
 ## Output and exit codes
 
 A JSON result is `{ "ok": true, "result": { "command", "result" } }` on stdout
-or `{ "ok": false, "error": { "code", "message", "retryable" } }` on stderr.
+or `{ "ok": false, "error": { "code", "message", "retryable" } }` on stderr;
+a usage error adds the command's `usage` lines and a `hint`.
 
 | Exit | Meaning                                            |
 | ---- | -------------------------------------------------- |
@@ -221,7 +227,7 @@ pnpm --filter @maiaos/cli typecheck
 pnpm --filter @maiaos/cli test
 ```
 
-The release entry is a standalone, tree-shaken executable with a 328 KiB hard
+The release entry is a standalone, tree-shaken executable with a 338 KiB hard
 ceiling; `src/bin/maia.test.ts` locks the packed contents and size. The
 package's library entry exports `makeCli` and `runCli`, which return an Effect
 of the exit code ([D-068](../../docs/decisions.md#d-068)); the `maia` binary

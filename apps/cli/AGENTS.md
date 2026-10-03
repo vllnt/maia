@@ -16,10 +16,12 @@ the [CLI README](./README.md) and the
   must not spawn, stop, replace, or adopt it implicitly.
 - Keep help/version on the dependency-light path. Load Node/Effect operational
   modules only for commands that need them, and measure cold-process latency
-  before adding eager imports. JSON `help` is the classified command index;
-  `help <family>` is the allowlisted usage page. Do not add `--agent`,
-  `--fields`, `--include`, or a default full usage dump.
-- The release entry is a standalone tree-shaken executable with a 328 KiB hard
+  before adding eager imports. Author each command once, as a leaf of a
+  `src/command-tree/features/` fragment; help, usage errors and the parity
+  checks read the tree. Human `help` is a section index; JSON `help`
+  describes the whole tree without typed arguments, which each command's
+  `--help --json` adds. Do not add `--agent`, `--fields` or `--include`.
+- The release entry is a standalone tree-shaken executable with a 338 KiB hard
   ceiling, external map, metafile, notices, and digest-bound SBOM. Preserve its
   copied-artifact proof and measure both executable and package/install growth.
 - Use Effect v4 for non-trivial command execution, cancellation, resources,
