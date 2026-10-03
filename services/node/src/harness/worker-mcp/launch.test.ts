@@ -400,6 +400,32 @@ it.effect.skipIf(process.platform !== "darwin" || !existsSync(CRYPTEX_BIN))(
     ),
 );
 
+it.effect.skipIf(process.platform !== "darwin")(
+  "still warns about a redirectable entry that only starts with /System/ before a .. leaves it",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, files, launch, root } = yield* layout;
+        const shared = join(root, "shared");
+        yield* files.makeDirectory(shared);
+        yield* files.symlink(bin, join(shared, "link"));
+        yield* files.chmod(shared, 0o777);
+        const entry = `/System/..${join(shared, "link")}`;
+        const { messages, value } = yield* logged(launch(`${entry}:${bin}`));
+        expect(value.args[3]).toBe(bin);
+        expect(messages).toEqual([
+          [
+            "maia.node.worker_mcp_path_entries_skipped",
+            new Map<string, unknown>([
+              ["command", join(bin, "maia")],
+              ["skipped", [entry]],
+            ]),
+          ],
+        ]);
+      }),
+    ),
+);
+
 it.effect(
   "trusts the owner's entries in a root-owned sticky directory and refuses a node linked there",
   () =>

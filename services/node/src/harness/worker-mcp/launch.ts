@@ -1,4 +1,11 @@
-import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
+import {
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  normalize,
+  relative,
+} from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
@@ -360,10 +367,11 @@ const noMaia = (entries: readonly Checked[], search: Search) => {
  * macOS system locations such as /System/Cryptexes/App/usr/bin lead the stock
  * PATH and sit behind system-owned links, so every launch skips them as
  * redirectable. The operating system alone changes them; skipping one is
- * routine, not news. A blocked entry there still warns.
+ * routine, not news. A blocked entry there still warns, and so does a path
+ * that begins with /System/ before a `..` leaves it.
  */
 const routine = ({ directory, skipped: reason }: Checked): boolean =>
-  reason === "redirectable" && directory.startsWith("/System/");
+  reason === "redirectable" && normalize(directory).startsWith("/System/");
 
 /** Logs PATH entries a later one replaced: their paths, never the environment. */
 const logBypassed = (
