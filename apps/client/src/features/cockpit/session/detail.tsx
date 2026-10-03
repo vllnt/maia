@@ -207,8 +207,14 @@ function Body({
  */
 export function SessionDetail(props: Props) {
   const { composerSurface, onBack, projectName, sessionId, wide } = props;
-  const { actions, cancelInterrupt, heading, interrupt, state } =
-    useDetailView(props);
+  const {
+    actions,
+    cancelInterrupt,
+    heading,
+    interrupt,
+    respondApproval,
+    state,
+  } = useDetailView(props);
   const { available, conversation, summary } = useProjections(state);
   const known = state === undefined ? {} : { state };
   return (
@@ -232,6 +238,10 @@ export function SessionDetail(props: Props) {
       <Body
         conversation={
           <Conversation
+            actions={{
+              busy: state?.busy !== undefined,
+              onApproval: respondApproval,
+            }}
             agent={summary.executor ?? "Session"}
             {...(state?.live === undefined ? {} : { live: state.live })}
             loading={state === undefined}

@@ -52,6 +52,9 @@ const viewActions = (view?: SessionView) => {
     interrupt: run((current) => current.interrupt),
     prepareInterrupt: run((current) => current.prepareInterrupt),
     refresh: run((current) => current.refresh),
+    respondApproval: (approvalId: string, decision: "approve" | "deny") => {
+      run((current) => current.respondApproval(approvalId, decision))();
+    },
     send: run((current) => current.send),
     setDraft: (text: string) => {
       run((current) => current.setDraft(text))();

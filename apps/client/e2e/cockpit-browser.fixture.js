@@ -377,7 +377,11 @@
       totalTokens: 4200,
     }),
     {
-      item: { kind: "approval_request", summary: "Run `rm -rf build`?" },
+      item: {
+        approvalId: "approval_live",
+        kind: "approval_request",
+        summary: "Run `rm -rf build`?",
+      },
       itemId: "item_16",
       type: "item.started",
     },
@@ -461,6 +465,67 @@
         method: "turn.interrupt",
         receipt: receipt(parameters, "turn.interrupt", target),
         turn: interrupted,
+      };
+    });
+
+  const APPROVAL_DIGEST = `sha256:${"c".repeat(64)}`;
+  /** The streaming Session's one command approval. @param {string} [decision] */
+  const approval = (decision) => ({
+    approvalId: "approval_live",
+    createdAt: at,
+    executor: "codex-cli",
+    expiresAt: "2026-10-02T10:10:00.000Z",
+    forSessionOffered: false,
+    kind: "command",
+    requestDigest: APPROVAL_DIGEST,
+    ...(decision === undefined
+      ? { revision: "1", status: "pending" }
+      : {
+          resolution: { actorId: "operator_local", resolvedAt: at },
+          revision: "2",
+          status: decision === "deny" ? "denied" : "approved",
+        }),
+    schemaVersion: "maia.approval/v1",
+    sessionId: STREAMING,
+    summary: "Run `rm -rf build`?",
+    turnId: "turn_live",
+    workspaceId: "workspace_4",
+  });
+  /** @type {{ decision: string | undefined }} */
+  const approvals = { decision: undefined };
+  const showApproval = () => ({
+    approval: approval(approvals.decision),
+    method: "approval.show",
+  });
+  /** Settles the approval item on the stream too. @param {CockpitParameters} parameters */
+  const respondApproval = (parameters) =>
+    once(parameters, () => {
+      if (parameters.requestDigest !== APPROVAL_DIGEST)
+        throw new CockpitRefusal("approval_digest_mismatch");
+      approvals.decision = field(parameters, "decision");
+      const decided = approval(approvals.decision);
+      push(STREAMING, "turn_live", [
+        {
+          item: {
+            approvalId: "approval_live",
+            decision: approvals.decision === "deny" ? "declined" : "approved",
+            kind: "approval_request",
+            summary: "Run `rm -rf build`?",
+          },
+          itemId: "item_16",
+          status: approvals.decision === "deny" ? "declined" : "completed",
+          type: "item.completed",
+        },
+      ]);
+      return {
+        approval: decided,
+        commandId: field(parameters, "commandId"),
+        method: "approval.respond",
+        receipt: receipt(parameters, "approval.respond", {
+          id: "approval_live",
+          revision: "2",
+          type: "approval",
+        }),
       };
     });
 
@@ -691,6 +756,8 @@
   /** @type {Map<string, CockpitHandler>} */
   const handlers = new Map(
     /** @type {[string, CockpitHandler][]} */ ([
+      ["approval.respond", respondApproval],
+      ["approval.show", showApproval],
       [
         "connection.detect",
         () => ({

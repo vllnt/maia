@@ -13,6 +13,10 @@ void test("composer notices say what happened in a few words", () => {
     "Interrupted.",
   );
   assert.equal(
+    noticeText({ action: "approve", kind: "accepted" }),
+    "Approved.",
+  );
+  assert.equal(
     noticeText({ action: "send", kind: "failed", reason: "declined" }),
     "Not sent.",
   );

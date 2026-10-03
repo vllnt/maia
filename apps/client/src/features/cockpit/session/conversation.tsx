@@ -7,7 +7,12 @@ import type {
 } from "@maiaos/client-core/session-view";
 import { Text, View } from "@tamagui/core";
 
-import { Badge, type BadgeTone, ScrollSurface } from "../../../ui/atoms";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  ScrollSurface,
+} from "../../../ui/atoms";
 import { codeLabel } from "../lists";
 
 import { MessageText, MonoBlock } from "./message-text";
@@ -76,21 +81,60 @@ type ItemOf<TKind extends SessionViewItem["item"]["kind"]> = Extract<
   { readonly kind: TKind }
 >;
 
+/** Answers one approval; the native sheet confirms before the answer leaves. */
+export type ApprovalAnswer = (
+  approvalId: string,
+  decision: "approve" | "deny",
+) => void;
+
+/** What the conversation can do besides showing items. */
+export type ConversationActions = {
+  /** An action is running; the answer buttons wait for it. */
+  readonly busy: boolean;
+  readonly onApproval: ApprovalAnswer;
+};
+
 function Approval({
+  actions,
   entry,
   item,
 }: {
+  readonly actions?: ConversationActions;
   readonly entry: SessionViewItem;
   readonly item: ItemOf<"approval_request">;
 }) {
   const { status, text } = entry;
-  const pending = item.decision === undefined && status === "open";
+  const { approvalId, decision } = item;
+  const pending = decision === undefined && status === "open";
   return (
     <Entry
       author="Approval requested"
-      status={item.decision ?? (pending ? "pending" : status)}
+      status={decision ?? (pending ? "pending" : status)}
     >
       <MessageText text={text} />
+      {pending && approvalId !== undefined && actions !== undefined ? (
+        <View flexDirection="row" gap="$space2">
+          <Button
+            disabled={actions.busy}
+            onPress={() => {
+              actions.onApproval(approvalId, "approve");
+            }}
+            size="compact"
+            variant="primary"
+          >
+            Approve
+          </Button>
+          <Button
+            disabled={actions.busy}
+            onPress={() => {
+              actions.onApproval(approvalId, "deny");
+            }}
+            size="compact"
+          >
+            Deny
+          </Button>
+        </View>
+      ) : undefined}
     </Entry>
   );
 }
@@ -123,31 +167,44 @@ const commandAuthor = ({ exitCode }: ItemOf<"command">) =>
 const fileLines = ({ changes }: ItemOf<"file_change">) =>
   changes.map(({ change, path }) => `${change.padEnd(6)} ${path}`).join("\n");
 
+/** A message, or the visible reasoning summary, as Markdown text. */
+function Words({
+  agent,
+  entry,
+  item,
+}: {
+  readonly agent: string;
+  readonly entry: SessionViewItem;
+  readonly item: ItemOf<"message"> | ItemOf<"reasoning">;
+}) {
+  if (item.kind === "reasoning")
+    return (
+      <Entry author="Reasoning summary">
+        <MessageText muted text={shown(entry)} />
+      </Entry>
+    );
+  return (
+    <Entry author={item.role === "user" ? "You" : agent} {...unusual(entry)}>
+      <MessageText text={shown(entry)} />
+    </Entry>
+  );
+}
+
 /** One streamed item, by kind; every field renders as text. */
 function Item({
+  actions,
   agent,
   entry,
 }: {
+  readonly actions?: ConversationActions;
   readonly agent: string;
   readonly entry: SessionViewItem;
 }) {
   const { item } = entry;
   switch (item.kind) {
     case "message":
-      return (
-        <Entry
-          author={item.role === "user" ? "You" : agent}
-          {...unusual(entry)}
-        >
-          <MessageText text={shown(entry)} />
-        </Entry>
-      );
     case "reasoning":
-      return (
-        <Entry author="Reasoning summary">
-          <MessageText muted text={shown(entry)} />
-        </Entry>
-      );
+      return <Words agent={agent} entry={entry} item={item} />;
     case "tool_call":
       return (
         <Call
@@ -173,7 +230,13 @@ function Item({
         </Entry>
       );
     case "approval_request":
-      return <Approval entry={entry} item={item} />;
+      return (
+        <Approval
+          {...(actions === undefined ? {} : { actions })}
+          entry={entry}
+          item={item}
+        />
+      );
     case "error":
       return (
         <Entry
@@ -192,9 +255,11 @@ function Item({
 
 /** One turn: its prompt (when no streamed item carries it) and its items. */
 function TurnEntry({
+  actions,
   agent,
   turn,
 }: {
+  readonly actions?: ConversationActions;
   readonly agent: string;
   readonly turn: ConversationTurn;
 }) {
@@ -210,7 +275,12 @@ function TurnEntry({
         </Entry>
       )}
       {turn.items.map((entry) => (
-        <Item agent={agent} entry={entry} key={entry.itemId} />
+        <Item
+          {...(actions === undefined ? {} : { actions })}
+          agent={agent}
+          entry={entry}
+          key={entry.itemId}
+        />
       ))}
       {turn.items.length === 0 ? (
         <Entry
@@ -293,12 +363,14 @@ function FollowingScroll({ children }: { readonly children: ReactNode }) {
 
 /** The turns as a conversation on one flat content surface. */
 export function Conversation({
+  actions,
   agent,
   live,
   loading,
   scroll,
   turns,
 }: {
+  readonly actions?: ConversationActions;
   readonly agent: string;
   readonly live?: LiveState;
   readonly loading: boolean;
@@ -313,7 +385,12 @@ export function Conversation({
         <Text color="$mutedForeground">No messages yet.</Text>
       ) : undefined}
       {turns.map((turn) => (
-        <TurnEntry agent={agent} key={turn.turnId} turn={turn} />
+        <TurnEntry
+          {...(actions === undefined ? {} : { actions })}
+          agent={agent}
+          key={turn.turnId}
+          turn={turn}
+        />
       ))}
     </>
   );

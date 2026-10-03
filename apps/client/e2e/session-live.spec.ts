@@ -130,6 +130,35 @@ test("@desktop the Session streams every item kind, reattaches after a resync an
   await expect(
     conversation.getByText("Pending", { exact: true }),
   ).toBeVisible();
+  // Approving reads the request, then answers it through the native sheet.
+  await conversation
+    .getByRole("button", { exact: true, name: "Approve" })
+    .click();
+  await expect(detail.getByText("Approved.", { exact: true })).toBeVisible();
+  await expect(
+    conversation.getByRole("button", { exact: true, name: "Approve" }),
+  ).toHaveCount(0);
+  const afterApproval = await calls(page);
+  const answers = afterApproval.filter(
+    (call) => call.method === "approval.respond",
+  );
+  expect(
+    afterApproval
+      .filter((call) => call.method.startsWith("approval."))
+      .map((call) => call.method),
+  ).toEqual(["approval.show", "approval.respond"]);
+  expect(
+    answers.map((call) => [
+      call.parameters.approvalId,
+      call.parameters.decision,
+      call.parameters.requestDigest,
+    ]),
+  ).toEqual([["approval_live", "approve", `sha256:${"c".repeat(64)}`]]);
+  const held = await page.evaluate(
+    () =>
+      (Reflect.get(globalThis, "__COCKPIT__") as { sheets: string[] }).sheets,
+  );
+  expect(held).toEqual(["approval.respond"]);
   await expect(
     conversation.getByText(/The test fails because app is 1\./u),
   ).toBeVisible();
@@ -153,7 +182,8 @@ test("@desktop the Session streams every item kind, reattaches after a resync an
   await expect(conversation.getByText(/Changing it to 2\./u)).toBeVisible();
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-streaming.png` });
 
-  // A resync makes the viewer reattach after its cursor; nothing repeats.
+  // A resync makes the viewer reattach after its cursor (the approval's
+  // record is 20); nothing repeats.
   await resyncStream(page);
   await expect
     .poll(async () => {
@@ -164,7 +194,7 @@ test("@desktop the Session streams every item kind, reattaches after a resync an
   const [, reattach] = await subscribes(page);
   const cursor = reattach?.parameters;
   expect(cursor).toEqual({
-    after: { epoch: "instance_cockpit", sequence: 19 },
+    after: { epoch: "instance_cockpit", sequence: 20 },
     sessionId: STREAMING,
   });
   await pushRecords(page, [
