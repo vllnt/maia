@@ -15,6 +15,7 @@ import {
   stopSessionForHold,
 } from "../session/storage/index.js";
 import {
+  lastTurnFailedSql,
   listHoldFenceSessions,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
@@ -347,6 +348,58 @@ describe("emergency hold store", () => {
         tick(),
       ),
     ).toThrow(expect.objectContaining({ code: "held" }));
+  });
+
+  it("raises no turn_failed attention for the turn a hold stopped, after release and resume", () => {
+    const sessionId = makeReadySession(database, "held");
+    const running = send(database, sessionId, "command_turn_held");
+    claimNextQueuedTurn(database, sessionId, tick());
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn_held", turnId: running.id },
+      tick(),
+    );
+    const placed = place(database, {
+      commandId: "command_hold_turn",
+      running: "stop",
+      targets: [project],
+    });
+    expect(showTurn(database, running.id).turn.state).toBe("outcome-unknown");
+    release(database, placed.hold.id, "command_release_turn");
+    const parameters = {
+      commandId: "command_resume_released",
+      expectedRevision: showSession(database, sessionId).session.revision,
+      sessionId,
+    };
+    resumeSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionLifecycleRequestDigest(
+          "session.resume",
+          parameters,
+        ),
+      },
+      tick(),
+    );
+    const resumed = completeSessionActivation(
+      database,
+      {
+        executableVersion: "0.147.0",
+        runtimeSessionId: "runtime_session_held",
+        runtimeThreadId: "runtime_thread_held",
+        sessionId,
+      },
+      tick(),
+    );
+    const flagged = database
+      .prepare(
+        `SELECT ${lastTurnFailedSql("s.session_id")} AS flagged
+         FROM sessions s WHERE s.session_id = ?`,
+      )
+      .get(sessionId)?.flagged;
+    expect([resumed.state, flagged]).toEqual(["running", 0]);
   });
 
   it("rolls the hold back when a Session cannot stop, keeping the preview usable", () => {

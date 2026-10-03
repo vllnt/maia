@@ -54,9 +54,12 @@ if (parsed.success) console.log(MAIA_PROTOCOL_VERSION, parsed.data.limit);
   `maia.protocol/v1alpha1` identifier. Errors have a stable `code` and a
   `retryable` flag; a `saturated` error may add `saturation`: `admission`
   (the Node's request slots, free within moments) or `account` (an account's
-  Session slots or vendor limit). A mutation's receipt binds actor, command ID, method,
-  target and revision, so a retry with the same command ID replays the first
-  result.
+  Session slots or vendor limit). Errors decode strictly like every wire
+  schema: a client that reads an error with a key it does not know (a peer
+  of another version) rejects the answer as invalid, and a bridge failure
+  frame then keeps only the bridge's own code. A mutation's receipt binds
+  actor, command ID, method, target and revision, so a retry with the same
+  command ID replays the first result.
 - **Node API transport.** Unary operations use `POST /api/v1/operations` on
   `http://127.0.0.1:<port>`; observations use the `/api/v1/observations`
   WebSocket with the `maia.node.observations.v1` subprotocol, which carries
