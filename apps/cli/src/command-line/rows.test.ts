@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { formatRows, withNextPage } from "./rows.js";
+import { isControlCharacter } from "@maiaos/sdk";
+
+import { cell, formatRows, isTerminalControl, withNextPage } from "./rows.js";
 
 void test("a table aligns tab-separated cells under a header with two spaces and no borders", () => {
   assert.equal(
@@ -24,4 +26,18 @@ void test("an empty table prints its message, and a page names where the next st
   );
   assert.equal(withNextPage("a\n", "7"), "a\nnext: --after 7\n");
   assert.equal(withNextPage("a\n"), "a\n");
+});
+
+void test("a cell blanks exactly the characters the protocol refuses in one line of text", () => {
+  const characters = Array.from({ length: 196_608 }, (_, point) =>
+    point >= 55_296 && point <= 57_343 ? "a" : String.fromCodePoint(point),
+  );
+  assert.deepEqual(
+    characters.filter(
+      (character) =>
+        isTerminalControl(character) !== isControlCharacter(character),
+    ),
+    [],
+  );
+  assert.equal(cell("bidi\u202Eevil\u200Dok"), "bidi\uFFFDevil\u200Dok");
 });

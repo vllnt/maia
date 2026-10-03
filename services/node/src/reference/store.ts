@@ -280,6 +280,7 @@ const containingFolder = (database: DatabaseSync, path: string) => {
          AND workspace_checkouts.state = 'ready'
        JOIN workspaces
          ON workspaces.workspace_id = workspace_checkouts.workspace_id
+         AND workspaces.state = 'ready'
        JOIN projects ON projects.project_id = workspaces.project_id
        UNION ALL
        SELECT keys.depth, 0, projects.name, projects.project_id,

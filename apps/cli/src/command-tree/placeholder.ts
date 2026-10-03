@@ -1,0 +1,16 @@
+const KINDS = "connection|container|project|session|workspace";
+
+/**
+ * A usage placeholder naming a resource of one kind: `<session-id>`,
+ * `<recipient-session-id>`, `<connection>`. The kind is the first group.
+ */
+export const REFERENCE_PLACEHOLDER = new RegExp(
+  `^<(?:[a-z]+-)*?(${KINDS})(?:-id)?>$`,
+  "u",
+);
+
+/** A usage that names at least one such placeholder; the dispatcher checks it before loading the resolver. */
+export const REFERENCE_USAGE = new RegExp(
+  `<(?:[a-z]+-)*?(?:${KINDS})(?:-id)?>`,
+  "u",
+);

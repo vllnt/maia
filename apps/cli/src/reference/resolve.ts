@@ -17,7 +17,11 @@ import {
   reportError,
   tokenizeArguments,
 } from "../command-line/index.js";
-import { parseUsage, type TreeArgument } from "../command-tree/index.js";
+import {
+  parseUsage,
+  REFERENCE_PLACEHOLDER,
+  type TreeArgument,
+} from "../command-tree/index.js";
 import type { CliNodeCall } from "../local-node/index.js";
 
 type ResolveParameters = LocalNodeCallParameters<"reference.resolve">;
@@ -46,7 +50,6 @@ const NOUNS: Readonly<Record<Kind, string>> = {
   session: "Session",
   workspace: "Workspace",
 };
-const PLACEHOLDER = /^<(?:[a-z]+-)*?([a-z]+)(?:-id)?>$/u;
 /** The most distinct references one command resolves. */
 const MAX_REFERENCES = 32;
 /** The scope options a command defaults and the flag that widens one. */
@@ -60,7 +63,7 @@ const isKind = (value: string): value is Kind => Object.hasOwn(NOUNS, value);
 
 /** `<session-id>`, `<recipient-session-id>` and `<connection>` name a resource of that kind. */
 const kindOf = (placeholder: string | undefined): Kind | undefined => {
-  const word = PLACEHOLDER.exec(placeholder ?? "")?.[1] ?? "";
+  const word = REFERENCE_PLACEHOLDER.exec(placeholder ?? "")?.[1] ?? "";
   return isKind(word) ? word : undefined;
 };
 
@@ -413,10 +416,19 @@ const noDefault =
         )
       : Effect.fail(new ReferenceRefused({ error }));
 
+/** The second default when the first has none; the first's error when neither does. */
+const orElse = <TValue, TError, TServices>(
+  first: Effect.Effect<TValue, CliArgumentError | TError, TServices>,
+  second: Effect.Effect<TValue, CliArgumentError | TError, TServices>,
+) =>
+  Effect.catchTag(first, "CliArgumentError", (missing) =>
+    Effect.catchTag(second, "CliArgumentError", () => Effect.fail(missing)),
+  );
+
 /**
  * The scope a required option defaults to: the current folder's Workspace
  * or Project, else the selected Workspace's. A group offering both falls
- * back to the Project when the folder's Workspace is ambiguous.
+ * back to the Project when the folder's Workspace is ambiguous or missing.
  */
 const resolveDefault = (
   call: CliNodeCall,
@@ -440,11 +452,12 @@ const resolveDefault = (
     settle("project", result),
   );
   if (!names.has("--workspace")) return project;
-  return Effect.flatMap(askDefault("workspace"), (result) =>
+  const workspace = Effect.flatMap(askDefault("workspace"), (result) =>
     result.outcome === "ambiguous" && names.has("--project")
       ? project
       : settle("workspace", result),
   );
+  return names.has("--project") ? orElse(workspace, project) : workspace;
 };
 
 /** Inserts the default scope option before `--`, and scopes later references to its Project. */
@@ -599,12 +612,20 @@ export const prepareLeaf = (
     };
   });
 
-/** The folder the command runs in: the I/O's, else the process's; none when it no longer exists. */
-export const workingFolder = (cwd?: string): string | undefined => {
-  if (cwd !== undefined) return cwd;
+const currentFolder = (): string | undefined => {
   try {
     return process.cwd();
   } catch {
     return undefined;
   }
+};
+
+/**
+ * The folder the command runs in, the I/O's else the process's, as an
+ * absolute POSIX path; none when it no longer exists or is not one (a
+ * Windows path), so the Node uses the selected Workspace.
+ */
+export const workingFolder = (cwd?: string): string | undefined => {
+  const folder = cwd ?? currentFolder();
+  return folder?.startsWith("/") === true ? folder : undefined;
 };

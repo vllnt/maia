@@ -6,11 +6,14 @@ export const PROTOCOL_ERROR_CODE_PATTERN =
   /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
 
 const FORMAT_CHARACTER = /^\p{Cf}$/u;
+/** Zero-width non-joiner and joiner: format characters some scripts and emoji need. */
+const JOINERS: ReadonlySet<number> = new Set([8204, 8205]);
 
 /**
  * A character one line of person-readable text excludes: a terminal control
  * (C0, DEL, C1), a line or paragraph separator, or an invisible format
- * character such as a bidirectional override.
+ * character such as a bidirectional override, except the zero-width joiner
+ * and non-joiner.
  */
 export const isControlCharacter = (character: string): boolean => {
   const point = character.codePointAt(0) ?? 0;
@@ -19,7 +22,7 @@ export const isControlCharacter = (character: string): boolean => {
     (point >= 127 && point <= 159) ||
     point === 8232 ||
     point === 8233 ||
-    FORMAT_CHARACTER.test(character)
+    (FORMAT_CHARACTER.test(character) && !JOINERS.has(point))
   );
 };
 

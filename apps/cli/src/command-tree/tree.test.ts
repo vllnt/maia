@@ -7,6 +7,7 @@ import {
 } from "../testing/node-operation-registry.js";
 
 import { parseUsage } from "./grammar.js";
+import { REFERENCE_PLACEHOLDER, REFERENCE_USAGE } from "./placeholder.js";
 import {
   commandTree,
   createTreeDigest,
@@ -422,4 +423,17 @@ void test("keeps every usage unique and the grammar identity stable", () => {
   assert.equal(new Set(usages).size, usages.length);
   assert.equal(createTreeDigest(), STABLE_TREE_DIGEST);
   assert.notEqual(createTreeDigest(usages.toReversed()), STABLE_TREE_DIGEST);
+});
+
+void test("the dispatcher's reference check agrees with the resolver's placeholders on every leaf", () => {
+  const disagreeing = treeNodes()
+    .flatMap((node) => node.forms.map((form) => form.usage))
+    .filter(
+      (usage) =>
+        REFERENCE_USAGE.test(usage) !==
+        parseUsage(usage).args.some((argument) =>
+          REFERENCE_PLACEHOLDER.test(argument.value ?? argument.name),
+        ),
+    );
+  assert.deepEqual(disagreeing, []);
 });

@@ -36,8 +36,9 @@ const field = (value: unknown, name: string): unknown =>
     : undefined;
 
 /**
- * A command's receipt echoes the command ID sent, and its target is the
- * resource the request named (`sessionId` for a `session` target).
+ * A command's receipt echoes the command ID sent and targets the resource
+ * the request named (`sessionId` for a `session` target); a command whose
+ * receipt names no such target fails closed.
  */
 const receiptMatches = (parameters: unknown, receipt: unknown): boolean => {
   const commandId = field(parameters, "commandId");
@@ -48,7 +49,8 @@ const receiptMatches = (parameters: unknown, receipt: unknown): boolean => {
     typeof type === "string" ? field(parameters, `${type}Id`) : undefined;
   return (
     field(receipt, "commandId") === commandId &&
-    (named === undefined || field(target, "id") === named)
+    typeof named === "string" &&
+    field(target, "id") === named
   );
 };
 

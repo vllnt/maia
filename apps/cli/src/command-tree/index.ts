@@ -18,6 +18,7 @@ export {
   leafExample,
   usageHint,
 } from "./help.js";
+export { REFERENCE_PLACEHOLDER, REFERENCE_USAGE } from "./placeholder.js";
 export type {
   GroupRow,
   LeafRow,

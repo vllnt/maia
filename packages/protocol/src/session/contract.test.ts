@@ -567,7 +567,7 @@ describe("Session titles", () => {
         commandId: "create_titled",
         executor: "codex-cli",
         expectedRevision: "0",
-        title: "Héllo wörld ✓",
+        title: "Héllo wörld ✓ 👩\u200D💻 می\u200Cخواهم",
         workspaceId: "workspace_01",
       }).success,
     ).toBe(true);

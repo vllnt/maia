@@ -1,11 +1,20 @@
-const isTerminalControl = (character: string): boolean => {
-  const point = character.codePointAt(0);
+const FORMAT_CHARACTER = /^\p{Cf}$/u;
+const JOINERS: ReadonlySet<number> = new Set([8204, 8205]);
+
+/**
+ * The protocol's `isControlCharacter`, kept off the startup path: terminal
+ * controls, line and paragraph separators and invisible format characters
+ * such as bidirectional overrides, except the zero-width joiners. A test
+ * holds the two equal.
+ */
+export const isTerminalControl = (character: string): boolean => {
+  const point = character.codePointAt(0) ?? 0;
   return (
-    point !== undefined &&
-    (point <= 31 ||
-      (point >= 127 && point <= 159) ||
-      point === 8232 ||
-      point === 8233)
+    point <= 31 ||
+    (point >= 127 && point <= 159) ||
+    point === 8232 ||
+    point === 8233 ||
+    (FORMAT_CHARACTER.test(character) && !JOINERS.has(point))
   );
 };
 

@@ -4,13 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import { Effect } from "effect";
 
 import type { CliDependencies, CliIo } from "../index.js";
 import { makeTestCli } from "../testing/cli.js";
 import { type ScriptedAnswer, scriptedCall } from "../testing/scripted-node.js";
 
-import { workingFolder } from "./resolve.js";
+import { resolveLeafArguments, workingFolder } from "./resolve.js";
 
 type Answer = ScriptedAnswer;
 
@@ -483,4 +484,177 @@ void test("the working folder is none once it no longer exists", () => {
   } finally {
     process.chdir(before);
   }
+});
+
+const full = (kind: string, digit: string) => `${kind}_${digit.repeat(32)}`;
+
+void test("an inline --session= and an inline full ID are rewritten in place, a value may start with -", async () => {
+  const seen: unknown[] = [];
+  const listed: unknown[] = [];
+  const project = full("project", "d");
+  const result = await run(
+    [
+      "--json",
+      "session",
+      "interaction",
+      "list",
+      "--session=-build",
+      `--project=${project}`,
+    ],
+    {
+      call: callAnswering(() => resolved("session_full"), seen),
+      listInteractions: (input: unknown) => {
+        listed.push(input);
+        return Effect.succeed({
+          ok: true as const,
+          value: {
+            items: [],
+            method: "interaction.list" as const,
+            projectId: project,
+            sessionId: "session_full",
+          },
+        });
+      },
+    },
+  );
+  assert.equal(result.code, 0);
+  assert.deepEqual(seen, [
+    [
+      "reference.resolve",
+      { kind: "session", projectId: project, reference: "-build" },
+    ],
+  ]);
+  assert.match(JSON.stringify(listed), /"sessionId":"session_full"/u);
+});
+
+void test("a defaulted scope goes before -- and a token after -- is no option", async () => {
+  const outcome = await Effect.runPromise(
+    resolveLeafArguments({
+      context: {
+        dependencies: {
+          call: callAnswering(
+            () => resolved("workspace_1", { match: "path" }),
+            [],
+          ),
+        } as CliDependencies,
+        io: { stderr: (text) => text.length, stdout: (text) => text.length },
+        json: true,
+        version: "0.0.0",
+      },
+      cwd: "/src/app",
+      tokens: ["--", "ls", "--workspace", "other"],
+      usage: "demo run --workspace <workspace-id> -- <command>...",
+    }).pipe(Effect.provide(NodeCrypto.layer)),
+  );
+  assert.deepEqual(outcome.ok ? outcome.tokens : [], [
+    "--workspace",
+    "workspace_1",
+    "--",
+    "ls",
+    "--workspace",
+    "other",
+  ]);
+});
+
+void test("session adopt previews in the folder's Workspace; its confirmation asks for none", async () => {
+  const seen: unknown[] = [];
+  const call = callAnswering(
+    () => resolved("workspace_1", { match: "path" }),
+    seen,
+  );
+  await run(
+    ["--json", "session", "adopt", "codex:019a", "--dry-run"],
+    { call, previewSessionAdopt: () => Effect.die(new Error("stop here")) },
+    { cwd: "/src/app" },
+  );
+  await run(["--json", "session", "adopt", "--confirm-stdin"], {
+    call,
+    confirmSessionAdopt: () => Effect.die(new Error("stop here")),
+  });
+  assert.equal(seen.length, 1);
+  assert.deepEqual(seen[0], [
+    "reference.resolve",
+    { kind: "workspace", path: "/src/app" },
+  ]);
+});
+
+void test("a missing or ambiguous Workspace default falls back to the Project where the command takes one", async () => {
+  const created: unknown[] = [];
+  const answers = (workspace: Answer) =>
+    callAnswering(
+      (parameters) =>
+        parameters.kind === "workspace"
+          ? workspace
+          : resolved("project_1", { match: "path" }),
+      [],
+    );
+  const create = {
+    createSession: (input: unknown) => {
+      created.push(input);
+      return Effect.die(new Error("stop here"));
+    },
+    planSessions: (input: unknown) => {
+      created.push(input);
+      return Effect.die(new Error("stop here"));
+    },
+  } as Partial<CliDependencies>;
+  const ambiguous: Answer = {
+    ok: true,
+    result: {
+      candidates: [{ id: "workspace_1" }, { id: "workspace_2" }],
+      kind: "workspace",
+      method: "reference.resolve",
+      outcome: "ambiguous",
+    },
+  };
+  const fromAmbiguous = await run(
+    ["session", "create", "--executor", "codex-cli", "--message", "go"],
+    { call: answers(ambiguous), ...create },
+  );
+  const fromMissing = await run(
+    ["session", "create", "--executor", "codex-cli", "--message", "go"],
+    {
+      call: answers(notFound("No registered Workspace contains this folder.")),
+      ...create,
+    },
+  );
+  const workspaceOnly = await run(["terminal", "list"], {
+    call: answers(ambiguous),
+  });
+  assert.match(
+    fromAmbiguous.stderr,
+    /^--project: project_1 from the current folder\n/u,
+  );
+  assert.match(
+    fromMissing.stderr,
+    /^--project: project_1 from the current folder\n/u,
+  );
+  assert.equal(workspaceOnly.code, 64);
+  assert.match(
+    workspaceOnly.stderr,
+    /The default --workspace matches 2 Workspaces/u,
+  );
+});
+
+void test("a Node failure other than no default is reported with its own exit code", async () => {
+  const result = await run(["session", "list"], {
+    call: callAnswering(
+      () => ({
+        error: {
+          code: "role_denied",
+          message: "This credential does not allow reference.resolve.",
+          retryable: false,
+        },
+        ok: false,
+      }),
+      [],
+    ),
+  });
+  assert.equal(result.code, 77);
+  assert.match(result.stderr, /does not allow reference.resolve/u);
+});
+
+void test("a Windows folder is not sent; the Node uses the selection", () => {
+  assert.equal(workingFolder("C:\\Users\\me"), undefined);
+  assert.equal(workingFolder("/Users/me"), "/Users/me");
 });

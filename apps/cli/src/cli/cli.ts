@@ -25,6 +25,7 @@ import {
   formatRootHelp,
   isNodeBacked,
   type LeafRunner,
+  REFERENCE_USAGE,
   type TreeNode,
   unknownPathMessage,
   usageHint,
@@ -318,10 +319,6 @@ const withCliServices = <TValue>(
     Effect.flatMap((services) => services.provideCliServices(program)),
   );
 
-/** A leaf whose usage names a resource reference or a required scope. */
-const REFERENCES =
-  /<(?:[a-z]+-)*(?:connection|container|project|session|workspace)(?:-id)?>/u;
-
 /**
  * Resolves the leaf's references and missing scope through the Node, then
  * runs it with exact IDs; a person sees each resolution on standard error.
@@ -332,7 +329,7 @@ const runResolved = (
   context: CommandContext,
 ): Effect.Effect<number, CliArgumentError> => {
   const usage = leaf.forms[0]?.usage ?? "";
-  if (!REFERENCES.test(usage) || context.dependencies.call === undefined)
+  if (!REFERENCE_USAGE.test(usage) || context.dependencies.call === undefined)
     return withCliServices(leafProgram(leaf, rest, context));
   const program = Effect.promise(() => import("../reference/index.js")).pipe(
     Effect.flatMap((module) =>

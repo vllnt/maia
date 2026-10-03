@@ -350,4 +350,44 @@ describe("reference.resolve", () => {
       expect(folder.code).toBe("resource_not_found");
     }),
   );
+
+  it.effect(
+    "maps a deleted folder below a registered checkout through its nearest existing ancestor",
+    () =>
+      Effect.gen(function* () {
+        const database = seed();
+        yield* Effect.promise(() =>
+          mkdir(featureCheckout, { recursive: true }),
+        );
+        const gone = yield* resolve(database, {
+          kind: "workspace",
+          path: join(
+            root,
+            "link-to-feature-missing",
+            "..",
+            "app-feature",
+            "deleted",
+            "deeper",
+          ),
+        });
+        expect(gone).toMatchObject({ id: ids.feature, match: "path" });
+      }),
+  );
+
+  it.effect("ignores a checkout whose Workspace is not ready", () =>
+    Effect.gen(function* () {
+      const database = seed();
+      run(
+        database,
+        "UPDATE workspaces SET state = 'removing' WHERE workspace_id = ?",
+        ids.feature,
+      );
+      yield* Effect.promise(() => mkdir(featureCheckout, { recursive: true }));
+      const folder = yield* resolve(database, {
+        kind: "workspace",
+        path: featureCheckout,
+      }).pipe(Effect.flip);
+      expect(folder.code).toBe("resource_not_found");
+    }),
+  );
 });
