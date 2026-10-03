@@ -263,6 +263,7 @@ export const usePageKeys = ({
   projectId,
   route,
   sessionId,
+  sessionRows,
 }: PageKeys): void => {
   const { registerPage } = useCockpitContext();
   useEffect(() => {
@@ -275,6 +276,7 @@ export const usePageKeys = ({
       ...(projectId === undefined ? {} : { projectId }),
       route,
       ...(sessionId === undefined ? {} : { sessionId }),
+      ...(sessionRows === undefined ? {} : { sessionRows }),
     });
   }, [
     filterRef,
@@ -286,5 +288,6 @@ export const usePageKeys = ({
     registerPage,
     route,
     sessionId,
+    sessionRows,
   ]);
 };
