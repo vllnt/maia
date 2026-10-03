@@ -873,7 +873,7 @@ const formatIntegration = (result: CliIntegrationResult): string => {
     case "integration.status": {
       const item = result.result.items[0];
       return item.authorizationAvailable
-        ? `${result.result.integration}\t${item.authorization.state}\t${item.authorization.revision}\t${item.nextAction}${item.nextAction === "inspect_cleanup_unknown" ? `\nnext: maia integration ${result.result.integration} remove, then plan and apply` : ""}\n`
+        ? `${result.result.integration}\t${item.authorization.state}\t${item.authorization.revision}\t${item.nextAction}${item.nextAction === "inspect_cleanup_unknown" ? `\nnext: end any ${result.result.integration} process left from before a crash, then maia integration ${result.result.integration} remove, plan and apply` : ""}\n`
         : `${result.result.integration}\tunavailable\t${item.reason}\t${item.nextAction}\n`;
     }
   }

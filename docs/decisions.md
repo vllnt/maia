@@ -2149,21 +2149,23 @@ coordinator`, and the Node admits the coordinator tool operations and
 
 <a id="d-090"></a>
 
-## D-090 A crash or a slow launch never locks out a vendor executor, and a failure says why (2026-10-03) — status: accepted
+## D-090 A slow launch never locks out a vendor executor, a crash fences it only where Maia cannot prove the tree ended, and a failure says why (2026-10-03) — status: accepted
 
 - **Decision:** a launch permit that never reached START settles `failed` or
   `expired`, never `cleanup_unknown`, because its suspended process never
-  ran. At startup the Node settles the previous process's dispatching and
-  started permits as `failed`: the process host ends each tree when the
-  Node's control pipe closes. The permit start window widens from exactly 2
-  to at most 15 seconds (migration 56), and a later START fails that one
-  launch with a retryable `deadline_exceeded`. `integration remove` also
-  starts from `cleanup_unknown`, so a person can always recover. A failed
-  Session or turn carries a `failure` (a protocol error code and a message of
-  at most 256 bytes Maia wrote) through storage, events, reads, the stream and
-  the CLI. A Codex turn fails at once on a refused credential and after 30
-  seconds of provider retries without progress. A Codex that needs no OpenAI
-  sign-in is never stored as signed out.
+  ran. The permit start window widens from exactly 2 to at most 15 seconds
+  (migration 56), and a later START fails that one launch with a retryable
+  `deadline_exceeded`. At startup a previous process's started permit settles
+  `failed` only where the kernel ends a dead host's target (Linux, Windows),
+  after 8 seconds for that host's grace and cleanup; on macOS it stays fenced
+  as `cleanup_unknown`. `integration remove` also starts from
+  `cleanup_unknown`. A failed Session or turn carries a `failure` (a protocol
+  error code and a message of at most 256 bytes Maia wrote) through storage,
+  events, reads, the stream and the CLI. Maia gives up on a Codex turn at
+  once on a structured credential refusal and 30 seconds after a retry notice
+  without progress; the turn fails only if Codex confirms the interrupt
+  within 10 seconds and is `outcome-unknown` otherwise. A Codex that needs no
+  OpenAI sign-in is never stored as signed out.
 - **Why:** dogfooding and the head-to-head benchmark found that one SIGKILL
   mid-turn, or a launch slower than 2 seconds (each Codex launch hashes the
   240 MB binary inside the window, twice per Session, so eight parallel
@@ -2174,17 +2176,22 @@ coordinator`, and the Node admits the coordinator tool operations and
   `turn wait` stall came from its harness, which ran the CLI synchronously in
   the process that served the model endpoint; a wait holds nothing a turn
   needs.
-- **Rejected:** keeping `cleanup_unknown` for crash recovery until the host
-  reports pid and start time (a protocol change for a case the control-pipe
-  close already covers); caching the binary digest or moving the hash before
+- **Rejected:** settling every started permit as failed after a crash (on
+  macOS a host that died with its Node leaves the target running, and the
+  Node keeps no pid or start time to check); a host protocol change to
+  report them (later); caching the binary digest or moving the hash before
   the permit (it changes the vouch policy; the wider window is enough at
-  today's caps); a free-text vendor error on the turn (it can echo a key);
-  a fixed per-turn deadline (long turns are legitimate).
-- **Consequences:** a host that dies together with its Node leaves nothing
-  running, so recovery stays honest; a tree that outlived both would be
-  missed until `integration remove` ends it. The 15-second window is the
-  upper bound a permit may claim; the policy can shorten it without a
-  migration.
+  today's caps); a free-text vendor error on the turn (it can echo a key); a
+  fixed per-turn deadline (long turns are legitimate).
+- **Consequences:** on macOS a Node killed mid-turn still needs a person:
+  check for a leftover vendor process, end it, then `integration remove`,
+  `plan` and `apply`; `remove` cannot end a tree from before the crash,
+  because the restarted Node owns none. On Linux, processes a target started
+  can outlive a host that died, while recovery records the tree as ended.
+  The profile's instance lock keeps a second Node off the same database, so
+  recovery never settles another live Node's permits. A provider that never
+  answers and draws no Codex retry notice is not bounded by the 30-second
+  rule; `session observe` reports it stalled.
 - **Links:** [vendor executors](./maia-swarm/external-executors.md#stop-resume-and-wait),
   [Codex executor](./maia-swarm/external-executors.md#codex-executor),
   [CLI reference](./reference/cli.md), [roadmap S3](../ROADMAP.md),

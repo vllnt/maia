@@ -99,13 +99,21 @@ no subscription and records no usage or limit window.
   `failed/runtime_failed`; Maia then reads `account/rateLimits/read` and marks
   the account `limitedUntil` its reset.
 - A turn Codex reports failed is a definite `failed/runtime_failed`, not an
-  unknown outcome. A refused credential (HTTP 401 or 403) fails the turn at
-  once with `authentication_failed`, even while Codex retries it, and Codex
-  retrying its model provider for 30 seconds with no progress fails the turn
-  with `connection_failed` and interrupts Codex
-  ([decision](../decisions.md#d-090)). The reason names the class of Codex's
-  error and its HTTP status in Maia's words; neither the reason nor the
-  stream's `error` items copy the provider's text, which can echo a key.
+  unknown outcome. Maia also gives up on a turn Codex still runs: at once
+  when Codex retries a credential its structured error class says the
+  provider refused (HTTP 401 or 403, or `unauthorized`), and 30 seconds after
+  a Codex retry notice when no other record of the turn arrived meanwhile (a
+  request held for a person counts as progress; a retry after progress starts
+  a new window). Maia then interrupts the turn and waits up to 10 seconds: if
+  Codex confirms, the turn fails with `authentication_failed` or
+  `connection_failed` (or completes, if Codex finished it); otherwise it is
+  `outcome-unknown` with the same reason ([decision](../decisions.md#d-090)).
+  A provider that never answers and draws no retry notice has no such bound:
+  `session observe` reports the turn stalled and `turn interrupt` ends it.
+  Records of an ended turn never reach the next one. The reason names the
+  class of Codex's error and its HTTP status in Maia's words; neither the
+  reason nor the stream's `error` items copy the provider's text, which can
+  echo a key.
 - A Codex on a custom `model_provider` reports no OpenAI account and says it
   needs no OpenAI sign-in. A usage refresh treats a missing account as signed
   out only when Codex requires OpenAI sign-in, so such a Connection stays
@@ -376,17 +384,31 @@ clears a Session's failure. `session create` refuses an executor the Node
 cannot launch, such as a vendor binary nobody approved, with the command that
 fixes it, before it records anything.
 
-After a crash the Node settles what the previous process left. The process
-host ends each tree when the Node's control pipe closes, so startup settles
-the previous process's dispatching and started launch permits as failed and
-the integration authorization stays active; a running turn becomes
-`outcome-unknown` and its Session recovers. A launch whose START arrives
-after its 15-second permit window fails that launch alone, retryably, with a
-reason that names the cause. If an authorization still ends
-`cleanup_unknown`, a person runs `maia integration <codex|claude-code>
-remove`: the process manager ends any tree it still owns for that revision,
-the authorization becomes revoked, and `plan` and `apply` work again
-([decision](../decisions.md#d-090)).
+After a crash the Node settles what the previous process left
+([decision](../decisions.md#d-090)). One Node runs per profile: it holds the
+profile's instance lock before recovery starts. A running turn becomes
+`outcome-unknown` and its Session recovers. A dispatching launch permit
+never reached START, so its process never ran, and it settles as failed. A
+started permit's tree ended only if something ended it. A process host that
+outlives the Node ends its tree when the Node's control pipe closes, but the
+host may have died too:
+
+- On Linux the target dies with its host (a parent-death signal), and on
+  Windows the job ends the whole tree. Startup waits 8 seconds for the
+  previous host's grace and cleanup, then settles started permits as failed,
+  and the integration authorization stays active. On Linux, processes the
+  target started can outlive a dead host in their cgroup.
+- On macOS nothing ends the tree of a host that died, so startup fences the
+  authorization as `cleanup_unknown`, and Sessions on that vendor fail until
+  a person acts.
+
+To recover from `cleanup_unknown`, a person checks for a leftover vendor
+process from before the crash (for example with `ps`), ends it, and runs
+`maia integration <codex|claude-code> remove`: the authorization becomes
+revoked, and `plan` and `apply` work again. `remove` ends only trees the
+running Node owns, never one from before the crash. A launch whose START
+arrives after its 15-second permit window fails that launch alone,
+retryably, with a reason that names the cause.
 
 ## Accounts (Connections)
 

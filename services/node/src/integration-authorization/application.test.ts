@@ -271,7 +271,7 @@ it.effect(
       );
 
       expect(refused.message).toContain(
-        "Run 'maia integration claude-code remove', then plan and apply.",
+        "run 'maia integration claude-code remove', then plan and apply.",
       );
       expect(removed.authorization.state).toBe("revoked");
       expect(reapplied.authorization.state).toBe("active");
