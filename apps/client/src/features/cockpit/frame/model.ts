@@ -72,7 +72,7 @@ const CUT_NAMES = {
 const countLabel = (count: number) => count.toLocaleString("en-US");
 
 const partialNotice = (reason: string) =>
-  `Showing part of this Node: it has more than ${reason}. Some Sessions or states may be missing.`;
+  `Showing part of this Node: it has ${reason}. Some Sessions or states may be missing.`;
 
 /**
  * The line a page shows when the lists hold part of the Node: a read limit
@@ -85,11 +85,13 @@ export const coverageNotice = (
 ): string | undefined => {
   const { coverage, cut } = state.index;
   if (cut !== undefined)
-    return partialNotice(`${countLabel(cut.limit)} ${CUT_NAMES[cut.kind]}`);
+    return partialNotice(
+      `more than ${countLabel(cut.limit)} ${CUT_NAMES[cut.kind]}`,
+    );
   if (coverage === "truncated")
     return "Showing part of this Node. Some Sessions or states may be missing.";
   return state.runtimeCoverage === "partial"
-    ? partialNotice(`${countLabel(OBSERVE_CAP)} running Sessions`)
+    ? partialNotice(`${countLabel(OBSERVE_CAP)} or more running Sessions`)
     : undefined;
 };
 

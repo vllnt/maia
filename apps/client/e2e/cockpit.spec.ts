@@ -511,7 +511,7 @@ test("@desktop @mobile a Node with more running Sessions than one observation ho
   await page.goto("/");
   await expect(
     page.getByText(
-      "Showing part of this Node: it has more than 64 running Sessions. Some Sessions or states may be missing.",
+      "Showing part of this Node: it has 64 or more running Sessions. Some Sessions or states may be missing.",
       { exact: true },
     ),
   ).toBeVisible();

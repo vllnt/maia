@@ -59,7 +59,7 @@ void test("a page says when the lists hold only part of the Node", () => {
   );
   assert.equal(
     coverageNotice({ index, runtimeCoverage: "partial" }),
-    "Showing part of this Node: it has more than 64 running Sessions. Some Sessions or states may be missing.",
+    "Showing part of this Node: it has 64 or more running Sessions. Some Sessions or states may be missing.",
   );
   assert.equal(
     coverageNotice({
