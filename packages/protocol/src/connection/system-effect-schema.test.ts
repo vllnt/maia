@@ -122,6 +122,22 @@ describe("connection.detect", () => {
     ).toBeDefined();
   });
 
+  it("preserves a bounded optional gateway hint in detect JSON", () => {
+    const hint =
+      "maia login gateway --name <name> --base-url https://proxy.example.host26 --api-key-stdin";
+    const item = { ...claude, endpoint: { ...claude.endpoint, hint } };
+    const result = parseClaude(item);
+    expect(detectResult.parse(JSON.parse(JSON.stringify(result)))).toEqual(
+      result,
+    );
+    expect(result.executors[0].endpoint?.hint).toBe(hint);
+    ["", "x".repeat(2301), "line\nbreak", "escape\u001B"].forEach((invalid) => {
+      expect(() =>
+        parseClaude({ ...item, endpoint: { ...item.endpoint, hint: invalid } }),
+      ).toThrow();
+    });
+  });
+
   it("is a read the coordinator may call; setup is for a person", () => {
     expect(
       localNodeRequestPayloadSchema.parse({

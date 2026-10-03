@@ -110,7 +110,11 @@ describe("custom endpoints", () => {
     });
     const endpoint = readClaudeEndpoint(settings);
     expect(endpoint).toEqual({
-      endpoint: { credential: "helper", host: "proxy.example.host26" },
+      endpoint: {
+        credential: "helper",
+        hint: "maia login gateway --name <name> --base-url https://proxy.example.host26 --api-key-stdin",
+        host: "proxy.example.host26",
+      },
       kind: "endpoint",
     });
     expect(JSON.stringify(endpoint)).not.toContain("secret-token");
@@ -126,6 +130,47 @@ describe("custom endpoints", () => {
       kind: "none",
     });
     expect(readClaudeEndpoint("{ not json")).toEqual({ kind: "unreadable" });
+  });
+
+  it("suggests gateway login with a safe detected Claude URL and no credentials", () => {
+    const result = readClaudeEndpoint(
+      JSON.stringify({
+        apiKeyHelper: "print-secret-helper",
+        env: {
+          ["ANTHROPIC_AUTH_TOKEN"]: "fixture-secret-token",
+          ["ANTHROPIC_BASE_URL"]: "http://127.0.0.1:8317/v1/",
+        },
+      }),
+    );
+    expect(result).toMatchObject({
+      endpoint: {
+        hint: "maia login gateway --name <name> --base-url http://127.0.0.1:8317 --api-key-stdin",
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("fixture-secret-token");
+    expect(JSON.stringify(result)).not.toContain("print-secret-helper");
+  });
+
+  it.each([
+    "https://user:fixture-secret@proxy.example",
+    "https://proxy.example?key=fixture-secret",
+    "https://proxy.example#fixture-secret",
+    "https://proxy.example/$(fixture-secret)",
+    "https://proxy.example/%66ixture-secret",
+    "http://proxy.example",
+  ])("uses a placeholder for an unsafe gateway URL: %s", (baseUrl) => {
+    const result = readClaudeEndpoint(
+      JSON.stringify({
+        apiKeyHelper: "helper",
+        env: { ["ANTHROPIC_BASE_URL"]: baseUrl },
+      }),
+    );
+    expect(result).toMatchObject({
+      endpoint: {
+        hint: "maia login gateway --name <name> --base-url <url> --api-key-stdin",
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("fixture-secret");
   });
 
   it("reads the owner's Codex proxy layout with an auth command table", () => {

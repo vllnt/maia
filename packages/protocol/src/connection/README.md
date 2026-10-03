@@ -67,7 +67,12 @@ operator without an Invocation attachment may call these operations.
   `claude.ai` or `chatgpt`, never an email), an `endpoint` (`host` and
   `credential`: `helper` or `env-key`) exactly for a custom endpoint, the
   system-default `connection` if one exists, and `executableApproved`. It is
-  a read-only coordinator tool (`connection_detect`).
+  a read-only coordinator tool (`connection_detect`). The endpoint may include
+  a bounded `hint` command for registering a skipped Claude endpoint as a
+  gateway; the same endpoint is carried by the setup preview. This optional
+  field extends `v1alpha1`: older strict readers reject results that include
+  it, so update Node and clients together. Credentials and helper commands
+  are never included; unsafe URLs use a `<url>` placeholder.
 - `connection.system.preview` takes a `commandId` and an optional
   `maxConcurrentSessions` and returns per executor either a skip `reason` or
   the planned `connection` (`create` with name and cap, or `existing`) and

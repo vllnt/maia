@@ -3,7 +3,7 @@ import { Option, Schema } from "effect";
 
 /**
  * Pure readers for what an installed vendor CLI prints or configures. They
- * keep kinds, versions and a host; they never keep an account identity, a
+ * keep kinds, versions, a host and a safe gateway hint; they never keep an account identity, a
  * key, a token, a helper command or another environment value.
  */
 export type VendorAuth = Pick<DetectedExecutor, "accountKind" | "auth">;
@@ -94,6 +94,33 @@ export const endpointHost = (value: string | undefined): string | undefined => {
   return /^[A-Za-z0-9.[\]:-]{1,260}$/u.test(url.host) ? url.host : undefined;
 };
 
+/** Keep a shell-inert gateway root; never copy URL credentials, query or fragment. */
+const gatewayHint = (value: unknown): string => {
+  let base = "<url>";
+  if (
+    typeof value === "string" &&
+    value.length <= 2048 &&
+    /^[A-Za-z0-9:/.[\]_-]+$/u.test(value) &&
+    URL.canParse(value)
+  ) {
+    const url = new URL(value);
+    const secure =
+      url.protocol === "https:" ||
+      (url.protocol === "http:" &&
+        /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/u.test(url.hostname));
+    if (
+      secure &&
+      url.username === "" &&
+      url.password === "" &&
+      url.search === "" &&
+      url.hash === ""
+    ) {
+      base = `${url.origin}${url.pathname.replace(/\/+$/u, "").replace(/\/v1$/u, "")}`;
+    }
+  }
+  return `maia login gateway --name <name> --base-url ${base} --api-key-stdin`;
+};
+
 const decodeClaudeSettings = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
@@ -119,7 +146,7 @@ export const readClaudeEndpoint = (settings: string): EndpointReading => {
   const host = endpointHost(typeof baseUrl === "string" ? baseUrl : undefined);
   const helper = decoded.value.apiKeyHelper;
   return host !== undefined && typeof helper === "string" && helper.length > 0
-    ? found({ credential: "helper", host })
+    ? found({ credential: "helper", hint: gatewayHint(baseUrl), host })
     : UNREADABLE;
 };
 

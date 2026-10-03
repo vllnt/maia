@@ -96,6 +96,7 @@ const detectedText = (item: DetectedExecutor): string => {
   return [
     `${item.executor} ${version ?? "(version unknown)"} ${path}${onNodePath ? "" : " (not on the Node's PATH)"}`,
     `  ${signIn(item)}; ${account}; executable ${item.executableApproved ? "approved" : "not approved"}`,
+    ...(item.endpoint?.hint === undefined ? [] : [`  ${item.endpoint.hint}`]),
     "",
   ].join("\n");
 };
@@ -140,9 +141,12 @@ const SKIPPED = new Map<NonNullable<SetupItem["reason"]>, string>([
   ["signed-out", "signed out; sign in with the CLI itself first"],
 ]);
 
+const skipText = (item: SetupItem): string =>
+  `${SKIPPED.get(item.reason ?? "missing") ?? ""}${item.endpoint?.hint === undefined ? "" : `; ${item.endpoint.hint}`}`;
+
 const itemText = (item: SetupItem): string => {
   if (item.reason !== undefined)
-    return `  ${item.executor}: skipped, ${SKIPPED.get(item.reason) ?? item.reason}\n`;
+    return `  ${item.executor}: skipped, ${skipText(item)}\n`;
   const { connection, endpoint, executable, executor } = item;
   const account =
     connection?.action === "create"
@@ -256,10 +260,7 @@ const settled = (
   }
   if (!context.json) context.io.stdout(previewText(plan));
   const reasons = plan.items
-    .map(
-      (item) =>
-        `${item.executor} ${SKIPPED.get(item.reason ?? "missing") ?? ""}`,
-    )
+    .map((item) => `${item.executor} ${skipText(item)}`)
     .join("; ");
   return reportError(
     {

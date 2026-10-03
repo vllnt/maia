@@ -11,6 +11,9 @@ import {
   scriptedTransport,
 } from "../testing/scripted-node.js";
 
+const gatewayHint =
+  "maia login gateway --name <name> --base-url https://proxy.example.host26 --api-key-stdin";
+
 const nil = JSON.parse("null") as null;
 const at = "2026-10-02T10:00:00.000Z";
 const digest = `sha256:${"b".repeat(64)}`;
@@ -27,7 +30,11 @@ const detected = {
         path: "/Users/example/.local/bin/claude",
         version: "2.1.287",
       },
-      endpoint: { credential: "helper", host: "proxy.example.host26" },
+      endpoint: {
+        credential: "helper",
+        hint: gatewayHint,
+        host: "proxy.example.host26",
+      },
       executableApproved: false,
       executor: "claude-code",
     },
@@ -56,7 +63,11 @@ const previewOf = (codex: Record<string, unknown>) => ({
   items: [
     {
       auth: "custom-endpoint",
-      endpoint: { credential: "helper", host: "proxy.example.host26" },
+      endpoint: {
+        credential: "helper",
+        hint: gatewayHint,
+        host: "proxy.example.host26",
+      },
       executor: "claude-code",
       reason: "settings-endpoint",
     },
@@ -181,6 +192,7 @@ void test("connection detect prints kinds, versions and hosts, never an account"
     [
       "claude-code 2.1.287 /Users/example/.local/bin/claude",
       "  custom endpoint proxy.example.host26 (credential helper); no system-default account; executable not approved",
+      `  ${gatewayHint}`,
       "codex-cli 0.160.0 /Users/example/.local/bin/codex",
       "  signed in (chatgpt); no system-default account; executable not approved",
       "",
@@ -233,6 +245,7 @@ void test("setup --yes previews, then confirms the exact preview", async () => {
     },
   ]);
   const shown = run.out.join("");
+  assert.ok(shown.includes(gatewayHint));
   assert.match(
     shown,
     /claude-code: skipped, its custom endpoint lives in ~\/\.claude\/settings\.json/u,
@@ -353,7 +366,7 @@ void test("setup with nothing to do confirms nothing", async () => {
   assert.match(none.out.join(""), /codex-cli: skipped, signed out/u);
   assert.match(
     none.errors.join(""),
-    /No installed CLI is usable: claude-code its custom endpoint lives in ~\/\.claude\/settings\.json, which Maia's Claude Sessions do not load; codex-cli signed out; sign in with the CLI itself first\./u,
+    /No installed CLI is usable: claude-code its custom endpoint lives in ~\/\.claude\/settings\.json, which Maia's Claude Sessions do not load; .*; codex-cli signed out; sign in with the CLI itself first\./u,
   );
 
   const noneJson = fixture({
@@ -370,8 +383,7 @@ void test("setup with nothing to do confirms nothing", async () => {
   assert.deepEqual(JSON.parse(noneJson.errors.join("")), {
     error: {
       code: "resource_not_found",
-      message:
-        "No installed CLI is usable: claude-code its custom endpoint lives in ~/.claude/settings.json, which Maia's Claude Sessions do not load; codex-cli signed out; sign in with the CLI itself first.",
+      message: `No installed CLI is usable: claude-code its custom endpoint lives in ~/.claude/settings.json, which Maia's Claude Sessions do not load; ${gatewayHint}; codex-cli signed out; sign in with the CLI itself first.`,
       retryable: false,
     },
     ok: false,

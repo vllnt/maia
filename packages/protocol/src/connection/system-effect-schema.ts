@@ -48,6 +48,13 @@ const authEffectSchema = Schema.Literals([
 const endpointEffectSchema = Schema.Struct({
   /** `helper`: a command the CLI runs for its key; `env-key`: a variable it reads. */
   credential: Schema.Literals(["env-key", "helper"]),
+  /** Suggested command; never a credential or helper command. */
+  hint: Schema.optional(
+    Schema.String.check(
+      Schema.isBetweenLength(1, 2300),
+      Schema.isPattern(/^[\u0020-\u007E]+$/u),
+    ),
+  ),
   host: endpointHostEffectSchema,
 });
 const binaryEffectSchema = Schema.Union([

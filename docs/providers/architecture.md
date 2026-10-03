@@ -60,7 +60,8 @@ Maia's key checks.
   key, 3 seconds at most. A custom endpoint counts as signed in: Claude's
   `env.ANTHROPIC_BASE_URL` with an `apiKeyHelper` in `settings.json`, or a
   Codex `model_provider` with a `base_url` and an auth command or `env_key`.
-  Maia reads those keys and the endpoint host, never a credential file, the
+  Maia reads those keys and the endpoint host (and a safe URL for the gateway
+  login hint when Claude is skipped), never a credential file, the
   helper's output or another value. `maia setup` previews and confirms a
   system-default account and an approved executable for each usable CLI
   ([decision](../decisions.md#d-084)).

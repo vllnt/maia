@@ -5,6 +5,10 @@ import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChild
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it } from "@effect/vitest";
+import {
+  connectionDetectResultSchema,
+  connectionSystemPreviewResultSchema,
+} from "@maiaos/protocol";
 import { Effect, Layer } from "effect";
 import { describe, expect } from "vitest";
 
@@ -361,8 +365,11 @@ describe("maia setup", () => {
           fakes,
           [".claude", "settings.json"],
           JSON.stringify({
-            apiKeyHelper: "/bin/false",
-            env: { ["ANTHROPIC_BASE_URL"]: "https://proxy.example.host26" },
+            apiKeyHelper: "/bin/false fixture-helper-secret",
+            env: {
+              ["ANTHROPIC_AUTH_TOKEN"]: "fixture-token-secret",
+              ["ANTHROPIC_BASE_URL"]: "https://proxy.example.host26",
+            },
           }),
         );
         const services = yield* openSetup(fakes);
@@ -372,12 +379,28 @@ describe("maia setup", () => {
         expect(preview.items).toEqual([
           {
             auth: "custom-endpoint",
-            endpoint: { credential: "helper", host: "proxy.example.host26" },
+            endpoint: {
+              credential: "helper",
+              hint: "maia login gateway --name <name> --base-url https://proxy.example.host26 --api-key-stdin",
+              host: "proxy.example.host26",
+            },
             executor: "claude-code",
             reason: "settings-endpoint",
           },
           { auth: "unknown", executor: "codex-cli", reason: "missing" },
         ]);
+        const detected = yield* detectSystemConnections(services);
+        expect(
+          connectionDetectResultSchema.parse(detected).executors[0].endpoint,
+        ).toEqual(preview.items[0].endpoint);
+        expect(
+          connectionSystemPreviewResultSchema.parse(
+            JSON.parse(JSON.stringify(preview)),
+          ),
+        ).toEqual(preview);
+        expect(JSON.stringify([detected, preview])).not.toMatch(
+          /fixture-(?:helper|token)-secret/u,
+        );
         const confirmed = yield* confirmSystemConnections(
           services,
           ACTOR,

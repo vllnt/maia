@@ -165,6 +165,35 @@ Tool7, that holds its own accounts and models.
 - A subscription proxy can breach a provider's terms. API-key gateways are the
   default recommendation; the owner decides per gateway.
 
+### Register a Tool7-style proxy
+
+Use a proxy reachable from the Node with Anthropic Messages support for
+Claude Code, or OpenAI Responses support for Codex, plus `/v1/models`.
+Register the proxy's root URL without a trailing `/v1` (HTTPS, or HTTP on
+loopback). For example, with its API key supplied by your secret manager in
+`PROXY_API_KEY`:
+
+```sh
+printf '%s' "$PROXY_API_KEY" | maia login gateway --name proxy \
+  --base-url http://127.0.0.1:8317 --api-key-stdin
+maia connection models proxy
+maia session create <workspace-id> --connection proxy \
+  --executor claude-code --model <model-id>
+```
+
+Choose a model ID from the model list. Use `--executor codex-cli` for Codex.
+The key is the proxy's client API key; Maia does not import its vendor login
+or run the CLI's credential helper. Approve the executor with
+`maia integration <claude-code|codex> plan` and `apply <plan-id>` if needed.
+
+When `maia setup` skips Claude's custom endpoint, detection and the setup
+preview carry the suggested login command in `endpoint.hint`, including in
+SDK results and CLI JSON. The hint uses the detected URL when safe, removes
+trailing `/v1` and slashes, and substitutes `<url>` for a URL containing
+credentials, a query, a fragment or unsafe characters. Replace `<name>` with
+a Connection name and supply your proxy key through stdin. Registration is
+an explicit owner action; setup never imports the key.
+
 ## Session-bound worker credential
 
 Status: source candidate (S18a, [decision](../decisions.md#d-074)). A worker
