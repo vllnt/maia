@@ -6,14 +6,14 @@ import {
   SESSION_NODE_ORIGIN_VARIABLE,
   workerToolDefinitions,
 } from "@maiaos/protocol";
-import { Effect, FileSystem, Option } from "effect";
+import { Effect, FileSystem, Option, type PlatformError } from "effect";
 
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 
-import { locate, type LocationError } from "./location.js";
+import { type Hop, locate, type Location } from "./location.js";
 
 /** Reserved to Maia's launch configuration, never a user MCP server. */
 export const WORKER_MCP_SERVER = "maia_worker";
@@ -41,20 +41,14 @@ const FROM_PATH = "Remove it from the Node's PATH";
 /** Names the path Maia could not inspect; refusals pass through unchanged. */
 const inspectionFailure =
   (path: string) =>
-  (error: LocationError | NodeRuntimeError): NodeRuntimeError => {
-    if (error instanceof NodeRuntimeError) return error;
-    if (error._tag === "TooManyLinks")
-      return refused(
-        "a path with too many symbolic links",
-        error.path,
-        FROM_PATH,
-      );
-    return refused(
-      `a path it cannot inspect (${error.reason._tag})`,
-      path,
-      "Fix its permissions or remove it from the Node's PATH",
-    );
-  };
+  (error: NodeRuntimeError | PlatformError.PlatformError): NodeRuntimeError =>
+    error instanceof NodeRuntimeError
+      ? error
+      : refused(
+          `a path it cannot inspect (${error.reason._tag})`,
+          path,
+          "Fix its permissions or remove it from the Node's PATH",
+        );
 
 const outside = (root: string, path: string): boolean => {
   const part = relative(root, path);
@@ -105,17 +99,62 @@ const launchDirectories = (input: LaunchInput) =>
   });
 
 /** The canonical worktree and temporary directory: what the worker can write. */
-type Trust = { readonly roots: readonly string[] };
+type Trust = { readonly roots: readonly string[]; readonly user: number };
 
 const workerWritable = (trust: Trust, path: string): boolean =>
   trust.roots.some((root) => !outside(root, path));
+
+const worldWritable = (path: string) =>
+  Effect.gen(function* () {
+    const files = yield* FileSystem.FileSystem;
+    return ((yield* files.stat(path)).mode & 0o002) !== 0;
+  });
 
 /** Someone other than the Node's owner could create or replace a name in `parent`. */
 const creatable = (trust: Trust, parent: string) =>
   Effect.gen(function* () {
     if (workerWritable(trust, parent)) return true;
+    return yield* worldWritable(parent);
+  });
+
+/**
+ * Who other than the Node's owner could rename or replace `hop`. In a sticky
+ * world-writable directory such as /tmp, the entry's owner alone can; a
+ * link's owner is unknown, so it fails closed.
+ */
+const replacer = (trust: Trust, hop: Hop) =>
+  Effect.gen(function* () {
+    const parent = dirname(hop.path);
+    if (workerWritable(trust, parent)) return "worker";
     const files = yield* FileSystem.FileSystem;
-    return ((yield* files.stat(parent)).mode & 0o002) !== 0;
+    const { mode } = yield* files.stat(parent);
+    if ((mode & 0o002) === 0) return "none";
+    return (mode & 0o1000) === 0 || !Option.contains(hop.owner, trust.user)
+      ? "other"
+      : "none";
+  });
+
+/** Who could replace an entry on the way: the worker, another user or none. */
+const hopReplacer = (trust: Trust, location: Location) =>
+  Effect.map(
+    Effect.forEach(location.via, (hop) => replacer(trust, hop)),
+    (found) => {
+      if (found.includes("worker")) return "worker";
+      return found.includes("other") ? "other" : "none";
+    },
+  );
+
+/**
+ * Someone other than the Node's owner could change what `location` resolves
+ * to: any entry on the way, including each link hop and every ancestor of the
+ * result, or the directory where a missing or blocked rest would appear.
+ */
+const redirectable = (trust: Trust, location: Location) =>
+  Effect.gen(function* () {
+    if ((yield* hopReplacer(trust, location)) !== "none") return true;
+    return (
+      location.state !== "found" && (yield* creatable(trust, location.parent))
+    );
   });
 
 /**
@@ -126,8 +165,11 @@ const trustedInterpreter = (directory: string, trust: Trust) =>
   Effect.gen(function* () {
     const file = join(directory, "node");
     const location = yield* locate(file);
-    const holder = location.exists ? dirname(location.path) : location.parent;
-    if (yield* creatable(trust, holder))
+    if (
+      location.state === "found"
+        ? yield* replaceableFile(trust, location)
+        : yield* redirectable(trust, location)
+    )
       return yield* Effect.fail(
         refused(
           "a node interpreter the coding Session or another user can write",
@@ -136,6 +178,18 @@ const trustedInterpreter = (directory: string, trust: Trust) =>
         ),
       );
   }).pipe(Effect.mapError(inspectionFailure(join(directory, "node"))));
+
+/** A PATH entry Maia keeps, or skips because it cannot supply a binary. */
+type Entry = {
+  readonly kept: Option.Option<string>;
+  /** Skipped though it may hold the CLI: unsearchable, looping or redirectable. */
+  readonly untrusted: boolean;
+};
+
+const skipped = (untrusted: boolean): Entry => ({
+  kept: Option.none(),
+  untrusted,
+});
 
 /** An existing PATH entry: refused when anyone but the owner can write it. */
 const existingEntry = (directory: string, path: string, trust: Trust) =>
@@ -150,7 +204,7 @@ const existingEntry = (directory: string, path: string, trust: Trust) =>
       );
     const files = yield* FileSystem.FileSystem;
     const info = yield* files.stat(path);
-    if (info.type !== "Directory") return Option.none();
+    if (info.type !== "Directory") return skipped(false);
     if ((info.mode & 0o002) !== 0)
       return yield* Effect.fail(
         refused(
@@ -160,27 +214,42 @@ const existingEntry = (directory: string, path: string, trust: Trust) =>
         ),
       );
     yield* trustedInterpreter(path, trust);
-    return Option.some(path);
+    return { kept: Option.some(path), untrusted: false };
   });
 
 /**
  * One PATH entry: its canonical directory, or none when it cannot supply a
- * binary. Maia skips a missing entry unless someone else could create it.
+ * trusted binary. Maia skips a missing, unsearchable or looping entry unless
+ * someone else could create it, and an entry another user could redirect:
+ * stock macOS reaches /System/Cryptexes through a world-writable directory
+ * whose entries the system alone protects.
  */
 const trustedEntry = (directory: string, trust: Trust) =>
   Effect.gen(function* () {
     const location = yield* locate(directory);
-    if (location.exists)
-      return yield* existingEntry(directory, location.path, trust);
-    if (yield* creatable(trust, location.parent))
+    const replacing = yield* hopReplacer(trust, location);
+    if (replacing === "worker")
       return yield* Effect.fail(
         refused(
-          "a missing PATH entry the coding Session or another user could create",
+          "a PATH entry the coding Session can redirect",
           directory,
           FROM_PATH,
         ),
       );
-    return Option.none<string>();
+    if (replacing === "other") return skipped(true);
+    if (location.state === "found")
+      return yield* existingEntry(directory, location.path, trust);
+    if (yield* creatable(trust, location.parent))
+      return yield* Effect.fail(
+        refused(
+          location.state === "absent"
+            ? "a missing PATH entry the coding Session or another user could create"
+            : "an unsearchable PATH entry the coding Session or another user could replace",
+          directory,
+          FROM_PATH,
+        ),
+      );
+    return skipped(location.state === "blocked");
   }).pipe(Effect.mapError(inspectionFailure(directory)));
 
 /** Maia checks every entry, even one that does not yet contain maia or node. */
@@ -200,59 +269,81 @@ const trustedDirectories = Effect.fn("WorkerMcp.trustedDirectories")(function* (
       ),
     ),
   );
-  const trust: Trust = { roots };
-  const kept = yield* Effect.forEach(directories, (directory) =>
+  // An unknown user ID matches no owner, so sticky directories fail closed.
+  const trust: Trust = { roots, user: process.getuid?.() ?? -1 };
+  const entries = yield* Effect.forEach(directories, (directory) =>
     trustedEntry(directory, trust),
   );
-  return { directories: kept.flatMap((entry) => Option.toArray(entry)), trust };
+  return {
+    directories: entries.flatMap(({ kept }) => Option.toArray(kept)),
+    trust,
+    untrusted: directories.filter((_, index) => entries[index]?.untrusted),
+  };
 });
 
-/** A regular `maia` file in `directory`; a dangling link counts as absent. */
-const maiaIn = (directory: string) =>
-  Effect.gen(function* () {
-    const location = yield* locate(join(directory, "maia"));
-    if (!location.exists) return Option.none<string>();
-    const files = yield* FileSystem.FileSystem;
-    const info = yield* files.stat(location.path);
-    return info.type === "File" ? Option.some(location.path) : Option.none();
-  }).pipe(Effect.mapError(inspectionFailure(join(directory, "maia"))));
+type Found = Extract<Location, { readonly state: "found" }>;
+type Search = {
+  readonly found: Option.Option<Found>;
+  /** PATH entries skipped though they may hold the CLI. */
+  readonly untrusted: readonly string[];
+};
 
+/** The first `maia` file on the checked PATH. */
 const firstMaia = (
   directories: readonly string[],
-): Effect.Effect<
-  Option.Option<string>,
-  NodeRuntimeError,
-  FileSystem.FileSystem
-> => {
+  untrusted: readonly string[],
+): Effect.Effect<Search, NodeRuntimeError, FileSystem.FileSystem> => {
   const [directory, ...rest] = directories;
-  return directory === undefined
-    ? Effect.succeed(Option.none())
-    : Effect.flatMap(maiaIn(directory), (found) =>
-        Option.isSome(found) ? Effect.succeed(found) : firstMaia(rest),
+  if (directory === undefined)
+    return Effect.succeed({ found: Option.none(), untrusted });
+  const file = join(directory, "maia");
+  return Effect.gen(function* () {
+    const location = yield* locate(file);
+    if (location.state !== "found")
+      return yield* firstMaia(
+        rest,
+        location.state === "blocked" ? [...untrusted, directory] : untrusted,
       );
+    const files = yield* FileSystem.FileSystem;
+    const info = yield* files.stat(location.path);
+    return info.type === "File"
+      ? { found: Option.some(location), untrusted }
+      : yield* firstMaia(rest, untrusted);
+  }).pipe(Effect.mapError(inspectionFailure(file)));
 };
+
+/** Someone other than the Node's owner could redirect or rewrite a found file. */
+const replaceableFile = (trust: Trust, found: Found) =>
+  Effect.gen(function* () {
+    if (yield* redirectable(trust, found)) return true;
+    return yield* worldWritable(found.path);
+  }).pipe(Effect.mapError(inspectionFailure(found.path)));
 
 const resolveCommand = Effect.fn("WorkerMcp.resolveCommand")(function* (
   input: LaunchInput,
 ) {
-  const { directories, trust } = yield* trustedDirectories(input);
-  const command = yield* firstMaia(directories);
-  if (Option.isNone(command))
+  const { directories, trust, untrusted } = yield* trustedDirectories(input);
+  const search = yield* firstMaia(directories, untrusted);
+  const skippedEntry = search.untrusted[0];
+  if (Option.isNone(search.found))
     return yield* Effect.fail(
       makeNodeRuntimeError(
         "configuration_invalid",
-        `Worker MCP found no maia on the Node's PATH; install the Maia CLI into a PATH directory ${RESTART}.`,
+        skippedEntry === undefined
+          ? `Worker MCP found no maia on the Node's PATH; install the Maia CLI into a PATH directory ${RESTART}.`
+          : `Worker MCP found no maia on the Node's PATH and skipped ${skippedEntry}, which it cannot search or another user could redirect; fix it or install the Maia CLI elsewhere ${RESTART}.`,
       ),
     );
-  if (yield* creatable(trust, dirname(command.value)))
+  const command = search.found.value.path;
+  if (yield* replaceableFile(trust, search.found.value))
     return yield* Effect.fail(
       refused(
         "a maia the coding Session or another user can write",
-        command.value,
+        command,
         "Install the Maia CLI in a directory only its owner can write",
       ),
     );
-  return { command: command.value, directories };
+  return { command, directories };
 });
 
 /**

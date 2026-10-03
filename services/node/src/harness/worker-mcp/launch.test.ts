@@ -259,3 +259,153 @@ it.effect("names PATH and the fix when no maia is installed", () =>
     }),
   ),
 );
+
+it.effect(
+  "refuses a world-writable maia or node file in an owner-only directory",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, commandOf, files, refusal } = yield* layout;
+        yield* files.chmod(join(bin, "maia"), 0o777);
+        expect(yield* refusal(bin)).toContain(join(bin, "maia"));
+        yield* files.chmod(join(bin, "maia"), 0o775);
+        expect(yield* commandOf(bin)).toBe(join(bin, "maia"));
+        yield* files.writeFileString(join(bin, "node"), "#!/bin/sh\n");
+        yield* files.chmod(join(bin, "node"), 0o666);
+        expect(yield* refusal(bin)).toContain(join(bin, "node"));
+        yield* files.chmod(join(bin, "node"), 0o664);
+        expect(yield* commandOf(bin)).toBe(join(bin, "maia"));
+      }),
+    ),
+);
+
+it.effect(
+  "refuses a maia or node whose link hops or ancestors someone else can replace",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, files, refusal, root, worktree } = yield* layout;
+        const owned = join(root, "owned");
+        const shared = join(root, "shared");
+        yield* Effect.forEach([owned, join(shared, "pkg")], (path) =>
+          files.makeDirectory(path, { recursive: true }),
+        );
+        yield* files.chmod(shared, 0o777);
+        yield* files.writeFileString(join(owned, "node"), "#!/bin/sh\n");
+        // A middle hop in a world-writable directory, then one the worker owns.
+        yield* files.symlink(join(owned, "node"), join(shared, "hop"));
+        yield* files.symlink(join(shared, "hop"), join(bin, "node"));
+        expect(yield* refusal(bin)).toContain(join(bin, "node"));
+        yield* files.remove(join(bin, "node"));
+        yield* files.symlink(join(owned, "node"), join(worktree, "hop"));
+        yield* files.symlink(join(worktree, "hop"), join(bin, "node"));
+        expect(yield* refusal(bin)).toContain(join(bin, "node"));
+        yield* files.remove(join(bin, "node"));
+        // The file's own directory is private; its parent is world-writable.
+        const linked = join(root, "linked-bin");
+        yield* files.makeDirectory(linked);
+        yield* files.writeFileString(
+          join(shared, "pkg", "maia"),
+          "#!/bin/sh\n",
+        );
+        yield* files.symlink(join(shared, "pkg", "maia"), join(linked, "maia"));
+        expect(yield* refusal(`${linked}:${bin}`)).toContain(
+          join(shared, "pkg", "maia"),
+        );
+      }),
+    ),
+);
+
+it.effect(
+  "skips PATH entries another user could redirect and refuses ones the worker could",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, files, launch, refusal, root, worktree } = yield* layout;
+        const shared = join(root, "shared");
+        const packaged = join(shared, "pkg", "bin");
+        yield* files.makeDirectory(packaged, { recursive: true });
+        yield* files.writeFileString(join(packaged, "maia"), "#!/bin/sh\n", {
+          mode: 0o700,
+        });
+        yield* files.symlink(bin, join(shared, "link"));
+        yield* files.chmod(shared, 0o777);
+        const resolved = yield* launch(
+          `${packaged}:${join(shared, "link")}:${bin}`,
+        );
+        expect(resolved.args.slice(3, 5)).toEqual([bin, join(bin, "maia")]);
+        const message = yield* refusal(join(shared, "link"));
+        expect(message).toContain(`skipped ${join(shared, "link")}`);
+        // In a sticky directory such as /tmp, the owner's own entries hold.
+        yield* files.chmod(shared, 0o1777);
+        expect((yield* launch(`${packaged}:${bin}`)).args.slice(3, 5)).toEqual([
+          `${packaged}:${bin}`,
+          join(packaged, "maia"),
+        ]);
+        // A link's owner is unknown, so a link there still does not.
+        expect(yield* refusal(join(shared, "link"))).toContain(
+          `skipped ${join(shared, "link")}`,
+        );
+        // The worker could repoint a middle hop: refused, not skipped.
+        const via = join(root, "via");
+        yield* files.symlink(bin, join(worktree, "hop"));
+        yield* files.symlink(join(worktree, "hop"), via);
+        const redirect = yield* refusal(`${via}:${bin}`);
+        expect(redirect).toContain(via);
+        expect(redirect).toContain("Node's PATH");
+      }),
+    ),
+);
+
+it.effect(
+  "skips unsearchable and looping PATH entries unless someone else could replace them",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, files, launch, refusal, root, temporaryDirectory } =
+          yield* layout;
+        const locked = join(root, "locked");
+        const loop = join(root, "loop-a");
+        const unsearchable = join(root, "unsearchable");
+        const workerLocked = join(temporaryDirectory, "locked");
+        yield* Effect.forEach(
+          [join(locked, "bin"), unsearchable, join(workerLocked, "bin")],
+          (path) => files.makeDirectory(path, { recursive: true }),
+        );
+        yield* files.symlink(join(root, "loop-b"), loop);
+        yield* files.symlink(loop, join(root, "loop-b"));
+        yield* Effect.forEach([locked, workerLocked], (path) =>
+          files.chmod(path, 0o000),
+        );
+        // World-writable, yet even its owner cannot search it.
+        yield* files.chmod(unsearchable, 0o676);
+        yield* Effect.addFinalizer(() =>
+          Effect.forEach([locked, workerLocked, unsearchable], (path) =>
+            files.chmod(path, 0o700),
+          ).pipe(Effect.ignore),
+        );
+        const resolved = yield* launch(
+          [join(locked, "bin"), locked, loop, join(loop, "bin"), bin].join(":"),
+        );
+        expect(resolved.args.slice(3, 5)).toEqual([
+          `${locked}:${bin}`,
+          join(bin, "maia"),
+        ]);
+        yield* Effect.forEach([join(locked, "bin"), locked, loop], (path) =>
+          Effect.gen(function* () {
+            const message = yield* refusal(path);
+            expect(message).toContain(`no maia on the Node's PATH`);
+            expect(message).toContain(`skipped ${path}`);
+          }),
+        );
+        expect(yield* refusal(`${join(workerLocked, "bin")}:${bin}`)).toContain(
+          join(workerLocked, "bin"),
+        );
+        const replaceable = yield* refusal(
+          `${join(unsearchable, "bin")}:${bin}`,
+        );
+        expect(replaceable).toContain(join(unsearchable, "bin"));
+        expect(replaceable).toContain("could replace");
+      }),
+    ),
+);
