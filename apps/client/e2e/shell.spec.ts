@@ -10,6 +10,7 @@ import {
   installCockpitFixture,
   SMALL_FIXTURE,
 } from "./cockpit-fixture";
+import { installInteractionFixture } from "./interaction-fixture";
 
 const DESKTOP = { height: 960, name: "desktop", width: 1440 } as const;
 const PHONE = { height: 844, name: "mobile", width: 390 } as const;
@@ -209,4 +210,72 @@ test("@desktop the launcher tells two Sessions of one Project apart", async ({
   ).toBeVisible();
   await shot(page, "launcher-sessions-desktop");
   expect(errors).toEqual([]);
+});
+
+[DESKTOP, PHONE].forEach((size) => {
+  test(`@desktop the Questions dialog keeps 44 px targets on phones and reads in both schemes at ${size.name}`, async ({
+    page,
+  }) => {
+    await Effect.runPromise(installInteractionFixture(page));
+    const errors = watchErrors(page);
+    await page.setViewportSize({ height: size.height, width: size.width });
+    await (["light", "dark"] as const).reduce(
+      (previous, scheme) =>
+        previous.then(async () => {
+          await page.emulateMedia({ colorScheme: scheme });
+          await page.goto("/s/session_notes");
+          await page
+            .getByRole("button", { exact: true, name: "Questions" })
+            .click();
+          const dialog = page.getByRole("dialog", { name: "Questions" });
+          await expect(
+            dialog.getByText("Answers don’t approve actions."),
+          ).toBeVisible();
+          await dialog
+            .getByRole("button", {
+              exact: true,
+              name: "Select: Decisions only",
+            })
+            .click();
+          if (size === PHONE)
+            await Promise.all(
+              [
+                dialog.getByRole("button", { exact: true, name: "Close" }),
+                dialog
+                  .getByRole("button", { exact: true, name: "Reload" })
+                  .first(),
+              ].map(async (control) => {
+                const box = await control.boundingBox();
+                expect(box?.height).toBeGreaterThanOrEqual(44);
+              }),
+            );
+          await page.mouse.move(0, 0);
+          if (scheme === "light")
+            await accessible(page, `Questions at ${size.name}`);
+          await shot(page, `questions-${size.name}-${scheme}`);
+        }),
+      Promise.resolve(),
+    );
+    expect(errors).toEqual([]);
+  });
+
+  test(`@desktop New Session opens on its Project search in both schemes at ${size.name}`, async ({
+    page,
+  }) => {
+    const errors = await open(page, size);
+    await page.goto("/");
+    await page
+      .getByRole("textbox", { name: "New Session task" })
+      .fill("Fix the login redirect");
+    await page.keyboard.press("Enter");
+    const sheet = page.getByRole("dialog", { name: "New Session" });
+    await expect(
+      sheet.getByRole("textbox", { name: "Find a Project" }),
+    ).toBeFocused();
+    await shot(page, `new-session-${size.name}-light`);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await shot(page, `new-session-${size.name}-dark`);
+    await page.emulateMedia({ colorScheme: "light" });
+    expect(errors).toEqual([]);
+  });
 });
