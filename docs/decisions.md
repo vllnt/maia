@@ -2841,13 +2841,15 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Consequences:** two operations join the protocol (the reference scope
   adds four declaration files to the package entry and the feature
   registry); the coordinator allowlist grows by `reference.resolve` and
-  `session.rename` (42 tools); the receipt filter by `session.rename`
-  (80 methods, 95 others). Sessions created before migration 58 stay
+  `session.rename` (43 tools); the receipt filter by `session.rename`
+  (80 methods, 96 others). Sessions created before migration 58 stay
   untitled until renamed. A default title is the first line of the
   person's or coordinator's first prompt, so the Session's title is visible
   wherever the Session is (lists, sibling workers in the same Project);
   this is the same owner's data and accepted. The typed call also checks a
-  command's receipt targets the resource its request named. A command
+  command's receipt targets the resource its request named. The
+  resolver, typed call, two leaves and list tables add 6,116 bytes to the
+  standalone executable, so its ceiling rises from 348 to 355 KiB. A command
   without its required scope now asks the
   Node for a default, so it exits 69 instead of 64 when no Node runs.
   Approval, question, terminal, model and inbox reads keep their text

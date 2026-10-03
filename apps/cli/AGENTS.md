@@ -24,7 +24,7 @@ the [CLI README](./README.md) and the
   scope-first, noun then verb, with no aliases for retired paths. Human `help`
   is a section index; JSON `help` describes the whole tree without typed
   arguments, which each command's `--help --json` adds. Do not add `--agent`, `--fields` or `--include`.
-- The release entry is a standalone tree-shaken executable with a 348 KiB hard
+- The release entry is a standalone tree-shaken executable with a 355 KiB hard
   ceiling, external map, metafile, notices, and digest-bound SBOM. Preserve its
   copied-artifact proof and measure both executable and package/install growth.
 - Use Effect v4 for non-trivial command execution, cancellation, resources,

@@ -172,7 +172,7 @@ breach provider terms, so prefer an API-key gateway.
 
 ## Coordinator MCP server
 
-`maia mcp` serves 42 coordinator tools over stdio (MCP protocol 2025-06-18),
+`maia mcp` serves 43 coordinator tools over stdio (MCP protocol 2025-06-18),
 such as `session_create`, `turn_send`, `turn_wait`, `port_lease_acquire`,
 `reference_resolve` and `receipt_get`. Their input schemas are generated from `@maiaos/protocol`, so
 they never drift from the JSON commands. Accounts, integrations, confirmations
@@ -269,7 +269,7 @@ pnpm --filter @maiaos/cli typecheck
 pnpm --filter @maiaos/cli test
 ```
 
-The release entry is a standalone, tree-shaken executable with a 348 KiB hard
+The release entry is a standalone, tree-shaken executable with a 355 KiB hard
 ceiling; `src/bin/maia.test.ts` locks the packed contents and size. The
 package's library entry exports `makeCli` and `runCli`, which return an Effect
 of the exit code ([D-068](../../docs/decisions.md#d-068)); the `maia` binary

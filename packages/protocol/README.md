@@ -100,7 +100,7 @@ if (parsed.success) console.log(MAIA_PROTOCOL_VERSION, parsed.data.limit);
   line) is an optional field, `session.create` takes one, and
   `session.rename` with its `session.renamed` event changes it. All are
   additions to `v1alpha1`: a reader built before them rejects a titled Session.
-- **Coordinator tools.** `coordinatorToolDefinitions()` returns the 42 MCP
+- **Coordinator tools.** `coordinatorToolDefinitions()` returns the 43 MCP
   tools that `maia mcp` serves (`session_create`, `turn_send`, `turn_wait`,
   ...), with input schemas generated from the operation schemas.
 
