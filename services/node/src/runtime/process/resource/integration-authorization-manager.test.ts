@@ -408,6 +408,19 @@ const observePrivatePiCapabilities = Effect.fn(
   };
 });
 
+const burstSessionRequest = (
+  burst: number,
+  index: number,
+): ProcessResourceLaunchRequest => ({
+  ...baseRequest(),
+  owner: {
+    commandId: `command_burst_${String(burst)}_${String(index)}`,
+    kind: "codex-session",
+    sessionId: `session_burst_${String(burst)}_${String(index)}`,
+    workspaceId: "workspace_01",
+  },
+});
+
 describe("codex integration authorization manager", () => {
   it("fails closed before base manager spawn when no authorization exists", async () => {
     const databasePath = await createDatabasePath();
@@ -766,6 +779,113 @@ describe("codex integration authorization manager", () => {
       state: "terminal",
     });
     expect(readAuthorizationState(databasePath)).toBe("active");
+  });
+
+  it("keeps eight parallel Session launches with a slow START usable, burst after burst and across a crash", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    /** Hashing the vouched binary and the helper handshake take 3 seconds. */
+    const delayOpenStarts = () => {
+      const database = new DatabaseSync(databasePath);
+      configureDatabase(database);
+      database.exec(
+        `UPDATE integration_authorization_permits
+         SET issued_at_ms = issued_at_ms - 3000,
+             issued_at = strftime('%Y-%m-%dT%H:%M:%fZ', (issued_at_ms - 3000) / 1000.0, 'unixepoch'),
+             dispatching_at_ms = dispatching_at_ms - 3000,
+             dispatching_at = strftime('%Y-%m-%dT%H:%M:%fZ', (dispatching_at_ms - 3000) / 1000.0, 'unixepoch'),
+             expires_at_ms = expires_at_ms - 3000,
+             expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', (expires_at_ms - 3000) / 1000.0, 'unixepoch')
+         WHERE state <> 'terminal'`,
+      );
+      database.close();
+    };
+    const burst = (number: number, settle: boolean) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { authorizedCalls, wrapped } =
+            yield* createWrappedManager(databasePath);
+          yield* Effect.all(
+            Array.from({ length: 8 }, (_, index) =>
+              wrapped.spawn(burstSessionRequest(number, index)),
+            ),
+            { concurrency: 8, discard: true },
+          );
+          const authorizations = (yield* Ref.get(authorizedCalls)).flatMap(
+            (call) =>
+              call.authorization?.codex === undefined
+                ? []
+                : [call.authorization.codex],
+          );
+          delayOpenStarts();
+          const started = yield* Effect.all(
+            authorizations.map((authorization, index) =>
+              Effect.result(
+                authorization.onPreparedToStart(
+                  `process_burst_${String(number)}_${String(index)}`,
+                ),
+              ),
+            ),
+            { concurrency: 8 },
+          );
+          if (settle)
+            yield* Effect.all(
+              authorizations.map((authorization) =>
+                authorization.onTreeSettled("completed"),
+              ),
+              { concurrency: 8, discard: true },
+            );
+          return {
+            launches: authorizations.length,
+            started: started.filter((result) => result._tag === "Success")
+              .length,
+          };
+        }),
+      );
+    const unsettledPermits = (): number => {
+      const database = new DatabaseSync(databasePath);
+      configureDatabase(database);
+      const row = database
+        .prepare(
+          `SELECT count(*) AS count FROM integration_authorization_permits
+           WHERE state <> 'terminal'`,
+        )
+        .get() as { readonly count: number };
+      database.close();
+      return row.count;
+    };
+
+    const healthy = () => ({
+      authorization: readAuthorizationState(databasePath),
+      unsettled: unsettledPermits(),
+    });
+    const settledBursts = await Effect.runPromise(
+      Effect.forEach([1, 2, 3], (number) =>
+        Effect.map(burst(number, true), (result) => ({
+          ...result,
+          ...healthy(),
+        })),
+      ),
+    );
+    expect(settledBursts).toEqual(
+      Array.from({ length: 3 }, () => ({
+        authorization: "active",
+        launches: 8,
+        started: 8,
+        unsettled: 0,
+      })),
+    );
+    // The Node dies with eight running trees; the next one recovers them.
+    await expect(Effect.runPromise(burst(4, false))).resolves.toEqual({
+      launches: 8,
+      started: 8,
+    });
+    await expect(Effect.runPromise(burst(5, true))).resolves.toEqual({
+      launches: 8,
+      started: 8,
+    });
+    expect(readAuthorizationState(databasePath)).toBe("active");
+    expect(unsettledPermits()).toBe(0);
   });
 
   it("treats repeated cleanup_unknown settlement callbacks as idempotent replay", async () => {
