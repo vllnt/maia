@@ -43,6 +43,7 @@ const SOURCE_PATHS = {
   sdk: "packages/sdk/src/client/local-node-client.ts",
   sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
   sdkApproval: "packages/sdk/src/approval/approval.ts",
+  sdkCall: "packages/sdk/src/call/call.ts",
   sdkConnection: "packages/sdk/src/connection/connection.ts",
   sdkContainer: "packages/sdk/src/container/container.ts",
   sdkDiscovery: "packages/sdk/src/discovery/discovery.ts",
@@ -88,6 +89,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/session-guard/feature.ts",
   "packages/protocol/src/port-lease/feature.ts",
   "packages/protocol/src/run-ledger/feature.ts",
+  "packages/protocol/src/reference/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -329,6 +331,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdk: RequiredSource;
  *   sdkAgentPermission: RequiredSource;
  *   sdkApproval: RequiredSource;
+ *   sdkCall: RequiredSource;
  *   sdkContainer: RequiredSource;
  *   sdkConnection: RequiredSource;
  *   sdkDiscovery: RequiredSource;
@@ -1753,6 +1756,7 @@ const loadSdkSources = (read) => ({
   sdk: read(SOURCE_PATHS.sdk),
   sdkAgentPermission: read(SOURCE_PATHS.sdkAgentPermission),
   sdkApproval: read(SOURCE_PATHS.sdkApproval),
+  sdkCall: read(SOURCE_PATHS.sdkCall),
   sdkConnection: read(SOURCE_PATHS.sdkConnection),
   sdkContainer: read(SOURCE_PATHS.sdkContainer),
   sdkDiscovery: read(SOURCE_PATHS.sdkDiscovery),
@@ -1836,6 +1840,7 @@ const sourcesAreComplete = (sources) =>
   sources.sdk.content !== false &&
   sources.sdkAgentPermission.content !== false &&
   sources.sdkApproval.content !== false &&
+  sources.sdkCall.content !== false &&
   sources.sdkConnection.content !== false &&
   sources.sdkContainer.content !== false &&
   sources.sdkDiscovery.content !== false &&
@@ -1929,6 +1934,7 @@ const parseAllSdkOperations = (required) => {
     [required.sdk, "LocalNodeClient"],
     [required.sdkAgentPermission, "AgentPermissionClient"],
     [required.sdkApproval, "ApprovalClient"],
+    [required.sdkCall, "LocalNodeCallClient"],
     [required.sdkConnection, "ConnectionClient"],
     [required.sdkContainer, "ContainerClient"],
     [required.sdkDiscovery, "DiscoveryClient"],
