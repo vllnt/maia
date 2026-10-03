@@ -2345,6 +2345,39 @@ coordinator`, and the Node admits the coordinator tool operations and
   [vendor executors](./maia-swarm/external-executors.md#stop-resume-and-wait),
   [roadmap S3](../ROADMAP.md).
 
+<a id="d-104"></a>
+
+## D-104 Worker MCP checks every hop of a PATH lookup and skips entries it cannot trust (2026-10-03) — status: accepted
+
+- **Decision:** amends D-095's launch. The Node follows each PATH entry, and
+  each `maia` and `node` in it, one link hop at a time and checks every entry
+  passed: each hop's directory and every ancestor of the result up to `/`.
+  An entry is replaceable when the worker can write its directory, or when
+  the directory is world-writable, unless it is sticky and the Node's user
+  owns the entry; a link's owner is unknown, so a link there is replaceable.
+  A PATH entry the worker could redirect refuses launch; one another user
+  could redirect is skipped and left out of the pinned PATH. A selected
+  `maia`, or a `node` in a kept entry, refuses when anything on its way is
+  replaceable or the file itself is world-writable. An entry the Node cannot
+  search, or a link loop, is skipped like a missing entry unless someone else
+  could create or replace it, and the no-maia error names the first skipped
+  entry. Group-writable directories stay trusted.
+- **Why:** a world-writable file, a middle link hop or a world-writable
+  parent let another user swap the CLI or interpreter while the old checks
+  passed, and a single unreadable entry or link loop refused every coding
+  Session.
+- **Rejected:** refusing every entry with a world-writable ancestor: the stock
+  macOS PATH reaches `/System/Cryptexes/App/usr/bin` through the
+  world-writable `/System/Volumes/Preboot/Cryptexes`, whose entries System
+  Integrity Protection guards with flags stat cannot see. A skipped entry
+  supplies nothing, so skipping keeps the guarantee. Reading file flags or
+  link owners would need a native probe.
+- **Consequences:** the pinned PATH omits such system entries. A `maia` or
+  `node` reached through a link in a sticky directory such as `/tmp` refuses
+  even when the Node's user owns the link.
+- **Links:** [D-095](#d-095),
+  [launch details](./maia-node/harness-configuration.md#worker-mcp-at-launch).
+
 <a id="d-088"></a>
 
 ## D-088 Desktop reaches registered remote Nodes over the SSH stdio bridge (2026-10-03) — status: accepted

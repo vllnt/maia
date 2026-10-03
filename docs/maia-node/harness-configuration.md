@@ -202,15 +202,22 @@ the vendor launches the server outside its tool sandbox, keeping sandbox
 filesystem and network restrictions unchanged.
 
 - The Node resolves `maia` on its absolute PATH. It walks each entry the way
-  exec would and skips entries that do not exist or are not directories. A
-  dangling `maia` link counts as absent; a dangling `node` link counts as
-  absent unless the worker or another user could create its target. It
-  refuses relative and world-writable entries, missing entries someone else
-  could create, paths in the worker's checkout or private temp directory, and
-  a `maia` or `node` in a directory the worker or another user can write.
-  Group-writable directories stay trusted, since package managers such as
-  Homebrew install into them; their group is inside the trust boundary.
-  Each refusal names the PATH entry or file and the fix. A fixed `/bin/sh`
+  exec would, one link hop at a time, and skips entries that do not exist,
+  are not directories, cannot be searched or loop. A dangling `maia` link
+  counts as absent; a dangling `node` link counts as absent unless the worker
+  or another user could create its target. It refuses relative and
+  world-writable entries, missing or unsearchable entries someone else could
+  create, paths in the worker's checkout or private temp directory, entries
+  the worker could redirect, and a `maia` or `node` that is world-writable or
+  that the worker or another user could replace anywhere on its way. Every
+  hop's directory and every ancestor counts: a world-writable one makes its
+  entry replaceable unless it is sticky, like `/tmp`, and the Node's user owns
+  the entry ([decision](../decisions.md#d-104)). An entry another user could
+  redirect is skipped and left out of the pinned PATH; stock macOS reaches
+  `/System/Cryptexes/App/usr/bin` that way. Group-writable directories stay
+  trusted, since package managers such as Homebrew install into them; their
+  group is inside the trust boundary. Each refusal names the PATH entry or
+  file and the fix, and the no-maia error names the first skipped entry. A fixed `/bin/sh`
   command changes to `/`, sets PATH to the canonical directories it checked,
   so the CLI's env-node shebang searches only those whatever PATH the vendor
   passes on, and executes the resolved CLI with `mcp --worker`; this also

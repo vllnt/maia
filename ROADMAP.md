@@ -293,7 +293,9 @@ configuration. No real vendor model run has verified S18c yet. A dogfood
 follow-up keeps the launch working on a stock macOS PATH: missing entries and
 dangling links count as absent unless the worker or another user could create
 them, refusals name the PATH entry, and `session_list` defaults its cursor and
-page size.
+page size. A hardening follow-up ([D-104](./docs/decisions.md#d-104)) checks
+every link hop and ancestor, refuses world-writable `maia` and `node` files,
+and skips unsearchable, looping and other-user-redirectable entries.
 
 **S1 and S4b completion note (source candidate, 3 October 2026,
 [D-086](./docs/decisions.md#d-086)).** `maia mcp` sends the operator's bearer
