@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 
 import { compileKeymap, defaultKeymap } from "@maiaos/client-core/commands";
-import type { AppRoute } from "@maiaos/client-core/navigation";
+import type { AppRoute, SettingsSection } from "@maiaos/client-core/navigation";
 import { Text, View } from "@tamagui/core";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 
 import { platformKeyboard } from "../../../platform";
 import { Button, Heading } from "../../../ui/atoms";
@@ -17,7 +17,7 @@ import { useCockpitContext, usePageKeys } from "../provider";
 const SETTINGS: AppRoute = { name: "settings" };
 const NO_IDS: readonly string[] = [];
 
-type Section = "keyboard" | "node" | "voice";
+type Section = SettingsSection;
 
 const SECTIONS: readonly { readonly id: Section; readonly title: string }[] = [
   { id: "node", title: "Node" },
@@ -77,6 +77,7 @@ function SectionBody({ section }: { readonly section: Section }) {
 
 /** `/settings?section=`: Node, keyboard and voice, one section at a time. */
 export function SettingsPage() {
+  const { navigation } = useCockpitContext();
   const { section: raw } = useLocalSearchParams<{ section?: string }>();
   const chosen = sectionOf(raw);
   const compact = useDensity() === "compact";
@@ -108,10 +109,7 @@ export function SettingsPage() {
                 key={item.id}
                 label={item.title}
                 onPress={() => {
-                  router.push({
-                    params: { section: item.id },
-                    pathname: "/settings",
-                  });
+                  navigation.go({ name: "settings", section: item.id });
                 }}
                 selected={!compact && item.id === section}
                 title={item.title}

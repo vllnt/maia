@@ -12,10 +12,13 @@ export type AppRoute =
   | { readonly name: "project"; readonly projectId: string }
   | { readonly name: "session"; readonly sessionId: string }
   | { readonly name: "sessions" }
-  | { readonly name: "settings" }
+  | { readonly name: "settings"; readonly section?: SettingsSection }
   | { readonly name: "start" }
   | { readonly name: "voice" }
   | { readonly name: "workspace"; readonly workspaceId: string };
+
+/** The Settings sections, each its own place: `/settings?section=`. */
+export type SettingsSection = "keyboard" | "node" | "voice";
 
 /**
  * The state filter a list offers, in people's terms: what needs a person,
@@ -155,6 +158,11 @@ export const routePath = (
   route: AppRoute,
   query: Partial<ListQuery> = {},
 ): string => {
-  const search = new URLSearchParams(listQueryParameters(query)).toString();
+  const search = new URLSearchParams({
+    ...(route.name === "settings" && route.section !== undefined
+      ? { section: route.section }
+      : {}),
+    ...listQueryParameters(query),
+  }).toString();
   return search === "" ? pathOf(route) : `${pathOf(route)}?${search}`;
 };

@@ -83,6 +83,11 @@ void test("paths are canonical and IDs are encoded", () => {
     routePath({ name: "sessions" }, { q: "x y", state: "active" }),
     "/sessions?q=x+y&state=active",
   );
+  assert.equal(routePath({ name: "settings" }), "/settings");
+  assert.equal(
+    routePath({ name: "settings", section: "keyboard" }),
+    "/settings?section=keyboard",
+  );
 });
 
 void test("back without history leads to the parent the portfolio knows", () => {

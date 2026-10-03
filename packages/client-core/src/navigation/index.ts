@@ -14,6 +14,7 @@ export type {
   ListFilter,
   ListQuery,
   RouteContext,
+  SettingsSection,
 } from "./routes.js";
 export {
   LIST_FILTERS,
