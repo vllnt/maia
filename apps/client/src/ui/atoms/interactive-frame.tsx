@@ -19,6 +19,8 @@ export type InteractiveFrameState = {
 
 export type InteractiveFrameProps = {
   children: (state: InteractiveFrameState) => ReactNode;
+  /** A navigation control for the page a person is on: `aria-current="page"`. */
+  current?: boolean;
   disabled?: boolean;
   focusRef?: Ref<View>;
   label: string;
@@ -36,6 +38,7 @@ export type InteractiveFrameProps = {
 
 export function InteractiveFrame({
   children,
+  current = false,
   disabled = false,
   focusRef,
   label,
@@ -52,6 +55,7 @@ export function InteractiveFrame({
   return (
     <Pressable
       {...interactiveAccessibilityProps({ disabled, label, role, selected })}
+      aria-current={current ? "page" : undefined}
       aria-pressed={pressed}
       aria-selected={role === "tab" ? selected : undefined}
       onBlur={() => {

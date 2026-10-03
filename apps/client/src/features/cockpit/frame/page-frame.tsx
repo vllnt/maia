@@ -72,15 +72,17 @@ function HeaderActions({ actions, route }: Pick<Props, "actions" | "route">) {
         onPress={() => {
           dispatch({ overlay: { kind: "launcher" }, type: "overlay" });
         }}
+        tooltip="below"
         variant="surface"
       />
       <IconButton
+        current={route.name === "settings"}
         glyph="settings"
         label="Settings"
         onPress={() => {
           navigation.go({ name: "settings" });
         }}
-        pressed={route.name === "settings"}
+        tooltip="below"
         variant="surface"
       />
     </>

@@ -30,8 +30,8 @@ function CountBadge({ count }: { readonly count: number }) {
 
 /**
  * The quick navigation chips above the command dock: Home, what needs
- * attention (with its count), every Session and the Nodes. The current
- * page's chip shows pressed.
+ * attention (with its count), every Session and the Nodes. Each names its
+ * page in a tooltip, and the current page's chip is the current page.
  */
 export function QuickNav({
   attention,
@@ -54,6 +54,7 @@ export function QuickNav({
         return (
           <View key={destination.route.name} position="relative">
             <IconButton
+              current={current === destination.route.name}
               glyph={destination.glyph}
               label={
                 badge
@@ -63,7 +64,7 @@ export function QuickNav({
               onPress={() => {
                 onGo(destination.route);
               }}
-              pressed={current === destination.route.name}
+              tooltip="above"
               variant="surface"
             />
             {badge ? <CountBadge count={attention} /> : undefined}

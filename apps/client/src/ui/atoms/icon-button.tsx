@@ -1,4 +1,4 @@
-import { getVariable, styled, useTheme, View } from "@tamagui/core";
+import { getVariable, styled, Text, useTheme, View } from "@tamagui/core";
 import type { ReactNode } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
 
@@ -18,6 +18,11 @@ export type IconButtonVariant = "primary" | "quiet" | "surface";
 export type IconButtonProps = {
   /** A glyph, or custom content such as initials. */
   children?: ReactNode;
+  /**
+   * A navigation control for the page a person is on: announced as the
+   * current page and drawn filled, never as a pressed toggle.
+   */
+  current?: boolean;
   disabled?: boolean;
   glyph?: IconGlyph;
   label: string;
@@ -25,6 +30,11 @@ export type IconButtonProps = {
   /** Marks a toggle button and announces its on or off state. */
   pressed?: boolean;
   style?: StyleProp<ViewStyle>;
+  /**
+   * Shows the label beside the icon while a pointer rests on it or it has
+   * focus, above or below it; the label stays its accessible name.
+   */
+  tooltip?: "above" | "below";
   variant?: IconButtonVariant;
 };
 
@@ -78,19 +88,63 @@ const KINDS = {
   surface: "surface",
 } as const satisfies Record<IconButtonVariant, "filled" | "quiet" | "surface">;
 
+/** A control's label drawn beside its icon; assistive technology reads the label already. */
+function Tooltip({
+  label,
+  placement,
+}: {
+  readonly label: string;
+  readonly placement: "above" | "below";
+}) {
+  return (
+    <View
+      alignItems="center"
+      aria-hidden
+      left={0}
+      pointerEvents="none"
+      position="absolute"
+      right={0}
+      {...(placement === "above"
+        ? { bottom: "100%", paddingBottom: "$space2" }
+        : { paddingTop: "$space2", top: "100%" })}
+      zIndex={1}
+    >
+      <View
+        backgroundColor="$primary"
+        borderRadius="$label"
+        paddingHorizontal="$space2"
+        paddingVertical="$space1"
+      >
+        <Text
+          color="$primaryForeground"
+          fontFamily="$body"
+          fontSize="$meta"
+          fontWeight="500"
+          numberOfLines={1}
+        >
+          {label}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 /** A 44 px icon control; the label names it for every assistive technology. */
 export function IconButton({
   children,
+  current = false,
   disabled = false,
   glyph,
   label,
   onPress,
-  pressed: toggled,
+  pressed,
   style,
+  tooltip,
   variant = "quiet",
 }: IconButtonProps) {
   const theme = useTheme();
-  const onDark = variant === "primary" || toggled === true;
+  const toggled = pressed === true || current;
+  const onDark = variant === "primary" || toggled;
   const color = getVariable(
     disabled
       ? theme.disabledForeground
@@ -100,21 +154,22 @@ export function IconButton({
   );
   return (
     <InteractiveFrame
+      current={current}
       disabled={disabled}
       label={label}
       onPress={onPress}
-      {...(toggled === undefined ? {} : { pressed: toggled })}
+      {...(pressed === undefined ? {} : { pressed })}
       style={style}
     >
-      {({ focused, hovered, pressed }) => (
+      {({ focused, hovered, pressed: pressing }) => (
         <IconButtonFrame
           variant={variant}
           visualState={controlVisualState({
             disabled,
             hovered,
             kind: KINDS[variant],
-            pressed,
-            toggled: toggled === true,
+            pressed: pressing,
+            toggled,
           })}
           withFocus={focused}
         >
@@ -122,6 +177,9 @@ export function IconButton({
             <Icon color={color} glyph={glyph} size={icon.default} />
           )}
           {children}
+          {tooltip !== undefined && (hovered || focused) ? (
+            <Tooltip label={label} placement={tooltip} />
+          ) : undefined}
         </IconButtonFrame>
       )}
     </InteractiveFrame>
