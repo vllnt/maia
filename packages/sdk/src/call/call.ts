@@ -2,20 +2,32 @@ import type {
   LocalNodeRequestPayload,
   LocalNodeSuccessResult,
 } from "@maiaos/protocol";
-import type { MaiaRegisteredFeatureOperation } from "@maiaos/protocol/feature-registry";
+import {
+  MAIA_FEATURE_OPERATIONS,
+  type MaiaRegisteredFeatureOperation,
+} from "@maiaos/protocol/feature-registry";
 import type * as Effect from "effect/Effect";
 
 import type { LocalNodeRequestOptions } from "../request/index.js";
+
+type CallBoundOperation = Extract<
+  MaiaRegisteredFeatureOperation,
+  { readonly sdk: { readonly operation: "call" } }
+>;
 
 /**
  * The operations whose feature descriptor binds the typed call
  * (`sdk.operation` is `"call"`): a new operation reaches clients with no
  * SDK method of its own.
  */
-export type LocalNodeCallMethod = Extract<
-  MaiaRegisteredFeatureOperation,
-  { readonly sdk: { readonly operation: "call" } }
->["method"];
+export type LocalNodeCallMethod = CallBoundOperation["method"];
+
+/** Every call-bound operation, in registry order. */
+export const LOCAL_NODE_CALL_METHODS: readonly LocalNodeCallMethod[] =
+  MAIA_FEATURE_OPERATIONS.filter(
+    (operation): operation is CallBoundOperation =>
+      operation.sdk.operation === "call",
+  ).map(({ method }) => method);
 
 export type LocalNodeCallParameters<TMethod extends LocalNodeCallMethod> =
   Extract<LocalNodeRequestPayload, { readonly method: TMethod }>["parameters"];

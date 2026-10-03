@@ -31,11 +31,12 @@ export {
   makeApprovalClient,
   MAX_APPROVAL_PAGE_SIZE,
 } from "./approval/index.js";
-export type {
-  LocalNodeCallClient,
-  LocalNodeCallMethod,
-  LocalNodeCallParameters,
-  LocalNodeCallResult,
+export {
+  LOCAL_NODE_CALL_METHODS,
+  type LocalNodeCallClient,
+  type LocalNodeCallMethod,
+  type LocalNodeCallParameters,
+  type LocalNodeCallResult,
 } from "./call/index.js";
 export { createLocalNodeClient, type LocalNodeClient } from "./client/index.js";
 export {

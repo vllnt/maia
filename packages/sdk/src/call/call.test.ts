@@ -4,7 +4,11 @@ import test from "node:test";
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { createLocalNodeClient, MaiaClientError } from "../index.js";
+import {
+  createLocalNodeClient,
+  LOCAL_NODE_CALL_METHODS,
+  MaiaClientError,
+} from "../index.js";
 
 const at = "2026-10-03T12:00:00.000Z";
 const session = {
@@ -124,4 +128,11 @@ void test("the typed call refuses another method's answer and invalid input", as
     hasCode("invalid_request"),
   );
   assert.deepEqual(seen, []);
+});
+
+void test("the call-bound operations are the descriptors that bind the typed call", () => {
+  assert.deepEqual(LOCAL_NODE_CALL_METHODS, [
+    "session.rename",
+    "reference.resolve",
+  ]);
 });
