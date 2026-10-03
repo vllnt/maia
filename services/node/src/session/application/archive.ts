@@ -101,20 +101,13 @@ const stopForArchive = Effect.fn("Session.stopForArchive")(function* (
   return stopped.session.revision;
 });
 
-const requireActiveWorktree = (
+/** The worktree to keep, or none for a Session that never had one. */
+const requireArchivableWorktree = (
   record: SessionWorktreeRecord | undefined,
-): Effect.Effect<SessionWorktreeRecord, NodeRuntimeError> => {
-  if (record === undefined)
-    return Effect.fail(
-      makeNodeRuntimeError(
-        "configuration_invalid",
-        "The Session has no worktree of its own to archive.",
-      ),
-    );
-  return record.state === "active"
+): Effect.Effect<SessionWorktreeRecord | undefined, NodeRuntimeError> =>
+  record === undefined || record.state === "active"
     ? Effect.succeed(record)
     : Effect.fail(conflict("The coding Session is already archived."));
-};
 
 const runtimeStillStopping = () =>
   makeNodeRuntimeError(
@@ -128,20 +121,25 @@ const commitArchive = Effect.fn("Session.commitArchive")(function* (
   parameters: SessionArchiveParameters,
   requestDigest: string,
 ) {
-  const record = yield* requireActiveWorktree(
+  const record = yield* requireArchivableWorktree(
     yield* services.database.sessionWorktrees.read(parameters.sessionId),
   );
   const currentRevision = yield* stopForArchive(services, parameters);
   if (!(yield* services.endRuntime(parameters.sessionId)))
     return yield* Effect.fail(runtimeStillStopping());
-  const snapshot = yield* services.worktrees.snapshot(record);
+  const worktree =
+    record === undefined
+      ? undefined
+      : {
+          pruneAfter: yield* services.worktrees.pruneAfter,
+          snapshot: yield* services.worktrees.snapshot(record),
+        };
   return yield* services.database.sessionWorktrees.archive({
     actorId: LOCAL_USER_ACTOR_ID,
     currentRevision,
     parameters,
-    pruneAfter: yield* services.worktrees.pruneAfter,
     requestDigest,
-    snapshot,
+    ...(worktree === undefined ? {} : { worktree }),
   });
 });
 
@@ -161,7 +159,9 @@ const replayedArchive = (
 /**
  * Archives a coding Session: it stops (durably, then its runtime ends), the
  * Node commits its uncommitted work to the Session branch, and the worktree
- * waits for its delayed, proven removal. The branch always stays.
+ * waits for its delayed, proven removal. The branch always stays. A Session
+ * without a worktree has nothing to keep: it stops and ends its runtime, and
+ * that retires it.
  */
 export const archiveSession = Effect.fn("Session.archive")(function* (
   services: SessionArchiveServices,

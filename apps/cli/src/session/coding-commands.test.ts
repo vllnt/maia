@@ -78,14 +78,24 @@ const archiveResult = {
   },
 } as const;
 
-const runCoding = async (argv: readonly string[]) => {
+const retiredResult = {
+  delivery: "new",
+  method: "session.archive",
+  receipt: receipt("session.archive", "3"),
+  session: { ...session, revision: "3", state: "stopped", worktree: undefined },
+} as const;
+
+const runCoding = async (
+  argv: readonly string[],
+  archived: typeof archiveResult | typeof retiredResult = archiveResult,
+) => {
   const calls: (readonly [string, unknown])[] = [];
   const output: string[] = [];
   const dependencies = scriptedDependencies(absentNodeConnector, {
     archiveSession: (input) =>
       Effect.sync(() => {
         calls.push(["archive", input]);
-        return { ok: true as const, value: archiveResult };
+        return { ok: true as const, value: archived };
       }),
     createSession: (input) =>
       Effect.sync(() => {
@@ -212,6 +222,26 @@ void test("session diff sends the Session and --stat, and lists each file", asyn
     command: "session.diff",
     result: diffResult,
   });
+});
+
+void test("session archive retires a Session without a worktree", async () => {
+  const retired = await runCoding(
+    [
+      "session",
+      "archive",
+      session.id,
+      "--expected-revision",
+      "2",
+      "--command-id",
+      "command_archive",
+    ],
+    retiredResult,
+  );
+  assert.equal(retired.code, 0);
+  assert.equal(
+    retired.output,
+    "session_coder\tstopped\t3\tno worktree to keep\n",
+  );
 });
 
 void test("session archive sends the exact compare-and-set input", async () => {

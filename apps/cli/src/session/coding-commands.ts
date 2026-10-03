@@ -41,7 +41,7 @@ export const runSessionDiff = (
   });
 
 const summarizeArchive = (result: SessionArchiveResult) => ({
-  archive: result.archive,
+  ...(result.archive === undefined ? {} : { archive: result.archive }),
   delivery: result.delivery,
   receipt: result.receipt,
   revision: result.session.revision,
@@ -51,7 +51,7 @@ const summarizeArchive = (result: SessionArchiveResult) => ({
 
 /**
  * Stops a coding Session, keeps its work on its branch and schedules the
- * proven removal of its worktree.
+ * proven removal of its worktree. A Session without a worktree stops and ends its runtime.
  */
 export const runSessionArchive = (
   tokens: readonly string[],

@@ -345,6 +345,46 @@ describe("coding Session worktrees", () => {
     ]);
   });
 
+  it("archives a Session without a worktree: it stops and keeps nothing", async () => {
+    const fixture = await fixtureWith();
+    const created = await Effect.runPromise(
+      executeSessionRequest(
+        {
+          database: fixture.database,
+          inspector: fixture.inspector,
+          runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
+          worktrees: fixture.service,
+        },
+        {
+          method: "session.create",
+          parameters: {
+            commandId: "command_create_reader",
+            connectionId: fixture.connectionId,
+            expectedRevision: "0",
+            workspaceId: fixture.workspaceId,
+          },
+        },
+      ),
+    );
+    if (created.method !== "session.create") throw new Error("Not a create.");
+    const archived = await archive(
+      fixture,
+      created.session.id,
+      created.session.revision,
+    );
+    if (archived.method !== "session.archive")
+      throw new Error("Not an archive.");
+    expect(archived.archive).toBeUndefined();
+    expect(archived.session).toMatchObject({ state: "stopped" });
+    expect(archived.session.worktree).toBeUndefined();
+    const replay = await archive(
+      fixture,
+      created.session.id,
+      created.session.revision,
+    );
+    expect(replay).toMatchObject({ delivery: "duplicate" });
+  });
+
   it("archives: commits the work to the kept branch, refuses a restart and prunes with a proof", async () => {
     const fixture = await fixtureWith();
     const session = await createCoding(fixture);
@@ -353,7 +393,7 @@ describe("coding Session worktrees", () => {
     const archived = await archive(fixture, session.id, session.revision);
     if (archived.method !== "session.archive")
       throw new Error("Not an archive.");
-    expect(archived.archive.snapshot).toBe("committed");
+    expect(archived.archive?.snapshot).toBe("committed");
     expect(archived.session).toMatchObject({
       state: "stopped",
       worktree: { state: "archived" },
@@ -392,7 +432,7 @@ describe("coding Session worktrees", () => {
     ).not.toContain(root);
     expect(
       await runGit(fixture.repository, ["rev-parse", "--verify", branch]),
-    ).toBe(`${archived.archive.branchRevision}\n`);
+    ).toBe(`${archived.archive?.branchRevision ?? ""}\n`);
     const events = await Effect.runPromise(
       fixture.database.listSessionEvents({
         afterSessionCursor: "0",

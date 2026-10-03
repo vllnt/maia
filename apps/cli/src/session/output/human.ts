@@ -54,7 +54,7 @@ export type CliSessionResult =
   | {
       readonly command: "session.archive";
       readonly result: {
-        readonly archive: SessionArchiveResult["archive"];
+        readonly archive?: SessionArchiveResult["archive"];
         readonly delivery: SessionArchiveResult["delivery"];
         readonly receipt: SessionArchiveResult["receipt"];
         readonly revision: string;
@@ -170,6 +170,22 @@ const formatSessionCreation = (
       : [result.workspaceId, result.worktree.branch]),
   ])}\nnext: maia session start ${result.sessionId} --expected-revision ${result.revision} --wait\n`;
 
+const formatArchive = ({
+  archive,
+  revision,
+  sessionId,
+  state,
+}: Extract<
+  CliSessionResult,
+  { readonly command: "session.archive" }
+>["result"]): string => {
+  const kept =
+    archive === undefined
+      ? ["no worktree to keep"]
+      : [archive.branch, archive.snapshot, `prune after ${archive.pruneAfter}`];
+  return `${tab([sessionId, state, revision, ...kept])}\n`;
+};
+
 const formatCodingSession = (
   result: Extract<
     CliSessionResult,
@@ -188,8 +204,7 @@ const formatCodingSession = (
     return formatSessionTasks(result.result);
   if (result.command === "session.diff")
     return formatSessionDiff(result.result);
-  const { archive, revision, sessionId, state } = result.result;
-  return `${tab([sessionId, state, revision, archive.branch, archive.snapshot, `prune after ${archive.pruneAfter}`])}\n`;
+  return formatArchive(result.result);
 };
 
 const formatAgentPermission = (

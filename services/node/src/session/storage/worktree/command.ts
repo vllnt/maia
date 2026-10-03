@@ -34,7 +34,7 @@ import {
   updateSessionState,
 } from "../record/index.js";
 
-import { requireSessionWorktree } from "./record.js";
+import { readSessionWorktree, requireSessionWorktree } from "./record.js";
 
 /** The Node-made snapshot of the worktree that archive keeps on the branch. */
 export type SessionArchiveSnapshot = {
@@ -47,9 +47,12 @@ export type ArchiveSessionInput = {
   /** The Session revision after any stop the archive made first. */
   readonly currentRevision: string;
   readonly parameters: SessionArchiveParameters;
-  readonly pruneAfter: string;
   readonly requestDigest: string;
-  readonly snapshot: SessionArchiveSnapshot;
+  /** What a coding Session's archive keeps; absent for a Session without a worktree. */
+  readonly worktree?: {
+    readonly pruneAfter: string;
+    readonly snapshot: SessionArchiveSnapshot;
+  };
 };
 
 const ARCHIVABLE_STATES = new Set<Session["state"]>(["idle", "stopped"]);
@@ -67,7 +70,10 @@ const withWorktreeState = (
 
 const persistedArchive = Schema.decodeUnknownSync(
   Schema.fromJsonString(
-    Schema.Struct({ archive: Schema.Unknown, session: Schema.Unknown }),
+    Schema.Struct({
+      archive: Schema.optional(Schema.Unknown),
+      session: Schema.Unknown,
+    }),
   ),
 );
 
@@ -99,8 +105,10 @@ const requireArchivable = (
   input: ArchiveSessionInput,
 ): StoredSession => {
   const current = readSession(database, input.parameters.sessionId);
-  const worktree = requireSessionWorktree(database, current.id);
-  if (worktree.state !== "active")
+  if (input.worktree === undefined) {
+    if (readSessionWorktree(database, current.id) !== undefined)
+      throw conflict("The Session gained a worktree before the archive.");
+  } else if (requireSessionWorktree(database, current.id).state !== "active")
     throw conflict("The coding Session is already archived.");
   if (!ARCHIVABLE_STATES.has(current.state))
     throw conflict(`The session is ${current.state}; stop it first.`);
@@ -111,7 +119,9 @@ const requireArchivable = (
 
 const markWorktreeArchived = (
   database: DatabaseSync,
-  input: ArchiveSessionInput,
+  worktree: NonNullable<ArchiveSessionInput["worktree"]> & {
+    readonly sessionId: string;
+  },
   recordedAt: string,
 ): void => {
   const { changes } = database
@@ -121,18 +131,19 @@ const markWorktreeArchived = (
        WHERE session_id = ? AND state = 'active'`,
     )
     .run(
-      input.snapshot.snapshot,
-      input.snapshot.branchRevision,
-      input.pruneAfter,
+      worktree.snapshot.snapshot,
+      worktree.snapshot.branchRevision,
+      worktree.pruneAfter,
       recordedAt,
-      input.parameters.sessionId,
+      worktree.sessionId,
     );
   if (changes !== 1 && changes !== 1n)
     throw conflict("The coding Session worktree changed before the archive.");
 };
 
+/** A Session without a worktree has no archive to keep; its command stops it once more. */
 const archiveCommand = (input: {
-  readonly archive: SessionArchiveResult["archive"];
+  readonly archive?: SessionArchiveResult["archive"];
   readonly command: ArchiveSessionInput;
   readonly next: StoredSession;
 }): Omit<PersistedCommand, "expectedRevision"> => ({
@@ -144,7 +155,8 @@ const archiveCommand = (input: {
     ...sessionRuntimeProfile(input.next),
     ...input.archive,
   }),
-  eventType: "session.archived",
+  eventType:
+    input.archive === undefined ? "session.stopped" : "session.archived",
   method: "session.archive",
   requestDigest: input.command.requestDigest,
   resultJson: JSON.stringify({
@@ -155,38 +167,69 @@ const archiveCommand = (input: {
   targetType: SESSION_AGGREGATE_TYPE,
 });
 
-const commitArchive = (
+const commitRetire = (
   database: DatabaseSync,
   input: ArchiveSessionInput,
   recordedAt: string,
 ): PersistedCommandResult => {
+  const stopped = nextSession(requireArchivable(database, input), {
+    recordedAt,
+    state: "stopped",
+  });
+  updateSessionState(database, stopped, recordedAt);
+  return commitCommandInCurrentTransaction(
+    database,
+    archiveCommand({ command: input, next: stopped }),
+    recordedAt,
+  );
+};
+
+type KeepingInput = ArchiveSessionInput &
+  Required<Pick<ArchiveSessionInput, "worktree">>;
+
+const commitKeep = (
+  database: DatabaseSync,
+  input: KeepingInput,
+  recordedAt: string,
+): PersistedCommandResult => {
+  const { parameters, worktree } = input;
   const current = requireArchivable(database, input);
   const next = withWorktreeState(
     nextSession(current, { recordedAt, state: "stopped" }),
     "archived",
   );
   updateSessionState(database, next, recordedAt);
-  markWorktreeArchived(database, input, recordedAt);
+  markWorktreeArchived(
+    database,
+    { ...worktree, sessionId: parameters.sessionId },
+    recordedAt,
+  );
+  const { branch } = requireSessionWorktree(database, current.id);
+  const archive = {
+    branch,
+    ...worktree.snapshot,
+    pruneAfter: worktree.pruneAfter,
+  };
   return commitCommandInCurrentTransaction(
     database,
-    archiveCommand({
-      archive: {
-        branch: requireSessionWorktree(database, current.id).branch,
-        branchRevision: input.snapshot.branchRevision,
-        pruneAfter: input.pruneAfter,
-        snapshot: input.snapshot.snapshot,
-      },
-      command: input,
-      next,
-    }),
+    archiveCommand({ archive, command: input, next }),
     recordedAt,
   );
 };
 
+const commitArchive = (
+  database: DatabaseSync,
+  input: ArchiveSessionInput,
+  recordedAt: string,
+): PersistedCommandResult =>
+  input.worktree === undefined
+    ? commitRetire(database, input, recordedAt)
+    : commitKeep(database, { ...input, worktree: input.worktree }, recordedAt);
+
 /**
  * Archives a stopped or idle coding Session after the Node committed its
  * worktree snapshot: the Session stops, its worktree waits for pruning and
- * its branch stays.
+ * its branch stays. A Session without a worktree stops and keeps nothing.
  */
 export const archiveSession = (
   database: DatabaseSync,

@@ -305,6 +305,24 @@ describe("coding Session worktree protocol", () => {
     );
   });
 
+  it("retires a Session without a worktree, stopped and with no archive", () => {
+    const { worktree: _worktree, ...bare } = session;
+    const retired = {
+      delivery: "new",
+      method: "session.archive",
+      receipt,
+      session: bare,
+    };
+    expect(
+      accepted(sessionArchiveResultSchema, [
+        retired,
+        { ...retired, session: { ...bare, state: "running" } },
+        { ...retired, archive: archiveResult.archive },
+        { ...archiveResult, archive: undefined },
+      ]),
+    ).toEqual([true, false, false, false]);
+  });
+
   it("rejects an archive result that does not match its Session or receipt", () => {
     const invalid = [
       { ...archiveResult, receipt: { ...receipt, method: "session.stop" } },

@@ -155,11 +155,27 @@ const createCoding = (
   });
 };
 
+const createReadOnly = (current: Fixture) => {
+  const parameters = {
+    commandId: "command_s5_read_only",
+    connectionId: current.connectionId,
+    expectedRevision: "0" as const,
+    workspaceId: current.workspaceId,
+  };
+  return current.database.createSession({
+    actorId,
+    parameters,
+    requestDigest: sessionCreateRequestDigest(parameters),
+  });
+};
+
 const archive = (
   current: Fixture,
   input: {
     readonly commandId?: string;
     readonly currentRevision: string;
+    /** A Session without a worktree has none to keep. */
+    readonly kept?: false;
     readonly sessionId: string;
   },
 ) => {
@@ -172,9 +188,15 @@ const archive = (
     actorId,
     currentRevision: input.currentRevision,
     parameters,
-    pruneAfter: "2026-10-02T13:00:00.000Z",
     requestDigest: sessionLifecycleRequestDigest("session.archive", parameters),
-    snapshot: { branchRevision, snapshot: "committed" },
+    ...(input.kept === false
+      ? {}
+      : {
+          worktree: {
+            pruneAfter: "2026-10-02T13:00:00.000Z",
+            snapshot: { branchRevision, snapshot: "committed" as const },
+          },
+        }),
   });
 };
 
@@ -273,6 +295,54 @@ describe("coding Session worktree storage", () => {
           commandId: "command_s5_archive_again",
           currentRevision: archived.session.revision,
           sessionId: session.id,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+  });
+
+  it("retires a Session without a worktree: it stops, with no archive, once", async () => {
+    const current = await fixture();
+    const { session } = await run(createReadOnly(current));
+    const retired = await run(
+      archive(current, {
+        currentRevision: session.revision,
+        kept: false,
+        sessionId: session.id,
+      }),
+    );
+    expect(retired.archive).toBeUndefined();
+    expect(retired).toMatchObject({
+      delivery: "new",
+      receipt: { method: "session.archive", state: "succeeded" },
+      session: { state: "stopped" },
+    });
+    expect(retired.session.worktree).toBeUndefined();
+    const replay = await run(
+      archive(current, {
+        currentRevision: session.revision,
+        kept: false,
+        sessionId: session.id,
+      }),
+    );
+    expect(replay.delivery).toBe("duplicate");
+    expect(replay.receipt.receiptId).toBe(retired.receipt.receiptId);
+    await expect(
+      run(
+        archive(current, {
+          commandId: "command_s5_stale",
+          currentRevision: session.revision,
+          kept: false,
+          sessionId: session.id,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    const coding = await run(createCoding(current));
+    await expect(
+      run(
+        archive(current, {
+          currentRevision: coding.session.revision,
+          kept: false,
+          sessionId: coding.session.id,
         }),
       ),
     ).rejects.toMatchObject({ code: "storage_conflict" });

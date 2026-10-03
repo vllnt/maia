@@ -666,22 +666,31 @@ export const sessionRenameResultEffectSchema = Schema.Struct({
   ),
 );
 
+/**
+ * A coding Session's archive keeps its work on the branch (`archive`). A
+ * Session without a worktree has nothing to keep: archiving retires it,
+ * stopped, and `archive` is absent.
+ */
 export const sessionArchiveResultEffectSchema = Schema.Struct({
-  archive: sessionArchiveEffectSchema,
+  archive: Schema.optional(sessionArchiveEffectSchema),
   delivery: Schema.Literals(["new", "duplicate"]),
   method: Schema.Literal("session.archive"),
   receipt: commandReceiptEffectSchema,
   session: sessionEffectSchema,
 }).check(
   Schema.makeFilter(
-    (result) =>
-      result.receipt.method === result.method &&
-      result.receipt.target.type === "session" &&
-      result.receipt.target.id === result.session.id &&
-      result.session.worktree !== undefined &&
-      result.session.worktree.state !== "active" &&
-      result.session.worktree.branch === result.archive.branch,
-    { expected: "an archived coding Session matching its receipt and branch" },
+    ({ archive, receipt, session }) =>
+      receipt.method === "session.archive" &&
+      receipt.target.type === "session" &&
+      receipt.target.id === session.id &&
+      (session.worktree === undefined
+        ? archive === undefined && session.state === "stopped"
+        : session.worktree.state !== "active" &&
+          session.worktree.branch === archive?.branch),
+    {
+      expected:
+        "an archived coding Session matching its receipt and branch, or a stopped Session without a worktree",
+    },
   ),
 );
 
