@@ -24,6 +24,7 @@ export {
   type AgentPackage,
   type ArtifactFile,
   checksumLines,
+  CLI_FILE,
   DEFAULT_KEEP_RELEASES,
   HELPER_FILE,
   type InstallLock,

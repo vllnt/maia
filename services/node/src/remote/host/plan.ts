@@ -24,8 +24,10 @@ export const MIN_KEEP_RELEASES = 2;
 const DISK_HEADROOM_BYTES = 256 * 1024 * 1024;
 
 export const BUNDLE_FILE = "maia-node.mjs";
-/** The release's `maia` CLI, under `bin/` so the unit's PATH can hold it alone. */
-export const CLI_FILE = "maia";
+/** The `@maiaos/cli` bundle in the release, run by the `bin/maia` launcher. */
+export const CLI_FILE = "maia.mjs";
+/** The launcher worker MCP finds on the unit's PATH: the release's `bin/` holds it alone. */
+export const CLI_LAUNCHER = "bin/maia";
 export const HELPER_FILE = "maia-process-host-linux-x64";
 export const RUNTIME_FILE = "node";
 export const CHECKSUM_FILE = "SHA256SUMS";
@@ -119,7 +121,7 @@ export type InstallPlan = {
   };
   readonly release: {
     readonly agent: AgentPackage;
-    /** Where the release's CLI lands: `bin/maia`, first on the unit's PATH. */
+    /** The `bin/maia` launcher first on the unit's PATH, and the CLI bundle's digest. */
     readonly cli: { readonly path: string; readonly sha256: string };
     readonly directory: string;
     readonly files: readonly PlannedFile[];
@@ -206,7 +208,7 @@ export const serviceLocation = (input: {
 export const runtimeBinFor = (root: string, runtimeId: string): string =>
   `${root}/runtime/${runtimeId}/bin`;
 
-/** The release's own `bin/`: its `maia` CLI and nothing else. */
+/** The release's own `bin/`: its `maia` launcher and nothing else. */
 export const releaseBinFor = (root: string, releaseId: string): string =>
   `${root}/versions/${releaseId}/bin`;
 
@@ -376,7 +378,7 @@ const PLAN_CHECKS = [
   "The host checks each uploaded file's SHA-256 before moving it into place.",
   "Activation re-checks every release and runtime file against its SHA256SUMS.",
   "The pinned runtime runs the bundle (maia-node --json version) and reports the release version.",
-  "The pinned runtime runs the release's bin/maia (maia --json version) and it reports the same version.",
+  "The release's bin/maia runs its CLI on the pinned runtime (maia --json version) and reports the same version.",
   "Maia never overwrites a unit file without its header or a root without its manifest.",
   "The unit is active and its MainPID is the Node that answers node.status through the SSH bridge.",
   "node.status reports lifecycle ready and hard containment.",
@@ -399,7 +401,7 @@ const plannedFiles = (artifacts: ReleaseArtifacts): readonly PlannedFile[] => [
   },
   {
     bytes: artifacts.cli.bytes,
-    mode: "0700",
+    mode: "0600",
     name: CLI_FILE,
     sha256: artifacts.cli.sha256,
     source: artifacts.cli.path,
@@ -501,7 +503,7 @@ const releasePlan = (
 ): InstallPlan["release"] => ({
   agent: artifacts.agent,
   cli: {
-    path: `${releaseBinFor(facts.root, identity.releaseId)}/${CLI_FILE}`,
+    path: `${facts.root}/versions/${identity.releaseId}/${CLI_LAUNCHER}`,
     sha256: artifacts.cli.sha256,
   },
   directory: `${facts.root}/versions/${identity.releaseId}`,

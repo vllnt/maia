@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   lstat,
@@ -12,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -187,6 +189,9 @@ const systemctlCalls = async () => {
   return log.split("\n").filter((line) => line.length > 0);
 };
 
+/** Runs a program with no inherited environment. */
+const execute = promisify(execFile);
+
 const sha256 = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
@@ -262,11 +267,13 @@ describe("remote install steps on a local host", () => {
         join(first.release.directory, "node_modules/@maiaos/agent"),
       ),
     ).toEqual(expect.arrayContaining(["README.md", "dist", "package.json"]));
-    const cli = join(first.release.directory, "bin", "maia");
-    expect(first.release.cli.path).toBe(cli);
-    expect(sha256(await readFile(cli))).toBe(first.release.cli.sha256);
-    const cliMode = await lstat(cli);
-    expect(cliMode.mode & 0o777).toBe(0o700);
+    const launcher = join(first.release.directory, "bin", "maia");
+    expect(first.release.cli.path).toBe(launcher);
+    expect(
+      sha256(await readFile(join(first.release.directory, "maia.mjs"))),
+    ).toBe(first.release.cli.sha256);
+    const launcherMode = await lstat(launcher);
+    expect(launcherMode.mode & 0o777).toBe(0o700);
     expect(await readdir(join(first.release.directory, "bin"))).toEqual([
       "maia",
     ]);
@@ -281,8 +288,17 @@ describe("remote install steps on a local host", () => {
 
   it("lets worker MCP launch the release's CLI from the unit's PATH alone", async () => {
     const unit = await readFile(first.service.unitPath, "utf8");
-    const path = /^Environment=PATH=(.+)$/mu.exec(unit)?.[1] ?? "";
-    expect(path.split(":")[0]).toBe(join(first.release.directory, "bin"));
+    const unitPath = /^Environment=PATH=(.+)$/mu.exec(unit)?.[1] ?? "";
+    expect(unitPath.split(":")[0]).toBe(join(first.release.directory, "bin"));
+    // An executor's interpreter ahead of the runtime, as nvm's or
+    // ~/.local/bin's node is on a host: the CLI must not run on it.
+    const executors = join(home.home, "executor-bin");
+    await mkdir(executors, { mode: 0o700 });
+    await writeFile(join(executors, "node"), "#!/bin/sh\nexit 70\n", {
+      mode: 0o700,
+    });
+    const [releaseBin, ...rest] = unitPath.split(":");
+    const path = [releaseBin, executors, ...rest].join(":");
     const worktree = join(home.home, "worktree");
     await mkdir(join(worktree, "tmp"), { recursive: true });
     const launch = await Effect.runPromise(
@@ -305,6 +321,15 @@ describe("remote install steps on a local host", () => {
       "mcp",
       "--worker",
     ]);
+    // The exact launch, asking the CLI its version instead of serving MCP.
+    const version = await execute(
+      launch.command,
+      [...launch.args.slice(0, 5), "--json", "version"],
+      { env: {} },
+    );
+    expect(JSON.parse(version.stdout)).toMatchObject({
+      result: { name: "maia", version: maiaVersion },
+    });
   });
 
   it("changes, uploads and restarts nothing on a second run", async () => {
@@ -477,6 +502,20 @@ describe("remote install steps on a local host", () => {
     );
     expect(error.detail).toContain("Another install holds");
     expect(await readdir(rootPath())).not.toContain(".install-lock");
+  });
+
+  it("refuses a release whose CLI cannot run", async () => {
+    const broken = join(home.home, "maia-broken");
+    await writeFile(broken, "process.exit(3);\n");
+    const plan = await run(planFor(helperA, broken));
+    const error = await run(
+      withInstallLock(lockOf(plan), (nonce) =>
+        uploadRelease(plan, nonce).pipe(
+          Effect.andThen(verifyRelease(plan, nonce)),
+        ),
+      ).pipe(Effect.flip),
+    );
+    expect(error.detail).toContain("bin/maia cannot run its CLI");
   });
 
   it("refuses a release whose CLI reports another version", async () => {

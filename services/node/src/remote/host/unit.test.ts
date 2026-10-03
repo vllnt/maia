@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { MANAGED_HEADER } from "./facts.js";
 import { type ServiceDefinition, serviceDefinition } from "./plan.js";
-import { isRenderable, renderLauncher, renderUnit } from "./unit.js";
+import {
+  isRenderable,
+  renderCliLauncher,
+  renderLauncher,
+  renderUnit,
+} from "./unit.js";
 
 const service = serviceDefinition({
   home: "/home/ubuntu",
@@ -79,5 +84,25 @@ describe("bridge launcher", () => {
       "exec '/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin/node' '/home/ubuntu/.maia/versions/0.0.0-0123456789ab/maia-node.mjs' bridge --profile 'dev-s10'",
       "",
     ]);
+  });
+});
+
+describe("CLI launcher", () => {
+  it("runs the release's CLI on the pinned runtime, whatever node PATH finds", () => {
+    expect(
+      renderCliLauncher({
+        cli: "/home/ubuntu/.maia/versions/0.0.0-0123456789ab/maia.mjs",
+        runtime: "/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin/node",
+      }).split("\n"),
+    ).toEqual([
+      "#!/bin/sh",
+      `${MANAGED_HEADER}: the maia CLI of this release.`,
+      "unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT",
+      `exec '/home/ubuntu/.maia/runtime/node-bc17c508ffee/bin/node' '/home/ubuntu/.maia/versions/0.0.0-0123456789ab/maia.mjs' "$@"`,
+      "",
+    ]);
+    expect(() =>
+      renderCliLauncher({ cli: "maia.mjs", runtime: "/usr/bin/node" }),
+    ).toThrow(TypeError);
   });
 });

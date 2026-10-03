@@ -80,13 +80,13 @@ describe("install plan", () => {
     );
   });
 
-  it("stages the CLI in the release's bin and puts it first on the unit's PATH", () => {
+  it("stages the CLI with a bin/maia launcher first on the unit's PATH", () => {
     const plan = ready(supportedFacts({ root }));
     const id = releaseIdFor(artifacts());
     expect(plan.release.files.map(({ mode, name }) => [name, mode])).toEqual([
       ["maia-node.mjs", "0600"],
       ["maia-process-host-linux-x64", "0700"],
-      ["maia", "0700"],
+      ["maia.mjs", "0600"],
     ]);
     expect(plan.release.cli).toEqual({
       path: `${root}/versions/${id}/bin/maia`,

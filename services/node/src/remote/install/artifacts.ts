@@ -8,6 +8,7 @@ import {
   type AgentPackage,
   type ArtifactFile,
   checksumLines,
+  CLI_FILE,
   HELPER_FILE,
   packageDigest,
   type ReleaseArtifacts,
@@ -16,8 +17,6 @@ import {
 import { RemoteInstallError } from "./error.js";
 
 const BUNDLE_BASENAME = "maia-node.mjs";
-/** The `@maiaos/cli` build output, staged beside the Node bundle. */
-const CLI_BASENAME = "maia.mjs";
 const RELEASE_MANIFEST_SCHEMA = "maia.release-manifest/v1";
 const MAX_RELEASE_MANIFEST_BYTES = 1024 * 1024;
 const MAX_ARTIFACT_BYTES = 512 * 1024 * 1024;
@@ -232,7 +231,7 @@ const readCli = (path: string) =>
       ? yield* hashFile(path)
       : yield* Effect.fail(
           invalid(
-            `The release has no ${CLI_BASENAME}; stage apps/cli/dist/bin/${CLI_BASENAME} beside ${BUNDLE_BASENAME}.`,
+            `The release has no ${CLI_FILE}; stage apps/cli/dist/bin/${CLI_FILE} beside ${BUNDLE_BASENAME}.`,
           ),
         );
   });
@@ -261,7 +260,7 @@ export const readReleaseArtifacts = (input: {
       hashExpected(join(directory, HELPER_FILE), helperSha256),
       hashFile(input.runtime),
       readAgentPackage(bundlePath),
-      readCli(join(directory, CLI_BASENAME)),
+      readCli(join(directory, CLI_FILE)),
     ]);
     const maiaVersion = manifest.application.version;
     return { agent, bundle, cli, helper, maiaVersion, runtime };

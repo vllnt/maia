@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { bridgeScript } from "@maiaos/sdk/node/effect";
 
 import { MANAGED_HEADER } from "./facts.js";
@@ -13,6 +15,7 @@ import {
   CHECKSUM_FILE,
   checksumLines,
   CLI_FILE,
+  CLI_LAUNCHER,
   type InstallPlan,
   type PlannedFile,
   RUNTIME_FILE,
@@ -25,7 +28,12 @@ import {
   RELEASE_ID_PATTERN,
   shellQuote,
 } from "./quote.js";
-import { renderLauncher, renderUnit, UNSET_NODE_ENVIRONMENT } from "./unit.js";
+import {
+  renderCliLauncher,
+  renderLauncher,
+  renderUnit,
+  UNSET_NODE_ENVIRONMENT,
+} from "./unit.js";
 
 /** Exit status of a remote script that refused to continue. */
 export const REMOTE_REFUSAL_EXIT = 65;
@@ -294,25 +302,34 @@ const verifyPlaced = (input: CommitInput): readonly string[] => {
   ];
 };
 
-/** Where a release file lives once placed: the CLI goes under `bin/`, alone. */
-const placedPath = (name: string): string =>
-  name === CLI_FILE ? `bin/${CLI_FILE}` : name;
+/** The release's `bin/maia`, which runs its CLI on its runtime. */
+const cliLauncher = (plan: InstallPlan): string =>
+  renderCliLauncher({
+    cli: `${plan.release.directory}/${CLI_FILE}`,
+    runtime: `${plan.runtime.directory}/bin/${RUNTIME_FILE}`,
+  });
 
 const releaseCommit = (plan: InstallPlan): CommitInput => {
   const files = plan.release.files.map((file) => ({
-    path: placedPath(file.name),
+    path: file.name,
     sha256: file.sha256,
   }));
   requirePlainFiles(files);
   const staging = stagingDirectory("versions", plan.release.id);
+  const launcher = cliLauncher(plan);
   return {
     arrange: [
       `no_link ${staging}/bin`,
       `mkdir -p ${staging}/bin`,
-      `mv -f ${staging}/${CLI_FILE} ${staging}/bin/${CLI_FILE}`,
+      ...writeFile(`${staging}/${CLI_LAUNCHER}`, launcher),
+      `chmod 700 ${staging}/${CLI_LAUNCHER}`,
     ],
     checksums: checksumLines([
       ...files,
+      {
+        path: CLI_LAUNCHER,
+        sha256: createHash("sha256").update(launcher).digest("hex"),
+      },
       ...plan.release.agent.files.map((file) => ({
         path: `${AGENT_DIRECTORY}/${file.path}`,
         sha256: file.sha256,
@@ -346,7 +363,7 @@ const cleanEnvironment = (command: string): string =>
 /**
  * Records the release in the manifest, then moves verified staging
  * directories into place (or re-verifies the ones already there) and proves
- * the pinned runtime runs the bundle and the CLI. Listing a directory before
+ * the pinned runtime runs the bundle and, through `bin/maia`, the CLI. Listing a directory before
  * it exists is harmless; a directory on disk that no manifest lists would not be.
  */
 export const renderCommitScript = (
@@ -366,8 +383,8 @@ export const renderCommitScript = (
     ]),
     `version=$(${cleanEnvironment(`${runtime} ${shellQuote(`${release}/${BUNDLE_FILE}`)} --json version`)}) || fail "The pinned runtime cannot run the bundle."`,
     `printf 'version=%s\\n' "$version"`,
-    // The CLI as worker MCP starts it, from a neutral cwd.
-    `cli=$(cd / && ${cleanEnvironment(`${runtime} ${shellQuote(`${release}/bin/${CLI_FILE}`)} --json version`)}) || fail "The pinned runtime cannot run bin/${CLI_FILE}."`,
+    // The CLI as worker MCP starts it: through bin/maia, from a neutral cwd.
+    `cli=$(cd / && ${shellQuote(`${release}/${CLI_LAUNCHER}`)} --json version) || fail "The release's ${CLI_LAUNCHER} cannot run its CLI."`,
     `printf 'cli=%s\\n' "$cli"`,
   ].join("\n");
 };

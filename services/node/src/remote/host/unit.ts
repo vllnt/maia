@@ -122,3 +122,24 @@ export const renderLauncher = (service: ServiceDefinition): string => {
     "",
   ].join("\n");
 };
+
+/**
+ * The release's `bin/maia`: runs the release's CLI bundle on the pinned
+ * runtime by absolute path, so a `node` earlier on the unit's PATH, such as
+ * an executor's interpreter, never runs it.
+ */
+export const renderCliLauncher = (input: {
+  readonly cli: string;
+  readonly runtime: string;
+}): string => {
+  if (!isPlainAbsolutePath(input.cli) || !isPlainAbsolutePath(input.runtime)) {
+    throw new TypeError("The CLI launcher needs plain absolute paths.");
+  }
+  return [
+    "#!/bin/sh",
+    `${MANAGED_HEADER}: the maia CLI of this release.`,
+    UNSET_NODE_ENVIRONMENT,
+    `exec ${shellQuote(input.runtime)} ${shellQuote(input.cli)} "$@"`,
+    "",
+  ].join("\n");
+};
