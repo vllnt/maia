@@ -110,7 +110,8 @@ Without the key, text works and microphone startup fails closed.
   WebSocket, which drives the live Session list; `session_attach` relays one
   Session's `session.attach` item stream (at most four at once, view-only)
   to the Session detail. Each relay checks its bound before it opens the
-  Node socket, so a refused request never reaches the Node.
+  Node socket and again before it subscribes, so a request over the bound
+  sends no subscription.
 - **Remote Nodes.** `node_request` takes an optional `target`: `local`, or
   `remote:<name>` for a Node the local Node registered with `maia node install`
   ([D-088](../../docs/decisions.md#d-088)). Rust reads that Node's host,

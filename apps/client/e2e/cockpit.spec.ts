@@ -456,7 +456,7 @@ test("@desktop @mobile a Node with more Workspaces than one read holds names tha
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
   await page.screenshot({
-    path: `../../.artifacts/client-unassigned/${testInfo.project.name}-workspace-limit.png`,
+    path: `${SCREENSHOTS}/${testInfo.project.name}-workspace-limit.png`,
   });
   expect(errors).toEqual([]);
 });

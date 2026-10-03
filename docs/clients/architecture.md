@@ -58,7 +58,8 @@ Verified in source; not release-qualified:
   limit (100 Workspaces, 400 Projects or 4,000 Sessions) cuts the index short
   or the Node caps its runtime list, every page says in one line that it shows
   part of the Node and names the limit it reached. Every Project belongs to one
-  Workspace on the Node ([decision](../decisions.md#d-012)), so the client
+  Workspace on the Node ([decision](../decisions.md#d-012); migration 35
+  makes it a required reference), so the client
   shows no "Unassigned" group: a Session outside the index means a cut read
   (or a Project registered during it), never a Project without a Workspace. A
   Session's status reads the same in lists, the launcher, the Session page
@@ -243,8 +244,8 @@ adds the bearer and forwards bounded frames. client-core folds them with the
 SDK reducer, reattaches after its cursor on `resync` at once and on a lost
 relay with backoff (250 ms doubling to 5 s, starting over once a reattachment
 goes live), and stops on an error frame until Refresh attaches it again. Rust
-checks the relay bound before it opens the Node socket. A frame re-renders
-only the conversation turn it changed.
+checks the relay bound before it opens the Node socket and again before it
+subscribes. A frame re-renders only the conversation turn it changed.
 Agent text renders as text nodes through a small Markdown subset (fenced
 code, headings, list items, inline code and strong), never as HTML.
 
@@ -457,8 +458,9 @@ Every visual view has a synchronized non-spatial representation:
 - reduced-motion mode with no required animation;
 - high-contrast, color-independent health states;
 - visible focus and minimum touch-target sizes;
-- content shown on hover or focus, such as an icon's tooltip, hides on Escape
-  without moving the pointer or focus, and that Escape does nothing else;
+- content shown on hover or focus, such as an icon's tooltip, hides on the
+  next key press without moving the pointer or focus, and an Escape that
+  hides it runs no shortcut;
 - a text timeline and receipt view for every visual transition.
 
 Position or color is never the only evidence. Voice responses name the exact

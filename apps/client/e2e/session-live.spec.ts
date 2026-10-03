@@ -9,7 +9,6 @@ import {
 } from "./cockpit-fixture";
 
 const SCREENSHOTS = "../../.artifacts/session-live-screenshots";
-const SLICE_SCREENSHOTS = "../../.artifacts/client-unassigned";
 const STREAMING = "session_4_0";
 
 /** Console errors and uncaught exceptions fail every journey. */
@@ -403,7 +402,7 @@ test("@desktop @mobile Refresh attaches an ended stream again after its cursor",
     }),
   ).toBeVisible();
   await page.screenshot({
-    path: `${SLICE_SCREENSHOTS}/${testInfo.project.name}-stream-ended.png`,
+    path: `${SCREENSHOTS}/${testInfo.project.name}-stream-ended.png`,
   });
   await detail.getByRole("button", { exact: true, name: "Refresh" }).click();
   await expect(conversation.getByText("Live", { exact: true })).toBeVisible();
@@ -426,7 +425,7 @@ test("@desktop @mobile Refresh attaches an ended stream again after its cursor",
     .analyze();
   expect(axe.violations).toEqual([]);
   await page.screenshot({
-    path: `${SLICE_SCREENSHOTS}/${testInfo.project.name}-stream-refreshed.png`,
+    path: `${SCREENSHOTS}/${testInfo.project.name}-stream-refreshed.png`,
   });
   expect(errors).toEqual([]);
 });

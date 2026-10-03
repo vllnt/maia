@@ -30,8 +30,10 @@ export type PortfolioCut = {
 /**
  * A bounded copy of one Node's portfolio. `truncated` means a limit cut a
  * page short: the views say so and never present the copy as complete.
- * Every Project belongs to one Workspace on the Node (D-012), so a Session
- * outside the index means a cut read, never a Project without a Workspace.
+ * Every Project belongs to one Workspace on the Node (D-012; migration 35
+ * makes it required), so a Session outside the index means a cut read,
+ * never a Project without a Workspace. `workspaceIds` stays a list so the
+ * index never trusts that rule to hold.
  */
 export type PortfolioIndex = {
   /** The Node's attention value of each Session that needs a person. */
