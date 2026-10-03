@@ -190,6 +190,7 @@ const HELP_FAMILY_NAMES = [
   "import",
   "node",
   "setup",
+  "approvals",
 ];
 const ABSENT_HELP_FRAGMENTS = [
   "observer",

@@ -32,9 +32,13 @@ export const developmentProfilePattern =
  * compares them.
  */
 export const nodeBackedCommands = Object.freeze([
+  "answer",
+  "approvals",
+  "approve",
   "connection",
   "container",
   "context",
+  "deny",
   "execution",
   "hold",
   "import",
