@@ -77,7 +77,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/feature/catalog/project-workspace.ts",
   "packages/protocol/src/feature/catalog/connection.ts",
   "packages/protocol/src/feature/catalog/interaction.ts",
-  "packages/protocol/src/feature/catalog/approval.ts",
+  "packages/protocol/src/approval/feature.ts",
   "packages/protocol/src/feature/catalog/run.ts",
   "packages/protocol/src/feature/catalog/presentation.ts",
   "packages/protocol/src/feature/catalog/terminal.ts",

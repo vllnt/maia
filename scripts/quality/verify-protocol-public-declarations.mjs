@@ -30,16 +30,19 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * The discovery descriptor that exposes onboarding's scan and adoption to
  * Desktop adds one file to the feature registry (29), and the S4b approval
  * descriptor one more (30), and the remote Node descriptor one more (31).
+ * M0a moves the approval descriptor beside its scope: the package entry now
+ * reaches it and the descriptor types through the approval entry (126), and
+ * the feature registry the approval entry and contract instead (33).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 123,
+      ["."]: 126,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
-      ["./feature-registry"]: 31,
+      ["./feature-registry"]: 33,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

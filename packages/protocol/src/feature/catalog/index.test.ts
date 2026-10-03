@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
+import { APPROVAL_FEATURE } from "../../approval/index.js";
 import type {
   MaiaFeatureDescriptor,
   MaiaFeatureOperationDescriptor,
 } from "../descriptor/index.js";
 
 import {
-  APPROVAL_FEATURE,
   CONNECTION_FEATURE,
   DISCOVERY_FEATURE,
   INTERACTION_FEATURE,

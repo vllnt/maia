@@ -23,3 +23,4 @@ export {
   MAX_APPROVAL_REASON_BYTES,
   MAX_APPROVAL_SUMMARY_BYTES,
 } from "./contract.js";
+export { APPROVAL_FEATURE, APPROVAL_FEATURE_OPERATIONS } from "./feature.js";
