@@ -638,6 +638,12 @@ merges into the user's MCP table instead of replacing it
   `remote_plugin`, `skill_mcp_dependency_install`, `tool_suggest`), and sets
   `web_search="disabled"` because hosted search bypasses the local network
   denial;
+- drops prompt sections each model call re-sends and a worker cannot use:
+  the Skills list (`skills.include_instructions=false`), the bundled system
+  Skills (`skills.bundled.enabled=false`) and the multi-agent messages
+  (`agents.enabled=false`), and gives a coding worker the `maia-worker`
+  Skill as `developer_instructions` instead
+  ([decision](../decisions.md#d-105));
 - ends the Session with `configuration_invalid` when app-server still reports
   an MCP server starting, so a server from a project config layer cannot
   survive silently.

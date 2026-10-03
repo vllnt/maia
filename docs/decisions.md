@@ -12,7 +12,7 @@ decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
-and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041, D-087); home,
+and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041, D-087, D-105); home,
 release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
@@ -2146,7 +2146,8 @@ coordinator`, and the Node admits the coordinator tool operations and
   next slice), and the Skill then points at its tools. `session create
 --message` and `--from-file` also start the child and send its first turn,
   which no Session role reaches, so the Skill tells workers to skip them. The Skill teaches only what a Session credential
-  reaches today; the other worker Skills stay in S22.
+  reaches today; the other worker Skills stay in S22. How Codex receives
+  the Skill is amended by [D-105](#d-105).
 - **Links:** [worker Skill at launch](./maia-node/harness-configuration.md#worker-skill-at-launch),
   [D-040](#d-040), [D-074](#d-074), [D-075](#d-075).
 
@@ -2533,3 +2534,48 @@ coordinator`, and the Node admits the coordinator tool operations and
   ceiling rises from 332 to 338 KiB.
 - **Links:** [CLI reference](./reference/cli.md#agent-contract),
   [CLI README](../apps/cli/README.md#commands).
+
+<a id="d-105"></a>
+
+## D-105 Codex workers drop the prompt sections they cannot use and get the worker Skill as developer instructions (2026-10-03) — status: accepted
+
+- **Decision:** amends D-087 for Codex. Every Codex worker launches with
+  `skills.include_instructions=false`, `skills.bundled.enabled=false` and
+  `agents.enabled=false`. A coding worker whose launch injected the exact
+  reviewed `maia-worker` Skill also gets its body, without the front matter,
+  as `-c developer_instructions=...`; the worktree copy and `worktree.skills`
+  stay as D-087 describes, and Claude Code still loads the Skill as a launch
+  plugin. The Skill no longer tells a worker to call `context_show` first;
+  the tool stays available.
+- **Why:** Codex re-sends its whole prompt prefix on every model call, and a
+  turn's `inputTokens` sums every call. The Skills list carried the user's
+  own Skills (about 20,000 characters for the owner), which the worker
+  profile denies reading anyway; the multi-agent messages stayed although
+  `--disable multi_agent` removes the tools; bundled system Skills have no
+  worker use; and the forced `context_show` added a model call to every
+  first turn. `codex debug prompt-input` (Codex 0.160.0, no model call, Maia's
+  exact coding-worker flags) measured the model-visible input of a
+  one-line task: 29,152 to 6,368 characters (about 7,300 to 1,600 tokens)
+  with the owner's Skills and global `AGENTS.md`, 7,471 to 3,807 characters
+  (about 1,900 to 950 tokens) with an empty home. A real Codex coding turn
+  (read, edit, run `node`, answer) used 31,078 input tokens (20,224 cached),
+  where the swarm smoke test's tiny turns used about 132,000 to 165,000; the
+  live rollout carried the worker instructions and no Skills list or
+  multi-agent messages. Each key was checked against Codex 0.160.0: the
+  skills keys change the render and are fields of its skills configuration,
+  and `agents.enabled` parses as a field where an unknown `agents` key fails.
+- **Rejected:** `include_permissions_instructions=false` (the approval
+  wording is how a worker learns it may ask a person); replacing the base
+  instructions with `model_instructions_file` (vendor-tuned tool behaviour);
+  a separate short instruction text beside the Skill (two sources for one
+  behaviour); trimming the worker MCP schemas (under 1,000 tokens).
+- **Consequences:** a Codex worker no longer sees any Skill listing, so
+  Skills a Project commits under `.agents/skills` or `.codex/skills` are not
+  offered to it; it can still read those files in its worktree. A coding
+  worker's `developer_instructions` replace any the user configured for
+  Codex. Reading workers get the same prompt cuts and no instructions.
+  Whether a resumed thread keeps the first launch's developer instructions
+  was not observed.
+- **Links:** [worker Skill at launch](./maia-node/harness-configuration.md#worker-skill-at-launch),
+  [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
+  [D-087](#d-087), [D-101](#d-101).

@@ -151,7 +151,12 @@ role table.
   The worktree's `git status` stays clean; archive and diff also exclude the
   Skill by pathspec if the ignore line is gone; pruning removes it with the
   worktree. A Skill that cannot be written this way is left out with a
-  warning, and the launch goes on.
+  warning, and the launch goes on. When the copy is written, Codex also
+  receives the Skill's body (without its front matter) as
+  `-c developer_instructions=...`, because every Codex worker launches with
+  `skills.include_instructions=false`, which drops the Skills list from its
+  prompt ([decision](../decisions.md#d-105)). This replaces any
+  `developer_instructions` from the user's Codex configuration.
 - **Claude Code:** the Node writes a plugin (`.claude-plugin/plugin.json`
   named `maia`, plus `skills/maia-worker/SKILL.md`) in its private state,
   one folder per Skill digest, and passes it as
@@ -183,7 +188,10 @@ Why these routes (observed on 3 October 2026, without a model turn):
 - Codex 0.160 lists Skills from `$CODEX_HOME/skills` and from the
   repository's `.agents/skills`, but tells the model to open `SKILL.md`
   itself. Under `maia-write` the sandbox reads the worktree, not an account
-  root under the home folder, so only the worktree copy is readable.
+  root under the home folder, so only the worktree copy is readable. The
+  list re-sent each model call (the user's Skills included) cost a
+  system-default worker about 5,000 tokens per call, so Maia turns it off
+  and sends the Skill's body instead (about 300 tokens).
 - The `skills` CLI is not run at launch. Version 1.7.0 (npm integrity
   `sha512-OfePnDft+Xt9/tCoHdCUe5fkM8i+Q3QOSQO53hm7mKtsXyvc+CKOAAliVWZ484HS3cWx+6r+ob0AArixs3jYXw==`)
   writes `.agents/skills/<name>` for Codex and `.claude/skills/<name>` for
