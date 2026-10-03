@@ -2980,12 +2980,13 @@ worktree add`) has no default yet.
 - **Decision:** amends [D-102](#d-102). The `receipt.list` filter in
   `local-node/receipt-list.ts` is one static, sorted list of the 80 methods
   that record a receipt under their own method, and the SDK typed call keeps
-  a static table of each call-bound method's idempotency. Their types are
-  read from the descriptors, so the type checker rejects a missing, extra or
-  different entry: a described method is in the receipt filter exactly when
-  its `policy.ownReceipt` is true, and the call table holds exactly the
-  descriptors that bind `sdk.operation: "call"`, each with its descriptor's
-  idempotency. Tests also compare both with the registry at run time. The receipt filter's complement is derived from the
+  one static table of each call-bound method and its idempotency, in
+  registry order. Their types are read from the descriptors, so the type
+  checker rejects a missing, extra or different entry: a described method is
+  in the receipt filter exactly when its `policy.ownReceipt` is true, and the
+  call table holds exactly the descriptors that bind `sdk.operation: "call"`,
+  each with its descriptor's idempotency. Tests also compare both with the
+  registry at run time. The receipt filter's complement is derived from the
   method catalog. The descriptors stay the one registry list; coordinator
   tools, the coordinator allowlist and Node dispatch still read them.
 - **Why:** importing the registry at run time put every descriptor wherever
@@ -2997,17 +2998,16 @@ worktree add`) has no default yet.
   one compressed bundle, so it saves no bytes); a coordinator text table
   apart from the descriptors (a second place to edit each tool, against
   D-102).
-- **Consequences:** the web renderer drops the descriptors: 58,840 fewer raw
-  bytes (4,104,913 to 4,046,073) and 9,935 fewer gzip bytes (920,830 to
-  910,895). The CLI standalone shrinks by only 164 bytes (362,096 to
-  361,932), since `maia mcp` still needs every descriptor for its tools, so
-  its 355 KiB ceiling stays (1,588 bytes left); the Node standalone shrinks
-  by 452 bytes. A descriptor change that moves a method in or out of these
-  lists now fails type checking until the list is edited.
-  `RECEIPT_LIST_FILTER_METHODS` is now a sorted readonly tuple, and
-  `LOCAL_NODE_CALL_METHODS` is sorted instead of in registry order. A new
-  catalog method without a descriptor is not filterable until it is added
-  to the list, so a new operation that records its own receipt needs a
-  descriptor (or a reviewed list entry).
+- **Consequences:** the web renderer drops the descriptors: 58,943 fewer raw
+  bytes (4,105,126 to 4,046,183) and 9,925 fewer gzip bytes (920,918 to
+  910,993). The CLI standalone shrinks by only 252 bytes (362,248 to
+  361,996), since `maia mcp` still needs every descriptor for its tools, so
+  its 355 KiB ceiling stays (1,524 bytes left); the Node standalone shrinks
+  by 418 bytes. A descriptor change that moves a method in or out of these
+  lists fails type checking until the list is edited.
+  `RECEIPT_LIST_FILTER_METHODS` is now a sorted readonly tuple. A new catalog
+  method without a descriptor is not filterable until it is added to the
+  list, so a new operation that records its own receipt needs a descriptor
+  (or a reviewed list entry).
 - **Links:** [contracts](./reference/contracts.md),
   [SDK README](../packages/sdk/README.md), [D-102](#d-102), [D-107](#d-107).
