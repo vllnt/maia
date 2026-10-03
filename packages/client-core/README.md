@@ -32,19 +32,19 @@ platform transport; React components only render its state.
 
 ## Key concepts
 
-| Entry point                        | Responsibility                                                                                                                                |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `node-status`                      | One truthful, point-in-time Node status projection                                                                                            |
-| `workspace-scope`                  | The one active Workspace scope, loaded from and replaced only by Node                                                                         |
-| `single-session`                   | Voice setup, Node-provided orchestrator context and local proposals                                                                           |
-| `terminal`, `terminal-unavailable` | Live terminal client and its explicit unavailable state                                                                                       |
-| `interaction`, `interaction-view`  | Record-only questions and answers, with recovery of unknown outcomes                                                                          |
-| `presentation`, `portfolio`        | Bounded Workspace, Project and Session list reads                                                                                             |
-| `cockpit`                          | Work cockpit: one bounded index, one change feed, attention, lists, launcher search, single or bulk Session creation and first-run onboarding |
-| `session-view`                     | Focused Session detail: live items over `session.attach`, recent turns, summary, diff and a send, interrupt and wait composer                 |
-| `commands`                         | The keyboard command registry: stable IDs, rebindable keymap, conflicts                                                                       |
-| `node-registry`                    | The Nodes a client addresses, with ready, stale, offline or unknown health                                                                    |
-| `session-attach`                   | The SDK's Session attach reducer, re-exported unchanged                                                                                       |
+| Entry point                        | Responsibility                                                                                                                                                   |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node-status`                      | One truthful, point-in-time Node status projection                                                                                                               |
+| `workspace-scope`                  | The one active Workspace scope, loaded from and replaced only by Node                                                                                            |
+| `single-session`                   | Voice setup, Node-provided orchestrator context and local proposals                                                                                              |
+| `terminal`, `terminal-unavailable` | Live terminal client and its explicit unavailable state                                                                                                          |
+| `interaction`, `interaction-view`  | Record-only questions and answers, with recovery of unknown outcomes                                                                                             |
+| `presentation`, `portfolio`        | Bounded Workspace, Project and Session list reads                                                                                                                |
+| `cockpit`                          | Work cockpit: one bounded index, one change feed, attention, lists, launcher search, single or bulk Session creation over the SDK batch and first-run onboarding |
+| `session-view`                     | Focused Session detail: live items over `session.attach`, recent turns, summary, diff and a send, interrupt and wait composer                                    |
+| `commands`                         | The keyboard command registry: stable IDs, rebindable keymap, conflicts                                                                                          |
+| `node-registry`                    | The Nodes a client addresses, with ready, stale, offline or unknown health                                                                                       |
+| `session-attach`                   | The SDK's Session attach reducer, re-exported unchanged                                                                                                          |
 
 - **Deadlines and uncertainty.** Every request gets a unique message ID from
   the package `IdGenerator` (Effect `Random` by default) and a 5.5-second
