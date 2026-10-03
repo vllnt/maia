@@ -55,6 +55,9 @@ const describeDarwin = supportsDarwinHost ? describe : describe.skip;
  */
 const standInNodeScript = `"$1" <"$2" >/dev/null 3<"$1" 4<"$3" & echo $! >"$4"; wait`;
 
+/** A launcher that exits before the host runs: launchd adopts the host. */
+const goneLauncherScript = `( "$1" <"$2" >/dev/null 3<"$1" 4<"$3" & echo $! >"$4" ); exit 0`;
+
 const readHostPid = async (path: string): Promise<number | undefined> => {
   const text = (await fileExists(path)) ? await readFile(path, "utf8") : "";
   const pid = Number.parseInt(text.trim(), 10);
@@ -64,6 +67,7 @@ const readHostPid = async (path: string): Promise<number | undefined> => {
 const startUnderStandInNode = async (
   name: string,
   launchRequest: RegisteredProcessResourceLaunchRequest,
+  script = standInNodeScript,
 ) => {
   const fifo = join(fixture.root, `${name}.fifo`);
   const hostPidFile = join(fixture.root, `${name}.host.pid`);
@@ -72,7 +76,7 @@ const startUnderStandInNode = async (
     "/bin/sh",
     [
       "-c",
-      standInNodeScript,
+      script,
       "sh",
       fixture.hostPath,
       fifo,
@@ -81,6 +85,9 @@ const startUnderStandInNode = async (
     ],
     { stdio: "ignore" },
   );
+  const exited = once(node, "exit");
+  // The host blocks opening its control pipe, so it runs after this open.
+  if (script === goneLauncherScript) await exited;
   const control = await open(fifo, "w");
   const nonce = randomBytes(32);
   await control.write(
@@ -99,7 +106,7 @@ const startUnderStandInNode = async (
   if (hostPid === undefined) throw new Error("The host did not start.");
   const killNode = async () => {
     node.kill("SIGKILL");
-    await once(node, "exit");
+    await exited;
   };
   return { control, hostPid, killNode };
 };
@@ -260,6 +267,10 @@ describeDarwin("darwin-arm64 host after its Node dies", () => {
         permit: "cleanup_unknown",
       });
       expect(pids.every((pid) => pidExists(pid))).toBe(true);
+      // Once the escaped process ends, the group lists the host alone and
+      // no tracked member lives, so the host has its proof and exits.
+      process.kill(pids[1] ?? 0, "SIGKILL");
+      await Effect.runPromise(waitFor(() => !pidExists(started.hostPid)));
     } finally {
       await started.control.close();
       killSurvivors(pids);
@@ -268,4 +279,20 @@ describeDarwin("darwin-arm64 host after its Node dies", () => {
       );
     }
   }, 15_000);
+
+  it("launches nothing when its launcher died before it ran", async () => {
+    const marker = join(fixture.root, "gone-launcher.marker");
+    const started = await startUnderStandInNode(
+      "gone-launcher",
+      request(["marker", marker]),
+      goneLauncherScript,
+    );
+    try {
+      await Effect.runPromise(waitFor(() => !pidExists(started.hostPid)));
+      expect(await fileExists(marker)).toBe(false);
+    } finally {
+      await started.control.close();
+      killSurvivors([started.hostPid]);
+    }
+  });
 });

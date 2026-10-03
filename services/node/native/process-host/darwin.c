@@ -110,6 +110,8 @@ typedef struct {
   /* The Node that started this host; another parent means the Node died. */
   pid_t parent;
   bool parent_lost;
+  /* The member table filled up, so some member may be untracked. */
+  bool member_overflow;
   const char *prepare_diagnostic;
   bool has_attachment;
   uint8_t attachment_credential[MAIA_INVOCATION_ATTACHMENT_BYTES];
@@ -429,6 +431,7 @@ static int maia_track_member(maia_host *host, pid_t pid) {
   }
   if (host->member_count >= MAIA_MAX_PROCESSES) {
     host->containment_lost = true;
+    host->member_overflow = true;
     return -1;
   }
   host->members[host->member_count] = (maia_member){
@@ -1522,6 +1525,31 @@ static void maia_observe_target_exit(maia_host *host) {
  * keeps killing every member it knows and stays alive until it proves the
  * tree ended; a host that lingers keeps the group, and so the fence, alive.
  */
+/*
+ * After the Node died, a lost containment that came from a failed listing
+ * must not keep the host forever: the tree is gone once the group lists no
+ * member but this host, no tracked member lives and none went untracked.
+ */
+static bool maia_tree_observed_empty(const maia_host *host) {
+  pid_t pids[MAIA_MAX_PROCESSES];
+  const int count =
+      maia_group_members(host->anchor_group, pids, MAIA_MAX_PROCESSES);
+  if (host->member_overflow || count < 0) {
+    return false;
+  }
+  for (int index = 0; index < count; index += 1) {
+    if (pids[index] > 0 && pids[index] != getpid()) {
+      return false;
+    }
+  }
+  for (size_t index = 0U; index < host->member_count; index += 1U) {
+    if (maia_member_active(&host->members[index])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 static bool maia_keeps_killing(const maia_host *host, size_t members) {
   return host->parent_lost && members > 0U &&
          ((host->phase == MAIA_PHASE_TERMINATING && host->kill_sent) ||
@@ -1533,6 +1561,10 @@ static void maia_evaluate_cleanup(maia_host *host, uint64_t now) {
   if (host->containment_lost && !host->terminal_sent) {
     (void)maia_queue_failure(host, 1U, 1U, "containment_lost");
     maia_terminate(host);
+  }
+  if (host->parent_lost && host->containment_lost && members == 0U &&
+      maia_tree_observed_empty(host)) {
+    host->containment_lost = false;
   }
   if ((host->phase == MAIA_PHASE_TERMINATING && members > 0U &&
        !host->kill_sent) ||
@@ -1658,7 +1690,29 @@ static int maia_event_loop(maia_host *host) {
     }
     const int result = poll(descriptors, count, MAIA_POLL_MILLISECONDS);
     if (result < 0 && errno != EINTR) {
-      return -1;
+      if (!host->parent_lost) {
+        return -1;
+      }
+      /* Nobody else ends the tree now: back off and keep watching it. */
+      count = 0U;
+      const struct timespec pause = {.tv_sec = 0, .tv_nsec = 100000000L};
+      (void)nanosleep(&pause, NULL);
+    }
+    if (!host->parent_lost && getppid() != host->parent) {
+      /*
+       * The Node died, even if another process still holds its pipes: take
+       * no more control frames, send nothing, and end the tree.
+       */
+      host->parent_lost = true;
+      control_eof = true;
+      output_eof = true;
+      count = 0U;
+      if (host->target > 0 && host->phase != MAIA_PHASE_FINISHING &&
+          host->phase != MAIA_PHASE_TERMINATING) {
+        maia_terminate(host);
+      } else if (host->target <= 0 && host->phase != MAIA_PHASE_TERMINATING) {
+        host->phase = MAIA_PHASE_FINISHING;
+      }
     }
     for (nfds_t index = 0U; index < count; index += 1U) {
       const struct pollfd descriptor = descriptors[index];
@@ -1678,29 +1732,45 @@ static int maia_event_loop(maia_host *host) {
           }
         }
       } else if (descriptor.fd == host->terminal_master) {
-        if ((descriptor.revents & (POLLIN | POLLHUP)) != 0 &&
-            maia_read_target_output(host, descriptor.fd,
-                                    MAIA_MESSAGE_STDOUT_DATA) != 0) {
-          return -1;
+        if (((descriptor.revents & (POLLIN | POLLHUP)) != 0 &&
+             maia_read_target_output(host, descriptor.fd,
+                                     MAIA_MESSAGE_STDOUT_DATA) != 0) ||
+            ((descriptor.revents & POLLOUT) != 0 &&
+             host->terminal_master == descriptor.fd &&
+             maia_write_target_input(host) != 0)) {
+          if (!host->parent_lost) {
+            return -1;
+          }
+          maia_close_descriptor(&host->terminal_master);
         }
-        if ((descriptor.revents & POLLOUT) != 0 &&
-            host->terminal_master == descriptor.fd &&
-            maia_write_target_input(host) != 0) {
-          return -1;
+        /* An error with nothing to read or write would wake poll forever. */
+        if (host->terminal_master == descriptor.fd &&
+            (descriptor.revents & (POLLIN | POLLHUP | POLLOUT)) == 0) {
+          maia_close_descriptor(&host->terminal_master);
         }
       } else if (descriptor.fd == host->target_stdout) {
         if (maia_read_target_output(host, descriptor.fd,
                                     MAIA_MESSAGE_STDOUT_DATA) != 0) {
-          return -1;
+          if (!host->parent_lost) {
+            return -1;
+          }
+          maia_close_descriptor(&host->target_stdout);
         }
       } else if (descriptor.fd == host->target_stderr) {
         if (maia_read_target_output(host, descriptor.fd,
                                     MAIA_MESSAGE_STDERR_DATA) != 0) {
-          return -1;
+          if (!host->parent_lost) {
+            return -1;
+          }
+          maia_close_descriptor(&host->target_stderr);
         }
       } else if (descriptor.fd == host->target_stdin &&
                  maia_write_target_input(host) != 0) {
-        return -1;
+        if (!host->parent_lost) {
+          return -1;
+        }
+        host->pending_input_length = 0U;
+        maia_close_descriptor(&host->target_stdin);
       }
     }
     if (host->phase == MAIA_PHASE_STARTING &&
@@ -1712,21 +1782,6 @@ static int maia_event_loop(maia_host *host) {
         host->target_started_milliseconds = maia_monotonic_milliseconds();
         host->next_sample_milliseconds = host->target_started_milliseconds;
         host->phase = MAIA_PHASE_RUNNING;
-      }
-    }
-    if (!host->parent_lost && getppid() != host->parent) {
-      /*
-       * The Node died, even if another process still holds its pipes: take
-       * no more control frames, send nothing, and end the tree.
-       */
-      host->parent_lost = true;
-      control_eof = true;
-      output_eof = true;
-      if (host->target > 0 && host->phase != MAIA_PHASE_FINISHING &&
-          host->phase != MAIA_PHASE_TERMINATING) {
-        maia_terminate(host);
-      } else if (host->target <= 0 && host->phase != MAIA_PHASE_TERMINATING) {
-        host->phase = MAIA_PHASE_FINISHING;
       }
     }
     maia_observe_target_exit(host);
@@ -1782,7 +1837,8 @@ static int maia_prepare_helper(maia_host *host) {
   host->target_stderr = -1;
   host->helper_started_milliseconds = maia_monotonic_milliseconds();
   /* Started by a parent that already died: launchd adopted it. */
-  host->parent = getppid() == 1 ? 0 : getppid();
+  const pid_t parent = getppid();
+  host->parent = parent == 1 ? 0 : parent;
   if (signal(SIGPIPE, SIG_IGN) == SIG_ERR ||
       signal(SIGTERM, SIG_IGN) == SIG_ERR ||
       signal(SIGINT, SIG_IGN) == SIG_ERR ||
