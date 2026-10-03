@@ -118,6 +118,15 @@ export const RUN_LEDGER_FEATURE_OPERATIONS = [
     },
     sdk: { client: "local-node", operation: "showRunLedgerTask" },
   },
+  /**
+   * Dispatch queues a model turn on an executor Session and wakes it, the same
+   * effect as `turn.send`, so it carries the same policy: consequential, with
+   * the native confirmation a person's own client shows (the registry pairs
+   * that with every consequential operation; the coordinator principal is
+   * decided by `projections.coordinator` alone), an uncertain external effect,
+   * command-ID idempotency, a revision guard (task and Session revisions) and
+   * its own receipt. `settle` records bookkeeping alone and stays reversible.
+   */
   {
     method: "run.ledger.task.dispatch",
     nodeHandler: "runLedger",
