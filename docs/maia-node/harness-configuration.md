@@ -208,6 +208,8 @@ filesystem and network restrictions unchanged.
   refuses relative and world-writable entries, missing entries someone else
   could create, paths in the worker's checkout or private temp directory, and
   a `maia` or `node` in a directory the worker or another user can write.
+  Group-writable directories stay trusted, since package managers such as
+  Homebrew install into them; their group is inside the trust boundary.
   Each refusal names the PATH entry or file and the fix. A fixed `/bin/sh`
   command changes to `/`, sets PATH to the canonical directories it checked,
   so the CLI's env-node shebang searches only those whatever PATH the vendor
