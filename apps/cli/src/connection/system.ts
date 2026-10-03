@@ -23,8 +23,6 @@ import {
   commandIdentifier,
 } from "../local-node/index.js";
 
-const SETUP_USAGE =
-  "maia setup [--max-sessions <1..16>] [--yes] [--command-id <id>]";
 class SetupNodeError extends Data.TaggedError("SetupNodeError")<{
   readonly error: ProtocolError;
 }> {}
@@ -107,7 +105,7 @@ export const runConnectionDetect = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    requirePositionals(tokens, 0, "maia connection detect");
+    requirePositionals(tokens, 0);
     const detected: ConnectionDetectResult = yield* required(
       context.dependencies.detectConnections?.({}),
     );
@@ -180,7 +178,7 @@ const readSetup = (tokens: readonly string[]) => {
     new Set(["--command-id", "--max-sessions"]),
     new Set(["--yes"]),
   );
-  requirePositionals(positionals, 0, SETUP_USAGE);
+  requirePositionals(positionals, 0);
   const sessions = options.get("--max-sessions");
   if (sessions !== undefined && !/^(?:[1-9]|1[0-6])$/u.test(sessions))
     throw new CliArgumentError("--max-sessions must be 1 to 16.");

@@ -9,6 +9,8 @@ const MAX_SIGNED_INT_64 = 9_223_372_036_854_775_807n;
 const DEFAULT_PAGE_SIZE = 2;
 
 export type ParsedArguments = {
+  /** `-h` or `--help` appeared before `--`. */
+  readonly help: boolean;
   readonly json: boolean;
   readonly jsonFlagCount: number;
   /** The registered remote Node that `--node` addresses, if any. */
@@ -105,22 +107,61 @@ const extractLeadingOptions = (
   };
 };
 
+const HELP_FLAGS: ReadonlySet<string> = new Set(["-h", "--help"]);
+
+/** Global options may appear anywhere before `--`; the CLI never reads them after it. */
+const optionEnd = (tokens: readonly string[]): number => {
+  const end = tokens.indexOf("--");
+  return end === -1 ? tokens.length : end;
+};
+
+/**
+ * Takes one global option after the command path. A leading one already
+ * taken counts as its single use.
+ */
+export const takeGlobalOption = (
+  tokens: readonly string[],
+  option: LeadingOption,
+  leading: string | undefined,
+): { readonly tokens: readonly string[]; readonly value?: string } => {
+  const end = optionEnd(tokens);
+  const index = tokens.indexOf(option);
+  if (index === -1 || index >= end) {
+    return { tokens, ...(leading === undefined ? {} : { value: leading }) };
+  }
+  if (leading !== undefined || tokens.includes(option, index + 1)) {
+    throw new CliArgumentError(`Option '${option}' may be used only once.`);
+  }
+  const value = readLeadingOption(tokens.slice(index, end), option);
+  return {
+    tokens: [...tokens.slice(0, index), ...tokens.slice(index + 2)],
+    ...(value === undefined ? {} : { value }),
+  };
+};
+
 export const parseArguments = (
   arguments_: readonly string[],
 ): ParsedArguments => {
   if (arguments_[0] === "agent") {
-    return { json: false, jsonFlagCount: 0, tokens: arguments_ };
+    return { help: false, json: false, jsonFlagCount: 0, tokens: arguments_ };
   }
   const extracted = extractLeadingOptions(arguments_);
+  const node = takeGlobalOption(extracted.tokens, "--node", extracted.node);
+  const end = optionEnd(node.tokens);
+  const head = node.tokens.slice(0, end);
   const jsonFlagCount = extracted.tokens.filter(
     (argument) => argument === "--json",
   ).length;
   return {
+    help: head.some((token) => HELP_FLAGS.has(token)),
     json: jsonFlagCount > 0,
     jsonFlagCount,
-    ...(extracted.node === undefined ? {} : { node: extracted.node }),
+    ...(node.value === undefined ? {} : { node: node.value }),
     ...(extracted.profile === undefined ? {} : { profile: extracted.profile }),
-    tokens: extracted.tokens.filter((argument) => argument !== "--json"),
+    tokens: [
+      ...head.filter((token) => !HELP_FLAGS.has(token)),
+      ...node.tokens.slice(end),
+    ].filter((argument) => argument !== "--json"),
   };
 };
 
@@ -204,15 +245,26 @@ export const parseOptions = (
   };
 };
 
+/** The usage error a command reports for wrong positional arguments; the CLI adds the command's usage. */
 export const requirePositionals = (
   positionals: readonly string[],
   count: number,
-  usage: string,
 ): void => {
-  if (positionals.length !== count) {
-    throw new CliArgumentError(`Usage: ${usage}`);
-  }
+  if (positionals.length === count) return;
+  throw new CliArgumentError(
+    count === 0
+      ? "The command takes no positional arguments."
+      : `The command takes ${String(count)} positional argument${count === 1 ? "" : "s"}.`,
+  );
 };
+
+/** A required argument is missing; the CLI adds the command's usage. */
+export const missingArgument = (): CliArgumentError =>
+  new CliArgumentError("A required argument is missing.");
+
+/** A missing or unknown subcommand; the CLI adds the nearest group's usage. */
+export const unknownCommand = (): CliArgumentError =>
+  new CliArgumentError("The command is missing or unknown.");
 
 export const requireNoArguments = (
   tokens: readonly string[],

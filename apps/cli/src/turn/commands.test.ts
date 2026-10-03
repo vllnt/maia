@@ -3,7 +3,6 @@ import test from "node:test";
 
 import * as Effect from "effect/Effect";
 
-import { HELP_FAMILY_NAMES } from "../command-line/index.js";
 import type { CliDependencies, CliIo } from "../index.js";
 import { makeTestCli, unexpected } from "../testing/cli.js";
 
@@ -524,11 +523,6 @@ void test("routes ordinary turn commands to the node boundary", async () => {
       readonly commands: readonly { readonly name: string }[];
     };
   };
-  assert.deepEqual(
-    help.result.commands.map((command) => command.name),
-    [...HELP_FAMILY_NAMES],
-  );
-  assert.equal(help.result.commands.length, 29);
   assert.equal(
     help.result.commands.some((command) => command.name === "turn"),
     true,

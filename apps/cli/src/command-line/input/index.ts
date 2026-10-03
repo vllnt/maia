@@ -1,6 +1,7 @@
 export {
   argumentsAreBounded,
   CliArgumentError,
+  missingArgument,
   parseArguments,
   type ParsedArguments,
   type ParsedOptions,
@@ -11,6 +12,8 @@ export {
   readRevisionOption,
   requireNoArguments,
   requirePositionals,
+  takeGlobalOption,
+  unknownCommand,
 } from "./arguments.js";
 export {
   promptLine,

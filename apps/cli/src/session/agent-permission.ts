@@ -13,6 +13,7 @@ import {
   decodeJsonText,
   parseOptions,
   requirePositionals,
+  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 import type { CliNodeOperations } from "../local-node/index.js";
@@ -35,9 +36,6 @@ export const makeAgentPermissionCliClient = (node: CliNodeOperations) => ({
     ),
 });
 
-const AGENT_PERMISSION_USAGE =
-  "maia session agent-permission <preview|confirm> --input-stdin";
-
 type AgentPermissionStdin = NonNullable<CommandContext["io"]["stdin"]>;
 
 type AgentPermissionInvocation = {
@@ -50,10 +48,9 @@ const requireAgentPermissionInvocation = (
   context: CommandContext,
 ): AgentPermissionInvocation => {
   const [action, ...rest] = tokens;
-  if (action !== "preview" && action !== "confirm")
-    throw new CliArgumentError(`Usage: ${AGENT_PERMISSION_USAGE}`);
+  if (action !== "preview" && action !== "confirm") throw unknownCommand();
   const parsed = parseOptions(rest, new Set(), new Set(["--input-stdin"]));
-  requirePositionals(parsed.positionals, 0, AGENT_PERMISSION_USAGE);
+  requirePositionals(parsed.positionals, 0);
   if (!parsed.flags.has("--input-stdin") || context.io.stdin === undefined)
     throw new CliArgumentError("Bounded JSON '--input-stdin' is required.");
   return { action, stdin: context.io.stdin };

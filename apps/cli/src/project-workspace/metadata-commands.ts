@@ -16,6 +16,7 @@ import {
   recoverStdin,
   reportError,
   requirePositionals,
+  unknownCommand,
   writeSuccess,
 } from "../command-line/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
@@ -28,11 +29,7 @@ const invalidInput = () =>
 
 const readInput = (tokens: readonly string[], context: CommandContext) => {
   const parsed = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
-  requirePositionals(
-    parsed.positionals,
-    0,
-    "maia project <create-preview|create-confirm|rename-preview|rename-confirm> --input-stdin",
-  );
+  requirePositionals(parsed.positionals, 0);
   const stdin = context.io.stdin;
   if (!parsed.flags.has("--input-stdin") || stdin === undefined)
     throw invalidInput();
@@ -146,9 +143,7 @@ const commandProgram = (tokens: readonly string[], context: CommandContext) => {
       },
       context,
     );
-  throw new CliArgumentError(
-    "Usage: maia project <create-preview|create-confirm|rename-preview|rename-confirm> --input-stdin",
-  );
+  throw unknownCommand();
 };
 
 export const runProjectMetadataCommand = (

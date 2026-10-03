@@ -90,6 +90,7 @@ import {
   isApprovalResult,
 } from "../approval/output/index.js";
 import type { CliReceiptListResult } from "../command-receipt/index.js";
+import type { CliHelpResult } from "../command-tree/index.js";
 import {
   type CliConnectionResult,
   formatConnectionResult,
@@ -192,12 +193,6 @@ import type {
 } from "../terminal/output/index.js";
 
 import type {
-  CliHelpFamilyResult,
-  CliHelpIndexResult,
-  CliHelpResult,
-} from "./help.js";
-import { HELP_USAGE } from "./help.js";
-import type {
   BoundedStdinRequest,
   CliArgumentError,
   PromptOptions,
@@ -228,7 +223,7 @@ export type CliIo = {
   readonly stdout: (text: string) => void;
 };
 
-export type { CliHelpResult } from "./help.js";
+export type { CliHelpResult } from "../command-tree/index.js";
 
 export type CliVersionResult = {
   readonly command: "version";
@@ -782,7 +777,13 @@ export type CliSuccessOutput = {
   readonly result: CliSuccessResult;
 };
 
-export type CliErrorOutput = {
+/** Where a usage error points: the command's usage lines and the next thing to run. */
+export type CliUsageHint = {
+  readonly hint: string;
+  readonly usage: readonly string[];
+};
+
+export type CliErrorOutput = Partial<CliUsageHint> & {
   readonly error: ProtocolError;
   readonly ok: false;
   readonly recovery?: CliMutationRecovery;
@@ -795,25 +796,7 @@ type OutputContext = {
 
 type ErrorContext = OutputContext & {
   readonly recovery?: CliMutationRecovery;
-};
-
-const isHelpFamilyResult = (
-  result: CliHelpResult,
-): result is CliHelpFamilyResult => "family" in result;
-
-const formatHumanHelpIndex = (result: CliHelpIndexResult): string => {
-  const commandLines = result.commands
-    .map((command) => `  ${command.name.padEnd(12)}${command.summary}`)
-    .join("\n");
-  return `Maia CLI ${result.version}\n\nUsage:\n  ${HELP_USAGE.join("\n  ")}\n\nCallable commands:\n${commandLines}\n\nCommands use the SDK and the same durable node state.\n`;
-};
-
-const formatHumanHelp = (result: CliHelpResult): string => {
-  if (!isHelpFamilyResult(result)) return formatHumanHelpIndex(result);
-  if (result.usage.length === 0) {
-    return `Maia CLI ${result.version}\n\nNo usage rows for that command family.\n`;
-  }
-  return `Maia CLI ${result.version}\n\nUsage:\n  ${result.usage.map((row) => row.usage).join("\n  ")}\n`;
+  readonly usage?: CliUsageHint;
 };
 
 const processResourceNextStep = (
@@ -1606,7 +1589,7 @@ const formatHumanSuccess = (result: CliSuccessResult): string => {
   if (isProjectGuardResult(result)) return formatProjectGuardResult(result);
   if (isRunLedgerResult(result)) return formatRunLedgerResult(result);
   if (isLoginListResult(result)) return formatLoginList(result);
-  if (result.command === "help") return formatHumanHelp(result);
+  if (result.command === "help") throw new Error("Help writes its own text.");
   if (result.command === "status") {
     if (!isHumanStatusResult(result)) {
       throw new Error("Compact status is JSON-only.");
@@ -1644,30 +1627,36 @@ export const writeSuccess = (
   io.stdout(formatHumanSuccess(result));
 };
 
-const writeError = (
+const formatUsageHint = (
   error: ProtocolError,
-  recovery: CliMutationRecovery | undefined,
-  context: OutputContext,
-): void => {
-  if (context.json) {
+  hint: CliUsageHint | undefined,
+): string => {
+  if (hint !== undefined)
+    return `Usage:\n  ${hint.usage.join("\n  ")}\n${hint.hint}\n`;
+  return error.code === "invalid_argument" ||
+    error.code === "command_not_implemented"
+    ? "Run 'maia --help' for usage.\n"
+    : "";
+};
+
+const writeError = (error: ProtocolError, context: ErrorContext): void => {
+  const { io, json, recovery, usage: hint } = context;
+  if (json) {
     const output: CliErrorOutput = {
       error,
       ok: false,
       ...(recovery === undefined ? {} : { recovery }),
+      ...hint,
     };
-    context.io.stderr(`${JSON.stringify(output)}\n`);
+    io.stderr(`${JSON.stringify(output)}\n`);
     return;
   }
-  const usage =
-    error.code === "invalid_argument" ||
-    error.code === "command_not_implemented"
-      ? "Run 'maia --help' for usage.\n"
-      : "";
+  const usage = formatUsageHint(error, hint);
   const recoveryHint =
     recovery === undefined
       ? ""
       : `Outcome unknown. Recover with:\n  maia receipt show ${recovery.commandId}\n`;
-  context.io.stderr(`maia: ${error.message}\n${recoveryHint}${usage}`);
+  io.stderr(`maia: ${error.message}\n${recoveryHint}${usage}`);
 };
 
 /**
@@ -1695,7 +1684,7 @@ export const reportError = (
   error: ProtocolError,
   context: ErrorContext,
 ): number => {
-  writeError(error, context.recovery, context);
+  writeError(error, context);
   if (
     error.code === "invalid_argument" ||
     error.code === "command_not_implemented"

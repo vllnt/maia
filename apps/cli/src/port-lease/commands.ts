@@ -1,10 +1,10 @@
 import * as Effect from "effect/Effect";
 
 import {
-  CliArgumentError,
   type CliServices,
   type CommandContext,
   type CommandEffect,
+  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
@@ -74,9 +74,6 @@ export const runPortCommand = (
 ): CommandEffect => {
   const [action = "", ...rest] = tokens;
   const selected = actions.get(action);
-  if (selected === undefined)
-    throw new CliArgumentError(
-      "Usage: maia port lease|renew|release|list. Use 'maia help port' for options.",
-    );
+  if (selected === undefined) throw unknownCommand();
   return selected(rest, context);
 };

@@ -12,6 +12,7 @@ import {
   type CommandEffect,
   parseOptions,
   requirePositionals,
+  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 
@@ -48,11 +49,7 @@ const runControllerRequestShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(["--terminal-generation"]));
-    requirePositionals(
-      parsed.positionals,
-      2,
-      "maia terminal controller request show",
-    );
+    requirePositionals(parsed.positionals, 2);
     const terminalId = requiredTerminalId(parsed.positionals);
     const controllerRequestId = parsed.positionals[1];
     if (controllerRequestId === undefined) {
@@ -82,11 +79,7 @@ const runControllerRequest = (
       tokens,
       new Set(["--command-id", "--lease-ms", "--terminal-generation"]),
     );
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia terminal controller request",
-    );
+    requirePositionals(parsed.positionals, 1);
     const terminalId = requiredTerminalId(parsed.positionals);
     const result = yield* context.dependencies.requestTerminalController({
       ...commandId(parsed.options),
@@ -105,7 +98,7 @@ const readControllerAcquireInput = (tokens: readonly string[]) => {
     tokens,
     new Set(["--command-id", "--expected-revision", "--terminal-generation"]),
   );
-  requirePositionals(parsed.positionals, 2, "maia terminal controller acquire");
+  requirePositionals(parsed.positionals, 2);
   const terminalId = requiredTerminalId(parsed.positionals);
   const controllerRequestId = parsed.positionals[1];
   if (controllerRequestId === undefined) {
@@ -156,7 +149,7 @@ const parseTerminalWriteOptions = (tokens: readonly string[]) => {
     optionNames("--input-id", "--input-sequence"),
     new Set(["--input-stdin"]),
   );
-  requirePositionals(parsed.positionals, 1, "maia terminal input write");
+  requirePositionals(parsed.positionals, 1);
   if (!parsed.flags.has("--input-stdin")) {
     throw new CliArgumentError("Option '--input-stdin' is required.");
   }
@@ -188,11 +181,7 @@ const runControllerRelease = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, optionNames());
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia terminal controller release",
-    );
+    requirePositionals(parsed.positionals, 1);
     const terminalId = requiredTerminalId(parsed.positionals);
     const result = yield* context.dependencies.releaseTerminalController({
       ...commandId(parsed.options),
@@ -212,9 +201,7 @@ export const runTerminalControllerCommand = (
   if (subcommand === "acquire") return runControllerAcquire(rest, context);
   if (subcommand === "release") return runControllerRelease(rest, context);
   if (subcommand === "request") return runControllerRequest(rest, context);
-  throw new CliArgumentError(
-    "Usage: maia terminal controller <request|acquire|release>",
-  );
+  throw unknownCommand();
 };
 
 const readTerminalInput = (
@@ -237,7 +224,7 @@ export const runTerminalInputCommand = (
   Effect.gen(function* () {
     const [subcommand, ...rest] = tokens;
     if (subcommand !== "write") {
-      throw new CliArgumentError("Usage: maia terminal input write");
+      throw unknownCommand();
     }
     const scope = readTerminalWriteScope(rest);
     const input = yield* readTerminalInput(context);
@@ -258,7 +245,7 @@ const readTerminalSignalInput = (
   tokens: readonly string[],
 ): Parameters<CommandContext["dependencies"]["signalTerminal"]>[0] => {
   const parsed = parseOptions(tokens, optionNames("--signal"));
-  requirePositionals(parsed.positionals, 1, "maia terminal signal");
+  requirePositionals(parsed.positionals, 1);
   const terminalId = requiredTerminalId(parsed.positionals);
   const signal = parsed.options.get("--signal");
   if (signal !== "hangup" && signal !== "interrupt" && signal !== "terminate") {
@@ -279,7 +266,7 @@ export const runTerminalResize = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, optionNames("--columns", "--rows"));
-    requirePositionals(parsed.positionals, 1, "maia terminal resize");
+    requirePositionals(parsed.positionals, 1);
     const terminalId = requiredTerminalId(parsed.positionals);
     const result = yield* context.dependencies.resizeTerminal({
       ...commandId(parsed.options),
@@ -313,7 +300,7 @@ export const runTerminalClose = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, optionNames());
-    requirePositionals(parsed.positionals, 1, "maia terminal close");
+    requirePositionals(parsed.positionals, 1);
     const terminalId = requiredTerminalId(parsed.positionals);
     const result = yield* context.dependencies.closeTerminal({
       ...commandId(parsed.options),

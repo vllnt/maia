@@ -19,9 +19,11 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  missingArgument,
   parseOptions,
   reportError,
   requirePositionals,
+  unknownCommand,
 } from "../command-line/index.js";
 import {
   type CliNodeEffect,
@@ -32,10 +34,6 @@ import {
 import { checkReachability } from "./reachability.js";
 import { installedText, listText, planText, removedText } from "./text.js";
 
-const ADD_USAGE =
-  "maia node add <host> --release <maia-node.release.json> --node-runtime <node> [--name <name>] [--root <dir>] [--profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--yes] [--command-id <id>]";
-const REMOVE_USAGE =
-  "maia node remove <name> [--purge] [--yes] [--command-id <id>]";
 /** Each request long-polls this long, under the Node API's 5 s deadline. */
 const WAIT_MS = 3500;
 const PROBE_DEADLINE = Duration.minutes(3);
@@ -113,12 +111,11 @@ const readAdd = (tokens: readonly string[]) => {
     ADD_OPTIONS,
     new Set(["--yes"]),
   );
-  requirePositionals(positionals, 1, ADD_USAGE);
+  requirePositionals(positionals, 1);
   const host = positionals[0] ?? "";
   const release = options.get("--release");
   const runtime = options.get("--node-runtime");
-  if (release === undefined || runtime === undefined)
-    throw new CliArgumentError(`Usage: ${ADD_USAGE}`);
+  if (release === undefined || runtime === undefined) throw missingArgument();
   return {
     commandId: options.get("--command-id"),
     parameters: {
@@ -261,7 +258,7 @@ const list = (tokens: readonly string[], context: CommandContext) =>
       new Set(),
       new Set(["--all"]),
     );
-    requirePositionals(positionals, 0, "maia node list [--all]");
+    requirePositionals(positionals, 0);
     const listed = yield* required(
       operation(context.dependencies.listRemoteNodes)({
         includeRemoved: flags.has("--all"),
@@ -290,7 +287,7 @@ const readRemove = (tokens: readonly string[]) => {
     new Set(["--command-id"]),
     new Set(["--purge", "--yes"]),
   );
-  requirePositionals(positionals, 1, REMOVE_USAGE);
+  requirePositionals(positionals, 1);
   return {
     commandId: options.get("--command-id"),
     name: positionals[0] ?? "",
@@ -365,7 +362,7 @@ const route = (tokens: readonly string[], context: CommandContext) => {
   if (action === "add") return add(rest, context);
   if (action === "list") return list(rest, context);
   if (action === "remove") return remove(rest, context);
-  throw new CliArgumentError("Usage: maia node <add|list|remove>");
+  throw unknownCommand();
 };
 
 const failure = (error: unknown): ProtocolError => {

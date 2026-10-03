@@ -16,11 +16,6 @@ import {
 } from "../command-line/index.js";
 import { commandIdentifier } from "../local-node/index.js";
 
-const SHOW_USAGE = "maia project guard show <project-id>";
-const CONFIRM_USAGE = "maia project guard confirm --input-stdin";
-const PREVIEW_USAGE =
-  "maia project guard preview <project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>]";
-
 /** A preview takes all four limits: a confirmed change replaces the whole guard. */
 const LIMIT_OPTIONS = {
   maxDepth: "--max-depth",
@@ -56,7 +51,7 @@ const readLimits = (
 
 export const readGuardShow = (tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, new Set());
-  requirePositionals(parsed.positionals, 1, SHOW_USAGE);
+  requirePositionals(parsed.positionals, 1);
   return Effect.succeed({ projectId: parsed.positionals[0] ?? "" });
 };
 
@@ -70,7 +65,7 @@ export const readGuardPreview = (tokens: readonly string[]) => {
       ...Object.values(LIMIT_OPTIONS),
     ]),
   );
-  requirePositionals(parsed.positionals, 1, PREVIEW_USAGE);
+  requirePositionals(parsed.positionals, 1);
   const expectedRevision = readExpectedRevision(
     parsed.options.get("--expected-revision"),
   );
@@ -98,7 +93,7 @@ export const readGuardConfirm = (
   context: CommandContext,
 ) => {
   const parsed = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
-  requirePositionals(parsed.positionals, 0, CONFIRM_USAGE);
+  requirePositionals(parsed.positionals, 0);
   const stdin = context.io.stdin;
   if (!parsed.flags.has("--input-stdin") || stdin === undefined)
     throw invalidConfirmation();

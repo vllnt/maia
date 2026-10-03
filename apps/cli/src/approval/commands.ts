@@ -8,22 +8,14 @@ import {
   parseOptions,
   reportError,
   requirePositionals,
+  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 import { type CliNodeResult, commandIdentifier } from "../local-node/index.js";
 
 import { type ApprovalCliResult, describeApproval } from "./output/index.js";
 
-const USAGE = {
-  answer:
-    "maia answer <approval-id> (--text <answer> | --option <option-id>) [--command-id <id>]",
-  approvals:
-    "maia approvals list [--session <session-id>] [--all] [--limit <1..50>] | maia approvals show <approval-id>",
-  approve: "maia approve <approval-id> [--for-session] [--command-id <id>]",
-  deny: "maia deny <approval-id> [--reason <text>] [--command-id <id>]",
-} as const;
-
-export type ApprovalVerb = keyof typeof USAGE;
+export type ApprovalVerb = "answer" | "approvals" | "approve" | "deny";
 
 const missing = (name: string) =>
   Effect.die(new Error(`Missing approval client: ${name}.`));
@@ -54,7 +46,7 @@ const runList = (
     new Set(["--limit", "--session"]),
     new Set(["--all"]),
   );
-  requirePositionals(parsed.positionals, 0, USAGE.approvals);
+  requirePositionals(parsed.positionals, 0);
   const session = parsed.options.get("--session");
   const { listApprovals } = context.dependencies;
   if (listApprovals === undefined) return missing("list");
@@ -75,9 +67,8 @@ const runApprovals = (
 ): CommandEffect => {
   const [action = "", ...rest] = tokens;
   if (action === "list") return runList(rest, context);
-  if (action !== "show")
-    throw new CliArgumentError(`Usage: ${USAGE.approvals}.`);
-  requirePositionals(rest, 1, USAGE.approvals);
+  if (action !== "show") throw unknownCommand();
+  requirePositionals(rest, 1);
   const { showApproval } = context.dependencies;
   if (showApproval === undefined) return missing("show");
   return Effect.map(
@@ -118,7 +109,7 @@ const readDecision = (
   const text = options.get("--text");
   const option = options.get("--option");
   if ((text === undefined) === (option === undefined))
-    throw new CliArgumentError(`Usage: ${USAGE.answer}.`);
+    throw new CliArgumentError("Answer with one of '--text' or '--option'.");
   return { answer: text ?? option ?? "", decision: "answer" };
 };
 
@@ -217,7 +208,7 @@ const runDecision = (
     OPTIONS[verb],
     verb === "approve" ? new Set(["--for-session"]) : new Set(),
   );
-  requirePositionals(parsed.positionals, 1, USAGE[verb]);
+  requirePositionals(parsed.positionals, 1);
   const commandId = parsed.options.get("--command-id");
   return decide(context, {
     approvalId: parsed.positionals[0] ?? "",

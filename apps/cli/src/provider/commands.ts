@@ -1,11 +1,11 @@
 import * as Effect from "effect/Effect";
 
 import {
-  CliArgumentError,
   type CommandContext,
   type CommandEffect,
   parseOptions,
   requirePositionals,
+  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 
@@ -15,7 +15,7 @@ const runProviderList = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(parsed.positionals, 0, "maia provider list");
+    requirePositionals(parsed.positionals, 0);
     const operation = context.dependencies.listProviderPools;
     if (operation === undefined)
       return yield* Effect.die(new Error("Missing provider client."));
@@ -42,5 +42,5 @@ export const runProviderCommand = (
 ): CommandEffect => {
   const [subcommand, ...rest] = tokens;
   if (subcommand === "list") return runProviderList(rest, context);
-  throw new CliArgumentError("Usage: maia provider list");
+  throw unknownCommand();
 };

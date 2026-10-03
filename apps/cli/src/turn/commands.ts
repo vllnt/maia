@@ -15,6 +15,7 @@ import {
   parseOptions,
   readExpectedRevision,
   requirePositionals,
+  unknownCommand,
   writeNodeResult,
   writeTurnWaitResult,
 } from "../command-line/index.js";
@@ -48,11 +49,7 @@ const parseTurnSendArguments = (
     new Set(["--command-id", "--expected-revision"]),
     new Set(["--prompt-stdin"]),
   );
-  requirePositionals(
-    parsed.positionals,
-    1,
-    "maia turn send <session-id> --prompt-stdin --expected-revision <revision>",
-  );
+  requirePositionals(parsed.positionals, 1);
   const sessionId = parsed.positionals[0];
   if (sessionId === undefined) {
     throw new CliArgumentError("The session identifier is missing.");
@@ -104,11 +101,7 @@ const parseTurnInterruptArguments = (
     tokens,
     new Set(["--command-id", "--expected-revision"]),
   );
-  requirePositionals(
-    parsed.positionals,
-    1,
-    "maia turn interrupt <turn-id> --expected-revision <revision>",
-  );
+  requirePositionals(parsed.positionals, 1);
   const turnId = parsed.positionals[0];
   if (turnId === undefined) {
     throw new CliArgumentError("The turn identifier is missing.");
@@ -150,7 +143,7 @@ const parseTurnShowArguments = (
     new Set(),
     new Set(["--include-content"]),
   );
-  requirePositionals(parsed.positionals, 1, "maia turn show <turn-id>");
+  requirePositionals(parsed.positionals, 1);
   const includeContent = parsed.flags.has("--include-content");
   if (includeContent && !json) {
     throw new CliArgumentError(
@@ -220,8 +213,6 @@ const runTurnShow = (
     }));
   });
 
-const TURN_WAIT_USAGE =
-  "maia turn wait <turn-id>... [--any] [--timeout <1..86400 seconds>]";
 const DEFAULT_TURN_WAIT_SECONDS = 600;
 const MAX_TURN_WAIT_SECONDS = 86_400;
 
@@ -245,7 +236,9 @@ const parseTurnWaitArguments = (tokens: readonly string[]): WaitTurnsInput => {
     parsed.positionals.length === 0 ||
     parsed.positionals.length > MAX_TURN_WAIT_IDS
   )
-    throw new CliArgumentError(`Usage: ${TURN_WAIT_USAGE}`);
+    throw new CliArgumentError(
+      `Wait for 1 to ${String(MAX_TURN_WAIT_IDS)} turns.`,
+    );
   return {
     mode: parsed.flags.has("--any") ? "any" : "all",
     timeoutMilliseconds:
@@ -276,5 +269,5 @@ export const runTurnCommand = (
   if (subcommand === "send") return runTurnSend(rest, context);
   if (subcommand === "show") return runTurnShow(rest, context);
   if (subcommand === "wait") return runTurnWait(rest, context);
-  throw new CliArgumentError("Usage: maia turn <interrupt|send|show|wait>");
+  throw unknownCommand();
 };

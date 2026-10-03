@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import test from "node:test";
+
+import {
+  CLI_CONTRACT,
+  createHelpTree,
+  createNodeHelp,
+  formatNodeHelp,
+  formatRootHelp,
+  leafExample,
+  usageHint,
+} from "./help.js";
+import { findNode, treeNodes } from "./tree.js";
+
+/** One budget per help page, so a family grows without a new pin. */
+const ROOT_HELP_BUDGET_BYTES = 3200;
+const NODE_HELP_BUDGET_BYTES = 2560;
+/** `maia help --json`: every command, without typed arguments. */
+const TREE_HELP_BUDGET_BYTES = 64 * 1024;
+const ESCAPE = "\u001B";
+
+const encoded = (result: unknown): string =>
+  `${JSON.stringify({ ok: true, result })}\n`;
+
+void test("answers help on every node within one budget, without ANSI escapes", () => {
+  const pages = [
+    formatRootHelp("0.0.0"),
+    encoded(createHelpTree("0.0.0")),
+    ...treeNodes().flatMap((node) => [
+      formatNodeHelp(node),
+      encoded(createNodeHelp("0.0.0", node)),
+    ]),
+  ];
+  assert.equal(
+    pages.some((page) => page.includes(ESCAPE)),
+    false,
+  );
+  assert.ok(
+    Buffer.byteLength(formatRootHelp("0.0.0")) <= ROOT_HELP_BUDGET_BYTES,
+  );
+  assert.ok(
+    Buffer.byteLength(encoded(createHelpTree("0.0.0"))) <=
+      TREE_HELP_BUDGET_BYTES,
+  );
+  assert.deepEqual(
+    treeNodes().flatMap((node) =>
+      [formatNodeHelp(node), encoded(createNodeHelp("0.0.0", node))]
+        .filter((page) => Buffer.byteLength(page) > NODE_HELP_BUDGET_BYTES)
+        .map(() => node.path.join(" ")),
+    ),
+    [],
+  );
+});
+
+void test("gives every leaf an example that runs its own path", () => {
+  assert.deepEqual(
+    treeNodes()
+      .filter((node) => node.forms.length > 0)
+      .filter(
+        (node) =>
+          !` ${leafExample(node) ?? ""} `.includes(` ${node.path.join(" ")} `),
+      )
+      .map((node) => node.path.join(" ")),
+    [],
+  );
+});
+
+void test("prints a leaf's usage, typed arguments, example and operation", () => {
+  const { node } = findNode(["session", "start"]);
+  const text = formatNodeHelp(node);
+  assert.match(
+    text,
+    /^Usage: maia session start <session-id> --expected-revision <revision>/u,
+  );
+  assert.match(text, /--expected-revision <revision> +integer, required/u);
+  assert.match(text, /Example:\n {2}maia --json session start session_1/u);
+  assert.match(text, /Operation: session\.start/u);
+  assert.match(text, /Global options: --json, --profile <name>/u);
+  const json = createNodeHelp("0.0.0", node);
+  assert.equal(json.path, "session start");
+  assert.deepEqual(json.operations, ["session.start"]);
+  assert.equal(
+    json.args?.find((argument) => argument.name === "--wait")?.required,
+    undefined,
+  );
+});
+
+void test("lists a group's children and a leaf's several forms", () => {
+  const session = formatNodeHelp(findNode(["session"]).node);
+  assert.match(session, /^Usage: maia session <command>/u);
+  assert.match(session, /\n {2}relocate +Move a Session/u);
+  const login = createNodeHelp("0.0.0", findNode(["login"]).node);
+  assert.equal(login.forms?.length, 3);
+  assert.deepEqual(
+    login.children?.map((child) => child.name),
+    ["gateway"],
+  );
+});
+
+void test("describes the whole tree once with the stable contract", () => {
+  const tree = createHelpTree("1.2.3");
+  assert.equal(tree.version, "1.2.3");
+  assert.equal(tree.contract, CLI_CONTRACT);
+  assert.deepEqual(
+    tree.contract.exitCodes.map(([code]) => code),
+    [0, 64, 66, 69, 70, 74, 75, 76, 77],
+  );
+  const run = tree.commands.find((command) => command.name === "run");
+  const ledger = run?.children?.find((child) => child.name === "ledger");
+  assert.equal(ledger?.kind, "group");
+  assert.equal(
+    JSON.stringify(tree).includes('"args"'),
+    false,
+    "the whole tree leaves typed arguments to each command's help",
+  );
+});
+
+void test("points a usage error at the nearest command", () => {
+  assert.deepEqual(usageHint(["session", "show"]), {
+    hint: "Example: maia --json session show session_1\nRun 'maia session show --help' for details.",
+    usage: ["maia session show <session-id>"],
+  });
+  assert.deepEqual(usageHint(["project", "nope"]).usage, [
+    "maia project <command>",
+  ]);
+  assert.equal(usageHint(["nope"]).hint, "Run 'maia --help' for details.");
+});

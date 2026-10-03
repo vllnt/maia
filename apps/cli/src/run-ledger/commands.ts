@@ -1,10 +1,11 @@
 import * as Effect from "effect/Effect";
 
 import {
-  CliArgumentError,
+  type CliArgumentError,
   type CliServices,
   type CommandContext,
   type CommandEffect,
+  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
@@ -98,9 +99,6 @@ const actions: ReadonlyMap<string, LedgerAction> = new Map<
   ],
 ]);
 
-const USAGE =
-  "Usage: maia run ledger create|list|task list|task show|task dispatch|task settle. Use 'maia help run' for options.";
-
 /** `maia run ledger ...`: the Run ledger over executor Sessions. */
 export const runLedgerCommand = (
   tokens: readonly string[],
@@ -110,6 +108,6 @@ export const runLedgerCommand = (
   const nested = first === "task" ? actions.get(`task ${second}`) : undefined;
   if (nested !== undefined) return nested(rest, context);
   const direct = first === "task" ? undefined : actions.get(first);
-  if (direct === undefined) throw new CliArgumentError(USAGE);
+  if (direct === undefined) throw unknownCommand();
   return direct(tokens.slice(1), context);
 };

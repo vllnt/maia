@@ -16,6 +16,7 @@ import {
   readExpectedRevision,
   readPageSize,
   requirePositionals,
+  unknownCommand,
   writeDispatchSettleResult,
   writeDispatchShowResult,
   writeInboxAckResult,
@@ -72,11 +73,7 @@ const parseRunCreateScope = (tokens: readonly string[]) => {
     new Set(["--command-id"]),
     new Set(["--graph-stdin"]),
   );
-  requirePositionals(
-    parsed.positionals,
-    2,
-    "maia run create <workspace-id> <terminal-id> --graph-stdin",
-  );
+  requirePositionals(parsed.positionals, 2);
   if (!parsed.flags.has("--graph-stdin")) {
     throw new CliArgumentError("Option '--graph-stdin' is required.");
   }
@@ -137,7 +134,7 @@ const runShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(parsed.positionals, 1, "maia run show <run-id>");
+    requirePositionals(parsed.positionals, 1);
     const runId = parsed.positionals[0];
     if (runId === undefined)
       throw new CliArgumentError("The Run ID is missing.");
@@ -154,7 +151,7 @@ const runList = (
       tokens,
       new Set(["--after", "--limit", "--workspace"]),
     );
-    requirePositionals(parsed.positionals, 0, "maia run list --workspace <id>");
+    requirePositionals(parsed.positionals, 0);
     const workspaceId = parsed.options.get("--workspace");
     if (workspaceId === undefined) {
       throw new CliArgumentError("Option '--workspace' is required.");
@@ -183,7 +180,7 @@ const runTaskList = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-    requirePositionals(parsed.positionals, 1, "maia run task list <run-id>");
+    requirePositionals(parsed.positionals, 1);
     const runId = parsed.positionals[0];
     if (runId === undefined)
       throw new CliArgumentError("The Run ID is missing.");
@@ -201,11 +198,7 @@ const runTaskShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(
-      parsed.positionals,
-      2,
-      "maia run task show <run-id> <task-id>",
-    );
+    requirePositionals(parsed.positionals, 2);
     const [runId, taskId] = parsed.positionals;
     if (runId === undefined || taskId === undefined) {
       throw new CliArgumentError("The Task show scope is incomplete.");
@@ -235,7 +228,7 @@ const inboxCheck = (
       tokens,
       new Set(["--coordinator-epoch", "--limit", "--owner", "--owner-id"]),
     );
-    requirePositionals(parsed.positionals, 1, "maia run inbox check <run-id>");
+    requirePositionals(parsed.positionals, 1);
     const runId = parsed.positionals[0];
     if (runId === undefined)
       throw new CliArgumentError("The Run ID is missing.");
@@ -267,7 +260,7 @@ const inboxAck = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, inboxAckOptions);
-    requirePositionals(parsed.positionals, 1, "maia run inbox ack <run-id>");
+    requirePositionals(parsed.positionals, 1);
     const runId = parsed.positionals[0];
     if (runId === undefined)
       throw new CliArgumentError("The Run ID is missing.");
@@ -291,10 +284,9 @@ const questionScopeOptions = [
 
 const runDispatchIdentifiers = (
   parsed: Parsed,
-  usage: string,
   label: "Dispatch" | "Question",
 ) => {
-  requirePositionals(parsed.positionals, 2, usage);
+  requirePositionals(parsed.positionals, 2);
   const [runId, dispatchId] = parsed.positionals;
   if (runId === undefined || dispatchId === undefined) {
     throw new CliArgumentError(`The ${label} scope is incomplete.`);
@@ -302,8 +294,8 @@ const runDispatchIdentifiers = (
   return { dispatchId, runId } as const;
 };
 
-const questionIdentifiers = (parsed: Parsed, usage: string) => {
-  requirePositionals(parsed.positionals, 3, usage);
+const questionIdentifiers = (parsed: Parsed) => {
+  requirePositionals(parsed.positionals, 3);
   const [runId, dispatchId, questionId] = parsed.positionals;
   if (
     runId === undefined ||
@@ -321,11 +313,7 @@ const parseQuestionOpen = (tokens: readonly string[]) => {
     new Set([...questionScopeOptions, "--subject"]),
     new Set(["--body-stdin"]),
   );
-  const identifiers = runDispatchIdentifiers(
-    parsed,
-    "maia run question open <run-id> <dispatch-id>",
-    "Question",
-  );
+  const identifiers = runDispatchIdentifiers(parsed, "Question");
   if (!parsed.flags.has("--body-stdin")) {
     throw new CliArgumentError("Option '--body-stdin' is required.");
   }
@@ -372,10 +360,7 @@ const parseQuestionReply = (tokens: readonly string[]) => {
     new Set([...questionScopeOptions, "--expected-question-revision"]),
     new Set(["--answer-stdin"]),
   );
-  const identifiers = questionIdentifiers(
-    parsed,
-    "maia run question reply <run-id> <dispatch-id> <question-id>",
-  );
+  const identifiers = questionIdentifiers(parsed);
   if (!parsed.flags.has("--answer-stdin")) {
     throw new CliArgumentError("Option '--answer-stdin' is required.");
   }
@@ -426,10 +411,7 @@ const questionCancel = (
       tokens,
       new Set([...questionScopeOptions, "--expected-question-revision"]),
     );
-    const { dispatchId, questionId, runId } = questionIdentifiers(
-      parsed,
-      "maia run question cancel <run-id> <dispatch-id> <question-id>",
-    );
+    const { dispatchId, questionId, runId } = questionIdentifiers(parsed);
     const result = yield* context.dependencies.cancelRunQuestion({
       ...questionScope(parsed, runId, dispatchId),
       expectedQuestionRevision: revision(
@@ -447,11 +429,7 @@ const runDispatchShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia run dispatch show <run-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const runId = parsed.positionals[0];
     if (runId === undefined)
       throw new CliArgumentError("The Run ID is missing.");
@@ -465,11 +443,7 @@ const dispatchSettle = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(questionScopeOptions));
-    const { dispatchId, runId } = runDispatchIdentifiers(
-      parsed,
-      "maia run dispatch settle-terminal <run-id> <dispatch-id>",
-      "Dispatch",
-    );
+    const { dispatchId, runId } = runDispatchIdentifiers(parsed, "Dispatch");
     const result = yield* context.dependencies.settleRunDispatchTerminal(
       questionScope(parsed, runId, dispatchId),
     );
@@ -483,9 +457,7 @@ const runDispatchCommand = (
 ): CommandEffect => {
   if (nested === "show") return runDispatchShow(tokens, context);
   if (nested === "settle-terminal") return dispatchSettle(tokens, context);
-  throw new CliArgumentError(
-    "Usage: maia run <create|list|show|task list|task show|inbox check|inbox ack|question open|question reply|question cancel|dispatch show|dispatch settle-terminal>",
-  );
+  throw unknownCommand();
 };
 
 export const runOrchestrationCommand = (
@@ -513,7 +485,5 @@ export const runOrchestrationCommand = (
   if (subcommand === "dispatch") {
     return runDispatchCommand(nested, rest, context);
   }
-  throw new CliArgumentError(
-    "Usage: maia run <create|list|show|task list|task show|inbox check|inbox ack|question open|question reply|question cancel|dispatch show|dispatch settle-terminal>",
-  );
+  throw unknownCommand();
 };

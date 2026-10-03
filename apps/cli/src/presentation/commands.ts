@@ -16,6 +16,7 @@ import {
   reportError,
   requireNoArguments,
   requirePositionals,
+  unknownCommand,
   writeSuccess,
 } from "../command-line/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
@@ -25,11 +26,7 @@ import type { PresentationResult } from "./output/index.js";
 const invalidInput = () => new CliArgumentError("Invalid presentation input.");
 const readPresentationOptions = (tokens: readonly string[]) => {
   const value = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
-  requirePositionals(
-    value.positionals,
-    0,
-    "maia presentation <directory|projects|sessions> --input-stdin",
-  );
+  requirePositionals(value.positionals, 0);
   return value;
 };
 const writeResponse = (
@@ -144,11 +141,7 @@ const commandProgram = (tokens: readonly string[], context: CommandContext) =>
         operation: context.dependencies.showSessionList,
         schema: presentationSessionListParametersSchema,
       });
-    return yield* Effect.fail(
-      new CliArgumentError(
-        "Usage: maia presentation <catalog|directory --input-stdin|projects --input-stdin|sessions --input-stdin>",
-      ),
-    );
+    return yield* Effect.fail(unknownCommand());
   });
 
 export const runPresentationCommand = (

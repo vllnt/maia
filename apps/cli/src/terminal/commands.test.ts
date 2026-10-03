@@ -911,7 +911,7 @@ void test("rejects invalid terminal metadata before consuming stdin", async () =
     capture.stderr.join(""),
     /The terminal input metadata is invalid\./u,
   );
-  assert.match(capture.stderr.join(""), /Usage: maia terminal close/u);
+  assert.match(capture.stderr.join(""), /"usage":\["maia terminal close/u);
 });
 
 void test("enforces viewport and lease caps and rejects unexposed methods", async () => {

@@ -14,18 +14,6 @@ import {
 } from "../command-line/index.js";
 import { commandIdentifier } from "../local-node/index.js";
 
-export const RUN_LEDGER_USAGE = {
-  create:
-    "maia run ledger create <workspace-id> --graph-stdin [--command-id <id>]",
-  dispatch:
-    "maia run ledger task dispatch <run-id> <task-id> --session <session-id> --expected-task-revision <revision> --expected-session-revision <revision> [--command-id <id>]",
-  list: "maia run ledger list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]",
-  settle:
-    "maia run ledger task settle <run-id> <task-id> --session <session-id> --outcome <succeeded|failed> --expected-task-revision <revision> --evidence-stdin [--turn <turn-id>] [--command-id <id>]",
-  show: "maia run ledger task show <run-id> <task-id>",
-  tasks: "maia run ledger task list <run-id> [--ready]",
-} as const;
-
 /** The parsed input with its command ID first: the caller's, or a fresh one. */
 const withCommandId = <TInput extends object>(
   options: ReadonlyMap<string, string>,
@@ -86,7 +74,7 @@ export const readLedgerCreate = (
     new Set(["--command-id"]),
     new Set(["--graph-stdin"]),
   );
-  requirePositionals(parsed.positionals, 1, RUN_LEDGER_USAGE.create);
+  requirePositionals(parsed.positionals, 1);
   if (!parsed.flags.has("--graph-stdin"))
     throw new CliArgumentError("Option '--graph-stdin' is required.");
   return Effect.flatMap(readTasks(context), (tasks) =>
@@ -102,7 +90,7 @@ export const readLedgerList = (tokens: readonly string[]) => {
     tokens,
     new Set(["--after", "--limit", "--workspace"]),
   );
-  requirePositionals(parsed.positionals, 0, RUN_LEDGER_USAGE.list);
+  requirePositionals(parsed.positionals, 0);
   const afterCursor = parsed.options.get("--after");
   return Effect.succeed({
     limit: readPageSize(parsed.options.get("--limit")),
@@ -113,7 +101,7 @@ export const readLedgerList = (tokens: readonly string[]) => {
 
 export const readLedgerTasks = (tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, new Set(), new Set(["--ready"]));
-  requirePositionals(parsed.positionals, 1, RUN_LEDGER_USAGE.tasks);
+  requirePositionals(parsed.positionals, 1);
   return Effect.succeed({
     runId: parsed.positionals[0] ?? "",
     ...(parsed.flags.has("--ready") ? { ready: true as const } : {}),
@@ -122,7 +110,7 @@ export const readLedgerTasks = (tokens: readonly string[]) => {
 
 export const readLedgerShow = (tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, new Set());
-  requirePositionals(parsed.positionals, 2, RUN_LEDGER_USAGE.show);
+  requirePositionals(parsed.positionals, 2);
   return Effect.succeed({
     runId: parsed.positionals[0] ?? "",
     taskId: parsed.positionals[1] ?? "",
@@ -139,7 +127,7 @@ export const readLedgerDispatch = (tokens: readonly string[]) => {
       "--session",
     ]),
   );
-  requirePositionals(parsed.positionals, 2, RUN_LEDGER_USAGE.dispatch);
+  requirePositionals(parsed.positionals, 2);
   return withCommandId(parsed.options, {
     expectedSessionRevision: readRevisionOption(
       parsed.options.get("--expected-session-revision"),
@@ -190,7 +178,7 @@ export const readLedgerSettle = (
     ]),
     new Set(["--evidence-stdin"]),
   );
-  requirePositionals(parsed.positionals, 2, RUN_LEDGER_USAGE.settle);
+  requirePositionals(parsed.positionals, 2);
   if (!parsed.flags.has("--evidence-stdin"))
     throw new CliArgumentError("Option '--evidence-stdin' is required.");
   const fields = settleFields(parsed);

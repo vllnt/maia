@@ -28,6 +28,7 @@ import {
   readExpectedRevision,
   readPageSize,
   requirePositionals,
+  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 
@@ -46,7 +47,6 @@ import {
 } from "./create-tasks.js";
 import { runSessionRelocateCommand } from "./relocate-commands.js";
 
-const SESSION_CREATE_USAGE = "maia session create <workspace-id>";
 const SESSION_CREATE_OPTIONS = new Set([
   "--base",
   "--command-id",
@@ -101,7 +101,7 @@ const readSessionCreateOptions = (
   tokens: readonly string[],
 ): CreateSessionInput => {
   const parsed = parseOptions(tokens, SESSION_CREATE_OPTIONS);
-  requirePositionals(parsed.positionals, 1, SESSION_CREATE_USAGE);
+  requirePositionals(parsed.positionals, 1);
   const workspaceId = parsed.positionals[0];
   if (workspaceId === undefined) {
     throw new CliArgumentError("The workspace identifier is missing.");
@@ -315,11 +315,7 @@ const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
     new Set(["--after", "--limit", "--project", "--state"]),
     new Set(["--all", "--attention"]),
   );
-  requirePositionals(
-    parsed.positionals,
-    0,
-    "maia session list (--project <id> | --all)",
-  );
+  requirePositionals(parsed.positionals, 0);
   const projectId = parsed.options.get("--project");
   if ((projectId === undefined) === !parsed.flags.has("--all"))
     throw new CliArgumentError("Use one of '--project' or '--all'.");
@@ -353,7 +349,7 @@ const runSessionShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(parsed.positionals, 1, "maia session show <session-id>");
+    requirePositionals(parsed.positionals, 1);
     const sessionId = parsed.positionals[0];
     if (sessionId === undefined) {
       throw new CliArgumentError("The session identifier is missing.");
@@ -393,11 +389,7 @@ const parseSessionLifecycle = (
     new Set(["--command-id", "--expected-revision"]),
     flags,
   );
-  requirePositionals(
-    parsed.positionals,
-    1,
-    `maia session ${verb} <session-id> --expected-revision <revision>`,
-  );
+  requirePositionals(parsed.positionals, 1);
   return { flags: parsed.flags, input: readLifecycleInput(parsed) };
 };
 
@@ -495,11 +487,7 @@ const runSessionEvents = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia session events <session-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const sessionId = parsed.positionals[0];
     if (sessionId === undefined) {
       throw new CliArgumentError("The session identifier is missing.");
@@ -514,9 +502,6 @@ const runSessionEvents = (
       result: value,
     }));
   });
-
-const SESSION_OBSERVE_USAGE =
-  "maia session observe [<session-id>...] [--stall-after <seconds>]";
 
 const readStallAfter = (value: string | undefined): number | undefined => {
   if (value === undefined) return;
@@ -539,7 +524,9 @@ const runSessionObserve = (
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(["--stall-after"]));
     if (parsed.positionals.length > MAX_SESSION_OBSERVE_IDS)
-      throw new CliArgumentError(`Usage: ${SESSION_OBSERVE_USAGE}`);
+      throw new CliArgumentError(
+        `Observe at most ${String(MAX_SESSION_OBSERVE_IDS)} Sessions.`,
+      );
     const stallAfterSeconds = readStallAfter(
       parsed.options.get("--stall-after"),
     );
@@ -604,11 +591,7 @@ const parseSessionMessageSend = (tokens: readonly string[]) => {
     new Set(["--command-id", "--subject"]),
     new Set(["--attached", "--body-stdin"]),
   );
-  requirePositionals(
-    parsed.positionals,
-    1,
-    "maia session message send <recipient-session-id> --attached --subject <text> --body-stdin",
-  );
+  requirePositionals(parsed.positionals, 1);
   requireAttachedFlag(parsed.flags);
   if (!parsed.flags.has("--body-stdin"))
     throw new CliArgumentError("Option '--body-stdin' is required.");
@@ -670,11 +653,7 @@ const parseSessionInboxCheck = (tokens: readonly string[]) => {
     new Set(["--limit"]),
     new Set(["--attached"]),
   );
-  requirePositionals(
-    parsed.positionals,
-    0,
-    "maia session inbox check --attached",
-  );
+  requirePositionals(parsed.positionals, 0);
   requireAttachedFlag(parsed.flags);
   const limit = parsed.options.get("--limit");
   return {
@@ -723,11 +702,7 @@ const parseSessionInboxAck = (tokens: readonly string[]) => {
     new Set(["--command-id", "--expected-mailbox-revision"]),
     new Set(["--attached"]),
   );
-  requirePositionals(
-    parsed.positionals,
-    1,
-    "maia session inbox ack <delivery-id> --attached --expected-mailbox-revision <revision>",
-  );
+  requirePositionals(parsed.positionals, 1);
   requireAttachedFlag(parsed.flags);
   const deliveryId = parsed.positionals[0];
   if (deliveryId === undefined)
@@ -766,7 +741,7 @@ const runSessionInbox = (
   const [subcommand, ...rest] = tokens;
   if (subcommand === "ack") return runSessionInboxAck(rest, context);
   if (subcommand === "check") return runSessionInboxCheck(rest, context);
-  throw new CliArgumentError("Usage: maia session inbox <check|ack>");
+  throw unknownCommand();
 };
 
 const runSessionMessage = (
@@ -775,7 +750,7 @@ const runSessionMessage = (
 ): CommandEffect => {
   const [subcommand, ...rest] = tokens;
   if (subcommand === "send") return runSessionMessageSend(rest, context);
-  throw new CliArgumentError("Usage: maia session message send");
+  throw unknownCommand();
 };
 
 const DISCOVERY_SUBCOMMANDS = ["adopt", "adopt-confirm", "history"] as const;
@@ -784,9 +759,6 @@ const isDiscoverySubcommand = (
   value: string | undefined,
 ): value is (typeof DISCOVERY_SUBCOMMANDS)[number] =>
   new Set<string | undefined>(DISCOVERY_SUBCOMMANDS).has(value);
-
-const SESSION_USAGE =
-  "Usage: maia session <adopt|adopt-confirm|archive|attach|create|diff|events|history|inbox|list|message|observe|resume|show|start|stop>";
 
 /** History and adoption load with their first use, like a command family. */
 const runSessionDiscovery = (
@@ -834,6 +806,6 @@ export const runSessionCommand = (
     );
   }
   const run = SESSION_SUBCOMMANDS.get(subcommand);
-  if (run === undefined) throw new CliArgumentError(SESSION_USAGE);
+  if (run === undefined) throw unknownCommand();
   return run(rest, context);
 };

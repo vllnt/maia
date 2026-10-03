@@ -27,11 +27,7 @@ const parseInput = (text: string): Effect.Effect<unknown, CliArgumentError> =>
     : decodeJsonText(text, invalidInteractionInput);
 const requireStdin = (tokens: readonly string[], context: CommandContext) => {
   const parsed = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
-  requirePositionals(
-    parsed.positionals,
-    0,
-    "maia interaction <create|respond|cancel> --input-stdin",
-  );
+  requirePositionals(parsed.positionals, 0);
   if (!parsed.flags.has("--input-stdin") || context.io.stdin === undefined)
     throw invalidInteractionInput();
   return context.io.stdin;
@@ -56,11 +52,7 @@ export const readInteractionList = (tokens: readonly string[]) => {
     tokens,
     new Set(["--after", "--limit", "--status"]),
   );
-  requirePositionals(
-    parsed.positionals,
-    2,
-    "maia interaction list <project-id> <session-id> [--status <status>] [--limit <1..100>] [--after <cursor>]",
-  );
+  requirePositionals(parsed.positionals, 2);
   const afterCursor = parsed.options.get("--after");
   const lifecycleStatus = parsed.options.get("--status");
   return {
@@ -73,10 +65,6 @@ export const readInteractionList = (tokens: readonly string[]) => {
 };
 export const readInteractionShow = (tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, new Set());
-  requirePositionals(
-    parsed.positionals,
-    1,
-    "maia interaction show <interaction-id>",
-  );
+  requirePositionals(parsed.positionals, 1);
   return { interactionId: parsed.positionals[0] };
 };

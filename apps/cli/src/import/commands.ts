@@ -5,6 +5,7 @@ import {
   type CommandContext,
   type CommandEffect,
   reportError,
+  unknownCommand,
 } from "../command-line/index.js";
 import type { CliNodeResult } from "../local-node/index.js";
 
@@ -88,7 +89,7 @@ export const runImportCommand = (
   const [action, ...rest] = tokens;
   const program = Effect.suspend(() => {
     if (action === "scan") return runScan(rest, context);
-    return Effect.fail(new CliArgumentError("Usage: maia import scan"));
+    return Effect.fail(unknownCommand());
   });
   return program.pipe(Effect.catch(failed(context)));
 };

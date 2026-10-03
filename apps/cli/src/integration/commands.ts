@@ -7,15 +7,13 @@ import {
   parseOptions,
   reportError,
   requirePositionals,
+  unknownCommand,
   writeIntegrationApplyResult,
   writeIntegrationPlanResult,
   writeIntegrationRemoveResult,
   writeIntegrationStatusResult,
 } from "../command-line/index.js";
 import { commandIdentifier } from "../local-node/index.js";
-
-const INTEGRATION_USAGE =
-  "maia integration <codex|claude-code> <plan|status|apply <plan-id>|remove> [--command-id <id>]";
 
 type Vendor = "claude-code" | "codex";
 type Dependencies = CommandContext["dependencies"];
@@ -77,7 +75,7 @@ const missingClient = (context: CommandContext): number =>
 
 const readCommandId = (tokens: readonly string[], positionals: number) => {
   const parsed = parseOptions(tokens, new Set(["--command-id"]));
-  requirePositionals(parsed.positionals, positionals, INTEGRATION_USAGE);
+  requirePositionals(parsed.positionals, positionals);
   return {
     commandId: parsed.options.get("--command-id"),
     positionals: parsed.positionals,
@@ -90,11 +88,7 @@ const runReads = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    requirePositionals(
-      parseOptions(rest, new Set()).positionals,
-      0,
-      INTEGRATION_USAGE,
-    );
+    requirePositionals(parseOptions(rest, new Set()).positionals, 0);
     const operations = vendorOperations(context.dependencies, input.vendor, "");
     if (input.action === "plan")
       return operations.plan === undefined
@@ -113,7 +107,8 @@ const runApply = (
   Effect.gen(function* () {
     const parsed = readCommandId(rest, 1);
     const planId = parsed.positionals[0];
-    if (planId === undefined) throw new CliArgumentError(INTEGRATION_USAGE);
+    if (planId === undefined)
+      throw new CliArgumentError("The plan ID is missing.");
     const commandId = yield* commandIdentifier(parsed.commandId);
     const { apply } = vendorOperations(context.dependencies, vendor, commandId);
     return apply === undefined
@@ -154,10 +149,10 @@ export const runIntegrationCommand = (
   context: CommandContext,
 ): CommandEffect => {
   const [vendor, action, ...rest] = tokens;
-  if (!isVendor(vendor)) throw new CliArgumentError(INTEGRATION_USAGE);
+  if (!isVendor(vendor)) throw unknownCommand();
   if (action === "plan" || action === "status")
     return runReads({ action, vendor }, rest, context);
   if (action === "apply" || action === "remove")
     return runMutations({ action, vendor }, rest, context);
-  throw new CliArgumentError(INTEGRATION_USAGE);
+  throw unknownCommand();
 };

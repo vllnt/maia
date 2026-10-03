@@ -1,10 +1,11 @@
 import * as Effect from "effect/Effect";
 
 import {
-  CliArgumentError,
+  type CliArgumentError,
   type CliServices,
   type CommandContext,
   type CommandEffect,
+  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
@@ -54,7 +55,5 @@ export const runProjectGuardCommand = (
       readGuardConfirm(rest, context),
       context,
     );
-  throw new CliArgumentError(
-    "Usage: maia project guard show|preview|confirm. Use 'maia help project' for options.",
-  );
+  throw unknownCommand();
 };

@@ -11,10 +11,6 @@ import {
   writeNodeResult,
 } from "../command-line/index.js";
 
-const DIFF_USAGE = "maia session diff <session-id> [--stat]";
-const ARCHIVE_USAGE =
-  "maia session archive <session-id> --expected-revision <revision>";
-
 const requireSessionId = (positionals: readonly string[]): string => {
   const sessionId = positionals[0];
   if (sessionId === undefined)
@@ -29,7 +25,7 @@ export const runSessionDiff = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(), new Set(["--stat"]));
-    requirePositionals(parsed.positionals, 1, DIFF_USAGE);
+    requirePositionals(parsed.positionals, 1);
     const { diffSession } = context.dependencies;
     if (diffSession === undefined)
       throw new CliArgumentError("Session diff is unavailable.");
@@ -65,7 +61,7 @@ export const runSessionArchive = (
       tokens,
       new Set(["--command-id", "--expected-revision"]),
     );
-    requirePositionals(parsed.positionals, 1, ARCHIVE_USAGE);
+    requirePositionals(parsed.positionals, 1);
     const { archiveSession } = context.dependencies;
     if (archiveSession === undefined)
       throw new CliArgumentError("Session archive is unavailable.");

@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import {
   CliArgumentError,
   type CommandContext,
+  missingArgument,
   parseOptions,
   recoverStdin,
   requirePositionals,
@@ -18,9 +19,6 @@ import {
   redactConnectionResult,
 } from "../connection/index.js";
 import { newCliIdentifier } from "../local-node/index.js";
-
-export const GATEWAY_LOGIN_USAGE =
-  "maia login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>] [--command-id <id>]";
 
 type GatewayLoginInput = {
   readonly baseUrl: string;
@@ -51,7 +49,7 @@ export const readGatewayLogin = (
     new Set(["--base-url", "--command-id", "--max-sessions", "--name"]),
     new Set(["--api-key-stdin"]),
   );
-  requirePositionals(parsed.positionals, 1, GATEWAY_LOGIN_USAGE);
+  requirePositionals(parsed.positionals, 1);
   const commandId = parsed.options.get("--command-id");
   const name = parsed.options.get("--name");
   const baseUrl = parsed.options.get("--base-url");
@@ -61,7 +59,7 @@ export const readGatewayLogin = (
     baseUrl === undefined ||
     !parsed.flags.has("--api-key-stdin")
   )
-    throw new CliArgumentError(`Usage: ${GATEWAY_LOGIN_USAGE}`);
+    throw missingArgument();
   if (/\/v1\/?$/u.test(baseUrl))
     throw new CliArgumentError(
       "Leave '/v1' out of '--base-url'; Maia adds it for each request.",

@@ -13,22 +13,11 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 
-import {
-  AGENT_HELP_USAGE,
-  createHelpIndex,
-  HELP_USAGE,
-  LOGIN_HELP_USAGE,
-  MCP_HELP_USAGE,
-  parseArguments,
-  RECOVERY_HELP_USAGE,
-  reportError,
-} from "../command-line/index.js";
+import { parseArguments, reportError } from "../command-line/index.js";
+import { createHelpTree, createTreeDigest } from "../command-tree/index.js";
 import { type CliIo, makeCli } from "../index.js";
 import { makeTestCli, runTestCli } from "../testing/cli.js";
-import {
-  CLI_NODE_OPERATION_INVENTORY,
-  CLI_NODE_OPERATION_USAGE,
-} from "../testing/node-operation-registry.js";
+import { CLI_NODE_OPERATION_INVENTORY } from "../testing/node-operation-registry.js";
 import {
   absentNodeConnector,
   scriptedDependencies,
@@ -44,7 +33,7 @@ const CLI_INDEX_DECLARATION_PATHS = [
   "../../dist/cli/cli.d.ts",
 ].map((path) => fileURLToPath(new URL(path, import.meta.url)));
 const CLI_INDEX_MODULE_URL = new URL("../../dist/index.js", import.meta.url);
-const PROCESS_MAX_BUFFER_BYTES = 65_536;
+const PROCESS_MAX_BUFFER_BYTES = 131_072;
 const PROCESS_TIMEOUT_MS = 5000;
 
 const createIo = () => {
@@ -66,8 +55,14 @@ void test("prints truthful human help when no command is provided", async () => 
   const capture = createIo();
 
   assert.equal(await runTestCli([], "0.0.0", capture.io), 0);
-  assert.match(capture.stdout.join(""), /status\s+Inspect Maia node/u);
-  assert.match(capture.stdout.join(""), /same durable node state/u);
+  assert.match(
+    capture.stdout.join(""),
+    /status\s+Show whether the Node is ready/u,
+  );
+  assert.match(
+    capture.stdout.join(""),
+    /'maia help --json' describes every command/u,
+  );
   assert.deepEqual(capture.stderr, []);
 });
 
@@ -81,7 +76,7 @@ void test("prints stable JSON help and version results", async () => {
   );
   assert.deepEqual(JSON.parse(helpCapture.stdout.join("")), {
     ok: true,
-    result: createHelpIndex("0.0.0"),
+    result: createHelpTree("0.0.0"),
   });
   assert.equal(
     "usage" in JSON.parse(helpCapture.stdout.join("")).result,
@@ -170,18 +165,7 @@ void test("keeps built help exhaustive with the public protocol and SDK registri
     };
   };
   assert.equal(output.result.usage, undefined);
-  assert.deepEqual(HELP_USAGE, [
-    ...AGENT_HELP_USAGE,
-    ...CLI_NODE_OPERATION_USAGE,
-    "maia [--json] version",
-    ...RECOVERY_HELP_USAGE,
-    ...MCP_HELP_USAGE,
-    ...LOGIN_HELP_USAGE,
-  ]);
-  assert.equal(
-    output.result.registryDigest,
-    createHelpIndex("0.0.0").registryDigest,
-  );
+  assert.equal(output.result.registryDigest, createTreeDigest());
 });
 
 void test("rejects unknown options, duplicate flags, and extra arguments", async () => {
@@ -247,7 +231,7 @@ void test("validates a leading Node profile without consuming command or Agent t
   );
   assert.equal(
     await runTestCli(["--profile", "one", "help"], "0.0.0", help.io),
-    64,
+    0,
   );
   assert.equal(
     await runTestCli(["--profile", "one", "version"], "0.0.0", version.io),
@@ -266,6 +250,7 @@ void test("validates a leading Node profile without consuming command or Agent t
       "execution_profile_01",
     ]),
     {
+      help: false,
       json: false,
       jsonFlagCount: 0,
       profile: "runtime-a",
@@ -315,6 +300,101 @@ void test("validates a leading Node profile without consuming command or Agent t
   assert.match(prefixedAgent.stderr.join(""), /Node-backed commands/u);
 });
 
+void test("reads global options and help anywhere before --", async () => {
+  assert.deepEqual(
+    parseArguments([
+      "session",
+      "show",
+      "s1",
+      "--node",
+      "box-1",
+      "-h",
+      "--",
+      "-h",
+    ]),
+    {
+      help: true,
+      json: false,
+      jsonFlagCount: 0,
+      node: "box-1",
+      tokens: ["session", "show", "s1", "--", "-h"],
+    },
+  );
+  assert.throws(
+    () => parseArguments(["--node", "box-1", "status", "--node", "box-2"]),
+    /Option '--node' may be used only once\./u,
+  );
+  const profiles: (string | undefined)[] = [];
+  const cli = makeTestCli((profile, remote) => {
+    profiles.push(profile);
+    return scriptedDependencies(absentNodeConnector)(profile, remote);
+  });
+  await cli(
+    ["status", "--profile", "runtime-b", "--json"],
+    "0.0.0",
+    createIo().io,
+  );
+  assert.deepEqual(profiles, ["runtime-b"]);
+
+  const leaf = createIo();
+  assert.equal(
+    await runTestCli(
+      ["session", "show", "session_1", "--help"],
+      "0.0.0",
+      leaf.io,
+    ),
+    0,
+  );
+  assert.match(leaf.stdout.join(""), /^Usage: maia session show <session-id>/u);
+  const group = createIo();
+  assert.equal(
+    await runTestCli(["--json", "session", "-h"], "0.0.0", group.io),
+    0,
+  );
+  const groupHelp = JSON.parse(group.stdout.join("")) as {
+    readonly result: {
+      readonly children: readonly { readonly name: string }[];
+      readonly path: string;
+    };
+  };
+  assert.equal(groupHelp.result.path, "session");
+  assert.ok(groupHelp.result.children.some((child) => child.name === "show"));
+
+  const unknownChild = createIo();
+  assert.equal(
+    await runTestCli(
+      ["session", "nope", "--help", "--json"],
+      "0.0.0",
+      unknownChild.io,
+    ),
+    64,
+  );
+  assert.deepEqual(JSON.parse(unknownChild.stderr.join("")).usage, [
+    "maia session <command>",
+  ]);
+  assert.equal(
+    await runTestCli(
+      ["help", "session", "show", "extra"],
+      "0.0.0",
+      createIo().io,
+    ),
+    64,
+  );
+  const missing = createIo();
+  assert.equal(
+    await runTestCli(["--json", "session", "show"], "0.0.0", missing.io),
+    64,
+  );
+  const failure = JSON.parse(missing.stderr.join("")) as {
+    readonly error: { readonly code: string };
+    readonly hint: string;
+    readonly usage: readonly string[];
+  };
+  assert.equal(failure.error.code, "invalid_argument");
+  assert.deepEqual(failure.usage, ["maia session show <session-id>"]);
+  assert.match(failure.hint, /Run 'maia session show --help' for details\./u);
+});
+
 void test("executes the built maia binary for version and errors", () => {
   const version = spawnSync(
     process.execPath,
@@ -354,7 +434,7 @@ void test("executes the built maia binary for version and errors", () => {
   });
   assert.equal(turn.error, undefined);
   assert.equal(turn.status, 64);
-  assert.match(turn.stderr, /maia turn <interrupt\|send\|show\|wait>/u);
+  assert.match(turn.stderr, /maia turn <command>/u);
 });
 
 void test("built turn interruption reports unavailable for an empty runtime root", () =>
@@ -407,10 +487,7 @@ void test("ordinary runCli exposes the release-disabled turn grammar", async () 
   const capture = createIo();
 
   assert.equal(await runTestCli(["turn"], "0.0.0", capture.io), 64);
-  assert.match(
-    capture.stderr.join(""),
-    /maia turn <interrupt\|send\|show\|wait>/u,
-  );
+  assert.match(capture.stderr.join(""), /maia turn <command>/u);
 });
 
 void test("keeps concrete default wiring out of the published index", async () => {

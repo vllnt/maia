@@ -5,6 +5,7 @@ import {
   type CommandContext,
   type CommandEffect,
   requireNoArguments,
+  unknownCommand,
   writeCurrentContextResult,
 } from "../command-line/index.js";
 
@@ -14,7 +15,7 @@ export const runContextCommand = (
 ): CommandEffect => {
   const [subcommand, ...rest] = tokens;
   if (subcommand !== "show") {
-    throw new CliArgumentError("Usage: maia context show");
+    throw unknownCommand();
   }
   const attached = rest.length === 1 && rest[0] === "--attached";
   if (!attached) requireNoArguments(rest, "Context show");

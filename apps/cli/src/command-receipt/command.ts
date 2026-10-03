@@ -10,14 +10,11 @@ import {
   type CommandEffect,
   parseOptions,
   requirePositionals,
+  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 
 import { projectReceiptListResult } from "./compact-list.js";
-
-const RECEIPT_LIST_USAGE =
-  "maia [--json] receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]";
-const RECEIPT_SHOW_USAGE = "maia receipt show <command-id>";
 
 const readReceiptListPageSize = (value: string | undefined): number => {
   if (value === undefined) return DEFAULT_RECEIPT_LIST_PAGE_SIZE;
@@ -52,7 +49,7 @@ const readReceiptListParameters = (
       "--until",
     ]),
   );
-  requirePositionals(parsed.positionals, 0, RECEIPT_LIST_USAGE);
+  requirePositionals(parsed.positionals, 0);
   return {
     limit: readReceiptListPageSize(parsed.options.get("--limit")),
     ...optionalListFilter(parsed.options, "--actor", "actor"),
@@ -80,7 +77,7 @@ const runReceiptShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(parsed.positionals, 1, RECEIPT_SHOW_USAGE);
+    requirePositionals(parsed.positionals, 1);
     const commandId = parsed.positionals[0];
     if (commandId === undefined) {
       throw new CliArgumentError("The command identifier is missing.");
@@ -100,7 +97,5 @@ export const runReceiptCommand = (
     const [subcommand, ...rest] = tokens;
     if (subcommand === "list") return yield* runReceiptList(rest, context);
     if (subcommand === "show") return yield* runReceiptShow(rest, context);
-    throw new CliArgumentError(
-      `Usage: ${RECEIPT_LIST_USAGE} | ${RECEIPT_SHOW_USAGE}`,
-    );
+    throw unknownCommand();
   });

@@ -10,11 +10,11 @@ import {
   type CliIo,
   type CommandContext,
   type CommandEffect,
-  createHelpResult,
   parseArguments,
   type ParsedArguments,
   reportError,
   requireNoArguments,
+  takeGlobalOption,
   writeNodeResult,
   writeSuccess,
 } from "../command-line/index.js";
@@ -28,15 +28,14 @@ import type {
 export type {
   CliDependencies,
   CliErrorOutput,
-  CliHelpResult,
   CliIo,
   CliStatusResult,
   CliSuccessOutput,
   CliSuccessResult,
   CliVersionResult,
 } from "../command-line/index.js";
+export type { CliHelpResult } from "../command-tree/index.js";
 
-const HELP_ALIASES = new Set(["help", "--help", "-h"]);
 const VERSION_ALIASES = new Set(["version", "--version", "-v"]);
 
 const createArgumentError = (message: string): ProtocolError => ({
@@ -55,16 +54,6 @@ type PlainCommand = (
   tokens: readonly string[],
   context: CommandContext,
 ) => Effect.Effect<number, CliArgumentError>;
-
-const runHelpCommand: PlainCommand = (rest, context) =>
-  Effect.sync(() => {
-    writeSuccess(
-      createHelpResult(context.version, rest),
-      context.json,
-      context.io,
-    );
-    return 0;
-  });
 
 const runVersionCommand: PlainCommand = (rest, context) =>
   Effect.sync(() => {
@@ -231,6 +220,16 @@ const PRODUCT_COMMANDS = {
   ),
 } as const;
 
+/** Every root command this CLI dispatches; `recovery` and `agent` also start in the bootstrap. */
+export const CLI_COMMAND_NAMES: readonly string[] = [
+  "help",
+  "monitor",
+  "recovery",
+  "status",
+  "version",
+  ...Object.keys(PRODUCT_COMMANDS),
+];
+
 /**
  * Runs a command with the CLI's services, which load with the first such
  * command: `help` and `--version` never load them.
@@ -243,9 +242,7 @@ const withCliServices = (
   );
 
 const runCommand: PlainCommand = (tokens, context) => {
-  const [command, ...rest] = tokens;
-  if (command === undefined || HELP_ALIASES.has(command))
-    return runHelpCommand(rest, context);
+  const [command = "", ...rest] = tokens;
   if (VERSION_ALIASES.has(command)) return runVersionCommand(rest, context);
   if (command === "status") return withCliServices(runStatus(rest, context));
   if (command === "monitor")
@@ -414,29 +411,42 @@ const commandContext = (
 
 type ErrorContext = { readonly io: CliIo; readonly json: boolean };
 
-/** A usage error reports invalid_argument (exit 64); anything else, internal_error (70). */
-const reportFailure = (error: unknown, context: ErrorContext): number =>
+const loadCommandTree = () => import("../command-tree/index.js");
+
+/**
+ * A usage error reports invalid_argument (exit 64) with the nearest
+ * command's usage; anything else, internal_error (70).
+ */
+const reportFailure = (
+  error: unknown,
+  context: ErrorContext,
+  tokens: readonly string[],
+): Effect.Effect<number> =>
   error instanceof CliArgumentError
-    ? reportError(createArgumentError(error.message), context)
-    : reportError(
-        {
-          code: "internal_error",
-          message: "Maia CLI command failed.",
-          retryable: false,
-        },
-        context,
+    ? Effect.map(Effect.promise(loadCommandTree), (tree) =>
+        reportError(createArgumentError(error.message), {
+          ...context,
+          usage: tree.usageHint(tokens),
+        }),
+      )
+    : Effect.sync(() =>
+        reportError(
+          {
+            code: "internal_error",
+            message: "Maia CLI command failed.",
+            retryable: false,
+          },
+          context,
+        ),
       );
 
-/** Runs one parsed command; a thrown CliArgumentError joins the typed channel. */
-const runInvocation = (
-  input: CliInvocation,
-  parsed: ParsedArguments,
-  scope?: Scope.Scope,
-): Effect.Effect<number> => {
-  const errorContext = { io: input.io, json: parsed.json };
-  return Effect.suspend(() =>
-    runCommand(parsed.tokens, commandContext(input, parsed, scope)),
-  ).pipe(
+/** Reports a failed invocation; a thrown CliArgumentError is a usage error. */
+const reportFailures = (
+  effect: Effect.Effect<number, CliArgumentError>,
+  context: ErrorContext,
+  tokens: readonly string[],
+): Effect.Effect<number> =>
+  effect.pipe(
     Effect.catchDefect((defect) =>
       defect instanceof CliArgumentError
         ? Effect.fail(defect)
@@ -445,9 +455,85 @@ const runInvocation = (
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause)
         ? Effect.interrupt
-        : Effect.sync(() => reportFailure(Cause.squash(cause), errorContext)),
+        : reportFailure(Cause.squash(cause), context, tokens),
     ),
   );
+
+/**
+ * `--profile` after the command path is the global option unless that
+ * command takes its own `--profile`; `maia agent` reads its own arguments.
+ */
+const resolveTrailingProfile = (
+  parsed: ParsedArguments,
+): Effect.Effect<ParsedArguments> => {
+  const end = parsed.tokens.indexOf("--");
+  const head = end === -1 ? parsed.tokens : parsed.tokens.slice(0, end);
+  if (parsed.tokens[0] === "agent" || !head.includes("--profile"))
+    return Effect.succeed(parsed);
+  return Effect.map(Effect.promise(loadCommandTree), (tree) => {
+    const { node } = tree.findNode(parsed.tokens);
+    const owned = node.forms.some((form) =>
+      tree
+        .parseUsage(form.usage)
+        .args.some((argument) => argument.name === "--profile"),
+    );
+    if (owned) return parsed;
+    const taken = takeGlobalOption(parsed.tokens, "--profile", parsed.profile);
+    return {
+      ...parsed,
+      ...(taken.value === undefined ? {} : { profile: taken.value }),
+      tokens: taken.tokens,
+    };
+  });
+};
+
+const isHelpInvocation = (parsed: ParsedArguments): boolean =>
+  parsed.help || parsed.tokens[0] === undefined || parsed.tokens[0] === "help";
+
+/**
+ * Help for the root or one command: `help <path>` names the whole path;
+ * `<path> --help` may keep a leaf's arguments. Help never reaches a Node.
+ */
+const runHelp = (
+  input: CliInvocation,
+  parsed: ParsedArguments,
+): Effect.Effect<number> =>
+  Effect.map(Effect.promise(loadCommandTree), (tree) => {
+    const strict = parsed.tokens[0] === "help";
+    const path = strict ? parsed.tokens.slice(1) : parsed.tokens;
+    const { consumed, node } = tree.findNode(path);
+    if (consumed < path.length && (strict || node.forms.length === 0))
+      throw new CliArgumentError("Help does not include that command.");
+    if (parsed.json) {
+      writeSuccess(
+        node.path.length === 0
+          ? tree.createHelpTree(input.version)
+          : tree.createNodeHelp(input.version, node),
+        true,
+        input.io,
+      );
+    } else {
+      input.io.stdout(
+        node.path.length === 0
+          ? tree.formatRootHelp(input.version)
+          : tree.formatNodeHelp(node),
+      );
+    }
+    return 0;
+  });
+
+const runParsed = (
+  input: CliInvocation,
+  parsed: ParsedArguments,
+): Effect.Effect<number, CliArgumentError> => {
+  if (isHelpInvocation(parsed)) return runHelp(input, parsed);
+  const run = (scope?: Scope.Scope) =>
+    Effect.suspend(() =>
+      runCommand(parsed.tokens, commandContext(input, parsed, scope)),
+    );
+  return parsed.node === undefined
+    ? run()
+    : Effect.scoped(Effect.flatMap(Effect.scope, run));
 };
 
 const executeCli = (input: CliInvocation): Effect.Effect<number> =>
@@ -455,13 +541,13 @@ const executeCli = (input: CliInvocation): Effect.Effect<number> =>
     const invocation = parseInvocation(input);
     if (!invocation.ok) return Effect.succeed(invocation.exitCode);
     const { parsed } = invocation;
-    return parsed.node === undefined
-      ? runInvocation(input, parsed)
-      : Effect.scoped(
-          Effect.flatMap(Effect.scope, (scope) =>
-            runInvocation(input, parsed, scope),
-          ),
-        );
+    return reportFailures(
+      Effect.flatMap(resolveTrailingProfile(parsed), (resolved) =>
+        runParsed(input, resolved),
+      ),
+      { io: input.io, json: parsed.json },
+      parsed.tokens,
+    );
   });
 
 /** The CLI over a dependency binding: one Effect per invocation, failing never. */

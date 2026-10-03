@@ -19,6 +19,7 @@ import {
   recoverStdin,
   reportError,
   requirePositionals,
+  unknownCommand,
   writeSuccess,
 } from "../command-line/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
@@ -32,11 +33,7 @@ const invalidInput = () =>
 
 const readInput = (tokens: readonly string[], context: CommandContext) => {
   const parsed = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
-  requirePositionals(
-    parsed.positionals,
-    0,
-    "maia container <create-preview|create-confirm|rename-preview|rename-confirm> --input-stdin",
-  );
+  requirePositionals(parsed.positionals, 0);
   const stdin = context.io.stdin;
   if (!parsed.flags.has("--input-stdin") || stdin === undefined)
     throw invalidInput();
@@ -48,11 +45,7 @@ const readInput = (tokens: readonly string[], context: CommandContext) => {
 
 const readPage = (action: "list" | "show", tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-  requirePositionals(
-    parsed.positionals,
-    action === "list" ? 0 : 1,
-    `maia container ${action}${action === "show" ? " <container-id>" : ""}`,
-  );
+  requirePositionals(parsed.positionals, action === "list" ? 0 : 1);
   const afterCursor = parsed.options.get("--after");
   return {
     ...(afterCursor === undefined ? {} : { afterCursor }),
@@ -186,9 +179,7 @@ const commandProgram = (tokens: readonly string[], context: CommandContext) => {
       },
       context,
     );
-  throw new CliArgumentError(
-    "Usage: maia container <list|show|create-preview|create-confirm|rename-preview|rename-confirm>",
-  );
+  throw unknownCommand();
 };
 
 export const runContainerCommand = (

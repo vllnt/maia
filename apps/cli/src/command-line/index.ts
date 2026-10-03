@@ -5,19 +5,9 @@ export {
   type CommandEffect,
 } from "./context.js";
 export {
-  AGENT_HELP_USAGE,
-  createHelpIndex,
-  createHelpResult,
-  HELP_FAMILY_NAMES,
-  HELP_USAGE,
-  LOGIN_HELP_USAGE,
-  MCP_HELP_USAGE,
-  parseHelpFamily,
-  RECOVERY_HELP_USAGE,
-} from "./help.js";
-export {
   argumentsAreBounded,
   CliArgumentError,
+  missingArgument,
   parseArguments,
   type ParsedArguments,
   type ParsedOptions,
@@ -30,11 +20,12 @@ export {
   recoverStdin,
   requireNoArguments,
   requirePositionals,
+  takeGlobalOption,
+  unknownCommand,
 } from "./input/index.js";
 export { decodeJsonText } from "./json.js";
 export {
   type CliErrorOutput,
-  type CliHelpResult,
   type CliIo,
   type CliStatusResult,
   type CliSuccessOutput,

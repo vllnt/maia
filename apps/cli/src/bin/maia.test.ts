@@ -6,13 +6,7 @@ import { relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import {
-  CliArgumentError,
-  createHelpIndex,
-  HELP_FAMILY_NAMES,
-  HELP_USAGE,
-  parseHelpFamily,
-} from "../command-line/index.js";
+import { commandTree } from "../command-tree/index.js";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const GUIDANCE_ROOT = fileURLToPath(new URL("../../guidance", import.meta.url));
@@ -204,7 +198,7 @@ const DEFERRED_EFFECT_MODULES =
   /\/effect\/dist\/(?:Schema|Stream|Stdio)\.js$|\/platform-node-shared\/dist\/NodeStdio\.js$/u;
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
-const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
+const HELP_PROCESS_MAX_BUFFER_BYTES = 131_072;
 const HELP_PROCESS_TIMEOUT_MS = 5000;
 const FORBIDDEN_PACK_FRAGMENTS = [
   "registry-lock.json",
@@ -317,15 +311,6 @@ const readPackInventory = (): PackInventory => {
   assert.equal(typeof inventory.entryCount, "number");
   assert.equal(Array.isArray(inventory.files), true);
   return inventory;
-};
-
-const rejectAbsentHelpFamily = (family: string): string => {
-  try {
-    parseHelpFamily([family]);
-    return "accepted";
-  } catch (error) {
-    return error instanceof CliArgumentError ? error.message : "other";
-  }
 };
 
 void test("locks published SKILL.md copies to the HPS0 fixture digests", () => {
@@ -448,9 +433,12 @@ void test("keeps Node clients off the startup and help paths", () => {
     readonly inputs: BundleInputs;
   };
   const startup = [...staticClosure(inputs, "src/bin/maia.ts")];
-  const help = [...staticClosure(inputs, "src/index.ts")];
+  const help = [
+    ...staticClosure(inputs, "src/index.ts"),
+    ...staticClosure(inputs, "src/command-tree/index.ts"),
+  ];
   assert.ok(startup.includes("src/command-line/input/stdin.ts"));
-  assert.ok(help.includes("src/command-line/help.ts"));
+  assert.ok(help.includes("src/command-tree/tree.ts"));
   assert.deepEqual([...startup, ...help].filter(isNodeOperationModule), []);
   assert.deepEqual(
     startup.filter(
@@ -465,33 +453,14 @@ void test("keeps Node clients off the startup and help paths", () => {
   );
 });
 
-void test("freezes help without a skill or guidance family", () => {
-  const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 165);
+void test("keeps skill and guidance out of the built command tree", () => {
+  const names = commandTree().children.map((command) => command.name);
   assert.deepEqual(
-    ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
+    names.filter((name) =>
+      (ABSENT_HELP_FAMILIES as readonly string[]).includes(name),
+    ),
     [],
   );
-  const index = createHelpIndex("0.0.0");
-  assert.deepEqual(
-    index.commands.map((command) => command.name),
-    [...HELP_FAMILY_NAMES],
-  );
-  assert.equal(
-    index.commands.reduce(
-      (total, command) =>
-        total + command.implementedUsageCount + command.candidateUsageCount,
-      0,
-    ),
-    165,
-  );
-  assert.deepEqual(
-    ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),
-    ABSENT_HELP_FAMILIES.map(
-      () => "Help does not include that command family.",
-    ),
-  );
-
   const built = spawnSync(process.execPath, [CLI_BIN_PATH, "help", "--json"], {
     encoding: "utf8",
     maxBuffer: HELP_PROCESS_MAX_BUFFER_BYTES,
@@ -504,12 +473,24 @@ void test("freezes help without a skill or guidance family", () => {
       readonly commands: readonly { readonly name: string }[];
     };
   };
-  const names = parsed.result.commands.map((command) => command.name);
   assert.deepEqual(
-    names.filter((name) =>
-      (ABSENT_HELP_FAMILIES as readonly string[]).includes(name),
-    ),
-    [],
+    parsed.result.commands.map((command) => command.name),
+    names,
   );
-  assert.deepEqual(names, [...HELP_FAMILY_NAMES]);
+  ABSENT_HELP_FAMILIES.forEach((family) => {
+    const absent = spawnSync(
+      process.execPath,
+      [CLI_BIN_PATH, "--json", "help", family],
+      {
+        encoding: "utf8",
+        maxBuffer: HELP_PROCESS_MAX_BUFFER_BYTES,
+        timeout: HELP_PROCESS_TIMEOUT_MS,
+      },
+    );
+    assert.equal(absent.status, 64);
+    assert.equal(
+      JSON.parse(absent.stderr).error.message,
+      "Help does not include that command.",
+    );
+  });
 });

@@ -12,6 +12,7 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  missingArgument,
   type ParsedOptions,
   parseOptions,
   readCursor,
@@ -19,6 +20,7 @@ import {
   readPageSize,
   readRevisionOption,
   requirePositionals,
+  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 import { runProjectGuardCommand } from "../project-guard/index.js";
@@ -31,9 +33,6 @@ import type {
   SelectWorkspaceInput,
 } from "./client.js";
 import { runProjectMetadataCommand } from "./metadata-commands.js";
-
-const WORKSPACE_REPOSITORY_ADD_USAGE =
-  "maia [--json] workspace repo add <workspace-id> <repository> --expected-revision <revision> [--name <name>] [--command-id <id>]";
 
 const summarizeProjectRegistration = (result: ProjectRegisterResult) => ({
   checkoutId: result.checkout.id,
@@ -61,7 +60,7 @@ const runProjectAdd = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(["--command-id", "--name"]));
-    requirePositionals(parsed.positionals, 1, "maia project add <repository>");
+    requirePositionals(parsed.positionals, 1);
     const path = parsed.positionals[0];
     if (path === undefined) {
       throw new CliArgumentError("The repository path is missing.");
@@ -85,7 +84,7 @@ const runProjectList = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-    requirePositionals(parsed.positionals, 0, "maia project list");
+    requirePositionals(parsed.positionals, 0);
     const result = yield* context.dependencies.listProjects({
       afterCursor: readCursor(parsed.options.get("--after")),
       limit: readPageSize(parsed.options.get("--limit")),
@@ -102,7 +101,7 @@ const runProjectShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(parsed.positionals, 1, "maia project show <project-id>");
+    requirePositionals(parsed.positionals, 1);
     const projectId = parsed.positionals[0];
     if (projectId === undefined) {
       throw new CliArgumentError("The project identifier is missing.");
@@ -138,11 +137,7 @@ const parseProjectContextRecord = (tokens: readonly string[]) => {
     new Set(["--command-id"]),
     new Set(["--body-stdin"]),
   );
-  requirePositionals(
-    parsed.positionals,
-    1,
-    "maia project context record <project-id> --body-stdin",
-  );
+  requirePositionals(parsed.positionals, 1);
   if (!parsed.flags.has("--body-stdin"))
     throw new CliArgumentError("Option '--body-stdin' is required.");
   const projectId = parsed.positionals[0];
@@ -178,11 +173,7 @@ const runProjectContextList = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia project context list <project-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const projectId = parsed.positionals[0];
     if (projectId === undefined) {
       throw new CliArgumentError("The project identifier is missing.");
@@ -204,11 +195,7 @@ const runProjectContextShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia project context show <note-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const noteId = parsed.positionals[0];
     if (noteId === undefined) {
       throw new CliArgumentError(
@@ -230,7 +217,7 @@ const runProjectContextCommand = (
   if (action === "record") return runProjectContextRecord(rest, context);
   if (action === "list") return runProjectContextList(rest, context);
   if (action === "show") return runProjectContextShow(rest, context);
-  throw new CliArgumentError("Usage: maia project context <record|list|show>");
+  throw unknownCommand();
 };
 
 export const runProjectCommand = (
@@ -250,9 +237,7 @@ export const runProjectCommand = (
   if (subcommand === "guard") return runProjectGuardCommand(rest, context);
   if (subcommand === "list") return runProjectList(rest, context);
   if (subcommand === "show") return runProjectShow(rest, context);
-  throw new CliArgumentError(
-    "Usage: maia project <add|context|guard|list|show|create-preview|create-confirm|rename-preview|rename-confirm>",
-  );
+  throw unknownCommand();
 };
 
 const runExecutionCatalog = (
@@ -261,7 +246,7 @@ const runExecutionCatalog = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(parsed.positionals, 0, "maia execution catalog");
+    requirePositionals(parsed.positionals, 0);
     const operation = context.dependencies.readExecutionCatalog;
     if (operation === undefined) throw new Error("Missing execution client.");
     const result = yield* operation();
@@ -271,19 +256,16 @@ const runExecutionCatalog = (
     }));
   });
 
-const EXECUTION_FILE_READ_USAGE =
-  "maia execution file read <instance-id> <relative-path> --expected-revision <revision> [--command-id <id>]";
-
 /** The file-read arguments; the revision stays raw until the call reads it. */
 const parseExecutionFileRead = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id", "--expected-revision"]),
   );
-  requirePositionals(parsed.positionals, 2, EXECUTION_FILE_READ_USAGE);
+  requirePositionals(parsed.positionals, 2);
   const [instanceId, relativePath] = parsed.positionals;
   if (instanceId === undefined || relativePath === undefined) {
-    throw new CliArgumentError(`Usage: ${EXECUTION_FILE_READ_USAGE}`);
+    throw missingArgument();
   }
   return {
     commandId: parsed.options.get("--command-id"),
@@ -315,24 +297,20 @@ const runExecutionFileRead = (
     }));
   });
 
-const EXECUTION_COMMAND_RUN_USAGE =
-  "maia execution command run <instance-id> --expected-revision <revision> [--command-id <id>] -- <absolute-executable> [arguments...]";
-
 const readExecutionCommandRun = (
   tokens: readonly string[],
 ): RunExecutionCommandInput => {
   const separator = tokens.indexOf("--");
-  if (separator < 0)
-    throw new CliArgumentError(`Usage: ${EXECUTION_COMMAND_RUN_USAGE}`);
+  if (separator < 0) throw missingArgument();
   const parsed = parseOptions(
     tokens.slice(0, separator),
     new Set(["--command-id", "--expected-revision"]),
   );
-  requirePositionals(parsed.positionals, 1, EXECUTION_COMMAND_RUN_USAGE);
+  requirePositionals(parsed.positionals, 1);
   const [instanceId] = parsed.positionals;
   const [executable, ...argv] = tokens.slice(separator + 1);
   if (instanceId === undefined || executable === undefined) {
-    throw new CliArgumentError(`Usage: ${EXECUTION_COMMAND_RUN_USAGE}`);
+    throw missingArgument();
   }
   const commandId = parsed.options.get("--command-id");
   return {
@@ -384,11 +362,7 @@ const attemptPlacementCreateOptions = new Set([
 
 const readSessionPlacementCreate = (tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, sessionPlacementCreateOptions);
-  requirePositionals(
-    parsed.positionals,
-    2,
-    "maia execution placement create session <session-id> <instance-id>",
-  );
+  requirePositionals(parsed.positionals, 2);
   const [sessionId, instanceId] = parsed.positionals;
   if (sessionId === undefined || instanceId === undefined)
     throw new CliArgumentError("The Session placement identity is incomplete.");
@@ -432,11 +406,7 @@ const readAttemptPlacementIdentity = (positionals: readonly string[]) => {
 
 const readAttemptPlacementCreate = (tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, attemptPlacementCreateOptions);
-  requirePositionals(
-    parsed.positionals,
-    4,
-    "maia execution placement create attempt <run-id> <task-id> <attempt-id> <instance-id>",
-  );
+  requirePositionals(parsed.positionals, 4);
   const identity = readAttemptPlacementIdentity(parsed.positionals);
   const commandId = parsed.options.get("--command-id");
   return {
@@ -489,11 +459,7 @@ const runExecutionPlacementShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(
-      parsed.positionals,
-      2,
-      "maia execution placement show <session|attempt> <owner-id>",
-    );
+    requirePositionals(parsed.positionals, 2);
     const [kind, ownerId] = parsed.positionals;
     if ((kind !== "session" && kind !== "attempt") || ownerId === undefined)
       throw new CliArgumentError("The placement lookup identity is invalid.");
@@ -513,7 +479,7 @@ const runExecutionPlacement = (
   const [operation, ...rest] = tokens;
   if (operation === "create") return runExecutionPlacementCreate(rest, context);
   if (operation === "show") return runExecutionPlacementShow(rest, context);
-  throw new CliArgumentError("Usage: maia execution placement <create|show>");
+  throw unknownCommand();
 };
 
 const worktreeCommandId = (parsed: ParsedOptions) => {
@@ -522,20 +488,18 @@ const worktreeCommandId = (parsed: ParsedOptions) => {
 };
 
 const readExecutionWorktreeCreate = (tokens: readonly string[]) => {
-  const usage =
-    "maia execution worktree create <project-id> <repository-id> <base-revision> --expected-project-revision <revision> [--command-id <id>]";
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id", "--expected-project-revision"]),
   );
-  requirePositionals(parsed.positionals, 3, usage);
+  requirePositionals(parsed.positionals, 3);
   const [projectId, repositoryId, baseRevision] = parsed.positionals;
   if (
     projectId === undefined ||
     repositoryId === undefined ||
     baseRevision === undefined
   )
-    throw new CliArgumentError(`Usage: ${usage}`);
+    throw missingArgument();
   return {
     baseRevision,
     expectedProjectRevision: readRevisionOption(
@@ -564,20 +528,18 @@ const runExecutionWorktreeCreate = (
   });
 
 const readExecutionWorktreeImport = (tokens: readonly string[]) => {
-  const usage =
-    "maia execution worktree import <project-id> <repository-id> <root-path> --expected-project-revision <revision> [--command-id <id>]";
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id", "--expected-project-revision"]),
   );
-  requirePositionals(parsed.positionals, 3, usage);
+  requirePositionals(parsed.positionals, 3);
   const [projectId, repositoryId, rootPath] = parsed.positionals;
   if (
     projectId === undefined ||
     repositoryId === undefined ||
     rootPath === undefined
   )
-    throw new CliArgumentError(`Usage: ${usage}`);
+    throw missingArgument();
   return {
     expectedProjectRevision: readRevisionOption(
       parsed.options.get("--expected-project-revision"),
@@ -611,11 +573,7 @@ const runExecutionWorktreeStatus = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia execution worktree status <workspace-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const workspaceId = parsed.positionals[0];
     if (workspaceId === undefined)
       throw new CliArgumentError("Workspace missing.");
@@ -629,15 +587,13 @@ const runExecutionWorktreeStatus = (
   });
 
 const readExecutionWorktreeReconcile = (tokens: readonly string[]) => {
-  const usage =
-    "maia execution worktree reconcile <operation-id> --expected-operation-revision <revision> [--command-id <id>]";
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id", "--expected-operation-revision"]),
   );
-  requirePositionals(parsed.positionals, 1, usage);
+  requirePositionals(parsed.positionals, 1);
   const operationId = parsed.positionals[0];
-  if (operationId === undefined) throw new CliArgumentError(`Usage: ${usage}`);
+  if (operationId === undefined) throw missingArgument();
   return {
     expectedOperationRevision: readRevisionOption(
       parsed.options.get("--expected-operation-revision"),
@@ -668,11 +624,7 @@ const runExecutionWorktreeRemovePlan = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia execution worktree remove plan <workspace-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const workspaceId = parsed.positionals[0];
     if (workspaceId === undefined)
       throw new CliArgumentError("Workspace missing.");
@@ -686,13 +638,11 @@ const runExecutionWorktreeRemovePlan = (
   });
 
 const readExecutionWorktreeRemove = (tokens: readonly string[]) => {
-  const usage =
-    "maia execution worktree remove apply <workspace-id> <plan-id> --plan-digest <digest> --expected-workspace-revision <revision> [--command-id <id>]";
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id", "--expected-workspace-revision", "--plan-digest"]),
   );
-  requirePositionals(parsed.positionals, 2, usage);
+  requirePositionals(parsed.positionals, 2);
   const [workspaceId, planId] = parsed.positionals;
   const planDigest = parsed.options.get("--plan-digest");
   if (
@@ -700,7 +650,7 @@ const readExecutionWorktreeRemove = (tokens: readonly string[]) => {
     planId === undefined ||
     planDigest === undefined
   )
-    throw new CliArgumentError(`Usage: ${usage}`);
+    throw missingArgument();
   return {
     expectedWorkspaceRevision: readRevisionOption(
       parsed.options.get("--expected-workspace-revision"),
@@ -736,9 +686,7 @@ const runExecutionWorktreeRemove = (
     return runExecutionWorktreeRemovePlan(rest, context);
   if (operation === "apply")
     return runExecutionWorktreeRemoveApply(rest, context);
-  throw new CliArgumentError(
-    "Usage: maia execution worktree remove <plan|apply>",
-  );
+  throw unknownCommand();
 };
 
 const runExecutionWorktree = (
@@ -752,9 +700,7 @@ const runExecutionWorktree = (
   if (operation === "reconcile")
     return runExecutionWorktreeReconcile(rest, context);
   if (operation === "remove") return runExecutionWorktreeRemove(rest, context);
-  throw new CliArgumentError(
-    "Usage: maia execution worktree <create|import|status|reconcile|remove>",
-  );
+  throw unknownCommand();
 };
 
 const runExecutionCheckpointShow = (
@@ -763,11 +709,7 @@ const runExecutionCheckpointShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia execution checkpoint show <checkpoint-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const checkpointId = parsed.positionals[0];
     if (checkpointId === undefined)
       throw new CliArgumentError("Checkpoint missing.");
@@ -785,15 +727,13 @@ const runExecutionCheckpointCreate = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const usage =
-      "maia execution checkpoint create <instance-id> --expected-instance-revision <revision> [--command-id <id>]";
     const parsed = parseOptions(
       tokens,
       new Set(["--command-id", "--expected-instance-revision"]),
     );
-    requirePositionals(parsed.positionals, 1, usage);
+    requirePositionals(parsed.positionals, 1);
     const instanceId = parsed.positionals[0];
-    if (instanceId === undefined) throw new CliArgumentError(`Usage: ${usage}`);
+    if (instanceId === undefined) throw missingArgument();
     const operation = context.dependencies.createExecutionCheckpoint;
     if (operation === undefined) throw new Error("Missing checkpoint client.");
     const result = yield* operation({
@@ -818,7 +758,7 @@ const runExecutionCheckpoint = (
   if (operation === "create")
     return runExecutionCheckpointCreate(rest, context);
   if (operation === "show") return runExecutionCheckpointShow(rest, context);
-  throw new CliArgumentError("Usage: maia execution checkpoint <create|show>");
+  throw unknownCommand();
 };
 
 export const runExecutionCommand = (
@@ -836,9 +776,7 @@ export const runExecutionCommand = (
   }
   if (subcommand === "placement") return runExecutionPlacement(rest, context);
   if (subcommand === "worktree") return runExecutionWorktree(rest, context);
-  throw new CliArgumentError(
-    "Usage: maia execution <catalog|checkpoint|command run|file read|placement|worktree>",
-  );
+  throw unknownCommand();
 };
 
 const runWorkspaceList = (
@@ -850,11 +788,7 @@ const runWorkspaceList = (
       tokens,
       new Set(["--after", "--limit", "--project"]),
     );
-    requirePositionals(
-      parsed.positionals,
-      0,
-      "maia workspace list --project <project-id>",
-    );
+    requirePositionals(parsed.positionals, 0);
     const projectId = parsed.options.get("--project");
     if (projectId === undefined) {
       throw new CliArgumentError("Option '--project' is required.");
@@ -888,30 +822,26 @@ const readRequiredStringOption = (
   return value;
 };
 
-const readWorkspaceContextPositionals = (
-  positionals: readonly string[],
-  usage: string,
-) => {
-  requirePositionals(positionals, 3, usage);
+const readWorkspaceContextPositionals = (positionals: readonly string[]) => {
+  requirePositionals(positionals, 3);
   const [workspaceId, projectId, repositoryId] = positionals;
   if (
     workspaceId === undefined ||
     projectId === undefined ||
     repositoryId === undefined
   )
-    throw new CliArgumentError(`Usage: ${usage}`);
+    throw missingArgument();
   return { projectId, repositoryId, workspaceId };
 };
 
 const parseWorkspaceContextMutation = (
   tokens: readonly string[],
-  usage: string,
 ): {
   readonly input: AttachWorkspaceMembershipInput;
   readonly options: ReadonlyMap<string, string>;
 } => {
   const parsed = parseOptions(tokens, WORKSPACE_CONTEXT_REVISION_OPTIONS);
-  const identity = readWorkspaceContextPositionals(parsed.positionals, usage);
+  const identity = readWorkspaceContextPositionals(parsed.positionals);
   const commandId = parsed.options.get("--command-id");
   return {
     input: {
@@ -932,9 +862,8 @@ const parseWorkspaceContextMutation = (
 
 const readWorkspaceSelection = (
   tokens: readonly string[],
-  usage: string,
 ): SelectWorkspaceInput => {
-  const parsed = parseWorkspaceContextMutation(tokens, usage);
+  const parsed = parseWorkspaceContextMutation(tokens);
   return {
     ...parsed.input,
     expectedActiveContextRevision: readRevisionOption(
@@ -956,10 +885,7 @@ const runWorkspaceMembershipAttach = (
     const operation = context.dependencies.attachWorkspaceMembership;
     if (operation === undefined) throw new Error("Missing Workspace client.");
     const result = yield* operation(
-      parseWorkspaceContextMutation(
-        tokens,
-        "maia workspace membership attach <workspace-id> <project-id> <repository-id> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]",
-      ).input,
+      parseWorkspaceContextMutation(tokens).input,
     );
     return writeNodeResult(result, context, (value) => ({
       command: "workspace.membership.attach",
@@ -974,12 +900,7 @@ const runWorkspaceSelect = (
   Effect.gen(function* () {
     const operation = context.dependencies.selectWorkspace;
     if (operation === undefined) throw new Error("Missing Workspace client.");
-    const result = yield* operation(
-      readWorkspaceSelection(
-        tokens,
-        "maia workspace select <workspace-id> <project-id> <repository-id> --expected-active-workspace-id <workspace-id> --expected-active-context-revision <revision> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]",
-      ),
-    );
+    const result = yield* operation(readWorkspaceSelection(tokens));
     return writeNodeResult(result, context, (value) => ({
       command: "workspace.select",
       result: value,
@@ -992,7 +913,7 @@ const runWorkspaceContextShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(parsed.positionals, 0, "maia workspace context show");
+    requirePositionals(parsed.positionals, 0);
     const operation = context.dependencies.showWorkspaceContext;
     if (operation === undefined) throw new Error("Missing Workspace client.");
     const result = yield* operation();
@@ -1008,11 +929,7 @@ const runWorkspaceShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia workspace show <workspace-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const workspaceId = parsed.positionals[0];
     if (workspaceId === undefined) {
       throw new CliArgumentError("The workspace identifier is missing.");
@@ -1031,7 +948,7 @@ const parseWorkspaceRepositoryAdd = (
     tokens,
     new Set(["--command-id", "--expected-revision", "--name"]),
   );
-  requirePositionals(parsed.positionals, 2, WORKSPACE_REPOSITORY_ADD_USAGE);
+  requirePositionals(parsed.positionals, 2);
   const [workspaceId, path] = parsed.positionals;
   const expectedRevision = readExpectedRevision(
     parsed.options.get("--expected-revision"),
@@ -1088,8 +1005,8 @@ const readExecutionSelection = (
     : { id: profileId, kind: "profile" };
 };
 
-const readExecutionMutation = (parsed: ParsedOptions, usage: string) => {
-  requirePositionals(parsed.positionals, 1, usage);
+const readExecutionMutation = (parsed: ParsedOptions) => {
+  requirePositionals(parsed.positionals, 1);
   const workspaceId = parsed.positionals[0];
   if (workspaceId === undefined) {
     throw new CliArgumentError("The workspace identifier is missing.");
@@ -1116,12 +1033,7 @@ const readExecutionInput = (
       ...(operation === "set" ? ["--policy", "--profile"] : []),
     ]),
   );
-  const common = readExecutionMutation(
-    parsed,
-    operation === "set"
-      ? "maia workspace execution set <workspace-id> (--profile <profile-id> | --policy <policy-id>) --expected-revision <revision> [--command-id <id>]"
-      : "maia workspace execution clear <workspace-id> --expected-revision <revision> [--command-id <id>]",
-  );
+  const common = readExecutionMutation(parsed);
   return operation === "clear"
     ? { ...common, operation }
     : {
@@ -1140,11 +1052,7 @@ const runWorkspaceExecutionShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia workspace execution show <workspace-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const workspaceId = parsed.positionals[0];
     if (workspaceId === undefined) {
       throw new CliArgumentError("The workspace identifier is missing.");
@@ -1176,9 +1084,7 @@ const runWorkspaceExecutionCommand = (
         })),
     );
   }
-  throw new CliArgumentError(
-    "Usage: maia workspace execution <show|set|clear>",
-  );
+  throw unknownCommand();
 };
 
 export const runWorkspaceCommand = (
@@ -1201,7 +1107,5 @@ export const runWorkspaceCommand = (
   if (subcommand === "repo" && rest[0] === "add") {
     return runWorkspaceRepositoryAdd(rest.slice(1), context);
   }
-  throw new CliArgumentError(
-    "Usage: maia workspace <context show|list|membership attach|select|show|repo add|execution>",
-  );
+  throw unknownCommand();
 };

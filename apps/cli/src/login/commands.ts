@@ -7,6 +7,7 @@ import {
   parseOptions,
   reportError,
   requirePositionals,
+  unknownCommand,
   writeSuccess,
 } from "../command-line/index.js";
 import {
@@ -25,8 +26,6 @@ import {
   writeSignedIn,
 } from "./vendor-account.js";
 import { readVendorLogin } from "./vendor-input.js";
-
-const PROVIDER_LOGIN_USAGE = "maia login <model-provider> [--api-key-stdin]";
 
 /** A person at a terminal signs in here; `--json`, agents and scripts go through the Node or stdin. */
 const atTerminal = (context: CommandContext): boolean =>
@@ -95,7 +94,7 @@ const readProviderLogin = (
   context: CommandContext,
 ) => {
   const options = parseOptions(tokens, new Set(), new Set(["--api-key-stdin"]));
-  requirePositionals(options.positionals, 1, PROVIDER_LOGIN_USAGE);
+  requirePositionals(options.positionals, 1);
   if (context.profile !== undefined)
     throw new CliArgumentError(
       "Model providers belong to the Maia agent, not a Node profile: run without --profile.",
@@ -154,11 +153,7 @@ const login = (tokens: readonly string[], context: CommandContext) => {
   const refusal = remoteLoginRefusal(target, context);
   if (refusal !== undefined) return Effect.fail(refusal);
   if (target === undefined && tokens.length > 0)
-    return Effect.fail(
-      new CliArgumentError(
-        "Usage: maia login [<claude|codex|gateway|model-provider>] [options].",
-      ),
-    );
+    return Effect.fail(unknownCommand());
   if (target === undefined)
     return atTerminal(context) ? runLoginMenu(context) : listLogins(context);
   if (target === "gateway") return gatewayLogin(tokens, context);

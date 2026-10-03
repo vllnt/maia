@@ -241,8 +241,7 @@ const usage = (tokens: readonly string[], context: CommandContext) =>
 const showOne = (rest: readonly string[], context: CommandContext) =>
   invoke(
     {
-      input: () =>
-        readConnectionTarget(rest, "maia connection show <connection-id>"),
+      input: () => readConnectionTarget(rest),
       operation: context.dependencies.showConnection,
       parameters: connectionShowParametersSchema,
     },

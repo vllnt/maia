@@ -10,6 +10,7 @@ import {
   readCursor,
   readPageSize,
   requirePositionals,
+  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 
@@ -78,11 +79,7 @@ const parseTerminalCreate = (
     new Set(["--columns", "--command-id", "--rows"]),
     new Set(["--interactive"]),
   );
-  requirePositionals(
-    parsed.positionals,
-    1,
-    "maia terminal create <workspace-id> [--interactive --columns <columns> --rows <rows>]",
-  );
+  requirePositionals(parsed.positionals, 1);
   const workspaceId = parsed.positionals[0];
   if (workspaceId === undefined) {
     throw new CliArgumentError("The workspace identifier is missing.");
@@ -137,11 +134,7 @@ const parseTerminalList = (tokens: readonly string[]) => {
     tokens,
     new Set(["--after", "--limit", "--workspace"]),
   );
-  requirePositionals(
-    parsed.positionals,
-    0,
-    "maia terminal list --workspace <id>",
-  );
+  requirePositionals(parsed.positionals, 0);
   const workspaceId = parsed.options.get("--workspace");
   if (workspaceId === undefined) {
     throw new CliArgumentError("Option '--workspace' is required.");
@@ -176,11 +169,7 @@ const runTerminalShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia terminal show <terminal-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const terminalId = parsed.positionals[0];
     if (terminalId === undefined) {
       throw new CliArgumentError("The terminal identifier is missing.");
@@ -197,11 +186,7 @@ const runTerminalEvents = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia terminal events <terminal-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const terminalId = parsed.positionals[0];
     if (terminalId === undefined) {
       throw new CliArgumentError("The terminal identifier is missing.");
@@ -222,11 +207,7 @@ const runTerminalRead = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia terminal read <terminal-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const terminalId = parsed.positionals[0];
     if (terminalId === undefined) {
       throw new CliArgumentError("The terminal identifier is missing.");
@@ -255,7 +236,5 @@ export const runTerminalCommand = (
   if (subcommand === "resize") return runTerminalResize(rest, context);
   if (subcommand === "show") return runTerminalShow(rest, context);
   if (subcommand === "signal") return runTerminalSignal(rest, context);
-  throw new CliArgumentError(
-    "Usage: maia terminal <create|list|show|events|read|controller|input|resize|signal|close>",
-  );
+  throw unknownCommand();
 };

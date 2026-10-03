@@ -32,9 +32,6 @@ import {
   renderSessionAttachFrame,
 } from "./attach-render.js";
 
-export const SESSION_ATTACH_USAGE =
-  "maia session attach <session-id> [--after <epoch>:<sequence>] [--no-follow]";
-
 /** Reattaches that make no progress before the command gives up. */
 const MAX_IDLE_REATTACHES = 5;
 const REATTACH_BACKOFF = Duration.millis(100);
@@ -184,7 +181,7 @@ export const runSessionAttach = (
       new Set(["--after"]),
       new Set(["--no-follow"]),
     );
-    requirePositionals(parsed.positionals, 1, SESSION_ATTACH_USAGE);
+    requirePositionals(parsed.positionals, 1);
     const [sessionId = ""] = parsed.positionals;
     const after = readAttachCursor(parsed.options.get("--after"));
     const view =

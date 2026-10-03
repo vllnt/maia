@@ -7,9 +7,6 @@ import {
 export type Vendor = "claude" | "codex";
 type VendorExecutor = "claude-code" | "codex-cli";
 
-const LOGIN_VENDOR_USAGE =
-  "maia login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..16>]";
-
 const EXECUTORS: ReadonlyMap<string, VendorExecutor> = new Map([
   ["claude", "claude-code"],
   ["codex", "codex-cli"],
@@ -44,11 +41,11 @@ export const readVendorLogin = (
     new Set(["--max-sessions", "--name"]),
     new Set(["--device-code"]),
   );
-  requirePositionals(parsed.positionals, 1, LOGIN_VENDOR_USAGE);
+  requirePositionals(parsed.positionals, 1);
   const vendor = parsed.positionals[0] ?? "";
   const executor = vendorExecutor(vendor);
   if (executor === undefined || (vendor !== "claude" && vendor !== "codex"))
-    throw new CliArgumentError(`Usage: ${LOGIN_VENDOR_USAGE}`);
+    throw new CliArgumentError("Sign in to claude or codex.");
   const name = parsed.options.get("--name");
   return {
     deviceCode: parsed.flags.has("--device-code"),

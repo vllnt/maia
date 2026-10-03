@@ -9,14 +9,6 @@ import {
 } from "../command-line/index.js";
 import { commandIdentifier } from "../local-node/index.js";
 
-const PORT_LEASE_USAGE =
-  "maia port lease --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>] [--command-id <id>]";
-const PORT_RENEW_USAGE =
-  "maia port renew <lease-id> --expected-revision <revision> [--command-id <id>]";
-const PORT_RELEASE_USAGE = "maia port release <lease-id> [--command-id <id>]";
-const PORT_LIST_USAGE =
-  "maia port list [--session <session-id>] [--limit <1..100>] [--after <cursor>]";
-
 /** The parsed input with its command ID first: the caller's, or a fresh one. */
 const withCommandId = <TInput extends object>(
   options: ReadonlyMap<string, string>,
@@ -59,7 +51,7 @@ export const readPortLease = (tokens: readonly string[]) => {
       "--session",
     ]),
   );
-  requirePositionals(parsed.positionals, 0, PORT_LEASE_USAGE);
+  requirePositionals(parsed.positionals, 0);
   const purpose = parsed.options.get("--purpose");
   if (purpose === undefined)
     throw new CliArgumentError("Option '--purpose' is required.");
@@ -76,7 +68,7 @@ export const readPortRenew = (tokens: readonly string[]) => {
     tokens,
     new Set(["--command-id", "--expected-revision"]),
   );
-  requirePositionals(parsed.positionals, 1, PORT_RENEW_USAGE);
+  requirePositionals(parsed.positionals, 1);
   return withCommandId(parsed.options, {
     expectedRevision: readExpectedRevision(
       parsed.options.get("--expected-revision"),
@@ -87,7 +79,7 @@ export const readPortRenew = (tokens: readonly string[]) => {
 
 export const readPortRelease = (tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, new Set(["--command-id"]));
-  requirePositionals(parsed.positionals, 1, PORT_RELEASE_USAGE);
+  requirePositionals(parsed.positionals, 1);
   return withCommandId(parsed.options, {
     leaseId: parsed.positionals[0] ?? "",
   });
@@ -98,7 +90,7 @@ export const readPortList = (tokens: readonly string[]) => {
     tokens,
     new Set(["--after", "--limit", "--session"]),
   );
-  requirePositionals(parsed.positionals, 0, PORT_LIST_USAGE);
+  requirePositionals(parsed.positionals, 0);
   const afterCursor = parsed.options.get("--after");
   return Effect.succeed({
     limit: readPageSize(parsed.options.get("--limit")),

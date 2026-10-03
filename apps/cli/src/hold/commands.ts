@@ -18,6 +18,7 @@ import {
   recoverStdin,
   reportError,
   requirePositionals,
+  unknownCommand,
   writeSuccess,
 } from "../command-line/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
@@ -26,15 +27,12 @@ import type { HoldResult } from "./output/index.js";
 
 type Parser<T> = { readonly parse: (input: unknown) => T };
 
-const MUTATION_USAGE =
-  "maia hold <place-preview|place-confirm|release-preview|release-confirm> --input-stdin";
-
 const invalidInput = () =>
   new CliArgumentError("Invalid hold operation input.");
 
 const readInput = (tokens: readonly string[], context: CommandContext) => {
   const parsed = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
-  requirePositionals(parsed.positionals, 0, MUTATION_USAGE);
+  requirePositionals(parsed.positionals, 0);
   const stdin = context.io.stdin;
   if (!parsed.flags.has("--input-stdin") || stdin === undefined)
     throw invalidInput();
@@ -49,11 +47,7 @@ const readList = (tokens: readonly string[]) => {
     tokens,
     new Set(["--after", "--limit", "--state"]),
   );
-  requirePositionals(
-    parsed.positionals,
-    0,
-    "maia hold list [--state <active|released>] [--limit <1..100>] [--after <cursor>]",
-  );
+  requirePositionals(parsed.positionals, 0);
   const afterCursor = parsed.options.get("--after");
   const state = parsed.options.get("--state");
   if (state !== undefined && state !== "active" && state !== "released")
@@ -187,9 +181,7 @@ const commandProgram = (tokens: readonly string[], context: CommandContext) => {
     return placeProgram(action, rest, context);
   if (action === "release-preview" || action === "release-confirm")
     return releaseProgram(action, rest, context);
-  throw new CliArgumentError(
-    "Usage: maia hold <list|place-preview|place-confirm|release-preview|release-confirm>",
-  );
+  throw unknownCommand();
 };
 
 export const runHoldCommand = (

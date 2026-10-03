@@ -1,12 +1,13 @@
 import * as Effect from "effect/Effect";
 
 import {
-  CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  missingArgument,
   parseOptions,
   readRevisionOption,
   requirePositionals,
+  unknownCommand,
   writeNodeResult,
 } from "../command-line/index.js";
 
@@ -35,8 +36,6 @@ const runSessionRelocatePlan = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const usage =
-      "maia session relocate plan <session-id> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch>";
     const parsed = parseOptions(
       tokens,
       new Set([
@@ -45,9 +44,9 @@ const runSessionRelocatePlan = (
         "--expected-session-revision",
       ]),
     );
-    requirePositionals(parsed.positionals, 1, usage);
+    requirePositionals(parsed.positionals, 1);
     const sessionId = parsed.positionals[0];
-    if (sessionId === undefined) throw new CliArgumentError(`Usage: ${usage}`);
+    if (sessionId === undefined) throw missingArgument();
     const operation = context.dependencies.planExecutionRelocation;
     if (operation === undefined) throw new Error("Missing relocation client.");
     const result = yield* operation({
@@ -60,9 +59,6 @@ const runSessionRelocatePlan = (
     }));
   });
 
-const APPLY_USAGE =
-  "maia session relocate apply <session-id> <plan-id> --plan-digest <digest> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch> [--command-id <id>]";
-
 const readApplyArguments = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
@@ -74,7 +70,7 @@ const readApplyArguments = (tokens: readonly string[]) => {
       "--plan-digest",
     ]),
   );
-  requirePositionals(parsed.positionals, 2, APPLY_USAGE);
+  requirePositionals(parsed.positionals, 2);
   const sessionId = parsed.positionals[0];
   const planId = parsed.positionals[1];
   const planDigest = parsed.options.get("--plan-digest");
@@ -83,7 +79,7 @@ const readApplyArguments = (tokens: readonly string[]) => {
     planId === undefined ||
     planDigest === undefined
   )
-    throw new CliArgumentError(`Usage: ${APPLY_USAGE}`);
+    throw missingArgument();
   return { parsed, planDigest, planId, sessionId };
 };
 
@@ -115,16 +111,9 @@ const runSessionRelocateShow = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set());
-    requirePositionals(
-      parsed.positionals,
-      1,
-      "maia session relocate show <relocation-id>",
-    );
+    requirePositionals(parsed.positionals, 1);
     const relocationId = parsed.positionals[0];
-    if (relocationId === undefined)
-      throw new CliArgumentError(
-        "Usage: maia session relocate show <relocation-id>",
-      );
+    if (relocationId === undefined) throw unknownCommand();
     const operation = context.dependencies.showExecutionRelocation;
     if (operation === undefined) throw new Error("Missing relocation client.");
     const result = yield* operation(relocationId);
@@ -139,16 +128,13 @@ const runSessionRelocateReconcile = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const usage =
-      "maia session relocate reconcile <relocation-id> --expected-operation-revision <revision> [--command-id <id>]";
     const parsed = parseOptions(
       tokens,
       new Set(["--command-id", "--expected-operation-revision"]),
     );
-    requirePositionals(parsed.positionals, 1, usage);
+    requirePositionals(parsed.positionals, 1);
     const relocationId = parsed.positionals[0];
-    if (relocationId === undefined)
-      throw new CliArgumentError(`Usage: ${usage}`);
+    if (relocationId === undefined) throw missingArgument();
     const operation = context.dependencies.reconcileExecutionRelocation;
     if (operation === undefined) throw new Error("Missing relocation client.");
     const result = yield* operation({
@@ -175,7 +161,5 @@ export const runSessionRelocateCommand = (
   if (subcommand === "reconcile")
     return runSessionRelocateReconcile(rest, context);
   if (subcommand === "show") return runSessionRelocateShow(rest, context);
-  throw new CliArgumentError(
-    "Usage: maia session relocate <plan|apply|show|reconcile>",
-  );
+  throw unknownCommand();
 };

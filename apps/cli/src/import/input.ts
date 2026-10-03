@@ -10,14 +10,6 @@ import {
   requirePositionals,
 } from "../command-line/index.js";
 
-export const SCAN_USAGE = "maia import scan [options] (maia help import)";
-export const ADOPT_CONFIRM_USAGE =
-  "maia session adopt-confirm <adopt-preview-id>";
-export const HISTORY_USAGE =
-  "maia session history <session-id|claude:<id>|codex:<id>> [options]";
-export const ADOPT_USAGE =
-  "maia session adopt <claude|codex>:<id> --workspace <id> [options]";
-
 type Source = DiscoverySessionsListParameters["sources"][number];
 const SOURCES: readonly Source[] = ["claude", "codex"];
 
@@ -53,7 +45,7 @@ export const readScan = (
     new Set(["--cursor", "--limit", "--root", "--since", "--source"]),
     new Set(["--include-content"]),
   );
-  requirePositionals(parsed.positionals, 0, SCAN_USAGE);
+  requirePositionals(parsed.positionals, 0);
   const cursor = parsed.options.get("--cursor");
   const root = parsed.options.get("--root");
   const sinceDays = readDays(parsed.options.get("--since"));
@@ -70,9 +62,12 @@ export const readScan = (
 };
 
 /** `claude:<id>` or `codex:<id>`, the form `maia import scan` prints. */
-export const readNativeTarget = (value: string, usage: string) => {
+export const readNativeTarget = (value: string) => {
   const match = /^(claude|codex):(.+)$/u.exec(value);
-  if (match?.[2] === undefined) throw new CliArgumentError(`Usage: ${usage}`);
+  if (match?.[2] === undefined)
+    throw new CliArgumentError(
+      "The vendor session must be claude:<id> or codex:<id>.",
+    );
   return {
     executor:
       match[1] === "claude" ? ("claude-code" as const) : ("codex-cli" as const),
@@ -102,7 +97,7 @@ export const readHistory = (
   tokens: readonly string[],
 ): SessionHistoryReadParameters => {
   const parsed = parseOptions(tokens, new Set(["--limit", "--offset"]));
-  requirePositionals(parsed.positionals, 1, HISTORY_USAGE);
+  requirePositionals(parsed.positionals, 1);
   const [target = ""] = parsed.positionals;
   const offset = readInteger(parsed.options.get("--offset"), "--offset", {
     maximum: 1_000_000,
@@ -116,7 +111,7 @@ export const readHistory = (
       }) ?? 20,
     ...(offset === undefined ? {} : { offset }),
     target: target.includes(":")
-      ? { kind: "native", ...readNativeTarget(target, HISTORY_USAGE) }
+      ? { kind: "native", ...readNativeTarget(target) }
       : { kind: "session", sessionId: target },
   };
 };
@@ -127,7 +122,7 @@ export const readAdopt = (tokens: readonly string[]) => {
     new Set(["--command-id", "--workspace"]),
     new Set(["--attest-ended"]),
   );
-  requirePositionals(parsed.positionals, 1, ADOPT_USAGE);
+  requirePositionals(parsed.positionals, 1);
   const workspaceId = parsed.options.get("--workspace");
   if (workspaceId === undefined)
     throw new CliArgumentError("Option '--workspace' is required.");
@@ -137,7 +132,7 @@ export const readAdopt = (tokens: readonly string[]) => {
       ? { attestEnded: true as const }
       : {}),
     ...(commandId === undefined ? {} : { commandId }),
-    ...readNativeTarget(parsed.positionals[0] ?? "", ADOPT_USAGE),
+    ...readNativeTarget(parsed.positionals[0] ?? ""),
     workspaceId,
   };
 };
@@ -145,9 +140,9 @@ export const readAdopt = (tokens: readonly string[]) => {
 /** One adoption preview ID, the form `maia session adopt` prints. */
 export const readAdoptPreviewId = (tokens: readonly string[]): string => {
   const parsed = parseOptions(tokens, new Set());
-  requirePositionals(parsed.positionals, 1, ADOPT_CONFIRM_USAGE);
+  requirePositionals(parsed.positionals, 1);
   const [previewId = ""] = parsed.positionals;
   if (!previewId.startsWith("adopt_"))
-    throw new CliArgumentError(`Usage: ${ADOPT_CONFIRM_USAGE}`);
+    throw new CliArgumentError("The adoption preview ID starts with adopt_.");
   return previewId;
 };
