@@ -88,7 +88,7 @@ const FAILURE_PRODUCER_PATTERN =
 const REVIEWED_FAILURE_PRODUCERS = [
   // A rejected request: a code from Maia's own method name and a fixed
   // sentence by cause class. The vendor's text stays in the Node log.
-  "harness/codex/rejection/rejection.ts: const failure: FailureDetail = {",
+  "harness/codex/rejection/rejection.ts: const rejectionFailure = (method: string, message: string): FailureDetail => ({",
   "harness/codex/rejection/rejection.ts: new NodeRuntimeError({",
   // Fixed sentences by Codex error class and HTTP status.
   "harness/codex/session-protocol.ts: ): FailureDetail => {",

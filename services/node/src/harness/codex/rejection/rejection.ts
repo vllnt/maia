@@ -6,35 +6,56 @@ import { NodeRuntimeError } from "../../../runtime/errors/index.js";
 /** How much vendor text Maia reads, so a cut never splits a secret. */
 const MAXIMUM_INPUT_CHARACTERS = 2048;
 const MAXIMUM_LOGGED_CHARACTERS = 400;
+const MAXIMUM_CODE_NAME_CHARACTERS = 40;
+
+const SECRET_NAME = "authorization|credential|key|passwd|password|secret|token";
+const SECRET_VALUE = String.raw`(?:"[^"]*"|'[^']*'|\S+)`;
 
 /**
- * Shapes of a secret in vendor text, most specific first: an authorization
- * value, a named secret and its value, a key or JWT, and any other long run
+ * Best-effort shapes of a secret in vendor text, most specific first: an
+ * authorization value, credentials in a URL, a named secret with its value
+ * (`key=v`, `"token": "v"`, `password v`), a key or JWT, and any other long run
  * of token characters. A path (it holds `/` and `.`) stays readable.
  */
 const SECRET_PATTERNS: readonly RegExp[] = [
   /\b(?:bearer|basic)\s+[\w.~+/=-]+/giu,
-  /\b[\w-]*(?:authorization|credential|key|passwd|password|secret|token)[\w-]*\s*[:=]\s*\S+/giu,
-  /\b(?:pk|rk|sk)-[\w-]{3,}/giu,
+  /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@]+@/giu,
+  new RegExp(
+    String.raw`\b[\w-]*(?:${SECRET_NAME})[\w-]*["']?\s*[:=]\s*${SECRET_VALUE}`,
+    "giu",
+  ),
+  new RegExp(
+    String.raw`\b(?:passwd|password|secret|token)\s+${SECRET_VALUE}`,
+    "giu",
+  ),
+  /\b(?:pk|rk|sk)[-_][\w-]{3,}/giu,
   /\beyJ[\w-]+\.[\w-]+\.[\w-]+/gu,
   /[\w+=-]{32,}/gu,
 ];
 
 const REDACTED = "[redacted]";
 
+/** Cuts at a character boundary: a surrogate pair stays whole or leaves. */
+const cut = (text: string, limit: number): string =>
+  text.slice(
+    0,
+    (text.codePointAt(limit - 1) ?? 0) > 65_535 ? limit - 1 : limit,
+  );
+
 /**
- * Vendor text for the Node log. Control characters, terminal color codes and
- * line breaks become spaces, secret-looking text becomes `[redacted]`, and the
- * result keeps a fixed length at most. It never reaches a stored failure.
+ * Vendor text for the Node log. Terminal color codes and control or format
+ * characters go (so none can split a secret), line breaks and runs of spaces
+ * become one space, secret-looking text becomes `[redacted]`, and the result
+ * keeps a fixed length at most. It never reaches a stored failure.
  */
 export const boundedVendorText = (text: string): string => {
   const input =
     text.length > MAXIMUM_INPUT_CHARACTERS
-      ? text.slice(0, MAXIMUM_INPUT_CHARACTERS).replace(/\S+$/u, "")
+      ? cut(text, MAXIMUM_INPUT_CHARACTERS).replace(/\S+$/u, "")
       : text;
   const plain = input
-    .replaceAll(/\p{Cc}\[[\d;]*[A-Za-z]/gu, " ")
-    .replaceAll(/[\p{C}\p{Zl}\p{Zp}]+/gu, " ")
+    .replaceAll(/\p{Cc}\[[\d;]*[A-Za-z]/gu, "")
+    .replaceAll(/(?![\t\n\r])\p{C}/gu, "")
     .replaceAll(/\s+/gu, " ")
     .trim();
   const scrubbed = SECRET_PATTERNS.reduce(
@@ -42,7 +63,7 @@ export const boundedVendorText = (text: string): string => {
     plain,
   );
   return scrubbed.length > MAXIMUM_LOGGED_CHARACTERS
-    ? `${scrubbed.slice(0, MAXIMUM_LOGGED_CHARACTERS).toWellFormed()}...`
+    ? `${cut(scrubbed, MAXIMUM_LOGGED_CHARACTERS)}...`
     : scrubbed;
 };
 
@@ -59,8 +80,27 @@ const vendorCode = (error: unknown): string | undefined => {
   return typeof code === "string" ? boundedVendorText(code) : undefined;
 };
 
+/**
+ * The failure code for a rejected method: `thread/start` gives
+ * `codex_thread_start_rejected`, `account/rateLimits/read` gives
+ * `codex_account_rate_limits_read_rejected`.
+ *
+ * @param method - A JSON-RPC method of Maia's own.
+ */
+export const codexRejectionCode = (method: string): string => {
+  const name = method
+    .replaceAll(/([a-z\d])([A-Z])/gu, "$1_$2")
+    .toLowerCase()
+    .replaceAll(/[^a-z\d]+/gu, "_")
+    .replaceAll(/^_+|_+$/gu, "")
+    .slice(0, MAXIMUM_CODE_NAME_CHARACTERS)
+    .replaceAll(/_+$/gu, "");
+  return name === "" ? "codex_request_rejected" : `codex_${name}_rejected`;
+};
+
 /** The sandbox helper Codex starts for a thread failed on this host. */
-const SANDBOX_HELPER_FAILURE = /bubblewrap|bwrap|execvp of|sandbox helper/iu;
+const SANDBOX_HELPER_FAILURE =
+  /bubblewrap|bwrap|sandbox.*execvp|execvp.*sandbox/isu;
 
 /**
  * What Maia can say about a rejection by cause class, from vendor text it
@@ -71,30 +111,37 @@ const rejectionHint = (message: string): string =>
     ? "Its sandbox helper failed on this host. See the Node log."
     : "See the Node log for Codex's message.";
 
+const rejectionFailure = (method: string, message: string): FailureDetail => ({
+  code: codexRejectionCode(method),
+  message: `Codex rejected ${method}. ${rejectionHint(message.slice(0, MAXIMUM_INPUT_CHARACTERS))}`,
+});
+
 /**
  * The failure to store when Codex answers `method` with a JSON-RPC error: a
  * code naming the method (`codex_thread_start_rejected`) and a sentence Maia
- * wrote. The vendor's code and text go to the Node log, bounded and scrubbed,
- * and nowhere else, because they can echo a key or a path.
+ * wrote. The vendor's code and text go to the Node log, bounded and scrubbed
+ * as well as Maia can, and nowhere else, because they can echo a key or a
+ * path. The log line runs each time the returned effect runs, so once per
+ * await of the response.
  *
  * @param method - The JSON-RPC method Maia sent, a constant of Maia's own.
  * @param error - The `error` member of Codex's response.
+ * @param options - `quiet` logs at debug level for a rejection the caller
+ *   expects and tolerates, such as an optional read before every turn.
  */
 export const codexRejection = (
   method: string,
   error: unknown,
+  options: { readonly quiet?: boolean } = {},
 ): Effect.Effect<never, NodeRuntimeError> => {
   const message = vendorMessage(error);
-  const failure: FailureDetail = {
-    code: `codex_${method.replaceAll(/[^a-z0-9]+/gu, "_")}_rejected`,
-    message: `Codex rejected ${method}. ${rejectionHint(message.slice(0, MAXIMUM_INPUT_CHARACTERS))}`,
-  };
-  const code = vendorCode(error);
-  return Effect.logWarning(
+  const failure = rejectionFailure(method, message);
+  const log = options.quiet === true ? Effect.logDebug : Effect.logWarning;
+  return log(
     "maia.node.codex_request_rejected",
     new Map<string, unknown>([
       ["method", method],
-      ["vendorCode", code ?? "none"],
+      ["vendorCode", vendorCode(error) ?? "none"],
       ["vendorMessage", boundedVendorText(message)],
     ]),
   ).pipe(

@@ -1744,7 +1744,15 @@ const rejectedOpen = async (
       }),
     ).pipe(Effect.flip, Effect.provide(Logger.layer([logger]))),
   );
-  return { error, logged: JSON.stringify(logged, replaceMaps) };
+  return {
+    error,
+    logged: JSON.stringify(logged, replaceMaps),
+    rejections: logged.filter(
+      (message) =>
+        Array.isArray(message) &&
+        message[0] === "maia.node.codex_request_rejected",
+    ).length,
+  };
 };
 
 const replaceMaps = (_key: string, value: unknown): unknown =>
@@ -1752,7 +1760,10 @@ const replaceMaps = (_key: string, value: unknown): unknown =>
 
 describe("Codex rejecting a request", () => {
   it("logs the scrubbed vendor text and stores a Maia-written failure that names the sandbox helper", async () => {
-    const { error, logged } = await rejectedOpen("reject-thread-sandbox");
+    const { error, logged, rejections } = await rejectedOpen(
+      "reject-thread-sandbox",
+    );
+    expect(rejections).toBe(1);
     expect(failureDetailOf(error)).toEqual({
       code: "codex_thread_start_rejected",
       message:
@@ -1769,11 +1780,15 @@ describe("Codex rejecting a request", () => {
   });
 
   it("points an unrecognised rejection of a resume to the Node log and bounds what it logs", async () => {
-    const { error, logged } = await rejectedOpen("reject-thread-other", {
-      kind: "resume",
-      runtimeSessionId: "thread_01",
-      runtimeThreadId: "thread_01",
-    });
+    const { error, logged, rejections } = await rejectedOpen(
+      "reject-thread-other",
+      {
+        kind: "resume",
+        runtimeSessionId: "thread_01",
+        runtimeThreadId: "thread_01",
+      },
+    );
+    expect(rejections).toBe(1);
     expect(failureDetailOf(error)).toEqual({
       code: "codex_thread_resume_rejected",
       message:
@@ -1816,5 +1831,12 @@ describe("Codex rejecting a request", () => {
     expect(JSON.stringify(logs, replaceMaps)).toContain(
       "turn refused with [redacted]",
     );
+    expect(
+      logs.filter(
+        (message) =>
+          Array.isArray(message) &&
+          message[0] === "maia.node.codex_request_rejected",
+      ),
+    ).toHaveLength(1);
   });
 });

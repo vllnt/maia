@@ -172,6 +172,8 @@ export class CodexSessionChannel {
     readonly budget?: CodexRouteBudget;
     readonly method: string;
     readonly params: unknown;
+    /** A rejection the caller tolerates logs at debug level, not as a warning. */
+    readonly quiet?: boolean;
   }): Effect.Effect<unknown, NodeRuntimeError> {
     const id = this.nextId();
     const done = Deferred.makeUnsafe<unknown, NodeRuntimeError>();
@@ -180,7 +182,10 @@ export class CodexSessionChannel {
       onFailure: (failure) => Deferred.doneUnsafe(done, failure),
       onRecord: (record) => {
         if (record.kind !== "response" || record.id !== id) return;
-        Deferred.doneUnsafe(done, responseEffect(record, input.method));
+        Deferred.doneUnsafe(
+          done,
+          responseEffect(record, input.method, input.quiet === true),
+        );
       },
     });
     this.send({ id, method: input.method, params: input.params });
@@ -283,7 +288,8 @@ export class CodexSessionChannel {
 const responseEffect = (
   record: Extract<CodexRpcRecord, { readonly kind: "response" }>,
   method: string,
+  quiet: boolean,
 ): Effect.Effect<unknown, NodeRuntimeError> =>
   record.error === undefined
     ? Effect.succeed(record.result)
-    : codexRejection(method, record.error);
+    : codexRejection(method, record.error, { quiet });

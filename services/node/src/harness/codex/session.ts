@@ -460,7 +460,11 @@ type PromptContext = {
 
 const recordAccountLimit = (context: PromptContext) =>
   context.channel
-    .request({ method: "account/rateLimits/read", params: {} })
+    .request({
+      method: "account/rateLimits/read",
+      params: {},
+      quiet: true,
+    })
     .pipe(
       Effect.flatMap((limits) => {
         const limitedUntil = codexLimitResetAt(limits);
