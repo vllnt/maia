@@ -20,8 +20,8 @@ export const RUN_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] run list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -42,8 +42,8 @@ export const RUN_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] run show <run-id>",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -64,8 +64,8 @@ export const RUN_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] run task list <run-id> [--limit <1..32>] [--after <cursor>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -86,8 +86,8 @@ export const RUN_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] run task show <run-id> <task-id>",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -108,8 +108,8 @@ export const RUN_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] run dispatch show <run-id>",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

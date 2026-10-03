@@ -20,8 +20,8 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] presentation catalog",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -42,8 +42,8 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] presentation directory --input-stdin",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -64,8 +64,8 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] presentation projects --input-stdin",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -86,8 +86,8 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] presentation sessions --input-stdin",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

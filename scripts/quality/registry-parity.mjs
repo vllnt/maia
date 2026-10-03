@@ -224,8 +224,8 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 
 /**
  * @typedef {Readonly<{
- *   agent: string | false;
  *   cli: string | false;
+ *   coordinator: boolean;
  *   desktop: string | false;
  *   method: string;
  *   mobile: string | false;
@@ -678,25 +678,32 @@ const parseFeatureVoiceProjection = (source) => {
   return;
 };
 
+/** Whether the operation is a coordinator tool; `undefined` when the field is missing. @param {string} source */
+const parseFeatureCoordinatorProjection = (source) => {
+  if (/\bcoordinator:\s*\{/u.test(source)) return true;
+  if (/\bcoordinator:\s*false/u.test(source)) return false;
+  return;
+};
+
 /**
  * @param {string} source
- * @returns {false | Pick<FeatureOperation, "agent" | "cli" | "desktop" | "mobile" | "voice">}
+ * @returns {false | Pick<FeatureOperation, "cli" | "coordinator" | "desktop" | "mobile" | "voice">}
  */
 const parseFeatureProjections = (source) => {
-  const agent = parseFeatureProjection(source, "agent");
   const cli = parseFeatureProjection(source, "cli");
+  const coordinator = parseFeatureCoordinatorProjection(source);
   const desktop = parseFeatureProjection(source, "desktop");
   const mobile = parseFeatureProjection(source, "mobile");
   const voice = parseFeatureVoiceProjection(source);
   if (
-    agent === undefined ||
     cli === undefined ||
+    coordinator === undefined ||
     desktop === undefined ||
     mobile === undefined ||
     voice === undefined
   )
     return false;
-  return { agent, cli, desktop, mobile, voice };
+  return { cli, coordinator, desktop, mobile, voice };
 };
 
 /** @param {string} source */
@@ -1158,7 +1165,6 @@ const featureOperationChecks = ({
   [featureCliClassificationMatches(operation, inventory), "CLI classification"],
   [featureCliProjectionMatches(operation, inventory), "CLI projection"],
   [operation.voice === hasVoiceBinding, "voice projection"],
-  [operation.agent === false, "Agent denial"],
   [operation.mobile === false, "mobile denial"],
   [!operation.releaseQualified, "release qualification denial"],
 ];

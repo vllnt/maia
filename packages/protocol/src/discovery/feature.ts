@@ -24,8 +24,8 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -47,8 +47,8 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] session adopt <claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -69,8 +69,8 @@ export const DISCOVERY_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] session adopt-confirm <adopt-preview-id>",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

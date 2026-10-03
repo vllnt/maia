@@ -20,8 +20,8 @@ export const INTERACTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] interaction list <project-id> <session-id> [--status <pending|answered|cancelled|expired>] [--limit <1..100>] [--after <cursor>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -42,8 +42,8 @@ export const INTERACTION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] interaction show <interaction-id>",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -64,8 +64,8 @@ export const INTERACTION_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "message", "receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] interaction respond --input-stdin",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -86,8 +86,8 @@ export const INTERACTION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] interaction cancel --input-stdin",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

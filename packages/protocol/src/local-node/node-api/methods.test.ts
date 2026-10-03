@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { MAIA_FEATURE_OPERATIONS } from "../../feature/index.js";
-
 import {
   AGENT_REQUEST_OPERATION_IDS,
   LOCAL_NODE_METHOD_EXPOSURE,
@@ -33,9 +31,6 @@ describe("canonical Agent request eligibility", () => {
         (method) => LOCAL_NODE_METHOD_EXPOSURE[method] === "eligible",
       ),
     );
-    expect(
-      MAIA_FEATURE_OPERATIONS.every((entry) => !entry.projections.agent),
-    ).toBe(true);
     expect(LOCAL_NODE_METHOD_EXPOSURE["voice.managed-turn.confirm"]).toBe(
       "human-only",
     );

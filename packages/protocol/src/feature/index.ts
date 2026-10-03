@@ -3,6 +3,7 @@ export {
   MAIA_FEATURE_OPERATIONS,
   MAIA_FEATURE_REGISTRY,
   MAIA_FEATURE_REGISTRY_SCHEMA_VERSION,
+  type MaiaFeatureCoordinatorTool,
   type MaiaFeatureDescriptor,
   type MaiaFeatureExposurePolicy,
   type MaiaFeatureNodeHandler,

@@ -550,8 +550,8 @@ const featureOperationFixture = `
       nodeHandler: "voice",
       policy: { releaseQualified: false, risk: "reversible" },
       projections: {
-        agent: false,
         cli: false,
+        coordinator: false,
         desktop: "reviewed-renderer-local-node",
         mobile: false,
         voice: { bindings: ACTIONS, tool: "maia" },
@@ -567,8 +567,8 @@ const featureOperationFixture = `
 void test("parses compile-time feature operations", () => {
   assert.deepEqual(parseFeatureOperations(featureOperationFixture), [
     {
-      agent: false,
       cli: false,
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       method: "voice.orchestrator.tool.call",
       mobile: false,
@@ -580,6 +580,21 @@ void test("parses compile-time feature operations", () => {
       voice: true,
     },
   ]);
+});
+
+void test("parses a coordinator tool projection and rejects a missing one", () => {
+  const exposed = featureOperationFixture.replace(
+    "coordinator: false,",
+    'coordinator: {\n          description: "Show one thing: cli: none.",\n          destructive: false,\n          readOnly: true,\n        },',
+  );
+  assert.equal(parseFeatureOperations(exposed)[0]?.coordinator, true);
+  assert.equal(parseFeatureOperations(exposed)[0]?.cli, false);
+  assert.deepEqual(
+    parseFeatureOperations(
+      featureOperationFixture.replace("coordinator: false,", ""),
+    ),
+    [],
+  );
 });
 
 void test("parses portfolio operations with exact existing CLI usage", () => {

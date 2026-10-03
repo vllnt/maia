@@ -1248,6 +1248,7 @@
     "MAIA_FEATURE_OPERATIONS": "value",
     "MAIA_FEATURE_REGISTRY": "value",
     "MAIA_FEATURE_REGISTRY_SCHEMA_VERSION": "value",
+    "MaiaFeatureCoordinatorTool": "type",
     "MaiaFeatureDescriptor": "type",
     "MaiaFeatureExposurePolicy": "type",
     "MaiaFeatureNodeHandler": "type",

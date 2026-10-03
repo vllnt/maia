@@ -19,8 +19,8 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] container list [--limit <1..100>] [--after <cursor>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -41,8 +41,8 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] container show <container-id> [--limit <1..100>] [--after <cursor>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -63,8 +63,8 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -85,8 +85,8 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] session show <session-id>",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

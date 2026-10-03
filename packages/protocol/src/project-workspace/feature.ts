@@ -20,8 +20,8 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] project list [--limit <1..100>] [--after <cursor>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -42,8 +42,8 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] project show <project-id>",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -64,8 +64,8 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] project add <repository> [--name <name>] [--command-id <id>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -86,8 +86,8 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     },
     primitives: ["preview"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] project create-preview --input-stdin",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -108,8 +108,8 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] project create-confirm --input-stdin",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -130,8 +130,8 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] workspace context show",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -152,8 +152,8 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -174,8 +174,8 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] workspace show <workspace-id>",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -196,8 +196,8 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] workspace select <workspace-id> <project-id> <repository-id> --expected-active-workspace-id <workspace-id> --expected-active-context-revision <revision> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

@@ -20,8 +20,8 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] session create (<workspace-id> | --workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>] [--message <text> | --prompt-stdin | --from-file <path>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -42,8 +42,8 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] session start <session-id> --expected-revision <revision> [--command-id <id>] [--wait]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -64,8 +64,8 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] session stop <session-id> --expected-revision <revision> [--command-id <id>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -86,8 +86,8 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] session resume <session-id> --expected-revision <revision> [--command-id <id>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -108,8 +108,8 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] session archive <session-id> --expected-revision <revision> [--command-id <id>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -130,8 +130,8 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] session diff <session-id> [--stat]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -152,8 +152,8 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] session observe [<session-id>...] [--stall-after <10..86400 seconds>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -174,8 +174,8 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] session events <session-id> [--limit <1..32>] [--after <session-cursor>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -196,8 +196,8 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "message", "receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] turn send <session-id> --prompt-stdin --expected-revision <revision> [--command-id <id>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -218,8 +218,8 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] turn wait <turn-id>... [--any] [--timeout <1..86400 seconds>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -240,8 +240,8 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] turn show <turn-id> [--include-content]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -262,8 +262,8 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] turn interrupt <turn-id> --expected-revision <revision> [--command-id <id>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

@@ -30,8 +30,8 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "rule", "skill"],
     projections: {
-      agent: false,
       cli: false,
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -55,8 +55,8 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "preview"],
     projections: {
-      agent: false,
       cli: false,
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: {
@@ -83,8 +83,8 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["message", "preview"],
     projections: {
-      agent: false,
       cli: false,
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -108,8 +108,8 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "message", "receipt"],
     projections: {
-      agent: false,
       cli: false,
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -133,8 +133,8 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "receipt"],
     projections: {
-      agent: false,
       cli: false,
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -158,8 +158,8 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["message", "preview"],
     projections: {
-      agent: false,
       cli: false,
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -181,8 +181,8 @@ export const VOICE_FEATURE_OPERATIONS = [
     },
     primitives: ["confirmation", "message", "receipt"],
     projections: {
-      agent: false,
       cli: false,
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

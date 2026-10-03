@@ -45,9 +45,22 @@ export type MaiaFeatureVoiceActionBinding = readonly [
   releaseQualified: boolean,
 ];
 
+/**
+ * One MCP tool for an external coordinator (Claude Code, Codex) and the
+ * coordinator principal's authorization allowlist entry: a person-facing
+ * description and the tool's `readOnly` and `destructive` hints. Its input
+ * schema comes from the operation's private request schema.
+ */
+export type MaiaFeatureCoordinatorTool = {
+  readonly description: string;
+  readonly destructive: boolean;
+  readonly readOnly: boolean;
+};
+
 export type MaiaFeatureExposurePolicy = {
-  readonly agent: false | string;
   readonly cli: false | string;
+  /** `false`: no coordinator tool, and the Node refuses the coordinator principal. */
+  readonly coordinator: false | MaiaFeatureCoordinatorTool;
   readonly desktop: "reviewed-renderer-local-node" | false;
   readonly mobile: "sdk-client" | false;
   readonly voice:

@@ -126,7 +126,6 @@ test("keeps optional projections explicit and fail-closed", () => {
     MAIA_FEATURE_OPERATIONS.every(
       ({ policy, projections }) =>
         !policy.releaseQualified &&
-        !projections.agent &&
         (projections.cli === false || projections.cli.startsWith("maia ")) &&
         (projections.desktop === "reviewed-renderer-local-node" ||
           !projections.desktop) &&
@@ -223,7 +222,6 @@ test("projects only CLI-first local-node operations to the reviewed Desktop rend
         projections.desktop === "reviewed-renderer-local-node" &&
         projections.cli !== false &&
         projections.cli.startsWith("maia ") &&
-        projections.agent === false &&
         projections.mobile === false &&
         projections.voice === false &&
         sdk.client === "local-node" &&

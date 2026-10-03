@@ -17,6 +17,9 @@ release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and vo
 (D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
+(D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
+(D-057–D-059, D-061–D-068, D-102); execution authorizations (D-060).
+
 <a id="d-001"></a>
 
 ## D-001 Maia is the coordination hub for any agent and harness (2026-10-01) — status: accepted
@@ -2616,3 +2619,26 @@ coordinator`, and the Node admits the coordinator tool operations and
   unchanged.
 - **Links:** [Desktop README](../apps/desktop/README.md#dictation),
   [roadmap S46](../ROADMAP.md#v1-external-brain-and-vendor-executors).
+
+<a id="d-102"></a>
+
+## D-102 One coordinator exposure field on feature descriptors (2026-10-03) — status: accepted
+
+- **Decision:** a feature operation descriptor has one exposure field for
+  external coordinators, `projections.coordinator`: `false`, or the MCP tool's
+  description with explicit `readOnly` and `destructive` hints. It replaces the
+  unused `agent` field (every descriptor had `agent: false`); there is no
+  separate MCP switch. Each descriptor lives beside its protocol scope
+  (`<scope>/feature.ts`) and the registry holds one feature list.
+- **Why:** the coordinator tool list is also the coordinator principal's whole
+  authorization allowlist, so it is one fact about an operation. Keeping it on
+  the descriptor puts exposure next to the operation's risk, receipt and
+  projection policy instead of in a parallel hand-written list.
+- **Rejected:** keeping `agent` beside a new `mcp` flag (two switches for one
+  grant); deriving exposure from risk or `LOCAL_NODE_METHOD_EXPOSURE`, which
+  classifies Maia agent requests, not the operator's own coordinator.
+- **Consequences:** `MaiaFeatureExposurePolicy` changes shape and the
+  feature-registry entry exports `MaiaFeatureCoordinatorTool`. Registry parity
+  parses the field and fails closed when it is missing.
+- **Links:** [coordinator tools](../packages/protocol/src/coordinator-tool/README.md),
+  [D-095](#d-095).

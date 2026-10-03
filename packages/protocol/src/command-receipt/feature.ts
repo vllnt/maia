@@ -20,8 +20,8 @@ export const RECEIPT_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] receipt show <command-id>",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
@@ -42,8 +42,8 @@ export const RECEIPT_FEATURE_OPERATIONS = [
     },
     primitives: ["read", "receipt"],
     projections: {
-      agent: false,
       cli: "maia [--json] [--profile <name>] receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]",
+      coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

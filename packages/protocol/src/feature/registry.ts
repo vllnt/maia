@@ -25,6 +25,7 @@ export {
 } from "../voice/index.js";
 export {
   MAIA_FEATURE_REGISTRY_SCHEMA_VERSION,
+  type MaiaFeatureCoordinatorTool,
   type MaiaFeatureDescriptor,
   type MaiaFeatureExposurePolicy,
   type MaiaFeatureOperationDescriptor,
