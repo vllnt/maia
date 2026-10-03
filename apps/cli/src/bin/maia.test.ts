@@ -183,9 +183,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // and 5,552 more standalone bytes. M0 (D-102) derives the coordinator tools
 // and the receipt-list filter from the feature registry, so the bundle
 // carries every descriptor: 418,166 packed and 1,256,950 unpacked bytes, and
-// 5,084 more standalone bytes.
+// 5,084 more standalone bytes. Printing each created Session's receipt IDs
+// and reconcile command gives 1,257,078 unpacked bytes and adds 156
+// standalone bytes (3,916 left).
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 418_166;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_256_950;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_257_078;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -223,9 +225,9 @@ const STANDALONE_CEILING_BYTES = 345 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 349_208;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 349_364;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "9bf0da9442391d95f28de8aafa708735da962b78a422a068384fea6701dbe13a";
+  "8ceeb5d4ec6075258265e12cdab5250ed4e1f918f5b5caffd01b554ace0ac1d4";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
