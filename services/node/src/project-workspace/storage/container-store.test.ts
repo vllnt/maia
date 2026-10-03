@@ -11,7 +11,10 @@ import {
 } from "../../storage/schema/index.js";
 import type { ContainerRequest } from "../contract/index.js";
 
-import { executeContainerStoreRequest } from "./container-store.js";
+import {
+  CONTAINER_INDEX_PAGE_SQL,
+  executeContainerStoreRequest,
+} from "./container-store.js";
 import { projectWorkspaceRequestDigest } from "./request-digest.js";
 import { registerProject } from "./store.js";
 
@@ -492,36 +495,58 @@ it.effect(
     }),
 );
 
+const firstIndexCursor = (db: DatabaseSync) =>
+  readIndex(db, { limit: 1 }).nextCursor ?? "";
+const resign = (cursor: string, position: string) =>
+  cursor.replace(/^cursor_\d+_\d+_/u, `cursor_${position}_`);
+
 it.effect(
-  "binds index cursors to the actor and to every Workspace, Project and repository",
+  "binds index cursors to the actor and refuses tampered or malformed ones",
   () =>
     withDatabase((db) => {
-      seedIndex(db, 3);
-      const cursor = readIndex(db, { limit: 1 }).nextCursor ?? "";
+      seedIndex(db, 3, (w) => (w === 2 ? 2 : 1));
+      const cursor = firstIndexCursor(db);
+      expect(cursor).toMatch(/^cursor_1_1_[a-f0-9]{64}$/u);
       expect(
         readIndex(db, { afterCursor: cursor, limit: 1 }).items[0]?.container.id,
       ).toBe("container_2");
       expect(() =>
         readIndex(db, { afterCursor: cursor, limit: 1 }, "actor_other"),
       ).toThrow();
-      expect(() =>
-        readIndex(db, {
-          afterCursor: cursor.replace(/.$/u, (end) =>
-            end === "0" ? "1" : "0",
-          ),
-          limit: 1,
-        }),
-      ).toThrow();
-      expect(() =>
-        readIndex(db, {
-          afterCursor: cursor.replace(/^cursor_1_1_/u, "cursor_2_0_"),
-          limit: 1,
-        }),
-      ).toThrow();
-      db.prepare(
+      [
+        cursor.replace(/.$/u, (end) => (end === "0" ? "1" : "0")),
+        resign(cursor, "2_0"),
+        resign(cursor, "1_0"),
+        resign(cursor, "1_x"),
+        resign(cursor, "0_1"),
+        resign(cursor, "1_01"),
+        `${cursor}0`,
+      ].forEach((afterCursor) => {
+        expect(() => readIndex(db, { afterCursor, limit: 1 })).toThrow();
+      });
+    }),
+);
+
+it.effect(
+  "refuses an index cursor after a Workspace, Project or repository changed",
+  () =>
+    withDatabase((db) => {
+      seedIndex(db, 3);
+      [
         "UPDATE projects SET name = 'Renamed', revision = 2 WHERE project_id = 'project_3_1'",
-      ).run();
-      expect(() => readIndex(db, { afterCursor: cursor, limit: 1 })).toThrow();
+        "UPDATE containers SET name = 'Renamed', revision = 2 WHERE container_id = 'container_3'",
+        `INSERT INTO repositories(repository_id, project_id, name, location_id, root_path, root_path_key,
+          root_device, root_inode, git_common_directory, git_common_directory_key, git_common_device,
+          git_common_inode, vcs, revision, created_at, updated_at)
+          VALUES ('repo_new', 'project_3_1', 'repo', 'location_new', '/new', '/new', '1', 'new',
+          '/new/.git', '/new/.git', '2', 'new', 'git', 1, '${now}', '${now}')`,
+      ].forEach((change) => {
+        const cursor = firstIndexCursor(db);
+        db.prepare(change).run();
+        expect(() =>
+          readIndex(db, { afterCursor: cursor, limit: 1 }),
+        ).toThrow();
+      });
     }),
 );
 
@@ -532,11 +557,8 @@ it.effect("plans an index page as range scans without a sort", () =>
     const page = readIndex(db, { limit: 5 });
     expect(page.items).toHaveLength(5);
     const plan = db
-      .prepare(
-        `EXPLAIN QUERY PLAN SELECT c.sequence FROM containers c LEFT JOIN projects p ON p.container_id = c.container_id
-        WHERE c.sequence >= 0 AND (c.sequence > 0 OR p.sequence > 0) ORDER BY c.sequence, p.sequence LIMIT 6`,
-      )
-      .all()
+      .prepare(`EXPLAIN QUERY PLAN ${CONTAINER_INDEX_PAGE_SQL}`)
+      .all(0, 0, 0, 6)
       .map((row) => String(row.detail));
     expect(plan.join("\n")).toContain("projects_container_sequence");
     expect(plan.join("\n")).not.toContain("TEMP B-TREE");

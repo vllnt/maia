@@ -516,8 +516,9 @@ const pageResult = (input: {
   );
 };
 /**
- * Every row the index cursor depends on: Workspaces and Projects with their
- * revisions, and the newest repository (a Project's path is its first one).
+ * Every row an index page shows: Workspaces and Projects with their
+ * revisions, and the newest repository (a Project's path is its first one),
+ * so pages of one read never mix two states of a Workspace or Project.
  */
 const indexSnapshot = (database: DatabaseSync): string =>
   JSON.stringify(
@@ -551,7 +552,7 @@ const indexPosition = (
  * then Project order: a range scan of `containers` by its key and of
  * `projects_container_sequence` per Workspace, stopped at `limit + 1` rows.
  */
-const indexSelect = `SELECT c.container_id AS id, c.name, c.revision,
+export const CONTAINER_INDEX_PAGE_SQL = `SELECT c.container_id AS id, c.name, c.revision,
   c.created_at AS createdAt, c.updated_at AS updatedAt, c.sequence,
   (SELECT count(*) FROM projects WHERE container_id = c.container_id) AS projectCount,
   p.project_id AS projectId, p.name AS projectName, p.revision AS projectRevision,
@@ -604,7 +605,7 @@ const indexRows = (
   after: ReturnType<typeof indexPosition>,
   limit: number,
 ): readonly IndexRow[] =>
-  statement(database, indexSelect)
+  statement(database, CONTAINER_INDEX_PAGE_SQL)
     .all(after.container, after.container, after.project, limit + 1)
     .map((row) => decodeIndexRow(row));
 /** Index cursors bind the actor and every row the page order depends on. */
