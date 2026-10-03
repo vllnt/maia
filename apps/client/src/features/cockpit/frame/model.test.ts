@@ -3,7 +3,13 @@ import test from "node:test";
 
 import { emptyPortfolioIndex } from "@maiaos/client-core/cockpit";
 
-import { DESTINATIONS, scopeChoices, scopeKeyOf, TOP_LEVEL } from "./model.ts";
+import {
+  coverageNotice,
+  DESTINATIONS,
+  scopeChoices,
+  scopeKeyOf,
+  TOP_LEVEL,
+} from "./model.ts";
 
 void test("the scope menu lists all Workspaces, then each by name, by route", () => {
   const index = {
@@ -35,4 +41,23 @@ void test("the quick navigation reaches top-level pages only", () => {
     DESTINATIONS.every((destination) => TOP_LEVEL.has(destination.route.name)),
   );
   assert.equal(TOP_LEVEL.has("session"), false);
+});
+
+void test("a page says when the lists hold only part of the Node", () => {
+  const index = emptyPortfolioIndex("local");
+  assert.equal(
+    coverageNotice({ index, runtimeCoverage: "complete" }),
+    undefined,
+  );
+  assert.match(
+    coverageNotice({
+      index: { ...index, coverage: "truncated" },
+      runtimeCoverage: "complete",
+    }) ?? "",
+    /^Showing part of this Node\./u,
+  );
+  assert.match(
+    coverageNotice({ index, runtimeCoverage: "partial" }) ?? "",
+    /^Showing part of this Node\./u,
+  );
 });

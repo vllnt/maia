@@ -7,7 +7,7 @@ import { AppShell } from "../../shell";
 import { TaskDock } from "../lists";
 import { useCockpitContext } from "../provider";
 
-import { type Scope, TOP_LEVEL } from "./model";
+import { coverageNotice, type Scope, TOP_LEVEL } from "./model";
 import { QuickNav } from "./quick-nav";
 import { ScopeSwitcher } from "./scope-switcher";
 
@@ -117,6 +117,24 @@ function Notice() {
   );
 }
 
+/** Says when the lists hold part of the Node. */
+function CoverageNotice() {
+  const { state } = useCockpitContext();
+  const text = state === undefined ? undefined : coverageNotice(state);
+  if (text === undefined) return null;
+  return (
+    <Text
+      aria-live="polite"
+      color="$statusWarningForeground"
+      fontSize="$meta"
+      role="status"
+      textAlign="center"
+    >
+      {text}
+    </Text>
+  );
+}
+
 /**
  * One page of the cockpit inside the application shell: the scope switcher
  * or back arrow, search and settings, the quick navigation and the dock.
@@ -142,6 +160,7 @@ export function CockpitPage({
       }
       nav={
         <>
+          <CoverageNotice />
           <Notice />
           {nav ? (
             <QuickNav

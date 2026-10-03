@@ -114,3 +114,25 @@ void test("the Node's attention value rides on the index and observations replac
       );
     }),
   ));
+
+void test("a Session whose Project is in no Workspace stays out and marks the index partial", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 1,
+        sessionsPerProject: 1,
+        workspaces: 1,
+      });
+      const known = node.sessions.get("session_0_0");
+      assert.ok(known);
+      node.sessions.set("session_loose", {
+        ...known,
+        id: "session_loose",
+        projectId: "project_loose",
+      });
+      const index = yield* loadPortfolioIndex(node.client, "local");
+      assert.equal(index.sessions.has("session_loose"), false);
+      assert.equal(index.sessions.has("session_0_0"), true);
+      assert.equal(index.coverage, "truncated");
+    }),
+  ));

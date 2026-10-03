@@ -1,4 +1,4 @@
-import type { PortfolioIndex } from "@maiaos/client-core/cockpit";
+import type { CockpitState, PortfolioIndex } from "@maiaos/client-core/cockpit";
 import type { AppRoute } from "@maiaos/client-core/navigation";
 
 import type { IconGlyph } from "../../../ui/atoms";
@@ -57,6 +57,18 @@ export const scopeChoices = (
 /** The menu key of the scope a page shows. */
 export const scopeKeyOf = (scope: Scope): string =>
   scope.kind === "all" ? "all" : scope.workspaceId;
+
+/**
+ * The line a page shows when the lists hold part of the Node: a limit cut
+ * its Sessions short, a Session's Project is in no Workspace, or the Node
+ * capped its runtime list. Counts and rows never read as complete then.
+ */
+export const coverageNotice = (
+  state: Pick<CockpitState, "index" | "runtimeCoverage">,
+): string | undefined =>
+  state.index.coverage === "truncated" || state.runtimeCoverage === "partial"
+    ? "Showing part of this Node. Some Sessions or states may be missing."
+    : undefined;
 
 /** Pages that sit at the top of the app show the scope, not a back arrow. */
 export const TOP_LEVEL: ReadonlySet<AppRoute["name"]> = new Set([

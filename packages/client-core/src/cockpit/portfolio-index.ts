@@ -260,7 +260,8 @@ type Loaded = {
 
 /**
  * The index of what the Node returned. A Session of a Project outside the
- * index stays out instead of gaining an invented parent.
+ * index stays out instead of gaining an invented parent, which marks the
+ * index partial.
  */
 const assemble = (nodeId: string, loaded: Loaded): PortfolioIndex => {
   const sessions = loaded.sessions.items.filter((session) =>
@@ -269,6 +270,7 @@ const assemble = (nodeId: string, loaded: Loaded): PortfolioIndex => {
   const truncated = [
     loaded.grouped.size > loaded.projects.size,
     loaded.workspaces.truncated,
+    sessions.length < loaded.sessions.items.length,
     ...loaded.members.map((member) => member.truncated),
     loaded.sessions.truncated,
   ].includes(true);
