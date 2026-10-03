@@ -1501,6 +1501,27 @@ describeDarwin("darwin-arm64 native process host", () => {
       [targetPid] = await directChildPids(helperPid);
       if (targetPid === undefined) throw new Error("Missing stopped target.");
       const stoppedTargetPid = targetPid;
+      /*
+       * Hold the host still while START and the control EOF arrive, so both
+       * wait in the pipe at its next poll. Without this the host can flush
+       * STARTED before the EOF arrives, a valid order that resumes the
+       * Terminal.
+       */
+      process.kill(helperPid, "SIGSTOP");
+      await Effect.runPromise(
+        waitFor(async () => {
+          const { stdout } = await execFilePromise("/bin/ps", [
+            "-o",
+            "stat=",
+            "-p",
+            String(helperPid),
+          ]);
+          return stdout.trim().startsWith("T");
+        }),
+      );
+      const controlClosed = new Promise<void>((resolveClosed) => {
+        child.stdin.once("close", resolveClosed);
+      });
       await new Promise<void>((resolveWrite, rejectWrite) => {
         child.stdin.end(
           encodeProcessHostMessage(nonce, {
@@ -1515,6 +1536,8 @@ describeDarwin("darwin-arm64 native process host", () => {
           },
         );
       });
+      await controlClosed;
+      process.kill(helperPid, "SIGCONT");
       const boundedCompletion = Promise.all([exit, outputEnded]);
       const completion = await Promise.race([
         boundedCompletion,
