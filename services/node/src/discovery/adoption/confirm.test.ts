@@ -18,6 +18,7 @@ import {
   writeClaudeSession,
 } from "../testing/fixtures.js";
 import {
+  ACTOR_ID,
   createSystemDefaultConnection,
   type DiscoveryHarness,
   makeDiscoveryHarness,
@@ -65,15 +66,29 @@ const previewId = async (request: DiscoveryRequest) => {
   return result;
 };
 
-const retriedPreview = (nativeId: string): DiscoveryRequest => ({
+const commandPreview = (
+  commandId: string,
+  nativeId: string,
+): DiscoveryRequest => ({
   method: "session.adopt.preview",
-  parameters: {
-    commandId: "command_adopt_retried",
-    executor: "claude-code",
-    nativeId,
-    workspaceId,
-  },
+  parameters: { commandId, executor: "claude-code", nativeId, workspaceId },
 });
+
+const retriedPreview = (nativeId: string): DiscoveryRequest =>
+  commandPreview("command_adopt_retried", nativeId);
+
+/** A preview row as another retry or actor left it; its body never decodes. */
+const storedPreview = (input: {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly expiresAt: string;
+}) =>
+  harness.database.storeDiscoveryPreview({
+    ...input,
+    kind: "adopt",
+    previewId: `adopt_${input.commandId.padEnd(43, "x").slice(0, 43)}`,
+    previewJson: "{}",
+  });
 
 const confirm = (id: string): DiscoveryRequest => ({
   method: "session.adopt.confirm",
@@ -271,6 +286,43 @@ describe("session adoption", () => {
     expect(afterConfirm).toMatchObject({
       code: "storage_conflict",
       message: expect.stringContaining("already confirmed"),
+    });
+  });
+
+  it("previews anew once a retried command's preview expired", async () => {
+    await Effect.runPromise(
+      storedPreview({
+        actorId: ACTOR_ID,
+        commandId: "command_adopt_expired",
+        expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      }),
+    );
+    const fresh = await previewId(
+      commandPreview("command_adopt_expired", later),
+    );
+    expect(fresh).toMatchObject({
+      commandId: "command_adopt_expired",
+      liveness: "ended",
+      nativeId: later,
+    });
+    const replayed = await previewId(
+      commandPreview("command_adopt_expired", later),
+    );
+    expect(replayed).toEqual({ ...fresh, previewId: replayed.previewId });
+  });
+
+  it("refuses a preview command another actor used", async () => {
+    await Effect.runPromise(
+      storedPreview({
+        actorId: "actor_other",
+        commandId: "command_adopt_foreign",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      }),
+    );
+    const foreign = await fail(commandPreview("command_adopt_foreign", later));
+    expect(foreign).toMatchObject({
+      code: "storage_conflict",
+      message: "The command identifier was already used for different input.",
     });
   });
 
