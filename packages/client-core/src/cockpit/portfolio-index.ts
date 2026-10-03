@@ -328,11 +328,6 @@ const isNewer = (next: Session, known: Session | undefined): boolean =>
   known === undefined || BigInt(next.revision) > BigInt(known.revision);
 
 /**
- * Applies Sessions the Node returned. An older or equal revision never
- * replaces a newer one, so a late read cannot roll a row back; a Session of
- * a Project outside the index stays out instead of gaining an invented parent.
- */
-/**
  * Replaces the attention value of the Sessions an observation covered: a
  * covered Session without a value needs nothing now.
  */
@@ -352,6 +347,11 @@ export const applyAttention = (
   return { ...index, attention };
 };
 
+/**
+ * Applies Sessions the Node returned. An older or equal revision never
+ * replaces a newer one, so a late read cannot roll a row back; a Session of
+ * a Project outside the index stays out instead of gaining an invented parent.
+ */
 export const applySessions = (
   index: PortfolioIndex,
   sessions: readonly Session[],

@@ -291,9 +291,8 @@ const applyBatch = (
       yield* observeOnce(deps, ref);
   });
 
-/** One change feed for the whole Node, resubscribed after a loss. */
 /**
- * One change feed for the whole Node. Each subscription reads the Node
+ * One change feed for the whole Node, resubscribed after a loss. Each subscription reads the Node
  * instance again, so a restarted Node or a failed first status read
  * recovers. The snapshot that opens the first subscription follows the
  * initial load and does not reload the index a second time.
