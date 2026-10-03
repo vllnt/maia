@@ -12,7 +12,7 @@ import {
   type WorkerApprovalOutcome,
 } from "../conversation/index.js";
 
-import type { ClaudeItemStream } from "./items.js";
+import { type ClaudeItemStream, claudeTurnUsage } from "./items.js";
 import { activityKind, rejectedUntil, turnOutcome } from "./messages.js";
 import {
   editPathChain,
@@ -440,10 +440,14 @@ export class ClaudeTurns {
     if (active === undefined) return;
     this.#active = undefined;
     const outcome = turnOutcome(message, active);
+    const tokenUsage = claudeTurnUsage(message);
     Deferred.doneUnsafe(
       active.deferred,
       outcome.kind === "completed"
-        ? Effect.succeed({ responseText: outcome.text })
+        ? Effect.succeed({
+            responseText: outcome.text,
+            ...(tokenUsage === undefined ? {} : { tokenUsage }),
+          })
         : Effect.fail(turnFailure(outcome.reason)),
     );
   }

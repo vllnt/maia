@@ -931,6 +931,31 @@ describe("Codex reconnecting to an unreachable provider", () => {
   );
 });
 
+describe("Codex turn usage", () => {
+  it("settles a completed turn with its tokens and model calls", async () => {
+    const { value } = await withConversation("usage", (conversation) =>
+      conversation
+        .prompt({
+          message: "work",
+          requestId: "codex.turn.usage",
+          turnId: "turn_usage",
+        })
+        .pipe(Effect.flatMap((run) => run.settled)),
+    );
+    expect(value).toEqual({
+      responseText: "final answer",
+      tokenUsage: {
+        cachedInputTokens: 90,
+        inputTokens: 240,
+        modelCallCount: 2,
+        outputTokens: 10,
+        reasoningOutputTokens: 2,
+        totalTokens: 250,
+      },
+    });
+  });
+});
+
 describe("Codex turns Maia fails while Codex still runs them", () => {
   it("keeps a turn whose retry text only mentions a 401", async () => {
     const { value } = await withConversation("stale-401-text", (conversation) =>

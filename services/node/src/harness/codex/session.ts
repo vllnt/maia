@@ -39,7 +39,7 @@ import {
   codexQuestionAsk,
   codexQuestionResult,
 } from "./approvals/index.js";
-import { CodexItemStream } from "./items.js";
+import { CodexItemStream, CodexTurnUsage } from "./items.js";
 import {
   type CodexRpcRecord,
   type CodexServerRequest,
@@ -247,6 +247,8 @@ export type TurnState = {
   /** When the stop window ends, from the first wait on Codex's stop. */
   stopUntil?: number;
   turnId?: string;
+  /** The conversation's usage count, which reads every turn record first. */
+  readonly usage: CodexTurnUsage;
 };
 
 /** A turn Codex said it failed: definite, with Codex's reason in Maia's words. */
@@ -276,8 +278,13 @@ const settleFromCompletion = (
 ): Effect.Effect<ConversationSettlement, NodeRuntimeError> | undefined => {
   const completion = completedCodexTurn(parameters);
   if (completion === undefined || completion.id !== state.turnId) return;
-  if (completion.status === "completed")
-    return Effect.succeed({ responseText: state.lastText });
+  if (completion.status === "completed") {
+    const tokenUsage = state.usage.turn();
+    return Effect.succeed({
+      responseText: state.lastText,
+      ...(tokenUsage === undefined ? {} : { tokenUsage }),
+    });
+  }
   if (state.limited)
     return Effect.fail(
       makeNodeRuntimeError(
@@ -442,6 +449,7 @@ type PromptContext = {
   /** Where the Session's stream shows approval requests, when it streams. */
   readonly sink?: OpenInput["items"];
   readonly threadId: string;
+  readonly usage: CodexTurnUsage;
 };
 
 const recordAccountLimit = (context: PromptContext) =>
@@ -480,7 +488,7 @@ const isStaleRecord = (
     : turnId !== state.turnId;
 };
 
-/** The item stream reads every turn record before the turn's own handler. */
+/** The usage count, then the item stream, read every turn record before the turn's own handler. */
 const observedBy =
   (
     context: PromptContext,
@@ -489,6 +497,7 @@ const observedBy =
   ) =>
   (record: CodexRpcRecord): void => {
     if (isStaleRecord(context, state, record)) return;
+    context.usage.observe(record);
     context.items?.observe(record);
     handler(record);
   };
@@ -555,7 +564,9 @@ type PromptInput = {
   readonly turnId: string;
 };
 
-export const freshTurnState = (): TurnState => ({
+export const freshTurnState = (
+  usage: CodexTurnUsage = new CodexTurnUsage(),
+): TurnState => ({
   declared: Deferred.makeUnsafe(),
   ended: false,
   held: 0,
@@ -564,10 +575,11 @@ export const freshTurnState = (): TurnState => ({
   progressed: Deferred.makeUnsafe(),
   retried: false,
   retrying: Deferred.makeUnsafe(),
+  usage,
 });
 
 const startTurn = (context: PromptContext, input: PromptInput) => {
-  const state = freshTurnState();
+  const state = freshTurnState(context.usage);
   const deferreds: TurnDeferreds = {
     accepted: Deferred.makeUnsafe(),
     settled: Deferred.makeUnsafe(),
@@ -902,17 +914,21 @@ const promptContext = ({
   readonly input: OpenInput;
   readonly requests: PromptContext["requests"];
   readonly threadId: string;
-}): PromptContext => ({
-  ...input,
-  channel,
-  endedTurns: new Set(),
-  gateway,
-  ...(items === undefined
-    ? {}
-    : { items: new CodexItemStream(items), sink: items }),
-  requests,
-  threadId,
-});
+}): PromptContext => {
+  const usage = new CodexTurnUsage();
+  return {
+    ...input,
+    channel,
+    endedTurns: new Set(),
+    gateway,
+    ...(items === undefined
+      ? {}
+      : { items: new CodexItemStream(items, usage), sink: items }),
+    requests,
+    threadId,
+    usage,
+  };
+};
 
 /** Request waits live in the conversation's scope, so a stop interrupts them. */
 const requestWaits = Effect.fn("CodexSession.requestWaits")(function* () {

@@ -23,7 +23,7 @@ import { makeSessionTestDatabase } from "../../testing/database.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
-import { CodexItemStream } from "./items.js";
+import { CodexItemStream, CodexTurnUsage } from "./items.js";
 import { openCodexConversation } from "./session.js";
 import { classifyCodexRecord } from "./session-channel.js";
 
@@ -83,13 +83,24 @@ const streamTurn = (
     ),
   );
 
+/** Feeds raw records as a Codex conversation does: its usage count, then its item stream. */
+const observeAll = (items: SessionItemSink, records: readonly unknown[]) => {
+  const usage = new CodexTurnUsage();
+  const stream = new CodexItemStream(items, usage);
+  records.forEach((raw) => {
+    const record = classifyCodexRecord(raw);
+    usage.observe(record);
+    stream.observe(record);
+  });
+};
+
 const replay = (recording: Recording, status: SessionTurnStatus) =>
   streamTurn((items) =>
     Effect.sync(() => {
-      const stream = new CodexItemStream(items);
-      recording.lines.forEach((line) => {
-        stream.observe(classifyCodexRecord(JSON.parse(line)));
-      });
+      observeAll(
+        items,
+        recording.lines.map((line): unknown => JSON.parse(line)),
+      );
       return status;
     }),
   );
@@ -162,6 +173,7 @@ describe("Codex app-server item adapter (recorded fixtures)", () => {
       cachedInputTokens: 20,
       inputTokens: 120,
       kind: "usage",
+      modelCallCount: 1,
       outputTokens: 18,
       reasoningOutputTokens: 6,
       totalTokens: 138,
@@ -193,6 +205,10 @@ describe("Codex app-server item adapter (recorded fixtures)", () => {
       status: "completed",
     });
     expect(deltaText(records, command?.itemId ?? "")).toBe("two\nthree\n");
+    expect(
+      completedItems(records).find((record) => record.item.kind === "usage")
+        ?.item,
+    ).toMatchObject({ inputTokens: 240, modelCallCount: 2, totalTokens: 276 });
   });
 
   it("reports a patch as a file change and a model failure as an error item", async () => {
@@ -254,28 +270,55 @@ const usage = (total: number, last: number) => ({
   },
 });
 
-describe("Codex token usage", () => {
-  it("counts only the current turn after a turn that never completed", async () => {
-    const records = await streamTurn((items) =>
+const usageItems = async (records: readonly unknown[]) =>
+  completedItems(
+    await streamTurn((items) =>
       Effect.sync(() => {
-        const stream = new CodexItemStream(items);
-        [
-          { method: "turn/started", params: {} },
-          usage(100, 100),
-          { method: "turn/started", params: {} },
-          usage(130, 30),
-          { method: "turn/completed", params: {} },
-        ].forEach((record) => {
-          stream.observe(classifyCodexRecord(record));
-        });
+        observeAll(items, records);
         return "completed" as const;
       }),
-    );
+    ),
+  ).flatMap((record) => (record.item.kind === "usage" ? [record.item] : []));
+
+const started = { method: "turn/started", params: {} };
+const completed = { method: "turn/completed", params: {} };
+
+describe("Codex token usage", () => {
+  it("counts only the current turn after a turn that never completed", async () => {
     expect(
-      completedItems(records).map((record) =>
-        record.item.kind === "usage" ? record.item.inputTokens : undefined,
-      ),
-    ).toEqual([30]);
+      await usageItems([
+        started,
+        usage(100, 100),
+        started,
+        usage(130, 30),
+        completed,
+      ]),
+    ).toEqual([
+      expect.objectContaining({ inputTokens: 30, modelCallCount: 1 }),
+    ]);
+  });
+
+  it("counts a model call per raised total and none for a repeated one", async () => {
+    expect(
+      await usageItems([
+        started,
+        usage(100, 100),
+        completed,
+        started,
+        usage(100, 100),
+        usage(130, 30),
+        usage(130, 30),
+        usage(150, 20),
+        completed,
+      ]),
+    ).toEqual([
+      expect.objectContaining({ inputTokens: 100, modelCallCount: 1 }),
+      expect.objectContaining({ inputTokens: 50, modelCallCount: 2 }),
+    ]);
+  });
+
+  it("reports no usage for a turn Codex reported none for", async () => {
+    expect(await usageItems([started, completed])).toEqual([]);
   });
 });
 

@@ -133,10 +133,20 @@ const sdkMessage = (entries: readonly (readonly [string, unknown])[]) =>
 const result = (text: string, failed: boolean) =>
   sdkMessage([
     ["is_error", failed],
+    ["num_turns", 2],
     ["result", text],
     ["subtype", failed ? "error_during_execution" : "success"],
     ["total_cost_usd", 0.01],
     ["type", "result"],
+    [
+      "usage",
+      Object.fromEntries([
+        ["cache_creation_input_tokens", 0],
+        ["cache_read_input_tokens", 4],
+        ["input_tokens", 10],
+        ["output_tokens", 3],
+      ]),
+    ],
   ]);
 
 const rejectedWindow = sdkMessage([
@@ -350,7 +360,17 @@ describe("Claude Code Session conversation", () => {
         ),
     });
     expect(value.settled).toMatchObject({
-      success: { responseText: "echo: read the README" },
+      success: {
+        responseText: "echo: read the README",
+        tokenUsage: {
+          cachedInputTokens: 4,
+          inputTokens: 14,
+          modelCallCount: 2,
+          outputTokens: 3,
+          reasoningOutputTokens: 0,
+          totalTokens: 17,
+        },
+      },
     });
     expect(value.conversation.binding.runtimeThreadId).toMatch(
       /^[\da-f-]{36}$/u,

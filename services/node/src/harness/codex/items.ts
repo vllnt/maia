@@ -2,6 +2,7 @@ import type {
   SessionItem,
   SessionItemExtension,
   SessionItemStatus,
+  TurnTokenUsage,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -112,20 +113,6 @@ const summaryPartSchema = Schema.Struct({
   itemId: Schema.String,
   summaryIndex: Schema.Number,
 });
-const tokenBreakdownSchema = Schema.Struct({
-  cachedInputTokens: Schema.Number,
-  inputTokens: Schema.Number,
-  outputTokens: Schema.Number,
-  reasoningOutputTokens: Schema.Number,
-  totalTokens: Schema.Number,
-});
-type TokenBreakdown = typeof tokenBreakdownSchema.Type;
-const tokenUsageSchema = Schema.Struct({
-  tokenUsage: Schema.Struct({
-    last: tokenBreakdownSchema,
-    total: tokenBreakdownSchema,
-  }),
-});
 const errorSchema = Schema.Struct({
   error: Schema.Struct({ message: Schema.String }),
   willRetry: Schema.optional(Schema.Boolean),
@@ -134,7 +121,6 @@ const errorSchema = Schema.Struct({
 const decodeItemParameters = decodeWith(itemParametersSchema);
 const decodeDelta = decodeWith(deltaSchema);
 const decodeSummaryPart = decodeWith(summaryPartSchema);
-const decodeTokenUsage = decodeWith(tokenUsageSchema);
 const decodeError = decodeWith(errorSchema);
 
 const contentText = (content: readonly unknown[]): string =>
@@ -242,21 +228,23 @@ const extension = (type: string): SessionItemExtension => ({
   namespace: "codex",
 });
 
-const usageDifference = (
-  baseline: TokenBreakdown,
-  latest: TokenBreakdown,
-): SessionItem => {
-  const difference = (key: keyof TokenBreakdown) =>
-    Math.max(0, Math.round(latest[key] - baseline[key]));
-  return {
-    cachedInputTokens: difference("cachedInputTokens"),
-    inputTokens: difference("inputTokens"),
-    kind: "usage",
-    outputTokens: difference("outputTokens"),
-    reasoningOutputTokens: difference("reasoningOutputTokens"),
-    totalTokens: difference("totalTokens"),
-  };
-};
+const tokenBreakdownSchema = Schema.Struct({
+  cachedInputTokens: Schema.Number,
+  inputTokens: Schema.Number,
+  outputTokens: Schema.Number,
+  reasoningOutputTokens: Schema.Number,
+  totalTokens: Schema.Number,
+});
+type TokenBreakdown = typeof tokenBreakdownSchema.Type;
+
+const decodeTokenUsage = decodeWith(
+  Schema.Struct({
+    tokenUsage: Schema.Struct({
+      last: tokenBreakdownSchema,
+      total: tokenBreakdownSchema,
+    }),
+  }),
+);
 
 const subtract = (
   total: TokenBreakdown,
@@ -270,16 +258,84 @@ const subtract = (
   totalTokens: total.totalTokens - last.totalTokens,
 });
 
+const difference = (
+  baseline: TokenBreakdown,
+  latest: TokenBreakdown,
+  key: keyof TokenBreakdown,
+): number => Math.max(0, Math.round(latest[key] - baseline[key]));
+
+/**
+ * One Codex thread's token usage per turn, from its
+ * `thread/tokenUsage/updated` notifications. Each model call raises the
+ * thread's total and counts once; Codex repeats an unchanged total when its
+ * rate limits change, which counts no call. A turn starts at `turn/started`,
+ * so a turn that never completed leaves nothing behind.
+ */
+export class CodexTurnUsage {
+  #total: TokenBreakdown | undefined;
+  #turn:
+    | undefined
+    | {
+        readonly baseline: TokenBreakdown;
+        readonly calls: number;
+        readonly latest: TokenBreakdown;
+      };
+
+  observe(record: CodexRpcRecord): void {
+    if (record.kind !== "notification") return;
+    if (record.method === "turn/started") {
+      this.#turn = undefined;
+      return;
+    }
+    if (record.method !== "thread/tokenUsage/updated") return;
+    const usage = decodeTokenUsage(record.params)?.tokenUsage;
+    if (usage === undefined) return;
+    const { last, total } = usage;
+    const previous = this.#total;
+    this.#total = total;
+    if (previous !== undefined && total.totalTokens <= previous.totalTokens)
+      return;
+    this.#turn = {
+      baseline: this.#turn?.baseline ?? subtract(total, last),
+      calls: (this.#turn?.calls ?? 0) + 1,
+      latest: total,
+    };
+  }
+
+  /** The running turn's usage and model calls; nothing when Codex reported none. */
+  turn(): TurnTokenUsage | undefined {
+    const turn = this.#turn;
+    if (turn === undefined) return undefined;
+    const { baseline, calls, latest } = turn;
+    return {
+      cachedInputTokens: difference(baseline, latest, "cachedInputTokens"),
+      inputTokens: difference(baseline, latest, "inputTokens"),
+      modelCallCount: calls,
+      outputTokens: difference(baseline, latest, "outputTokens"),
+      reasoningOutputTokens: difference(
+        baseline,
+        latest,
+        "reasoningOutputTokens",
+      ),
+      totalTokens: difference(baseline, latest, "totalTokens"),
+    };
+  }
+}
+
 /**
  * Reads one Codex app-server turn's notifications and reports its items, with
- * their deltas, to the Session's stream. Raw reasoning text, account, rate
- * limit, thread and environment notifications never reach the stream.
+ * their deltas, to the Session's stream; at `turn/completed` it reports the
+ * turn's usage, which its owner counts from the same notifications. Raw
+ * reasoning text, account, rate limit, thread and environment notifications
+ * never reach the stream.
  */
 export class CodexItemStream {
   #errors = 0;
-  #usage: undefined | { baseline: TokenBreakdown; latest: TokenBreakdown };
 
-  constructor(private readonly sink: SessionItemSink) {}
+  constructor(
+    private readonly sink: SessionItemSink,
+    private readonly usage: CodexTurnUsage,
+  ) {}
 
   observe(record: CodexRpcRecord): void {
     if (record.kind !== "notification") return;
@@ -299,15 +355,11 @@ export class CodexItemStream {
       case "item/reasoning/summaryPartAdded":
         this.#summaryPart(parameters);
         return;
-      case "thread/tokenUsage/updated":
-        this.#tokenUsage(parameters);
-        return;
       case "error":
         this.#error(parameters);
         return;
-      case "turn/started":
       case "turn/completed":
-        this.#turnBoundary(record.method);
+        this.#turnCompleted();
     }
   }
 
@@ -367,21 +419,10 @@ export class CodexItemStream {
       this.sink.itemDelta({ key: part.itemId, text: "\n\n" });
   }
 
-  #tokenUsage(parameters: unknown): void {
-    const usage = decodeTokenUsage(parameters)?.tokenUsage;
+  #turnCompleted(): void {
+    const usage = this.usage.turn();
     if (usage === undefined) return;
-    this.#usage = {
-      baseline: this.#usage?.baseline ?? subtract(usage.total, usage.last),
-      latest: usage.total,
-    };
-  }
-
-  /** A turn that ended without turn/completed leaves no usage behind. */
-  #turnBoundary(method: "turn/completed" | "turn/started"): void {
-    const usage = this.#usage;
-    this.#usage = undefined;
-    if (usage === undefined || method === "turn/started") return;
-    const item = usageDifference(usage.baseline, usage.latest);
+    const item: SessionItem = { kind: "usage", ...usage };
     const key = "codex.usage";
     this.sink.itemStarted({ item, key });
     this.sink.itemCompleted({ item, key, status: "completed" });

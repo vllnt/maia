@@ -180,6 +180,45 @@ void test("session attach renders a turn's items as they stream and stops when s
   );
 });
 
+void test("session attach prints a turn's tokens with its model calls, when counted", async () => {
+  const usage = {
+    cachedInputTokens: 40,
+    inputTokens: 240,
+    kind: "usage",
+    outputTokens: 10,
+    reasoningOutputTokens: 2,
+    totalTokens: 250,
+  } as const;
+  const run = await runAttach(
+    ["session", "attach", "session_cli", "--no-follow"],
+    [
+      [
+        attached("snapshot"),
+        records(
+          { ...fields(1), type: "turn.started" },
+          started(2, { ...usage, modelCallCount: 2 }),
+          completed(3, "item_2", { ...usage, modelCallCount: 2 }),
+          started(4, usage),
+          completed(5, "item_4", usage),
+          { ...fields(6), status: "completed", type: "turn.completed" },
+        ),
+        synchronized(6),
+      ],
+    ],
+  );
+  assert.equal(run.code, 0);
+  assert.equal(
+    run.stdout,
+    [
+      "## turn turn_01",
+      "tokens: 240 in (40 cached), 10 out, 2 model calls",
+      "tokens: 240 in (40 cached), 10 out",
+      "## turn turn_01 completed",
+      "",
+    ].join("\n"),
+  );
+});
+
 void test("session attach writes each frame as one NDJSON line with --json", async () => {
   const frames = [attached("snapshot"), records(...turn), synchronized(11)];
   const run = await runAttach(

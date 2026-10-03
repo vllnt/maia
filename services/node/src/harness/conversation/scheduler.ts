@@ -1,4 +1,4 @@
-import type { SessionTurnStatus, Turn } from "@maiaos/protocol";
+import type { SessionTurnStatus, Turn, TurnTokenUsage } from "@maiaos/protocol";
 import {
   Cause,
   Clock,
@@ -73,7 +73,8 @@ export type ConversationActivation = Omit<
 /** Terminal outcome of one accepted prompt, already mapped to Node errors. */
 export type ConversationSettlement = {
   readonly responseText: string;
-  readonly tokenUsage?: unknown;
+  /** The turn's tokens and model calls, when the runtime reported them. */
+  readonly tokenUsage?: TurnTokenUsage;
 };
 
 export type ConversationPromptRun = {
@@ -299,6 +300,9 @@ const persistSettlement = (
       )
     : context.activation.turns.onCompleted({
         responseText: settlement.responseText,
+        ...(settlement.tokenUsage === undefined
+          ? {}
+          : { tokenUsage: settlement.tokenUsage }),
         turnId: live.turn.id,
       });
 

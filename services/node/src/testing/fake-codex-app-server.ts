@@ -88,6 +88,13 @@ process.stdin.on("data", (chunk) => {
       } else if (mode === "reconnect") {
         fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, true);
         fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, true);
+      } else if (mode === "usage") {
+        const tokens = (total, cached) => ({ cachedInputTokens: cached, inputTokens: total - 10, outputTokens: 10, reasoningOutputTokens: 2, totalTokens: total });
+        const usage = (total, last) => send({ method: "thread/tokenUsage/updated", params: { threadId: "thread_01", turnId: "turn_native", tokenUsage: { last, total } } });
+        usage(tokens(100, 40), tokens(100, 40));
+        usage(tokens(100, 40), tokens(100, 40));
+        usage(tokens(250, 90), tokens(150, 50));
+        complete();
       } else if (mode === "limit") {
         send({ method: "error", params: { error: { codexErrorInfo: "usageLimitExceeded", message: "limit" }, threadId: "thread_01", turnId: "turn_native", willRetry: false } });
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "failed" } } });

@@ -46,6 +46,8 @@ const tokenCountEffectSchema = Schema.Int.check(
 export const turnTokenUsageEffectSchema = Schema.Struct({
   cachedInputTokens: tokenCountEffectSchema,
   inputTokens: tokenCountEffectSchema,
+  /** Model calls the runtime reported for the turn; absent when it reported none. */
+  modelCallCount: Schema.optional(tokenCountEffectSchema),
   outputTokens: tokenCountEffectSchema,
   reasoningOutputTokens: tokenCountEffectSchema,
   totalTokens: tokenCountEffectSchema,

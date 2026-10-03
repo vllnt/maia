@@ -36,6 +36,7 @@ describe("turn protocol", () => {
         tokenUsage: {
           cachedInputTokens: 12,
           inputTokens: 20,
+          modelCallCount: 3,
           outputTokens: 8,
           reasoningOutputTokens: 3,
           totalTokens: 28,
@@ -136,6 +137,16 @@ describe("turn protocol", () => {
         outputTokens: -1,
         reasoningOutputTokens: 0,
         totalTokens: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      turnTokenUsageSchema.safeParse({
+        cachedInputTokens: 0,
+        inputTokens: 1,
+        modelCallCount: -1,
+        outputTokens: 0,
+        reasoningOutputTokens: 0,
+        totalTokens: 1,
       }).success,
     ).toBe(false);
     const event = {

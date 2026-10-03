@@ -50,6 +50,7 @@ const items = [
     cachedInputTokens: 0,
     inputTokens: 10,
     kind: "usage",
+    modelCallCount: 2,
     outputTokens: 2,
     reasoningOutputTokens: 0,
     totalTokens: 12,
@@ -102,6 +103,15 @@ describe("Session item vocabulary", () => {
         outputTokens: 1,
         reasoningOutputTokens: 0,
         totalTokens: 1,
+      },
+      {
+        cachedInputTokens: 0,
+        inputTokens: 1,
+        kind: "usage",
+        modelCallCount: 1.5,
+        outputTokens: 1,
+        reasoningOutputTokens: 0,
+        totalTokens: 2,
       },
     ];
     expect(

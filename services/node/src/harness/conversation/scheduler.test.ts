@@ -160,6 +160,50 @@ describe("shared Session conversation scheduler", () => {
     ]);
   });
 
+  it("records the tokens and model calls a settlement reports with the turn", async () => {
+    const tokenUsage = {
+      cachedInputTokens: 4,
+      inputTokens: 14,
+      modelCallCount: 2,
+      outputTokens: 3,
+      reasoningOutputTokens: 0,
+      totalTokens: 17,
+    };
+    const completed: unknown[] = [];
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const base = activation(state, "turn.completed");
+          const runtime = yield* service(() =>
+            Effect.succeed(
+              conversation((input) =>
+                Effect.succeed({
+                  requestId: input.requestId,
+                  settled: Effect.succeed({ responseText: "done", tokenUsage }),
+                }),
+              ),
+            ),
+          );
+          yield* runtime.activateSession({
+            ...base,
+            turns: {
+              ...base.turns,
+              onCompleted: (input) =>
+                Effect.sync(() => completed.push(input)).pipe(
+                  Effect.andThen(base.turns.onCompleted(input)),
+                ),
+            },
+          });
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+        }),
+      ),
+    );
+    expect(completed).toEqual([
+      { responseText: "done", tokenUsage, turnId: "turn_executor" },
+    ]);
+  });
+
   it("fails a turn that settles without assistant text", async () => {
     const result = await Effect.runPromise(
       Effect.scoped(

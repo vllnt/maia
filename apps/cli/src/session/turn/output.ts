@@ -62,11 +62,11 @@ const printable = (text: string): string =>
 export const formatTurnMutation = ({ result }: CliTurnMutation): string =>
   `${result.turnId}\t${result.state}\t${result.revision}\n`;
 
-/** Token counts a turn reported; the Node does not count model calls yet. */
+/** Token counts a turn reported, and its model calls when the runtime counted them. */
 const formatUsage = (usage: TurnTokenUsage | undefined): string =>
   usage === undefined
     ? ""
-    : `tokens: input ${String(usage.inputTokens)} (cached ${String(usage.cachedInputTokens)}), output ${String(usage.outputTokens)} (reasoning ${String(usage.reasoningOutputTokens)}), total ${String(usage.totalTokens)}\n`;
+    : `tokens: input ${String(usage.inputTokens)} (cached ${String(usage.cachedInputTokens)}), output ${String(usage.outputTokens)} (reasoning ${String(usage.reasoningOutputTokens)}), total ${String(usage.totalTokens)}${usage.modelCallCount === undefined ? "" : `, model calls ${String(usage.modelCallCount)}`}\n`;
 
 const formatContent = (turn: TurnShowResult["turn"]): string =>
   `input:\n${printable(turn.input.text)}\n${turn.state === "completed" ? `response:\n${printable(turn.responseText)}\n` : ""}`;

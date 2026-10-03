@@ -16,6 +16,7 @@ import {
 } from "../../testing/scripted-node.js";
 
 import { makeTurnClient } from "./client.js";
+import { formatTurnShow } from "./output.js";
 
 const running: TurnWaitResult = {
   method: "turn.wait",
@@ -182,5 +183,41 @@ void test("turn wait rejects bad ids and timeouts before any request", async () 
   assert.deepEqual(
     results.map((result) => [result.code, result.calls.length]),
     invalid.map(() => [64, 0]),
+  );
+});
+
+void test("turn show prints a turn's tokens with its model calls, when counted", () => {
+  const tokenUsage = {
+    cachedInputTokens: 40,
+    inputTokens: 240,
+    outputTokens: 10,
+    reasoningOutputTokens: 2,
+    totalTokens: 250,
+  };
+  const show = (usage: typeof tokenUsage & { modelCallCount?: number }) =>
+    formatTurnShow({
+      command: "turn.show",
+      result: {
+        contentIncluded: false,
+        method: "turn.show",
+        turn: {
+          id: "turn_a",
+          inputBytes: 4,
+          responseBytes: 4,
+          revision: "4",
+          sessionId: "session_a",
+          sessionRevision: "7",
+          state: "completed",
+          tokenUsage: usage,
+        },
+      },
+    });
+  assert.equal(
+    show({ ...tokenUsage, modelCallCount: 2 }),
+    "turn_a\tcompleted\t4\tsession_a\ntokens: input 240 (cached 40), output 10 (reasoning 2), total 250, model calls 2\n",
+  );
+  assert.equal(
+    show(tokenUsage),
+    "turn_a\tcompleted\t4\tsession_a\ntokens: input 240 (cached 40), output 10 (reasoning 2), total 250\n",
   );
 });

@@ -1,4 +1,4 @@
-import type { FailureDetail, Turn } from "@maiaos/protocol";
+import type { FailureDetail, Turn, TurnTokenUsage } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
@@ -15,6 +15,7 @@ export type PiManagedTurnOperations = {
   readonly claimNext: () => Effect.Effect<Turn | undefined, NodeRuntimeError>;
   readonly onCompleted: (input: {
     readonly responseText: string;
+    readonly tokenUsage?: TurnTokenUsage;
     readonly turnId: string;
   }) => Effect.Effect<void, NodeRuntimeError>;
   readonly onFailed: (input: {

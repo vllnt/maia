@@ -111,6 +111,8 @@ const usageItem = Schema.Struct({
   cachedInputTokens: tokenCount,
   inputTokens: tokenCount,
   kind: Schema.Literal("usage"),
+  /** Model calls the runtime reported for the turn; absent when it reported none. */
+  modelCallCount: Schema.optional(tokenCount),
   outputTokens: tokenCount,
   reasoningOutputTokens: tokenCount,
   totalTokens: tokenCount,

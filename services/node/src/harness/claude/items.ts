@@ -3,6 +3,7 @@ import type {
   SessionItem,
   SessionItemExtension,
   SessionItemStatus,
+  TurnTokenUsage,
 } from "@maiaos/protocol";
 import { Predicate, Schema } from "effect";
 
@@ -136,7 +137,7 @@ const tokens = (usage: unknown, name: string): number => {
  * Claude reports input tokens without its cache reads and writes; the
  * vocabulary, like Codex, counts them in. Thinking tokens are part of output.
  */
-const usageItem = (usage: unknown): SessionItem => {
+const usageTokens = (usage: unknown) => {
   const cached = tokens(usage, "cache_read_input_tokens");
   const input =
     tokens(usage, "input_tokens") +
@@ -146,12 +147,35 @@ const usageItem = (usage: unknown): SessionItem => {
   return {
     cachedInputTokens: cached,
     inputTokens: input,
-    kind: "usage",
     outputTokens: output,
     reasoningOutputTokens: 0,
     totalTokens: input + output,
   };
 };
+
+/** The result's `num_turns`: the model round-trips within one turn, when reported. */
+const modelCalls = (result: ResultMessage) => {
+  const count: unknown = Reflect.get(result, "num_turns");
+  return typeof count === "number" && Number.isSafeInteger(count) && count >= 0
+    ? { modelCallCount: count }
+    : {};
+};
+
+/** A turn's tokens and model calls from its result; nothing without usage. */
+export const claudeTurnUsage = (
+  result: ResultMessage,
+): TurnTokenUsage | undefined => {
+  const usage: unknown = Reflect.get(result, "usage");
+  return Predicate.isObject(usage)
+    ? { ...usageTokens(usage), ...modelCalls(result) }
+    : undefined;
+};
+
+const usageItem = (result: ResultMessage): SessionItem => ({
+  kind: "usage",
+  ...usageTokens(Reflect.get(result, "usage")),
+  ...modelCalls(result),
+});
 
 const resultError = (result: ResultMessage): string | undefined => {
   if (result.subtype === "success")
@@ -427,10 +451,7 @@ export class ClaudeItemStream {
     const error = this.#interrupted ? undefined : resultError(result);
     if (error !== undefined) this.#error(error, false);
     this.#results += 1;
-    this.#once(
-      `claude.usage.${String(this.#results)}`,
-      usageItem(Reflect.get(result, "usage")),
-    );
+    this.#once(`claude.usage.${String(this.#results)}`, usageItem(result));
     this.#blocks = new Map();
     this.#declined.clear();
     this.#interrupted = false;

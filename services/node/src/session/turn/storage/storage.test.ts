@@ -456,6 +456,7 @@ describe("durable session turns", () => {
         tokenUsage: {
           cachedInputTokens: 2,
           inputTokens: 10,
+          modelCallCount: 3,
           outputTokens: 4,
           reasoningOutputTokens: 1,
           totalTokens: 14,
@@ -469,7 +470,7 @@ describe("durable session turns", () => {
       revision: "4",
       sessionRevision: "7",
       state: "completed",
-      tokenUsage: { totalTokens: 14 },
+      tokenUsage: { modelCallCount: 3, totalTokens: 14 },
     });
     expect(
       listSessionEvents(database, {
