@@ -10,6 +10,7 @@ import {
   connectionsFor,
   type CreationDraft,
   type CreationOutcome,
+  detectExecutors,
   executorStatuses,
   listCreationConnections,
   listExecutionWorkspaces,
@@ -85,7 +86,7 @@ void test("a preview is the exact bounded list of tasks with fixed command IDs",
     }),
   ));
 
-void test("one confirmation runs every item to a receipt and reports refusals per item", () =>
+void test("one confirmation runs every item through the SDK and reports refusals per item", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const node = makeFakeNode(fixture);
@@ -100,14 +101,20 @@ void test("one confirmation runs every item to a receipt and reports refusals pe
       assert.deepEqual(stages.toSorted(), ["refused", "sent", "sent"]);
       const refused = outcomes.find((outcome) => outcome.stage === "refused");
       assert.deepEqual(
-        [refused?.error?.code, refused?.error?.operation],
+        [refused?.error?.code, refused?.error?.operationId],
         ["saturated", "session.start"],
       );
       const sent = outcomes.find((outcome) => outcome.stage === "sent");
+      const item = preview.items[sent?.index ?? -1];
       assert.deepEqual(
-        sent?.receipts.map((receipt) => receipt.method),
-        ["session.create", "session.start", "turn.send"],
+        [
+          sent?.sent.create?.commandId,
+          sent?.sent.start?.commandId,
+          sent?.sent.send?.commandId,
+        ],
+        [item?.commands.create, item?.commands.start, item?.commands.send],
       );
+      assert.equal(sent?.sent.create?.connectionId, "connection_0");
       assert.equal(node.turns.size, 2);
       assert.ok(reports.length > 3);
       assert.ok(reports[0]?.every((outcome) => outcome.stage === "pending"));
@@ -196,23 +203,16 @@ void test("a retry replays the same commands and never creates a second Session"
       const second = yield* creation.retry(preview, first, report);
       assert.equal(second[0]?.stage, "sent");
       assert.equal(node.sessions.size, 1);
-      const deliveries = second[0]?.receipts.map(
-        (receipt) => `${receipt.method}:${receipt.delivery}`,
-      );
-      assert.deepEqual(deliveries, [
-        "session.create:new",
-        "session.start:new",
-        "session.create:duplicate",
-        "session.start:duplicate",
-        "turn.send:new",
-      ]);
+      assert.equal(node.turns.size, 1);
       assert.equal(
-        second[0]?.receipts.at(-1)?.commandId,
+        second[0]?.sent.send?.commandId,
         preview.items[0]?.commands.send,
       );
-      // A retry leaves a settled item alone.
+      // A retry leaves a settled item alone: no request reaches the Node.
+      const before = node.calls.length;
       const third = yield* creation.retry(preview, second, report);
-      assert.equal(third[0]?.receipts.length, 5);
+      assert.equal(third[0]?.stage, "sent");
+      assert.equal(node.calls.length, before);
     }),
   ));
 
@@ -243,10 +243,17 @@ void test("the sheet reads ready Workspaces and the executor's accounts", () =>
         { accounts: 0, gateways: 0, kind: "codex-cli" },
         { accounts: 0, gateways: 0, kind: "claude-code" },
       ]);
+      const detected = yield* detectExecutors(node.client);
+      assert.deepEqual(
+        executorStatuses(connections, detected).map(
+          (status) => status.readiness,
+        ),
+        ["ready", "not-installed"],
+      );
     }),
   ));
 
-void test("a Session without a first message settles as created", () =>
+void test("a Session without a first message settles as started", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const node = makeFakeNode(fixture);
@@ -259,9 +266,9 @@ void test("a Session without a first message settles as created", () =>
       );
       const { report } = collect();
       const outcomes = yield* creation.confirm(preview, preview, report);
-      assert.equal(outcomes[0]?.stage, "created");
+      assert.equal(outcomes[0]?.stage, "started");
       const again = yield* creation.retry(preview, outcomes, report);
-      assert.equal(again[0]?.receipts.length, 2);
+      assert.equal(again[0]?.stage, "started");
       assert.equal(node.turns.size, 0);
       const foreign = yield* Effect.flip(
         creation.preview(draft("a", { workspaceId: "workspace_2" })),
@@ -293,12 +300,11 @@ void test("committed requests whose answers were lost replay to the same results
           assert.deepEqual(
             [
               second[0]?.stage,
-              second[0]?.receipts.find((receipt) => receipt.method === method)
-                ?.delivery,
+              second[0]?.sessionId,
               created.length,
               node.turns.size,
             ],
-            ["sent", "duplicate", 1, 1],
+            ["sent", created[0], 1, 1],
             method,
           );
         }),

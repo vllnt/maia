@@ -1,20 +1,32 @@
 import {
   type Connection,
   connectionModelIdSchema,
+  createSessions,
+  type DetectedExecutor,
+  type NewIdentifier,
+  orderExecutionWorkspaces,
+  planSessionCreation,
   sessionBaseRefSchema,
-  type SessionCreateParameters,
-  type SessionStartParameters,
-  type TurnSendParameters,
+  type SessionCreationInput,
+  type SessionCreationItem,
+  type SessionCreationOutcome,
+  type SessionCreationPlan,
+  type SessionCreationRefusal,
+  type SessionCreationStage,
+  type SessionCreationTemplate,
   type Workspace,
 } from "@maiaos/sdk";
 import {
+  type Cause,
   Clock,
   Duration,
   Effect,
+  Fiber,
   Option,
+  Queue,
+  Random,
   Ref,
-  Schedule,
-  Semaphore,
+  Stream,
 } from "effect";
 
 import { nextCompactId } from "../id-generator/index.js";
@@ -22,9 +34,8 @@ import { nextCompactId } from "../id-generator/index.js";
 import {
   type CockpitClient,
   CockpitError,
-  type CockpitErrorReason,
-  mutate,
   read,
+  toCockpitError,
 } from "./client.js";
 
 export type ExecutorKind = "claude-code" | "codex-cli";
@@ -59,20 +70,12 @@ export type CreationDraft = {
  */
 export type CreationDispatch = "sessions";
 
-export type CreationItem = {
-  readonly commands: {
-    readonly create: string;
-    readonly send: string;
-    readonly start: string;
-  };
-  readonly index: number;
-  readonly task?: string;
-};
-
-export type LineRefusal = {
-  readonly line: number;
-  readonly reason: "over_batch_limit" | "too_long";
-};
+/** One task of the batch, with the command IDs the SDK minted once. */
+export type CreationItem = SessionCreationItem;
+export type LineRefusal = SessionCreationRefusal;
+export type CreationStage = SessionCreationStage;
+/** One item's progress, as the SDK's batch reports it. */
+export type CreationOutcome = SessionCreationOutcome;
 
 export type ConnectionSummary = Pick<
   Connection,
@@ -105,64 +108,13 @@ export type CreationPreview = {
   readonly workspaceName: string;
 };
 
-export type CreationStage =
-  | "created"
-  | "creating"
-  | "pending"
-  | "refused"
-  | "running"
-  | "sending"
-  | "sent"
-  | "starting"
-  | "unknown";
-
-/** The requests already sent for an item, replayed unchanged on retry. */
-type SentRequests = {
-  readonly create?: SessionCreateParameters;
-  readonly send?: TurnSendParameters;
-  readonly start?: SessionStartParameters;
-};
-
-export type CreationOutcome = {
-  readonly error?: {
-    readonly code?: string;
-    readonly operation: string;
-    readonly reason: CockpitErrorReason;
-  };
-  readonly index: number;
-  readonly receipts: readonly {
-    readonly commandId: string;
-    readonly delivery: "duplicate" | "new";
-    readonly method: string;
-    readonly receiptId: string;
-  }[];
-  readonly sent: SentRequests;
-  readonly sessionId?: string;
-  readonly stage: CreationStage;
-  readonly turnId?: string;
-};
-
 /** One batch never exceeds what `session.observe` can follow by ID. */
-export const MAX_CREATION_BATCH = 32;
+
 /** The largest task one Session takes, in UTF-8 bytes. */
-export const MAX_TASK_BYTES = 16 * 1024;
+
 const PREVIEW_LIFETIME = Duration.minutes(5);
-const ITEM_CONCURRENCY = 4;
-const READY_DEADLINE = Duration.seconds(120);
 
 const utf8 = new TextEncoder();
-
-/** Lines of a draft, with their 1-based line numbers. */
-const taskLines = (draft: CreationDraft) => {
-  if (draft.mode === "single") {
-    const task = draft.text.trim();
-    return [{ line: 1, task: task === "" ? undefined : task }];
-  }
-  return draft.text
-    .split(/\r?\n/u)
-    .map((text, index) => ({ line: index + 1, task: text.trim() }))
-    .filter((entry) => entry.task !== "");
-};
 
 const FNV_PRIME = 16_777_619;
 const FNV_OFFSET = 2_166_136_261;
@@ -195,31 +147,29 @@ const canonical = (preview: Omit<CreationPreview, "digest">): string =>
     preview.items.map((item) => [item.index, item.task ?? "", item.commands]),
   ]);
 
+const signed = (
+  unsigned: Omit<CreationPreview, "digest">,
+): CreationPreview => ({
+  ...unsigned,
+  digest: previewDigest(canonical(unsigned)),
+});
+
 const invalid = (message: string) =>
   new CockpitError({ message, operation: "session.create", reason: "invalid" });
 
-const splitLines = (draft: CreationDraft) => {
-  const lines = taskLines(draft);
-  const tooLong = lines.filter(
-    (entry) =>
-      entry.task !== undefined &&
-      utf8.encode(entry.task).byteLength > MAX_TASK_BYTES,
-  );
-  const fitting = lines.filter((entry) => !tooLong.includes(entry));
-  return {
-    accepted: fitting.slice(0, MAX_CREATION_BATCH),
-    refusals: [
-      ...tooLong.map((entry) => ({
-        line: entry.line,
-        reason: "too_long" as const,
-      })),
-      ...fitting.slice(MAX_CREATION_BATCH).map((entry) => ({
-        line: entry.line,
-        reason: "over_batch_limit" as const,
-      })),
-    ].toSorted((left, right) => left.line - right.line),
-  };
-};
+/**
+ * The SDK's batch mints command and request IDs through a synchronous
+ * `newId`. This one draws from Effect's `Random`, like the package
+ * `IdGenerator`, so a seeded `Random` keeps tests deterministic. The IDs
+ * deduplicate commands and grant no authority.
+ */
+const randomNewId: Effect.Effect<NewIdentifier> = Effect.map(
+  Effect.service(Random.Random),
+  (random) => (prefix) =>
+    `${prefix}_${Array.from({ length: 32 }, () =>
+      Math.floor(random.nextDoubleUnsafe() * 16).toString(16),
+    ).join("")}`,
+);
 
 /** The executors a Session can run, as the protocol names them. */
 export const EXECUTOR_KINDS: readonly ExecutorKind[] = [
@@ -237,7 +187,6 @@ export const connectionsFor = (
       connection.executor === executor || connection.executor === "gateway",
   );
 
-/** The enabled accounts and gateways that can run one executor, counted. */
 /** A model is a choice on a gateway Connection, never on a vendor account. */
 export const acceptsModel = (
   connections: readonly Pick<Connection, "connectionId" | "executor">[],
@@ -249,14 +198,31 @@ export const acceptsModel = (
       connection.executor === "gateway",
   );
 
+/**
+ * Whether this machine can run an executor, from `connection.detect`:
+ * its CLI is missing, signed out, not yet approved, or ready.
+ */
+export type ExecutorReadiness =
+  "not-approved" | "not-installed" | "ready" | "signed-out";
+
+const readinessOf = (detected: DetectedExecutor): ExecutorReadiness => {
+  if (!detected.binary.found) return "not-installed";
+  if (detected.auth === "none") return "signed-out";
+  return detected.executableApproved ? "ready" : "not-approved";
+};
+
+/** The enabled accounts and gateways that can run one executor, counted. */
 export type ExecutorStatus = {
   readonly accounts: number;
   readonly gateways: number;
   readonly kind: ExecutorKind;
+  /** Absent when the Node has not answered `connection.detect`. */
+  readonly readiness?: ExecutorReadiness;
 };
 
 export const executorStatuses = (
   connections: readonly Connection[],
+  detected: readonly DetectedExecutor[] = [],
 ): readonly ExecutorStatus[] =>
   EXECUTOR_KINDS.map((kind) => {
     const enabled = connectionsFor(connections, kind).filter(
@@ -265,7 +231,13 @@ export const executorStatuses = (
     const gateways = enabled.filter(
       (connection) => connection.executor === "gateway",
     ).length;
-    return { accounts: enabled.length - gateways, gateways, kind };
+    const found = detected.find((executor) => executor.executor === kind);
+    return {
+      accounts: enabled.length - gateways,
+      gateways,
+      kind,
+      ...(found === undefined ? {} : { readiness: readinessOf(found) }),
+    };
   });
 
 /** Every account and gateway on the Node, for the creation sheet. */
@@ -276,13 +248,18 @@ export const listCreationConnections = (
     client.listConnections({ limit: 50 }, options),
   ).pipe(Effect.map((page) => page.items));
 
-const readConnections = (client: CockpitClient, executor: ExecutorKind) =>
-  listCreationConnections(client).pipe(
-    Effect.map((connections) => connectionsFor(connections, executor)),
-  );
+/** What the Node sees of the installed executor CLIs (`connection.detect`). */
+export const detectExecutors = (
+  client: CockpitClient,
+): Effect.Effect<readonly DetectedExecutor[], CockpitError> =>
+  read("connection.detect", (options) =>
+    client.detectConnections({}, options),
+  ).pipe(Effect.map((result) => result.executors));
 
 /** A named account or gateway a Session can bind to. */
 export type ExecutorConnection = Connection;
+/** What the Node sees of one installed executor CLI. */
+export type ExecutorDetection = DetectedExecutor;
 /** A Project checkout a Session runs in. */
 export type ExecutionWorkspace = Workspace;
 
@@ -293,18 +270,7 @@ export const listExecutionWorkspaces = (
 ): Effect.Effect<readonly ExecutionWorkspace[], CockpitError> =>
   read("workspace.list", (options) =>
     client.listWorkspaces({ afterCursor: "0", limit: 20, projectId }, options),
-  ).pipe(
-    Effect.map((page) =>
-      page.items
-        .filter((workspace) => workspace.state === "ready")
-        .toSorted(
-          (left, right) =>
-            Number(right.kind === "local-main") -
-              Number(left.kind === "local-main") ||
-            left.name.localeCompare(right.name),
-        ),
-    ),
-  );
+  ).pipe(Effect.map((page) => orderExecutionWorkspaces(page.items)));
 
 const capacityWarnings = (
   connection: ConnectionSummary | undefined,
@@ -385,23 +351,6 @@ const chooseOptions = (
   });
 };
 
-const makeItems = (
-  accepted: readonly { readonly task?: string }[],
-): Effect.Effect<readonly CreationItem[]> =>
-  Effect.forEach(accepted, (entry, index) =>
-    Effect.all({
-      create: nextCompactId("command"),
-      send: nextCompactId("command"),
-      start: nextCompactId("command"),
-    }).pipe(
-      Effect.map((commands) => ({
-        commands,
-        index,
-        ...(entry.task === undefined ? {} : { task: entry.task }),
-      })),
-    ),
-  );
-
 /**
  * The execution Workspace the batch runs in. A named Workspace must be a
  * ready Workspace of this Project; without a name, the main checkout.
@@ -422,238 +371,88 @@ const chooseWorkspace = (client: CockpitClient, draft: CreationDraft) =>
 /** The named account or gateway, with the model and base ref it allows. */
 const chooseAccount = (client: CockpitClient, draft: CreationDraft) =>
   Effect.gen(function* () {
-    const connections = yield* readConnections(client, draft.executor);
+    const connections = connectionsFor(
+      yield* listCreationConnections(client),
+      draft.executor,
+    );
     const connection = Option.getOrUndefined(
       yield* chooseConnection(connections, draft),
     );
-    return { connection, options: yield* chooseOptions(draft, connection) };
-  });
-
-/**
- * Builds the exact, bounded batch to confirm. Nothing reaches the Node
- * except the `connection.list` and `workspace.list` reads; this step chooses every command ID, so a
- * retry after an unknown outcome reuses it.
- */
-export const previewCreation = (
-  client: CockpitClient,
-  draft: CreationDraft,
-): Effect.Effect<CreationPreview, CockpitError> =>
-  Effect.gen(function* () {
-    const { accepted, refusals } = splitLines(draft);
-    if (accepted.length === 0)
-      return yield* invalid("Add at least one task line.");
-    const workspace = yield* chooseWorkspace(client, draft);
-    const { connection, options } = yield* chooseAccount(client, draft);
-    const now = yield* Clock.currentTimeMillis;
-    const unsigned = {
+    const options = yield* chooseOptions(draft, connection);
+    const choice = {
       ...options,
       ...(connection === undefined ? {} : { connection }),
-      dispatch: "sessions" as const,
       executor: draft.executor,
-      expiresAt: now + Duration.toMillis(PREVIEW_LIFETIME),
-      items: yield* makeItems(accepted),
-      previewId: yield* nextCompactId("preview"),
-      projectId: draft.projectId,
-      refusals,
-      warnings: capacityWarnings(connection, accepted.length, now),
-      workspaceId: workspace.id,
-      workspaceName: workspace.name,
     };
-    return { ...unsigned, digest: previewDigest(canonical(unsigned)) };
+    return { choice, connection };
   });
 
-export type CreationReport = (
-  outcomes: readonly CreationOutcome[],
-) => Effect.Effect<void>;
-
-type ItemContext = {
-  readonly client: CockpitClient;
-  readonly outcome: Ref.Ref<CreationOutcome>;
-  readonly preview: CreationPreview;
-  readonly publish: Effect.Effect<void>;
-  readonly sends: Semaphore.Semaphore;
-};
-
-const update = (
-  context: ItemContext,
-  change: (outcome: CreationOutcome) => CreationOutcome,
-) => Ref.update(context.outcome, change).pipe(Effect.andThen(context.publish));
-
-const receipt = (
-  commandId: string,
-  result: {
-    readonly delivery: "duplicate" | "new";
-    readonly receipt: { readonly method: string; readonly receiptId: string };
-  },
-) => ({
-  commandId,
-  delivery: result.delivery,
-  method: result.receipt.method,
-  receiptId: result.receipt.receiptId,
-});
-
-const createParameters = (
-  preview: CreationPreview,
-  item: CreationItem,
-): SessionCreateParameters => ({
-  commandId: item.commands.create,
-  expectedRevision: "0",
-  workspaceId: preview.workspaceId,
-  ...(preview.connection === undefined
-    ? { executor: preview.executor }
-    : { connectionId: preview.connection.connectionId }),
-  ...(preview.connection?.executor === "gateway"
+/** What `session.create` takes for every Session of a confirmed preview. */
+const sessionTemplate = (
+  preview: Pick<
+    CreationPreview,
+    "baseRef" | "connection" | "executor" | "model"
+  >,
+): SessionCreationTemplate => ({
+  ...(preview.connection === undefined ||
+  preview.connection.executor === "gateway"
     ? { executor: preview.executor }
     : {}),
+  ...(preview.connection === undefined
+    ? {}
+    : { connectionId: preview.connection.connectionId }),
   ...(preview.model === undefined ? {} : { model: preview.model }),
   ...(preview.baseRef === undefined
     ? {}
     : { worktree: { baseRef: preview.baseRef } }),
 });
 
-const createStep = (context: ItemContext, item: CreationItem) =>
-  Effect.gen(function* () {
-    const sent = (yield* Ref.get(context.outcome)).sent;
-    const parameters = sent.create ?? createParameters(context.preview, item);
-    yield* update(context, ({ error: _error, ...outcome }) => ({
-      ...outcome,
-      sent: { ...outcome.sent, create: parameters },
-      stage: "creating",
-    }));
-    const result = yield* mutate("session.create", (options) =>
-      context.client.createSession(parameters, options),
-    );
-    if (result.session.projectId !== context.preview.projectId)
-      return yield* new CockpitError({
-        message: "The Node created the Session in another Project.",
-        operation: "session.create",
-        reason: "invalid",
-      });
-    yield* update(context, (outcome) => ({
-      ...outcome,
-      receipts: [...outcome.receipts, receipt(parameters.commandId, result)],
-      sessionId: result.session.id,
-      stage: "created",
-    }));
-    return result.session;
-  });
-
-const startStep = (
-  context: ItemContext,
-  item: CreationItem,
-  session: { readonly id: string; readonly revision: string },
-) =>
-  Effect.gen(function* () {
-    const parameters = (yield* Ref.get(context.outcome)).sent.start ?? {
-      commandId: item.commands.start,
-      expectedRevision: session.revision,
-      sessionId: session.id,
-    };
-    yield* update(context, (outcome) => ({
-      ...outcome,
-      sent: { ...outcome.sent, start: parameters },
-      stage: "starting",
-    }));
-    const result = yield* mutate("session.start", (options) =>
-      context.client.startSession(parameters, options),
-    );
-    yield* update(context, (outcome) => ({
-      ...outcome,
-      receipts: [...outcome.receipts, receipt(parameters.commandId, result)],
-    }));
-  });
-
-const notReady = (state: string) =>
-  new CockpitError({
-    code: `session_${state}`,
-    message: "The Session runtime did not become ready.",
-    operation: "session.start",
-    reason: "refused",
-  });
-
-/** Polls `session.show` with backoff until the runtime accepts turns. */
-const awaitRunning = (context: ItemContext, sessionId: string) =>
-  read("session.show", (options) =>
-    context.client.showSession({ sessionId }, options),
-  ).pipe(
-    Effect.flatMap((result) => {
-      const { state } = result.session;
-      if (state === "running") return Effect.succeed(result.session);
-      if (state === "failed" || state === "stopped" || state === "stopping")
-        return Effect.fail(notReady(state));
-      return Effect.fail(notReady("starting"));
-    }),
-    Effect.retry({
-      schedule: Schedule.min([
-        Schedule.exponential("250 millis"),
-        Schedule.spaced("2 seconds"),
-      ]),
-      while: (error) =>
-        error.code === "session_starting" || error.reason === "offline",
-    }),
-    Effect.timeoutOrElse({
-      duration: READY_DEADLINE,
-      orElse: () => Effect.fail(notReady("starting")),
-    }),
-    Effect.tap(() =>
-      update(context, (outcome) => ({ ...outcome, stage: "running" })),
-    ),
-  );
-
-/** Sends one at a time: each may open the native confirmation sheet. */
-const sendStep = (
-  context: ItemContext,
-  item: CreationItem & { readonly task: string },
-  session: { readonly id: string; readonly revision: string },
-) =>
-  context.sends.withPermits(1)(
-    Effect.gen(function* () {
-      const parameters = (yield* Ref.get(context.outcome)).sent.send ?? {
-        commandId: item.commands.send,
-        expectedRevision: session.revision,
-        input: { text: item.task, type: "text" as const },
-        sessionId: session.id,
-      };
-      yield* update(context, (outcome) => ({
-        ...outcome,
-        sent: { ...outcome.sent, send: parameters },
-        stage: "sending",
-      }));
-      const result = yield* mutate("turn.send", (options) =>
-        context.client.sendTurn(parameters, options),
-      );
-      yield* update(context, (outcome) => ({
-        ...outcome,
-        receipts: [...outcome.receipts, receipt(parameters.commandId, result)],
-        stage: "sent",
-        turnId: result.turn.id,
-      }));
+/** The SDK's plan of the batch: its bounded tasks and their command IDs. */
+const planTasks = (client: CockpitClient, input: SessionCreationInput) =>
+  Effect.flatMap(randomNewId, (newId) =>
+    Effect.tryPromise({
+      catch: (error) => toCockpitError("session.create", error),
+      try: (signal) => planSessionCreation(client, input, { newId, signal }),
     }),
   );
 
-const runItem = (context: ItemContext, item: CreationItem) =>
+/**
+ * Builds the exact, bounded batch to confirm. The SDK splits the tasks and
+ * mints every command ID once, so a retry after an unknown outcome reuses
+ * them. Nothing reaches the Node except the `connection.list` and
+ * `workspace.list` reads.
+ */
+export const previewCreation = (
+  client: CockpitClient,
+  draft: CreationDraft,
+): Effect.Effect<CreationPreview, CockpitError> =>
   Effect.gen(function* () {
-    const created = yield* createStep(context, item);
-    yield* startStep(context, item, created);
-    if (item.task === undefined) {
-      yield* update(context, (outcome) => ({ ...outcome, stage: "created" }));
-      return;
-    }
-    const running = yield* awaitRunning(context, created.id);
-    yield* sendStep(context, { ...item, task: item.task }, running);
-  }).pipe(
-    Effect.catch((error) =>
-      update(context, (outcome) => ({
-        ...outcome,
-        error: {
-          ...(error.code === undefined ? {} : { code: error.code }),
-          operation: error.operation,
-          reason: error.reason,
-        },
-        stage: error.reason === "outcome_unknown" ? "unknown" : "refused",
-      })),
-    ),
-  );
+    const workspace = yield* chooseWorkspace(client, draft);
+    const { choice, connection } = yield* chooseAccount(client, draft);
+    const plan = yield* planTasks(client, {
+      session: sessionTemplate(choice),
+      split: draft.mode === "bulk" ? "lines" : "whole",
+      text: draft.text,
+      workspaceId: workspace.id,
+    });
+    const now = yield* Clock.currentTimeMillis;
+    return signed({
+      ...choice,
+      dispatch: "sessions",
+      expiresAt: now + Duration.toMillis(PREVIEW_LIFETIME),
+      items: plan.items,
+      previewId: yield* nextCompactId("preview"),
+      projectId: draft.projectId,
+      refusals: plan.refusals,
+      warnings: capacityWarnings(connection, plan.items.length, now),
+      workspaceId: workspace.id,
+      workspaceName: workspace.name,
+    });
+  });
+
+export type CreationReport = (
+  outcomes: readonly CreationOutcome[],
+) => Effect.Effect<void>;
 
 export type SessionCreation = {
   /**
@@ -669,9 +468,9 @@ export type SessionCreation = {
     draft: CreationDraft,
   ) => Effect.Effect<CreationPreview, CockpitError>;
   /**
-   * Replays the items whose outcome is unknown or refused, with the same
-   * command IDs and request bodies, so the Node returns the original
-   * results instead of creating new Sessions.
+   * Replays the items that have not settled, with the same command IDs and
+   * request bodies, so the Node returns the original results instead of
+   * creating new Sessions.
    */
   readonly retry: (
     preview: CreationPreview,
@@ -680,49 +479,54 @@ export type SessionCreation = {
   ) => Effect.Effect<readonly CreationOutcome[], CockpitError>;
 };
 
-const pendingOutcome = (item: CreationItem): CreationOutcome => ({
-  index: item.index,
-  receipts: [],
-  sent: {},
-  stage: "pending",
+const planOf = (preview: CreationPreview): SessionCreationPlan => ({
+  items: preview.items,
+  refusals: preview.refusals,
+  session: sessionTemplate(preview),
+  workspaceId: preview.workspaceId,
 });
 
+/**
+ * The SDK runs the batch: create, start, wait until running, first turn.
+ * Its progress callbacks pass through a queue to `report`, in order.
+ */
 type Batch = {
   readonly client: CockpitClient;
   readonly preview: CreationPreview;
+  /** The outcomes of an earlier run, for a retry. */
+  readonly previous?: readonly CreationOutcome[];
   readonly report: CreationReport;
-  readonly starting: readonly CreationOutcome[];
 };
 
-/** Settled items stay settled on retry: a sent turn is never resent. */
-const settled = (prior: CreationOutcome, item: CreationItem): boolean =>
-  prior.stage === "sent" ||
-  (prior.stage === "created" && item.task === undefined);
-
-const runBatch = ({ client, preview, report, starting }: Batch) =>
+const runBatch = ({
+  client,
+  preview,
+  previous,
+  report,
+}: Batch): Effect.Effect<readonly CreationOutcome[], CockpitError> =>
   Effect.gen(function* () {
-    const references = yield* Effect.forEach(starting, (outcome) =>
-      Ref.make(outcome),
+    const progress = yield* Queue.unbounded<
+      readonly CreationOutcome[],
+      Cause.Done
+    >();
+    const reporter = yield* Effect.forkChild(
+      Stream.runForEach(Stream.fromQueue(progress), report),
     );
-    const publish = Effect.forEach(references, Ref.get).pipe(
-      Effect.flatMap(report),
-    );
-    const sends = yield* Semaphore.make(1);
-    yield* publish;
-    yield* Effect.forEach(
-      preview.items,
-      (item, index) => {
-        const outcome = references[index];
-        const prior = starting[index];
-        return outcome === undefined ||
-          prior === undefined ||
-          settled(prior, item)
-          ? Effect.void
-          : runItem({ client, outcome, preview, publish, sends }, item);
-      },
-      { concurrency: ITEM_CONCURRENCY, discard: true },
-    );
-    return yield* Effect.forEach(references, Ref.get);
+    const newId = yield* randomNewId;
+    const outcomes = yield* Effect.tryPromise({
+      catch: (error) => toCockpitError("session.create", error),
+      try: (signal) =>
+        createSessions(client, planOf(preview), {
+          newId,
+          onProgress: (next) => {
+            Queue.offerUnsafe(progress, next);
+          },
+          ...(previous === undefined ? {} : { previous }),
+          signal,
+        }),
+    }).pipe(Effect.ensuring(Queue.end(progress)));
+    yield* Fiber.join(reporter);
+    return outcomes;
   });
 
 const checkBinding = (
@@ -758,10 +562,13 @@ const confirmOnce =
         new Set([...ids, preview.previewId]),
       ]);
       if (!first) return yield* invalid("This preview was already confirmed.");
-      const starting = preview.items.map(pendingOutcome);
-      return yield* runBatch({ client, preview, report, starting });
+      return yield* runBatch({ client, preview, report });
     });
 
+/**
+ * Single and bulk Session creation over the SDK's batch: a bounded preview
+ * a person confirms once, then per-item outcomes and an exact retry.
+ */
 export const makeSessionCreation = (
   client: CockpitClient,
 ): Effect.Effect<SessionCreation> =>
@@ -772,6 +579,16 @@ export const makeSessionCreation = (
       Effect.gen(function* () {
         if (!(yield* Ref.get(confirmed)).has(preview.previewId))
           return yield* invalid("Confirm this preview before retrying it.");
-        return yield* runBatch({ client, preview, report, starting: outcomes });
+        return yield* runBatch({
+          client,
+          preview,
+          previous: outcomes,
+          report,
+        });
       }),
   }));
+
+export {
+  MAX_SESSION_CREATION_TASKS as MAX_CREATION_BATCH,
+  MAX_TURN_INPUT_BYTES as MAX_TASK_BYTES,
+} from "@maiaos/sdk";

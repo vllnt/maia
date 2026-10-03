@@ -9,6 +9,7 @@ export type CockpitClient = Pick<
   | "archiveSession"
   | "confirmSessionAdopt"
   | "createSession"
+  | "detectConnections"
   | "diffSession"
   | "getReceipt"
   | "interruptTurn"
@@ -37,6 +38,7 @@ export type CockpitClient = Pick<
  * allowlist against this list.
  */
 export const COCKPIT_OPERATIONS = [
+  "connection.detect",
   "connection.list",
   "container.list",
   "container.show",

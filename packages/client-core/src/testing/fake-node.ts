@@ -495,7 +495,32 @@ const observeSessions = (state: State) => ({
 
 type Handler = (state: State, parameters: Parameters) => unknown;
 
+/** The Node finds Codex signed in and approved, and no Claude Code. */
+const detect = () => ({
+  executors: [
+    {
+      auth: "unknown",
+      binary: { found: false },
+      executableApproved: false,
+      executor: "claude-code",
+    },
+    {
+      auth: "vendor-login",
+      binary: {
+        found: true,
+        onNodePath: true,
+        path: "/usr/local/bin/codex",
+        version: "0.160.0",
+      },
+      executableApproved: true,
+      executor: "codex-cli",
+    },
+  ],
+  method: "connection.detect",
+});
+
 const handlers = new Map<string, Handler>([
+  ["connection.detect", detect],
   [
     "connection.list",
     (state, parameters) => ({

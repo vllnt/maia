@@ -34,7 +34,9 @@ export type {
   CreationStage,
   ExecutionWorkspace,
   ExecutorConnection,
+  ExecutorDetection,
   ExecutorKind,
+  ExecutorReadiness,
   ExecutorStatus,
   LineRefusal,
   SessionCreation,
@@ -42,6 +44,7 @@ export type {
 export {
   acceptsModel,
   connectionsFor,
+  detectExecutors,
   EXECUTOR_KINDS,
   executorStatuses,
   listCreationConnections,
