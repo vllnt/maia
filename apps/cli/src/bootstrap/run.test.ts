@@ -183,3 +183,28 @@ void test("routes ordinary commands through the product CLI", async () => {
   );
   assert.equal(agentLoads, 0);
 });
+
+void test("leaves recovery help to the product CLI", async () => {
+  const capture = createIo();
+  const forwarded: (readonly string[])[] = [];
+  const dependencies: MaiaBootstrapDependencies = {
+    loadAgent: () =>
+      Promise.resolve({ runMaiaAgent: () => Promise.resolve(0) }),
+    loadProductCli: () =>
+      Promise.resolve({
+        runCli: (arguments_: readonly string[]) =>
+          Effect.sync(() => {
+            forwarded.push(arguments_);
+            return 0;
+          }),
+      }),
+  };
+  assert.equal(
+    await Effect.runPromise(
+      runMaiaBootstrap(input(["recovery", "--help"], capture.io), dependencies),
+    ),
+    0,
+  );
+  assert.deepEqual(forwarded, [["recovery", "--help"]]);
+  assert.deepEqual(capture.stdout, []);
+});

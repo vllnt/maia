@@ -38,9 +38,12 @@ const EXIT_SOFTWARE = 70;
 const EXIT_UNAVAILABLE = 69;
 const EXIT_USAGE = 64;
 
+/** `maia recovery`'s own arguments; with -h or --help the product CLI shows its help. */
 const recoveryArguments = (
   arguments_: readonly string[],
 ): readonly string[] | undefined => {
+  if (arguments_.includes("-h") || arguments_.includes("--help"))
+    return undefined;
   if (arguments_[0] === "recovery") return arguments_.slice(1);
   if (arguments_[0] === "--json" && arguments_[1] === "recovery") {
     return ["--json", ...arguments_.slice(2)];
