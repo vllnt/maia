@@ -67,7 +67,7 @@ The voice adapter maps native errors to a small Maia-owned vocabulary and never
 returns raw native detail. Neither adapter logs request envelopes, terminal
 content, tokens, or credentials.
 
-`dictation.ts` adapts the `dictation_start`, `dictation_finish` and
+`dictation/` adapts the `dictation_start`, `dictation_finish` and
 `dictation_cancel` commands into client-core's `DictationEngine`: one Effect
 stream per session over a Tauri Channel. Every event is validated against a
 closed schema (malformed or oversized events fail the stream); closing the
@@ -100,7 +100,7 @@ Realtime token issuance and Workspace scope access fail closed.
 Run focused verification with Node 24.19.0:
 
 ```sh
-pnpm --filter @maiaos/client exec node --test src/platform/desktop/*.test.ts
+pnpm --filter @maiaos/client exec node --test "src/platform/desktop/**/*.test.ts"
 pnpm --filter @maiaos/client lint
 pnpm --filter @maiaos/client typecheck
 pnpm --filter @maiaos/client test
