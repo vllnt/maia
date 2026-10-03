@@ -51,6 +51,8 @@ writeFileSync(log + ".launch", JSON.stringify({ argv, cwd: process.cwd(), env: {
 appendFileSync(log + ".launches", JSON.stringify({ argv, env: Object.keys(process.env).sort(), credential: process.env.MAIA_SESSION_CREDENTIAL ?? null, origin: process.env.MAIA_NODE_ORIGIN ?? null }) + "\\n");
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 let buffer = "";
+let turns = 0;
+const turnId = () => mode === "stale" ? "turn_" + turns : "turn_native";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
   buffer += chunk;
@@ -62,7 +64,7 @@ process.stdin.on("data", (chunk) => {
     const complete = () => {
       send({ method: "item/agentMessage/delta", params: { delta: "partial" } });
       send({ method: "item/completed", params: { item: { id: "item_1", text: "final answer", type: "agentMessage" } } });
-      send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "completed" } } });
+      send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "completed" } } });
     };
     if (message.id === "server_1") {
       complete();
@@ -77,7 +79,8 @@ process.stdin.on("data", (chunk) => {
       send({ id: message.id, result: { thread: { id: message.params.threadId ?? "thread_01" } } });
       if (mode === "mcp-leak") send({ method: "mcpServer/startupStatus/updated", params: { name: "railway", status: "starting" } });
     } else if (message.method === "turn/start") {
-      send({ id: message.id, result: { turn: { id: "turn_native", status: "inProgress" } } });
+      turns += 1;
+      send({ id: message.id, result: { turn: { id: turnId(), status: "inProgress" } } });
       if (mode === "approval") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: {} });
       const ids = { threadId: "thread_01", turnId: "turn_native" };
       if (mode === "ask-command") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: { ...ids, command: "touch /tmp/outside", cwd: "/work", itemId: "call_1", reason: "Writes outside the worktree.", startedAtMs: 1 } });
@@ -87,25 +90,37 @@ process.stdin.on("data", (chunk) => {
       }
       if (mode === "ask-unseen-patch") send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, itemId: "call_unseen", startedAtMs: 1 } });
       if (mode === "ask-question") send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [{ header: "Database", id: "db", options: [{ description: "", label: "Postgres" }, { description: "", label: "SQLite" }], question: "Which one?" }] } });
-      const fail = (error, willRetry) => send({ method: "error", params: { error, threadId: "thread_01", turnId: "turn_native", willRetry } });
+      const fail = (error, willRetry, id = turnId()) => send({ method: "error", params: { error, threadId: "thread_01", turnId: id, willRetry } });
+      const refusedRetry = { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } }, message: "Reconnecting... 1/5" };
+      const lostRetry = { codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" };
       if (mode === "unauthorized") {
         const refused = { codexErrorInfo: "other", message: "unexpected status 401 Unauthorized: Incorrect API key provided: sk-test-1234" };
         fail(refused, false);
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: refused, id: "turn_native", status: "failed" } } });
-      } else if (mode === "auth-retry") {
-        fail({ codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } }, message: "Reconnecting... 1/5" }, true);
+      } else if (mode === "auth-retry" || mode === "deaf-auth" || (mode === "stale" && turns === 1)) {
+        fail(refusedRetry, true);
+      } else if (mode === "stale-401-text") {
+        fail({ codexErrorInfo: "other", message: "Reconnecting... request 401 of 500" }, true);
+        complete();
+      } else if (mode === "stale") {
+        fail(refusedRetry, true, "turn_1");
+        send({ method: "item/completed", params: { item: { id: "item_old", text: "stale answer", type: "agentMessage" }, threadId: "thread_01", turnId: "turn_1" } });
+        complete();
+      } else if (mode === "retry-ask") {
+        fail(lostRetry, true);
+        send({ id: "server_1", method: "item/commandExecution/requestApproval", params: { ...ids, command: "touch /tmp/outside", cwd: "/work", itemId: "call_1", reason: "Writes outside the worktree.", startedAtMs: 1 } });
       } else if (mode === "reconnect") {
         fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, true);
         fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, true);
       } else if (mode === "limit") {
         send({ method: "error", params: { error: { codexErrorInfo: "usageLimitExceeded", message: "limit" }, threadId: "thread_01", turnId: "turn_native", willRetry: false } });
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "failed" } } });
-      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-")) {
+      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask") {
         complete();
       }
     } else if (message.method === "turn/interrupt") {
       send({ id: message.id, result: {} });
-      send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "interrupted" } } });
+      if (mode !== "deaf-auth") send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "interrupted" } } });
     } else if (message.method === "account/rateLimits/read") {
       send({ id: message.id, result: { rateLimits: { primary: { resetsAt: 1791046697, usedPercent: 100, windowDurationMins: 10080 }, secondary: null } } });
     }
@@ -796,6 +811,114 @@ describe("Codex reconnecting to an unreachable provider", () => {
           message: "Codex could not reach the model provider.",
         });
         yield* untilReceived(harness.log, "turn/interrupt");
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+});
+
+describe("Codex turns Maia fails while Codex still runs them", () => {
+  it("keeps a turn whose retry text only mentions a 401", async () => {
+    const { value } = await withConversation("stale-401-text", (conversation) =>
+      conversation
+        .prompt({
+          message: "work",
+          requestId: "codex.turn.t",
+          turnId: "turn_t",
+        })
+        .pipe(Effect.flatMap((run) => run.settled)),
+    );
+    expect(value).toEqual({ responseText: "final answer" });
+  });
+
+  it("never lets a late record of an ended turn reach the next turn", async () => {
+    const { value } = await withConversation("stale", (conversation) =>
+      Effect.gen(function* () {
+        const first = yield* conversation
+          .prompt({
+            message: "one",
+            requestId: "codex.turn.a",
+            turnId: "turn_a",
+          })
+          .pipe(Effect.flatMap(failureOf));
+        const second = yield* conversation
+          .prompt({
+            message: "two",
+            requestId: "codex.turn.b",
+            turnId: "turn_b",
+          })
+          .pipe(Effect.flatMap((run) => run.settled));
+        return { first: first.code, second };
+      }),
+    );
+    expect(value).toEqual({
+      first: "authentication_failed",
+      second: { responseText: "final answer" },
+    });
+  });
+
+  effectIt.effect(
+    "leaves the outcome unknown when Codex does not confirm it stopped",
+    () =>
+      Effect.gen(function* () {
+        const { dependencies, harness } = yield* Effect.promise(() =>
+          setup("deaf-auth"),
+        );
+        const conversation = yield* openCodexConversation({
+          activation: activation(harness.root),
+          dependencies,
+        });
+        const run = yield* conversation.prompt({
+          message: "work",
+          requestId: "codex.turn.deaf",
+          turnId: "turn_01",
+        });
+        const settled = yield* Effect.forkChild(failureOf(run));
+        yield* untilReceived(harness.log, "turn/interrupt");
+        yield* TestClock.adjust("10 seconds");
+        const failure = yield* Fiber.join(settled);
+
+        expect(failure.code).toBe("deadline_exceeded");
+        expect(failure.failure?.code).toBe("authentication_failed");
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  effectIt.effect(
+    "never fails a turn whose request waits on a person after a retry",
+    () =>
+      Effect.gen(function* () {
+        const asking = yield* Effect.promise(() =>
+          askingConversation("retry-ask"),
+        );
+        const conversation = yield* openCodexConversation({
+          activation: asking.activation,
+          dependencies: asking.dependencies,
+        });
+        const run = yield* conversation.prompt({
+          message: "do it",
+          requestId: "codex.turn.wait",
+          turnId: "turn_wait",
+        });
+        const settled = yield* Effect.forkChild(Effect.result(run.settled));
+        yield* Effect.promise(() =>
+          expect
+            .poll(async () => {
+              const listed = await Effect.runPromise(
+                asking.approvals.list({ limit: 10 }),
+              );
+              return listed.items.length;
+            })
+            .toBe(1),
+        );
+        yield* TestClock.adjust("31 seconds");
+        const early = yield* Fiber.await(settled).pipe(
+          Effect.timeoutOption("0 millis"),
+        );
+
+        expect(early._tag).toBe("None");
+        expect(
+          yield* Effect.promise(() => receivedMethods(asking.harness.log)),
+        ).not.toContain("turn/interrupt");
       }).pipe(Effect.scoped),
     30_000,
   );

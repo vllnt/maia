@@ -200,6 +200,10 @@ type TurnFailure = Parameters<ConversationActivation["turns"]["onFailed"]>[0];
 const turnFailureState = (
   error: NodeRuntimeError,
 ): Pick<TurnFailure, "reason" | "state"> => {
+  // A runtime that could not confirm its turn stopped leaves the outcome
+  // unknown, even when it knows why it gave up on the turn.
+  if (error.code === "deadline_exceeded")
+    return { reason: "turn_deadline_exceeded", state: "outcome-unknown" };
   if (error.failure !== undefined)
     return { reason: "runtime_failed", state: "failed" };
   if (error.code === "command_not_implemented")
@@ -210,8 +214,6 @@ const turnFailureState = (
     return { reason: "output_limit_exceeded", state: "outcome-unknown" };
   if (error.code === "frame_invalid")
     return { reason: "protocol_invalid", state: "outcome-unknown" };
-  if (error.code === "deadline_exceeded")
-    return { reason: "turn_deadline_exceeded", state: "outcome-unknown" };
   return { reason: "runtime_exited", state: "outcome-unknown" };
 };
 

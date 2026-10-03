@@ -315,6 +315,58 @@ describe("shared Session conversation scheduler", () => {
     });
   });
 
+  it("keeps a turn whose runtime could not confirm it stopped outcome-unknown, with why", async () => {
+    const failures: unknown[] = [];
+    const failure = {
+      code: "connection_failed",
+      message: "Codex could not reach the model provider.",
+    };
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const base = activation(state, "turn.failed");
+          const runtime = yield* service(() =>
+            Effect.succeed(
+              conversation((input) =>
+                Effect.succeed({
+                  requestId: input.requestId,
+                  settled: Effect.fail(
+                    new NodeRuntimeError({
+                      code: "deadline_exceeded",
+                      failure,
+                      message: "Codex did not confirm it stopped the turn.",
+                      retryable: false,
+                    }),
+                  ),
+                }),
+              ),
+            ),
+          );
+          yield* runtime.activateSession({
+            ...base,
+            turns: {
+              ...base.turns,
+              onFailed: (input) =>
+                Effect.sync(() => failures.push(input)).pipe(
+                  Effect.andThen(base.turns.onFailed(input)),
+                ),
+            },
+          });
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+        }),
+      ),
+    );
+    expect(failures).toEqual([
+      {
+        failure,
+        reason: "turn_deadline_exceeded",
+        state: "outcome-unknown",
+        turnId: "turn_executor",
+      },
+    ]);
+  });
+
   it("reports an activation that cannot open as failed", async () => {
     const result = await Effect.runPromise(
       Effect.scoped(

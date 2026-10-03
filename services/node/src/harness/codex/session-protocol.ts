@@ -163,16 +163,16 @@ const failureMessages = new Map<CodexFailureCode, FailureWords>([
   ["runtime_failed", { said: "Codex ended the turn as failed" }],
 ]);
 
-const unitFailureCodes: Readonly<Record<string, CodexFailureCode>> = {
-  badRequest: "request_rejected",
-  contextWindowExceeded: "context_window_exceeded",
-  cyberPolicy: "policy_refused",
-  internalServerError: "provider_unavailable",
-  misalignmentPolicyViolation: "policy_refused",
-  rateLimitExceeded: "rate_limited",
-  serverOverloaded: "provider_unavailable",
-  unauthorized: "authentication_failed",
-};
+const unitFailureCodes = new Map<string, CodexFailureCode>([
+  ["badRequest", "request_rejected"],
+  ["contextWindowExceeded", "context_window_exceeded"],
+  ["cyberPolicy", "policy_refused"],
+  ["internalServerError", "provider_unavailable"],
+  ["misalignmentPolicyViolation", "policy_refused"],
+  ["rateLimitExceeded", "rate_limited"],
+  ["serverOverloaded", "provider_unavailable"],
+  ["unauthorized", "authentication_failed"],
+]);
 
 const connectionVariants = new Set([
   "httpConnectionFailed",
@@ -214,12 +214,18 @@ const statusInText = (message: string | undefined): number | undefined => {
   return match === null ? undefined : Number(match[1]);
 };
 
+/** Codex's structured error class, without reading its text. */
+const structuredFailure = (info: unknown) => {
+  const unit =
+    typeof info === "string" ? unitFailureCodes.get(info) : undefined;
+  return unit === undefined
+    ? variantFailure(info)
+    : { code: unit, status: undefined };
+};
+
 const classify = (error: typeof codexErrorSchema.Type) => {
-  const info = error.codexErrorInfo;
-  if (typeof info === "string" && unitFailureCodes[info] !== undefined)
-    return { code: unitFailureCodes[info], status: undefined };
-  const variant = variantFailure(info);
-  if (variant !== undefined) return variant;
+  const structured = structuredFailure(error.codexErrorInfo);
+  if (structured !== undefined) return structured;
   const status = statusInText(error.message);
   return {
     code:
@@ -250,15 +256,30 @@ export const codexFailureDetail = (
   };
 };
 
-/** An `error` notification: whether Codex retries, and why it failed. */
+/**
+ * An `error` notification: whether Codex retries, why it failed, and whether
+ * Codex's structured error class, not its text, says the provider refused
+ * the credential.
+ */
 export const codexErrorNotification = (parameters: unknown) => {
   const decoded = decodeWith(errorSchema)(parameters);
   if (decoded === undefined) return;
   return {
     failure: codexFailureDetail(decoded.error),
+    refusedCredential:
+      structuredFailure(decoded.error.codexErrorInfo)?.code ===
+      "authentication_failed",
     willRetry: decoded.willRetry ?? false,
   };
 };
+
+const notificationTurnSchema = Schema.Struct({
+  turnId: Schema.optional(Schema.String),
+});
+
+/** The Codex turn a notification belongs to, when it names one. */
+export const codexNotificationTurnId = (parameters: unknown) =>
+  decodeWith(notificationTurnSchema)(parameters)?.turnId;
 
 /** The latest reset among exhausted windows, from `account/rateLimits/read`. */
 export const codexLimitResetAt = (result: unknown): string | undefined => {

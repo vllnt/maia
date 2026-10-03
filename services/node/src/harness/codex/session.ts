@@ -44,6 +44,7 @@ import {
   codexErrorNotification,
   codexFailureDetail,
   codexLimitResetAt,
+  codexNotificationTurnId,
   codexThreadId,
   completedCodexItem,
   completedCodexTurn,
@@ -215,9 +216,15 @@ const openThread = (
  */
 const RETRY_WINDOW = Duration.seconds(30);
 
+/**
+ * How long Codex has to confirm it stopped a turn Maia failed; without that
+ * confirmation the turn's outcome stays unknown.
+ */
+const STOP_WINDOW = Duration.seconds(10);
+
 type TurnState = {
-  /** Codex sent `turn/completed`, so the turn needs no interrupt. */
-  ended: boolean;
+  /** Done when Maia fails a turn Codex still runs, such as a refused key. */
+  readonly declared: Deferred.Deferred<FailureDetail>;
   /** The failure Codex reported before it ended the turn. */
   failure?: FailureDetail;
   /** What Codex said last: a retry, or progress on the turn. */
@@ -242,6 +249,15 @@ const codexTurnFailure = (failure: FailureDetail): NodeRuntimeError =>
     retryable: false,
   });
 
+/** The turn's own error first; an earlier `error` notification otherwise. */
+const completionFailure = (
+  state: TurnState,
+  completion: NonNullable<ReturnType<typeof completedCodexTurn>>,
+): FailureDetail =>
+  completion.error === undefined || completion.error === null
+    ? (state.failure ?? codexFailureDetail(completion.error))
+    : codexFailureDetail(completion.error);
+
 const settleFromCompletion = (
   state: TurnState,
   parameters: unknown,
@@ -259,9 +275,7 @@ const settleFromCompletion = (
       ),
     );
   if (completion.status === "failed")
-    return Effect.fail(
-      codexTurnFailure(state.failure ?? codexFailureDetail(completion.error)),
-    );
+    return Effect.fail(codexTurnFailure(completionFailure(state, completion)));
   return Effect.fail(
     makeNodeRuntimeError(
       "transport_failed",
@@ -271,13 +285,10 @@ const settleFromCompletion = (
 };
 
 /**
- * Codex retries a lost provider connection on its own; a refused credential
- * never recovers, so it fails the turn at once.
+ * Codex retries a lost provider connection on its own; a credential Codex
+ * says the provider refused never recovers, so Maia fails the turn at once.
  */
-const observeCodexError = (
-  state: TurnState,
-  parameters: unknown,
-): Effect.Effect<ConversationSettlement, NodeRuntimeError> | undefined => {
+const observeCodexError = (state: TurnState, parameters: unknown): void => {
   if (isCodexUsageLimit(parameters)) {
     state.limited = true;
     return;
@@ -286,11 +297,18 @@ const observeCodexError = (
   if (reported === undefined) return;
   state.failure = reported.failure;
   if (!reported.willRetry) return;
-  if (reported.failure.code === "authentication_failed")
-    return Effect.fail(codexTurnFailure(reported.failure));
+  if (reported.refusedCredential) {
+    Deferred.doneUnsafe(state.declared, Effect.succeed(reported.failure));
+    return;
+  }
   state.lastEvent = "retry";
   Deferred.doneUnsafe(state.retrying, Effect.void);
-  return;
+};
+
+/** A person's pending answer, like any record, is progress on the turn. */
+const markProgress = (state: TurnState): void => {
+  state.progress += 1;
+  state.lastEvent = "progress";
 };
 
 const observeTurnRecord = (
@@ -299,14 +317,13 @@ const observeTurnRecord = (
 ): Effect.Effect<ConversationSettlement, NodeRuntimeError> | undefined => {
   if (record.kind !== "notification") return;
   const parameters: unknown = record.params;
-  if (record.method === "error") return observeCodexError(state, parameters);
-  if (record.method === "turn/completed") {
-    const settlement = settleFromCompletion(state, parameters);
-    if (settlement !== undefined) state.ended = true;
-    return settlement;
+  if (record.method === "error") {
+    observeCodexError(state, parameters);
+    return;
   }
-  state.progress += 1;
-  state.lastEvent = "progress";
+  if (record.method === "turn/completed")
+    return settleFromCompletion(state, parameters);
+  markProgress(state);
   if (record.method === "item/completed") {
     const item = completedCodexItem(parameters);
     if (item?.type === "agentMessage" && item.text !== undefined)
@@ -315,23 +332,19 @@ const observeTurnRecord = (
   return;
 };
 
-const connectionLost = (state: TurnState) =>
-  codexTurnFailure(
-    state.failure?.code === "connection_failed"
-      ? state.failure
-      : {
-          code: "connection_failed",
-          message: "Codex could not reach the model provider.",
-        },
-  );
+const connectionLost = (state: TurnState): FailureDetail =>
+  state.failure?.code === "connection_failed"
+    ? state.failure
+    : {
+        code: "connection_failed",
+        message: "Codex could not reach the model provider.",
+      };
 
 /**
- * Fails the turn once Codex has spent a whole retry window retrying with no
- * progress; progress after a retry waits for the next retry.
+ * Declares the turn failed once Codex has spent a whole retry window
+ * retrying with no progress; progress after a retry waits for the next retry.
  */
-const retryDeadline = (
-  state: TurnState,
-): Effect.Effect<never, NodeRuntimeError> =>
+const retryDeadline = (state: TurnState): Effect.Effect<FailureDetail> =>
   Deferred.await(state.retrying).pipe(
     Effect.andThen(
       Effect.suspend(() => {
@@ -340,7 +353,7 @@ const retryDeadline = (
           Effect.andThen(
             Effect.suspend(() => {
               if (state.progress === progress && state.lastEvent === "retry")
-                return Effect.fail(connectionLost(state));
+                return Effect.succeed(connectionLost(state));
               if (state.lastEvent === "progress")
                 state.retrying = Deferred.makeUnsafe();
               return retryDeadline(state);
@@ -383,6 +396,8 @@ type PromptContext = {
   readonly activation: ExecutorSessionActivationInput;
   readonly channel: CodexSessionChannel;
   readonly dependencies: CodexExecutorDependencies;
+  /** The Codex turns this conversation already ended, newest last. */
+  readonly endedTurns: Set<string>;
   /** The patches the running turn announced, for their approvals. */
   readonly files: CodexFileChanges;
   /** A gateway keeps its own quotas, so its Connection records no limit. */
@@ -417,10 +432,32 @@ const recordAccountLimit = (context: PromptContext) =>
 const recordLimit = (context: PromptContext) =>
   context.gateway ? Effect.void : recordAccountLimit(context);
 
+/**
+ * A record another turn sent, such as a late event of a turn Maia already
+ * ended, never reaches this turn's state, items or patches.
+ */
+const isStaleRecord = (
+  context: PromptContext,
+  state: TurnState,
+  record: CodexRpcRecord,
+): boolean => {
+  if (record.kind !== "notification") return false;
+  const turnId = codexNotificationTurnId(record.params);
+  if (turnId === undefined) return false;
+  return state.turnId === undefined
+    ? context.endedTurns.has(turnId)
+    : turnId !== state.turnId;
+};
+
 /** The item stream reads every turn record before the turn's own handler. */
 const observedBy =
-  (context: PromptContext, handler: (record: CodexRpcRecord) => void) =>
+  (
+    context: PromptContext,
+    state: TurnState,
+    handler: (record: CodexRpcRecord) => void,
+  ) =>
   (record: CodexRpcRecord): void => {
+    if (isStaleRecord(context, state, record)) return;
     context.items?.observe(record);
     if (record.kind === "notification")
       context.files.observe(record.method, record.params);
@@ -468,13 +505,22 @@ type PromptInput = {
 };
 
 const freshTurnState = (): TurnState => ({
-  ended: false,
+  declared: Deferred.makeUnsafe(),
   lastEvent: "progress",
   lastText: "",
   limited: false,
   progress: 0,
   retrying: Deferred.makeUnsafe(),
 });
+
+/** A request held for a person is progress, so no retry window runs out. */
+const heldAsProgress =
+  (state: TurnState, hold: (request: CodexServerRequest) => boolean) =>
+  (request: CodexServerRequest): boolean => {
+    const held = hold(request);
+    if (held) markProgress(state);
+    return held;
+  };
 
 const startTurn = (context: PromptContext, input: PromptInput) => {
   const state = freshTurnState();
@@ -490,8 +536,8 @@ const startTurn = (context: PromptContext, input: PromptInput) => {
       Deferred.doneUnsafe(deferreds.accepted, failure);
       Deferred.doneUnsafe(deferreds.settled, failure);
     },
-    onRecord: observedBy(context, handler),
-    onRequest: holdRequest(context, input.turnId),
+    onRecord: observedBy(context, state, handler),
+    onRequest: heldAsProgress(state, holdRequest(context, input.turnId)),
   });
   context.channel.send({
     id: startId,
@@ -504,9 +550,26 @@ const startTurn = (context: PromptContext, input: PromptInput) => {
   return { deferreds, route, state };
 };
 
+/** The conversation keeps the last 16 ended turn IDs to drop their late records. */
+const ENDED_TURNS_KEPT = 16;
+
+const rememberEnded = (context: PromptContext, turnId: string | undefined) => {
+  if (turnId === undefined) return;
+  context.endedTurns.add(turnId);
+  const [oldest] = context.endedTurns;
+  if (context.endedTurns.size > ENDED_TURNS_KEPT && oldest !== undefined)
+    context.endedTurns.delete(oldest);
+};
+
 /** A turn's end denies the requests it left open and forgets its patches. */
-const endTurn = (context: PromptContext, route: { release: () => void }) =>
-  Effect.sync(route.release).pipe(
+const endTurn = (
+  context: PromptContext,
+  turn: { readonly route: { release: () => void }; readonly state: TurnState },
+) =>
+  Effect.sync(() => {
+    turn.route.release();
+    rememberEnded(context, turn.state.turnId);
+  }).pipe(
     Effect.andThen(context.requests.clear),
     Effect.andThen(
       Effect.sync(() => {
@@ -516,21 +579,65 @@ const endTurn = (context: PromptContext, route: { release: () => void }) =>
   );
 
 /**
+ * After Maia failed a turn Codex still runs, Codex has the stop window to
+ * confirm it stopped: then the failure is definite, or a turn Codex finished
+ * after all completed. Without that, its outcome stays unknown.
+ */
+const stopDeclared = (
+  turn: ReturnType<typeof startTurn>,
+  interrupt: Effect.Effect<void>,
+  failure: FailureDetail,
+): Effect.Effect<ConversationSettlement, NodeRuntimeError> =>
+  interrupt.pipe(
+    Effect.andThen(
+      Deferred.await(turn.deferreds.settled).pipe(
+        Effect.timeoutOption(STOP_WINDOW),
+        Effect.result,
+      ),
+    ),
+    Effect.flatMap((ended) => {
+      if (ended._tag === "Success" && ended.success._tag === "Some")
+        return Effect.succeed(ended.success.value);
+      if (ended._tag === "Failure")
+        return Effect.fail(codexTurnFailure(failure));
+      return Effect.fail(
+        new NodeRuntimeError({
+          code: "deadline_exceeded",
+          failure,
+          message: `${failure.message} Codex did not confirm it stopped the turn.`,
+          retryable: false,
+        }),
+      );
+    }),
+  );
+
+/**
  * The turn's end: Codex's own settlement, or Maia's failure once Codex keeps
- * retrying without progress. A turn Maia failed while Codex still works on it
- * stops there.
+ * retrying without progress or retries a refused credential.
  */
 const turnSettled = (
   context: PromptContext,
   turn: ReturnType<typeof startTurn>,
   interrupt: Effect.Effect<void>,
 ) =>
-  Deferred.await(turn.deferreds.settled).pipe(
-    Effect.raceFirst(retryDeadline(turn.state)),
-    Effect.tapError((error) =>
-      error.failure === undefined || turn.state.ended ? Effect.void : interrupt,
+  Effect.raceFirst(
+    Effect.map(
+      Deferred.await(turn.deferreds.settled).pipe(Effect.exit),
+      (exit) => ({ exit, kind: "settled" }) as const,
     ),
-    Effect.ensuring(endTurn(context, turn.route)),
+    Effect.map(
+      Deferred.await(turn.state.declared).pipe(
+        Effect.raceFirst(retryDeadline(turn.state)),
+      ),
+      (failure) => ({ failure, kind: "declared" }) as const,
+    ),
+  ).pipe(
+    Effect.flatMap((ended) =>
+      ended.kind === "settled"
+        ? ended.exit
+        : stopDeclared(turn, interrupt, ended.failure),
+    ),
+    Effect.ensuring(endTurn(context, turn)),
     Effect.tapError(() =>
       turn.state.limited ? recordLimit(context) : Effect.void,
     ),
@@ -542,7 +649,7 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
 ): Effect.fn.Return<ConversationPromptRun, NodeRuntimeError> {
   const turn = startTurn(context, input);
   const turnId = yield* Deferred.await(turn.deferreds.accepted).pipe(
-    Effect.onError(() => endTurn(context, turn.route)),
+    Effect.onError(() => endTurn(context, turn)),
   );
   const interrupt = Effect.sync(() => {
     context.channel.send({
@@ -627,6 +734,7 @@ const promptContext = ({
 }): PromptContext => ({
   ...input,
   channel,
+  endedTurns: new Set(),
   files: new CodexFileChanges(),
   gateway,
   ...(items === undefined
