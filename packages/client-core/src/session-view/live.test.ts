@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { SessionAttachFrame } from "@maiaos/sdk";
-import { Deferred, Effect, Fiber, Stream } from "effect";
+import { Deferred, type Duration, Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { CockpitError } from "../cockpit/index.js";
@@ -215,42 +215,79 @@ void test("a lost relay reattaches after the cursor with backoff and goes live",
     }).pipe(Effect.provide(TestClock.layer())),
   ));
 
-void test("a reconnect that went live starts the backoff over", () =>
+/** Goes live, stays live for `time`, then loses the relay. */
+const liveThenLost = (time: Duration.Input): Script =>
+  Stream.fromIterable([attachedFrame(SESSION), synchronizedFrame(0)]).pipe(
+    Stream.concat(
+      Stream.fromEffect(Effect.sleep(time)).pipe(
+        Stream.drain,
+        Stream.concat(lost("offline")),
+      ),
+    ),
+  );
+
+const lostBeforeLive: Script = Stream.fromIterable([
+  attachedFrame(SESSION),
+]).pipe(Stream.concat(lost("offline")));
+
+/** Counts attachments after the follow fiber settles. */
+const attempts = (requests: readonly SessionAttachRequest[], count: number) =>
+  settle.pipe(
+    Effect.andThen(
+      Effect.sync(() => {
+        assert.equal(requests.length, count);
+      }),
+    ),
+  );
+
+void test("a reconnect that stayed live long enough starts the backoff over", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const lostBeforeLive = Stream.fromIterable([attachedFrame(SESSION)]).pipe(
-        Stream.concat(lost("offline")),
-      );
-      const lostAfterLive = Stream.fromIterable([
-        attachedFrame(SESSION),
-        synchronizedFrame(0),
-      ]).pipe(Stream.concat(lost("offline")));
       const { requests, view } = yield* setup([
         lostBeforeLive,
         lostBeforeLive,
-        lostAfterLive,
+        liveThenLost("5 seconds"),
       ]);
       const fiber = yield* Effect.forkChild(view.follow);
-      const attempts = (count: number) =>
-        settle.pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              assert.equal(requests.length, count);
-            }),
-          ),
-        );
-      yield* attempts(1);
+      yield* attempts(requests, 1);
       yield* TestClock.adjust("250 millis");
-      yield* attempts(2);
+      yield* attempts(requests, 2);
       // Two losses in a row before going live: the pause doubles.
       yield* TestClock.adjust("250 millis");
-      yield* attempts(2);
+      yield* attempts(requests, 2);
       yield* TestClock.adjust("250 millis");
-      yield* attempts(3);
-      // This one went live before the loss, so the next pause is 250 ms again.
+      yield* attempts(requests, 3);
+      // This one stayed live for 5 s before the loss: the pause is 250 ms again.
+      yield* TestClock.adjust("5 seconds");
+      yield* attempts(requests, 3);
       yield* TestClock.adjust("250 millis");
-      yield* attempts(4);
+      yield* attempts(requests, 4);
       assert.equal((yield* view.current).live?.reattaches, 3);
+      yield* Fiber.interrupt(fiber);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("a Node that drops right after going live keeps backing off", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { requests, view } = yield* setup([
+        liveThenLost("4 seconds"),
+        liveThenLost("4 seconds"),
+        liveThenLost("4 seconds"),
+      ]);
+      const fiber = yield* Effect.forkChild(view.follow);
+      yield* attempts(requests, 1);
+      yield* TestClock.adjust("4 seconds");
+      yield* attempts(requests, 1);
+      yield* TestClock.adjust("250 millis");
+      yield* attempts(requests, 2);
+      // The first drop came before the 5 s mark, so the pause doubles.
+      yield* TestClock.adjust("4 seconds");
+      yield* attempts(requests, 2);
+      yield* TestClock.adjust("250 millis");
+      yield* attempts(requests, 2);
+      yield* TestClock.adjust("250 millis");
+      yield* attempts(requests, 3);
       yield* Fiber.interrupt(fiber);
     }).pipe(Effect.provide(TestClock.layer())),
   ));

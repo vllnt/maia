@@ -1,5 +1,14 @@
 import type { SessionAttachFrame } from "@maiaos/sdk";
-import { Data, Duration, Effect, Result, Stream } from "effect";
+import {
+  Clock,
+  Data,
+  Duration,
+  Effect,
+  Option,
+  Ref,
+  Result,
+  Stream,
+} from "effect";
 
 import type { CockpitError } from "../cockpit/index.js";
 import {
@@ -79,6 +88,9 @@ export const turnsChanged = (
 const reattachDelay = (failures: number): Duration.Duration =>
   Duration.millis(Math.min(250 * 2 ** failures, 5000));
 
+/** How long an attachment must stay live before the backoff starts over. */
+const STABLE_LIVE = Duration.seconds(5);
+
 /** A short pause before reattaching after a resync, so a resync loop idles. */
 const RESYNC_PAUSE = "250 millis";
 
@@ -100,10 +112,11 @@ const request = (sessionId: string, view: SessionAttachView) => {
 
 /**
  * How one attachment ended when following goes on: the Node asked for a
- * resync, or the relay dropped, after the view went live or before.
+ * resync, or the relay dropped, after it had stayed live for `stable` time
+ * or before.
  */
 type Ending =
-  | { readonly kind: "lost"; readonly wentLive: boolean }
+  | { readonly kind: "lost"; readonly stable: boolean }
   | { readonly kind: "resync" };
 
 /** A lost relay may recover; a refusal or an invalid frame would repeat. */
@@ -124,11 +137,35 @@ const applyFrame = (follow: Follow, frame: SessionAttachFrame) =>
     if (turnsChanged(before, (yield* follow.read).view)) yield* follow.onTurns;
   });
 
+/** Remembers the clock time of the first frame that leaves the view live. */
+const noteLive = (since: Ref.Ref<Option.Option<number>>, live: LiveState) =>
+  live.status === "live"
+    ? Clock.currentTimeMillis.pipe(
+        Effect.flatMap((now) =>
+          Ref.update(
+            since,
+            Option.orElse(() => Option.some(now)),
+          ),
+        ),
+      )
+    : Effect.void;
+
+/** A lost attachment is stable when it stayed live for `STABLE_LIVE`. */
+const stayedLive = (since: Ref.Ref<Option.Option<number>>) =>
+  Effect.gen(function* () {
+    const wentLive = yield* Ref.get(since);
+    const now = yield* Clock.currentTimeMillis;
+    return (
+      Option.isSome(wentLive) &&
+      now - wentLive.value >= Duration.toMillis(STABLE_LIVE)
+    );
+  });
+
 /**
  * One attachment from the view's cursor. It fails with `AttachEnded`
  * after an error frame and with any transport error but a lost relay.
- * Every attachment starts `connecting` or `reconnecting`, so a `live`
- * status at its end means this one went live.
+ * Every attachment starts `connecting` or `reconnecting`, so the first
+ * frame that leaves the view `live` marks when this one went live.
  */
 const attachOnce = (
   follow: Follow,
@@ -136,8 +173,14 @@ const attachOnce = (
   Effect.gen(function* () {
     yield* follow.update(withoutEnd);
     const { view } = yield* follow.read;
+    const since = yield* Ref.make(Option.none<number>());
     const outcome = yield* follow.attach(request(follow.sessionId, view)).pipe(
-      Stream.runForEach((frame) => applyFrame(follow, frame)),
+      Stream.runForEach((frame) =>
+        applyFrame(follow, frame).pipe(
+          Effect.andThen(follow.read),
+          Effect.flatMap((live) => noteLive(since, live)),
+        ),
+      ),
       Effect.result,
     );
     if (Result.isFailure(outcome) && !retryable(outcome.failure))
@@ -146,7 +189,7 @@ const attachOnce = (
     if (live.view.end?.kind === "error")
       return yield* new AttachEnded({ message: live.view.end.message });
     if (live.view.end?.kind === "resync") return { kind: "resync" };
-    return { kind: "lost", wentLive: live.status === "live" };
+    return { kind: "lost", stable: yield* stayedLive(since) };
   });
 
 const reattaching = (live: LiveState): LiveState => ({
@@ -156,12 +199,12 @@ const reattaching = (live: LiveState): LiveState => ({
 });
 
 /**
- * Reattaches after each ending: at once after a resync, and with backoff
- * after a lost relay. `failures` counts the lost attachments in a row that
- * never went live, so a reconnect that went live starts the backoff over;
- * a `Schedule` retry keeps its count across attempts, which is why this
- * recursion owns it. A Node that goes live and drops every time gets a retry
- * every 250 ms, the same pace as a resync loop.
+ * Reattaches after each ending: at once after a resync, with backoff after a
+ * lost relay. `failures` counts the lost attachments in a row that did not
+ * stay live for `STABLE_LIVE`, so a reconnect that held starts the backoff
+ * over. A `Schedule` retry keeps its count across attempts, which is why this
+ * recursion owns it. A Node that drops soon after going live keeps backing
+ * off, instead of a retry every 250 ms.
  */
 const followFrom = (
   follow: Follow,
@@ -169,7 +212,7 @@ const followFrom = (
 ): Effect.Effect<void, AttachEnded | CockpitError> =>
   attachOnce(follow).pipe(
     Effect.flatMap((ending) => {
-      const streak = ending.kind === "lost" && !ending.wentLive ? failures : 0;
+      const streak = ending.kind === "lost" && !ending.stable ? failures : 0;
       return follow
         .update(reattaching)
         .pipe(
