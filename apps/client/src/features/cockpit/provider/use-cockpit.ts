@@ -33,7 +33,7 @@ export type NodeCockpit = {
   readonly node: NodeEntry;
 };
 
-/** A Node added with `maia node add` appears within this interval. */
+/** A Node added with `maia node install` appears within this interval. */
 const REMOTE_LIST_EVERY = "60 seconds";
 
 const mirror = <TValue>(

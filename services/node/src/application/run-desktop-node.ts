@@ -1221,7 +1221,7 @@ const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
 
 /**
  * One runtime per vendor, each launching the binary a person approved with
- * `maia integration <vendor> apply` and no other.
+ * `maia integration apply <vendor>` and no other.
  */
 const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {

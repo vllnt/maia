@@ -225,12 +225,12 @@ it("built CLI and SDK place, enforce and release a hold over the authenticated N
   await waitForReady(child);
   const repository = await initializeRepository(root);
   const { projectId, workspaceId } = projectIdentity(
-    jsonResult(runCli(root, ["--json", "project", "add", repository])),
+    jsonResult(runCli(root, ["--json", "project", "register", repository])),
   );
 
   const preview = holdPlacePreviewResultSchema.parse(
     jsonResult(
-      runCli(root, ["--json", "hold", "place-preview", "--input-stdin"], {
+      runCli(root, ["--json", "hold", "place", "--input-stdin", "--dry-run"], {
         commandId: "command_built_hold",
         reason: "Built drill",
         running: "stop",
@@ -241,7 +241,7 @@ it("built CLI and SDK place, enforce and release a hold over the authenticated N
   expect(preview.sessions).toEqual([]);
   const confirmed = runCli(
     root,
-    ["--json", "hold", "place-confirm", "--input-stdin"],
+    ["--json", "hold", "place", "--confirm-stdin"],
     {
       commandId: preview.commandId,
       inputDigest: preview.inputDigest,
@@ -255,7 +255,13 @@ it("built CLI and SDK place, enforce and release a hold over the authenticated N
   expect(placed.receipt.target).toEqual({ id: preview.holdId, type: "hold" });
   expect(confirmed.stdout.includes(preview.proof)).toBe(false);
 
-  const held = runCli(root, ["--json", "session", "create", workspaceId]);
+  const held = runCli(root, [
+    "--json",
+    "session",
+    "create",
+    "--workspace",
+    workspaceId,
+  ]);
   expect(held.status).toBe(75);
   expect(JSON.parse(held.stderr)).toMatchObject({
     error: { code: "held", retryable: false },
@@ -267,16 +273,20 @@ it("built CLI and SDK place, enforce and release a hold over the authenticated N
 
   const releasePreview = holdReleasePreviewResultSchema.parse(
     jsonResult(
-      runCli(root, ["--json", "hold", "release-preview", "--input-stdin"], {
-        commandId: "command_built_release",
-        expectedRevision: "1",
-        holdId: preview.holdId,
-      }),
+      runCli(
+        root,
+        ["--json", "hold", "release", "--input-stdin", "--dry-run"],
+        {
+          commandId: "command_built_release",
+          expectedRevision: "1",
+          holdId: preview.holdId,
+        },
+      ),
     ),
   );
   const released = holdReleaseConfirmResultSchema.parse(
     jsonResult(
-      runCli(root, ["--json", "hold", "release-confirm", "--input-stdin"], {
+      runCli(root, ["--json", "hold", "release", "--confirm-stdin"], {
         commandId: releasePreview.commandId,
         expectedRevision: releasePreview.expectedRevision,
         holdId: releasePreview.holdId,
@@ -287,7 +297,8 @@ it("built CLI and SDK place, enforce and release a hold over the authenticated N
   );
   expect(released.hold).toMatchObject({ revision: "2", state: "released" });
   expect(
-    runCli(root, ["--json", "session", "create", workspaceId]).status,
+    runCli(root, ["--json", "session", "create", "--workspace", workspaceId])
+      .status,
   ).toBe(0);
 
   const connection = await connectNodeApi({ runtimeRootOverride: root });

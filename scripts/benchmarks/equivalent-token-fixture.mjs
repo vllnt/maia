@@ -1096,7 +1096,7 @@ const maiaListProbe = async (input) => {
 const maiaAddArgv = (input) => [
   input.builtCli,
   "project",
-  "add",
+  "register",
   input.gitPath,
   "--name",
   input.name,

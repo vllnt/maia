@@ -564,7 +564,7 @@ const interruptedOutcome = (installing: boolean): JobOutcome => ({
     error: {
       code: "interrupted",
       message: installing
-        ? "This Node stopped during the install; run maia node add again (the remote install resumes safely)."
+        ? "This Node stopped during the install; run maia node install again (the remote install resumes safely)."
         : "This Node stopped during the removal; run maia node remove again.",
     },
   },

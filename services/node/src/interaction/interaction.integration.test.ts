@@ -169,7 +169,9 @@ it.live(
       const cli = (argv: readonly string[], parameters?: unknown) =>
         runInteractionTestCli(root, argv, parameters);
       const created = interactionCreateResultSchema.parse(
-        interactionCliResult(yield* cli(["interaction", "create"], input)),
+        interactionCliResult(
+          yield* cli(["session", "interaction", "create"], input),
+        ),
       );
       expect(created.interaction.activationId).toBeNull();
       expect(created.interaction.wakeDisposition).toBe("record-only");
@@ -177,10 +179,13 @@ it.live(
       const listed = interactionListResultSchema.parse(
         interactionCliResult(
           yield* cli([
+            "session",
             "interaction",
             "list",
-            scope.projectId,
+            "--session",
             scope.session.sessionId,
+            "--project",
+            scope.projectId,
             "--limit",
             "8",
           ]),
@@ -188,7 +193,9 @@ it.live(
       );
       expect(listed.items.map((item) => item.interactionId)).toEqual([id]);
       const shown = interactionShowResultSchema.parse(
-        interactionCliResult(yield* cli(["interaction", "show", id])),
+        interactionCliResult(
+          yield* cli(["session", "interaction", "show", id]),
+        ),
       );
       expect(shown.interaction.lifecycleStatus).toBe("pending");
       const respond = {
@@ -198,12 +205,14 @@ it.live(
         interactionId: id,
       } as const;
       const answered = interactionRespondResultSchema.parse(
-        interactionCliResult(yield* cli(["interaction", "respond"], respond)),
+        interactionCliResult(
+          yield* cli(["session", "interaction", "respond"], respond),
+        ),
       );
       expect(answered.interaction.answer).toEqual(respond.answer);
       expect(
         interactionCliError(
-          yield* cli(["interaction", "respond"], {
+          yield* cli(["session", "interaction", "respond"], {
             ...respond,
             commandId: "command_stale",
           }),
@@ -219,17 +228,20 @@ it.live(
         JSON.stringify(receipt).includes("PRIVATE_BUILT_INTERACTION_ANSWER"),
       ).toBe(false);
       const page = yield* cli([
+        "session",
         "interaction",
         "list",
-        scope.projectId,
+        "--session",
         scope.session.sessionId,
+        "--project",
+        scope.projectId,
       ]);
       expect(page.stdout.includes("PRIVATE_BUILT_INTERACTION_ANSWER")).toBe(
         false,
       );
       const selection = interactionCreateResultSchema.parse(
         interactionCliResult(
-          yield* cli(["interaction", "create"], {
+          yield* cli(["session", "interaction", "create"], {
             ...input,
             commandId: "command_selection",
             kind: "selection",
@@ -242,7 +254,7 @@ it.live(
       );
       const cancelled = interactionCancelResultSchema.parse(
         interactionCliResult(
-          yield* cli(["interaction", "cancel"], {
+          yield* cli(["session", "interaction", "cancel"], {
             commandId: "command_cancel",
             expectedRevision: "1",
             interactionId: selection.interaction.interactionId,
@@ -252,7 +264,7 @@ it.live(
       expect(cancelled.interaction.lifecycleStatus).toBe("cancelled");
       expect(
         interactionCliError(
-          yield* cli(["interaction", "create"], {
+          yield* cli(["session", "interaction", "create"], {
             ...input,
             commandId: "command_wrong_scope",
             projectId: "project_missing",
@@ -261,7 +273,7 @@ it.live(
       ).toBe("resource_not_found");
       expect(
         interactionCliError(
-          yield* cli(["interaction", "create"], {
+          yield* cli(["session", "interaction", "create"], {
             ...input,
             activationId: "activation_forged",
             commandId: "command_bad",
@@ -302,26 +314,35 @@ it.live(
         reconnected.descriptor.credentialPath,
       )).trim();
       const duplicate = interactionCreateResultSchema.parse(
-        interactionCliResult(yield* cli(["interaction", "create"], input)),
+        interactionCliResult(
+          yield* cli(["session", "interaction", "create"], input),
+        ),
       );
       expect(duplicate).toEqual({ ...created, delivery: "duplicate" });
       expect(
         interactionRespondResultSchema.parse(
-          interactionCliResult(yield* cli(["interaction", "respond"], respond)),
+          interactionCliResult(
+            yield* cli(["session", "interaction", "respond"], respond),
+          ),
         ),
       ).toEqual({ ...answered, delivery: "duplicate" });
       expect(
         interactionShowResultSchema.parse(
-          interactionCliResult(yield* cli(["interaction", "show", id])),
+          interactionCliResult(
+            yield* cli(["session", "interaction", "show", id]),
+          ),
         ).interaction.answer,
       ).toEqual(respond.answer);
       const continued = interactionListResultSchema.parse(
         interactionCliResult(
           yield* cli([
+            "session",
             "interaction",
             "list",
-            scope.projectId,
+            "--session",
             scope.session.sessionId,
+            "--project",
+            scope.projectId,
             "--after",
             firstPage.nextCursor ?? "missing",
             "--limit",

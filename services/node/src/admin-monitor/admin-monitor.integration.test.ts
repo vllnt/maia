@@ -132,12 +132,12 @@ it("runs built CLI through SDK, IPC, loopback snapshot/SSE, and shutdown", async
   await waitForReady(child);
 
   const repository = await initializeRepository(root);
-  const added = runCli(root, ["project", "add", repository, "--json"]);
+  const added = runCli(root, ["project", "register", repository, "--json"]);
   const addedResult = added.result.result as {
     readonly projectId: string;
     readonly workspaceId: string;
   };
-  const monitor = runCli(root, ["monitor", "--json"]);
+  const monitor = runCli(root, ["node", "monitor", "--json"]);
   const bootstrap = monitor.result.result as { readonly url: string };
   const url = new URL(bootstrap.url);
   const origin = url.origin;

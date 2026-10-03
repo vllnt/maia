@@ -103,7 +103,7 @@ export const requireCodexAccount = (
     ? Effect.fail(
         makeNodeRuntimeError(
           "authentication_failed",
-          "This Codex connection is not signed in. Run 'maia connection login'.",
+          "This Codex connection is not signed in. Run 'maia connection login start <connection>'.",
         ),
       )
     : Effect.void;

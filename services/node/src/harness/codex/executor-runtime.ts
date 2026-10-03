@@ -41,14 +41,14 @@ export const authorizedCodexExecutable = (
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          "Codex's approval on this node is fenced after a cleanup Maia could not prove. End any Codex or maia-process-host process left from before a crash, then run 'maia integration codex remove', 'plan' and 'apply'.",
+          "Codex's approval on this node is fenced after a cleanup Maia could not prove. End any Codex or maia-process-host process left from before a crash, then run 'maia integration remove codex', 'plan' and 'apply'.",
         ),
       );
     if (shown?.authorization.state !== "active")
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          "Codex is not authorized on this node. Run 'maia integration codex plan' and 'apply'.",
+          "Codex is not authorized on this node. Run 'maia integration plan codex' and 'apply'.",
         ),
       );
     return {

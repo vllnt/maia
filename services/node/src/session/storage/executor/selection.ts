@@ -187,7 +187,7 @@ const saturatedError = (
   );
   const release = firstRelease(candidates, now);
   const full = reasons.includes("full")
-    ? ` Stop a finished Session, add an account with 'maia login ${vendorCommand(kind)} --name <name>', or raise a cap with 'maia connection limit'.`
+    ? ` Stop a finished Session, add an account with 'maia login ${vendorCommand(kind)} --name <name>', or raise a cap with 'maia connection capacity set'.`
     : "";
   return makeNodeRuntimeError(
     "saturated",
@@ -215,7 +215,7 @@ const noCandidate = (
   )
     return makeNodeRuntimeError(
       "configuration_invalid",
-      `Every ${kind} account is disabled or signed out: sign one in with 'maia login ${vendor} --name <name>', or reread its usage with 'maia connection usage <name> --refresh'.`,
+      `Every ${kind} account is disabled or signed out: sign one in with 'maia login ${vendor} --name <name>', or reread its usage with 'maia connection usage show <name> --refresh'.`,
     );
   return saturatedError(kind, candidates, now);
 };

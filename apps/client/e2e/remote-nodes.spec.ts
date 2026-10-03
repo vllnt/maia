@@ -169,7 +169,7 @@ test("@desktop one window lists every Node's Sessions, narrows to one Node and s
   await openNodes(page);
   await page.getByRole("button", { exact: true, name: "Add a Node" }).click();
   await expect(
-    page.getByText(/^Add a Node from a terminal: maia node add /u),
+    page.getByText(/^Add a Node from a terminal: maia node install /u),
   ).toBeVisible();
   expect(errors).toEqual([]);
 });

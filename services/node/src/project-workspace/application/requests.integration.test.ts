@@ -115,6 +115,15 @@ const decodeJson = (text: string): unknown => {
   }
 };
 
+/** A preview step is its leaf's `--dry-run`; a confirm step pipes its input to `--confirm-stdin`. */
+const twoPhaseArguments = (action: string): readonly string[] => {
+  if (action.endsWith("-preview"))
+    return [action.slice(0, -"-preview".length), "--input-stdin", "--dry-run"];
+  if (action.endsWith("-confirm"))
+    return [action.slice(0, -"-confirm".length), "--confirm-stdin"];
+  return [action, "--input-stdin"];
+};
+
 const makeCli =
   (root: string, observations: Observation[]) =>
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- The built CLI JSON boundary carries the requested SDK result type.
@@ -132,9 +141,8 @@ const makeCli =
           "--profile",
           profile,
           "container",
-          action,
+          ...(input === undefined ? [action] : twoPhaseArguments(action)),
           ...arguments_,
-          ...(input === undefined ? [] : ["--input-stdin"]),
           "--json",
         ],
         {

@@ -223,7 +223,7 @@ describe("vendor executor Session bindings", () => {
       ).rejects.toMatchObject({
         code: "saturated",
         message: expect.stringContaining(
-          "(codex-busy: full 1/1, codex-light: full 1/1, codex-out: signed out). Stop a finished Session, add an account with 'maia login codex --name <name>', or raise a cap with 'maia connection limit'.",
+          "(codex-busy: full 1/1, codex-light: full 1/1, codex-out: signed out). Stop a finished Session, add an account with 'maia login codex --name <name>', or raise a cap with 'maia connection capacity set'.",
         ),
         retryable: true,
       });

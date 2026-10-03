@@ -661,7 +661,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     const commandId = "command_integration_attach_project";
     const added = runBuiltCli(node, [
       "project",
-      "add",
+      "register",
       root,
       "--name",
       "Attach",
@@ -680,6 +680,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     const created = runBuiltCli(node, [
       "session",
       "create",
+      "--workspace",
       workspaceId ?? "",
       "--json",
     ]);
@@ -729,7 +730,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     const commandId = "command_integration_project_register";
     const registration = runBuiltCli(node, [
       "project",
-      "add",
+      "register",
       primaryRoot,
       "--name",
       "Primary",
@@ -784,7 +785,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
 
     const duplicate = runBuiltCli(node, [
       "project",
-      "add",
+      "register",
       primaryRoot,
       "--name",
       "Primary",
@@ -821,10 +822,11 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
 
     const attachment = runBuiltCli(node, [
       "workspace",
-      "repo",
-      "add",
-      registered.workspace.id,
+      "repository",
+      "attach",
       attachedRoot,
+      "--workspace",
+      registered.workspace.id,
       "--expected-revision",
       registered.workspace.revision,
       "--name",
@@ -957,7 +959,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
 
     const replay = runBuiltCli(node, [
       "project",
-      "add",
+      "register",
       repositoryRoot,
       "--name",
       "Restart recovery",
@@ -969,7 +971,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     expect(parseLastJsonLine(replay.stdout)).toMatchObject({
       ok: true,
       result: {
-        command: "project.add",
+        command: "project.register",
         result: {
           delivery: "duplicate",
           projectId: registered.project.id,

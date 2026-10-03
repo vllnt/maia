@@ -54,7 +54,7 @@ export const LOCAL_NODE: NodeEntry = {
 };
 
 /**
- * A Node the local Node registered (`maia node add`). Requests name it by its
+ * A Node the local Node registered (`maia node install`). Requests name it by its
  * registered name; the view shows its host but never sends it.
  */
 export const remoteNodeEntry = (record: {

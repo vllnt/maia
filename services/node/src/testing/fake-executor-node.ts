@@ -149,7 +149,7 @@ export const setUpAsPerson = (root: string) =>
   Effect.gen(function* () {
     const repository = yield* createInteractionTestRepository(root);
     interactionCliResult(
-      yield* runInteractionTestCli(root, ["project", "add", repository]),
+      yield* runInteractionTestCli(root, ["project", "register", repository]),
     );
     yield* Effect.forEach(
       [

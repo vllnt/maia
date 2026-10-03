@@ -104,7 +104,7 @@ const activeSha256 = (status: {
     : undefined;
 };
 
-/** The integration status request of an executor, as `maia integration <vendor> status` sends it. */
+/** The integration status request of an executor, as `maia integration status <vendor>` sends it. */
 const statusRequest = (executor: ConnectionExecutor) =>
   executor === "codex-cli"
     ? ({
@@ -395,7 +395,7 @@ const approveClaudeCode = Effect.fn("Connection.approveSystemClaudeCode")(
   },
 );
 
-/** Plans and applies the executable approval, as `maia integration <vendor> apply` would. */
+/** Plans and applies the executable approval, as `maia integration apply <vendor>` would. */
 const approve = (
   services: SystemSetupServices,
   commandId: string,

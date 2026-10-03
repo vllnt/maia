@@ -225,6 +225,7 @@ it.live(
       const created = yield* cli([
         "session",
         "create",
+        "--workspace",
         "workspace_grants",
         "--command-id",
         "command_bound_grants",
@@ -250,7 +251,7 @@ it.live(
         workspaceId: "workspace_grants",
       };
       const preview = (yield* cli(
-        ["session", "agent-permission", "preview", "--input-stdin"],
+        ["session", "agent-permission", "set", "--input-stdin", "--dry-run"],
         parameters,
       )).result;
       expect(preview.operationIds).toEqual(["session.list", "session.show"]);
@@ -261,14 +262,14 @@ it.live(
       };
       const before = yield* state();
       const rejected = yield* cli(
-        ["session", "agent-permission", "confirm", "--input-stdin"],
+        ["session", "agent-permission", "set", "--confirm-stdin"],
         { ...confirmation, proof: "A".repeat(43) },
         false,
       );
       expect(rejected.ok).toBe(false);
       expect((yield* state()) === before).toBe(true);
       const committed = (yield* cli(
-        ["session", "agent-permission", "confirm", "--input-stdin"],
+        ["session", "agent-permission", "set", "--confirm-stdin"],
         confirmation,
       )).result;
       expect(committed.delivery).toBe("new");
@@ -281,7 +282,7 @@ it.live(
       expect(JSON.stringify(committed).includes(preview.proof)).toBe(false);
       const after = yield* state();
       const duplicate = (yield* cli(
-        ["session", "agent-permission", "confirm", "--input-stdin"],
+        ["session", "agent-permission", "set", "--confirm-stdin"],
         confirmation,
       )).result;
       expect(duplicate).toEqual({ ...committed, delivery: "duplicate" });
@@ -289,7 +290,7 @@ it.live(
       yield* stop(first);
       const second = yield* start();
       const replay = (yield* cli(
-        ["session", "agent-permission", "confirm", "--input-stdin"],
+        ["session", "agent-permission", "set", "--confirm-stdin"],
         confirmation,
       )).result;
       expect(replay).toEqual({ ...committed, delivery: "duplicate" });

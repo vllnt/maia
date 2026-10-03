@@ -150,7 +150,7 @@ const defaultAddReply = (request) => {
     stdout: JSON.stringify({
       ok: true,
       result: {
-        command: "project.add",
+        command: "project.register",
         result: {
           delivery: "new",
           projectId: `prj_${projectName}`,
@@ -199,7 +199,7 @@ const defaultImportReply = (request, counters) => {
       counters.orcaLists === 1 ? emptyOrcaListJson : threeOrcaListJson,
     );
   }
-  if (request.side === "maia" && name.startsWith("project add")) {
+  if (request.side === "maia" && name.startsWith("project register")) {
     return defaultAddReply(request);
   }
   if (request.side === "orca" && name.startsWith("repo add")) {
@@ -383,7 +383,7 @@ void test("injected foreign maia list is maia_inventory_not_isolated", async (co
   await populate(prefix);
   const adds = [];
   const { result } = await runInjectedImport(prefix, (request) => {
-    if (commandName(request).startsWith("project add")) adds.push(request);
+    if (commandName(request).startsWith("project register")) adds.push(request);
     if (
       request.side === "maia" &&
       commandName(request).startsWith("project list")
@@ -462,7 +462,7 @@ const receiptImportOverride =
   /** @param {HelperRequest} request */
   (request) => {
     const name = commandName(request);
-    if (name.startsWith("project add"))
+    if (name.startsWith("project register"))
       return unknownAddReply(request, commandIds);
     if (name.startsWith("receipt show")) return receiptReply(request);
     if (request.side === "maia" && name.startsWith("project list")) {
@@ -472,7 +472,7 @@ const receiptImportOverride =
     }
   };
 
-void test("unknown project add recovers from receipt show", async (context) => {
+void test("unknown project register recovers from receipt show", async (context) => {
   const prefix = disposablePrefix(context);
   await populate(prefix);
   /** @type {string[]} */
@@ -643,7 +643,7 @@ const unknownThenReceiptOverride =
   /** @param {HelperRequest} request */
   (request) => {
     const name = commandName(request);
-    if (name.startsWith("project add"))
+    if (name.startsWith("project register"))
       return unknownAddReply(request, commandIds);
     if (name.startsWith("receipt show")) {
       return failReceipt ? failedReceiptReply() : receiptReply(request);

@@ -12,7 +12,7 @@ import type { PersistedCommandResult } from "../../storage/journal/index.js";
 import type { DiscoveryServices } from "../sessions/index.js";
 import type { PreviewKind, StoredPreview } from "../storage/index.js";
 
-/** Long enough for a person to read a preview and run `maia import apply`. */
+/** Long enough for a person to read a preview and run `maia session adopt --confirm-stdin`. */
 const PREVIEW_TTL_MILLISECONDS = 15 * 60 * 1000;
 
 const recordSchema = Schema.fromJsonString(

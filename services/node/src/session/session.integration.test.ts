@@ -293,8 +293,10 @@ describeFixedPiLegacyBoundaryBuiltSession(
           await runBuiltSessionCli(
             node,
             [
+              "session",
               "turn",
               "send",
+              "--session",
               turnSessionId,
               "--prompt-stdin",
               "--expected-revision",
@@ -308,10 +310,11 @@ describeFixedPiLegacyBoundaryBuiltSession(
         );
         expectLegacyMutationDenied(
           await runBuiltSessionCli(node, [
+            "session",
             "turn",
             "interrupt",
             turnId,
-            "--expected-revision",
+            "--expected-session-revision",
             "0",
             "--command-id",
             "command_fixed_pi_legacy_interrupt",
@@ -320,6 +323,7 @@ describeFixedPiLegacyBoundaryBuiltSession(
         );
 
         const historicalTurn = await runBuiltSessionCli(node, [
+          "session",
           "turn",
           "show",
           turnId,

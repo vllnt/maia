@@ -147,7 +147,7 @@ const planChanged = (expected: string) => (plan: InstallPlan) =>
         new RemoteInstallError({
           code: "plan_changed",
           message:
-            "The host or the artifacts changed since the preview; nothing was written. Run maia node add again.",
+            "The host or the artifacts changed since the preview; nothing was written. Run maia node install again.",
         }),
       );
 

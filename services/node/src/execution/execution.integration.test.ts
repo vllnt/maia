@@ -294,7 +294,7 @@ it("runs the release-disabled W2 worktree surface through built CLI, SDK, IPC, n
   expect(revision.status, revision.stderr).toBe(0);
   const registered = runCli(node, [
     "project",
-    "add",
+    "register",
     repository,
     "--command-id",
     "command_worktree_project",
@@ -306,8 +306,11 @@ it("runs the release-disabled W2 worktree surface through built CLI, SDK, IPC, n
     "execution",
     "worktree",
     "create",
+    "--project",
     ids.projectId,
+    "--repository",
     ids.repositoryId,
+    "--base",
     revision.stdout.trim(),
     "--expected-project-revision",
     "1",
@@ -346,6 +349,7 @@ it("runs the release-disabled W2 worktree surface through built CLI, SDK, IPC, n
     "execution",
     "checkpoint",
     "create",
+    "--instance",
     status.instance.id,
     "--expected-instance-revision",
     status.instance.revision,
@@ -408,7 +412,7 @@ it("persists unavailable execution selection across built CLI, SDK, and restart"
   const repository = await initializeGitRepository();
   const registered = runCli(node, [
     "project",
-    "add",
+    "register",
     repository,
     "--command-id",
     "command_execution_project",
@@ -417,7 +421,7 @@ it("persists unavailable execution selection across built CLI, SDK, and restart"
   expect(registered.code, registered.stderr).toBe(0);
   const workspaceId = workspaceIdFromRegistration(parseJson(registered.stdout));
 
-  const catalog = runCli(node, ["execution", "catalog", "--json"]);
+  const catalog = runCli(node, ["execution", "catalog", "show", "--json"]);
   expect(catalog.code, catalog.stderr).toBe(0);
   expect(parseJson(catalog.stdout)).toMatchObject({
     result: {
@@ -519,8 +523,9 @@ it("persists unavailable execution selection across built CLI, SDK, and restart"
     "execution",
     "placement",
     "create",
-    "session",
+    "--session",
     createdSession.session.id,
+    "--instance",
     bound.instance.id,
     "--expected-session-revision",
     createdSession.session.revision,
@@ -579,8 +584,9 @@ it("persists unavailable execution selection across built CLI, SDK, and restart"
     "execution",
     "placement",
     "create",
-    "session",
+    "--session",
     competingSession.session.id,
+    "--instance",
     bound.instance.id,
     "--expected-session-revision",
     competingSession.session.revision,
@@ -672,7 +678,7 @@ it("places one built Attempt with replay, restart, and no process effect", async
   const repository = await initializeGitRepository();
   const registered = runCli(node, [
     "project",
-    "add",
+    "register",
     repository,
     "--command-id",
     "command_attempt_placement_project",
@@ -763,10 +769,13 @@ it("places one built Attempt with replay, restart, and no process effect", async
     "execution",
     "placement",
     "create",
-    "attempt",
-    aggregate.run.id,
-    aggregate.attempt.taskId,
+    "--attempt",
     aggregate.attempt.id,
+    "--run",
+    aggregate.run.id,
+    "--task",
+    aggregate.attempt.taskId,
+    "--instance",
     instance.id,
     "--expected-attempt-revision",
     aggregate.attempt.revision,
@@ -840,7 +849,7 @@ it("rejects a symlink-replaced registered folder before bind mutation", async ()
   const repository = await initializeGitRepository();
   const registered = runCli(node, [
     "project",
-    "add",
+    "register",
     repository,
     "--command-id",
     "command_execution_replacement_project",
@@ -857,7 +866,7 @@ it("rejects a symlink-replaced registered folder before bind mutation", async ()
     "execution",
     "set",
     workspaceId,
-    "--profile",
+    "--execution-profile",
     LOCAL_HOST_PROFILE_ID,
     "--expected-revision",
     "1",
@@ -924,7 +933,7 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
     const repository = await initializeGitRepository();
     const registered = runCli(node, [
       "project",
-      "add",
+      "register",
       repository,
       "--command-id",
       "command_execution_run_project",
@@ -939,7 +948,7 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
       "execution",
       "set",
       workspaceId,
-      "--profile",
+      "--execution-profile",
       LOCAL_HOST_PROFILE_ID,
       "--expected-revision",
       "1",
@@ -1113,7 +1122,7 @@ it("reads one bounded registered file with denial and restart replay", async () 
   const repository = await initializeGitRepository();
   const registered = runCli(node, [
     "project",
-    "add",
+    "register",
     repository,
     "--command-id",
     "command_file_read_project",
@@ -1126,7 +1135,7 @@ it("reads one bounded registered file with denial and restart replay", async () 
     "execution",
     "set",
     workspaceId,
-    "--profile",
+    "--execution-profile",
     LOCAL_HOST_PROFILE_ID,
     "--expected-revision",
     "1",
@@ -1266,7 +1275,7 @@ it("projects one folder-bound instance after execution selection", async () => {
   const repository = await initializeGitRepository();
   const registered = runCli(node, [
     "project",
-    "add",
+    "register",
     repository,
     "--command-id",
     "command_execution_instance_project",
@@ -1291,7 +1300,7 @@ it("projects one folder-bound instance after execution selection", async () => {
     "execution",
     "set",
     workspaceId,
-    "--profile",
+    "--execution-profile",
     LOCAL_HOST_PROFILE_ID,
     "--expected-revision",
     "1",

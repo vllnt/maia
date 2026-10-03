@@ -14,9 +14,9 @@ import { useCockpitContext, usePageKeys } from "../provider";
 
 const NODES: AppRoute = { name: "nodes" };
 
-/** Desktop never adds a Node itself; the CLI does (`maia node add`). */
+/** Desktop never adds a Node itself; the CLI does (`maia node install`). */
 export const ADD_NODE_HINT =
-  "Add a Node from a terminal: maia node add <user@host> --release <maia-node.release.json> --node-runtime <node> --name <name>. It appears here within a minute.";
+  "Add a Node from a terminal: maia node install <user@host> --release <maia-node.release.json> --node-runtime <node> --name <name>. It appears here within a minute.";
 
 /** Why a Node is unreachable, in ssh's or the Node's words. */
 const reasonOf = (node: NodeView): string =>

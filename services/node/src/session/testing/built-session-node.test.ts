@@ -180,7 +180,7 @@ describe("built session test CLI", () => {
             root,
             runtimeDirectory: root,
           },
-          ["turn", "show", "turn_unreached", "--json"],
+          ["session", "turn", "show", "turn_unreached", "--json"],
         );
         const diagnostic = `${output.stdout}\n${output.stderr}`;
         expect(diagnostic).not.toContain("command_not_implemented");

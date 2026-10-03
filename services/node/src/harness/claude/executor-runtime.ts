@@ -41,14 +41,14 @@ export const authorizedClaudeExecutable = (
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          "Claude Code's approval on this node is fenced after a cleanup Maia could not prove. End any Claude Code or maia-process-host process left from before a crash, then run 'maia integration claude-code remove', 'plan' and 'apply'.",
+          "Claude Code's approval on this node is fenced after a cleanup Maia could not prove. End any Claude Code or maia-process-host process left from before a crash, then run 'maia integration remove claude-code', 'plan' and 'apply'.",
         ),
       );
     if (shown?.authorization.state !== "active")
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          "Claude Code is not authorized on this node. Run 'maia integration claude-code plan' and 'apply'.",
+          "Claude Code is not authorized on this node. Run 'maia integration plan claude-code' and 'apply'.",
         ),
       );
     return { executable: shown.authorization.executablePath };

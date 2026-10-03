@@ -145,7 +145,7 @@ it.effect(
       const first = yield* start();
       const registered = yield* cli([
         "project",
-        "add",
+        "register",
         `${root}/repo`,
         "--command-id",
         "command_shipped_project",
@@ -155,6 +155,7 @@ it.effect(
       const arguments_ = [
         "session",
         "create",
+        "--workspace",
         String(workspaceId),
         "--command-id",
         "command_shipped_maia",

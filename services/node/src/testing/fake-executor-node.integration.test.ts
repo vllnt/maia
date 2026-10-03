@@ -83,6 +83,7 @@ const runTaskBatch = (root: string) =>
       yield* cli(root, [
         "session",
         "create",
+        "--workspace",
         workspaceId,
         "--executor",
         "claude-code",
@@ -115,7 +116,14 @@ it.live.skipIf(
       expect(single.map((item) => item.stage)).toEqual(["sent"]);
       const turnIds = [...batch, ...single].map((item) => item.turnId ?? "");
       const waited = turnWaitResultSchema.parse(
-        yield* cli(root, ["turn", "wait", ...turnIds, "--timeout", "5"]),
+        yield* cli(root, [
+          "session",
+          "turn",
+          "wait",
+          ...turnIds,
+          "--timeout",
+          "5s",
+        ]),
       );
       expect(waited.turns.map((turn) => turn.state)).toEqual([
         "completed",
@@ -124,7 +132,7 @@ it.live.skipIf(
       ]);
       const answers = yield* Effect.forEach(turnIds, (turnId) =>
         Effect.map(
-          cli(root, ["turn", "show", turnId, "--include-content"]),
+          cli(root, ["session", "turn", "show", turnId, "--include-content"]),
           (result) =>
             (result as { readonly turn: { readonly responseText?: string } })
               .turn.responseText,
@@ -139,6 +147,7 @@ it.live.skipIf(
       const created = (yield* cli(root, [
         "session",
         "create",
+        "--workspace",
         workspaceId,
         "--executor",
         "claude-code",
@@ -190,6 +199,7 @@ it.live.skipIf(
         yield* cli(root, [
           "session",
           "create",
+          "--workspace",
           workspaceId,
           "--executor",
           "codex-cli",
@@ -200,11 +210,12 @@ it.live.skipIf(
       const waitStarted = yield* Clock.currentTimeMillis;
       const slowWait = turnWaitResultSchema.parse(
         yield* cli(root, [
+          "session",
           "turn",
           "wait",
           slow[0]?.turnId ?? "",
           "--timeout",
-          "30",
+          "30s",
         ]),
       );
       expect(slowWait.turns.map((turn) => turn.state)).toEqual(["completed"]);
@@ -312,6 +323,7 @@ it.live.skipIf(
       const created = (yield* cli(root, [
         "session",
         "create",
+        "--workspace",
         workspaceId,
         "--executor",
         "codex-cli",

@@ -453,7 +453,7 @@ const requireSubscription = (query: Query, gateway: boolean) =>
         ? Effect.fail(
             makeNodeRuntimeError(
               "authentication_failed",
-              "The Claude Code account is not signed in to a subscription. Run 'maia connection login'.",
+              "The Claude Code account is not signed in to a subscription. Run 'maia connection login start <connection>'.",
             ),
           )
         : Effect.void,

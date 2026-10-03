@@ -481,7 +481,7 @@ it.effect(
         (db) => db.release.pipe(Effect.orDie),
       );
       const unapproved =
-        "Codex is not authorized on this node. Run 'maia integration codex plan' and 'apply'.";
+        "Codex is not authorized on this node. Run 'maia integration plan codex' and 'apply'.";
       const services = {
         database,
         executors: (kind: "claude-code" | "codex-cli") =>

@@ -101,7 +101,7 @@ it.live(
         ),
       );
       const read = (afterCursor: string) =>
-        runInteractionTestCli(root, ["presentation", "sessions"], {
+        runInteractionTestCli(root, ["presentation", "session-list", "show"], {
           ...request,
           page: { afterCursor, limit: 1, projectId: project.id },
           target,
@@ -187,12 +187,20 @@ it.live(
       );
       const catalog = presentationCatalogResultSchema.parse(
         interactionCliResult(
-          yield* runInteractionTestCli(root, ["presentation", "catalog"]),
+          yield* runInteractionTestCli(root, [
+            "presentation",
+            "catalog",
+            "show",
+          ]),
         ),
       );
       expect(catalog.catalogDigest).toBe(request.catalogDigest);
       const read = (input: unknown) =>
-        runInteractionTestCli(root, ["presentation", "directory"], input).pipe(
+        runInteractionTestCli(
+          root,
+          ["presentation", "workspace-directory", "show"],
+          input,
+        ).pipe(
           Effect.map((output) =>
             presentationDirectoryResultSchema.parse(
               interactionCliResult(output),
@@ -252,7 +260,7 @@ it.live(
           const projects = (input: unknown) =>
             runInteractionTestCli(
               root,
-              ["presentation", "projects"],
+              ["presentation", "project-list", "show"],
               input,
             ).pipe(
               Effect.map((output) =>
@@ -335,7 +343,7 @@ it.live(
             interactionCliResult(
               yield* runInteractionTestCli(
                 root,
-                ["presentation", "sessions"],
+                ["presentation", "session-list", "show"],
                 sessionInput,
               ),
             ),
@@ -346,44 +354,64 @@ it.live(
           expect(sessions.nodeInstanceId).toBe(connection.status.instanceId);
           expect(
             interactionCliError(
-              yield* runInteractionTestCli(root, ["presentation", "sessions"], {
-                ...sessionInput,
-                target: { ...sessionInput.target, projectRevision: "999" },
-              }),
+              yield* runInteractionTestCli(
+                root,
+                ["presentation", "session-list", "show"],
+                {
+                  ...sessionInput,
+                  target: { ...sessionInput.target, projectRevision: "999" },
+                },
+              ),
             ),
           ).toBe("storage_conflict");
           expect(
             interactionCliError(
-              yield* runInteractionTestCli(root, ["presentation", "sessions"], {
-                ...sessionInput,
-                actorId: "actor_forged",
-              }),
+              yield* runInteractionTestCli(
+                root,
+                ["presentation", "session-list", "show"],
+                {
+                  ...sessionInput,
+                  actorId: "actor_forged",
+                },
+              ),
             ),
           ).toBe("invalid_argument");
           expect(
             interactionCliError(
-              yield* runInteractionTestCli(root, ["presentation", "projects"], {
-                ...projectInput,
-                actorId: "actor_forged",
-              }),
+              yield* runInteractionTestCli(
+                root,
+                ["presentation", "project-list", "show"],
+                {
+                  ...projectInput,
+                  actorId: "actor_forged",
+                },
+              ),
             ),
           ).toBe("invalid_argument");
           expect(
             interactionCliError(
-              yield* runInteractionTestCli(root, ["presentation", "projects"], {
-                ...projectInput,
-                page: { containerId: "container_missing", limit: 1 },
-              }),
+              yield* runInteractionTestCli(
+                root,
+                ["presentation", "project-list", "show"],
+                {
+                  ...projectInput,
+                  page: { containerId: "container_missing", limit: 1 },
+                },
+              ),
             ),
           ).toBe("resource_not_found");
         }),
       );
       expect(
         interactionCliError(
-          yield* runInteractionTestCli(root, ["presentation", "directory"], {
-            ...request,
-            catalogDigest: "sha256:" + "0".repeat(64),
-          }),
+          yield* runInteractionTestCli(
+            root,
+            ["presentation", "workspace-directory", "show"],
+            {
+              ...request,
+              catalogDigest: "sha256:" + "0".repeat(64),
+            },
+          ),
         ),
       ).toBe("invalid_argument");
       const runtime = resolveCurrentLocalNodeProfileLocation({
@@ -396,6 +424,7 @@ it.live(
       const denied = yield* runInteractionTestCli(root, [
         "presentation",
         "catalog",
+        "show",
       ]);
       expect(denied.code).toBe(69);
       expect(denied.stdout).toBe("");
