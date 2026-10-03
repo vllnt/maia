@@ -268,8 +268,8 @@ const difference = (
  * One Codex thread's token usage per turn, from its
  * `thread/tokenUsage/updated` notifications. Each model call raises the
  * thread's total and counts once; Codex repeats an unchanged total when its
- * rate limits change, which counts no call. A turn starts at `turn/started`,
- * so a turn that never completed leaves nothing behind.
+ * rate limits change, which counts no call. Maia begins each turn's count when
+ * it starts the turn, so a turn that never completed leaves nothing behind.
  */
 export class CodexTurnUsage {
   #total: TokenBreakdown | undefined;
@@ -281,13 +281,17 @@ export class CodexTurnUsage {
         readonly latest: TokenBreakdown;
       };
 
+  /** Starts a new turn's count; the thread's last total stays. */
+  begin(): void {
+    this.#turn = undefined;
+  }
+
   observe(record: CodexRpcRecord): void {
-    if (record.kind !== "notification") return;
-    if (record.method === "turn/started") {
-      this.#turn = undefined;
+    if (
+      record.kind !== "notification" ||
+      record.method !== "thread/tokenUsage/updated"
+    )
       return;
-    }
-    if (record.method !== "thread/tokenUsage/updated") return;
     const usage = decodeTokenUsage(record.params)?.tokenUsage;
     if (usage === undefined) return;
     const { last, total } = usage;

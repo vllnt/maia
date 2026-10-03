@@ -14,7 +14,7 @@ import {
 } from "../../testing/database.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
 
-import { ClaudeItemStream } from "./items.js";
+import { ClaudeItemStream, claudeTurnUsage } from "./items.js";
 import {
   type ClaudeRecording,
   loadClaudeRecording as loadFixture,
@@ -509,6 +509,49 @@ describe("Claude turns with the item stream", () => {
       kind: "message",
       role: "user",
       text: "Read the other notes.",
+    });
+  });
+});
+
+/** A result message with snake_case fields, as the SDK sends it. */
+const resultWith = (entries: readonly (readonly [string, unknown])[]) =>
+  Object.fromEntries([
+    ["is_error", false],
+    ["result", "Done."],
+    ["subtype", "success"],
+    ["type", "result"],
+    ...entries,
+  ]) as unknown as Extract<SDKMessage, { type: "result" }>;
+
+const reportedUsage = Object.fromEntries([
+  ["cache_read_input_tokens", 4],
+  ["input_tokens", 10],
+  ["output_tokens", 3],
+]);
+
+describe("Claude turn usage", () => {
+  it("reports num_turns as the model calls only when it is a count", () => {
+    expect(
+      [3, 0, -1, 1.5, "2", undefined].map(
+        (count) =>
+          claudeTurnUsage(
+            resultWith([
+              ["num_turns", count],
+              ["usage", reportedUsage],
+            ]),
+          )?.modelCallCount,
+      ),
+    ).toEqual([3, 0, undefined, undefined, undefined, undefined]);
+  });
+
+  it("reports nothing for a result without usage", () => {
+    expect(claudeTurnUsage(resultWith([["num_turns", 2]]))).toBeUndefined();
+    expect(claudeTurnUsage(resultWith([["usage", reportedUsage]]))).toEqual({
+      cachedInputTokens: 4,
+      inputTokens: 14,
+      outputTokens: 3,
+      reasoningOutputTokens: 0,
+      totalTokens: 17,
     });
   });
 });

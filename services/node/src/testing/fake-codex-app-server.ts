@@ -71,6 +71,8 @@ process.stdin.on("data", (chunk) => {
         complete();
       } else if (mode === "stale") {
         fail(refusedRetry, true, "turn_1");
+        const late = { cachedInputTokens: 0, inputTokens: 90, outputTokens: 10, reasoningOutputTokens: 0, totalTokens: 100 };
+        send({ method: "thread/tokenUsage/updated", params: { threadId: "thread_01", turnId: "turn_1", tokenUsage: { last: late, total: late } } });
         send({ method: "item/completed", params: { item: { id: "item_old", text: "stale answer", type: "agentMessage" }, threadId: "thread_01", turnId: "turn_1" } });
         complete();
       } else if (mode === "deaf-reconnect") {

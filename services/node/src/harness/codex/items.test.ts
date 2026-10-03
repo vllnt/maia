@@ -83,11 +83,21 @@ const streamTurn = (
     ),
   );
 
-/** Feeds raw records as a Codex conversation does: its usage count, then its item stream. */
+/** Where Maia starts a turn, before Codex's own turn/started record. */
+const BEGIN = { begin: true } as const;
+
+/**
+ * Feeds raw records as a Codex conversation does: Maia begins each turn's
+ * usage count, then every record reaches the count and the item stream.
+ */
 const observeAll = (items: SessionItemSink, records: readonly unknown[]) => {
   const usage = new CodexTurnUsage();
   const stream = new CodexItemStream(items, usage);
   records.forEach((raw) => {
+    if (raw === BEGIN) {
+      usage.begin();
+      return;
+    }
     const record = classifyCodexRecord(raw);
     usage.observe(record);
     stream.observe(record);
@@ -97,10 +107,10 @@ const observeAll = (items: SessionItemSink, records: readonly unknown[]) => {
 const replay = (recording: Recording, status: SessionTurnStatus) =>
   streamTurn((items) =>
     Effect.sync(() => {
-      observeAll(
-        items,
-        recording.lines.map((line): unknown => JSON.parse(line)),
-      );
+      observeAll(items, [
+        BEGIN,
+        ...recording.lines.map((line): unknown => JSON.parse(line)),
+      ]);
       return status;
     }),
   );
@@ -287,8 +297,10 @@ describe("Codex token usage", () => {
   it("counts only the current turn after a turn that never completed", async () => {
     expect(
       await usageItems([
+        BEGIN,
         started,
         usage(100, 100),
+        BEGIN,
         started,
         usage(130, 30),
         completed,
@@ -298,12 +310,29 @@ describe("Codex token usage", () => {
     ]);
   });
 
+  it("keeps a turn's earlier calls when Codex reports the turn started again", async () => {
+    expect(
+      await usageItems([
+        BEGIN,
+        started,
+        usage(100, 100),
+        started,
+        usage(130, 30),
+        completed,
+      ]),
+    ).toEqual([
+      expect.objectContaining({ inputTokens: 130, modelCallCount: 2 }),
+    ]);
+  });
+
   it("counts a model call per raised total and none for a repeated one", async () => {
     expect(
       await usageItems([
+        BEGIN,
         started,
         usage(100, 100),
         completed,
+        BEGIN,
         started,
         usage(100, 100),
         usage(130, 30),
@@ -318,7 +347,7 @@ describe("Codex token usage", () => {
   });
 
   it("reports no usage for a turn Codex reported none for", async () => {
-    expect(await usageItems([started, completed])).toEqual([]);
+    expect(await usageItems([BEGIN, started, completed])).toEqual([]);
   });
 });
 

@@ -579,6 +579,7 @@ export const freshTurnState = (
 });
 
 const startTurn = (context: PromptContext, input: PromptInput) => {
+  context.usage.begin();
   const state = freshTurnState(context.usage);
   const deferreds: TurnDeferreds = {
     accepted: Deferred.makeUnsafe(),
