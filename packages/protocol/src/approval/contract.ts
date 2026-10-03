@@ -24,6 +24,8 @@ import {
 export const APPROVAL_ERROR_CODES = [
   "approval_closed",
   "approval_expired",
+  /** A Session already has its limit of requests waiting for a person. */
+  "approval_pending_limit",
   "approval_request_changed",
 ] as const;
 export type ApprovalErrorCode = (typeof APPROVAL_ERROR_CODES)[number];

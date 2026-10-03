@@ -31,6 +31,9 @@ export type ApprovalOpening = Pick<
   | "workspaceId"
 >;
 
+/** Requests one Session may have waiting for a person at once. */
+export const MAX_PENDING_APPROVALS_PER_SESSION = 16;
+
 /** The actor of every resolution the Node makes itself: expiry and stop. */
 export const NODE_APPROVAL_ACTOR = "node";
 
@@ -198,12 +201,40 @@ const insertApproval = (database: DatabaseSync, approval: Approval): void => {
     );
 };
 
-/** Records a new pending request, its receipt naming the Session that asks. */
+const pendingCount = Schema.decodeUnknownSync(
+  Schema.Struct({ pending: Schema.Number }),
+);
+
+/** A worker cannot flood a person: the Node refuses a request past the limit. */
+const requirePendingCapacity = (
+  database: DatabaseSync,
+  sessionId: string,
+  now: string,
+): void => {
+  const { pending } = pendingCount(
+    database
+      .prepare(
+        "SELECT count(*) AS pending FROM session_approvals WHERE session_id = ? AND status = 'pending' AND expires_at > ?",
+      )
+      .get(sessionId, now),
+  );
+  if (pending >= MAX_PENDING_APPROVALS_PER_SESSION)
+    throw makeNodeRuntimeError(
+      "approval_pending_limit",
+      `The Session already has ${String(MAX_PENDING_APPROVALS_PER_SESSION)} requests waiting for a person.`,
+    );
+};
+
+/**
+ * Records a new pending request, its receipt naming the Session that asks;
+ * refuses one past the Session's pending limit.
+ */
 export const openApproval = (
   database: DatabaseSync,
   opening: ApprovalOpening,
   { expiresAt, now }: { readonly expiresAt: string; readonly now: string },
 ): Approval => {
+  requirePendingCapacity(database, opening.sessionId, now);
   const approval = approvalSchema.parse({
     ...opening,
     createdAt: now,

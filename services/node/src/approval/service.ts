@@ -257,7 +257,15 @@ const ask =
                 ["code", error.code],
                 ["sessionId", request.sessionId],
               ]),
-            ).pipe(Effect.as(deny(HOLD_FAILED))),
+            ).pipe(
+              Effect.as(
+                deny(
+                  error.code === "approval_pending_limit"
+                    ? error.message
+                    : HOLD_FAILED,
+                ),
+              ),
+            ),
           ),
           Effect.catchDefect(() => Effect.succeed(deny(HOLD_FAILED))),
         );

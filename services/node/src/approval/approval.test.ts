@@ -13,6 +13,7 @@ import {
   openPortLeaseDatabase,
 } from "../testing/port-lease-database.js";
 
+import { MAX_PENDING_APPROVALS_PER_SESSION } from "./records.js";
 import { makeApprovalService } from "./service.js";
 
 const OPERATOR = "actor_local_user";
@@ -244,6 +245,37 @@ describe("worker approvals", () => {
       });
       expect((yield* approvals.list({ limit: 10 })).items).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "refuses a Session's request past its pending limit and admits one once a slot frees",
+    () =>
+      Effect.gen(function* () {
+        const { approvals } = yield* setup;
+        const pendingAtLeast = (count: number) =>
+          Effect.gen(function* () {
+            yield* Effect.yieldNow;
+            const listed = yield* approvals.list({ limit: 50 });
+            if (listed.items.length < count)
+              return yield* Effect.fail("not yet");
+          }).pipe(Effect.eventually);
+        const waiting = yield* Effect.forEach(
+          Array.from({ length: MAX_PENDING_APPROVALS_PER_SESSION }),
+          () => Effect.forkChild(approvals.ask(command)),
+        );
+        yield* pendingAtLeast(MAX_PENDING_APPROVALS_PER_SESSION);
+        expect(yield* approvals.ask(command)).toEqual({
+          decision: "deny",
+          reason: "The Session already has 16 requests waiting for a person.",
+        });
+        const [first, ...rest] = waiting;
+        if (first !== undefined) yield* Fiber.interrupt(first);
+        const admitted = yield* Effect.forkChild(approvals.ask(command));
+        yield* pendingAtLeast(MAX_PENDING_APPROVALS_PER_SESSION);
+        yield* Effect.forEach([...rest, admitted], (fiber) =>
+          Fiber.interrupt(fiber),
+        );
+      }),
   );
 
   it.effect(
