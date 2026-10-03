@@ -1,4 +1,9 @@
-import { type LocalNodeClient, MaiaClientError } from "@maiaos/sdk";
+import {
+  classifyClientError,
+  type LocalNodeClient,
+  MaiaClientError,
+  type MaiaErrorKind,
+} from "@maiaos/sdk";
 import { Data, type Duration, Effect } from "effect";
 
 import { nextCompactId } from "../id-generator/index.js";
@@ -93,13 +98,6 @@ const REQUEST_DEADLINE = "5500 millis";
  */
 const CONFIRMATION_DEADLINE = "150 seconds";
 
-const nativeReason = (error: MaiaClientError): unknown => {
-  const cause: unknown = error.cause;
-  return cause !== null && typeof cause === "object"
-    ? Reflect.get(cause, "reason")
-    : undefined;
-};
-
 const message = (reason: CockpitErrorReason): string => {
   switch (reason) {
     case "declined":
@@ -144,42 +142,31 @@ const refusedBy = (operation: string, error: MaiaClientError): CockpitError =>
     reason: "refused",
   });
 
-const fromClientError = (
-  operation: string,
-  error: MaiaClientError,
-): CockpitError => {
-  const native = nativeReason(error);
-  if (native === "confirmation_declined")
-    return failure(operation, "declined", "confirmation_declined");
-  if (native === "confirmation_unavailable")
-    return failure(operation, "sheet_busy", "confirmation_unavailable");
-  if (native === "request_denied" || native === "credential_invalid")
-    return failure(operation, "denied");
-  const code = error.remoteError?.code ?? error.code;
-  if (code === "outcome_unknown") return failure(operation, "outcome_unknown");
-  if (code === "authentication_failed" || code === "authorization_failed")
-    return failure(operation, "denied", code);
-  if (code === "command_not_implemented" || code === "unsupported_method")
-    return failure(operation, "unavailable", code);
-  if (
-    code === "invalid_response" ||
-    code === "correlation_mismatch" ||
-    code === "invalid_request"
-  )
-    return failure(operation, "invalid", code);
-  return error.remoteError === undefined
-    ? failure(operation, "offline", code)
-    : refusedBy(operation, error);
+/** The SDK's classification in the cockpit's words. */
+const reasonFor = (kind: MaiaErrorKind): CockpitErrorReason => {
+  if (kind === "cancelled") return "offline";
+  return kind === "conflict" || kind === "not_found" ? "refused" : kind;
 };
 
+/**
+ * Classifies a failure with the SDK. A mutation the Node never answered is
+ * `outcome_unknown`, because it may have committed.
+ */
 export const toCockpitError = (
   operation: string,
   error: unknown,
+  mutation = false,
 ): CockpitError => {
   if (error instanceof CockpitError) return error;
-  if (error instanceof MaiaClientError)
-    return fromClientError(operation, error);
-  return failure(operation, "offline");
+  const { code, kind } = classifyClientError(error, { mutation });
+  if (code === "confirmation_unavailable")
+    return failure(operation, "sheet_busy", code);
+  const reason = reasonFor(kind);
+  return reason === "refused" &&
+    error instanceof MaiaClientError &&
+    error.remoteError !== undefined
+    ? refusedBy(operation, error)
+    : failure(operation, reason, code);
 };
 
 type RequestOptions = {
@@ -187,14 +174,19 @@ type RequestOptions = {
   readonly signal: AbortSignal;
 };
 
+type SendPolicy = {
+  readonly deadline: Duration.Input;
+  readonly mutation: boolean;
+};
+
 const send = <T>(
   operation: CockpitOperation,
   request: (options: RequestOptions) => Promise<T>,
-  deadline: Duration.Input,
+  { deadline, mutation }: SendPolicy,
 ): Effect.Effect<T, CockpitError> =>
   Effect.flatMap(nextCompactId("cockpit"), (messageId) =>
     Effect.tryPromise({
-      catch: (error) => toCockpitError(operation, error),
+      catch: (error) => toCockpitError(operation, error, mutation),
       try: (signal) => request({ messageId, signal }),
     }),
   ).pipe(
@@ -208,7 +200,8 @@ const send = <T>(
 export const read = <T>(
   operation: CockpitOperation,
   request: (options: RequestOptions) => Promise<T>,
-): Effect.Effect<T, CockpitError> => send(operation, request, REQUEST_DEADLINE);
+): Effect.Effect<T, CockpitError> =>
+  send(operation, request, { deadline: REQUEST_DEADLINE, mutation: false });
 
 const unknownOnTimeout = <T>(
   operation: CockpitOperation,
@@ -230,7 +223,10 @@ export const mutate = <T>(
   operation: CockpitOperation,
   request: (options: RequestOptions) => Promise<T>,
 ): Effect.Effect<T, CockpitError> =>
-  unknownOnTimeout(operation, read(operation, request));
+  unknownOnTimeout(
+    operation,
+    send(operation, request, { deadline: REQUEST_DEADLINE, mutation: true }),
+  );
 
 /**
  * A mutation behind the native confirmation sheet: the client waits as long
@@ -240,7 +236,13 @@ export const confirmMutation = <T>(
   operation: CockpitOperation,
   request: (options: RequestOptions) => Promise<T>,
 ): Effect.Effect<T, CockpitError> =>
-  unknownOnTimeout(operation, send(operation, request, CONFIRMATION_DEADLINE));
+  unknownOnTimeout(
+    operation,
+    send(operation, request, {
+      deadline: CONFIRMATION_DEADLINE,
+      mutation: true,
+    }),
+  );
 
 export const unavailable = (operation: string): CockpitError =>
   failure(operation, "unavailable");
