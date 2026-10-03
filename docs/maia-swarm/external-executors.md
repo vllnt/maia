@@ -478,7 +478,8 @@ Status: source candidate (S1, S4b, [decision](../decisions.md#d-086)).
   digest (`approval_request_changed`). A request too long to show (8 KiB),
   a patch Maia never saw, several or secret questions at once, or text with
   terminal controls, invisible format characters or line separators is
-  declined without asking.
+  declined without asking, as is a request beyond the 16 a Session may have
+  waiting (`approval_pending_limit`).
 - **Where it shows.** Each request is an `approval_request` item naming its
   `approvalId` on the Session's stream and makes `session observe` report
   `attention: approval_pending` (a question: `question`). `maia approvals
