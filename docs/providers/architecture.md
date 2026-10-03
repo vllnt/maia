@@ -63,7 +63,7 @@ Maia's key checks.
   Maia reads those keys and the endpoint host, never a credential file, the
   helper's output or another value. `maia setup` previews and confirms a
   system-default account and an approved executable for each usable CLI
-  ([decision](../decisions.md#d-083)).
+  ([decision](../decisions.md#d-084)).
 - **Gateway** (`maia login gateway --name <name> --base-url <url>
 --api-key-stdin`). A [gateway Connection](../maia-swarm/external-executors.md#gateway-connections)
   is an AI gateway's base URL and API key that Claude Code and Codex Sessions

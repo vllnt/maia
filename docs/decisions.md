@@ -11,9 +11,9 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025, D-075); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
+accounts (D-014–D-025, D-075, D-084); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
-release and compatibility (D-042–D-044, D-072, D-080, D-082); telemetry and voice data
+release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
@@ -2000,7 +2000,9 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   [CLI reference](./reference/cli.md),
   [coordination](./maia-swarm/coordination.md), [roadmap S44](../ROADMAP.md).
 
-## D-081 Maia uses the installed Claude Code and Codex CLIs as they are (2026-10-03) — status: accepted
+<a id="d-084"></a>
+
+## D-084 Maia uses the installed Claude Code and Codex CLIs as they are (2026-10-03) — status: accepted
 
 - **Decision:** `connection.detect` reads, on the Node, each installed CLI's
   path, version and sign-in, and `connection.system.preview`/`confirm`
@@ -2047,11 +2049,11 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Links:** [providers](./providers/architecture.md#one-sign-in),
   [vendor executors](./maia-swarm/external-executors.md#accounts-connections),
   [connection protocol](../packages/protocol/src/connection/README.md),
-  [roadmap S26](../ROADMAP.md#v1-external-brain-and-vendor-executors).
+  [roadmap S45](../ROADMAP.md#v1-external-brain-and-vendor-executors).
 
-<a id="d-082"></a>
+<a id="d-085"></a>
 
-## D-082 The remote executor probe trusts the user's private group (2026-10-03) — status: accepted
+## D-085 The remote executor probe trusts the user's private group (2026-10-03) — status: accepted
 
 - **Decision:** amends D-080's refusal of group-writable directories. The
   probe accepts a directory or file that only its group can write besides
