@@ -183,6 +183,7 @@ import {
   listHoldFenceSessions,
   listSessions,
   readSession,
+  reportUnreadableFailures,
   type SessionListAttentionContext,
   sessionRuntimeProfile,
   showSession,
@@ -970,34 +971,6 @@ const wrapSessionRead = <TValue>(
     try: operation,
   });
 
-/**
- * A Session read that drops a stored failure the protocol cannot carry
- * logs which Sessions it read that way.
- */
-const readSessionsNotingFailures = <TValue>(
-  operation: (onUnreadable: (sessionId: string) => void) => TValue,
-): Effect.Effect<TValue, NodeRuntimeError> =>
-  Effect.suspend(() => {
-    const unreadable: string[] = [];
-    return wrapSessionRead(() =>
-      operation((sessionId) => {
-        unreadable.push(sessionId);
-      }),
-    ).pipe(
-      Effect.tap(() =>
-        Effect.forEach(
-          unreadable,
-          (sessionId) =>
-            Effect.logWarning(
-              "maia.node.session_failure_unreadable",
-              new Map([["sessionId", sessionId]]),
-            ),
-          { discard: true },
-        ),
-      ),
-    );
-  });
-
 const withSessionWrite = <TValue>(
   semaphore: Semaphore.Semaphore,
   message: string,
@@ -1369,21 +1342,13 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
   listSessions: (
     input: SessionListParameters,
     attention?: SessionListAttentionContext,
-  ) =>
-    readSessionsNotingFailures((onUnreadable) =>
-      listSessions(database, input, {
-        ...(attention === undefined ? {} : { attention }),
-        onUnreadable,
-      }),
-    ),
+  ) => wrapSessionRead(() => listSessions(database, input, attention)),
   readSessionIdentity: (sessionId: string) =>
     wrapSessionRead(() =>
       sessionRuntimeProfile(readSession(database, sessionId)),
     ),
   showSession: (sessionId: string) =>
-    readSessionsNotingFailures((onUnreadable) =>
-      showSession(database, sessionId, onUnreadable),
-    ),
+    wrapSessionRead(() => showSession(database, sessionId)),
   showTurn: (turnId: string) =>
     wrapSessionRead(() => showTurn(database, turnId)),
 });
@@ -2047,12 +2012,30 @@ const makeContextOperations = (
   ...makeLiveTerminalStorageOperations(database, semaphore),
 });
 
+/**
+ * Every Session or turn read, public or inside a write, drops a stored
+ * failure the protocol cannot carry and warns once per record.
+ */
+const logUnreadableFailures = (database: DatabaseSync) =>
+  Effect.map(Effect.context(), (services) => {
+    const run = Effect.runForkWith(services);
+    reportUnreadableFailures(database, ({ id, kind }) => {
+      run(
+        Effect.logWarning(
+          `maia.node.${kind}_failure_unreadable`,
+          new Map([[`${kind}Id`, id]]),
+        ),
+      );
+    });
+  });
+
 const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
   schemaVersion: number,
 ) {
   const semaphore = yield* Semaphore.make(1);
+  yield* logUnreadableFailures(database);
   yield* recoverNodeRuntimeStorage(database, schemaVersion);
   const observation = yield* acquireObservationCommits(database);
   return {

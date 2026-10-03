@@ -20,11 +20,11 @@ import {
 } from "./attention-sql.js";
 import {
   decodeSessionRow,
+  noteSessionFailures,
   readSession,
   sessionFromRow,
   sessionSelect,
   statementWithBigInts,
-  type UnreadableFailureSink,
 } from "./record.js";
 
 /** What an attention filter needs beyond the database: the clock and live stalls. */
@@ -85,20 +85,15 @@ const listClauses = (
   ...(parameters.attention === true ? [attentionClause(context)] : []),
 ];
 
-type SessionListOptions = {
-  readonly attention?: SessionListAttentionContext;
-  readonly onUnreadable?: UnreadableFailureSink;
-};
-
 /** One page in creation order, of a Project or of the whole Node. */
 export const listSessions = (
   database: DatabaseSync,
   rawParameters: SessionListParameters,
-  options: SessionListOptions = {},
+  attention?: SessionListAttentionContext,
 ): SessionListResult => {
   const parameters = sessionListParametersSchema.parse(rawParameters);
   const limit = parameters.limit ?? DEFAULT_SESSION_LIST_PAGE_SIZE;
-  const clauses = listClauses(parameters, options.attention);
+  const clauses = listClauses(parameters, attention);
   const rows = statementWithBigInts(
     database,
     `${sessionSelect}
@@ -111,7 +106,7 @@ export const listSessions = (
   const last = visible.at(-1);
   return sessionListResultSchema.parse({
     items: visible.map((row) =>
-      projectStoredSession(sessionFromRow(row, options.onUnreadable)),
+      projectStoredSession(sessionFromRow(row, noteSessionFailures(database))),
     ),
     method: "session.list",
     ...(rows.length > limit && last !== undefined
@@ -123,11 +118,8 @@ export const listSessions = (
 export const showSession = (
   database: DatabaseSync,
   sessionId: string,
-  onUnreadable?: UnreadableFailureSink,
 ): SessionShowResult =>
   sessionShowResultSchema.parse({
     method: "session.show",
-    session: projectStoredSession(
-      readSession(database, sessionId, onUnreadable),
-    ),
+    session: projectStoredSession(readSession(database, sessionId)),
   });

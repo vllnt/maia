@@ -19,7 +19,6 @@ export {
   readSession,
   SESSION_AGGREGATE_TYPE,
   statementWithBigInts,
-  type UnreadableFailureSink,
 } from "./record.js";
 export {
   sessionCreateRequestDigest,
@@ -33,6 +32,11 @@ export {
   nextSession,
   updateSessionState,
 } from "./transition.js";
+export {
+  noteUnreadableFailure,
+  reportUnreadableFailures,
+  type UnreadableFailure,
+} from "./unreadable-failures.js";
 export {
   sessionWorktreeJsonColumn,
   type SessionWorktreeProjection,

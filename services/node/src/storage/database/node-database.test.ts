@@ -5,12 +5,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Logger } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import {
+  claimQueuedSessionActivation,
+  completeSessionActivation,
+  createSession,
+  failSessionActivation,
+  startSession,
+} from "../../session/storage/index.js";
+import {
+  sessionCreateRequestDigest,
+  sessionStartRequestDigest,
+} from "../../session/storage/record/index.js";
+import {
+  seedSessionTestPrimaryCheckout,
+  seedSessionTestWorkspace,
+} from "../../testing/database.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../journal/index.js";
 import {
   configureDatabase,
@@ -1927,5 +1942,113 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     const recoveredResult = await commit(recovered, makeCommand());
     expect(recoveredResult.duplicate).toBe(false);
     await release(recovered);
+  });
+
+  it("warns once per Session whose stored failure it cannot read, however it reads it", async () => {
+    const paths = await makePaths();
+    const messages: unknown[] = [];
+    const logger = Logger.make(({ message }) => {
+      messages.push(message);
+    });
+    const resource = await Effect.runPromise(
+      nodeDatabaseInternals
+        .acquireAtVersion(paths, nodeDatabaseInternals.latestSchemaVersion)
+        .pipe(Effect.provide(Logger.layer([logger]))),
+    );
+    const seeding = new DatabaseSync(paths.databasePath);
+    seedSessionTestWorkspace(seeding, {
+      projectId: "project_01",
+      revision: 2n,
+      workspaceId: "workspace_01",
+    });
+    seedSessionTestPrimaryCheckout(seeding, {
+      path: "/workspace/project",
+      workspaceId: "workspace_01",
+    });
+    const actorId = "actor_local_user";
+    const createParameters = {
+      commandId: "command_unreadable_create",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    const sessionId = createSession(
+      seeding,
+      {
+        actorId,
+        parameters: createParameters,
+        requestDigest: sessionCreateRequestDigest(createParameters),
+      },
+      "2026-08-10T08:00:00.000Z",
+    ).session.id;
+    const startParameters = {
+      commandId: "command_unreadable_start",
+      expectedRevision: "1",
+      sessionId,
+    } as const;
+    startSession(
+      seeding,
+      {
+        actorId,
+        parameters: startParameters,
+        provider: {
+          model: "openai-codex/gpt-5.5",
+          poolId: "pool_default",
+          providerId: "openai-codex",
+        },
+        requestDigest: sessionStartRequestDigest(startParameters),
+      },
+      "2026-08-10T08:00:01.000Z",
+    );
+    claimQueuedSessionActivation(
+      seeding,
+      sessionId,
+      "2026-08-10T08:00:02.000Z",
+    );
+    completeSessionActivation(
+      seeding,
+      {
+        executableVersion: "0.147.0",
+        runtimeSessionId: "runtime_session_unreadable",
+        runtimeThreadId: "runtime_thread_unreadable",
+        sessionId,
+      },
+      "2026-08-10T08:00:03.000Z",
+    );
+    failSessionActivation(
+      seeding,
+      {
+        failure: { code: "runtime_failed", message: "Codex failed." },
+        reason: "runtime_exited",
+        sessionId,
+      },
+      "2026-08-10T08:00:05.000Z",
+    );
+    seeding
+      .prepare(
+        "UPDATE session_runtime_activations SET failure_code = 'runtime-' WHERE session_id = ?",
+      )
+      .run(sessionId);
+    seeding.close();
+
+    const reads = await Effect.runPromise(
+      Effect.all([
+        resource.showSession(sessionId),
+        resource.showSession(sessionId),
+        resource.listSessions({}),
+      ]),
+    );
+
+    expect(reads.map((read) => read.method)).toEqual([
+      "session.show",
+      "session.show",
+      "session.list",
+    ]);
+    expect(messages).toEqual([
+      [
+        "maia.node.session_failure_unreadable",
+        new Map([["sessionId", sessionId]]),
+      ],
+    ]);
+    await release(resource);
   });
 });

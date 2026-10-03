@@ -18,6 +18,7 @@ import {
   type StoredSession,
 } from "../projection/index.js";
 
+import { noteUnreadableFailure } from "./unreadable-failures.js";
 import {
   sessionWorktreeJsonColumn,
   worktreeFromJson,
@@ -58,7 +59,14 @@ const decodeStoredFailure = Schema.decodeUnknownOption(
 );
 
 /** Notes a Session whose stored failure the protocol cannot carry. */
-export type UnreadableFailureSink = (sessionId: string) => void;
+type UnreadableFailureSink = (sessionId: string) => void;
+
+/** The sink that records on `database` for the Node to report. */
+export const noteSessionFailures =
+  (database: DatabaseSync): UnreadableFailureSink =>
+  (id) => {
+    noteUnreadableFailure(database, { id, kind: "session" });
+  };
 
 /**
  * A stored failure the protocol cannot carry, such as one an older or newer
@@ -185,7 +193,6 @@ export const readDefinitionSnapshot = (
 export const readSession = (
   database: DatabaseSync,
   sessionId: string,
-  onUnreadable?: UnreadableFailureSink,
 ): StoredSession => {
   const row = statementWithBigInts(
     database,
@@ -197,5 +204,5 @@ export const readSession = (
       "The session was not found.",
     );
   }
-  return sessionFromRow(decodeSessionRow(row), onUnreadable);
+  return sessionFromRow(decodeSessionRow(row), noteSessionFailures(database));
 };

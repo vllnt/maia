@@ -1,6 +1,8 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
+  type FailureDetail,
+  protocolErrorCodeSchema,
   type Turn,
   TURN_SCHEMA_VERSION,
   turnSchema,
@@ -12,6 +14,7 @@ import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
+import { noteUnreadableFailure } from "../../storage/record/index.js";
 
 const turnRowSchema = Schema.Struct({
   commandId: Schema.String,
@@ -80,7 +83,33 @@ const completedTurnFromRow = (row: TurnRow): Turn =>
       : { tokenUsage: parseTokenUsage(row.tokenUsageJson) }),
   });
 
-export const turnFromRow = (row: TurnRow): Turn => {
+/** Notes a turn whose stored failure the protocol cannot carry. */
+type UnreadableFailureSink = (turnId: string) => void;
+
+/**
+ * A stored failure the protocol cannot carry, such as one an older or newer
+ * Node wrote, reads as no failure so the turn itself stays readable. Maia
+ * stores a code and a message together, so one without the other is no failure.
+ */
+const failureProjection = (
+  row: TurnRow,
+  onUnreadable?: UnreadableFailureSink,
+): { readonly failure?: FailureDetail } => {
+  if (row.failureCode === null && row.failureMessage === null) return {};
+  if (
+    row.failureCode !== null &&
+    row.failureMessage !== null &&
+    protocolErrorCodeSchema.safeParse(row.failureCode).success
+  )
+    return { failure: { code: row.failureCode, message: row.failureMessage } };
+  onUnreadable?.(row.id);
+  return {};
+};
+
+export const turnFromRow = (
+  row: TurnRow,
+  onUnreadable?: UnreadableFailureSink,
+): Turn => {
   switch (row.state) {
     case "completed":
       return completedTurnFromRow(row);
@@ -88,11 +117,7 @@ export const turnFromRow = (row: TurnRow): Turn => {
     case "outcome-unknown":
       return turnSchema.parse({
         ...turnBaseFromRow(row),
-        ...(row.failureCode === null || row.failureMessage === null
-          ? {}
-          : {
-              failure: { code: row.failureCode, message: row.failureMessage },
-            }),
+        ...failureProjection(row, onUnreadable),
         failureReason: row.failureReason,
         state: row.state,
       });
@@ -117,7 +142,9 @@ export const readTurnRow = (
 
 export const readTurn = (database: DatabaseSync, turnId: string): Turn => {
   try {
-    return turnFromRow(readTurnRow(database, turnId));
+    return turnFromRow(readTurnRow(database, turnId), (id) => {
+      noteUnreadableFailure(database, { id, kind: "turn" });
+    });
   } catch (error) {
     if (error instanceof NodeRuntimeError) throw error;
     throw makeNodeRuntimeError(

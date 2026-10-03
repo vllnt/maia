@@ -27,10 +27,13 @@ import { listSessionEvents } from "./events.js";
 import { resumeSession, stopSession } from "./lifecycle-command.js";
 import {
   listSessions,
+  readSession,
+  reportUnreadableFailures,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionStartRequestDigest,
   showSession,
+  type UnreadableFailure,
 } from "./record/index.js";
 
 const actorId = "actor_local_user";
@@ -368,7 +371,7 @@ describe("Session stop and resume storage", () => {
     ).toEqual({ cleared: 1 });
   });
 
-  it("reads a Session whose stored failure is malformed as one without a failure", () => {
+  it("reads a Session whose stored failure is malformed as one without a failure and reports each record once", () => {
     const sessionId = makeReadySession(database);
     failSessionActivation(
       database,
@@ -379,10 +382,10 @@ describe("Session stop and resume storage", () => {
       },
       "2026-08-10T08:00:05.000Z",
     );
-    const unreadable: string[] = [];
-    const noteUnreadable = (id: string) => {
-      unreadable.push(id);
-    };
+    const unreadable: UnreadableFailure[] = [];
+    reportUnreadableFailures(database, (failure) => {
+      unreadable.push(failure);
+    });
     const reads = [
       "failure_code = 'runtime-'",
       "failure_message = NULL, failure_code = 'runtime_failed'",
@@ -392,13 +395,16 @@ describe("Session stop and resume storage", () => {
           `UPDATE session_runtime_activations SET ${change} WHERE session_id = ?`,
         )
         .run(sessionId);
-      const shown = showSession(database, sessionId, noteUnreadable).session;
-      const [listed] = listSessions(
-        database,
-        {},
-        { onUnreadable: noteUnreadable },
-      ).items;
-      return [shown.state, shown.failure, listed?.state, listed?.failure];
+      const shown = showSession(database, sessionId).session;
+      const [listed] = listSessions(database, {}).items;
+      // Internal callers read the Session too, and never throw on it.
+      return [
+        shown.state,
+        shown.failure,
+        listed?.state,
+        listed?.failure,
+        readSession(database, sessionId).failure,
+      ];
     });
 
     expect(reads).toEqual(
@@ -407,9 +413,10 @@ describe("Session stop and resume storage", () => {
         undefined,
         "failed",
         undefined,
+        undefined,
       ]),
     );
-    expect(unreadable).toEqual(Array.from({ length: 4 }, () => sessionId));
+    expect(unreadable).toEqual([{ id: sessionId, kind: "session" }]);
   });
 
   it("storage rejects stopped activations with a failure or a partial thread", () => {

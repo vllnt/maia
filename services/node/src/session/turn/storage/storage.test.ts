@@ -19,8 +19,10 @@ import {
   startSession,
 } from "../../storage/index.js";
 import {
+  reportUnreadableFailures,
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
+  type UnreadableFailure,
 } from "../../storage/record/index.js";
 
 import {
@@ -34,6 +36,7 @@ import {
   reconcileInFlightTurns,
 } from "./lifecycle.js";
 import { listManagedPiHistory, showTurn } from "./queries.js";
+import { readTurn } from "./record.js";
 import { turnSendRequestDigest } from "./request-digest.js";
 import { sendTurn } from "./send.js";
 
@@ -677,6 +680,53 @@ describe("durable session turns", () => {
       eventType: "turn.failed",
       payload: { failure, reason: "runtime_failed", state: "failed" },
     });
+  });
+
+  it("shows a turn whose stored failure is malformed without it and reports the turn once", () => {
+    const turn = send(database, {
+      commandId: "command_turn_failed_malformed",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn_failed_malformed", turnId: turn.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    failTurn(
+      database,
+      {
+        failure: { code: "runtime_failed", message: "Codex failed." },
+        reason: "runtime_failed",
+        state: "failed",
+        turnId: turn.id,
+      },
+      "2026-08-10T08:00:07.000Z",
+    );
+    const unreadable: UnreadableFailure[] = [];
+    reportUnreadableFailures(database, (failure) => {
+      unreadable.push(failure);
+    });
+    const shown = [
+      "failure_code = 'runtime-'",
+      "failure_message = NULL",
+    ].flatMap((change) => {
+      database
+        .prepare(`UPDATE session_turns SET ${change} WHERE turn_id = ?`)
+        .run(turn.id);
+      return [showTurn(database, turn.id).turn, readTurn(database, turn.id)];
+    });
+
+    expect(shown).toHaveLength(4);
+    shown.forEach((read) => {
+      expect(read).toMatchObject({
+        failureReason: "runtime_failed",
+        state: "failed",
+      });
+      expect(read).not.toHaveProperty("failure");
+    });
+    expect(unreadable).toEqual([{ id: turn.id, kind: "turn" }]);
   });
 
   it("fails in-flight work to an explicit unknown outcome during restart reconciliation", () => {
