@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 use tauri::{ipc::Channel, State, WebviewWindow};
 
 use crate::node_bridge::{validate_window, BridgeError, DesktopNodeContext, ObservationTarget};
-use crate::observation_bridge::{connect, denied, relay, ObservationRegistry, RelayEvent};
+use crate::observation_bridge::{denied, ObservationRegistry, RelayEvent};
 
 const MAX_ATTACH_ID_BYTES: usize = 96;
 const MAX_IDENTIFIER_BYTES: usize = 128;
@@ -115,10 +115,12 @@ pub async fn session_attach(
         let message = authenticate(&subscribe, &attach_id, &target)?;
         (message, target.port, target.path.clone())
     };
-    let socket = connect(port, &path).await?;
-    registry.0.start(attach_id, async move {
-        relay(socket, message, move |event| frames.send(event).is_ok()).await;
-    })
+    registry
+        .0
+        .open(attach_id, port, &path, message, move |event| {
+            frames.send(event).is_ok()
+        })
+        .await
 }
 
 #[tauri::command]

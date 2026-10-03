@@ -9,7 +9,7 @@
 use std::{
     collections::HashMap,
     future::Future,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
@@ -53,18 +53,14 @@ pub struct ObservationRegistry {
 }
 
 impl ObservationRegistry {
-    pub(crate) fn start<F>(&self, subscription_id: String, relay: F) -> Result<(), BridgeError>
-    where
-        F: Future<Output = ()> + Send + 'static,
-    {
-        let mut tasks = self.tasks.lock().map_err(|_| {
-            BridgeError::new(
-                BridgeErrorReason::TransportFailed,
-                "The observation bridge state is unavailable.",
-            )
-        })?;
+    /// Refuses a duplicate identifier or a full registry, after dropping
+    /// relays that already ended.
+    fn admit(
+        tasks: &mut HashMap<String, JoinHandle<()>>,
+        subscription_id: &str,
+    ) -> Result<(), BridgeError> {
         tasks.retain(|_, task| !task.inner().is_finished());
-        if tasks.contains_key(&subscription_id) {
+        if tasks.contains_key(subscription_id) {
             return Err(denied("The observation identifier is already in use."));
         }
         if tasks.len() >= MAX_ACTIVE_OBSERVATIONS {
@@ -73,8 +69,44 @@ impl ObservationRegistry {
                 "The observation bridge reached its subscription bound.",
             ));
         }
+        Ok(())
+    }
+
+    fn tasks(&self) -> Result<MutexGuard<'_, HashMap<String, JoinHandle<()>>>, BridgeError> {
+        self.tasks.lock().map_err(|_| {
+            BridgeError::new(
+                BridgeErrorReason::TransportFailed,
+                "The observation bridge state is unavailable.",
+            )
+        })
+    }
+
+    pub(crate) fn start<F>(&self, subscription_id: String, relay: F) -> Result<(), BridgeError>
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let mut tasks = self.tasks()?;
+        Self::admit(&mut tasks, &subscription_id)?;
         tasks.insert(subscription_id, tauri::async_runtime::spawn(relay));
         Ok(())
+    }
+
+    /// Checks the bound before opening the loopback socket, so a saturated
+    /// or duplicate request never reaches the Node; `start` checks again for
+    /// a request that raced this one while the socket opened.
+    pub(crate) async fn open(
+        &self,
+        subscription_id: String,
+        port: u16,
+        path: &str,
+        message: String,
+        emit: impl FnMut(RelayEvent) -> bool + Send + 'static,
+    ) -> Result<(), BridgeError> {
+        Self::admit(&mut *self.tasks()?, &subscription_id)?;
+        let socket = connect(port, path).await?;
+        self.start(subscription_id, async move {
+            relay(socket, message, emit).await;
+        })
     }
 
     pub(crate) fn cancel(&self, subscription_id: &str) {
@@ -211,10 +243,11 @@ pub async fn observation_subscribe(
         let message = authenticate(&subscribe, &subscription_id, &target)?;
         (message, target.port, target.path.clone())
     };
-    let socket = connect(port, &path).await?;
-    registry.start(subscription_id, async move {
-        relay(socket, message, move |event| frames.send(event).is_ok()).await;
-    })
+    registry
+        .open(subscription_id, port, &path, message, move |event| {
+            frames.send(event).is_ok()
+        })
+        .await
 }
 
 #[tauri::command]
@@ -311,6 +344,44 @@ mod tests {
         ] {
             assert!(validate_subscription_id(invalid).is_err());
         }
+    }
+
+    #[test]
+    fn a_full_or_duplicate_registry_refuses_before_opening_a_socket() {
+        tauri::async_runtime::block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let registry = ObservationRegistry::default();
+            for index in 0..MAX_ACTIVE_OBSERVATIONS {
+                registry
+                    .start(format!("observation_{index}"), std::future::pending())
+                    .unwrap();
+            }
+            for (subscription_id, reason) in [
+                ("observation_new", BridgeErrorReason::Saturated),
+                ("observation_0", BridgeErrorReason::RequestDenied),
+            ] {
+                let refused = registry
+                    .open(
+                        subscription_id.to_string(),
+                        port,
+                        "/api/v1/observations",
+                        "{}".to_string(),
+                        |_| true,
+                    )
+                    .await
+                    .unwrap_err();
+                assert_eq!(refused.reason, reason);
+            }
+            let accepted =
+                tokio::time::timeout(std::time::Duration::from_millis(200), listener.accept())
+                    .await;
+            assert!(accepted.is_err(), "a refused request opened a socket");
+            registry.cancel("observation_0");
+            assert!(registry
+                .start("observation_new".to_string(), std::future::pending())
+                .is_ok());
+        });
     }
 
     #[test]
