@@ -37,6 +37,13 @@ export const authorizedCodexExecutable = (
 ): CodexExecutorDependencies["resolveExecutable"] =>
   Effect.fn("CodexExecutor.resolveExecutable")(function* () {
     const shown = yield* show();
+    if (shown?.authorization.state === "cleanup_unknown")
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "Codex's approval on this node is fenced after a cleanup Maia could not prove. Run 'maia integration codex remove', then 'plan' and 'apply'.",
+        ),
+      );
     if (shown?.authorization.state !== "active")
       return yield* Effect.fail(
         makeNodeRuntimeError(
@@ -70,6 +77,7 @@ export const makeCodexExecutorRuntime = (
           dependencies,
           ...(items === undefined ? {} : { items }),
         }),
+      requireUsable: dependencies.resolveExecutable().pipe(Effect.asVoid),
       runtimeName: "codex_session",
     },
     {

@@ -14,6 +14,7 @@ import { expect } from "vitest";
 
 import { AgentDefinitionResolver } from "../../agent/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { nodeDatabaseInternals } from "../../storage/database/index.js";
 import {
   applyMigrations,
@@ -450,4 +451,80 @@ it.effect(
       ),
       Effect.scoped,
     ),
+);
+
+it.effect(
+  "creation refuses an executor this Node cannot launch, with the fix, and writes nothing",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.sync(() => mkdtempSync(join(tmpdir(), "maia-unusable-"))),
+        (path) =>
+          Effect.sync(() => {
+            rmSync(path, { force: true, recursive: true });
+          }),
+      );
+      const paths = {
+        connectionDescriptorPath: join(root, "connection.json"),
+        credentialPath: join(root, "auth.token"),
+        databasePath: join(root, "maia.sqlite"),
+        endpointAddress: join(root, "node.sock"),
+        lockPath: join(root, "instance.lock"),
+        observabilityPath: join(root, "events.ndjson"),
+        profile: "test",
+        runtimeDirectory: root,
+        stateDirectory: root,
+        transport: "unix" as const,
+      };
+      const database = yield* Effect.acquireRelease(
+        nodeDatabaseInternals.acquireAtVersion(paths, LATEST_SCHEMA_VERSION),
+        (db) => db.release.pipe(Effect.orDie),
+      );
+      const unapproved =
+        "Codex is not authorized on this node. Run 'maia integration codex plan' and 'apply'.";
+      const services = {
+        database,
+        executors: (kind: "claude-code" | "codex-cli") =>
+          kind === "codex-cli"
+            ? {
+                activateSession: () => Effect.die("must not activate"),
+                interruptRunningTurn: () => Effect.die("must not interrupt"),
+                observeSessions: Effect.succeed([]),
+                requireUsable: Effect.fail(
+                  makeNodeRuntimeError("command_not_implemented", unapproved),
+                ),
+                stopSession: () => Effect.succeed(true),
+                wakeSession: () => Effect.void,
+              }
+            : undefined,
+        inspector: RepositoryInspector.of({
+          inspect: () => Effect.die("unexpected inspection"),
+          revalidate: () => Effect.die("unexpected revalidation"),
+        }),
+        runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
+      };
+      const create = (executor: "claude-code" | "codex-cli") =>
+        executeSessionRequest(services, {
+          method: "session.create",
+          parameters: {
+            commandId: `command_${executor}`,
+            executor,
+            expectedRevision: "0",
+            workspaceId: "workspace_01",
+          },
+        }).pipe(Effect.flip);
+
+      expect(yield* create("codex-cli")).toMatchObject({
+        code: "command_not_implemented",
+        message: unapproved,
+      });
+      expect(yield* create("claude-code")).toMatchObject({
+        message: "Claude Code Sessions are not enabled on this node.",
+      });
+      const raw = new DatabaseSync(paths.databasePath);
+      expect(
+        raw.prepare("SELECT count(*) AS sessions FROM sessions").get(),
+      ).toEqual({ sessions: 0 });
+      raw.close();
+    }).pipe(Effect.scoped),
 );

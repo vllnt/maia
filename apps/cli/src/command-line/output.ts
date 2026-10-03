@@ -168,7 +168,9 @@ import {
 } from "../run-ledger/output/index.js";
 import {
   type CliSessionTasksResult,
+  formatFailure,
   formatSessionDiff,
+  formatSessionEvents,
   formatSessionList,
   formatSessionObservation,
   formatSessionTasks,
@@ -921,13 +923,6 @@ const formatWorkspaceList = (result: WorkspaceListResult): string =>
       `${workspace.id}\t${formatTerminalCell(workspace.name)}\t${workspace.kind}\t${workspace.revision}`,
   );
 
-const formatSessionEvents = (items: SessionEventsListResult["items"]): string =>
-  formatRows(
-    items,
-    (event: SessionEventsListResult["items"][number]) =>
-      `${event.sessionCursor}\t${event.eventType}\t${event.globalCursor}`,
-  );
-
 const formatSessionInbox = (
   deliveries: Extract<
     CliSessionResult,
@@ -1013,7 +1008,7 @@ const formatSessionSuccess = (result: CliSessionResult): string => {
     case "session.observe":
       return formatSessionObservation(result.result);
     case "session.show":
-      return `${result.result.session.id}\t${result.result.session.state}\t${result.result.session.workspaceId}\n`;
+      return `${result.result.session.id}\t${result.result.session.state}\t${result.result.session.workspaceId}\n${formatFailure(result.result.session.failure)}`;
     case "session.resume":
     case "session.start":
     case "session.stop":
@@ -1049,13 +1044,13 @@ const formatTurnSuccess = (result: CliTurnResult): string => {
       return `${result.result.turnId}\t${result.result.state}\t${result.result.revision}\n`;
     case "turn.show": {
       const turn = result.result.turn;
-      return `${turn.id}\t${turn.state}\t${turn.revision}\t${turn.sessionId}\n`;
+      return `${turn.id}\t${turn.state}\t${turn.revision}\t${turn.sessionId}\n${formatFailure("failure" in turn ? turn.failure : undefined)}`;
     }
     case "turn.wait":
       return result.result.turns
         .map(
           (turn) =>
-            `${tab([turn.id, turn.state, turn.revision, turn.sessionId, ...(turn.failureReason === undefined ? [] : [turn.failureReason])])}\n`,
+            `${tab([turn.id, turn.state, turn.revision, turn.sessionId, ...(turn.failureReason === undefined ? [] : [turn.failureReason])])}\n${formatFailure(turn.failure)}`,
         )
         .join("");
   }

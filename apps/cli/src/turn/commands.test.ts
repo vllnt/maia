@@ -314,6 +314,37 @@ void test("parses compact turn send, show, and interrupt commands", async () => 
   );
 });
 
+void test("turn show tells a person why a turn failed", async () => {
+  const failure = {
+    code: "authentication_failed",
+    message: "The model provider rejected the credentials (HTTP 401).",
+  };
+  const cli = makeTestCli(
+    makeDependencies({
+      showTurn: () =>
+        Effect.succeed({
+          ok: true,
+          value: {
+            method: "turn.show",
+            turn: {
+              ...turn,
+              failure,
+              failureReason: "runtime_failed",
+              revision: "4",
+              state: "failed",
+            },
+          },
+        }),
+    }),
+  );
+  const capture = createIo();
+  assert.equal(await cli(["turn", "show", turn.id], "0.0.0", capture.io), 0);
+  assert.equal(
+    capture.stdout.join(""),
+    "turn_01\tfailed\t4\tsession_01\nfailed: authentication_failed: The model provider rejected the credentials (HTTP 401).\n",
+  );
+});
+
 void test("rejects invalid turn input before SDK I/O", async () => {
   let calls = 0;
   const cli = makeTestCli(

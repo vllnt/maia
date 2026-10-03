@@ -1,4 +1,9 @@
 export { formatSessionDiff } from "./diff.js";
+export {
+  formatFailure,
+  formatFailureCell,
+  formatSessionEvents,
+} from "./failure.js";
 export { formatSessionObservation } from "./observe.js";
 export {
   type CliSessionTaskItem,

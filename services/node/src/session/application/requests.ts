@@ -3,10 +3,13 @@ import type {
   Session,
   SessionResult,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 import { AgentDefinitionResolver } from "../../agent/index.js";
-import type { ExecutorRuntimes } from "../../harness/conversation/index.js";
+import type {
+  ExecutorKind,
+  ExecutorRuntimes,
+} from "../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import type { ProviderPoolService } from "../../provider/index.js";
@@ -188,11 +191,59 @@ const codingWorktree = (
   );
 };
 
+type CreateParameters = Extract<
+  SessionRequest,
+  { readonly method: "session.create" }
+>["parameters"];
+
+/** The vendor a new executor Session runs on; a gateway runs Codex. */
+const requestedExecutorKind = (
+  services: SessionRequestServices,
+  parameters: CreateParameters,
+): Effect.Effect<Option.Option<ExecutorKind>> => {
+  if (parameters.executor !== undefined)
+    return Effect.succeed(Option.some(parameters.executor));
+  if (parameters.connectionId === undefined)
+    return Effect.succeed(Option.none());
+  return services.database.readConnection(parameters.connectionId).pipe(
+    Effect.map(({ executor }) =>
+      Option.some<ExecutorKind>(
+        executor === "claude-code" ? "claude-code" : "codex-cli",
+      ),
+    ),
+    // Creation itself reports a missing Connection.
+    Effect.catch(() => Effect.succeed(Option.none<ExecutorKind>())),
+  );
+};
+
+/**
+ * Creation refuses an executor this Node cannot launch, with the step that
+ * fixes it, instead of a Session that fails at start.
+ */
+const requireUsableExecutor = Effect.fn("Session.requireUsableExecutor")(
+  function* (services: SessionRequestServices, parameters: CreateParameters) {
+    const { executors } = services;
+    if (executors === undefined) return;
+    const kind = yield* requestedExecutorKind(services, parameters);
+    if (Option.isNone(kind)) return;
+    const runtime = executors(kind.value);
+    if (runtime === undefined)
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          `${kind.value === "codex-cli" ? "Codex" : "Claude Code"} Sessions are not enabled on this node.`,
+        ),
+      );
+    yield* runtime.requireUsable ?? Effect.void;
+  },
+);
+
 const persistSessionCreation = Effect.fn("Session.persistCreation")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
   command: { readonly creator: SessionCreator; readonly requestDigest: string },
 ) {
+  yield* requireUsableExecutor(services, request.parameters);
   const definitionSnapshot = yield* resolveDefinitionSnapshot(
     services,
     request.parameters.definitionRef,

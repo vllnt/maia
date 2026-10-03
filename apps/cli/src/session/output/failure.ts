@@ -1,0 +1,45 @@
+import type { SessionEventsListResult } from "@maiaos/sdk";
+
+type Failure = { readonly code: string; readonly message: string };
+type SessionEvent = SessionEventsListResult["items"][number];
+
+const isTerminalControl = (character: string): boolean => {
+  const point = character.codePointAt(0) ?? 0;
+  return (
+    point <= 31 ||
+    (point >= 127 && point <= 159) ||
+    point === 8232 ||
+    point === 8233
+  );
+};
+
+/** A failure's code and message on one terminal-safe line. */
+export const formatFailureCell = (failure: Failure): string =>
+  `${failure.code}: ${Array.from(failure.message, (character) =>
+    isTerminalControl(character) ? "�" : character,
+  ).join("")}`;
+
+/** A failed Session's or turn's reason, on its own line. */
+export const formatFailure = (failure?: Failure): string =>
+  failure === undefined ? "" : `failed: ${formatFailureCell(failure)}\n`;
+
+const eventFailure = (event: SessionEvent): string => {
+  const { eventType, payload } = event;
+  if (
+    (eventType !== "session.runtime.failed" && eventType !== "turn.failed") ||
+    !("reason" in payload) ||
+    typeof payload.reason !== "string"
+  )
+    return "";
+  const failure = "failure" in payload ? payload.failure : undefined;
+  return `\t${payload.reason}${failure === undefined ? "" : `\t${formatFailureCell(failure)}`}`;
+};
+
+/** One line per event; a failure event adds its reason and detail. */
+export const formatSessionEvents = (items: readonly SessionEvent[]): string =>
+  items
+    .map(
+      (event) =>
+        `${event.sessionCursor}\t${event.eventType}\t${event.globalCursor}${eventFailure(event)}\n`,
+    )
+    .join("");

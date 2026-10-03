@@ -165,6 +165,7 @@ const parseTurnShowArguments = (
 };
 
 type TurnTerminalProjection = {
+  readonly failure?: { readonly code: string; readonly message: string };
   readonly failureReason?: string;
   readonly responseBytes?: number;
   readonly tokenUsage?: TurnTokenUsage;
@@ -180,7 +181,10 @@ const turnTerminalProjection = (
     };
   }
   return turn.state === "failed" || turn.state === "outcome-unknown"
-    ? { failureReason: turn.failureReason }
+    ? {
+        ...(turn.failure === undefined ? {} : { failure: turn.failure }),
+        failureReason: turn.failureReason,
+      }
     : {};
 };
 

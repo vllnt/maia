@@ -23,6 +23,8 @@ export type SessionViewItem = {
 };
 
 export type SessionViewTurn = {
+  /** Why a failed turn failed, when the runtime said. */
+  readonly failure?: { readonly code: string; readonly message: string };
   readonly items: readonly SessionViewItem[];
   readonly status: "running" | SessionTurnStatus;
   readonly turnId: string;
@@ -160,7 +162,11 @@ const applyRecord = (
   withTurn(turns, record.turnId, (turn) => {
     if (record.type === "turn.started") return turn;
     if (record.type === "turn.completed")
-      return { ...turn, status: record.status };
+      return {
+        ...turn,
+        ...(record.failure === undefined ? {} : { failure: record.failure }),
+        status: record.status,
+      };
     return applyItemRecord(turn, record);
   });
 

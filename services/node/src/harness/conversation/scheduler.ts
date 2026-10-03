@@ -105,6 +105,11 @@ export type ConversationRuntimeApplication<
     /** What the activation's `prepare` step gave this launch. */
     readonly preparation?: ActivationPreparation;
   }) => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>;
+  /**
+   * Fails with the fix-it step when this Node cannot launch the runtime now,
+   * such as a vendor binary nobody approved; Session creation checks it.
+   */
+  readonly requireUsable?: Effect.Effect<void, NodeRuntimeError>;
   /** Stable name for supervision logs. */
   readonly runtimeName: string;
 };
@@ -119,6 +124,8 @@ export type ConversationRuntimeService<
     input: TActivation,
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly observeSessions: Effect.Effect<readonly RuntimeSessionObservation[]>;
+  /** Absent where the runtime is always usable once enabled. */
+  readonly requireUsable?: Effect.Effect<void, NodeRuntimeError>;
   readonly stopSession: (sessionId: string) => Effect.Effect<boolean>;
 };
 
@@ -724,6 +731,7 @@ const serviceFor = <TActivation extends ConversationActivation>(
     }),
   interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
   observeSessions: observeSessions(state),
+  requireUsable: application.requireUsable ?? Effect.void,
   stopSession: (sessionId) => stopSession(state, sessionId),
   wakeSession: (sessionId) => wake(state.wakeups, sessionId),
 });

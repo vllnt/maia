@@ -9,6 +9,8 @@ import {
   type SessionStreamRecord,
 } from "@maiaos/sdk";
 
+import { formatFailureCell } from "./output/index.js";
+
 /** What the terminal shows: the item on the last line and each item's text. */
 export type AttachRenderState = {
   /** The last written character was not a line feed. */
@@ -191,7 +193,7 @@ const renderRecord = (
     case "turn.completed":
       return emit(
         closeLine(rendered),
-        `## turn ${record.turnId} ${record.status}\n`,
+        `## turn ${record.turnId} ${record.status}${record.failure === undefined ? "" : `: ${formatFailureCell(record.failure)}`}\n`,
       );
     case "item.started":
       return renderStarted(rendered, record);

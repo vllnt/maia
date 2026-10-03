@@ -137,6 +137,25 @@ void test("starts a late viewer from the open item's text, then appends live del
   assert.equal(view.turns[0]?.status, "completed");
 });
 
+void test("keeps why a failed turn failed", () => {
+  const failure = {
+    code: "connection_failed",
+    message: "Codex could not reach the model provider.",
+  };
+  const view = reduce([
+    attached("snapshot"),
+    records({ ...fields(1), type: "turn.started" }),
+    records({
+      ...fields(2),
+      failure,
+      status: "failed",
+      type: "turn.completed",
+    }),
+  ]);
+  assert.equal(view.turns[0]?.status, "failed");
+  assert.deepEqual(view.turns[0]?.failure, failure);
+});
+
 void test("restarts on a snapshot or a new epoch and keeps state on a same-epoch replay", () => {
   const before = reduce([attached("snapshot"), records(...turn)]);
   assert.equal(reduce([attached("replay")], before).turns.length, 1);

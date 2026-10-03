@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { SessionEventsListResult } from "@maiaos/sdk";
+
+import { formatFailure, formatSessionEvents } from "./failure.js";
+
+const event = {
+  commandId: "command_01",
+  recordedAt: "2026-10-03T10:00:00.000Z",
+  schemaVersion: 4,
+  sessionId: "session_01",
+} as const;
+
+void test("prints a failure's reason and keeps control characters off the terminal", () => {
+  assert.equal(formatFailure(), "");
+  assert.equal(
+    formatFailure({
+      code: "connection_failed",
+      message: "Codex could not reach\u001B[2J the provider.",
+    }),
+    "failed: connection_failed: Codex could not reach�[2J the provider.\n",
+  );
+});
+
+const items: SessionEventsListResult["items"] = [
+  {
+    ...event,
+    eventType: "session.stopped",
+    globalCursor: "4",
+    payload: {},
+    sessionCursor: "2",
+  },
+  {
+    ...event,
+    eventType: "session.runtime.failed",
+    globalCursor: "5",
+    payload: {
+      failure: {
+        code: "executor_unavailable",
+        message: "Codex is not authorized on this node.",
+      },
+      reason: "activation_failed",
+    },
+    sessionCursor: "3",
+  },
+];
+
+void test("adds the reason and detail to failure events only", () => {
+  assert.equal(
+    formatSessionEvents(items),
+    "2\tsession.stopped\t4\n3\tsession.runtime.failed\t5\tactivation_failed\texecutor_unavailable: Codex is not authorized on this node.\n",
+  );
+});

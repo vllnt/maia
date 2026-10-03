@@ -37,6 +37,13 @@ export const authorizedClaudeExecutable = (
 ): ClaudeExecutorDependencies["resolveExecutable"] =>
   Effect.fn("ClaudeExecutor.resolveExecutable")(function* () {
     const shown = yield* show();
+    if (shown?.authorization.state === "cleanup_unknown")
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "Claude Code's approval on this node is fenced after a cleanup Maia could not prove. Run 'maia integration claude-code remove', then 'plan' and 'apply'.",
+        ),
+      );
     if (shown?.authorization.state !== "active")
       return yield* Effect.fail(
         makeNodeRuntimeError(
@@ -68,6 +75,7 @@ export const makeClaudeExecutorRuntime = (
           ...(items === undefined ? {} : { items }),
           ...(preparation === undefined ? {} : { preparation }),
         }),
+      requireUsable: dependencies.resolveExecutable().pipe(Effect.asVoid),
       runtimeName: "claude_session",
     },
     {
