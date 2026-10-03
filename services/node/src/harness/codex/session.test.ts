@@ -18,11 +18,14 @@ import type { Connection, Turn } from "@maiaos/protocol";
 import {
   Deferred,
   Effect,
+  Exit,
   Fiber,
+  FiberSet,
   FileSystem,
   Queue,
   Redacted,
   Schedule,
+  Scope,
   Semaphore,
 } from "effect";
 import { constVoid } from "effect/Function";
@@ -55,7 +58,9 @@ import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../worker-mcp/index.js";
 
 import {
   type CodexExecutorDependencies,
+  freshTurnState,
   openCodexConversation,
+  whileHeld,
 } from "./session.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
@@ -1184,6 +1189,85 @@ describe("Codex turns Maia fails while Codex still runs them", () => {
         ).not.toContain("turn/interrupt");
       }).pipe(Effect.scoped),
     30_000,
+  );
+});
+
+describe("Codex request waits", () => {
+  effectIt.effect(
+    "answering a request lets the next retry notice start a window again",
+    () =>
+      Effect.gen(function* () {
+        const asking = yield* Effect.promise(() =>
+          askingConversation("ask-retry-again"),
+        );
+        const retries = yield* Queue.unbounded<true>();
+        const conversation = yield* openCodexConversation({
+          activation: asking.activation,
+          dependencies: asking.dependencies,
+          items: {
+            itemCompleted: constVoid,
+            itemDelta: constVoid,
+            itemStarted: ({ item }) => {
+              if (item.kind === "error") Queue.offerUnsafe(retries, true);
+            },
+          },
+        });
+        const run = yield* conversation.prompt({
+          message: "do it",
+          requestId: "codex.turn.again",
+          turnId: "turn_again",
+        });
+        const settled = yield* Effect.forkChild(failureOf(run));
+        yield* Queue.take(retries);
+        const pending = yield* pendingIn(asking);
+        // The first retry notice came while the request waited: no window.
+        yield* TestClock.adjust("31 seconds");
+        const held = yield* Fiber.await(settled).pipe(
+          Effect.timeoutOption("0 millis"),
+        );
+        yield* asking.approvals.respond("actor_local_user", {
+          answer: "SQLite",
+          approvalId: pending.approvalId,
+          commandId: "command_answer_again",
+          decision: "answer",
+          requestDigest: pending.requestDigest,
+        });
+        // The answer ended the wait, so the second notice opens a window.
+        yield* Queue.take(retries);
+        yield* TestClock.adjust("29 seconds");
+        const running = yield* Fiber.await(settled).pipe(
+          Effect.timeoutOption("0 millis"),
+        );
+        yield* TestClock.adjust("1 second");
+        const failure = yield* Fiber.join(settled);
+
+        expect([held._tag, running._tag]).toEqual(["None", "None"]);
+        expect(failure.failure?.code).toBe("connection_failed");
+        yield* untilReceived(asking.harness.log, "turn/interrupt");
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  effectIt.effect(
+    "count a request only while its wait runs, even when the wait is cut short",
+    () =>
+      Effect.gen(function* () {
+        const state = freshTurnState();
+        const open = yield* FiberSet.make();
+        const runOpen = yield* FiberSet.runtime(open)();
+        runOpen(whileHeld(state, Effect.never));
+        expect(state.held).toBe(1);
+        yield* FiberSet.clear(open);
+        expect(state.held).toBe(0);
+
+        // A closed set never starts the wait, so it never counted the request.
+        const scope = yield* Scope.make();
+        const closed = yield* FiberSet.make().pipe(Scope.provide(scope));
+        const runClosed = yield* FiberSet.runtime(closed)();
+        yield* Scope.close(scope, Exit.void);
+        runClosed(whileHeld(state, Effect.never));
+        expect(state.held).toBe(0);
+      }).pipe(Effect.scoped),
   );
 });
 

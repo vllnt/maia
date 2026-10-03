@@ -27,7 +27,8 @@ process.stdin.on("data", (chunk) => {
       send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "completed" } } });
     };
     if (message.id === "server_1") {
-      complete();
+      if (mode === "ask-retry-again") send({ method: "error", params: { error: { codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, threadId: "thread_01", turnId: "turn_native", willRetry: true } });
+      else complete();
     } else if (message.method === "initialize") {
       const version = mode === "old" ? "0.147.0" : "0.153.4";
       send({ id: message.id, result: { codexHome: "/private/codex", platformFamily: "unix", platformOs: "macos", userAgent: "maia_node/" + version + " (test)" } });
@@ -77,7 +78,7 @@ process.stdin.on("data", (chunk) => {
       } else if (mode === "retry-ask") {
         fail(lostRetry, true);
         send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
-      } else if (mode === "ask-retry") {
+      } else if (mode === "ask-retry" || mode === "ask-retry-again") {
         send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
         fail(lostRetry, true);
       } else if (mode === "retry-progress-retry") {

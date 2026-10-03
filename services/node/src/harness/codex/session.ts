@@ -227,7 +227,7 @@ const RETRY_WINDOW = Duration.seconds(30);
  */
 const STOP_WINDOW = Duration.seconds(10);
 
-type TurnState = {
+export type TurnState = {
   /** Done when Maia fails a turn Codex still runs, such as a refused key. */
   readonly declared: Deferred.Deferred<FailureDetail>;
   /** Codex sent this turn's `turn/completed`. */
@@ -493,19 +493,24 @@ const observedBy =
     handler(record);
   };
 
-/** Holding and answering a request are progress; no window runs between. */
-const whileHeld = (state: TurnState, wait: Effect.Effect<void>) => {
-  state.held += 1;
-  markProgress(state);
-  return wait.pipe(
-    Effect.ensuring(
+/**
+ * Holding and answering a request are progress; no window runs between. The
+ * count rises when the wait starts and falls when it ends for any reason. A
+ * wait that never starts, because its fiber set closed, never counts.
+ */
+export const whileHeld = (state: TurnState, wait: Effect.Effect<void>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      state.held += 1;
+      markProgress(state);
+    }),
+    () => wait,
+    () =>
       Effect.sync(() => {
         state.held -= 1;
         markProgress(state);
       }),
-    ),
   );
-};
 
 /**
  * Holds one approval request or question of the running turn for a person
@@ -550,7 +555,7 @@ type PromptInput = {
   readonly turnId: string;
 };
 
-const freshTurnState = (): TurnState => ({
+export const freshTurnState = (): TurnState => ({
   declared: Deferred.makeUnsafe(),
   ended: false,
   held: 0,
