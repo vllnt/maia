@@ -10,6 +10,7 @@ import type { NodeView } from "@maiaos/client-core/node-registry";
 import { Effect } from "effect";
 
 import { Button, ScrollSurface } from "../../../ui/atoms";
+import { space } from "../../../ui/theme";
 
 import { AccountsSection, NodeSection, Note, Section } from "./accounts";
 import {
@@ -121,7 +122,13 @@ export function OnboardingPanel({
   }, [run, state?.accounts.status]);
   if (state === undefined) return null;
   return (
-    <ScrollSurface contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
+    <ScrollSurface
+      contentContainerStyle={{
+        gap: space.space6,
+        maxWidth: 640,
+        paddingBottom: space.space6,
+      }}
+    >
       <NodeSection
         cockpit={cockpit}
         {...(node === undefined ? {} : { node })}

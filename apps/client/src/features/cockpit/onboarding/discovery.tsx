@@ -247,28 +247,21 @@ function Actions({
   const confirmable = confirmableCount(adoptions);
   return (
     <View flexDirection="row" flexWrap="wrap" gap="$space2">
-      <Button
-        disabled={busy || repositories.size === 0}
-        onPress={handleRegister}
-        size="compact"
-      >
-        {`Register ${String(repositories.size)} as Projects`}
-      </Button>
-      <Button
-        disabled={busy || sessions.size === 0}
-        onPress={handlePreview}
-        size="compact"
-      >
-        {`Preview adopting ${String(sessions.size)}`}
-      </Button>
-      <Button
-        disabled={busy || confirmable === 0}
-        onPress={handleConfirm}
-        size="compact"
-        variant="primary"
-      >
-        {`Confirm ${String(confirmable)} adoptions`}
-      </Button>
+      {repositories.size === 0 ? undefined : (
+        <Button disabled={busy} onPress={handleRegister}>
+          {`Register ${String(repositories.size)} as Projects`}
+        </Button>
+      )}
+      {sessions.size === 0 ? undefined : (
+        <Button disabled={busy} onPress={handlePreview}>
+          {`Preview adopting ${String(sessions.size)}`}
+        </Button>
+      )}
+      {confirmable === 0 ? undefined : (
+        <Button disabled={busy} onPress={handleConfirm} variant="primary">
+          {`Confirm ${String(confirmable)} adoptions`}
+        </Button>
+      )}
       {sessions.size >= MAX_ADOPTION_BATCH ||
       repositories.size >= MAX_REGISTRATION_BATCH ? (
         <Note>{`Up to ${String(MAX_ADOPTION_BATCH)} at a time.`}</Note>
