@@ -214,9 +214,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // 448,621 packed and 1,346,996 unpacked bytes and 6,252 more standalone
 // bytes. The Codex worker prompt check in doctor and the detect schema give
 // 448,941 packed and 1,348,083 unpacked bytes and 152 more standalone bytes
-// (1,272 left).
+// (1,272 left). The static receipt-list filter and typed-call table (D-113)
+// give 1,347,831 unpacked bytes and 252 fewer standalone bytes (1,524 left):
+// `maia mcp` still needs every descriptor for its coordinator tools.
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 434_246;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_348_083;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_347_831;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -262,9 +264,9 @@ const STANDALONE_CEILING_BYTES = 355 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 362_248;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 361_996;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "ebf182af72e1b705b2cf31a301fab0af7613042c93cd2e166d65def9cddb3eeb";
+  "50e86fc0ce6cbf97edd80f4d535e945958554b2d83084fec103b7f4ffe0fffb3";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
