@@ -55,9 +55,12 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // `maia connection detect` and their schemas add 5,080 packed bytes after
 // D-083; this review approves 5,000 more. Reviewed for S1 and S4b (D-086):
 // the approvals family, the SDK approval binding and the coordinator mark add
-// 5,970 packed bytes after D-084; this review approves 6,000 more.
+// 5,970 packed bytes after D-084; this review approves 6,000 more. Reviewed
+// for the CLI command tree (D-103): its fragments, help and grammar ship as
+// modules and in the standalone, adding 12,192 packed bytes after the gateway
+// hint; this review approves 12,500 more.
 const APPROVED_PACKED_BYTES =
-  302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000 + 8000 + 5000 + 6000;
+  302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000 + 8000 + 5000 + 6000 + 12_500;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -81,6 +84,10 @@ const S12B_ENTRY_DELTA = 6;
 const S4B_ENTRY_DELTA = 10;
 // D-090: the Session and turn failure lines, a module and its declaration.
 const FAILURE_ENTRY_DELTA = 2;
+// D-103: the command tree (index, tree, grammar, help) and its feature
+// fragments (index, row and ten features) add sixteen modules with their
+// declarations; the old help registry's two go.
+const COMMAND_TREE_ENTRY_DELTA = 30;
 // EF2: the process runtime and its deferred Stdio reader (bootstrap/process,
 // bootstrap/stdio), the deferred CLI services (cli/services), the JSON
 // decoder and its deferred Schema half (command-line/json,
@@ -157,9 +164,12 @@ const EFFECT_ENTRY_DELTA = 12;
 // descriptions give 401,795 packed and 1,216,934 unpacked bytes and add 216
 // standalone bytes (1,428 left). The gateway hint for a skipped custom
 // endpoint gives 1,217,349 unpacked bytes and adds 32 standalone bytes
-// (1,396 left).
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 401_795;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_217_349;
+// (1,396 left). The command tree (D-103) replaces the help rows, the family
+// usage literals and help.ts with feature fragments, summaries, help on every
+// node and the agent contract: 413,987 packed and 1,251,805 unpacked bytes,
+// and 5,808 more standalone bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 413_987;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_251_805;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -184,14 +194,18 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // above that ceiling; 328 KiB leaves 5,484. Raised from 328 KiB for S1 and
 // S4b (D-086): the approvals family loads on demand, but its 3,540 bytes land
 // in the one compressed bundle, 1,536 above that ceiling after S45; 332 KiB
-// leaves 2,560.
-const STANDALONE_CEILING_BYTES = 332 * 1024;
+// leaves 2,560. Raised from 332 KiB for the command tree (D-103): help data
+// loads on demand, but in the one compressed bundle its 166 summaries cost
+// about 2,100 bytes and help, the grammar reader and the contract the rest
+// of its 5,808 bytes, 4,412 above that ceiling after removing the family
+// usage literals; 338 KiB leaves 1,732.
+const STANDALONE_CEILING_BYTES = 338 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 338_572;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 344_380;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "0302fbce9514558e9bb160686c55123893b88a4d0ebeea645b3a33a762dd7fc9";
+  "e89e882ecc2cf5ff756ce4a7c7493fea1e5b5bd364cf782394d7fa3d28ae69df";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -406,7 +420,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       EFFECT_ENTRY_DELTA +
       S12B_ENTRY_DELTA +
       S4B_ENTRY_DELTA +
-      FAILURE_ENTRY_DELTA -
+      FAILURE_ENTRY_DELTA +
+      COMMAND_TREE_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });
@@ -418,7 +433,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 91_921);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 98_065);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
