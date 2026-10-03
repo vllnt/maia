@@ -119,8 +119,9 @@ export const REQUEST_DEADLINE_MILLISECONDS = 5500;
 export const CONFIRMATION_DEADLINE_MILLISECONDS = 150_000;
 
 /**
- * The Desktop gate's code for a request it refused to send, such as an
- * approval answer whose request it no longer remembers.
+ * The Desktop bridge's code for a request it refused to send, such as an
+ * approval answer whose request it no longer remembers, or one to a remote
+ * Node whose registration changed.
  */
 export const PLATFORM_DENIED = "request_denied";
 
@@ -174,7 +175,7 @@ const failure = (
     ...(code === undefined ? {} : { code }),
     message:
       code === PLATFORM_DENIED
-        ? "This app stopped the request before it reached the Node; nothing was sent."
+        ? "The Desktop bridge refused this request; nothing was applied."
         : message(reason),
     operation,
     reason,

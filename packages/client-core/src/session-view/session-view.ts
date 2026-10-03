@@ -1,4 +1,5 @@
 import type {
+  Approval,
   ApprovalRespondParameters,
   Session,
   SessionDiffResult,
@@ -19,7 +20,7 @@ import {
 
 import {
   type CockpitClient,
-  CockpitError,
+  type CockpitError,
   type CockpitErrorReason,
   confirmMutation,
   mutate,
@@ -48,6 +49,8 @@ export type SessionViewNotice =
       readonly kind: "failed";
       readonly reason: CockpitErrorReason;
     }
+  /** An approval the Node already settled, or settled other than asked. */
+  | { readonly kind: "approval-settled"; readonly status: Approval["status"] }
   | { readonly kind: "settled" }
   | { readonly kind: "still-running" };
 
@@ -464,40 +467,65 @@ const wait = (context: Context, rounds: number) =>
     yield* Ref.set(context.waiting, Option.some(fiber));
   });
 
+/** What to do after reading the request: send an answer, or report it settled. */
+type PreparedAnswer =
+  | { readonly kind: "send"; readonly request: ApprovalRespondParameters }
+  | { readonly kind: "settled"; readonly status: Approval["status"] };
+
 /**
- * The answer to send. It reads the request first, every time: the person
- * decides on what the Node shows, and the Desktop gate forgets requests
- * it showed 32 reads ago. The uncertain answer goes again with its command ID, so
- * the Node replays its receipt or says the approval closed; any other
- * answer needs an open request and gets a new command bound to its digest.
+ * The uncertain answer to repeat, while the request's digest still matches
+ * it; a changed request is a new decision, so the old answer goes.
  */
-const approvalRequest = (
+const repeatable = (
   context: Context,
-  approvalId: string,
+  approval: Pick<Approval, "approvalId" | "requestDigest">,
   decision: "approve" | "deny",
 ) =>
   Effect.gen(function* () {
-    const shown = yield* read("approval.show", (options) =>
-      context.client.showApproval({ approvalId }, options),
-    );
     const { uncertainApproval } = yield* SubscriptionRef.get(context.ref);
     if (
-      uncertainApproval?.approvalId === approvalId &&
-      uncertainApproval.decision === decision
+      uncertainApproval?.approvalId !== approval.approvalId ||
+      uncertainApproval.decision !== decision
     )
+      return;
+    if (uncertainApproval.requestDigest === approval.requestDigest)
       return uncertainApproval;
-    if (shown.approval.status !== "pending")
-      return yield* new CockpitError({
-        code: "approval_closed",
-        message: "This approval was already answered.",
-        operation: "approval.respond",
-        reason: "refused",
-      });
+    yield* SubscriptionRef.update(
+      context.ref,
+      ({ uncertainApproval: _stale, ...state }) => state,
+    );
+    return;
+  });
+
+/**
+ * The answer to send. It reads the request first, every time: the person
+ * decides on what the Node shows, and the Desktop gate forgets requests
+ * it showed 32 reads ago. The uncertain answer goes again with its command
+ * ID, so the Node replays its receipt or says the approval closed. Any
+ * other answer needs an open request and a new command bound to the digest
+ * the read returned.
+ */
+const prepareAnswer = (
+  context: Context,
+  approvalId: string,
+  decision: "approve" | "deny",
+): Effect.Effect<PreparedAnswer, CockpitError> =>
+  Effect.gen(function* () {
+    const { approval } = yield* read("approval.show", (options) =>
+      context.client.showApproval({ approvalId }, options),
+    );
+    const repeat = yield* repeatable(context, approval, decision);
+    if (repeat !== undefined) return { kind: "send", request: repeat };
+    if (approval.status !== "pending")
+      return { kind: "settled", status: approval.status };
     return {
-      approvalId,
-      commandId: yield* nextCompactId("command"),
-      decision,
-      requestDigest: shown.approval.requestDigest,
+      kind: "send",
+      request: {
+        approvalId,
+        commandId: yield* nextCompactId("command"),
+        decision,
+        requestDigest: approval.requestDigest,
+      },
     };
   });
 
@@ -520,7 +548,7 @@ const sendApproval = (context: Context, request: ApprovalRespondParameters) =>
     ),
   );
 
-/** Failures that sent nothing, or may have: an earlier unknown answer stays. */
+/** Send failures that sent nothing, or may have: an earlier unknown answer stays. */
 const UNRESOLVED: ReadonlySet<CockpitErrorReason> = new Set([
   "declined",
   "offline",
@@ -528,62 +556,94 @@ const UNRESOLVED: ReadonlySet<CockpitErrorReason> = new Set([
   "sheet_busy",
 ]);
 
-/** Whether a failure leaves an unknown answer to the same request open. */
+/** Whether a send failure leaves an unknown answer to the same request open. */
 const unresolved = (error: CockpitError): boolean =>
   UNRESOLVED.has(error.reason) ||
-  // The Desktop gate stopped the request before it reached the Node.
+  // The Desktop bridge stopped the request before it reached the Node.
   (error.reason === "denied" && error.code === PLATFORM_DENIED);
 
-type ApprovalOutcome = Result.Result<
-  { readonly approval: { readonly status: string } },
-  CockpitError
->;
+/** What the Node recorded for an approval, in the composer's words. */
+const recorded = (status: Approval["status"]): SessionViewNotice => {
+  switch (status) {
+    case "approved":
+      return { action: "approve", kind: "accepted" };
+    case "denied":
+      return { action: "deny", kind: "accepted" };
+    case "answered":
+    case "cancelled":
+    case "expired":
+    case "pending":
+      return { kind: "approval-settled", status };
+  }
+};
 
 /**
- * The notice says what the Node recorded, not which button the person pressed. An
- * unknown answer to this approval clears once the Node settles it; one to
- * another approval keeps its slot.
+ * After a sent answer: the notice says what the Node recorded, not which
+ * button the person pressed. An unknown answer to this approval clears once
+ * the Node settles it; one to another approval keeps its slot.
  */
-const afterApproval =
+const afterAnswer =
   (
     approvalId: string,
     decision: "approve" | "deny",
-    outcome: ApprovalOutcome,
+    outcome: Result.Result<
+      { readonly approval: Pick<Approval, "status"> },
+      CockpitError
+    >,
   ) =>
   ({ uncertainApproval, ...state }: SessionViewState): SessionViewState => {
     const keep =
       uncertainApproval !== undefined &&
       (uncertainApproval.approvalId !== approvalId ||
         (Result.isFailure(outcome) && unresolved(outcome.failure)));
-    const slot = keep ? { uncertainApproval } : {};
-    if (Result.isSuccess(outcome))
-      return {
-        ...state,
-        ...slot,
-        notice: {
-          action:
-            outcome.success.approval.status === "denied" ? "deny" : "approve",
-          kind: "accepted",
-        },
-      };
-    return { ...state, ...slot, notice: failed(decision, outcome.failure) };
+    return {
+      ...state,
+      ...(keep ? { uncertainApproval } : {}),
+      notice: Result.isSuccess(outcome)
+        ? recorded(outcome.success.approval.status)
+        : failed(decision, outcome.failure),
+    };
   };
 
+/** The notice for an answer that never left: a failed read, or a settled request. */
+const unsentNotice = (
+  decision: "approve" | "deny",
+  prepared: Result.Result<PreparedAnswer, CockpitError>,
+): SessionViewNotice | undefined => {
+  if (Result.isFailure(prepared)) return failed(decision, prepared.failure);
+  return prepared.success.kind === "settled"
+    ? { kind: "approval-settled", status: prepared.success.status }
+    : undefined;
+};
+
+/**
+ * Reads the request, then answers it. A failed read or a settled request
+ * sends nothing and leaves the uncertain answer for the next retry.
+ */
 const respondApproval = (
   context: Context,
   approvalId: string,
   decision: "approve" | "deny",
 ) =>
-  approvalRequest(context, approvalId, decision).pipe(
-    Effect.flatMap((request) => sendApproval(context, request)),
-    Effect.result,
-    Effect.flatMap((outcome) =>
-      SubscriptionRef.update(
-        context.ref,
-        afterApproval(approvalId, decision, outcome),
-      ),
-    ),
-  );
+  Effect.gen(function* () {
+    const prepared = yield* Effect.result(
+      prepareAnswer(context, approvalId, decision),
+    );
+    const unsent = unsentNotice(decision, prepared);
+    if (unsent !== undefined || Result.isFailure(prepared))
+      return yield* SubscriptionRef.update(context.ref, (state) => ({
+        ...state,
+        ...(unsent === undefined ? {} : { notice: unsent }),
+      }));
+    if (prepared.success.kind === "settled") return;
+    const outcome = yield* Effect.result(
+      sendApproval(context, prepared.success.request),
+    );
+    yield* SubscriptionRef.update(
+      context.ref,
+      afterAnswer(approvalId, decision, outcome),
+    );
+  });
 
 const viewOf = (context: Context): SessionView => ({
   cancelInterrupt: cancelInterrupt(context),

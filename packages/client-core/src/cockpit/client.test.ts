@@ -51,9 +51,11 @@ void test("the native confirmation reasons stay the cockpit's own", () => {
   assert.equal(busy.reason, "sheet_busy");
   const gate = toCockpitError("approval.respond", native("request_denied"));
   assert.equal(gate.reason, "denied");
-  // The Desktop gate refused it; the Node never saw it.
-  assert.doesNotMatch(gate.message, /Node denied/u);
-  assert.match(gate.message, /nothing was sent/u);
+  // The Desktop bridge refused it; the Node never saw it.
+  assert.equal(
+    gate.message,
+    "The Desktop bridge refused this request; nothing was applied.",
+  );
   assert.equal(
     toCockpitError("session.list", refused("authorization_failed")).message,
     "The Node denied this request.",

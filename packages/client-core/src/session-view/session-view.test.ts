@@ -380,6 +380,99 @@ void test("a closed approval drops the unknown answer", () =>
     }),
   ));
 
+void test("a failed read sends nothing and keeps the unknown answer for the same retry", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { gate, node, view } = yield* setupGated();
+      node.loseNext("approval.respond");
+      yield* view.respondApproval(APPROVAL, "approve");
+      const unknown = (yield* view.current).uncertainApproval;
+      assert.ok(unknown);
+      node.failNext("approval.show", "not_found");
+      yield* view.respondApproval(APPROVAL, "approve");
+      const unread = yield* view.current;
+      assert.equal(
+        unread.notice?.kind === "failed" ? unread.notice.reason : "",
+        "refused",
+      );
+      assert.deepEqual(unread.uncertainApproval, unknown);
+      assert.equal(gate.answers.length, 1);
+      yield* view.respondApproval(APPROVAL, "approve");
+      assert.deepEqual(
+        gate.answers.map((answer) => answer.commandId),
+        [unknown.commandId, unknown.commandId],
+      );
+    }),
+  ));
+
+void test("a changed request drops the unknown answer and binds a new command to the new digest", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 1,
+        sessionsPerProject: 2,
+        workspaces: 1,
+      });
+      const changed = `sha256:${"d".repeat(64)}`;
+      const shows = { changed: false };
+      const answers: ApprovalRespondParameters[] = [];
+      const client: typeof node.client = {
+        ...node.client,
+        respondToApproval: (request, options) => {
+          answers.push(request);
+          return node.client.respondToApproval(request, options);
+        },
+        showApproval: (request, options) =>
+          node.client.showApproval(request, options).then((shown) =>
+            shows.changed
+              ? {
+                  ...shown,
+                  approval: {
+                    ...shown.approval,
+                    requestDigest: changed,
+                    status: "pending",
+                  },
+                }
+              : shown,
+          ),
+      };
+      const view = yield* makeSessionView({
+        client,
+        sessionId: "session_0_1",
+        timeline: finalTextTimeline(client),
+      });
+      node.loseNext("approval.respond");
+      yield* view.respondApproval(APPROVAL, "approve");
+      assert.ok((yield* view.current).uncertainApproval);
+      // The Node now shows a different, open request under the same ID.
+      shows.changed = true;
+      yield* view.respondApproval(APPROVAL, "approve");
+      const [first, second] = answers;
+      assert.ok(first !== undefined && second !== undefined);
+      assert.notEqual(second.commandId, first.commandId);
+      assert.equal(second.requestDigest, changed);
+    }),
+  ));
+
+void test("an answer to a settled approval sends nothing and says it is settled", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { gate, node, view } = yield* setupGated();
+      yield* view.respondApproval(APPROVAL, "deny");
+      yield* view.respondApproval(APPROVAL, "approve");
+      assert.deepEqual((yield* view.current).notice, {
+        kind: "approval-settled",
+        status: "denied",
+      });
+      assert.equal(gate.answers.length, 1);
+      assert.deepEqual(approvalCalls(node), [
+        "approval.show",
+        "approval.respond",
+        "approval.show",
+      ]);
+    }),
+  ));
+
 void test("one slot holds the newest unknown answer; another approval's answer leaves it", () =>
   Effect.runPromise(
     Effect.gen(function* () {

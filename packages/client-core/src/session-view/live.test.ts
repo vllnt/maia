@@ -355,12 +355,15 @@ void test("approve reads the request, answers bound to its digest and repeats an
           "approval.respond",
         ],
       );
-      // A resolved approval is not answered twice.
+      // A resolved approval is not answered twice; it reads as settled.
       yield* view.respondApproval(approvalId, "deny");
-      const again = yield* view.current;
-      assert.deepEqual(
-        again.notice?.kind === "failed" ? again.notice.code : undefined,
-        "approval_closed",
+      assert.deepEqual((yield* view.current).notice, {
+        kind: "approval-settled",
+        status: "approved",
+      });
+      assert.equal(
+        node.calls.filter((call) => call === "approval.respond").length,
+        2,
       );
     }),
   ));
