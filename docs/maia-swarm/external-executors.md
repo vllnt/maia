@@ -410,25 +410,32 @@ recovery checks that record:
 
 - On macOS the host leads a process group and spawns its target into it. It
   ends the tree when its Node dies, noticed by its parent changing or its
-  control pipe closing, and exits only once it proves the tree ended; a host
-  that cannot prove it stays. Recovery settles the permit as failed once the
-  group is empty, checking for up to 5 seconds after the Node started.
+  control pipe closing, and exits once the group lists it alone and no
+  member it tracked lives; otherwise it stays. Recovery settles the permit
+  as failed once the group is empty, checking for up to 5 seconds after the
+  Node started.
 - On Linux the host creates each tree's cgroup beside its own, and a reaper
   kills that cgroup if the host dies. Recovery settles the permit as failed
-  once every such cgroup is gone or unpopulated, for up to 8 seconds. This
+  once every such cgroup under that parent is gone or unpopulated, for up to
+  8 seconds; another live tree under the same parent keeps it fenced. This
   rests on the host's source and fixture tests; no run has killed a Linux
   Node.
-- A survivor, a check that cannot decide, or a permit with no record (on
-  Windows, or started by an older Node) fences the authorization as
-  `cleanup_unknown`, and Sessions on that vendor fail until a person acts.
+- On Windows (unsupported in v1) the job ends the whole tree with its host,
+  so recovery settles the permit as failed 8 seconds after the Node started,
+  as before.
+- A survivor, a check that cannot decide, or a permit with no record (one
+  started by an older Node) fences the authorization as `cleanup_unknown`,
+  and Sessions on that vendor fail until a person acts.
 
-A descendant that left the macOS group is ended by a host that tracked it,
-but escapes the check if the host and its target both died abnormally. To
-recover from `cleanup_unknown`, a person checks for a leftover vendor process
-or `maia-process-host` from before the crash (for example with `ps`), ends
-it, and runs `maia integration <codex|claude-code> remove`: the authorization
-becomes revoked, and `plan` and `apply` work again. `remove` ends only trees
-the running Node owns, never one from before the crash. A launch whose START
+The macOS check is evidence, not a proof: a descendant that double-forks and
+leaves the group between two of the host's 100 ms samples is never tracked,
+and a tracked one that left the group escapes the check if the host and its
+target both died abnormally. To recover from `cleanup_unknown`, a person
+checks for a leftover vendor process or `maia-process-host` from before the
+crash (for example with `ps`), ends it, and runs
+`maia integration <codex|claude-code> remove`: the authorization becomes
+revoked, and `plan` and `apply` work again. `remove` ends only trees the
+running Node owns, never one from before the crash. A launch whose START
 arrives after its 15-second permit window fails that launch alone,
 retryably, with a reason that names the cause.
 

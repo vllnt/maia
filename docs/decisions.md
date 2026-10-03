@@ -2279,52 +2279,61 @@ coordinator`, and the Node admits the coordinator tool operations and
 
 <a id="d-098"></a>
 
-## D-098 A crash frees a vendor only when the recorded tree is proven gone (2026-10-03) — status: accepted
+## D-098 A crash frees a vendor only when the recorded tree is observed gone (2026-10-03) — status: accepted
 
 - **Decision:** amends D-090's crash recovery. A started launch permit
   records, with `started` and before START, where its process host keeps the
   tree (migration 57): the macOS host's process group, which the host leads
-  and spawns its target into, or the cgroup parent beside which the Linux
-  host creates its `maia-tree-*` cgroups. The bootstrap of the host in use
-  writes it; a host that can say nothing (Windows, a terminal) records
-  nothing. A restarted Node settles such a permit as failed once the record
-  proves the tree ended: the macOS group is empty (`kill(-group, 0)` returns
-  `ESRCH`), or every Linux tree cgroup under the parent is gone or reports
-  `populated 0`. It checks every 100 ms for up to the host's grace after its
-  own start (5 seconds on macOS, 8 on Linux); a survivor, a check that
-  cannot decide or a missing or malformed record keeps the permit
-  `cleanup_unknown`. The macOS host also notices its Node's death by its
-  parent changing, not only by its control pipe closing; it then ends the
-  tree (SIGTERM, 1 second, then SIGKILL, repeated each second) and exits
-  only once it proves the tree ended, so a host that cannot prove it stays
-  alive, and its group with it.
+  and spawns its target into; the cgroup parent beside which the Linux host
+  creates its `maia-tree-*` cgroups; or the Windows host's job. The bootstrap
+  of the host in use writes it; a launch whose host can say nothing (a
+  terminal, an unreadable Linux cgroup) records nothing. A restarted Node
+  settles such a permit as failed once the record shows the tree ended: the
+  macOS group is empty (`kill(-group, 0)` returns `ESRCH`), which the host
+  allows only once it saw no tracked member survive; every Linux tree cgroup
+  under the parent is gone or reports `populated 0` (a missing parent counts
+  only where cgroupfs is mounted); a Windows job's grace has passed. It
+  checks every 100 ms for up to that grace after its own start (5 seconds on
+  macOS, 8 on Linux and Windows); a survivor, a check that cannot decide, or
+  a missing or malformed record keeps the permit `cleanup_unknown`. The
+  macOS host also notices its Node's death by its parent changing, not only
+  by its control pipe closing. It then takes no more frames, ends the tree
+  (SIGTERM, 1 second, then SIGKILL, repeated each second), treats pipe and
+  poll errors as closed pipes, and exits once the group lists it alone and
+  no tracked member lives; until then it stays alive, and its group with it.
 - **Why:** after D-090 one SIGKILL of the Node mid-turn left Codex fenced on
   macOS until a person removed and re-approved it, although the host
   survives its Node and ends the tree, because the restarted Node kept
-  nothing it could check. Settling by platform also trusted Linux and
-  Windows without evidence from the host actually in use.
+  nothing it could check. Settling by platform also trusted Linux without
+  evidence from the host actually in use.
 - **Rejected:** recording pids with start times (macOS gives TypeScript no
   process start time without a new native probe, and a list misses members
   that appear later, whereas the kernel keeps a group alive while any member
-  lives and never hands its ID to a new process); a kqueue parent watch
-  (a parent change is as decisive and needs no new descriptor; detection
-  takes up to 100 ms); killing a survivor from the restarted Node (it owns
-  no tree from before the crash); a host protocol change (the bootstrap
-  already knows the host and its cgroup).
+  lives and never hands its ID to a new process); a kqueue parent watch (a
+  parent change is as decisive and needs no new descriptor; detection takes
+  up to 100 ms); killing a survivor from the restarted Node (it owns no tree
+  from before the crash); a host protocol change (the bootstrap already
+  knows the host and its cgroup).
 - **Consequences:** on macOS a Node killed mid-turn frees Codex at the next
-  start once its host ends the tree, usually at once. A group whose ID came
-  back to a new process, or another Node's live tree under the same Linux
-  cgroup parent, keeps the permit fenced (safe, not free). The proof covers
-  the macOS group: in the cooperative tier a descendant that left the group
-  is ended by a host that tracked it, but if the host and target both die
-  abnormally (for example a person kills both), such a descendant escapes
-  the check, as it escapes the cooperative tier's normal cleanup. A host
-  whose Node died and whose tree it cannot prove ended keeps running until a
+  start once its host ends the tree, usually at once. This is evidence, not
+  a proof, in the cooperative tier: the host samples descendants every
+  100 ms, so a descendant that double-forks and calls `setsid` between two
+  samples is never tracked and outlives a healthy host unseen, as it does
+  the tier's normal cleanup; and if the host and its target both die
+  abnormally (for example a person kills both), a tracked descendant that
+  left the group escapes the check. A group whose ID came back to a new
+  process keeps the permit fenced (safe, not free). The Linux check is not
+  tied to the permit's own tree: any live `maia-tree-*` under the same
+  parent, such as another profile's Node in the same cgroup, keeps every
+  started permit fenced; it rests on the hosts' source and fixture tests,
+  and no run has killed a Linux Node. On Windows (unsupported in v1) the
+  host requires kill-on-close and refuses a job that allows breakaway, and
+  the target inherits only its three pipe handles, so the job ends the whole
+  tree with the host; that rests on the source, not a run. A macOS host
+  whose Node died and whose tree it cannot show ended keeps running until a
   person ends it; `integration status` then asks for both the vendor process
-  and the Maia process host to be ended before `remove`, `plan` and `apply`.
-  Windows and permits started by an older Node stay fenced after a crash.
-  The Linux check rests on the hosts' source and fixture tests; no run has
-  killed a Linux Node.
+  and the Maia process host to be ended before `remove`, `plan` and
+  `apply`. Permits started by an older Node stay fenced after a crash.
 - **Links:** [D-090](#d-090),
   [vendor executors](./maia-swarm/external-executors.md#stop-resume-and-wait),
   [roadmap S3](../ROADMAP.md).

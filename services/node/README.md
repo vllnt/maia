@@ -101,7 +101,7 @@ also points at a canary build.
   without qualified process authority fails closed. A vendor launch permit
   records where its host keeps the tree (the macOS process group, the Linux
   tree cgroups' parent), and after a crash the restarted Node frees the
-  vendor only once that record proves the tree ended
+  vendor only once that record shows the tree ended
   ([D-098](../../docs/decisions.md#d-098)).
 - **Mutations.** Every mutation checks a revision or command ID and returns a
   receipt; replaying a command ID returns the first result instead of acting
