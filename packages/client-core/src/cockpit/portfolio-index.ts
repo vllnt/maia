@@ -73,6 +73,11 @@ export const DEFAULT_PORTFOLIO_LIMITS: PortfolioLimits = {
 const PAGE_SIZE = 100;
 /** Rows per `container.index.list` page: a Project, or a Workspace with none. */
 const INDEX_PAGE_ROWS = 500;
+/**
+ * Restarts of the index read after the Node refused a cursor because a
+ * Workspace, Project or repository changed between two pages.
+ */
+const INDEX_RESTARTS = 2;
 
 export const emptyPortfolioIndex = (nodeId: string): PortfolioIndex => ({
   attention: new Map(),
@@ -333,7 +338,12 @@ export const loadPortfolioIndex = (
   limits: PortfolioLimits = DEFAULT_PORTFOLIO_LIMITS,
 ): Effect.Effect<PortfolioIndex, CockpitError> =>
   Effect.gen(function* () {
-    const index = yield* readIndex(client, limits);
+    const index = yield* readIndex(client, limits).pipe(
+      Effect.retry({
+        times: INDEX_RESTARTS,
+        while: (error) => error.code === "storage_conflict",
+      }),
+    );
     const kept = [...index.values()].slice(0, limits.workspaces);
     const workspaces: Pages<Container> = {
       items: kept.map((entry) => entry.container),

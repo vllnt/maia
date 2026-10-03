@@ -67,6 +67,44 @@ void test("150 Workspaces read in full with one index page", () =>
     }),
   ));
 
+void test("a cursor the Node refuses after a change restarts the index read", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 1,
+        sessionsPerProject: 0,
+        workspaces: 600,
+      });
+      node.failNext("container.index.list", "storage_conflict", 2);
+      const index = yield* loadPortfolioIndex(node.client, "local");
+      assert.equal(index.coverage, "complete");
+      assert.equal(index.workspaces.size, 600);
+      node.failNext("container.index.list", "storage_conflict", 3);
+      const error = yield* Effect.flip(
+        loadPortfolioIndex(node.client, "local"),
+      );
+      assert.deepEqual(
+        [error.code, error.operation],
+        ["storage_conflict", "container.index.list"],
+      );
+    }),
+  ));
+
+void test("Workspaces without Projects count as index rows and stay in the index", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 0,
+        sessionsPerProject: 0,
+        workspaces: 3,
+      });
+      const index = yield* loadPortfolioIndex(node.client, "local");
+      assert.equal(index.coverage, "complete");
+      assert.deepEqual(index.workspaces.get("container_2")?.projectIds, []);
+      assert.equal(index.projects.size, 0);
+    }),
+  ));
+
 void test("a Workspace a page cut continues on the next page", () =>
   Effect.runPromise(
     Effect.gen(function* () {
