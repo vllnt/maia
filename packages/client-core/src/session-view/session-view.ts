@@ -1,4 +1,5 @@
 import type {
+  ApprovalRespondParameters,
   Session,
   SessionDiffResult,
   TurnInterruptParameters,
@@ -18,7 +19,7 @@ import {
 
 import {
   type CockpitClient,
-  type CockpitError,
+  CockpitError,
   type CockpitErrorReason,
   mutate,
   read,
@@ -35,9 +36,12 @@ import type { TimelineSource, TimelineTurn } from "./timeline.js";
 
 /** What the last composer action left behind, for an honest status line. */
 export type SessionViewNotice =
-  | { readonly action: "interrupt" | "send"; readonly kind: "accepted" }
   | {
-      readonly action: "interrupt" | "send" | "wait";
+      readonly action: "approve" | "deny" | "interrupt" | "send";
+      readonly kind: "accepted";
+    }
+  | {
+      readonly action: "approve" | "deny" | "interrupt" | "send" | "wait";
       readonly code?: string;
       readonly kind: "failed";
       readonly reason: CockpitErrorReason;
@@ -51,7 +55,7 @@ export type SessionViewNotice =
  * is unknown keeps its exact request, so a retry repeats that command.
  */
 export type SessionViewState = {
-  readonly busy?: "interrupt" | "load" | "send";
+  readonly busy?: "approval" | "interrupt" | "load" | "send";
   /** The account's name, read once; the summary falls back to its ID. */
   readonly connectionName?: string;
   /** What a coding Session changed against its base (`session.diff --stat`). */
@@ -69,6 +73,8 @@ export type SessionViewState = {
   readonly session?: Session;
   readonly source: TimelineSource["kind"];
   readonly turns: readonly TimelineTurn[];
+  /** An answer whose outcome is unknown; answering again repeats the same command. */
+  readonly uncertainApproval?: ApprovalRespondParameters;
   readonly uncertainSend?: TurnSendParameters;
   /** Whether a wait is long-polling the open turns. */
   readonly waiting?: boolean;
@@ -88,6 +94,14 @@ export type SessionView = {
   /** Prepares the interrupt of the newest open turn, if there is one. */
   readonly prepareInterrupt: Effect.Effect<void>;
   readonly refresh: Effect.Effect<void>;
+  /**
+   * Approves or denies one pending approval: it reads the request a person
+   * answers, then responds bound to its digest. The native sheet confirms.
+   */
+  readonly respondApproval: (
+    approvalId: string,
+    decision: "approve" | "deny",
+  ) => Effect.Effect<void>;
   readonly send: Effect.Effect<void>;
   readonly setDraft: (text: string) => Effect.Effect<void>;
   /** Long-polls the open turns; `rounds` bounds the total wait. */
@@ -113,7 +127,7 @@ type Context = {
 };
 
 const failed = (
-  action: "interrupt" | "send" | "wait",
+  action: "approve" | "deny" | "interrupt" | "send" | "wait",
   error: CockpitError,
 ): SessionViewNotice => ({
   action,
@@ -448,6 +462,83 @@ const wait = (context: Context, rounds: number) =>
     yield* Ref.set(context.waiting, Option.some(fiber));
   });
 
+/** The answer to send: the uncertain one again, or a new one bound to its digest. */
+const approvalRequest = (
+  context: Context,
+  approvalId: string,
+  decision: "approve" | "deny",
+) =>
+  Effect.gen(function* () {
+    const { uncertainApproval } = yield* SubscriptionRef.get(context.ref);
+    if (
+      uncertainApproval?.approvalId === approvalId &&
+      uncertainApproval.decision === decision
+    )
+      return uncertainApproval;
+    const shown = yield* read("approval.show", (options) =>
+      context.client.showApproval({ approvalId }, options),
+    );
+    if (shown.approval.status !== "pending")
+      return yield* new CockpitError({
+        code: "approval_resolved",
+        message: "This approval was already answered.",
+        operation: "approval.respond",
+        reason: "refused",
+      });
+    return {
+      approvalId,
+      commandId: yield* nextCompactId("command"),
+      decision,
+      requestDigest: shown.approval.requestDigest,
+    };
+  });
+
+/** Sends one answer; an unknown outcome keeps it for the same retry. */
+const sendApproval = (context: Context, request: ApprovalRespondParameters) =>
+  mutate("approval.respond", (options) =>
+    context.client.respondToApproval(request, options),
+  ).pipe(
+    Effect.tapError((error) =>
+      error.reason === "outcome_unknown"
+        ? SubscriptionRef.update(context.ref, (state) => ({
+            ...state,
+            uncertainApproval: request,
+          }))
+        : Effect.void,
+    ),
+  );
+
+const afterApproval =
+  (
+    decision: "approve" | "deny",
+    outcome: Result.Result<unknown, CockpitError>,
+  ) =>
+  ({ uncertainApproval, ...state }: SessionViewState): SessionViewState => {
+    if (Result.isSuccess(outcome))
+      return { ...state, notice: { action: decision, kind: "accepted" } };
+    return {
+      ...state,
+      notice: failed(decision, outcome.failure),
+      ...(outcome.failure.reason === "outcome_unknown" &&
+      uncertainApproval !== undefined
+        ? { uncertainApproval }
+        : {}),
+    };
+  };
+
+const respondApproval = (
+  context: Context,
+  approvalId: string,
+  decision: "approve" | "deny",
+) =>
+  approvalRequest(context, approvalId, decision).pipe(
+    Effect.flatMap((request) => sendApproval(context, request)),
+    Effect.result,
+    Effect.flatMap((outcome) =>
+      SubscriptionRef.update(context.ref, afterApproval(decision, outcome)),
+    ),
+  );
+
 const viewOf = (context: Context): SessionView => ({
   cancelInterrupt: cancelInterrupt(context),
   changes: SubscriptionRef.changes(context.ref),
@@ -456,6 +547,12 @@ const viewOf = (context: Context): SessionView => ({
   interrupt: exclusive(context, "interrupt", interrupt(context)),
   prepareInterrupt: prepareInterrupt(context),
   refresh: exclusive(context, "load", refresh(context)),
+  respondApproval: (approvalId, decision) =>
+    exclusive(
+      context,
+      "approval",
+      respondApproval(context, approvalId, decision),
+    ),
   send: stopWaiting(context).pipe(
     Effect.andThen(exclusive(context, "send", send(context))),
   ),

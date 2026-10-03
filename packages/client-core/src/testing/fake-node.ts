@@ -495,6 +495,65 @@ const observeSessions = (state: State) => ({
 
 type Handler = (state: State, parameters: Parameters) => unknown;
 
+const DIGEST = `sha256:${"c".repeat(64)}`;
+
+/** One pending command approval per Session, `approval_<session id>`. */
+const approvalOf = (sessionId: string, answer?: Parameters) => ({
+  approvalId: `approval_${sessionId}`,
+  createdAt: at,
+  executor: "codex-cli",
+  expiresAt: "2026-10-02T10:10:00.000Z",
+  forSessionOffered: false,
+  kind: "command",
+  requestDigest: DIGEST,
+  ...(answer === undefined
+    ? { revision: "1", status: "pending" }
+    : {
+        resolution: { actorId: "operator_local", resolvedAt: at },
+        revision: "2",
+        status: answer.decision === "deny" ? "denied" : "approved",
+      }),
+  schemaVersion: "maia.approval/v1",
+  sessionId,
+  summary: "Run pnpm test",
+  turnId: "turn_0",
+  workspaceId: "workspace_0",
+});
+
+const approvalSession = (parameters: Parameters) =>
+  text(parameters, "approvalId").replace(/^approval_/u, "");
+
+const showApproval = (state: State, parameters: Parameters) => {
+  const sessionId = approvalSession(parameters);
+  const answered = state.commands.get(`approval:${sessionId}`);
+  return {
+    approval:
+      answered === undefined
+        ? approvalOf(sessionId)
+        : Reflect.get(answered, "approval"),
+    method: "approval.show",
+  };
+};
+
+const respondApproval = (state: State, parameters: Parameters) =>
+  once(state, parameters, () => {
+    if (parameters.requestDigest !== DIGEST)
+      throw new Refusal("approval_digest_mismatch");
+    const approval = approvalOf(approvalSession(parameters), parameters);
+    const result = {
+      approval,
+      commandId: text(parameters, "commandId"),
+      method: "approval.respond",
+      receipt: receiptFor(parameters, "approval.respond", {
+        id: approval.approvalId,
+        revision: "2",
+        type: "approval",
+      }),
+    };
+    state.commands.set(`approval:${approval.sessionId}`, result);
+    return result;
+  });
+
 /** The Node finds Codex signed in and approved, and no Claude Code. */
 const detect = () => ({
   executors: [
@@ -520,6 +579,8 @@ const detect = () => ({
 });
 
 const handlers = new Map<string, Handler>([
+  ["approval.respond", respondApproval],
+  ["approval.show", showApproval],
   ["connection.detect", detect],
   [
     "connection.list",

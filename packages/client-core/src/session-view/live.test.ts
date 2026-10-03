@@ -289,3 +289,35 @@ void test("refresh reads the diff of a coding Session and names its account", ()
       assert.equal(failed.diff?.totalFiles, 2);
     }),
   ));
+
+void test("approve reads the request, answers bound to its digest and repeats an unknown answer", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { node, view } = yield* setup([]);
+      const approvalId = `approval_${SESSION}`;
+      node.loseNext("approval.respond");
+      yield* view.respondApproval(approvalId, "approve");
+      const unknown = yield* view.current;
+      assert.equal(unknown.notice?.kind, "failed");
+      const request = unknown.uncertainApproval;
+      assert.equal(request?.requestDigest, `sha256:${"c".repeat(64)}`);
+      yield* view.respondApproval(approvalId, "approve");
+      const answered = yield* view.current;
+      assert.deepEqual(answered.notice, {
+        action: "approve",
+        kind: "accepted",
+      });
+      assert.equal(answered.uncertainApproval, undefined);
+      assert.deepEqual(
+        node.calls.filter((call) => call.startsWith("approval.")),
+        ["approval.show", "approval.respond", "approval.respond"],
+      );
+      // A resolved approval is not answered twice.
+      yield* view.respondApproval(approvalId, "deny");
+      const again = yield* view.current;
+      assert.deepEqual(
+        again.notice?.kind === "failed" ? again.notice.code : undefined,
+        "approval_resolved",
+      );
+    }),
+  ));

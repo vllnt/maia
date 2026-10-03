@@ -22,8 +22,10 @@ export type CockpitClient = Pick<
   | "observeSessions"
   | "previewSessionAdopt"
   | "registerProject"
+  | "respondToApproval"
   | "resumeSession"
   | "sendTurn"
+  | "showApproval"
   | "showContainer"
   | "showSession"
   | "showTurn"
@@ -38,6 +40,8 @@ export type CockpitClient = Pick<
  * allowlist against this list.
  */
 export const COCKPIT_OPERATIONS = [
+  "approval.respond",
+  "approval.show",
   "connection.detect",
   "connection.list",
   "container.list",
