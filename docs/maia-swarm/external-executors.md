@@ -107,7 +107,8 @@ no subscription and records no usage or limit window.
   every launch: owned by the Node's user or root, writable by nobody else
   but the user's private group (Ubuntu's 775 default), one link, executable
   and at most 256 MiB. Codex's 285 MB native binary is over that bound, so
-  the entry script is the target. A refused file fails with
+  the entry script is the target; the vouch does not cover the native binary
+  the script starts. A refused file fails with
   `configuration_invalid` naming the path, its mode and the fix
   ([decision](../decisions.md#d-111)).
 - A usage limit (`usageLimitExceeded`) fails the turn as

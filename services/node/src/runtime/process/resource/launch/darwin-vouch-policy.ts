@@ -128,11 +128,11 @@ const shapeProblem = (
   metadata: BigIntStats,
 ): string | undefined => {
   if (metadata.isSymbolicLink())
-    return `${path} is a symbolic link; approve the file it points to.`;
-  if (!metadata.isFile()) return `${path} is not a regular file.`;
-  if (metadata.size === 0n) return `${path} is empty.`;
+    return `${path}: a symbolic link; fix: approve the file it points to.`;
+  if (!metadata.isFile()) return `${path}: not a regular file.`;
+  if (metadata.size === 0n) return `${path}: an empty file.`;
   if (metadata.size > BigInt(maximumVouchedTargetBytes))
-    return `${path} is ${metadata.size.toString()} bytes, over the 256 MiB vouch limit; approve the vendor's entry script (Codex: bin/codex.js) instead.`;
+    return `${path}: ${metadata.size.toString()} bytes, over the 256 MiB limit; fix: approve the entry script (Codex: bin/codex.js).`;
   return undefined;
 };
 
@@ -158,13 +158,13 @@ const metadataProblem = (
     user,
   );
   if (problem === "foreign_owner")
-    return `${path} (mode ${mode}) belongs to uid ${metadata.uid.toString()}, not this user (uid ${String(user.uid)}) or root; fix: install it as this user.`;
+    return `${path}: mode ${mode}, owner uid ${metadata.uid.toString()}, not this user (${String(user.uid)}) or root; fix: install it as this user.`;
   if (problem === "writable_by_others")
-    return `${path} (mode ${mode}, gid ${metadata.gid.toString()}) is writable by others or by a group other than this user's private group; fix: chmod go-w '${path}'.`;
+    return `${path}: mode ${mode}, gid ${metadata.gid.toString()}, writable by others or a shared group; fix: chmod go-w on it.`;
   if (!safeLinkCount(metadata))
-    return `${path} has ${metadata.nlink.toString()} hard links; approve a copy with one link.`;
+    return `${path}: ${metadata.nlink.toString()} hard links; fix: approve a copy with one link.`;
   if ((Number(metadata.mode) & POSIX_EXECUTABLE) === 0)
-    return `${path} (mode ${mode}) is not executable by its owner; fix: chmod u+x '${path}'.`;
+    return `${path}: mode ${mode}, not executable by its owner; fix: chmod u+x on it.`;
   return undefined;
 };
 

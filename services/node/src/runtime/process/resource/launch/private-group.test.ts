@@ -106,6 +106,50 @@ const GROUP_CASES: readonly {
     passwd: PASSWD,
     user: "",
   },
+  {
+    gid: 1000,
+    group: "u:x: 1000:\n",
+    name: "a gid field with a space",
+    passwd: PASSWD,
+    user: "u",
+  },
+  {
+    gid: 1000,
+    group: "u:x:1000:u,\n",
+    name: "a member list ending in a comma",
+    passwd: PASSWD,
+    user: "u",
+  },
+  {
+    gid: 1000,
+    group: "u:x:1000:\r\n",
+    name: "a CRLF line end",
+    passwd: PASSWD,
+    user: "u",
+  },
+  {
+    expected: 1000,
+    gid: 1000,
+    group: "u:x:01000:\n",
+    name: "a gid with a leading zero",
+    passwd: PASSWD,
+    user: "u",
+  },
+  {
+    gid: 1000,
+    group: `${GROUP}#u:x:1000:\n`,
+    name: "a commented duplicate",
+    passwd: PASSWD,
+    user: "u",
+  },
+  {
+    expected: 1000,
+    gid: 1000,
+    group: GROUP,
+    name: "a commented passwd entry with another primary gid",
+    passwd: `${PASSWD}#v:x:1001:0::/home/v:/bin/sh\n`,
+    user: "u",
+  },
 ];
 
 const shellPrivateGroup = (input: (typeof GROUP_CASES)[number]) => {

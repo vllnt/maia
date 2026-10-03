@@ -114,8 +114,8 @@ const privateGroupOf = Effect.fnUntraced(function* (gid: number) {
 export const readPosixUser: Effect.Effect<PosixUser, NodeRuntimeError> =
   Effect.gen(function* () {
     if (
-      typeof process.getuid !== "function" ||
-      typeof process.getgid !== "function"
+      typeof process.geteuid !== "function" ||
+      typeof process.getegid !== "function"
     ) {
       return yield* Effect.fail(
         makeNodeRuntimeError(
@@ -124,8 +124,8 @@ export const readPosixUser: Effect.Effect<PosixUser, NodeRuntimeError> =
         ),
       );
     }
-    const uid = process.getuid();
-    return { ...(yield* privateGroupOf(process.getgid())), uid };
+    const uid = process.geteuid();
+    return { ...(yield* privateGroupOf(process.getegid())), uid };
   }).pipe(Effect.provide(NodeFileSystem.layer));
 
 /**
@@ -136,8 +136,8 @@ export const readPosixUser: Effect.Effect<PosixUser, NodeRuntimeError> =
 export const PRIVATE_GROUP_SHELL_FUNCTION = [
   "private_gid() {",
   '  [ -n "$3" ] && [ -n "$4" ] || return 1',
-  `  awk -F: -v g="$4" -v u="$3" '$3 == g { n++; if ($1 != u || ($4 != "" && $4 != u)) bad = 1 } END { exit (n == 1 && !bad) ? 0 : 1 }' "$2" || return 1`,
-  `  awk -F: -v g="$4" -v u="$3" '$4 == g && $1 != u { bad = 1 } END { exit bad ? 1 : 0 }' "$1" || return 1`,
+  `  u="$3" g="$4" awk -F: '$3 ~ /^[0-9]+$/ && $3 == ENVIRON["g"] + 0 { n++; if ($1 != ENVIRON["u"] || ($4 != "" && $4 != ENVIRON["u"])) bad = 1 } END { exit (n == 1 && !bad) ? 0 : 1 }' "$2" || return 1`,
+  `  u="$3" g="$4" awk -F: '$4 ~ /^[0-9]+$/ && $4 == ENVIRON["g"] + 0 && $1 != ENVIRON["u"] { bad = 1 } END { exit bad ? 1 : 0 }' "$1" || return 1`,
   "  printf '%s' \"$4\"",
   "}",
 ].join("\n");

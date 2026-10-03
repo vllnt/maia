@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { failureDetailOf } from "../../../errors/index.js";
 import type { RegisteredProcessResourceLaunchRequest } from "../contract/index.js";
 
 import {
@@ -293,7 +294,7 @@ describeDarwin("darwin vouched target policy", () => {
       failure: {
         code: "configuration_invalid",
         message: expect.stringContaining(
-          `${path} is ${String(maximumAdmittedBytes + 1)} bytes, over the 256 MiB vouch limit`,
+          `${path}: ${String(maximumAdmittedBytes + 1)} bytes, over the 256 MiB limit; fix: approve the entry script (Codex: bin/codex.js).`,
         ) as unknown,
       },
     });
@@ -303,8 +304,11 @@ describeDarwin("darwin vouched target policy", () => {
 const inspected = (path: string) =>
   Effect.runPromise(Effect.result(inspectDarwinVouchedTarget(path)));
 
-const withMode = async (mode: number): Promise<string> => {
-  const path = await sparseExecutable("codex.js", 4096);
+const withMode = async (
+  mode: number,
+  basename = "codex.js",
+): Promise<string> => {
+  const path = await sparseExecutable(basename, 4096);
   await chmod(path, mode);
   return path;
 };
@@ -318,18 +322,21 @@ describe("vouched target ownership", () => {
     });
   });
 
-  it("refuses a world-writable file with its path, mode and fix", async () => {
-    const path = await withMode(0o757);
+  it("refuses a world-writable file with its path, mode and fix, even in a cut failure detail", async () => {
+    const path = await withMode(0o757, `${"codex-".repeat(6)}codex.js`);
     const { gid } = await stat(path);
-    expect(await inspected(path)).toMatchObject({
+    const result = await inspected(path);
+    expect(result).toMatchObject({
       _tag: "Failure",
       failure: {
         code: "configuration_invalid",
-        message: expect.stringContaining(
-          `${path} (mode 0757, gid ${String(gid)}) is writable by others or by a group other than this user's private group; fix: chmod go-w '${path}'.`,
-        ) as unknown,
+        message: `The vouch policy refuses ${path}: mode 0757, gid ${String(gid)}, writable by others or a shared group; fix: chmod go-w on it.`,
       },
     });
+    expect(path.length).toBeGreaterThan(110);
+    expect(
+      result._tag === "Failure" && failureDetailOf(result.failure).message,
+    ).toMatch(/fix: chmod go-w on it\.$/u);
   });
 
   it("admits a group-writable file exactly when its group is the user's private group", async () => {
@@ -346,7 +353,7 @@ describe("vouched target ownership", () => {
       _tag: "Failure",
       failure: {
         code: "configuration_invalid",
-        message: expect.stringContaining(`${path} (mode 0775,`) as unknown,
+        message: expect.stringContaining(`${path}: mode 0775,`) as unknown,
       },
     });
   });
@@ -357,7 +364,7 @@ describe("vouched target ownership", () => {
       _tag: "Failure",
       failure: {
         code: "configuration_invalid",
-        message: `The vouch policy refuses ${path} (mode 0644) is not executable by its owner; fix: chmod u+x '${path}'.`,
+        message: `The vouch policy refuses ${path}: mode 0644, not executable by its owner; fix: chmod u+x on it.`,
       },
     });
   });

@@ -3162,7 +3162,10 @@ PATH` until a person installed one by hand. Shipping it in the release
   apply and every launch, and Codex's npm entry script `bin/codex.js` is
   the target the install pins; a looser rule for the Node than the probe.
 - **Consequences:** the 256 MiB bound stays; pinning the native binary is
-  refused with a message that names the entry script. A platform without
-  POSIX user ids fails closed instead of skipping the owner check.
+  refused with a message that names the entry script. The vouch covers that
+  script alone, not the native binary it starts or the Node.js interpreter.
+  Like D-085, the rule reads only the local account files and the mode bits,
+  not directory-service members or ACLs. A platform without POSIX user ids
+  fails closed instead of skipping the owner check.
 - **Links:** [D-085](#d-085), [remote install](./operations.md#remote-node-install),
   [vendor executors](./maia-swarm/external-executors.md#codex-executor).
