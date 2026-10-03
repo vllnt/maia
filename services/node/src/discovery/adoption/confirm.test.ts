@@ -261,7 +261,10 @@ describe("session adoption", () => {
       message: "The command identifier was already used for different input.",
     });
     const superseded = await fail(confirm(first.previewId));
-    expect(superseded.code).toBe("storage_conflict");
+    expect(superseded).toMatchObject({
+      code: "storage_conflict",
+      message: "No preview has this ID for you; preview again.",
+    });
     const adopted = await run(confirm(replayed.previewId));
     expect(adopted).toMatchObject({ delivery: "new" });
     const afterConfirm = await fail(retriedPreview(retried));

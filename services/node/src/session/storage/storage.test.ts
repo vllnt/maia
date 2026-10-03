@@ -155,12 +155,17 @@ describe("session NodeDatabase operations", () => {
             limit: 10,
             projectId: workspace.projectId,
           }),
+          restarted.listProjectContext({
+            limit: 10,
+            projectId: workspace.projectId,
+          }),
         ]),
       ),
     ).resolves.toMatchObject([
       { items: [session] },
       { items: [{ id: workspace.projectId }] },
       { items: [{ id: workspace.workspaceId }] },
+      { items: [] },
     ]);
     await release(restarted);
   });
