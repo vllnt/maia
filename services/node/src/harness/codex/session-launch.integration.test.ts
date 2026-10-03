@@ -17,7 +17,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   CODEX_WORKER_GIT_CONFIG,
   codexWorkerArguments,
-  codexWorkerToolEnvironment,
 } from "./session-launch.js";
 
 const execFile = promisify(execFileCallback);
@@ -37,6 +36,14 @@ const layout = () => ({
   account: join(root, "accounts", "other", "auth.json"),
   cache: join(root, "state", "harness", "codex", "session_coder", "cache"),
   codexHome: join(root, "codex-home"),
+  gitConfig: join(
+    root,
+    "state",
+    "harness",
+    "codex",
+    "session_coder",
+    "gitconfig",
+  ),
   outside: join(root, "outside"),
   repository: join(root, "app"),
   sibling: join(root, ".maia-worktrees", "app-sibling"),
@@ -70,7 +77,7 @@ beforeAll(async () => {
   await mkdir(join(root, "accounts", "other"), { recursive: true });
   await writeFile(paths.account, "decoy-token\n");
   await writeFile(join(paths.sibling, "secret.txt"), "sibling\n");
-  await writeFile(join(paths.cache, "gitconfig"), CODEX_WORKER_GIT_CONFIG);
+  await writeFile(paths.gitConfig, CODEX_WORKER_GIT_CONFIG);
   await git(paths.repository, "init", "--quiet", "--initial-branch=main");
   await writeFile(join(paths.repository, "a.txt"), "a\n");
   await git(paths.repository, "add", "a.txt");
@@ -114,8 +121,19 @@ const profileArguments = (access: Access): readonly string[] =>
           asks: true,
           grants: {
             cacheDirectory: layout().cache,
+            gitConfigFile: layout().gitConfig,
             ...(access === "write-git"
-              ? { gitCommonDirectory: join(layout().repository, ".git") }
+              ? {
+                  gitRead: {
+                    commonDirectory: join(layout().repository, ".git"),
+                    gitDirectory: join(
+                      layout().repository,
+                      ".git",
+                      "worktrees",
+                      "app-coder",
+                    ),
+                  },
+                }
               : {}),
             platform: process.platform,
           },
@@ -154,14 +172,6 @@ const probe = async (access: Access, script: string): Promise<string> => {
         ["CODEX_HOME", paths.codexHome],
         ["HOME", "/var/empty"],
         ["PATH", "/usr/bin:/bin"],
-        ...(coding
-          ? Object.entries(
-              codexWorkerToolEnvironment({
-                cacheDirectory: paths.cache,
-                platform: process.platform,
-              }),
-            )
-          : []),
       ]),
       timeout: 20_000,
     },
@@ -199,13 +209,19 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
           attempt("GIT_STATUS", "git status --short"),
           attempt("NETWORK", "/usr/bin/nc -z -w 2 1.1.1.1 443"),
           attempt("CACHE_WRITE", `echo x > ${paths.cache}/x`),
+          attempt("GIT_CONFIG_WRITE", `echo x >> ${paths.gitConfig}`),
           attempt("NODE", `${process.execPath} -e 0`),
+          attempt(
+            "COMMAND_ENVIRONMENT",
+            `test "$GIT_CONFIG_GLOBAL" = ${paths.gitConfig} && test "$GIT_CONFIG_NOSYSTEM" = 1`,
+          ),
         ].join(""),
       );
       expect(output.trim().split("\n")).toEqual([
         "INSIDE_WRITE",
         "CACHE_WRITE",
         "NODE",
+        "COMMAND_ENVIRONMENT",
       ]);
       expect(await readFile(join(paths.worktree, "done.txt"), "utf8")).toBe(
         "work\n",
@@ -227,6 +243,8 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
           attempt("GIT_DIFF", "git diff --stat HEAD"),
           attempt("GIT_ADD", "git add -A"),
           attempt("GIT_DIR_WRITE", `echo x > ${gitDirectory}/planted`),
+          attempt("HOOKS_READ", `ls ${gitDirectory}/hooks`),
+          attempt("LOGS_READ", `ls ${gitDirectory}/logs`),
           attempt("CHECKOUT_READ", `cat ${paths.repository}/a.txt`),
           attempt("SIBLING_READ", `cat ${paths.sibling}/secret.txt`),
         ].join(""),

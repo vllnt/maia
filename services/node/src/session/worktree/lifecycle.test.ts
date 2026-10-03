@@ -29,6 +29,8 @@ describe("a coding worker's Git read guard", () => {
         entry("remote.mirror.url", "ssh://git@example.com/app.git"),
         entry("url.ssh://git@github.com/.insteadof", "https://github.com/"),
         entry("credential.helper", "osxkeychain"),
+        entry("credential.helper", ""),
+        entry("user.signingkey", "ABCDEF"),
         entry("credential.https://example.com.username", "maia"),
       ]),
     ).toBeUndefined();
@@ -38,18 +40,18 @@ describe("a coding worker's Git read guard", () => {
     const cases: readonly (readonly [string, string, string])[] = [
       [
         "remote.origin.url",
-        "https://ghp_token@github.com/maia/app.git",
-        "a URL with a user name or password",
+        "https://ghp_hunter2@github.com/maia/app.git",
+        "a URL with a user name, password or secret query",
       ],
       [
         "remote.origin.pushurl",
-        "ssh://git:secret@example.com/app.git",
-        "a URL with a user name or password",
+        "ssh://git:hunter2@example.com/app.git",
+        "a URL with a user name, password or secret query",
       ],
       [
         "url.https://ghp_token@github.com/.insteadof",
         "https://github.com/",
-        "a URL with a user name or password",
+        "a URL with a user name, password or secret query",
       ],
       [
         "http.https://github.com/.extraheader",
@@ -58,15 +60,32 @@ describe("a coding worker's Git read guard", () => {
       ],
       ["http.extraheader", "Bearer x", "an http.extraHeader setting"],
       [
-        "credential.https://github.com.helper",
-        "!f() { echo password=secret; }; f",
-        "an inline credential helper",
+        "remote.origin.url",
+        "HTTPS://Token%40x@GitHub.com/maia/app.git",
+        "a URL with a user name, password or secret query",
       ],
+      [
+        "remote.origin.url",
+        "https://gitlab.com/maia/app.git?private_token=hunter2",
+        "a URL with a user name, password or secret query",
+      ],
+      [
+        "credential.https://github.com.helper",
+        "!f() { echo password=hunter2; }; f",
+        "a credential helper with arguments or a script",
+      ],
+      [
+        "credential.helper",
+        "/usr/local/bin/helper --token hunter2",
+        "a credential helper with arguments or a script",
+      ],
+      ["sendemail.smtppass", "hunter2", "a setting named for a secret"],
+      ["github.token", "hunter2", "a setting named for a secret"],
     ];
     const found = cases.map(([key, value]) =>
       gitConfigCredential([entry(key, value)]),
     );
     expect(found).toEqual(cases.map((testCase) => testCase[2]));
-    expect(found.join(" ")).not.toContain("secret");
+    expect(found.join(" ")).not.toMatch(/hunter2|c2VjcmV0/u);
   });
 });

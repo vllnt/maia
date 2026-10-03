@@ -2389,22 +2389,27 @@ coordinator`, and the Node admits the coordinator tool operations and
 
 ## D-101 A Codex coding worker asks only questions, and its sandbox lets node and git work (2026-10-03) — status: accepted
 
-- **Decision:** amends D-086 and D-075 for Codex coding Sessions. The
-  worker launches with `default_mode_request_user_input` on, so its blocking
-  question tool reaches the approvals queue outside Plan mode, and with a
-  granular approval policy (a `-c` override) that refuses escalations,
-  patches outside the worktree, rule prompts, permission requests and MCP
-  elicitations; Maia holds `item/tool/requestUserInput` alone and declines any
-  other request. The `maia-write` profile grants three more paths: macOS's
-  `/System/Library/OpenSSL/openssl.cnf` for reading; a Session-only cache
-  folder (`<node state>/harness/codex/<session-id>/cache`, fresh at each
-  launch, removed when the runtime ends) for writing, holding the Git
-  configuration Maia gives the worker (`GIT_CONFIG_GLOBAL`,
-  `GIT_CONFIG_NOSYSTEM`) and the macOS `xcrun` cache (`xcrun_db`); and the
-  Project's Git common directory for reading, which the Node withholds when
-  the repository's local or worktree configuration (includes resolved) holds
-  a URL with a password or an HTTP user name, an `http.extraHeader` or an
-  inline credential helper, or cannot be read.
+- **Decision:** amends D-086 and D-075 for Codex coding Sessions. A worker
+  whose questions the Node holds launches with
+  `default_mode_request_user_input` on, so its blocking question tool
+  reaches the approvals queue outside Plan mode, and with a granular approval
+  policy (a `-c` override) that refuses escalations, patches outside the
+  worktree, rule prompts, permission requests and MCP elicitations; Maia
+  holds `item/tool/requestUserInput` alone and declines any other request.
+  The `maia-write` profile grants, for reading, macOS's
+  `/System/Library/OpenSSL/openssl.cnf`, a Node-owned Git configuration
+  (`<node state>/harness/codex/<session-id>/gitconfig`) and the Git metadata
+  status, diff and log need (the worktree's Git directory and the common
+  directory's `HEAD`, `config`, `info`, `objects`, `packed-refs`, `refs`
+  and `shallow`), and, for writing, a Session-only cache folder beside it
+  that the Node empties at each launch, removes when the runtime ends and
+  never reads (the macOS `xcrun` cache). `GIT_CONFIG_GLOBAL`,
+  `GIT_CONFIG_NOSYSTEM` and `xcrun_db` reach the worker's commands through
+  `shell_environment_policy.set`, never the app-server's environment. The
+  Node withholds the Git grant when the repository's local or worktree
+  configuration (includes resolved) holds a URL with a password, HTTP user
+  name or secret query parameter, an `http.extraHeader`, a credential helper
+  other than a bare name or a setting named for a secret, or cannot be read.
 - **Why:** the swarm smoke test found Codex 0.160 workers unable to ask
   (outside Plan mode they fell back to a non-blocking question nobody saw),
   unable to start `node` (OpenSSL configuration denied) or run `git status`
@@ -2419,19 +2424,25 @@ coordinator`, and the Node admits the coordinator tool operations and
   cannot tell from a grant); removing the profile's root denial for
   escalated commands (Codex offers no per-command override, and it would end
   the containment D-075 relies on); exposing the owner's `~/.gitconfig`;
-  writing the cache into the worktree (it would reach the branch) or the
-  shared per-user temporary folder; a granular policy on `thread/start`
+  the whole `.git` (hooks, logs, submodule and sibling worktree
+  configurations would be readable and unchecked); writing the cache into
+  the worktree (it would reach the branch) or the shared per-user temporary
+  folder; the tool variables in the app-server's environment (Codex's own
+  Git, outside the profile, would read the worker-writable `xcrun` cache,
+  which names the binary a shim runs); a granular policy on `thread/start`
   (Codex accepts it there from experimental-API clients alone).
 - **Consequences:** a coding worker can no longer get a command approved; a
   command its profile denies fails, and Codex tells the worker it cannot
   escalate. Write access outside the worktree is the cache folder alone, read
-  by the Session's own tools; the Node's Git never reads it. Workers read
-  other workers' branches and indexes in the same Project. The credential
-  check reads the repository's own configuration; files under `.git` it does
-  not read (submodule and sibling worktree configurations) are not checked.
-  Codex keeps a thread's own approval policy when it resumes, so a thread
-  started before this keeps `on-request`, and Maia declines its command and
-  patch requests. Claude Code workers are unchanged.
+  by the Session's own sandboxed commands. Workers read every object of
+  their Project, including other coding Sessions' uncommitted files the Node
+  staged for their diffs. The credential check is a denylist over the
+  configuration, run once per launch. Codex keeps a thread's own approval
+  policy when it resumes, so a thread started before this keeps
+  `on-request`, and Maia declines its command and patch requests with a
+  JSON-RPC error (not observed against a real resume). Whether a user's
+  Codex `allow` rules can still run a command unsandboxed under this policy
+  is not verified. Claude Code workers are unchanged.
 - **Links:** [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
   [approvals and worker questions](./maia-swarm/external-executors.md#approvals-and-worker-questions),
   [D-075](#d-075), [D-086](#d-086).

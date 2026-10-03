@@ -315,29 +315,41 @@ A coding Session (S5) writes code in a worktree of its own
   repository's Git metadata, so it cannot commit; the Node commits for it.
   Toolchains outside the minimal system paths (for example under the home
   folder) are unreadable too.
-- Beyond its worktree, `maia-write` grants a Codex worker three paths
+- Beyond its worktree, `maia-write` grants a Codex worker these paths
   ([decision](../decisions.md#d-101)), each for one need:
   - `/System/Library/OpenSSL/openssl.cnf`, read, on macOS: Node's OpenSSL
     reads it at startup, so `node` and `node --test` could not start.
-  - The Project's Git common directory (the repository's `.git`), read:
-    `git status`, `diff` and `log` work in the worktree. Before each launch
-    the Node reads the repository's configuration (local and worktree
+  - `<node state>/harness/codex/<session-id>/gitconfig`, read: the Git
+    configuration the Node writes for the worker's commands (no global
+    ignore or attributes file), so Git never reads the owner's
+    `~/.gitconfig` or `~/.config/git`. Workers cannot commit, so it names no
+    identity.
+  - Git metadata, read: the worktree's own Git directory and, in the
+    repository's `.git`, `HEAD`, `config`, `info`, `objects`, `packed-refs`,
+    `refs` and `shallow`, so `git status`, `diff` and `log` work; hooks,
+    logs, submodules and other worktrees' folders stay denied. Before each
+    launch the Node reads the repository's configuration (local and worktree
     scopes, includes resolved, through its pinned Git directory) and
     withholds the grant, logging `maia.node.session_git_read_withheld`, when
-    it finds a URL with a password or an HTTP user name (`token@`), an
-    `http.extraHeader` or an inline (`!`) credential helper, or when Git
-    cannot read it. Other workers' branches and indexes in the same Project
-    become readable. Files under `.git` that this check does not read, such
-    as submodule or sibling worktree configurations, are not checked.
-  - `<node state>/harness/codex/<session-id>/cache`, write: the Node
-    creates it fresh (mode 0700) at each launch and removes it when the
-    Session's runtime ends. It holds the Git configuration Maia gives
-    the worker (`GIT_CONFIG_GLOBAL`, with `GIT_CONFIG_NOSYSTEM=1`: no global
-    ignore or attributes file, so Git never reads the owner's
-    `~/.gitconfig` or `~/.config/git`) and on macOS the `xcrun` cache
-    (`xcrun_db`), without which every Xcode shim (`git`, `make`, `clang`,
-    `python3`) tried the shared per-user temporary folder and fell back to
-    a slow `xcodebuild` lookup.
+    it finds a URL with a password, an HTTP user name (`token@`) or a secret
+    query parameter, an `http.extraHeader`, a credential helper other than a
+    bare name, or a setting named for a secret (`*pass`, `*token`,
+    `*secret`), or when Git cannot read it. The object database holds every
+    branch, stash and loose object of the Project, including other coding
+    Sessions' uncommitted files the Node staged for their diffs; a worker
+    can read them. A configuration change after the launch takes effect at
+    the next one.
+  - `<node state>/harness/codex/<session-id>/cache`, write: the one
+    writable path outside the worktree. The Node empties it at each launch
+    and removes it when the Session's runtime ends, writes nothing in it and
+    never reads it. It holds the macOS `xcrun` cache (`xcrun_db`), without
+    which every Xcode shim (`git`, `make`, `clang`, `python3`) tried the
+    shared per-user temporary folder and fell back to a slow `xcodebuild`
+    lookup. Like the worktree, it can fill the Node's disk.
+  - `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1` and `xcrun_db` reach the
+    worker's commands through `shell_environment_policy.set`, never the
+    app-server's own environment, so Codex's Git outside the profile never
+    reads a file the worker can write.
 - Known limit (cooperative tier): Claude's own file tools run in the Claude
   process, outside its sandbox; the guard decides on the path as it is when
   the call arrives, so a worker that swaps in a link between that check and

@@ -1,5 +1,4 @@
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
 
 import type { Connection } from "@maiaos/protocol";
 import {
@@ -46,10 +45,12 @@ import {
 import {
   CODEX_WORKER_GIT_CONFIG,
   codexSessionCacheDirectory,
+  codexSessionGitConfigFile,
   codexSessionHomeDirectory,
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
   type CodexWorkerProfile,
+  type CodexWriteGrants,
 } from "./session-launch.js";
 import { listCodexMcpServerNames } from "./session-mcp.js";
 import {
@@ -695,58 +696,69 @@ const workerProfile = (input: OpenInput): CodexWorkerProfile =>
         asks: input.dependencies.approvals !== undefined,
         grants: {
           cacheDirectory: codexSessionCacheDirectory(input.activation),
-          ...(input.preparation?.gitCommonDirectory === undefined
+          gitConfigFile: codexSessionGitConfigFile(input.activation),
+          ...(input.preparation?.gitRead === undefined
             ? {}
-            : { gitCommonDirectory: input.preparation.gitCommonDirectory }),
+            : { gitRead: input.preparation.gitRead }),
           platform: process.platform,
         },
       }
     : { access: "read" };
 
-const cacheFailed = () =>
+const workerFilesFailed = () =>
   makeNodeRuntimeError(
     "storage_failed",
-    "The coding Session's cache folder could not be prepared.",
+    "The coding Session's Git configuration or cache folder could not be prepared.",
   );
 
-/**
- * A coding Session's cache folder: fresh for each launch, so nothing a
- * worker wrote there before carries over, and removed when the runtime's
- * scope ends, after its process.
- */
-const acquireCacheDirectory = (
+/** A folder the worker wrote stays until a later launch can remove it. */
+const removeWorkerWritten = (
   fileSystem: FileSystem.FileSystem,
   directory: string,
 ) =>
+  fileSystem
+    .remove(directory, { force: true, recursive: true })
+    .pipe(
+      Effect.catch(() =>
+        Effect.logWarning("maia.node.codex_session_cache_not_removed"),
+      ),
+    );
+
+/**
+ * A coding worker's files: the Node writes the Git configuration into its
+ * own Session folder, which the worker cannot write, and empties the cache
+ * folder the worker may write, writing nothing inside it. The cache goes
+ * when the runtime's scope ends, after its processes.
+ */
+const acquireWorkerFiles = (
+  fileSystem: FileSystem.FileSystem,
+  grants: CodexWriteGrants,
+) =>
   Effect.acquireRelease(
     fileSystem
-      .remove(directory, { force: true, recursive: true })
+      .writeFileString(grants.gitConfigFile, CODEX_WORKER_GIT_CONFIG, {
+        mode: 0o600,
+      })
       .pipe(
+        Effect.andThen(removeWorkerWritten(fileSystem, grants.cacheDirectory)),
         Effect.andThen(
-          fileSystem.makeDirectory(directory, { mode: 0o700, recursive: true }),
+          fileSystem.makeDirectory(grants.cacheDirectory, {
+            mode: 0o700,
+            recursive: true,
+          }),
         ),
-        Effect.andThen(
-          fileSystem.writeFileString(
-            join(directory, "gitconfig"),
-            CODEX_WORKER_GIT_CONFIG,
-            { mode: 0o600 },
-          ),
-        ),
-        Effect.mapError(cacheFailed),
+        Effect.mapError(workerFilesFailed),
       ),
-    () =>
-      fileSystem
-        .remove(directory, { force: true, recursive: true })
-        .pipe(Effect.ignore),
+    () => removeWorkerWritten(fileSystem, grants.cacheDirectory),
   );
 
-/** A reading worker writes nowhere, so it gets no cache folder. */
-const acquireSessionCache = (
+/** A reading worker writes nowhere and runs no Git of its own here. */
+const acquireSessionFiles = (
   fileSystem: FileSystem.FileSystem,
   profile: CodexWorkerProfile,
 ) =>
   profile.access === "write"
-    ? acquireCacheDirectory(fileSystem, profile.grants.cacheDirectory)
+    ? acquireWorkerFiles(fileSystem, profile.grants)
     : Effect.void;
 
 const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
@@ -794,13 +806,13 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   input: OpenInput,
 ) {
   const launch = yield* prepareLaunch(input);
+  yield* acquireSessionFiles(input.dependencies.fileSystem, launch.profile);
   const mcpServers = yield* discoverMcpServers(input, launch);
   // Discovery starts no thread and gets no credential.
   const credential = yield* input.dependencies.sessionCredential?.(
     input.activation.sessionId,
   ) ?? Effect.succeed({});
   const workerMcp = yield* workerMcpFor(input, credential, mcpServers);
-  yield* acquireSessionCache(input.dependencies.fileSystem, launch.profile);
   const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
     codexSessionLaunch({

@@ -125,6 +125,19 @@ const holdsUrlCredential = (text: string): boolean =>
       userinfo.includes(":") || !SSH_SCHEME.test(scheme),
   );
 
+/** A key named for a secret, such as `sendemail.smtppass` or `github.token`. */
+const SECRET_KEY = /(?:pass|passwd|password|token|secret|apikey|api-key)$/iu;
+
+/**
+ * A credential helper Git names by itself (`osxkeychain`, `store`); any
+ * other value may carry arguments or a script with a secret.
+ */
+const NAMED_HELPER = /^[\w.-]*$/u;
+
+/** A URL query parameter that may carry a secret, such as `?private_token=`. */
+const SECRET_QUERY =
+  /:\/\/[^\s]*[?&][\w.-]*(?:auth|key|password|secret|token)[\w.-]*=/iu;
+
 const entryCredential = ({
   key,
   value,
@@ -133,19 +146,24 @@ const entryCredential = ({
     return "an http.extraHeader setting";
   if (
     /^credential\.(?:.+\.)?helper$/iu.test(key) &&
-    value.trimStart().startsWith("!")
+    !NAMED_HELPER.test(value.trim())
   )
-    return "an inline credential helper";
-  return holdsUrlCredential(key) || holdsUrlCredential(value)
-    ? "a URL with a user name or password"
+    return "a credential helper with arguments or a script";
+  if (SECRET_KEY.test(key.slice(key.lastIndexOf(".") + 1)))
+    return "a setting named for a secret";
+  return holdsUrlCredential(key) ||
+    holdsUrlCredential(value) ||
+    SECRET_QUERY.test(value)
+    ? "a URL with a user name, password or secret query"
     : undefined;
 };
 
 /**
  * What credential the configuration holds, named without its value, or
- * nothing: a URL with a password or token (in any key or value, such as a
- * remote, `pushurl` or `insteadOf` base), an `http.extraHeader`, or an
- * inline shell credential helper.
+ * nothing: a URL with a password, token or secret query parameter (in any
+ * key or value, such as a remote, `pushurl` or `insteadOf` base), an
+ * `http.extraHeader`, a credential helper other than a bare name, or a
+ * setting named for a secret. It reads the configuration, once per launch.
  */
 export const gitConfigCredential = (
   entries: readonly GitConfigEntry[],
@@ -194,14 +212,14 @@ const withholdReason = Effect.fn("SessionWorktree.gitReadWithholdReason")(
 );
 
 /**
- * The Git common directory a coding worker may read so Git works in its
+ * The Git directories a coding worker may read so Git works in its
  * worktree, or nothing, which keeps Git metadata unreadable. The Node grants
- * it for its own live worktree whose Git directory sits inside that common
+ * them for its own live worktree whose Git directory sits inside the common
  * directory, after reading the repository's configuration (includes
- * resolved) and finding no credential. Any doubt withholds it.
+ * resolved) and finding no credential. Any doubt withholds them.
  */
-const readableGitCommonDirectory = Effect.fn(
-  "SessionWorktree.readableGitCommonDirectory",
+const readableGitDirectories = Effect.fn(
+  "SessionWorktree.readableGitDirectories",
 )(function* (
   input: SessionWorktreeServiceInput,
   record: SessionWorktreeRecord,
@@ -216,15 +234,18 @@ const readableGitCommonDirectory = Effect.fn(
     ? yield* withholdReason(input, record.workspaceId, worktree)
     : "the worktree's Git directory is outside the common directory";
   if (reason !== undefined) return yield* withheld(record, reason);
-  return worktree.gitCommonDirectory;
+  return {
+    commonDirectory: worktree.gitCommonDirectory,
+    gitDirectory: worktree.gitDirectory,
+  };
 });
 
 /**
  * Prepares each launch of a coding Session: the Project setup it recorded
  * at creation runs once (a failure fails the launch and runs again on
  * resume), then the worker Skills land in the worktree and the Node records them.
- * Answers the Skills this launch injected and the Git common directory its
- * worker may read, when the repository's configuration holds no credential.
+ * Answers the Skills this launch injected and the Git directories its worker
+ * may read, when the repository's configuration holds no credential.
  */
 export const prepareSessionWorktree = Effect.fn("SessionWorktree.prepare")(
   function* (input: SessionWorktreeServiceInput, sessionId: string) {
@@ -243,10 +264,8 @@ export const prepareSessionWorktree = Effect.fn("SessionWorktree.prepare")(
         sessionId,
         skills,
       });
-    const gitCommonDirectory = yield* readableGitCommonDirectory(input, record);
-    return gitCommonDirectory === undefined
-      ? { skills }
-      : { gitCommonDirectory, skills };
+    const gitRead = yield* readableGitDirectories(input, record);
+    return gitRead === undefined ? { skills } : { gitRead, skills };
   },
 );
 

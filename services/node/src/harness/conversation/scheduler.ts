@@ -42,10 +42,13 @@ import type {
 /**
  * What a launch's preparation gave the runtime: the Skills injected and, for
  * a coding Session whose Project's Git config holds no credential, the Git
- * common directory its worker may read.
+ * directories its worker may read.
  */
 export type ActivationPreparation = {
-  readonly gitCommonDirectory?: string;
+  readonly gitRead?: {
+    readonly commonDirectory: string;
+    readonly gitDirectory: string;
+  };
   readonly skills: readonly {
     readonly digest: string;
     readonly name: string;

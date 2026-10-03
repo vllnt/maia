@@ -36,12 +36,15 @@ export type SessionWorktreeService = {
   ) => Effect.Effect<SessionDiffResult, NodeRuntimeError>;
   /**
    * Before each launch: the one-time Project setup, then the worker Skills,
-   * answering the Skills injected and the Git common directory the worker
-   * may read, absent when the Node withholds it.
+   * answering the Skills injected and the Git directories the worker may
+   * read, absent when the Node withholds them.
    */
   readonly prepare: (sessionId: string) => Effect.Effect<
     {
-      readonly gitCommonDirectory?: string;
+      readonly gitRead?: {
+        readonly commonDirectory: string;
+        readonly gitDirectory: string;
+      };
       readonly skills: readonly InjectedSkill[];
     },
     NodeRuntimeError

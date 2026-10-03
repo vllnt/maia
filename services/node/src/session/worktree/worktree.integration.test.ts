@@ -113,12 +113,17 @@ const worktreeRoot = async (fixture: Fixture, workspaceId: string) => {
   return identity.rootPath;
 };
 
-/** What a clean repository's coding worker may read: its Git common directory. */
+/** What a clean repository's coding worker may read: its Git directories. */
 const readable = async (fixture: Fixture, workspaceId: string) => {
   const identity = await Effect.runPromise(
     fixture.database.readExecutionWorktreeIdentity(workspaceId),
   );
-  return { gitCommonDirectory: identity.gitCommonDirectory };
+  return {
+    gitRead: {
+      commonDirectory: identity.gitCommonDirectory,
+      gitDirectory: identity.gitDirectory,
+    },
+  };
 };
 
 const archive = (fixture: Fixture, sessionId: string, revision: string) =>
@@ -817,14 +822,14 @@ describe("coding Session worktrees", () => {
       "remote.origin.url",
       "https://x-access-token:secret@github.com/maia/app.git",
     );
-    expect(await prepare()).not.toHaveProperty("gitCommonDirectory");
+    expect(await prepare()).not.toHaveProperty("gitRead");
     await configure("remote.origin.url", "https://github.com/maia/app.git");
     expect(await prepare()).toMatchObject(clean);
     await configure(
       "http.https://github.com/.extraheader",
       "AUTHORIZATION: basic c2VjcmV0",
     );
-    expect(await prepare()).not.toHaveProperty("gitCommonDirectory");
+    expect(await prepare()).not.toHaveProperty("gitRead");
     await configure("--unset", "http.https://github.com/.extraheader");
     const included = join(fixture.repository, ".git", "included.config");
     await writeFile(
@@ -833,6 +838,10 @@ describe("coding Session worktrees", () => {
       "utf8",
     );
     await configure("include.path", "included.config");
-    expect(await prepare()).not.toHaveProperty("gitCommonDirectory");
+    expect(await prepare()).not.toHaveProperty("gitRead");
+    await configure("--unset", "include.path");
+    expect(await prepare()).toMatchObject(clean);
+    await configure("sendemail.smtppass", "secret");
+    expect(await prepare()).not.toHaveProperty("gitRead");
   });
 });

@@ -38,12 +38,20 @@ export const codexReadOnlyProfileArguments: readonly string[] = [
   "mcp_servers={}",
 ];
 
+/** The worktree's own Git directory and the repository's common one. */
+export type GitReadGrant = {
+  readonly commonDirectory: string;
+  readonly gitDirectory: string;
+};
+
 /** What a coding worker's profile grants beyond its worktree. */
 export type CodexWriteGrants = {
   /** The Session's own cache folder: the one writable path outside the worktree. */
   readonly cacheDirectory: string;
-  /** The Project's Git common directory, readable when its config holds no credential. */
-  readonly gitCommonDirectory?: string;
+  /** The Node-owned Git configuration its commands read. */
+  readonly gitConfigFile: string;
+  /** Git metadata to read, when the repository's config holds no credential. */
+  readonly gitRead?: GitReadGrant;
   readonly platform: NodeJS.Platform;
 };
 
@@ -52,6 +60,26 @@ export type CodexWriteGrants = {
  * cannot start inside the profile.
  */
 export const MACOS_OPENSSL_CONFIG = "/System/Library/OpenSSL/openssl.cnf";
+
+/**
+ * What Git reads from the common directory for a linked worktree's status,
+ * diff and log. Hooks, logs, submodules and the other worktrees' folders
+ * stay denied.
+ */
+export const GIT_COMMON_READ_ENTRIES = [
+  "HEAD",
+  "config",
+  "info",
+  "objects",
+  "packed-refs",
+  "refs",
+  "shallow",
+] as const;
+
+const gitReadPaths = (grant: GitReadGrant): readonly string[] => [
+  grant.gitDirectory,
+  ...GIT_COMMON_READ_ENTRIES.map((entry) => join(grant.commonDirectory, entry)),
+];
 
 const tomlPath = (path: string): string => JSON.stringify(path);
 
@@ -62,20 +90,39 @@ const writeFilesystem = (grants: CodexWriteGrants): string =>
     ...(grants.platform === "darwin"
       ? [`${tomlPath(MACOS_OPENSSL_CONFIG)}="read"`]
       : []),
-    ...(grants.gitCommonDirectory === undefined
+    `${tomlPath(grants.gitConfigFile)}="read"`,
+    ...(grants.gitRead === undefined
       ? []
-      : [`${tomlPath(grants.gitCommonDirectory)}="read"`]),
+      : gitReadPaths(grants.gitRead).map((path) => `${tomlPath(path)}="read"`)),
     `${tomlPath(grants.cacheDirectory)}="write"`,
     '":workspace_roots"={"."="write"}',
   ].join(",");
 
 /**
+ * Where a coding worker's commands find Git's configuration and macOS's
+ * `xcrun` cache instead of the owner's home folder and the shared per-user
+ * temporary folder, both denied. Codex sets them on the commands it runs in
+ * the profile, not on itself, so its own Git outside the profile never reads
+ * a file the worker can write.
+ */
+export const codexWorkerCommandEnvironment = (
+  grants: CodexWriteGrants,
+): Readonly<Record<string, string>> =>
+  Object.fromEntries([
+    ["GIT_CONFIG_GLOBAL", grants.gitConfigFile],
+    ["GIT_CONFIG_NOSYSTEM", "1"],
+    ...(grants.platform === "darwin"
+      ? [["xcrun_db", join(grants.cacheDirectory, "xcrun_db")] as const]
+      : []),
+  ]);
+
+/**
  * Maia's coding worker profile, verified against the same decoys: the
  * reading profile with the worktree writable, plus the system file Node
- * reads at startup and, when the Node allows it, the Project's Git metadata,
- * both for reading, and the Session's own cache folder for writing. Codex still cannot read or write other
- * folders, sibling worktrees, account roots or credentials, and the network
- * stays off.
+ * reads at startup, the Node's Git configuration and, when the Node allows
+ * it, the Git metadata, all for reading, and the Session's own cache folder
+ * for writing. Codex still cannot read or write other folders, sibling
+ * worktrees, account roots or credentials, and the network stays off.
  */
 export const codexWriteProfileArguments = (
   grants: CodexWriteGrants,
@@ -88,6 +135,12 @@ export const codexWriteProfileArguments = (
   'default_permissions="maia-write"',
   "-c",
   "mcp_servers={}",
+  ...Object.entries(codexWorkerCommandEnvironment(grants)).flatMap(
+    ([name, value]) => [
+      "-c",
+      `shell_environment_policy.set.${name}=${JSON.stringify(value)}`,
+    ],
+  ),
 ];
 
 /**
@@ -146,14 +199,11 @@ export const codexWorkerArguments = (
     "--disable",
     feature,
   ]),
+  ...(profile.access === "write" && profile.asks
+    ? CODEX_WORKER_ENABLED_FEATURES.flatMap((feature) => ["--enable", feature])
+    : []),
   ...(profile.access === "write"
-    ? [
-        ...CODEX_WORKER_ENABLED_FEATURES.flatMap((feature) => [
-          "--enable",
-          feature,
-        ]),
-        ...codexWriteProfileArguments(profile.grants),
-      ]
+    ? codexWriteProfileArguments(profile.grants)
     : codexReadOnlyProfileArguments),
   "-c",
   profile.access === "write" && profile.asks
@@ -223,8 +273,8 @@ export const codexSessionTemporaryDirectory = (
 
 /**
  * A coding Session's own cache folder, the one path outside its worktree its
- * worker may write; the Node creates it fresh at launch and removes it when
- * the Session's runtime ends.
+ * worker may write; the Node empties it at launch and removes it when the
+ * Session's runtime ends, and never reads it.
  */
 export const codexSessionCacheDirectory = (activation: SessionPaths): string =>
   join(
@@ -236,27 +286,25 @@ export const codexSessionCacheDirectory = (activation: SessionPaths): string =>
   );
 
 /**
+ * The Node-owned file holding the Git configuration a coding worker's
+ * commands read; the worker may read it, not write it.
+ */
+export const codexSessionGitConfigFile = (activation: SessionPaths): string =>
+  join(
+    activation.nodePrivateRoot,
+    "harness",
+    "codex",
+    activation.sessionId,
+    "gitconfig",
+  );
+
+/**
  * The Git configuration a coding worker's commands read instead of the
  * owner's: no global ignore or attributes file, which the profile denies.
  * Workers cannot commit, so it names no identity.
  */
 export const CODEX_WORKER_GIT_CONFIG =
   "[core]\n\texcludesFile = /dev/null\n\tattributesFile = /dev/null\n";
-
-/**
- * Where a coding worker's Git and macOS `xcrun` look instead of the owner's
- * home folder and the shared per-user temporary folder, both denied.
- */
-export const codexWorkerToolEnvironment = (
-  grants: CodexWriteGrants,
-): Readonly<Record<string, string>> =>
-  Object.fromEntries([
-    ["GIT_CONFIG_GLOBAL", join(grants.cacheDirectory, "gitconfig")],
-    ["GIT_CONFIG_NOSYSTEM", "1"],
-    ...(grants.platform === "darwin"
-      ? [["xcrun_db", join(grants.cacheDirectory, "xcrun_db")] as const]
-      : []),
-  ]);
 
 /** A gateway Session's own `CODEX_HOME`, kept across resumes. */
 export const codexSessionHomeDirectory = (activation: SessionPaths): string =>
@@ -303,9 +351,6 @@ const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
         }),
     temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
   }),
-  ...(input.profile.access === "write"
-    ? codexWorkerToolEnvironment(input.profile.grants)
-    : {}),
   ...leasedPortsEnvironment(input.leasedPorts ?? []),
   ...input.sessionCredential,
 });

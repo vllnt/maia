@@ -57,6 +57,7 @@ import {
 import {
   CODEX_WORKER_GIT_CONFIG,
   codexSessionCacheDirectory,
+  codexSessionGitConfigFile,
   codexSessionLaunch,
   codexWriteProfileArguments,
 } from "./session-launch.js";
@@ -401,9 +402,7 @@ describe("Codex app-server Session conversation", () => {
         'web_search="disabled"',
       ]),
     );
-    expect(coding[coding.indexOf("default_mode_request_user_input") - 1]).toBe(
-      "--enable",
-    );
+    expect(coding).not.toContain("default_mode_request_user_input");
     expect(coding.join(" ")).not.toContain("maia-read");
   });
 
@@ -411,43 +410,54 @@ describe("Codex app-server Session conversation", () => {
     const { dependencies, harness } = await setup("happy");
     const coding = { ...activation(harness.root), access: "write" as const };
     const cache = codexSessionCacheDirectory(coding);
+    const gitConfigFile = codexSessionGitConfigFile(coding);
+    await mkdir(join(cache, "left-by-a-worker"), { recursive: true });
+    const gitRead = {
+      commonDirectory: "/repo/.git",
+      gitDirectory: "/repo/.git/worktrees/coder",
+    };
     const during = await Effect.runPromise(
       Effect.scoped(
         openCodexConversation({
           activation: coding,
           dependencies,
-          preparation: { gitCommonDirectory: "/repo/.git", skills: [] },
+          preparation: { gitRead, skills: [] },
         }).pipe(
           Effect.andThen(
-            Effect.promise(() => readFile(join(cache, "gitconfig"), "utf8")),
+            Effect.promise(() =>
+              Promise.all([readdir(cache), readFile(gitConfigFile, "utf8")]),
+            ),
           ),
         ),
       ),
     );
-    expect(during).toBe(CODEX_WORKER_GIT_CONFIG);
+    expect(during).toEqual([[], CODEX_WORKER_GIT_CONFIG]);
     await expect(readdir(cache)).rejects.toMatchObject({ code: "ENOENT" });
     const launchText = await readFile(`${harness.log}.launches`, "utf8");
-    const real = launchText
+    const launches = launchText
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line) as { argv: string[]; env: string[] })
-      .at(-1);
-    expect(real?.argv).toContain(
-      codexWriteProfileArguments({
-        cacheDirectory: cache,
-        gitCommonDirectory: "/repo/.git",
-        platform: process.platform,
-      })[3],
+      .map((line) => JSON.parse(line) as { argv: string[]; env: string[] });
+    const grants = {
+      cacheDirectory: cache,
+      gitConfigFile,
+      gitRead,
+      platform: process.platform,
+    };
+    expect(launches.at(-1)?.argv).toEqual(
+      expect.arrayContaining([...codexWriteProfileArguments(grants)]),
     );
-    expect(real?.env).toEqual(
-      expect.arrayContaining([
-        "GIT_CONFIG_GLOBAL",
-        "GIT_CONFIG_NOSYSTEM",
-        ...(process.platform === "darwin" ? ["xcrun_db"] : []),
-      ]),
+    expect(launches.at(-1)?.argv).toContain(
+      `shell_environment_policy.set.GIT_CONFIG_GLOBAL=${JSON.stringify(gitConfigFile)}`,
     );
+    expect(
+      launches.flatMap((launch) =>
+        launch.env.filter((name) => /^(?:GIT_|xcrun_db)/u.test(name)),
+      ),
+    ).toEqual([]);
     const reading = await launchArguments("read");
     expect(reading.join(" ")).not.toContain("cache");
+    expect(reading.join(" ")).not.toContain("shell_environment_policy");
   });
 
   it("ends the Session when Codex starts an MCP server anyway", async () => {
@@ -1160,6 +1170,9 @@ describe("Codex worker approvals", () => {
       "approval_policy={granular={mcp_elicitations=false,request_permissions=false,rules=false,sandbox_approval=false,skill_approval=false}}",
     );
     expect(launch.argv).not.toContain('approval_policy="never"');
+    expect(
+      launch.argv[launch.argv.indexOf("default_mode_request_user_input") - 1],
+    ).toBe("--enable");
   });
 
   it("declines every request of a reading worker without asking anyone", async () => {
@@ -1196,22 +1209,15 @@ describe("Codex worker approvals", () => {
     const outcomes = await Promise.all(
       ["ask-command", "ask-patch"].map(declinedRequest),
     );
-    expect(outcomes).toEqual([
-      expect.objectContaining({
-        held: 0,
-        reply: expect.objectContaining({
-          error: expect.objectContaining({ code: -32_000 }),
-        }),
-        text: "final answer",
+    const declined = {
+      held: 0,
+      reply: expect.objectContaining({
+        error: expect.objectContaining({ code: -32_000 }),
+        id: "server_1",
       }),
-      expect.objectContaining({
-        held: 0,
-        reply: expect.objectContaining({
-          error: expect.objectContaining({ code: -32_000 }),
-        }),
-        text: "final answer",
-      }),
-    ]);
+      text: "final answer",
+    };
+    expect(outcomes).toEqual([declined, declined]);
   });
 
   it("brings a coding worker's question outside Plan mode to a person and the answer back", async () => {
