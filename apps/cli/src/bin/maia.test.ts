@@ -199,10 +199,10 @@ const EFFECT_ENTRY_DELTA = 12;
 // standalone bytes (3,916 left). The scope-first command tree (D-106) gives
 // 434,246 packed and 1,308,087 unpacked bytes, and 5,320 more
 // standalone bytes. The saturation kind, model calls, setup cap and
-// turn_failed attention (D-108) give 1,308,606 unpacked bytes and 212 more
-// standalone bytes (1,456 left).
+// turn_failed attention (D-108) give 1,308,315 unpacked bytes and 324 more
+// standalone bytes (1,344 left).
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 434_246;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_308_606;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_308_315;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -244,9 +244,9 @@ const STANDALONE_CEILING_BYTES = 348 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 354_896;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 355_008;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "4ff9eb56fdd00e3d76b4d1cf5bfc8cae4c3374fe596075c874e7c553354b5696";
+  "06ac3ddb1db60dcf518b01279ba7a7cc6a73b7d93d4f090c3f2f125d2c618274";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
