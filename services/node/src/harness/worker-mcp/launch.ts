@@ -340,8 +340,7 @@ const bypassed = (entries: readonly Checked[], directory: string) =>
     .filter(
       ({ skipped: reason }) =>
         reason === "blocked" || reason === "redirectable",
-    )
-    .map(({ directory: entry }) => entry);
+    );
 
 /** Leads with the install hint and names the first entry Maia could not search. */
 const noMaia = (entries: readonly Checked[], search: Search) => {
@@ -357,6 +356,15 @@ const noMaia = (entries: readonly Checked[], search: Search) => {
   );
 };
 
+/**
+ * macOS system locations such as /System/Cryptexes/App/usr/bin lead the stock
+ * PATH and sit behind system-owned links, so every launch skips them as
+ * redirectable. The operating system alone changes them; skipping one is
+ * routine, not news. A blocked entry there still warns.
+ */
+const routine = ({ directory, skipped: reason }: Checked): boolean =>
+  reason === "redirectable" && directory.startsWith("/System/");
+
 /** Logs PATH entries a later one replaced: their paths, never the environment. */
 const logBypassed = (
   entries: readonly Checked[],
@@ -364,7 +372,9 @@ const logBypassed = (
   found: { readonly directory: string; readonly path: string },
 ) => {
   const skippedEntries = [
-    ...bypassed(entries, found.directory),
+    ...bypassed(entries, found.directory)
+      .filter((entry) => !routine(entry))
+      .map(({ directory }) => directory),
     ...search.blocked,
   ];
   return skippedEntries.length === 0

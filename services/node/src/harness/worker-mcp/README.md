@@ -4,7 +4,7 @@ Resolves the installed `maia` command from the Node's absolute PATH, outside
 the coding Session's writable directories. It follows links one hop at a time
 and checks every directory on the way. Missing, unsearchable and looping
 entries and dangling links count as absent unless the worker or another user
-could create them, and an entry another user could redirect is skipped;
+could create them, and an entry another user could redirect is skipped (a warning names it, except the macOS `/System/` entries every stock PATH carries);
 relative, world-writable and worker-redirectable entries, and a world-writable
 or replaceable `maia` or `node`, refuse the launch with an error that names
 the entry and the fix. Codex and Claude launch it as the

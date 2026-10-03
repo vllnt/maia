@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -378,6 +379,23 @@ it.effect(
         const redirect = yield* refusal(`${via}:${bin}`);
         expect(redirect).toContain(via);
         expect(redirect).toContain("Node's PATH");
+      }),
+    ),
+);
+
+const CRYPTEX_BIN = "/System/Cryptexes/App/usr/bin";
+
+it.effect.skipIf(process.platform !== "darwin" || !existsSync(CRYPTEX_BIN))(
+  "skips the stock macOS system entry ahead of maia without a warning",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, launch } = yield* layout;
+        const { messages, value } = yield* logged(
+          launch(`${CRYPTEX_BIN}:${bin}`),
+        );
+        expect(value.args[3]).toBe(bin);
+        expect(messages).toEqual([]);
       }),
     ),
 );
