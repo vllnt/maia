@@ -4,10 +4,16 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { open, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../../../../storage/schema/index.js";
 import {
   directChildPids,
   execFilePromise,
@@ -20,8 +26,19 @@ import {
   supportsDarwinHost,
   waitFor,
 } from "../../../../testing/darwin-native-host.js";
-import type { RegisteredProcessResourceLaunchRequest } from "../contract/index.js";
-import { checkProcessTreeContainment } from "../tree/index.js";
+import type {
+  ProcessResourceManagerService,
+  RegisteredProcessResourceLaunchRequest,
+} from "../contract/index.js";
+import { withCodexIntegrationAuthorization } from "../index.js";
+import {
+  applyCodexIntegrationAuthorization,
+  createCodexIntegrationPlan,
+  dispatchCodexIntegrationPermit,
+  issueCodexIntegrationPermit,
+  showCodexIntegrationAuthorization,
+  startCodexIntegrationPermit,
+} from "../integration-authorization/index.js";
 
 import {
   encodeProcessHostMessage,
@@ -91,13 +108,105 @@ const killSurvivors = (pids: readonly number[]): void => {
   pids.filter(pidExists).forEach((pid) => process.kill(pid, "SIGKILL"));
 };
 
-const hostGroup = (hostPid: number) =>
-  Effect.runPromise(
-    checkProcessTreeContainment({
+const policy = {
+  adapterVersion: "codex-0.147.0",
+  sandboxPolicyRevision: "sandbox-v1",
+  vouchPolicyRevision: "vouch-v1",
+};
+
+/** A crashed Node's database: one started Codex permit on this host's tree. */
+const at = (millis: number): string =>
+  new Date(Date.now() + millis).toISOString();
+
+const seedStartedPermit = (databasePath: string, hostPid: number): void => {
+  const database = new DatabaseSync(databasePath);
+  configureDatabase(database);
+  applyMigrations(database, LATEST_SCHEMA_VERSION, at(0));
+  createCodexIntegrationPlan(database, {
+    commandId: "command_plan",
+    planId: "plan_crash",
+    recordedAt: at(1),
+    requestDigest: "digest_plan",
+    target: {
+      ...policy,
+      executableIdentity: { device: "1", inode: "2", sizeBytes: "3" },
+      executablePath: "/opt/maia/bin/codex",
+      executableSha256: "a".repeat(64),
+      ownerKinds: ["codex-probe"],
+    },
+  });
+  applyCodexIntegrationAuthorization(database, {
+    commandId: "command_apply",
+    planId: "plan_crash",
+    policy,
+    recordedAt: at(2),
+    requestDigest: "digest_apply",
+  });
+  const { permit } = issueCodexIntegrationPermit(database, {
+    commandId: "command_issue",
+    fenceId: "fence_crash",
+    ownerKind: "codex-probe",
+    policy,
+    recordedAt: at(3),
+    requestDigest: "digest_issue",
+    scopeCommandId: "scope_crash",
+  });
+  const transition = {
+    permitId: permit.id,
+    policy,
+    revision: "1",
+  };
+  dispatchCodexIntegrationPermit(database, {
+    ...transition,
+    commandId: "command_dispatch",
+    recordedAt: at(4),
+    requestDigest: "digest_dispatch",
+  });
+  startCodexIntegrationPermit(database, {
+    ...transition,
+    commandId: "command_start",
+    containmentJson: JSON.stringify({
       kind: "darwin_process_group",
       processGroupId: hostPid,
     }),
+    processTreeId: "process_crash",
+    recordedAt: at(5),
+    requestDigest: "digest_start",
+  });
+  database.close();
+};
+
+const unusedManager: ProcessResourceManagerService = {
+  activeCount: Effect.succeed(0),
+  health: Effect.die("The recovery test launches nothing."),
+  refresh: Effect.void,
+  spawn: () => Effect.die("The recovery test launches nothing."),
+};
+
+/** Starts a Node over that database, as after a restart, with the real check. */
+const recoverAfterCrash = async (name: string, hostPid: number) => {
+  const databasePath = join(fixture.root, `${name}.sqlite`);
+  seedStartedPermit(databasePath, hostPid);
+  await Effect.runPromise(
+    Effect.scoped(
+      withCodexIntegrationAuthorization({
+        databasePath,
+        enabled: true,
+        manager: unusedManager,
+      }),
+    ),
   );
+  const database = new DatabaseSync(databasePath);
+  const permit = database
+    .prepare(
+      "SELECT terminal_reason AS reason FROM integration_authorization_permits",
+    )
+    .get()?.reason;
+  const authorization =
+    showCodexIntegrationAuthorization(database)?.authorization.state;
+  database.close();
+  return { authorization, permit };
+};
 
 describeDarwin("darwin-arm64 host after its Node dies", () => {
   it("ends a cooperative tree, and a descendant that left its group, when its Node dies while another process holds the control pipe", async () => {
@@ -116,14 +225,15 @@ describeDarwin("darwin-arm64 host after its Node dies", () => {
         ...(await Effect.runPromise(readPids(escapedPidFile))),
       );
       expect(pids).toHaveLength(3);
-      await expect(hostGroup(started.hostPid)).resolves.toBe("alive");
 
       await started.killNode();
       // Within the 5-second grace a restarted Node waits on a macOS tree.
       await Effect.runPromise(
         waitFor(() => pids.every((pid) => !pidExists(pid))),
       );
-      await expect(hostGroup(started.hostPid)).resolves.toBe("ended");
+      await expect(
+        recoverAfterCrash("orphaned-cooperative", started.hostPid),
+      ).resolves.toEqual({ authorization: "active", permit: "failed" });
     } finally {
       await started.control.close();
       killSurvivors(pids);
@@ -141,11 +251,15 @@ describeDarwin("darwin-arm64 host after its Node dies", () => {
       await Effect.runPromise(waitFor(() => fileExists(escapedPidFile)));
       pids.push(...(await Effect.runPromise(readPids(escapedPidFile))));
       await started.killNode();
-      // Past the host's 3-second cleanup deadline, after which a host whose
-      // Node is alive reports cleanup_unknown and exits.
-      await Effect.runPromise(Effect.sleep("4500 millis"));
+      // Recovery waits out the 5-second grace, past the host's 3-second
+      // cleanup deadline after which a host whose Node lives gives up.
+      await expect(
+        recoverAfterCrash("orphaned-unproven", started.hostPid),
+      ).resolves.toEqual({
+        authorization: "cleanup_unknown",
+        permit: "cleanup_unknown",
+      });
       expect(pids.every((pid) => pidExists(pid))).toBe(true);
-      await expect(hostGroup(started.hostPid)).resolves.toBe("alive");
     } finally {
       await started.control.close();
       killSurvivors(pids);

@@ -63,7 +63,8 @@ const UPDATE_STARTED_SQL = `UPDATE integration_authorization_permits
   SET state = 'started',
       started_at = ?,
       started_at_ms = ?,
-      process_tree_id = ?
+      process_tree_id = ?,
+      containment_json = ?
   WHERE permit_id = ?`;
 
 const UPDATE_AUTHORIZATION_CLEANUP_UNKNOWN_SQL = `UPDATE integration_authorization_revisions
@@ -88,6 +89,7 @@ const LIST_REVOKING_WORK_SQL = `SELECT
   issued_at_ms AS issuedAtMs,
   owner_kind AS ownerKind,
   permit_id AS permitId,
+  containment_json AS containmentJson,
   process_tree_id AS processTreeId,
   sandbox_policy_revision AS sandboxPolicyRevision,
   scope_command_id AS scopeCommandId,
@@ -118,6 +120,7 @@ const LIST_UNSETTLED_PERMITS_SQL = `SELECT
   issued_at_ms AS issuedAtMs,
   owner_kind AS ownerKind,
   permit_id AS permitId,
+  containment_json AS containmentJson,
   process_tree_id AS processTreeId,
   sandbox_policy_revision AS sandboxPolicyRevision,
   scope_command_id AS scopeCommandId,
@@ -171,6 +174,8 @@ type PermitDispatchInput = CommandInput &
 
 type PermitStartInput = CommandInput &
   IntegrationScope & {
+    /** Where the host keeps the tree; absent, a crash leaves it fenced. */
+    readonly containmentJson?: string;
     readonly permitId: string;
     readonly policy: IntegrationPolicyRevisionSnapshot;
     readonly processTreeId: string;
@@ -729,26 +734,6 @@ const requireDispatchingTimestamp = (permit: PermitRow): number => {
   );
 };
 
-const persistStartedPermit = (
-  database: DatabaseSync,
-  input: {
-    readonly permitId: string;
-    readonly processTreeId: string;
-    readonly recordedAt: string;
-    readonly recordedAtMs: number;
-  },
-): PermitProjection => {
-  database
-    .prepare(UPDATE_STARTED_SQL)
-    .run(
-      input.recordedAt,
-      input.recordedAtMs,
-      input.processTreeId,
-      input.permitId,
-    );
-  return projectPermit(readPermitOrCorrupt(database, input.permitId));
-};
-
 const parseStartContext = (
   database: DatabaseSync,
   input: PermitStartInput,
@@ -769,6 +754,23 @@ const parseStartContext = (
     "The permit start timestamp",
   );
   return { parsed, permit };
+};
+
+const persistStartedPermit = (
+  database: DatabaseSync,
+  context: ReturnType<typeof parseStartContext>,
+  input: PermitStartInput,
+): PermitProjection => {
+  database
+    .prepare(UPDATE_STARTED_SQL)
+    .run(
+      input.recordedAt,
+      context.parsed.recordedAtMs,
+      context.parsed.processTreeId,
+      input.containmentJson ?? nullValue,
+      context.permit.permitId,
+    );
+  return projectPermit(readPermitOrCorrupt(database, context.permit.permitId));
 };
 
 const runStartIntegrationPermit = (
@@ -792,12 +794,7 @@ const runStartIntegrationPermit = (
   }
   return {
     method: "integration.permit.start",
-    permit: persistStartedPermit(database, {
-      permitId: context.permit.permitId,
-      processTreeId: context.parsed.processTreeId,
-      recordedAt: input.recordedAt,
-      recordedAtMs: context.parsed.recordedAtMs,
-    }),
+    permit: persistStartedPermit(database, context, input),
   };
 };
 

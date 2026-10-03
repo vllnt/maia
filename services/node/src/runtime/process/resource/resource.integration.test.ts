@@ -310,6 +310,16 @@ describeDarwin("darwin-arm64 native process host", () => {
       authorization: { state: "active" },
       revokingUnsettledPermits: 0,
     });
+    const permits = new DatabaseSync(authorizationDatabasePath);
+    const recorded = permits
+      .prepare(
+        "SELECT containment_json AS json FROM integration_authorization_permits",
+      )
+      .get()?.json;
+    permits.close();
+    expect(JSON.parse(String(recorded))).toMatchObject({
+      kind: "darwin_process_group",
+    });
   });
 
   it("uses the dynamic Codex authorization target ahead of conflicting static targets", async () => {

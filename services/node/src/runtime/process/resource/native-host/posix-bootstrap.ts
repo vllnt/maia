@@ -2,8 +2,9 @@ import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { lstat } from "node:fs/promises";
 import type { Readable, Writable } from "node:stream";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodeStream from "@effect/platform-node-shared/NodeStream";
-import { Effect, type Scope } from "effect";
+import { Effect, FileSystem, type Scope } from "effect";
 
 import {
   asNodeRuntimeError,
@@ -12,6 +13,7 @@ import {
 } from "../../../errors/index.js";
 import type {
   ProcessLaunchAuthorization,
+  ProcessTreeContainment,
   RegisteredProcessResourceLaunchRequest,
 } from "../contract/index.js";
 import {
@@ -22,6 +24,7 @@ import {
   vendorLaunchAuthorization,
   vendorLaunchIntegrations,
 } from "../launch/index.js";
+import { linuxCgroupParentFromMembership } from "../tree/index.js";
 
 import {
   nativeHostPlatformForTarget,
@@ -294,13 +297,54 @@ const listenHelper = (
     });
   });
 
-const helperTransport = (child: PosixHelper): NativeProcessHostTransport => ({
+/** The Linux helper creates its trees beside its own cgroup. */
+const linuxContainment = (
+  processId: number,
+): Effect.Effect<ProcessTreeContainment | undefined> =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    fileSystem.readFileString(`/proc/${String(processId)}/cgroup`),
+  ).pipe(
+    Effect.map((membership) => {
+      const path = linuxCgroupParentFromMembership(membership);
+      return path === undefined
+        ? undefined
+        : { kind: "linux_cgroup_parent" as const, path };
+    }),
+    Effect.catch(() => Effect.succeed(void 0)),
+    Effect.provide(NodeFileSystem.layer),
+  );
+
+/**
+ * The macOS helper leads its own process group and spawns an ordinary target
+ * into it; a terminal target gets a group of its own, so it records nothing.
+ */
+const helperContainment = (
+  child: PosixHelper,
+  input: VouchedHelperInput,
+): Effect.Effect<ProcessTreeContainment | undefined> => {
+  const processId = child.pid;
+  if (processId === undefined) return Effect.succeed(void 0);
+  if (input.artifact.targetTriple.startsWith("linux-"))
+    return linuxContainment(processId);
+  return Effect.succeed(
+    input.artifact.targetTriple === "darwin-arm64" &&
+      input.request.owner.kind !== "interactive-terminal"
+      ? { kind: "darwin_process_group", processGroupId: processId }
+      : void 0,
+  );
+};
+
+const helperTransport = (
+  child: PosixHelper,
+  input: VouchedHelperInput,
+): NativeProcessHostTransport => ({
   abortHelper: Effect.sync(() => {
     killHelper(child);
   }),
   closeInput: Effect.sync(() => {
     if (!child.stdin.destroyed && !child.stdin.writableEnded) child.stdin.end();
   }),
+  containment: helperContainment(child, input),
   exit: helperExit(child),
   listenSerialized: (accept) => listenHelper(child, accept),
   read: NodeStream.fromReadable({
@@ -414,7 +458,7 @@ const openHelper = Effect.fnUntraced(function* (
       }),
   );
   yield* verifyArtifactBinding(input.artifact);
-  return helperTransport(child);
+  return helperTransport(child, input);
 });
 
 export const makePosixNativeProcessHostBootstrap = (

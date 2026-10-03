@@ -60,6 +60,7 @@ const PERMIT_SELECT_SQL = `SELECT
   issued_at_ms AS issuedAtMs,
   owner_kind AS ownerKind,
   permit_id AS permitId,
+  containment_json AS containmentJson,
   process_tree_id AS processTreeId,
   sandbox_policy_revision AS sandboxPolicyRevision,
   scope_command_id AS scopeCommandId,

@@ -43,10 +43,11 @@ import {
   issueIntegrationPermit,
   startCodexIntegrationPermit,
 } from "./integration-authorization/index.js";
-import {
-  type CrashContainment,
-  withCodexIntegrationAuthorization,
-} from "./integration-authorization-manager.js";
+import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
+import type {
+  ProcessTreeContainmentCheck,
+  ProcessTreeContainmentChecker,
+} from "./tree/index.js";
 
 const roots: string[] = [];
 
@@ -147,9 +148,41 @@ type AuthorizedCall = {
   readonly request: ProcessResourceLaunchRequest;
 };
 
+const darwinTree = {
+  kind: "darwin_process_group",
+  processGroupId: 4242,
+} as const;
+
+const linuxTree = {
+  kind: "linux_cgroup_parent",
+  path: "/user.slice/user-1000.slice/maia.service",
+} as const;
+
+/** Answers each check with the next scripted result, then repeats the last. */
+const scriptedChecks = (
+  results: readonly ProcessTreeContainmentCheck[],
+): Effect.Effect<{
+  readonly checked: Ref.Ref<readonly unknown[]>;
+  readonly checker: ProcessTreeContainmentChecker;
+}> =>
+  Effect.gen(function* () {
+    const remaining = yield* Ref.make(results);
+    const checked = yield* Ref.make<readonly unknown[]>([]);
+    const checker: ProcessTreeContainmentChecker = (containment) =>
+      Ref.update(checked, (current) => [...current, containment]).pipe(
+        Effect.andThen(
+          Ref.modify(remaining, (current) => [
+            current[0] ?? "unknown",
+            current.length > 1 ? current.slice(1) : current,
+          ]),
+        ),
+      );
+    return { checked, checker };
+  });
+
 const createWrappedManager = Effect.fn("CodexAuthManagerTest.wrap")(function* (
   databasePath: string,
-  crashContainment?: CrashContainment,
+  checkContainment?: ProcessTreeContainmentChecker,
 ) {
   const authorizedCalls = yield* Ref.make<readonly AuthorizedCall[]>([]);
   const plainCalls = yield* Ref.make<readonly ProcessResourceLaunchRequest[]>(
@@ -187,7 +220,7 @@ const createWrappedManager = Effect.fn("CodexAuthManagerTest.wrap")(function* (
       ),
   };
   const wrapped = yield* withCodexIntegrationAuthorization({
-    ...(crashContainment === undefined ? {} : { crashContainment }),
+    ...(checkContainment === undefined ? {} : { checkContainment }),
     databasePath,
     enabled: true,
     manager,
@@ -242,6 +275,7 @@ const seedAuthorization = (
 const seedPermit = (
   databasePath: string,
   state: "dispatching" | "issued" | "started",
+  containmentJson?: string,
 ): { readonly permitId: string; readonly revision: string } => {
   seedAuthorization(databasePath);
   const database = new DatabaseSync(databasePath);
@@ -278,6 +312,7 @@ const seedPermit = (
   if (state === "started") {
     startCodexIntegrationPermit(database, {
       commandId: "command_start_seed",
+      ...(containmentJson === undefined ? {} : { containmentJson }),
       permitId: issued.permit.id,
       policy: {
         adapterVersion: "codex-0.147.0",
@@ -809,9 +844,10 @@ describe("codex integration authorization manager", () => {
     const burst = (number: number, settle: boolean) =>
       Effect.scoped(
         Effect.gen(function* () {
+          const { checker } = yield* scriptedChecks(["ended"]);
           const { authorizedCalls, wrapped } = yield* createWrappedManager(
             databasePath,
-            { graceMillis: 0 },
+            checker,
           );
           yield* Effect.all(
             Array.from({ length: 8 }, (_, index) =>
@@ -831,6 +867,7 @@ describe("codex integration authorization manager", () => {
               Effect.result(
                 authorization.onPreparedToStart(
                   `process_burst_${String(number)}_${String(index)}`,
+                  { ...darwinTree, processGroupId: 5000 + index },
                 ),
               ),
             ),
@@ -883,8 +920,8 @@ describe("codex integration authorization manager", () => {
         unsettled: 0,
       })),
     );
-    // The Node dies with eight running trees; where the kernel ends them,
-    // the next one recovers them.
+    // The Node dies with eight running trees; their hosts end them, and the
+    // next Node proves it from the recorded process groups.
     await expect(Effect.runPromise(burst(4, false))).resolves.toEqual({
       launches: 8,
       started: 8,
@@ -954,18 +991,79 @@ describe("codex integration authorization manager", () => {
     expect(readAuthorizationState(databasePath)).toBe("active");
   });
 
-  it("recovers started permits as failed after the host's grace where the kernel ends a crashed tree", async () => {
+  it("records where a started tree lives with its permit", async () => {
     const databasePath = await createDatabasePath();
-    const { permitId } = seedPermit(databasePath, "started");
+    seedAuthorization(databasePath);
+    const permitId = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { authorizedCalls, wrapped } =
+            yield* createWrappedManager(databasePath);
+          yield* wrapped.spawn(baseRequest());
+          const authorization = (yield* Ref.get(authorizedCalls))[0]
+            ?.authorization?.codex;
+          if (authorization === undefined) {
+            throw new Error("expected codex authorization");
+          }
+          yield* authorization.onPreparedToStart("process_recorded", linuxTree);
+          return authorization.permitId;
+        }),
+      ),
+    );
+    const database = new DatabaseSync(databasePath);
+    const row = database
+      .prepare(
+        "SELECT containment_json AS value FROM integration_authorization_permits WHERE permit_id = ?",
+      )
+      .get(permitId);
+    database.close();
+    expect(JSON.parse(String(row?.value))).toEqual(linuxTree);
+  });
+
+  it("settles a started permit as failed at once when its recorded tree has ended", async () => {
+    const databasePath = await createDatabasePath();
+    const { permitId } = seedPermit(
+      databasePath,
+      "started",
+      JSON.stringify(darwinTree),
+    );
+    const checked = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const scripted = yield* scriptedChecks(["ended"]);
+          yield* createWrappedManager(databasePath, scripted.checker);
+          return yield* Ref.get(scripted.checked);
+        }),
+      ).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(checked).toEqual([darwinTree]);
+    expect(readPermitTerminal(databasePath, permitId)).toEqual({
+      reason: "failed",
+      state: "terminal",
+    });
+    expect(readAuthorizationState(databasePath)).toBe("active");
+  });
+
+  it("waits while the previous host is still ending its tree, then settles failed", async () => {
+    const databasePath = await createDatabasePath();
+    const { permitId } = seedPermit(
+      databasePath,
+      "started",
+      JSON.stringify(linuxTree),
+    );
     const observed = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
+          const scripted = yield* scriptedChecks([
+            ...Array.from({ length: 79 }, () => "alive" as const),
+            "ended",
+          ]);
           const recovery = yield* Effect.forkChild(
-            createWrappedManager(databasePath, { graceMillis: 8000 }),
+            createWrappedManager(databasePath, scripted.checker),
           );
-          yield* TestClock.adjust("7999 millis");
+          yield* TestClock.adjust("7800 millis");
           const early = readPermitTerminal(databasePath, permitId);
-          yield* TestClock.adjust("8 seconds");
+          yield* TestClock.adjust("200 millis");
           yield* Fiber.join(recovery);
           return { early, late: readPermitTerminal(databasePath, permitId) };
         }),
@@ -974,6 +1072,85 @@ describe("codex integration authorization manager", () => {
     expect(observed.early.state).not.toBe("terminal");
     expect(observed.late).toEqual({ reason: "failed", state: "terminal" });
     expect(readAuthorizationState(databasePath)).toBe("active");
+  });
+
+  it("keeps a started permit fenced when part of its tree outlives the host's grace", async () => {
+    const databasePath = await createDatabasePath();
+    const { permitId } = seedPermit(
+      databasePath,
+      "started",
+      JSON.stringify(darwinTree),
+    );
+    const observed = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const scripted = yield* scriptedChecks(["alive"]);
+          const recovery = yield* Effect.forkChild(
+            createWrappedManager(databasePath, scripted.checker),
+          );
+          yield* TestClock.adjust("4900 millis");
+          const early = readPermitTerminal(databasePath, permitId);
+          yield* TestClock.adjust("100 millis");
+          yield* Fiber.join(recovery);
+          return { early, late: readPermitTerminal(databasePath, permitId) };
+        }),
+      ).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(observed.early.state).not.toBe("terminal");
+    expect(observed.late).toEqual({
+      reason: "cleanup_unknown",
+      state: "terminal",
+    });
+    expect(readAuthorizationState(databasePath)).toBe("cleanup_unknown");
+  });
+
+  it("keeps a started permit fenced when its tree cannot be checked", async () => {
+    const databasePath = await createDatabasePath();
+    const { permitId } = seedPermit(
+      databasePath,
+      "started",
+      JSON.stringify(linuxTree),
+    );
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const scripted = yield* scriptedChecks(["unknown"]);
+          const recovery = yield* Effect.forkChild(
+            createWrappedManager(databasePath, scripted.checker),
+          );
+          yield* TestClock.adjust("8 seconds");
+          yield* Fiber.join(recovery);
+        }),
+      ).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(readPermitTerminal(databasePath, permitId)).toEqual({
+      reason: "cleanup_unknown",
+      state: "terminal",
+    });
+    expect(readAuthorizationState(databasePath)).toBe("cleanup_unknown");
+  });
+
+  it("keeps a started permit fenced when its stored record is not one Maia wrote", async () => {
+    const databasePath = await createDatabasePath();
+    const { permitId } = seedPermit(
+      databasePath,
+      "started",
+      JSON.stringify({ kind: "darwin_process_group", processGroupId: 1 }),
+    );
+    const checked = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const scripted = yield* scriptedChecks(["ended"]);
+          yield* createWrappedManager(databasePath, scripted.checker);
+          return yield* Ref.get(scripted.checked);
+        }),
+      ),
+    );
+    expect(checked).toEqual([]);
+    expect(readPermitTerminal(databasePath, permitId)).toEqual({
+      reason: "cleanup_unknown",
+      state: "terminal",
+    });
   });
 
   it("keeps a started permit fenced as cleanup_unknown where nothing proves its tree ended", async () => {

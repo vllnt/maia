@@ -9,3 +9,4 @@ export {
   migrationFiftySixSql,
   runtimeFailureColumnsSql,
 } from "./v056.js";
+export { migrationFiftySevenSql } from "./v057.js";

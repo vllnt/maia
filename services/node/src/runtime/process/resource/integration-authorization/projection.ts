@@ -33,6 +33,9 @@ export const projectAuthorization = (
 export const projectPermit = (permit: PermitRow): PermitProjection => ({
   adapterVersion: permit.adapterVersion,
   authorizationRevision: permit.authorizationRevision.toString(),
+  ...(permit.containmentJson === null
+    ? {}
+    : { containmentJson: permit.containmentJson }),
   dispatchingAt: permit.dispatchingAt ?? undefined,
   executableSha256: permit.executableSha256,
   expiresAt: permit.expiresAt,

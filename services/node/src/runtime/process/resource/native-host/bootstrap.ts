@@ -3,6 +3,7 @@ import type { Effect, Scope, Stream } from "effect";
 import type { NodeRuntimeError } from "../../../errors/index.js";
 import type {
   ProcessLaunchAuthorization,
+  ProcessTreeContainment,
   RegisteredProcessResourceLaunchRequest,
 } from "../contract/index.js";
 
@@ -20,6 +21,12 @@ export type NativeProcessHostHelperExit = {
 export type NativeProcessHostTransport = {
   readonly abortHelper: Effect.Effect<void>;
   readonly closeInput: Effect.Effect<void>;
+  /**
+   * Where the helper keeps its tree, read after PREPARED for the launch
+   * permit, so a Node that restarts after a crash can prove the tree ended.
+   * A record, not a handle: nothing signals through it.
+   */
+  readonly containment?: Effect.Effect<ProcessTreeContainment | undefined>;
   readonly exit: Effect.Effect<NativeProcessHostHelperExit, NodeRuntimeError>;
   /**
    * Platform transports may expose their already-serialized byte callback to

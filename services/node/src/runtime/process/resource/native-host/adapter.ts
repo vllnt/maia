@@ -34,6 +34,7 @@ import { NativeProcessHostConnection } from "./connection.js";
 import type {
   NativeProcessHostAdapterService,
   NativeProcessHostLaunch,
+  NativeProcessHostPrepared,
   NativeProcessHostProcess,
 } from "./contract.js";
 import { makeNativeProcessHostOutput } from "./output.js";
@@ -60,6 +61,7 @@ type NativeProcessHostAdapterRuntime = {
 type PreparedConnection = {
   readonly connection: NativeProcessHostConnection;
   readonly permit: NativeProcessHostAdmission;
+  readonly transport: NativeProcessHostTransport;
 };
 
 type ConnectionBuildInput = {
@@ -283,7 +285,7 @@ const prepareConnection = Effect.fnUntraced(function* (
   const reader = yield* FiberSet.run(runtime.fibers, connection.runReader);
   yield* Effect.addFinalizer(() => Fiber.interrupt(reader));
   yield* Effect.addFinalizer(() => connection.scopeCleanup);
-  return { connection, permit };
+  return { connection, permit, transport };
 });
 
 const sendLaunch = (
@@ -295,16 +297,29 @@ const sendLaunch = (
     type: processHostMessageType.launch,
   });
 
+/** Adds where the helper keeps the tree, when its bootstrap can say. */
+const withContainment = (
+  prepared: NativeProcessHostPrepared,
+  transport: NativeProcessHostTransport,
+): Effect.Effect<NativeProcessHostPrepared> =>
+  transport.containment === undefined
+    ? Effect.succeed(prepared)
+    : Effect.map(transport.containment, (containment) =>
+        containment === undefined ? prepared : { ...prepared, containment },
+      );
+
 const dispatchRegistered = Effect.fn("NativeProcessHostAdapter.dispatch")(
   function* (
     preparedConnection: PreparedConnection,
     input: NativeProcessHostLaunch,
   ): Effect.fn.Return<NativeProcessHostProcess, NodeRuntimeError> {
-    const { connection, permit } = preparedConnection;
+    const { connection, permit, transport } = preparedConnection;
     yield* permit.fence;
     yield* sendLaunch(connection, input);
     const prepared = yield* launchDeadline(connection.prepared, "preparation");
-    const registration = yield* input.registerPrepared(prepared);
+    const registration = yield* input.registerPrepared(
+      yield* withContainment(prepared, transport),
+    );
     if (!validTreeId(registration.treeId)) {
       return yield* Effect.fail(
         adapterError(

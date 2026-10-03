@@ -1148,6 +1148,7 @@ type NativeLaunchInput = {
 
 const authorizePreparedEntry = Effect.fnUntraced(function* (
   entry: NativeManagerEntry,
+  prepared: NativeProcessHostPrepared,
 ) {
   const managedPi = entry.authorization?.managedPi;
   if (managedPi !== undefined) {
@@ -1163,7 +1164,7 @@ const authorizePreparedEntry = Effect.fnUntraced(function* (
   const authorization = lifecycleAuthorization(entry.authorization);
   if (authorization === undefined) return;
   const started = yield* Effect.result(
-    authorization.onPreparedToStart(entry.treeId),
+    authorization.onPreparedToStart(entry.treeId, prepared.containment),
   );
   if (started._tag === "Failure") yield* Effect.fail(started.failure);
 });
@@ -1180,7 +1181,7 @@ const registerNativePrepared = (
     }
     const entry = yield* registerPreparedEntry({ ...input, prepared });
     yield* Ref.set(input.registered, Option.some(entry));
-    yield* authorizePreparedEntry(entry);
+    yield* authorizePreparedEntry(entry, prepared);
     return { treeId: entry.treeId };
   }).pipe(Effect.uninterruptible);
 

@@ -7,6 +7,7 @@ import type {
   ManagedTerminalControl,
   ProcessCleanupOutcome,
   ProcessLaunchAuthorization,
+  ProcessTreeContainment,
   RegisteredProcessResourceLaunchRequest,
 } from "../contract/index.js";
 
@@ -18,6 +19,8 @@ import type {
 
 export type NativeProcessHostPrepared = {
   readonly capabilityBitmap: bigint;
+  /** Where the host keeps the tree, when its bootstrap can say. */
+  readonly containment?: ProcessTreeContainment;
   readonly selectedTier: RegisteredProcessResourceLaunchRequest["selectedTier"];
   readonly targetTriple: ProcessHostTargetTriple;
 };

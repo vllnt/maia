@@ -67,6 +67,7 @@ import {
   migrationFiftyFiveSql,
   migrationFiftyFourSql,
   migrationFiftyOneSql,
+  migrationFiftySevenSql,
   migrationFiftySixSql,
   migrationFiftySql,
   migrationFiftyThreeSql,
@@ -1053,6 +1054,12 @@ const migrations: readonly Migration[] = [
     name: "runtime-failure-details",
     sql: migrationFiftySixSql,
     version: 56,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftySevenSql),
+    name: "permit-containment",
+    sql: migrationFiftySevenSql,
+    version: 57,
   },
 ];
 

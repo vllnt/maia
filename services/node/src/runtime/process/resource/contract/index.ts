@@ -26,6 +26,7 @@ export {
   type ProcessResourceSource,
   type ProcessStreamLimits,
   type ProcessTerminationReason,
+  type ProcessTreeContainment,
   type ProcessTreeSnapshot,
   type RegisteredProcessResourceLaunchRequest,
   type ResourceUnavailableReason,

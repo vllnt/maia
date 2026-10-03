@@ -1,4 +1,11 @@
 export {
+  checkProcessTreeContainment,
+  decodeProcessTreeContainment,
+  linuxCgroupParentFromMembership,
+  type ProcessTreeContainmentCheck,
+  type ProcessTreeContainmentChecker,
+} from "./containment.js";
+export {
   OwnedProcessTreeTermination,
   type ProcessGroupKill,
 } from "./owned-tree.js";

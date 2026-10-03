@@ -27,6 +27,7 @@ import {
   processResourceManagerRevokeIntegrationAuthorization,
   processResourceManagerRevokePiRpcAuthorization,
   type ProcessResourceManagerService,
+  type ProcessTreeContainment,
   type VendorLaunchAuthorization,
 } from "./contract/index.js";
 import {
@@ -45,6 +46,11 @@ import {
   vendorLaunchAuthorizationGrant,
   vendorLaunchIntegrations,
 } from "./launch/index.js";
+import {
+  checkProcessTreeContainment,
+  decodeProcessTreeContainment,
+  type ProcessTreeContainmentChecker,
+} from "./tree/index.js";
 
 type VendorLaunchOwner = {
   readonly commandId: string;
@@ -306,16 +312,25 @@ const dispatchPermit = Effect.fn("VendorAuth.dispatchPermit")(function* (
   });
 });
 
-const startPermitInput = (
-  input: PermitTransitionInput & { readonly processTreeId: string },
-) => ({
+type PermitStartInput = PermitTransitionInput & {
+  readonly containment?: ProcessTreeContainment;
+  readonly processTreeId: string;
+};
+
+const startPermitInput = (input: PermitStartInput) => ({
   commandId: commandIdFor("start", `${input.permitId}:${input.processTreeId}`),
+  ...(input.containment === undefined
+    ? {}
+    : { containmentJson: JSON.stringify(input.containment) }),
   integration: input.integration,
   permitId: input.permitId,
   policy: input.policy,
   processTreeId: input.processTreeId,
   recordedAt: nowIso(),
   requestDigest: requestDigestFor({
+    ...(input.containment === undefined
+      ? {}
+      : { containment: input.containment }),
     permitId: input.permitId,
     phase: "start",
     policy: input.policy,
@@ -327,7 +342,7 @@ const startPermitInput = (
 
 const startPermit = Effect.fn("VendorAuth.startPermit")(function* (
   database: DatabaseSync,
-  input: PermitTransitionInput & { readonly processTreeId: string },
+  input: PermitStartInput,
 ) {
   const requestInput = startPermitInput(input);
   const result = yield* Effect.try({
@@ -386,22 +401,24 @@ const issuedRecoveryReason = (expiresAt: string): "expired" | "failed" =>
   Date.parse(nowIso()) >= Date.parse(expiresAt) ? "expired" : "failed";
 
 /**
- * How a crashed Node's process trees end. Present: the kernel ends a tree
- * when its process host dies (a Linux cgroup, a Windows job), at the latest
- * after the host's grace and cleanup window. Absent: nothing proves the tree
- * ended (macOS, where a host that died with the Node leaves its target
- * running).
+ * The longest a previous host takes to end its tree once its Node died, by
+ * where it kept it: the macOS host notices within 100 ms (its parent changes
+ * or its control pipe closes), gives SIGTERM 1 second and then kills; the
+ * Linux host's cleanup and its reaper's drain take at most 8 seconds.
  */
-export type CrashContainment = {
-  /** The previous host's termination grace plus its cleanup window. */
-  readonly graceMillis: number;
-};
+const containmentGraceMillis = {
+  ["darwin_process_group"]: 5000,
+  ["linux_cgroup_parent"]: 8000,
+} as const satisfies Record<ProcessTreeContainment["kind"], number>;
+
+const CONTAINMENT_POLL_MILLIS = 100;
 
 type RecoveryScope = {
-  readonly containment?: { readonly graceUntilMillis: number };
+  readonly checkContainment: ProcessTreeContainmentChecker;
   readonly database: DatabaseSync;
   readonly integration: VendorIntegration;
   readonly revision: string;
+  readonly startedAtMillis: number;
 };
 
 const recoverIssuedPermit = (
@@ -442,35 +459,64 @@ const ensureRecoverySetMatches = (
         ),
       );
 
-/** A started permit's tree ended once the previous host's grace passed. */
-const afterGrace = (containment: { readonly graceUntilMillis: number }) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    Effect.sleep(Math.max(0, containment.graceUntilMillis - now)),
+/**
+ * Checks the recorded tree until it has ended or the previous host's grace
+ * has passed, counted from this Node's start: a host may still be ending it.
+ */
+const treeEndedWithinGrace = (
+  check: Effect.Effect<"alive" | "ended" | "unknown">,
+  deadlineMillis: number,
+): Effect.Effect<boolean> =>
+  Effect.flatMap(check, (result) =>
+    result === "ended"
+      ? Effect.succeed(true)
+      : Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          now >= deadlineMillis
+            ? Effect.succeed(false)
+            : Effect.sleep(
+                Math.min(CONTAINMENT_POLL_MILLIS, deadlineMillis - now),
+              ).pipe(
+                Effect.andThen(treeEndedWithinGrace(check, deadlineMillis)),
+              ),
+        ),
   );
 
 /**
  * Recovery runs once, when the Node starts and owns no process tree yet. A
  * dispatching permit never reached START, so its suspended process never ran
- * and it settles as failed. A started permit's tree has ended where the
- * kernel guarantees it, once the previous host's grace has passed; elsewhere
- * it stays fenced as cleanup_unknown for a person to inspect and remove.
+ * and it settles as failed. A started permit settles as failed when the
+ * record of where its host kept the tree proves that tree ended; no record,
+ * a survivor or a check that cannot decide keeps it fenced as
+ * cleanup_unknown for a person to inspect and remove.
  */
 const recoverPermit = (
-  { containment, database, integration, revision }: RecoveryScope,
+  scope: RecoveryScope,
   permit: {
+    readonly containmentJson?: string;
     readonly expiresAt: string;
     readonly id: string;
     readonly state: string;
   },
 ) => {
   const settle = (reason: "cleanup_unknown" | "failed") =>
-    settlePermit(database, { integration, permitId: permit.id, reason });
+    settlePermit(scope.database, {
+      integration: scope.integration,
+      permitId: permit.id,
+      reason,
+    });
   if (permit.state === "dispatching") return settle("failed");
-  if (permit.state !== "started")
-    return recoverIssuedPermit({ database, integration, revision }, permit);
-  return containment === undefined
-    ? settle("cleanup_unknown")
-    : afterGrace(containment).pipe(Effect.andThen(settle("failed")));
+  if (permit.state !== "started") return recoverIssuedPermit(scope, permit);
+  const containment =
+    permit.containmentJson === undefined
+      ? undefined
+      : decodeProcessTreeContainment(permit.containmentJson);
+  if (containment === undefined) return settle("cleanup_unknown");
+  return treeEndedWithinGrace(
+    scope.checkContainment(containment),
+    scope.startedAtMillis + containmentGraceMillis[containment.kind],
+  ).pipe(
+    Effect.flatMap((ended) => settle(ended ? "failed" : "cleanup_unknown")),
+  );
 };
 
 const recoverIntegrationPermits = Effect.fn(
@@ -478,7 +524,7 @@ const recoverIntegrationPermits = Effect.fn(
 )(function* (
   database: DatabaseSync,
   integration: VendorIntegration,
-  containment: RecoveryScope["containment"],
+  recovery: Pick<RecoveryScope, "checkContainment" | "startedAtMillis">,
 ): Effect.fn.Return<void, NodeRuntimeError> {
   const shown = yield* showAuthorization(database, integration);
   if (shown === undefined) return;
@@ -486,7 +532,7 @@ const recoverIntegrationPermits = Effect.fn(
     shown.activeUnsettledPermits + shown.revokingUnsettledPermits;
   if (unsettledCount === 0) return;
   const scope: RecoveryScope = {
-    ...(containment === undefined ? {} : { containment }),
+    ...recovery,
     database,
     integration,
     revision: shown.authorization.revision,
@@ -500,12 +546,12 @@ const recoverIntegrationPermits = Effect.fn(
 });
 
 const recoverUnsettledPermits =
-  (containment: RecoveryScope["containment"]) =>
+  (recovery: Pick<RecoveryScope, "checkContainment" | "startedAtMillis">) =>
   (database: DatabaseSync): Effect.Effect<void, NodeRuntimeError> =>
     Effect.forEach(
       vendorLaunchIntegrations,
       (integration) =>
-        recoverIntegrationPermits(database, integration, containment),
+        recoverIntegrationPermits(database, integration, recovery),
       { concurrency: 1, discard: true },
     );
 
@@ -547,9 +593,14 @@ const settleLaunchPermit = (
     }),
   );
 
-const startLaunchPermit = (input: LaunchPermitContext, processTreeId: string) =>
+const startLaunchPermit = (
+  input: LaunchPermitContext,
+  processTreeId: string,
+  containment?: ProcessTreeContainment,
+) =>
   runLifecycleOperation(input.runtime, (database) =>
     startPermit(database, {
+      ...(containment === undefined ? {} : { containment }),
       integration: input.integration,
       permitId: input.permit.id,
       policy: input.policy,
@@ -565,7 +616,8 @@ const launchPermitCallbacks = (
   "onLaunchFailed" | "onPreparedToStart" | "onTreeSettled"
 > => ({
   onLaunchFailed: (reason) => settleLaunchPermit(input, reason),
-  onPreparedToStart: (processTreeId) => startLaunchPermit(input, processTreeId),
+  onPreparedToStart: (processTreeId, containment) =>
+    startLaunchPermit(input, processTreeId, containment),
   onTreeSettled: (reason) => settleLaunchPermit(input, reason),
 });
 
@@ -754,7 +806,7 @@ const authorizationManagerService = (
 const withVendorIntegrationDatabase = Effect.fn(
   "VendorAuth.withIntegrationDatabase",
 )(function* (input: {
-  readonly crashContainment?: CrashContainment;
+  readonly checkContainment: ProcessTreeContainmentChecker;
   readonly databasePath: string;
   readonly manager: ProcessResourceManagerService;
 }) {
@@ -763,16 +815,13 @@ const withVendorIntegrationDatabase = Effect.fn(
     lifecycleFence: yield* Ref.make(false),
     semaphore: yield* Semaphore.make(1),
   };
-  const startedAt = yield* Clock.currentTimeMillis;
+  const startedAtMillis = yield* Clock.currentTimeMillis;
   yield* withSerializedDatabase(
     runtime,
-    recoverUnsettledPermits(
-      input.crashContainment === undefined
-        ? undefined
-        : {
-            graceUntilMillis: startedAt + input.crashContainment.graceMillis,
-          },
-    ),
+    recoverUnsettledPermits({
+      checkContainment: input.checkContainment,
+      startedAtMillis,
+    }),
   );
   return authorizationManagerService(input.manager, runtime);
 });
@@ -782,8 +831,8 @@ const withVendorIntegrationDatabase = Effect.fn(
  * active integration authorization and a single-dispatch durable permit.
  */
 export const withVendorIntegrationAuthorization = (input: {
-  /** Absent: a crash's started permits stay fenced as cleanup_unknown. */
-  readonly crashContainment?: CrashContainment;
+  /** Checks a recorded tree after a crash; tests supply a deterministic one. */
+  readonly checkContainment?: ProcessTreeContainmentChecker;
   readonly databasePath: string;
   readonly enabled: boolean;
   readonly manager: ProcessResourceManagerService;
@@ -794,9 +843,7 @@ export const withVendorIntegrationAuthorization = (input: {
 > =>
   input.enabled
     ? withVendorIntegrationDatabase({
-        ...(input.crashContainment === undefined
-          ? {}
-          : { crashContainment: input.crashContainment }),
+        checkContainment: input.checkContainment ?? checkProcessTreeContainment,
         databasePath: input.databasePath,
         manager: input.manager,
       })

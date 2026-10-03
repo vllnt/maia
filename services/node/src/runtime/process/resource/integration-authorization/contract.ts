@@ -145,6 +145,7 @@ export type PermitTerminalReason =
 export type PermitRow = {
   readonly adapterVersion: string;
   readonly authorizationRevision: number;
+  readonly containmentJson: null | string;
   readonly dispatchingAt: null | string;
   readonly dispatchingAtMs: null | number;
   readonly executableSha256: string;
@@ -237,6 +238,8 @@ export type AuthorizationProjection = {
 export type PermitProjection = {
   readonly adapterVersion: string;
   readonly authorizationRevision: string;
+  /** Where the host keeps a started tree, as its manager recorded it. */
+  readonly containmentJson?: string;
   readonly dispatchingAt?: string;
   readonly executableSha256: string;
   readonly expiresAt: string;

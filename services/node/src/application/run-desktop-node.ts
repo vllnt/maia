@@ -857,17 +857,6 @@ const codexAuthorizationEnabled = (input: RuntimeInput): boolean =>
   (process.env.MAIA_NODE_TEST_MODE === "1" &&
     process.env.MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION === "1");
 
-/**
- * Where the kernel ends a crashed Node's process trees: a Linux host's
- * target dies with it and its cgroup cleanup and reaper drain take at most 8
- * seconds; a Windows job ends with its last handle. macOS has no such
- * guarantee, so its started permits stay fenced after a crash.
- */
-const crashContainment = (platform: NodeJS.Platform) =>
-  platform === "linux" || platform === "win32"
-    ? { crashContainment: { graceMillis: 8000 } }
-    : {};
-
 const acquireAuthorizedProcessResources = Effect.fn(
   "DesktopNode.acquireAuthorizedProcessResources",
 )(function* (
@@ -882,7 +871,6 @@ const acquireAuthorizedProcessResources = Effect.fn(
   Scope.Scope
 > {
   const manager = yield* withCodexIntegrationAuthorization({
-    ...crashContainment(process.platform),
     databasePath: input.paths.databasePath,
     enabled: codexAuthorizationEnabled(input),
     manager: baseManager,

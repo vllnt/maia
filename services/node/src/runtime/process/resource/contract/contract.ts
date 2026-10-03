@@ -307,6 +307,29 @@ export type ProcessVouchTargetExpectation = {
   readonly vouchPolicyRevision: string;
 };
 
+/**
+ * Where a process host keeps one tree, recorded with its launch permit before
+ * START, so a Node that restarts after a crash can check that the tree ended.
+ *
+ * - `darwin_process_group`: the macOS host leads its own process group and
+ *   spawns its target into it. The group exists while any member lives, and
+ *   the kernel never hands a live group's ID to a new process, so an empty
+ *   group proves the host and every member that stayed in it ended.
+ * - `linux_cgroup_parent`: the Linux host creates each tree's cgroup
+ *   (`maia-tree-*`) beside its own; a cgroup reports `populated 0` once no
+ *   process in it or below it lives, whatever process group it joined.
+ */
+export type ProcessTreeContainment =
+  | {
+      readonly kind: "darwin_process_group";
+      readonly processGroupId: number;
+    }
+  | {
+      readonly kind: "linux_cgroup_parent";
+      /** The parent's path inside cgroupfs, as /proc/PID/cgroup reports it. */
+      readonly path: string;
+    };
+
 /** Launch authority for one vouched vendor CLI binary (Codex, Claude Code). */
 export type VendorLaunchAuthorization = {
   readonly authorizationRevision: string;
@@ -314,8 +337,10 @@ export type VendorLaunchAuthorization = {
   readonly onLaunchFailed: (
     reason: "cleanup_unknown" | "failed",
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Records `started`, with where the host keeps the tree when it says. */
   readonly onPreparedToStart: (
     processTreeId: string,
+    containment?: ProcessTreeContainment,
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly onTreeSettled: (
     reason: "cleanup_unknown" | "completed" | "failed" | "revoked_after_start",
@@ -369,6 +394,7 @@ export type PiRpcLaunchAuthorization = {
   /** Durable authorization and the full composite identity revalidate here. */
   readonly onPreparedToStart: (
     processTreeId: string,
+    containment?: ProcessTreeContainment,
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly onTreeSettled: (
     reason: "cleanup_unknown" | "completed" | "failed" | "revoked_after_start",
