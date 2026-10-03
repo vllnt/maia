@@ -351,8 +351,14 @@ void test("reaches a remote Node only through the system ssh with the SDK's opti
 
 void test("starts only the configured maia-node and never installs a service", () => {
   const lifecycle = readTauriSource("src/node_lifecycle.rs");
+  // Exclude subprocess fixtures behind Rust's test configuration.
+  const testBoundary = lifecycle.indexOf(
+    "#[cfg(all(test, unix))]\nmod tests {",
+  );
+  assert.notEqual(testBoundary, -1);
+  const production = lifecycle.slice(0, testBoundary);
   assert.deepEqual(
-    [...lifecycle.matchAll(/Command::new\(([^)]*)\)/gu)].map(
+    [...production.matchAll(/Command::new\(([^)]*)\)/gu)].map(
       (match) => match[1],
     ),
     ["executable"],
