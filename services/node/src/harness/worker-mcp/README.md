@@ -5,8 +5,8 @@ the coding Session's writable directories. Missing entries and dangling links
 count as absent unless the worker or another user could create them; relative,
 world-writable and worker-writable entries refuse the launch with an error
 that names the entry and the fix. Codex and Claude launch it as the
-reserved `maia_worker` server, in a neutral cwd, with `mcp --worker` and the
-Session environment. The role table owns tool exposure; this scope grants no
+reserved `maia_worker` server, in a neutral cwd, with PATH pinned to the
+checked directories, `mcp --worker` and the Session environment. The role table owns tool exposure; this scope grants no
 authority and never serializes a credential into configuration or argv.
 
 Tests use temporary files and check credential requirements, trusted command

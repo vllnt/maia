@@ -202,15 +202,18 @@ the vendor launches the server outside its tool sandbox, keeping sandbox
 filesystem and network restrictions unchanged.
 
 - The Node resolves `maia` on its absolute PATH. It walks each entry the way
-  exec would and skips entries that do not exist or are not directories, and
-  reads a dangling `maia` or `node` link as absent, unless the worker or
-  another user could create the missing path. It refuses relative and
-  world-writable entries, paths in the worker's checkout or private temp
-  directory, and a `node` interpreter there now or through a dangling link.
-  Each refusal names the PATH entry or file and the fix. A fixed `/bin/sh` command
-  changes to `/` before executing the resolved CLI with `mcp --worker`;
-  this prevents the development shim from selecting a worker checkout.
-  Arguments are positional data, never shell source.
+  exec would and skips entries that do not exist or are not directories. A
+  dangling `maia` link counts as absent; a dangling `node` link counts as
+  absent unless the worker or another user could create its target. It
+  refuses relative and world-writable entries, missing entries someone else
+  could create, paths in the worker's checkout or private temp directory, and
+  a `maia` or `node` in a directory the worker or another user can write.
+  Each refusal names the PATH entry or file and the fix. A fixed `/bin/sh`
+  command changes to `/`, sets PATH to the canonical directories it checked,
+  so the CLI's env-node shebang searches only those whatever PATH the vendor
+  passes on, and executes the resolved CLI with `mcp --worker`; this also
+  prevents the development shim from selecting a worker checkout. Arguments
+  are positional data, never shell source.
 - Codex gets `-c mcp_servers.maia_worker={command=...,args=...,env_vars=...,
 enabled=true,required=true,enabled_tools=[...]}`. Only the two Session
   variable names appear in that config. Discovery gets no credential or

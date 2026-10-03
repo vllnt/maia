@@ -1,4 +1,4 @@
-import { delimiter, isAbsolute, join, relative } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
@@ -29,13 +29,14 @@ export type WorkerMcpLaunch = {
 };
 const RESTART = "and restart the Node";
 
-const refused = (problem: string, fix: string, path: string) =>
+/** The path comes before the fix, so the 256-byte failure message keeps it. */
+const refused = (problem: string, path: string, fix: string) =>
   makeNodeRuntimeError(
     "configuration_invalid",
-    `Worker MCP refuses ${problem}; ${fix} ${RESTART}: ${path}`,
+    `Worker MCP refuses ${problem}: ${path}. ${fix} ${RESTART}.`,
   );
 
-const FROM_PATH = "remove it from the Node's PATH";
+const FROM_PATH = "Remove it from the Node's PATH";
 
 /** Names the path Maia could not inspect; refusals pass through unchanged. */
 const inspectionFailure =
@@ -45,13 +46,13 @@ const inspectionFailure =
     if (error._tag === "TooManyLinks")
       return refused(
         "a path with too many symbolic links",
-        FROM_PATH,
         error.path,
+        FROM_PATH,
       );
     return refused(
       `a path it cannot inspect (${error.reason._tag})`,
-      `fix its permissions or ${FROM_PATH}`,
       path,
+      "Fix its permissions or remove it from the Node's PATH",
     );
   };
 
@@ -90,14 +91,14 @@ const launchDirectories = (input: LaunchInput) =>
           `Worker MCP needs a Node PATH of at most 128 entries; shorten it ${RESTART}.`,
         ),
       );
-    // A relative entry names the worker's cwd, which the worker controls.
+    // A relative entry follows each process's cwd, the vendor's included.
     const relativeEntry = directories.find((path) => !isAbsolute(path));
     if (relativeEntry !== undefined)
       return yield* Effect.fail(
         refused(
           "a relative PATH entry",
-          FROM_PATH,
           JSON.stringify(relativeEntry),
+          FROM_PATH,
         ),
       );
     return directories;
@@ -109,7 +110,7 @@ type Trust = { readonly roots: readonly string[] };
 const workerWritable = (trust: Trust, path: string): boolean =>
   trust.roots.some((root) => !outside(root, path));
 
-/** Someone other than the Node's owner could create a missing name in `parent`. */
+/** Someone other than the Node's owner could create or replace a name in `parent`. */
 const creatable = (trust: Trust, parent: string) =>
   Effect.gen(function* () {
     if (workerWritable(trust, parent)) return true;
@@ -125,15 +126,13 @@ const trustedInterpreter = (directory: string, trust: Trust) =>
   Effect.gen(function* () {
     const file = join(directory, "node");
     const location = yield* locate(file);
-    const unsafe = location.exists
-      ? workerWritable(trust, location.path)
-      : yield* creatable(trust, location.parent);
-    if (unsafe)
+    const holder = location.exists ? dirname(location.path) : location.parent;
+    if (yield* creatable(trust, holder))
       return yield* Effect.fail(
         refused(
           "a node interpreter the coding Session or another user can write",
-          `remove the link or ${FROM_PATH}`,
           file,
+          "Remove the link or its directory from the Node's PATH",
         ),
       );
   }).pipe(Effect.mapError(inspectionFailure(join(directory, "node"))));
@@ -145,8 +144,8 @@ const existingEntry = (directory: string, path: string, trust: Trust) =>
       return yield* Effect.fail(
         refused(
           "a PATH entry the coding Session can write",
-          FROM_PATH,
           directory,
+          FROM_PATH,
         ),
       );
     const files = yield* FileSystem.FileSystem;
@@ -156,8 +155,8 @@ const existingEntry = (directory: string, path: string, trust: Trust) =>
       return yield* Effect.fail(
         refused(
           "a world-writable PATH entry",
-          `${FROM_PATH} or run chmod o-w on it`,
           directory,
+          `${FROM_PATH} or run chmod o-w on it`,
         ),
       );
     yield* trustedInterpreter(path, trust);
@@ -177,8 +176,8 @@ const trustedEntry = (directory: string, trust: Trust) =>
       return yield* Effect.fail(
         refused(
           "a missing PATH entry the coding Session or another user could create",
-          FROM_PATH,
           directory,
+          FROM_PATH,
         ),
       );
     return Option.none<string>();
@@ -245,29 +244,32 @@ const resolveCommand = Effect.fn("WorkerMcp.resolveCommand")(function* (
         `Worker MCP found no maia on the Node's PATH; install the Maia CLI into a PATH directory ${RESTART}.`,
       ),
     );
-  if (workerWritable(trust, command.value))
+  if (yield* creatable(trust, dirname(command.value)))
     return yield* Effect.fail(
       refused(
-        "a maia the coding Session can write",
-        "install the Maia CLI outside the worktree",
+        "a maia the coding Session or another user can write",
         command.value,
+        "Install the Maia CLI in a directory only its owner can write",
       ),
     );
-  return command.value;
+  return { command: command.value, directories };
 });
 
 /**
  * Resolve the installed CLI before entering the worker cwd. The fixed shell
- * changes to / and execs it so a development launcher cannot select code
- * from the worker's checkout. The shell never interprets input as source.
+ * changes to /, sets PATH to the directories Maia checked and execs the CLI.
+ * Whatever PATH the vendor passes on, the CLI's env-node shebang searches the
+ * checked directories, and a development launcher cannot select code from
+ * the worker's checkout. The shell never interprets input as source.
  */
 export const prepareWorkerMcp = (input: LaunchInput) =>
   resolveCommand(input).pipe(
-    Effect.map((command): WorkerMcpLaunch => ({
+    Effect.map(({ command, directories }): WorkerMcpLaunch => ({
       args: [
         "-c",
-        'cd / && exec "$@"',
+        'cd / && PATH="$1" && export PATH && shift && exec "$@"',
         "maia-worker-mcp",
+        directories.join(delimiter),
         command,
         "mcp",
         "--worker",

@@ -500,8 +500,13 @@ describe("Claude Code Session conversation", () => {
       [WORKER_MCP_SERVER]: {
         args: [
           "-c",
-          'cd / && exec "$@"',
+          'cd / && PATH="$1" && export PATH && shift && exec "$@"',
           "maia-worker-mcp",
+          [
+            mcpBinDirectory,
+            await realpath("/usr/bin"),
+            await realpath("/bin"),
+          ].join(":"),
           fileURLToPath(
             new URL(
               "../../../../../apps/cli/dist/bin/maia.mjs",

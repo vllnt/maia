@@ -40,7 +40,7 @@ const layout = Effect.gen(function* () {
       return error.message;
     });
   const commandOf = (path: string) =>
-    Effect.map(launch(path), (resolved) => resolved.args[3]);
+    Effect.map(launch(path), (resolved) => resolved.args[4]);
   return {
     bin,
     commandOf,
@@ -66,8 +66,9 @@ it.effect(
         expect(yield* launch(bin)).toEqual({
           args: [
             "-c",
-            'cd / && exec "$@"',
+            'cd / && PATH="$1" && export PATH && shift && exec "$@"',
             "maia-worker-mcp",
+            bin,
             join(bin, "maia"),
             "mcp",
             "--worker",
@@ -105,33 +106,41 @@ it.effect(
 );
 
 it.effect(
-  "skips missing PATH entries and dangling links nobody else can redirect",
+  "skips missing PATH entries and dangling links nobody else can redirect, and pins the checked PATH",
   () =>
     withFiles(
       Effect.gen(function* () {
-        const { bin, commandOf, files, root } = yield* layout;
+        const { bin, files, launch, root } = yield* layout;
         const other = join(root, "other");
         yield* files.makeDirectory(other);
         // The owner's dangling links: their targets sit in a private directory.
         yield* files.symlink(join(root, "gone", "node"), join(other, "node"));
         yield* files.symlink(join(root, "gone", "maia"), join(other, "maia"));
+        const relativeLinks = join(root, "relative");
+        yield* files.makeDirectory(relativeLinks);
+        yield* files.symlink("../gone/node", join(relativeLinks, "node"));
         // A directory named maia cannot run either.
         const shadow = join(root, "shadow");
         yield* files.makeDirectory(join(shadow, "maia"), { recursive: true });
-        expect(
-          yield* commandOf(
-            [
-              join(root, "missing", "bin"),
-              // Stock macOS login PATH entries that often do not exist.
-              "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin",
-              "/pkg/env/global/bin",
-              other,
-              shadow,
-              join(bin, "maia"),
-              bin,
-            ].join(":"),
-          ),
-        ).toBe(join(bin, "maia"));
+        const resolved = yield* launch(
+          [
+            join(root, "missing", "bin"),
+            // Stock macOS login PATH entries that often do not exist.
+            "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin",
+            "/pkg/env/global/bin",
+            other,
+            relativeLinks,
+            shadow,
+            join(bin, "maia"),
+            // The worktree's parent: the worker cannot write it.
+            root,
+            bin,
+          ].join(":"),
+        );
+        expect(resolved.args.slice(3, 5)).toEqual([
+          [other, relativeLinks, shadow, root, bin].join(":"),
+          join(bin, "maia"),
+        ]);
       }),
     ),
 );
@@ -155,8 +164,34 @@ it.effect(
           join(bin, "node"),
         );
         expect(yield* refusal(bin)).toContain(join(bin, "node"));
+        yield* files.remove(join(bin, "node"));
+        yield* files.symlink("../worktree/node", join(bin, "node"));
+        expect(yield* refusal(bin)).toContain(join(bin, "node"));
       }),
     ),
+);
+
+it.effect("refuses a node or maia another user can replace or plant", () =>
+  withFiles(
+    Effect.gen(function* () {
+      const { bin, files, refusal, root } = yield* layout;
+      const shared = join(root, "shared");
+      yield* files.makeDirectory(shared);
+      yield* files.chmod(shared, 0o777);
+      yield* files.symlink(join(shared, "node"), join(bin, "node"));
+      expect(yield* refusal(bin)).toContain(join(bin, "node"));
+      yield* files.writeFileString(join(shared, "node"), "shared code");
+      expect(yield* refusal(bin)).toContain(join(bin, "node"));
+      yield* files.remove(join(bin, "node"));
+      const linked = join(root, "linked-bin");
+      yield* files.makeDirectory(linked);
+      yield* files.writeFileString(join(shared, "maia"), "#!/bin/sh\n");
+      yield* files.symlink(join(shared, "maia"), join(linked, "maia"));
+      expect(yield* refusal(`${linked}:${bin}`)).toContain(
+        join(shared, "maia"),
+      );
+    }),
+  ),
 );
 
 it.effect(
