@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import {
   type CockpitState,
@@ -12,7 +12,6 @@ import { Effect } from "effect";
 
 import { Button, ScrollSurface } from "../../../ui/atoms";
 import { space } from "../../../ui/theme";
-import { useDensity } from "../../shell";
 
 import { AccountsSection, NodeSection, Note, Section } from "./accounts";
 import {
@@ -108,24 +107,26 @@ function FirstSession({
 }
 
 /**
- * First-run onboarding in the work panel: Node, accounts, existing sessions
- * and Projects, then the New Session sheet. It renders the client-core
- * onboarding service and starts its steps; it decides nothing.
+ * First-run onboarding: this computer and the first Session, then accounts
+ * and imports. It renders the client-core onboarding service and starts its
+ * steps; it decides nothing. `layout` places the two parts in a page
+ * template: the steps scroll, the summary and its action stay in view.
  */
 export function OnboardingPanel({
   cockpit,
   controls,
+  layout,
   node,
   onNewSession,
 }: {
   readonly cockpit: CockpitState;
   readonly controls: OnboardingControls;
+  readonly layout: (steps: ReactNode, summary: ReactNode) => ReactNode;
   readonly node?: NodeView;
   readonly onNewSession: () => void;
 }) {
   const { run, state } = controls;
   const picks = useImport(run);
-  const wide = useDensity() === "wide";
   useEffect(() => {
     if (state?.accounts.status === "idle")
       run((onboarding) =>
@@ -133,44 +134,26 @@ export function OnboardingPanel({
       );
   }, [run, state?.accounts.status]);
   if (state === undefined) return null;
-  const nodeSection = (
-    <NodeSection cockpit={cockpit} {...(node === undefined ? {} : { node })} />
-  );
-  const accounts = (
-    <AccountsSection
-      onRefresh={() => {
-        run((onboarding) => Effect.as(onboarding.refreshAccounts, true));
-      }}
-      state={state}
-    />
-  );
-  const imports = (
-    <ImportSection
-      actions={picks.actions}
-      selection={picks.selection}
-      state={state}
-    />
-  );
-  const first = <FirstSession cockpit={cockpit} onNewSession={onNewSession} />;
-  if (!wide)
-    return (
-      <ScrollSurface contentContainerStyle={COLUMN}>
-        {nodeSection}
-        {accounts}
-        {imports}
-        {first}
-      </ScrollSurface>
-    );
-  return (
-    <View flex={1} flexDirection="row" gap="$space6" minHeight={0}>
-      <ScrollSurface contentContainerStyle={COLUMN} flex={1}>
-        {accounts}
-        {imports}
-      </ScrollSurface>
-      <View flexBasis="38%" flexShrink={1} gap="$space6" minWidth={0}>
-        {nodeSection}
-        {first}
-      </View>
-    </View>
+  return layout(
+    <ScrollSurface contentContainerStyle={COLUMN} flex={1}>
+      <AccountsSection
+        onRefresh={() => {
+          run((onboarding) => Effect.as(onboarding.refreshAccounts, true));
+        }}
+        state={state}
+      />
+      <ImportSection
+        actions={picks.actions}
+        selection={picks.selection}
+        state={state}
+      />
+    </ScrollSurface>,
+    <View gap="$space6">
+      <NodeSection
+        cockpit={cockpit}
+        {...(node === undefined ? {} : { node })}
+      />
+      <FirstSession cockpit={cockpit} onNewSession={onNewSession} />
+    </View>,
   );
 }

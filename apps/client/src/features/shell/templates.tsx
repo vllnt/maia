@@ -84,7 +84,8 @@ export function ListTemplate({
           {list}
           {aside === undefined ? undefined : (
             <View
-              flexBasis="38%"
+              flexBasis={balanced ? undefined : "38%"}
+              flexGrow={balanced ? 1 : 0}
               flexShrink={1}
               maxWidth={COLUMNS.aside}
               minWidth={0}

@@ -42,7 +42,7 @@ function ProjectRows({
     ...(selected === undefined ? {} : { id: selected }),
   });
   return (
-    <View gap="$space2" padding="$space1">
+    <View gap="$space2" paddingVertical="$space1">
       {projects.map((project) => {
         const status = projectStatus(project);
         return (

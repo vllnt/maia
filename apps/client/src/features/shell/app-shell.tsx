@@ -57,6 +57,43 @@ export type AppShellProps = {
   readonly titleAccessory?: ReactNode;
 };
 
+/** The page title and its accessory; phones stack them. */
+function Title({
+  accessory,
+  compact,
+  title,
+}: {
+  readonly accessory?: ReactNode;
+  readonly compact: boolean;
+  readonly title?: string;
+}) {
+  return (
+    <View
+      alignItems={compact ? "flex-start" : "center"}
+      flexDirection={compact ? "column" : "row"}
+      flexShrink={1}
+      gap={compact ? "$space1" : "$space3"}
+      minWidth={0}
+    >
+      {title === undefined ? undefined : (
+        <Heading
+          color="$foreground"
+          flexShrink={1}
+          fontSize="$body"
+          fontWeight="600"
+          level={1}
+          numberOfLines={1}
+        >
+          {title}
+        </Heading>
+      )}
+      {accessory === undefined ? undefined : (
+        <View flexShrink={0}>{accessory}</View>
+      )}
+    </View>
+  );
+}
+
 /**
  * The application frame from the Pencil core frames: a header with the
  * scope (or back) and the page title on the left and actions on the right,
@@ -90,21 +127,11 @@ export function AppShell({
         <HeaderRow paddingHorizontal={gutter}>
           <HeaderSide flexShrink={1} minWidth={0}>
             {leading}
-            {showTitle ? (
-              <Heading
-                color="$foreground"
-                flexShrink={1}
-                fontSize="$body"
-                fontWeight="600"
-                level={1}
-                numberOfLines={1}
-              >
-                {title}
-              </Heading>
-            ) : undefined}
-            {titleAccessory === undefined ? undefined : (
-              <View flexShrink={0}>{titleAccessory}</View>
-            )}
+            <Title
+              accessory={titleAccessory}
+              compact={density === "compact"}
+              {...(showTitle ? { title } : {})}
+            />
           </HeaderSide>
           <View flex={1} />
           <HeaderSide>{actions}</HeaderSide>
