@@ -143,6 +143,7 @@ export function PagedSessions(props: Props) {
       : { previousPage: page.previousPage }),
     ...(projectId === undefined ? {} : { projectId }),
     route,
+    sessionRows: true,
   });
   return (
     <>

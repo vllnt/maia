@@ -114,6 +114,7 @@ export function GroupedSessions({
     ids,
     ...(projectId === undefined ? {} : { projectId }),
     route,
+    sessionRows: true,
   });
   return (
     <ListTemplate aside={<SessionStatistics overview={whole} />}>

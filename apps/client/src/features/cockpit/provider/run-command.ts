@@ -20,7 +20,7 @@ export type PageKeys = {
   readonly filterRef?: RefObject<InputFieldHandle | null>;
   readonly ids: readonly string[];
   readonly nextPage?: () => void;
-  /** Opens a row by ID; Sessions open their route when absent. */
+  /** Opens a row by ID; Session rows open their route when absent. */
   readonly open?: (id: string) => void;
   readonly previousPage?: () => void;
   /** The Project new Sessions default to on this page. */
@@ -29,6 +29,8 @@ export type PageKeys = {
   readonly route: AppRoute;
   /** The Session the page shows. */
   readonly sessionId?: string;
+  /** Set when `ids` are Session IDs, which Session commands act on. */
+  readonly sessionRows?: true;
 };
 
 export type CommandTargets = {
@@ -51,6 +53,15 @@ const VIEWS = new Map<CommandId, AppRoute>([
   ["view.portfolio", { name: "sessions" }],
 ]);
 
+/** The selected row, when the open page shows it. */
+const shownSelection = ({
+  keys,
+  selectedId,
+}: Pick<CommandTargets, "keys" | "selectedId">): string | undefined =>
+  selectedId !== undefined && keys.ids.includes(selectedId)
+    ? selectedId
+    : undefined;
+
 /**
  * Whether a command can do anything now. The launcher hides the rest and
  * a key for them keeps its browser default.
@@ -59,11 +70,14 @@ export const commandAvailable = (
   targets: Pick<CommandTargets, "keys" | "selectedId">,
   command: CommandId,
 ): boolean => {
-  const { keys, selectedId } = targets;
+  const { keys } = targets;
   const onSession = keys.sessionId !== undefined;
+  const selected = shownSelection(targets) !== undefined;
+  const sessionRow = selected && keys.sessionRows === true;
   const rules: Partial<Record<CommandId, boolean>> = {
     ["attention.next"]: !onSession && keys.ids.length > 0,
-    ["attention.open"]: !onSession && selectedId !== undefined,
+    ["attention.open"]:
+      !onSession && (sessionRow || (selected && keys.open !== undefined)),
     ["attention.previous"]: !onSession && keys.ids.length > 0,
     ["composer.send"]: onSession,
     ["detail.close"]: keys.route.name !== "home",
@@ -73,7 +87,7 @@ export const commandAvailable = (
     ["overlay.close"]: false,
     ["page.next"]: keys.nextPage !== undefined,
     ["page.previous"]: keys.previousPage !== undefined,
-    ["session.stop"]: onSession || selectedId !== undefined,
+    ["session.stop"]: onSession || sessionRow,
     ["turn.interrupt"]: onSession,
     ["turn.wait"]: onSession,
   };
@@ -111,11 +125,13 @@ const COMPOSER = new Set<CommandId>([
 
 type Move = (targets: CommandTargets) => void;
 
-const openSelected: Move = ({ keys, navigate, selectedId }) => {
+const openSelected: Move = (targets) => {
+  const { keys, navigate } = targets;
+  const selectedId = shownSelection(targets);
   if (selectedId === undefined) return;
-  if (keys.open === undefined)
+  if (keys.open !== undefined) keys.open(selectedId);
+  else if (keys.sessionRows === true)
     navigate.go({ name: "session", sessionId: selectedId });
-  else keys.open(selectedId);
 };
 
 const focusSearch: Move = ({ keys, navigate }) => {
