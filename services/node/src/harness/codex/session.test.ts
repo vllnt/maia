@@ -20,6 +20,7 @@ import {
   Effect,
   Fiber,
   FileSystem,
+  Queue,
   Redacted,
   Schedule,
   Semaphore,
@@ -870,6 +871,45 @@ describe("Codex reconnecting to an unreachable provider", () => {
           message: "Codex could not reach the model provider.",
         });
         yield* untilReceived(harness.log, "turn/interrupt");
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  effectIt.effect(
+    "bounds the window from the first retry after progress and names a 429",
+    () =>
+      Effect.gen(function* () {
+        const { dependencies, harness } = yield* Effect.promise(() =>
+          setup("retry-progress-retry"),
+        );
+        const retries = yield* Queue.unbounded<true>();
+        const conversation = yield* openCodexConversation({
+          activation: activation(harness.root),
+          dependencies,
+          items: {
+            itemCompleted: constVoid,
+            itemDelta: constVoid,
+            itemStarted: ({ item }) => {
+              if (item.kind === "error") Queue.offerUnsafe(retries, true);
+            },
+          },
+        });
+        const run = yield* conversation.prompt({
+          message: "work",
+          requestId: "codex.turn.window",
+          turnId: "turn_01",
+        });
+        const settled = yield* Effect.forkChild(failureOf(run));
+        yield* Queue.take(retries);
+        yield* Queue.take(retries);
+        yield* TestClock.adjust("30 seconds");
+        const failure = yield* Fiber.join(settled);
+
+        expect(failure.failure).toEqual({
+          code: "rate_limited",
+          message:
+            "The model provider is limiting the request rate (HTTP 429).",
+        });
       }).pipe(Effect.scoped),
     30_000,
   );

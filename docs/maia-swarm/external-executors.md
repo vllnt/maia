@@ -107,13 +107,15 @@ no subscription and records no usage or limit window.
   unknown outcome. Maia also gives up on a turn Codex still runs: at once
   when Codex retries a credential its structured error class says the
   provider refused (HTTP 401 or 403, or `unauthorized`), and 30 seconds after
-  a Codex retry notice when no other record of the turn arrived meanwhile (a
-  request held for a person counts as progress; a retry after progress starts
-  a new window). Maia then interrupts the turn and waits up to 10 seconds: if
-  Codex confirms, the turn fails with `authentication_failed` or
-  `connection_failed` (or completes, if Codex finished it); otherwise it is
-  `outcome-unknown` with the same reason, and the Session's Codex may still be
-  working on that turn while the next one starts
+  the first Codex retry notice since the turn last progressed (a request held
+  for a person counts as progress; any record of the turn ends the window,
+  and the next retry starts a new one). Maia then interrupts the turn and
+  waits up to 10 seconds: if Codex confirms, the turn fails with
+  `authentication_failed`, or with the class Codex kept retrying
+  (`rate_limited` for a 429, `provider_unavailable` for a 5xx,
+  `connection_failed` otherwise), or completes, if Codex finished it;
+  otherwise it is `outcome-unknown` with the same reason, and the Session's
+  Codex may still be working on that turn while the next one starts
   ([decision](../decisions.md#d-090)).
   A provider that never answers and draws no retry notice has no such bound:
   `session observe` reports the turn stalled and `turn interrupt` ends it.

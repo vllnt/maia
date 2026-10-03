@@ -75,6 +75,10 @@ process.stdin.on("data", (chunk) => {
       } else if (mode === "retry-ask") {
         fail(lostRetry, true);
         send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
+      } else if (mode === "retry-progress-retry") {
+        fail(lostRetry, true);
+        send({ method: "item/agentMessage/delta", params: { ...ids, delta: "partial" } });
+        fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: 429 } }, message: "Reconnecting... 2/5" }, true);
       } else if (mode === "reconnect") {
         fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, true);
         fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, true);

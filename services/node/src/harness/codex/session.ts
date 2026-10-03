@@ -234,12 +234,13 @@ type TurnState = {
   ended: boolean;
   /** The failure Codex reported before it ended the turn. */
   failure?: FailureDetail;
-  /** What Codex said last: a retry, or progress on the turn. */
-  lastEvent: "progress" | "retry";
   lastText: string;
   limited: boolean;
-  progress: number;
-  /** Done once Codex reports its first retry of this turn. */
+  /** Done when the running retry window ends because the turn progressed. */
+  progressed: Deferred.Deferred<void>;
+  /** Codex retried since the turn last progressed. */
+  retried: boolean;
+  /** Done at the first retry after progress: a retry window starts. */
   retrying: Deferred.Deferred<void>;
   turnId?: string;
 };
@@ -308,14 +309,18 @@ const observeCodexError = (state: TurnState, parameters: unknown): void => {
     Deferred.doneUnsafe(state.declared, Effect.succeed(reported.failure));
     return;
   }
-  state.lastEvent = "retry";
+  if (state.retried) return;
+  state.retried = true;
   Deferred.doneUnsafe(state.retrying, Effect.void);
 };
 
-/** A person's pending answer, like any record, is progress on the turn. */
+/** Progress ends the running retry window; the next retry starts a new one. */
 const markProgress = (state: TurnState): void => {
-  state.progress += 1;
-  state.lastEvent = "progress";
+  if (!state.retried) return;
+  state.retried = false;
+  Deferred.doneUnsafe(state.progressed, Effect.void);
+  state.progressed = Deferred.makeUnsafe();
+  state.retrying = Deferred.makeUnsafe();
 };
 
 const observeTurnRecord = (
@@ -342,8 +347,16 @@ const observeTurnRecord = (
   return;
 };
 
-const connectionLost = (state: TurnState): FailureDetail =>
-  state.failure?.code === "connection_failed"
+/** The failure classes Codex keeps retrying: a lost connection, a 429 or a 5xx. */
+const RETRIED_FAILURES: ReadonlySet<string> = new Set([
+  "connection_failed",
+  "provider_unavailable",
+  "rate_limited",
+]);
+
+/** Why Codex kept retrying: its last retried class, or a lost connection. */
+const retriedFailure = (state: TurnState): FailureDetail =>
+  state.failure !== undefined && RETRIED_FAILURES.has(state.failure.code)
     ? state.failure
     : {
         code: "connection_failed",
@@ -351,26 +364,23 @@ const connectionLost = (state: TurnState): FailureDetail =>
       };
 
 /**
- * Declares the turn failed once Codex has spent a whole retry window
- * retrying with no progress; progress after a retry waits for the next retry.
+ * Declares the turn failed once a whole retry window passed from the first
+ * retry after the turn last progressed; progress ends the window at once.
  */
 const retryDeadline = (state: TurnState): Effect.Effect<FailureDetail> =>
-  Deferred.await(state.retrying).pipe(
-    Effect.andThen(
-      Effect.suspend(() => {
-        const progress = state.progress;
-        return Effect.sleep(RETRY_WINDOW).pipe(
-          Effect.andThen(
-            Effect.suspend(() => {
-              if (state.progress === progress && state.lastEvent === "retry")
-                return Effect.succeed(connectionLost(state));
-              if (state.lastEvent === "progress")
-                state.retrying = Deferred.makeUnsafe();
-              return retryDeadline(state);
-            }),
-          ),
-        );
-      }),
+  Effect.suspend(() => {
+    const { progressed, retrying } = state;
+    return Deferred.await(retrying).pipe(
+      Effect.andThen(
+        Effect.raceFirst(
+          Effect.sleep(RETRY_WINDOW).pipe(Effect.as(true)),
+          Deferred.await(progressed).pipe(Effect.as(false)),
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.flatMap((expired) =>
+      expired ? Effect.sync(() => retriedFailure(state)) : retryDeadline(state),
     ),
   );
 
@@ -513,10 +523,10 @@ type PromptInput = {
 const freshTurnState = (): TurnState => ({
   declared: Deferred.makeUnsafe(),
   ended: false,
-  lastEvent: "progress",
   lastText: "",
   limited: false,
-  progress: 0,
+  progressed: Deferred.makeUnsafe(),
+  retried: false,
   retrying: Deferred.makeUnsafe(),
 });
 
