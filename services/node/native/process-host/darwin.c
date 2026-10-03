@@ -107,6 +107,9 @@ typedef struct {
   uint32_t terminal_input_byte_length;
   uint8_t terminal_input_sha256[MAIA_NONCE_BYTES];
   bool kill_sent;
+  /* The Node that started this host; another parent means the Node died. */
+  pid_t parent;
+  bool parent_lost;
   const char *prepare_diagnostic;
   bool has_attachment;
   uint8_t attachment_credential[MAIA_INVOCATION_ATTACHMENT_BYTES];
@@ -1513,29 +1516,46 @@ static void maia_observe_target_exit(maia_host *host) {
   }
 }
 
+/*
+ * Once the Node is gone nobody can record a cleanup Maia could not prove, and
+ * a restarted Node treats this host's process group as the tree. So the host
+ * keeps killing every member it knows and stays alive until it proves the
+ * tree ended; a host that lingers keeps the group, and so the fence, alive.
+ */
+static bool maia_keeps_killing(const maia_host *host, size_t members) {
+  return host->parent_lost && members > 0U &&
+         ((host->phase == MAIA_PHASE_TERMINATING && host->kill_sent) ||
+          (host->phase == MAIA_PHASE_FINISHING && host->containment_lost));
+}
+
 static void maia_evaluate_cleanup(maia_host *host, uint64_t now) {
   size_t members = maia_observe_members(host);
   if (host->containment_lost && !host->terminal_sent) {
     (void)maia_queue_failure(host, 1U, 1U, "containment_lost");
     maia_terminate(host);
   }
-  if (host->phase == MAIA_PHASE_TERMINATING && members > 0U &&
-      !host->kill_sent && now >= host->kill_deadline_milliseconds) {
-    maia_signal_running_members(host, SIGKILL);
-    host->kill_sent = true;
-    members = maia_observe_members(host);
+  if ((host->phase == MAIA_PHASE_TERMINATING && members > 0U &&
+       !host->kill_sent) ||
+      maia_keeps_killing(host, members)) {
+    if (now >= host->kill_deadline_milliseconds) {
+      maia_signal_running_members(host, SIGKILL);
+      host->kill_sent = true;
+      host->kill_deadline_milliseconds = now + MAIA_TERM_GRACE_MILLISECONDS;
+      members = maia_observe_members(host);
+    }
   }
   if (host->phase == MAIA_PHASE_TERMINATING && members == 0U &&
       host->terminal_master < 0 && host->target_stdout < 0 &&
       host->target_stderr < 0 &&
-      host->terminal_sent && !host->cleanup_sent) {
+      host->terminal_sent && !host->cleanup_sent &&
+      !(host->parent_lost && host->containment_lost)) {
     if (host->terminal_close_pending && !host->containment_lost &&
         maia_known_descendant_tier(host) &&
         maia_queue_terminal_close_ack(host) != 0) {
       host->containment_lost = true;
     }
     (void)maia_queue_cleanup(host, !host->containment_lost);
-  } else if (host->phase == MAIA_PHASE_TERMINATING &&
+  } else if (host->phase == MAIA_PHASE_TERMINATING && !host->parent_lost &&
              now >= host->cleanup_deadline_milliseconds &&
              !host->cleanup_sent) {
     host->containment_lost = true;
@@ -1694,6 +1714,21 @@ static int maia_event_loop(maia_host *host) {
         host->phase = MAIA_PHASE_RUNNING;
       }
     }
+    if (!host->parent_lost && getppid() != host->parent) {
+      /*
+       * The Node died, even if another process still holds its pipes: take
+       * no more control frames, send nothing, and end the tree.
+       */
+      host->parent_lost = true;
+      control_eof = true;
+      output_eof = true;
+      if (host->target > 0 && host->phase != MAIA_PHASE_FINISHING &&
+          host->phase != MAIA_PHASE_TERMINATING) {
+        maia_terminate(host);
+      } else if (host->target <= 0 && host->phase != MAIA_PHASE_TERMINATING) {
+        host->phase = MAIA_PHASE_FINISHING;
+      }
+    }
     maia_observe_target_exit(host);
     const uint64_t now = maia_monotonic_milliseconds();
     if (host->phase == MAIA_PHASE_RUNNING) {
@@ -1713,7 +1748,8 @@ static int maia_event_loop(maia_host *host) {
     }
     maia_evaluate_cleanup(host, now);
     if (host->phase == MAIA_PHASE_FINISHING &&
-        (output_eof || maia_queue_empty(&host->outbound))) {
+        (output_eof || maia_queue_empty(&host->outbound)) &&
+        !(host->parent_lost && host->containment_lost)) {
       return host->containment_lost ? 2 : 0;
     }
   }
@@ -1745,6 +1781,8 @@ static int maia_prepare_helper(maia_host *host) {
   host->target_stdout = -1;
   host->target_stderr = -1;
   host->helper_started_milliseconds = maia_monotonic_milliseconds();
+  /* Started by a parent that already died: launchd adopted it. */
+  host->parent = getppid() == 1 ? 0 : getppid();
   if (signal(SIGPIPE, SIG_IGN) == SIG_ERR ||
       signal(SIGTERM, SIG_IGN) == SIG_ERR ||
       signal(SIGINT, SIG_IGN) == SIG_ERR ||
