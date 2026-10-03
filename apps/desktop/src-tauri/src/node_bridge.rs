@@ -591,7 +591,17 @@ async fn request_node(
     if requires_native_confirmation(method, risk) {
         let parameters = &envelope["payload"]["parameters"];
         let preview = confirmations.remembered_preview(parameters);
-        let prompt = confirmation_prompt(method, risk, parameters, preview.as_ref());
+        let mut prompt = confirmation_prompt(method, risk, parameters, preview.as_ref());
+        if method == "approval.respond" {
+            // A person decides only on a request this renderer read from the Node.
+            let request = confirmations.approval_request(parameters).ok_or_else(|| {
+                BridgeError::new(
+                    BridgeErrorReason::RequestDenied,
+                    "Show the approval with approval.show before answering it.",
+                )
+            })?;
+            prompt.summary = format!("{request}\n{}", prompt.summary);
+        }
         confirmations.confirm(surface, request_id, prompt).await?;
         admission.active().ensure_before_dispatch()?;
     }
@@ -605,9 +615,13 @@ async fn request_node(
             )
         })?;
     let is_preview = method.ends_with(".preview");
+    let is_approval_show = method == "approval.show";
     let response = dispatch_node_request(descriptor_path, envelope, admission, deadline).await?;
     if is_preview {
         confirmations.remember_preview(&response);
+    }
+    if is_approval_show {
+        confirmations.remember_approval(&response);
     }
     Ok(response)
 }

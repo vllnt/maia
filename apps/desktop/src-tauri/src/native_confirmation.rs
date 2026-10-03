@@ -71,6 +71,9 @@ type PendingRequest = Arc<Mutex<Option<String>>>;
 /// Process-wide confirmation state shared by every renderer request.
 #[derive(Default)]
 pub struct NativeConfirmationGate {
+    /// Worker requests the Node showed this renderer, by request digest, so
+    /// the sheet for `approval.respond` shows exactly what a person decides.
+    approvals: Mutex<VecDeque<(String, String)>>,
     cooldown_until: Mutex<Option<Instant>>,
     pending: PendingRequest,
     previews: Mutex<VecDeque<([u8; 32], RememberedPreview)>>,
@@ -171,6 +174,38 @@ impl NativeConfirmationGate {
                 lines: preview_lines(result),
             },
         ));
+    }
+
+    /// Remembers a worker request from a successful `approval.show` response,
+    /// keyed by its request digest; only the Node's own answer is trusted.
+    pub(crate) fn remember_approval(&self, response: &Value) {
+        if response["payload"]["ok"] != Value::Bool(true)
+            || response["payload"]["result"]["method"] != "approval.show"
+        {
+            return;
+        }
+        let approval = &response["payload"]["result"]["approval"];
+        let Some(digest) = approval.get("requestDigest").and_then(Value::as_str) else {
+            return;
+        };
+        let Ok(mut approvals) = self.approvals.lock() else {
+            return;
+        };
+        if approvals.len() >= MAX_REMEMBERED_PREVIEWS {
+            approvals.pop_front();
+        }
+        approvals.push_back((digest.to_owned(), approval_text(approval)));
+    }
+
+    /// The worker request a person answers with `parameters`, as the Node showed it.
+    pub(crate) fn approval_request(&self, parameters: &Value) -> Option<String> {
+        let digest = parameters.get("requestDigest")?.as_str()?;
+        let approvals = self.approvals.lock().ok()?;
+        approvals
+            .iter()
+            .rev()
+            .find(|(candidate, _)| candidate == digest)
+            .map(|(_, text)| text.clone())
     }
 
     /// The remembered Node preview the `proof` or `previewId` in `parameters` names.
@@ -443,6 +478,38 @@ fn is_unsafe_display(character: char) -> bool {
 
 fn escaped(character: char) -> String {
     format!("\\u{{{:04X}}}", u32::from(character))
+}
+
+/// What a worker asks, where and until when; the request itself keeps its lines.
+fn approval_text(approval: &Value) -> String {
+    let field = |name: &str| {
+        summary_text(
+            approval
+                .get(name)
+                .and_then(Value::as_str)
+                .unwrap_or("unknown"),
+            MAX_KEY_CHARS * 4,
+        )
+    };
+    let reason = approval
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(|reason| {
+            format!(
+                "\nWorker's reason: {}",
+                summary_text(reason, MAX_DETAIL_VALUE_CHARS)
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        "Worker {} request in Session {} (turn {}, {}), on this Maia Node; expires {}:\n    {}{reason}",
+        field("kind"),
+        field("sessionId"),
+        field("turnId"),
+        field("executor"),
+        field("expiresAt"),
+        detail_text(approval.get("summary").and_then(Value::as_str).unwrap_or("")),
+    )
 }
 
 /// Single-line text: every unsafe character, newlines included, is escaped.
@@ -872,6 +939,32 @@ mod tests {
             confirmation_prompt("turn.send", DesktopRisk::Consequential, &parameters, None);
         assert!(prompt.detail.contains("3 more parameters are not shown"));
         assert!(prompt.detail.chars().count() <= MAX_DETAIL_CHARS + 200);
+    }
+
+    #[test]
+    fn an_approval_sheet_shows_only_the_request_the_node_showed() {
+        let gate = NativeConfirmationGate::default();
+        let respond = json!({"approvalId":"approval_1","commandId":"command_1",
+            "decision":"approve","requestDigest":"sha256:aa"});
+        assert_eq!(gate.approval_request(&respond), None);
+        let shown = |ok: bool, digest: &str| {
+            json!({"payload":{"ok":ok,"result":{"method":"approval.show","approval":{
+                "approvalId":"approval_1","executor":"codex-cli","expiresAt":"2026-10-03T12:10:00.000Z",
+                "kind":"command","reason":"Needs network.","requestDigest":digest,
+                "sessionId":"session_1","summary":"curl https://example.com\n(in /work)",
+                "turnId":"turn_1"}}}})
+        };
+        gate.remember_approval(&shown(false, "sha256:aa"));
+        gate.remember_approval(&shown(true, "sha256:bb"));
+        assert_eq!(gate.approval_request(&respond), None);
+        gate.remember_approval(&shown(true, "sha256:aa"));
+        let text = gate.approval_request(&respond).expect("remembered request");
+        assert!(
+            text.contains("Worker command request in Session session_1 (turn turn_1, codex-cli)")
+        );
+        assert!(text.contains("curl https://example.com"));
+        assert!(text.contains("(in /work)"));
+        assert!(text.contains("Worker's reason: Needs network."));
     }
 
     #[test]
