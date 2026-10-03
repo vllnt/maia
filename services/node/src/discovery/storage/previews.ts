@@ -21,12 +21,14 @@ const previewRowSchema = Schema.Struct({
   actorId: Schema.String,
   commandId: Schema.String,
   expiresAt: Schema.String,
+  previewDigest: Schema.String,
   previewJson: Schema.String,
   state: Schema.Literals(["confirmed", "open"]),
 });
 
 const PREVIEW_COLUMNS = `actor_id AS actorId, command_id AS commandId,
-  expires_at AS expiresAt, preview_json AS previewJson, state`;
+  expires_at AS expiresAt, preview_digest AS previewDigest,
+  preview_json AS previewJson, state`;
 
 const decodeRow = (row: unknown): StoredPreview | undefined =>
   row === undefined
@@ -117,18 +119,22 @@ export const storePreview = (
 /**
  * Moves an open, unexpired preview to a new ID: Maia keeps the digest of
  * an ID and never the ID, so a replay hands out a fresh one and the earlier
- * ID stops confirming.
+ * ID stops confirming. It compares and sets the digest the replay read, so
+ * of two overlapping replays the first answers and the second conflicts:
+ * every ID a replay answered with confirms until a later replay.
  */
 export const reissuePreview = (
   database: DatabaseSync,
-  input: Omit<PreviewInput, "expiresAt" | "previewJson">,
+  input: Omit<PreviewInput, "expiresAt" | "previewJson"> & {
+    readonly replacedDigest: string;
+  },
   now: string,
 ): void => {
   const changed = database
     .prepare(
       `UPDATE discovery_previews SET preview_digest = ?
        WHERE command_id = ? AND kind = ? AND actor_id = ? AND state = 'open'
-         AND expires_at > ?`,
+         AND expires_at > ? AND preview_digest = ?`,
     )
     .run(
       previewDigest(input.previewId),
@@ -136,9 +142,12 @@ export const reissuePreview = (
       input.kind,
       input.actorId,
       now,
+      input.replacedDigest,
     ).changes;
   if (Number(changed) !== 1)
-    throw conflict("The preview is no longer open; preview again.");
+    throw conflict(
+      "The preview is no longer open or another retry replayed it; preview again.",
+    );
 };
 
 /** A preview confirms once; the row stays so a retry replays its receipt. */

@@ -160,14 +160,16 @@ const reissue = Effect.fn("Discovery.reissuePreview")(function* <TPreview>(
     commandId: request.commandId,
     kind: request.kind,
     previewId: request.issued.previewId,
+    replacedDigest: stored.previewDigest,
   });
   return preview;
 });
 
 /**
  * A retried preview command answers with its stored, unexpired preview under
- * a fresh ID (the earlier ID stops confirming). The same command ID with
- * other input, another actor or an already confirmed preview conflicts.
+ * a fresh ID (the earlier ID stops confirming); of overlapping retries the
+ * first answers and the others conflict. The same command ID with other input, another actor or
+ * an already confirmed preview conflicts.
  */
 export const replayStoredPreview = <TPreview>(
   services: DiscoveryServices,

@@ -33,6 +33,8 @@ export type StoredPreview = {
   readonly actorId: string;
   readonly commandId: string;
   readonly expiresAt: string;
+  /** The digest of the preview's current ID, which a replay compares and sets. */
+  readonly previewDigest: string;
   readonly previewJson: string;
   readonly state: "confirmed" | "open";
 };
@@ -96,7 +98,10 @@ export type DiscoveryDatabaseOperations = {
     executor: "claude-code" | "codex-cli",
   ) => Effect.Effect<SystemDefaultConnection | undefined, NodeRuntimeError>;
   readonly reissueDiscoveryPreview: (
-    input: Omit<PreviewInput, "expiresAt" | "previewJson">,
+    input: Omit<PreviewInput, "expiresAt" | "previewJson"> & {
+      /** The digest the replay read; another replay that moved it first wins. */
+      readonly replacedDigest: string;
+    },
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly storeDiscoveryPreview: (
     input: PreviewInput,

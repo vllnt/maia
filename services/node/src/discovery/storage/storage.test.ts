@@ -19,6 +19,15 @@ const store = (commandId: string, previewId: string, expiresAt: string) =>
     previewJson: JSON.stringify({ commandId }),
   });
 
+const reissue = (previewId: string, replacedDigest = "none") =>
+  harness.database.reissueDiscoveryPreview({
+    actorId: "actor_local_user",
+    commandId: "command_overlap",
+    kind: "adopt",
+    previewId,
+    replacedDigest,
+  });
+
 beforeAll(async () => {
   harness = await makeDiscoveryHarness();
 });
@@ -41,6 +50,38 @@ describe("discovery storage", () => {
       Effect.flip(store("command_a", `adopt_${"b".repeat(43)}`, later)),
     );
     expect(reused.code).toBe("storage_conflict");
+  });
+
+  it("lets only the first of two overlapping replays move a preview", async () => {
+    const later = new Date(Date.now() + 60_000).toISOString();
+    await Effect.runPromise(
+      store("command_overlap", `adopt_${"e".repeat(43)}`, later),
+    );
+    const read = () =>
+      Effect.runPromise(
+        harness.database.readDiscoveryPreviewByCommand(
+          "adopt",
+          "command_overlap",
+        ),
+      );
+    const [first, second] = [await read(), await read()];
+    await Effect.runPromise(
+      reissue(`adopt_${"f".repeat(43)}`, first?.previewDigest),
+    );
+    const overlapping = await Effect.runPromise(
+      Effect.flip(reissue(`adopt_${"g".repeat(43)}`, second?.previewDigest)),
+    );
+    const confirmable = (previewId: string) =>
+      Effect.runPromise(
+        harness.database.readDiscoveryPreview("adopt", previewId),
+      ).then((stored) => stored !== undefined);
+
+    expect(overlapping).toMatchObject({ code: "storage_conflict" });
+    expect(
+      await Promise.all(
+        ["f", "g"].map((letter) => confirmable(`adopt_${letter.repeat(43)}`)),
+      ),
+    ).toEqual([true, false]);
   });
 
   it("prunes expired open previews", async () => {
