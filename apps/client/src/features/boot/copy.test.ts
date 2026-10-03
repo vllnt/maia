@@ -14,4 +14,8 @@ void test("the boot screen says one plain line for each phase", () => {
     bootLine({ phase: "stopped", reason: "readiness_timeout" }),
     "Maia is taking too long to start.",
   );
+  assert.equal(
+    bootLine({ phase: "stopped", reason: "host_unreachable" }),
+    "This window can’t reach the Maia app, so it can’t tell whether Maia is running.",
+  );
 });
