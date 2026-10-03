@@ -28,6 +28,7 @@ export const parseContainerResult = (raw: unknown): ContainerResult => {
   if (
     value.method === "container.list" ||
     value.method === "container.show" ||
+    value.method === "container.index.list" ||
     value.method === "container.create.preview" ||
     value.method === "container.create.confirm" ||
     value.method === "container.rename.preview" ||

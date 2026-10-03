@@ -315,3 +315,230 @@ it.effect(
       );
     }),
 );
+
+type IndexPage = Extract<
+  ReturnType<typeof run>,
+  { readonly method: "container.index.list" }
+>;
+/** Workspaces `container_<n>`, each with `projects(n)` Projects; even Projects have a repository. */
+const seedIndex = (
+  db: DatabaseSync,
+  workspaces: number,
+  projects: (workspace: number) => number = () => 1,
+) => {
+  const container = db.prepare(
+    "INSERT INTO containers(container_id, name, revision, created_at, updated_at) VALUES (?, ?, 1, ?, ?)",
+  );
+  const project = db.prepare(
+    "INSERT INTO projects(project_id, name, revision, created_at, updated_at, container_id) VALUES (?, ?, 1, ?, ?, ?)",
+  );
+  const repository = db.prepare(
+    `INSERT INTO repositories(repository_id, project_id, name, location_id, root_path, root_path_key,
+    root_device, root_inode, git_common_directory, git_common_directory_key, git_common_device,
+    git_common_inode, vcs, revision, created_at, updated_at)
+    VALUES (?, ?, 'repo', ?, ?, ?, '1', ?, ?, ?, '2', ?, 'git', 1, ?, ?)`,
+  );
+  Array.from({ length: workspaces }, (_, index) => index + 1).forEach((w) => {
+    container.run(`container_${String(w)}`, `Workspace ${String(w)}`, now, now);
+    Array.from({ length: projects(w) }, (_, index) => index + 1).forEach(
+      (p) => {
+        const id = `project_${String(w)}_${String(p)}`;
+        project.run(
+          id,
+          `Project ${String(w)}.${String(p)}`,
+          now,
+          now,
+          `container_${String(w)}`,
+        );
+        if (p % 2 === 0)
+          repository.run(
+            `repo_${id}`,
+            id,
+            `location_${id}`,
+            `/work/${id}`,
+            `/work/${id}`,
+            id,
+            `/work/${id}/.git`,
+            `/work/${id}/.git`,
+            id,
+            now,
+            now,
+          );
+      },
+    );
+  });
+};
+const readIndex = (
+  db: DatabaseSync,
+  page: { readonly afterCursor?: string; readonly limit: number },
+  who?: string,
+): IndexPage => {
+  const result = run(
+    db,
+    { method: "container.index.list", parameters: page },
+    who === undefined ? {} : { who },
+  );
+  if (result.method !== "container.index.list")
+    throw new TypeError(result.method);
+  return result;
+};
+const readPages = (
+  db: DatabaseSync,
+  limit: number,
+  pages: readonly IndexPage[] = [],
+): readonly IndexPage[] => {
+  const afterCursor = pages.at(-1)?.nextCursor;
+  if (pages.length > 0 && afterCursor === undefined) return pages;
+  return readPages(db, limit, [
+    ...pages,
+    readIndex(
+      db,
+      afterCursor === undefined ? { limit } : { afterCursor, limit },
+    ),
+  ]);
+};
+/** Every page of the index, merging a Workspace a page boundary cut. */
+const readWholeIndex = (db: DatabaseSync, limit: number) => {
+  const pages = readPages(db, limit);
+  const merged = new Map<string, IndexPage["items"][number]>();
+  pages
+    .flatMap((page) => page.items)
+    .forEach((entry) => {
+      const known = merged.get(entry.container.id);
+      merged.set(entry.container.id, {
+        ...entry,
+        projects: [...(known?.projects ?? []), ...entry.projects],
+      });
+    });
+  return { merged, pages };
+};
+
+it.effect(
+  "reads 500 Workspaces and their Projects in two indexed pages instead of one read each",
+  () =>
+    withDatabase((db) => {
+      seedIndex(db, 502, (w) => [0, 3][w - 501] ?? 1);
+      const { merged, pages } = readWholeIndex(db, 500);
+      expect(pages).toHaveLength(2);
+      expect(pages[0]?.items).toHaveLength(500);
+      expect(pages[1]?.items.map((entry) => entry.container.id)).toEqual([
+        "container_501",
+        "container_502",
+      ]);
+      expect(merged.size).toBe(502);
+      expect(
+        [...merged.values()].every(
+          (entry) => entry.projects.length === entry.projectCount,
+        ),
+      ).toBe(true);
+      expect(merged.get("container_1")).toEqual({
+        container: expect.objectContaining({
+          id: "container_1",
+          name: "Workspace 1",
+          revision: "1",
+          schemaVersion: "maia.container/v1",
+        }),
+        projectCount: 1,
+        projects: [{ id: "project_1_1", name: "Project 1.1", revision: "1" }],
+      });
+      expect(merged.get("container_501")?.projects).toEqual([]);
+      expect(merged.get("container_502")?.projects).toEqual([
+        { id: "project_502_1", name: "Project 502.1", revision: "1" },
+        {
+          id: "project_502_2",
+          name: "Project 502.2",
+          path: "/work/project_502_2",
+          revision: "1",
+        },
+        { id: "project_502_3", name: "Project 502.3", revision: "1" },
+      ]);
+    }),
+);
+
+it.effect(
+  "continues a Workspace a page cut on the next page and counts an empty Workspace as one row",
+  () =>
+    withDatabase((db) => {
+      seedIndex(db, 3, (w) => [0, 3, 0, 1][w] ?? 0);
+      const first = readIndex(db, { limit: 2 });
+      expect(
+        first.items.map((entry) => [
+          entry.container.id,
+          entry.projectCount,
+          entry.projects.map((project) => project.id),
+        ]),
+      ).toEqual([["container_1", 3, ["project_1_1", "project_1_2"]]]);
+      const second = readIndex(db, {
+        afterCursor: first.nextCursor ?? "",
+        limit: 2,
+      });
+      expect(
+        second.items.map((entry) => [
+          entry.container.id,
+          entry.projects.map((project) => project.id),
+        ]),
+      ).toEqual([
+        ["container_1", ["project_1_3"]],
+        ["container_2", []],
+      ]);
+      const third = readIndex(db, {
+        afterCursor: second.nextCursor ?? "",
+        limit: 2,
+      });
+      expect(third.items.map((entry) => entry.container.id)).toEqual([
+        "container_3",
+      ]);
+      expect(third.nextCursor).toBeUndefined();
+    }),
+);
+
+it.effect(
+  "binds index cursors to the actor and to every Workspace, Project and repository",
+  () =>
+    withDatabase((db) => {
+      seedIndex(db, 3);
+      const cursor = readIndex(db, { limit: 1 }).nextCursor ?? "";
+      expect(
+        readIndex(db, { afterCursor: cursor, limit: 1 }).items[0]?.container.id,
+      ).toBe("container_2");
+      expect(() =>
+        readIndex(db, { afterCursor: cursor, limit: 1 }, "actor_other"),
+      ).toThrow();
+      expect(() =>
+        readIndex(db, {
+          afterCursor: cursor.replace(/.$/u, (end) =>
+            end === "0" ? "1" : "0",
+          ),
+          limit: 1,
+        }),
+      ).toThrow();
+      expect(() =>
+        readIndex(db, {
+          afterCursor: cursor.replace(/^cursor_1_1_/u, "cursor_2_0_"),
+          limit: 1,
+        }),
+      ).toThrow();
+      db.prepare(
+        "UPDATE projects SET name = 'Renamed', revision = 2 WHERE project_id = 'project_3_1'",
+      ).run();
+      expect(() => readIndex(db, { afterCursor: cursor, limit: 1 })).toThrow();
+    }),
+);
+
+it.effect("plans an index page as range scans without a sort", () =>
+  withDatabase((db) => {
+    seedIndex(db, 10);
+    db.exec("ANALYZE");
+    const page = readIndex(db, { limit: 5 });
+    expect(page.items).toHaveLength(5);
+    const plan = db
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT c.sequence FROM containers c LEFT JOIN projects p ON p.container_id = c.container_id
+        WHERE c.sequence >= 0 AND (c.sequence > 0 OR p.sequence > 0) ORDER BY c.sequence, p.sequence LIMIT 6`,
+      )
+      .all()
+      .map((row) => String(row.detail));
+    expect(plan.join("\n")).toContain("projects_container_sequence");
+    expect(plan.join("\n")).not.toContain("TEMP B-TREE");
+  }),
+);

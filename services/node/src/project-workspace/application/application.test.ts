@@ -14,7 +14,7 @@ import { makeProjectWorkspaceDatabaseOperations } from "../storage/index.js";
 import { executeProjectWorkspaceContainerRequest } from "./requests.js";
 
 it.effect(
-  "routes all six contracts through the existing Effect database authority and replays after clock expiry",
+  "routes all seven contracts through the existing Effect database authority and replays after clock expiry",
   () =>
     Effect.gen(function* () {
       const db = yield* Effect.acquireRelease(
@@ -72,6 +72,20 @@ it.effect(
           parameters: { containerId: preview.containerId, limit: 1 },
         }),
       ).toMatchObject({ projects: [] });
+      expect(
+        yield* executeProjectWorkspaceContainerRequest(operations, {
+          method: "container.index.list",
+          parameters: { limit: 1 },
+        }),
+      ).toMatchObject({
+        items: [
+          {
+            container: { id: preview.containerId },
+            projectCount: 0,
+            projects: [],
+          },
+        ],
+      });
       const rename = yield* executeProjectWorkspaceContainerRequest(
         operations,
         {

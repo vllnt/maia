@@ -36,6 +36,10 @@ type ReadRequest = Extract<
   ContainerRequest,
   { method: "container.list" | "container.show" }
 >;
+type IndexRequest = Extract<
+  ContainerRequest,
+  { method: "container.index.list" }
+>;
 const hash = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
 const conflict = () =>
@@ -417,20 +421,20 @@ const cursorSigner = (database: DatabaseSync, context: string) => {
       value: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
     }),
   )(row);
-  return (sequence: bigint): string =>
-    `cursor_${String(sequence)}_${createHmac("sha256", value)
-      .update(`${context}:${String(sequence)}`)
+  return (position: string): string =>
+    `cursor_${position}_${createHmac("sha256", value)
+      .update(`${context}:${position}`)
       .digest("hex")}`;
 };
 const cursorSequence = (
   cursor: string | undefined,
-  sign: (sequence: bigint) => string,
+  sign: (position: string) => string,
 ): bigint => {
   if (cursor === undefined) return 0n;
   const match = /^cursor_([1-9][0-9]*)_[a-f0-9]{64}$/u.exec(cursor);
   if (match?.[1] === undefined) throw conflict();
   const sequence = BigInt(match[1]);
-  if (sign(sequence) !== cursor) throw conflict();
+  if (sign(String(sequence)) !== cursor) throw conflict();
   return sequence;
 };
 const pageRows = (
@@ -491,14 +495,14 @@ const pageResult = (input: {
   readonly container?: Container;
   readonly limit: number;
   readonly rows: readonly unknown[];
-  readonly sign: (sequence: bigint) => string;
+  readonly sign: (position: string) => string;
 }): ContainerResult => {
   const { container, limit, rows, sign } = input;
   const visible = rows.slice(0, limit);
   const last = visible.at(-1);
   const next =
     rows.length > limit && last !== undefined
-      ? { nextCursor: sign(decodeRow(last).sequence) }
+      ? { nextCursor: sign(String(decodeRow(last).sequence)) }
       : {};
   return parseContainerResult(
     container === undefined
@@ -511,6 +515,133 @@ const pageResult = (input: {
         },
   );
 };
+/**
+ * Every row the index cursor depends on: Workspaces and Projects with their
+ * revisions, and the newest repository (a Project's path is its first one).
+ */
+const indexSnapshot = (database: DatabaseSync): string =>
+  JSON.stringify(
+    statement(
+      database,
+      `SELECT count(*) AS count, coalesce(max(sequence), 0) AS head, coalesce(sum(revision), 0) AS revisions FROM containers
+      UNION ALL SELECT count(*), coalesce(max(sequence), 0), coalesce(sum(revision), 0) FROM projects
+      UNION ALL SELECT count(*), coalesce(max(sequence), 0), 0 FROM repositories`,
+    )
+      .all()
+      .map((row) => {
+        const value = Schema.decodeUnknownSync(snapshotSchema)(row);
+        return [value.count, value.head, value.revisions].map(String);
+      }),
+  );
+/** Where an index page starts: after this Workspace and this Project of it. */
+const indexPosition = (
+  cursor: string | undefined,
+  sign: (position: string) => string,
+): { readonly container: bigint; readonly project: bigint } => {
+  if (cursor === undefined) return { container: 0n, project: 0n };
+  const match = /^cursor_([1-9][0-9]*)_(0|[1-9][0-9]*)_[a-f0-9]{64}$/u.exec(
+    cursor,
+  );
+  if (match?.[1] === undefined || match[2] === undefined) throw conflict();
+  if (sign(`${match[1]}_${match[2]}`) !== cursor) throw conflict();
+  return { container: BigInt(match[1]), project: BigInt(match[2]) };
+};
+/**
+ * One row per Project, and one for a Workspace without Projects, in Workspace
+ * then Project order: a range scan of `containers` by its key and of
+ * `projects_container_sequence` per Workspace, stopped at `limit + 1` rows.
+ */
+const indexSelect = `SELECT c.container_id AS id, c.name, c.revision,
+  c.created_at AS createdAt, c.updated_at AS updatedAt, c.sequence,
+  (SELECT count(*) FROM projects WHERE container_id = c.container_id) AS projectCount,
+  p.project_id AS projectId, p.name AS projectName, p.revision AS projectRevision,
+  coalesce(p.sequence, 0) AS projectSequence,
+  (SELECT root_path FROM repositories WHERE project_id = p.project_id
+    ORDER BY sequence LIMIT 1) AS path
+  FROM containers c LEFT JOIN projects p ON p.container_id = c.container_id
+  WHERE c.sequence >= ? AND (c.sequence > ? OR p.sequence > ?)
+  ORDER BY c.sequence, p.sequence LIMIT ?`;
+const indexRowSchema = Schema.Struct({
+  ...rowSchema.fields,
+  path: Schema.NullOr(Schema.String),
+  projectCount: Schema.BigInt,
+  projectId: Schema.NullOr(Schema.String),
+  projectName: Schema.NullOr(Schema.String),
+  projectRevision: Schema.NullOr(Schema.BigInt),
+  projectSequence: Schema.BigInt,
+});
+type IndexRow = typeof indexRowSchema.Type;
+const decodeIndexRow = Schema.decodeUnknownSync(indexRowSchema);
+const indexProject = (row: IndexRow) =>
+  row.projectId === null ||
+  row.projectName === null ||
+  row.projectRevision === null
+    ? []
+    : [
+        {
+          id: row.projectId,
+          name: row.projectName,
+          ...(row.path === null ? {} : { path: row.path }),
+          revision: row.projectRevision.toString(),
+        },
+      ];
+/** The rows of one Workspace (consecutive in index order) become one entry. */
+const indexEntries = (rows: readonly IndexRow[]) =>
+  [...Map.groupBy(rows, (row) => row.id).values()].flatMap(
+    ([first, ...rest]) =>
+      first === undefined
+        ? []
+        : [
+            {
+              container: fromRow(first),
+              projectCount: Number(first.projectCount),
+              projects: [first, ...rest].flatMap((row) => indexProject(row)),
+            },
+          ],
+  );
+const indexRows = (
+  database: DatabaseSync,
+  after: ReturnType<typeof indexPosition>,
+  limit: number,
+): readonly IndexRow[] =>
+  statement(database, indexSelect)
+    .all(after.container, after.container, after.project, limit + 1)
+    .map((row) => decodeIndexRow(row));
+/** Index cursors bind the actor and every row the page order depends on. */
+const indexCursorSigner = (context: ContainerStoreContext) =>
+  cursorSigner(
+    context.database,
+    JSON.stringify([
+      context.actorId,
+      "container.index.list",
+      indexSnapshot(context.database),
+    ]),
+  );
+const readIndexPage = (
+  context: ContainerStoreContext,
+  request: IndexRequest,
+): ContainerResult => {
+  const { afterCursor, limit } = request.parameters;
+  const sign = indexCursorSigner(context);
+  const rows = indexRows(
+    context.database,
+    indexPosition(afterCursor, sign),
+    limit,
+  );
+  const visible = rows.slice(0, limit);
+  const last = rows.length > limit ? visible.at(-1) : undefined;
+  return parseContainerResult({
+    items: indexEntries(visible),
+    method: "container.index.list",
+    ...(last === undefined
+      ? {}
+      : {
+          nextCursor: sign(
+            `${String(last.sequence)}_${String(last.projectSequence)}`,
+          ),
+        }),
+  });
+};
 export const executeContainerStoreRequest = (
   context: ContainerStoreContext,
   raw: ContainerRequest,
@@ -520,6 +651,8 @@ export const executeContainerStoreRequest = (
     case "container.list":
     case "container.show":
       return readPage(context, request);
+    case "container.index.list":
+      return readIndexPage(context, request);
     case "container.create.preview":
     case "container.rename.preview":
       return preview(context, request);
