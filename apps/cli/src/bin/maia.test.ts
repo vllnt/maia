@@ -57,9 +57,11 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // review approves 16,000 more. Reviewed for S44 (D-083): Session tasks,
 // whole-Node lists, `session start --wait` and the SDK's Session creation and
 // error classification add 7,669 packed bytes after D-082; this review
-// approves 8,000 more.
+// approves 8,000 more. Reviewed for S45 (D-084): `maia setup`,
+// `maia connection detect` and their schemas add 5,080 packed bytes after
+// D-083; this review approves 5,000 more.
 const APPROVED_PACKED_BYTES =
-  302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000 + 8000;
+  302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000 + 8000 + 5000;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -68,8 +70,9 @@ const APPROVED_ENTRY_COUNT = 71;
 // S5 coding Sessions add six.
 // S11 discovery adds ten entries (import/*); S14 remote Nodes add twelve
 // (remote-node client, commands, connector, index, reachability and text).
-// S44 adds six (session create-tasks, task-file and output/tasks).
-const SLICE_ENTRY_DELTA = 160;
+// S44 adds six (session create-tasks, task-file and output/tasks); S45
+// adds two (connection/system).
+const SLICE_ENTRY_DELTA = 162;
 // R0a source organization: the scope entry files (index.js and index.d.ts)
 // that cross-scope imports load add 60 entries and 784 standalone bytes; the
 // S18 project-guard scope and its output entry add four.
@@ -126,9 +129,12 @@ const EFFECT_ENTRY_DELTA = 12;
 // 1,146,732 unpacked bytes and the standalone by 1,248 bytes. S44 (D-083):
 // Session tasks, whole-Node lists, `session start --wait` and the SDK's
 // Session creation and error classification grow it to 388,288 packed and
-// 1,165,782 unpacked bytes and the standalone by 5,104 bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 388_288;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_165_782;
+// 1,165,782 unpacked bytes and the standalone by 5,104 bytes. S45 (D-084):
+// `maia setup`, `maia connection detect` and the detect and setup schemas
+// grow it to 393,368 packed and 1,188,568 unpacked bytes and the standalone
+// by 3,480 bytes, which stays under the 328 KiB ceiling (2,004 left).
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 393_368;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_188_568;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -155,9 +161,9 @@ const STANDALONE_CEILING_BYTES = 328 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 330_388;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 333_868;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "97981db8e921a8d8e91806a740338865ab04c69dac36059ad54eaae944adf98f";
+  "cef5308ff01bad711b32633c40b933f8d11d98c5f726de950e596ce3e890c047";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -425,7 +431,7 @@ void test("keeps Node clients off the startup and help paths", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 158);
+  assert.equal(HELP_USAGE.length, 160);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -441,7 +447,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    158,
+    160,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

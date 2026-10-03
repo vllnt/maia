@@ -19,7 +19,7 @@ the [CLI README](./README.md) and the
   before adding eager imports. JSON `help` is the classified command index;
   `help <family>` is the allowlisted usage page. Do not add `--agent`,
   `--fields`, `--include`, or a default full usage dump.
-- The release entry is a standalone tree-shaken executable with a 324 KiB hard
+- The release entry is a standalone tree-shaken executable with a 328 KiB hard
   ceiling, external map, metafile, notices, and digest-bound SBOM. Preserve its
   copied-artifact proof and measure both executable and package/install growth.
 - Use Effect v4 for non-trivial command execution, cancellation, resources,
