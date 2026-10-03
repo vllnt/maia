@@ -24,6 +24,21 @@ export const openQuestionSql = (sessionId: string): string => `(EXISTS (
 export const pendingApprovalSql = (sessionId: string): string =>
   pendingWorkerRequest(sessionId, false);
 
+/**
+ * A running Session whose latest turn failed or ended with an unknown outcome:
+ * its runtime is up, but its last request did not finish.
+ */
+export const lastTurnFailedSql = (sessionId: string): string => `EXISTS (
+    SELECT 1 FROM sessions running
+    JOIN session_turns t ON t.session_id = running.session_id
+    WHERE running.session_id = ${sessionId} AND running.state = 'running'
+      AND t.state IN ('failed', 'outcome-unknown')
+      AND t.sequence = (
+        SELECT MAX(latest.sequence) FROM session_turns latest
+        WHERE latest.session_id = ${sessionId}
+      )
+  )`;
+
 /** An active Run ledger dispatch whose turn settled while no later turn is pending. */
 export const settledUnreviewedSql = (sessionId: string): string => `EXISTS (
     SELECT 1 FROM run_ledger_dispatches d

@@ -177,6 +177,17 @@ describe("Session attention", () => {
       ),
     ).toBe("stalled");
     expect(
+      sessionAttention(
+        facts("running", { lastTurnFailed: true, settledUnreviewed: true }),
+        "stalled",
+      ),
+    ).toBe("turn_failed");
+    expect(
+      sessionAttention(
+        facts("running", { lastTurnFailed: true, openQuestion: true }),
+      ),
+    ).toBe("question");
+    expect(
       sessionAttention(facts("stopped", { settledUnreviewed: true })),
     ).toBe("settled_unreviewed");
     expect(

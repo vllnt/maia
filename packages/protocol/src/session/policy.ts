@@ -25,6 +25,7 @@ export const SESSION_ATTENTION_VALUES = [
   "failed",
   "approval_pending",
   "question",
+  "turn_failed",
   "stalled",
   "settled_unreviewed",
 ] as const;

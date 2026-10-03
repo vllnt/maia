@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   createConnection,
   createExecutorSession,
+  FAIL_MARKER,
   HANG_MARKER,
   launchSession,
   ledger,
@@ -319,5 +320,76 @@ describe("session.observe attention clears when nothing needs a person", () => {
       [cancelled]: undefined,
       [worker]: undefined,
     });
+  });
+});
+
+const sendTurn = (swarm: Swarm, sessionId: string, text: string) =>
+  Effect.gen(function* () {
+    const sent = yield* turnRequest(swarm, {
+      method: "turn.send",
+      parameters: {
+        commandId: unique("command_turn"),
+        expectedRevision: yield* sessionRevision(swarm, sessionId),
+        input: { text, type: "text" },
+        sessionId,
+      },
+    });
+    if (sent.method !== "turn.send") return yield* Effect.die("turn.send");
+    const settled = yield* waitAnyTurn(swarm, [sent.turn.id]);
+    return settled.turns[0]?.state;
+  });
+
+describe("session attention for a running Session whose last turn failed", () => {
+  it("flags the failed turn until a later turn completes", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { workspaceId } = yield* registerWorkspace(
+          swarm,
+          unique("attention"),
+        );
+        const connectionId = yield* createConnection(swarm, "claude-code");
+        const [worker, quiet] = yield* Effect.all([
+          startExecutorSession(swarm, { connectionId, workspaceId }),
+          startExecutorSession(swarm, { connectionId, workspaceId }),
+        ]);
+        yield* sendTurn(swarm, quiet, "Read the README.");
+        const failedTurn = yield* sendTurn(
+          swarm,
+          worker,
+          `Build ${FAIL_MARKER}`,
+        );
+        const state = (yield* swarm.database.showSession(worker)).session.state;
+        const failed = {
+          listed: yield* list(swarm, { attention: true }),
+          observed: yield* observe(swarm, [worker, quiet]),
+        };
+        const nextTurn = yield* sendTurn(swarm, worker, "Build again.");
+        return {
+          after: {
+            listed: yield* list(swarm, { attention: true }),
+            observed: yield* observe(swarm, [worker, quiet]),
+          },
+          failed,
+          ids: { quiet, worker },
+          states: [state, failedTurn, nextTurn],
+        };
+      }),
+    );
+    const { quiet, worker } = outcome.ids;
+    expect(outcome.states).toEqual(["running", "outcome-unknown", "completed"]);
+    expect(outcome.failed.observed).toEqual({
+      [quiet]: undefined,
+      [worker]: "turn_failed",
+    });
+    expect(outcome.failed.listed).toEqual({
+      attention: { [worker]: "turn_failed" },
+      ids: [worker],
+      more: false,
+    });
+    expect(outcome.after.observed).toEqual({
+      [quiet]: undefined,
+      [worker]: undefined,
+    });
+    expect(outcome.after.listed.ids).toEqual([]);
   });
 });

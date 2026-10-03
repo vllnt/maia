@@ -27,6 +27,8 @@ type ObservedRuntime = RuntimeView["runtime"];
 
 /** The durable facts behind a Session's attention value. */
 export type SessionAttentionFacts = {
+  /** The Session runs, but its latest turn failed or its outcome is unknown. */
+  readonly lastTurnFailed?: boolean;
   /** A recorded question for the Session, external or from its worker, is still open. */
   readonly openQuestion: boolean;
   /** The worker waits on a person to approve a command, patch or tool call. */
@@ -157,8 +159,9 @@ const select = (
 
 /**
  * The most urgent reason to look at a Session now, or none: a failed Session,
- * then a pending approval, an open question, a stalled turn and last a
- * settled Run ledger dispatch nobody reviewed.
+ * then a pending approval, an open question, a running Session whose last
+ * turn failed, a stalled turn and last a settled Run ledger dispatch nobody
+ * reviewed.
  */
 export const sessionAttention = (
   facts: SessionAttentionFacts | undefined,
@@ -168,6 +171,7 @@ export const sessionAttention = (
   if (facts?.state === "waiting-approval" || facts?.pendingApproval === true)
     return "approval_pending";
   if (facts?.openQuestion === true) return "question";
+  if (facts?.lastTurnFailed === true) return "turn_failed";
   if (health === "stalled") return "stalled";
   if (facts?.settledUnreviewed === true) return "settled_unreviewed";
   return undefined;

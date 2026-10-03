@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 
 import {
+  lastTurnFailedSql,
   openQuestionSql,
   pendingApprovalSql,
   type SessionAttentionFacts,
@@ -10,6 +11,7 @@ import {
 } from "../session/index.js";
 
 const factsRowSchema = Schema.Struct({
+  lastTurnFailed: Schema.Number,
   openQuestion: Schema.Number,
   pendingApproval: Schema.Number,
   sessionId: Schema.String,
@@ -29,13 +31,15 @@ const factsRowSchema = Schema.Struct({
 
 /**
  * One query per Session: its state, an unanswered and unexpired interaction
- * or worker question, a pending worker approval, and an active dispatch whose
- * turn settled while no later turn is pending.
+ * or worker question, a pending worker approval, a failed latest turn of a
+ * running Session, and an active dispatch whose turn settled while no later
+ * turn is pending.
  */
 const factsSql = `
 SELECT s.session_id AS sessionId, s.state AS state,
   ${openQuestionSql("s.session_id")} AS openQuestion,
   ${pendingApprovalSql("s.session_id")} AS pendingApproval,
+  ${lastTurnFailedSql("s.session_id")} AS lastTurnFailed,
   ${settledUnreviewedSql("s.session_id")} AS settledUnreviewed
 FROM sessions s WHERE s.session_id = ?`;
 
@@ -55,6 +59,7 @@ export const readSessionAttentionFacts = (
         [
           facts.sessionId,
           {
+            lastTurnFailed: facts.lastTurnFailed === 1,
             openQuestion: facts.openQuestion === 1,
             pendingApproval: facts.pendingApproval === 1,
             settledUnreviewed: facts.settledUnreviewed === 1,

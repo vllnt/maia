@@ -105,6 +105,7 @@ describe("Session observation protocol", () => {
       "failed",
       "approval_pending",
       "question",
+      "turn_failed",
       "stalled",
       "settled_unreviewed",
     ].forEach((attention) => {

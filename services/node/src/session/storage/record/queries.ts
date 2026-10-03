@@ -14,6 +14,7 @@ import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { projectStoredSession } from "../projection/index.js";
 
 import {
+  lastTurnFailedSql,
   openQuestionSql,
   pendingApprovalSql,
   settledUnreviewedSql,
@@ -39,7 +40,7 @@ type Clause = {
   readonly values: readonly SQLInputValue[];
 };
 
-/** Failed, waiting for approval, an open question, a stall or an unreviewed settlement. */
+/** Failed, waiting for approval, an open question, a failed last turn, a stall or an unreviewed settlement. */
 const attentionClause = (
   context: SessionListAttentionContext | undefined,
 ): Clause => {
@@ -53,6 +54,7 @@ const attentionClause = (
     OR sessions.session_id IN (SELECT value FROM json_each(?))
     OR ${openQuestionSql("sessions.session_id")}
     OR ${pendingApprovalSql("sessions.session_id")}
+    OR ${lastTurnFailedSql("sessions.session_id")}
     OR ${settledUnreviewedSql("sessions.session_id")})`,
     values: [
       JSON.stringify(context.stalledSessionIds),

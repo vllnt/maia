@@ -35,6 +35,7 @@ void test("orders the Node's attention values by urgency, then newest; the rest 
       session("session_approval", "waiting-approval"),
       session("session_question", "running"),
       session("session_review", "running"),
+      session("session_turn", "running"),
     ],
     new Map([
       ["session_approval", "approval_pending"],
@@ -43,6 +44,7 @@ void test("orders the Node's attention values by urgency, then newest; the rest 
       ["session_question", "question"],
       ["session_review", "settled_unreviewed"],
       ["session_running", "stalled"],
+      ["session_turn", "turn_failed"],
     ]),
   );
   assert.deepEqual(
@@ -52,6 +54,7 @@ void test("orders the Node's attention values by urgency, then newest; the rest 
       ["session_question", "Question"],
       ["session_failed_new", "Failed"],
       ["session_failed_old", "Failed"],
+      ["session_turn", "Turn failed"],
       ["session_running", "Stalled"],
       ["session_review", "Review"],
     ],

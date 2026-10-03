@@ -20,6 +20,7 @@ const SEVERITY: readonly AttentionReason[] = [
   "approval_pending",
   "question",
   "failed",
+  "turn_failed",
   "stalled",
   "settled_unreviewed",
 ];
@@ -70,5 +71,7 @@ export const attentionLabel = (reason: AttentionReason): string => {
       return "Review";
     case "stalled":
       return "Stalled";
+    case "turn_failed":
+      return "Turn failed";
   }
 };

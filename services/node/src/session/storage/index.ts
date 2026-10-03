@@ -43,6 +43,7 @@ export {
   type StoredSession,
 } from "./projection/index.js";
 export {
+  lastTurnFailedSql,
   listSessions,
   openQuestionSql,
   pendingApprovalSql,

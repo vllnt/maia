@@ -19,6 +19,7 @@ export {
   type CreateSessionInput,
   failSessionActivation,
   findSessionAdoption,
+  lastTurnFailedSql,
   listSessionActivations,
   listSessionEvents,
   listSessions,
