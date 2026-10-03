@@ -15,6 +15,7 @@
     "e2e/interaction-browser.fixture.js",
     "e2e/onboarding-browser.fixture.js",
     "e2e/lifecycle-browser.fixture.js",
+    "e2e/render-counter-browser.fixture.js",
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
   ]

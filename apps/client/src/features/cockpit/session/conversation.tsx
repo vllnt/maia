@@ -16,7 +16,7 @@ import {
 import { codeLabel } from "../lists";
 
 import { MessageText, MonoBlock } from "./message-text";
-import { sameTurn } from "./turn-memo";
+import { sameTurnEntry } from "./turn-memo";
 
 const tone = (status: string): BadgeTone => {
   if (status === "completed") return "positive";
@@ -193,7 +193,9 @@ function Words({
 
 /**
  * One streamed item, by kind; every field renders as text. Memoized: a
- * frame keeps every item it did not touch, and those skip rendering.
+ * frame keeps every item it did not touch, and those skip rendering. An
+ * approval gets the actions and no other item does, so the busy flag
+ * re-renders approvals, not the rest.
  */
 const Item = memo(function Item({
   actions,
@@ -261,59 +263,55 @@ const Item = memo(function Item({
  * One turn: its prompt (when no streamed item carries it) and its items.
  * Memoized by content: a frame re-renders the turn it changed, not the rest.
  */
-const TurnEntry = memo(
-  function TurnEntry({
-    actions,
-    agent,
-    turn,
-  }: {
-    readonly actions?: ConversationActions;
-    readonly agent: string;
-    readonly turn: ConversationTurn;
-  }) {
-    const settled =
-      turn.status !== "running" && turn.status !== "completed"
-        ? turn.status
-        : undefined;
-    return (
-      <View gap="$space3" paddingVertical="$space2">
-        {turn.input === undefined ? undefined : (
-          <Entry author="You">
-            <MessageText text={turn.input} />
-          </Entry>
-        )}
-        {turn.items.map((entry) => (
-          <Item
-            {...(actions === undefined ? {} : { actions })}
-            agent={agent}
-            entry={entry}
-            key={entry.itemId}
+const TurnEntry = memo(function TurnEntry({
+  actions,
+  agent,
+  turn,
+}: {
+  readonly actions?: ConversationActions;
+  readonly agent: string;
+  readonly turn: ConversationTurn;
+}) {
+  const settled =
+    turn.status !== "running" && turn.status !== "completed"
+      ? turn.status
+      : undefined;
+  return (
+    <View gap="$space3" paddingVertical="$space2">
+      {turn.input === undefined ? undefined : (
+        <Entry author="You">
+          <MessageText text={turn.input} />
+        </Entry>
+      )}
+      {turn.items.map((entry) => (
+        <Item
+          {...(actions === undefined || entry.item.kind !== "approval_request"
+            ? {}
+            : { actions })}
+          agent={agent}
+          entry={entry}
+          key={entry.itemId}
+        />
+      ))}
+      {turn.items.length === 0 ? (
+        <Entry
+          author={agent}
+          {...(NOTABLE.has(turn.status) ? { status: turn.status } : {})}
+        >
+          <MessageText
+            muted={turn.responseText === undefined}
+            text={turn.responseText ?? turn.failureReason ?? "No reply yet."}
           />
-        ))}
-        {turn.items.length === 0 ? (
-          <Entry
-            author={agent}
-            {...(NOTABLE.has(turn.status) ? { status: turn.status } : {})}
-          >
-            <MessageText
-              muted={turn.responseText === undefined}
-              text={turn.responseText ?? turn.failureReason ?? "No reply yet."}
-            />
-          </Entry>
-        ) : undefined}
-        {settled === undefined || turn.items.length === 0 ? undefined : (
-          <Badge tone={tone(settled)}>
-            {`Turn ${settled.replaceAll("-", " ")}`}
-          </Badge>
-        )}
-      </View>
-    );
-  },
-  (before, after) =>
-    before.actions === after.actions &&
-    before.agent === after.agent &&
-    sameTurn(before.turn, after.turn),
-);
+        </Entry>
+      ) : undefined}
+      {settled === undefined || turn.items.length === 0 ? undefined : (
+        <Badge tone={tone(settled)}>
+          {`Turn ${settled.replaceAll("-", " ")}`}
+        </Badge>
+      )}
+    </View>
+  );
+}, sameTurnEntry);
 
 const LIVE_LINES: Readonly<Record<LiveState["status"], string>> = {
   connecting: "Connecting…",

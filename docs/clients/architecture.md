@@ -247,7 +247,8 @@ SDK reducer, reattaches after its cursor on `resync` at once and on a lost
 relay with backoff (250 ms doubling to 5 s, starting over once a reattachment
 has stayed live for 5 s), and stops on an error frame until Refresh attaches it again. Rust
 checks the relay bound before it opens the Node socket and again before it
-subscribes. A frame re-renders only the conversation turn it changed.
+subscribes. A frame re-renders only the conversation turn it changed, and the
+busy flag while an approval is answered re-renders approval items alone.
 Agent text renders as text nodes through a small Markdown subset (fenced
 code, headings, list items, inline code and strong), never as HTML.
 

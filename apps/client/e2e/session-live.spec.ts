@@ -7,6 +7,11 @@ import {
   recordedCalls,
   SMALL_FIXTURE,
 } from "./cockpit-fixture";
+import {
+  installRenderCounter,
+  renderCounts,
+  resetRenderCounts,
+} from "./render-counter";
 
 const SCREENSHOTS = "../../.artifacts/session-live-screenshots";
 const STREAMING = "session_4_0";
@@ -253,6 +258,28 @@ test("@desktop the Session streams every item kind, reattaches after a resync an
     .analyze();
   expect(axe.violations).toEqual([]);
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-interrupted.png` });
+  expect(errors).toEqual([]);
+});
+
+test("@desktop answering an approval re-renders the approval items, not the other items", async ({
+  page,
+}) => {
+  await installRenderCounter(page);
+  const errors = await openCockpit(page);
+  const detail = await openSession(page, STREAMING);
+  const conversation = detail.getByRole("region", { name: "Conversation" });
+  await expect(
+    conversation.getByText("Pending", { exact: true }),
+  ).toBeVisible();
+  await resetRenderCounts(page);
+  // Answering flips the busy flag, which an approval's buttons read.
+  await conversation
+    .getByRole("button", { exact: true, name: "Approve" })
+    .click();
+  await expect(page.getByText("Approved.", { exact: true })).toBeVisible();
+  const counts = await renderCounts(page);
+  expect(counts.approvals).toBeGreaterThan(0);
+  expect(counts.otherItems).toBe(0);
   expect(errors).toEqual([]);
 });
 
