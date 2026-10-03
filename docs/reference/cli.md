@@ -237,9 +237,11 @@ Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-
   `<operation>:<code>`, the receipt IDs of the steps that committed and the
   command ID to reconcile (`-` when none). JSON returns
   `session.create.tasks` with `items` and `workspaceId`; each item carries
-  the Node's `receipts` by step (`create`, `start`, `send`), and an `unknown`
-  item carries `recovery.commandId` to reconcile with `receipt show`. It exits 0 when every item settled, 76 when one is
-  unknown and 70 otherwise. The CLI runs a batch once: running the command
+  the Node's `receipts` by step (`create`, `start`, `send`). A failed
+  `session.create`, `session.start` or `turn.send` error carries its
+  `commandId`, refused or unknown; only an `unknown` item also carries
+  `recovery.commandId` to reconcile with `receipt show`. It exits 0 when
+  every item settled, 76 when one is unknown and 70 otherwise. The CLI runs a batch once: running the command
   again starts a new batch with new Sessions, so reconcile an unknown item
   instead. Only an SDK caller that keeps the outcomes retries in place. `--command-id` and the Agent definition flags do
   not apply.
