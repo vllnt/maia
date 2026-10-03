@@ -157,9 +157,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // ceiling retains 1,876 bytes after Project-scoped Session lists landed.
 // Optional first-page cursors and the MCP list descriptions give 401,572
 // packed and 1,216,637 unpacked bytes and add 172 standalone bytes (1,704
-// left).
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 401_572;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_216_637;
+// left). Asking a person to end a leftover Maia process host too (D-098)
+// gives 401,633 packed and 1,216,718 unpacked bytes and adds 60 standalone
+// bytes (1,644 left).
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 401_633;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_216_718;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -189,9 +191,9 @@ const STANDALONE_CEILING_BYTES = 332 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 338_264;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 338_324;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "72f745347bec6576a6942e0f656981b2447a3e0df641661a5e957d97877978eb";
+  "216b806380642ce3c8bdfa254f9b20c67e0568919e60e2deef04fe32ae48bb95";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
