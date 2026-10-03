@@ -161,9 +161,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // gives 401,633 packed and 1,216,718 unpacked bytes and adds 60 standalone
 // bytes (1,644 left). The optional Session list page size and its MCP
 // descriptions give 401,795 packed and 1,216,934 unpacked bytes and add 216
-// standalone bytes (1,428 left).
+// standalone bytes (1,428 left). The gateway hint for a skipped custom
+// endpoint gives 1,217,349 unpacked bytes and adds 32 standalone bytes
+// (1,396 left).
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 401_795;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_216_934;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_217_349;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -193,9 +195,9 @@ const STANDALONE_CEILING_BYTES = 332 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 338_540;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 338_572;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "3cb620e9ade0081e0eb6705ba28e2bdac00471cbaa7a5790eb869dd0cdd1c17e";
+  "0302fbce9514558e9bb160686c55123893b88a4d0ebeea645b3a33a762dd7fc9";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
