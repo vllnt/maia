@@ -123,13 +123,13 @@ void test("builds an example from the path and the required arguments", () => {
   assert.equal(
     exampleFor(
       parseUsage(
-        "answer <approval-id> (--text <answer> | --option <option-id>) [--command-id <id>]",
+        "session approval answer <approval-id> (--text <answer> | --option <option-id>) [--command-id <id>]",
       ),
     ),
-    "maia answer approval_1 --text 'text'",
+    "maia session approval answer approval_1 --text 'text'",
   );
   assert.equal(
-    exampleFor(parseUsage("hold place-preview --input-stdin")),
-    "maia hold place-preview --input-stdin",
+    exampleFor(parseUsage("hold place --input-stdin")),
+    "maia hold place --input-stdin",
   );
 });
