@@ -113,7 +113,7 @@ void test("rejects a foreign MAIA_HOME, the default profile and main checkouts",
   }
 });
 
-void test("gives the CLI the dev profile as MAIA_PROFILE unless the caller chose one", () => {
+void test("gives the CLI the dev profile as MAIA_PROFILE over any inherited one", () => {
   const isolation = {
     maiaHome: "/tmp/maia-home",
     name: "alpha",
@@ -126,10 +126,15 @@ void test("gives the CLI the dev profile as MAIA_PROFILE unless the caller chose
     ["MAIA_HOME"]: "/tmp/maia-home",
     ["MAIA_PROFILE"]: profile,
   });
-  assert.equal(
-    isolatedCliEnvironment(isolation, { ...base, ["MAIA_PROFILE"]: "mine" })
-      .MAIA_PROFILE,
-    "mine",
+  assert.deepEqual(
+    ["mine", "", "default"].map(
+      (inherited) =>
+        isolatedCliEnvironment(isolation, {
+          ...base,
+          ["MAIA_PROFILE"]: inherited,
+        }).MAIA_PROFILE,
+    ),
+    [profile, profile, profile],
   );
   assert.deepEqual(isolatedCliEnvironment(undefined, base), base);
 });

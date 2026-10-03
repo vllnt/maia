@@ -108,10 +108,12 @@ const confirmAtTerminal = (answer: string) => {
       ...person(answer, asked),
       stderr: (text) => errors.push(text),
     }),
-    describe: () => "Place a hold on project_01.\n",
     mode: "prompt",
     preview: () => Effect.succeed({ ok: true as const, value: { proof: "p" } }),
-    question: "Place this hold?",
+    prompt: {
+      describe: () => "Place a hold on project_01.\n",
+      question: "Place this hold?",
+    },
     writeConfirm: (result) => {
       written.push(result.ok ? result.value : "");
       return 0;

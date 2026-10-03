@@ -88,13 +88,10 @@ export const runProjectCreate = (
     confirm: context.dependencies.confirmProjectCreate,
     confirmSchema: projectCreateConfirmParametersSchema,
     context,
-    describe: (preview) =>
-      formatProjectMetadataResult({ command: preview.method, result: preview }),
     label: "Project input",
     preview: context.dependencies.previewProjectCreate,
     previewOnly: ["projectId"],
     previewSchema: projectCreatePreviewParametersSchema,
-    question: "Create this Project?",
     tokens,
     write: (result) => writeResponse(result, undefined, context),
   }).pipe(Effect.catch(reportFailure(context)));
@@ -108,12 +105,9 @@ export const runProjectRename = (
     confirm: context.dependencies.confirmProjectRename,
     confirmSchema: projectRenameConfirmParametersSchema,
     context,
-    describe: (preview) =>
-      formatProjectMetadataResult({ command: preview.method, result: preview }),
     label: "Project input",
     preview: context.dependencies.previewProjectRename,
     previewSchema: projectRenamePreviewParametersSchema,
-    question: "Rename this Project?",
     tokens,
     write: (result) => writeResponse(result, undefined, context),
   }).pipe(Effect.catch(reportFailure(context)));

@@ -2728,7 +2728,9 @@ coordinator`, and the Node admits the coordinator tool operations and
   and takes at most one positional reference. Each preview and confirm pair
   is one two-phase leaf: at a terminal it previews and asks y/N; a script
   previews with `--dry-run` and pipes that preview to `--confirm-stdin`;
-  without a terminal and without a flag it exits 64 naming the flags, and
+  without a terminal and without a flag it exits 64 naming the flags (a leaf
+  that reads its request from `--input-stdin` never prompts, so it always
+  needs one of them), and
   `--yes` stays on `setup`, `node install` and `node remove`. A mistyped or
   retired path prints "Did you mean 'maia …'?" and never runs. Global
   options go anywhere before `--`, and every token after `--` belongs to the
@@ -2736,7 +2738,7 @@ coordinator`, and the Node admits the coordinator tool operations and
   `MAIA_NO_INPUT` stand in for `--profile`, `--node` and `--no-input` on the
   leaves that take them; a flag wins. `-v` is gone; `--timeout` and
   `--stall-after` take durations (`30s`, `10m`); `import scan` pages with
-  `--after`; the default page size is the protocol's 20; `doctor` replaces
+  `--after`; lists default to the protocol's 20 items unless their usage shows another range; `doctor` replaces
   `recovery`; `completion bash|zsh|fish` is generated from the tree;
   `version --json` adds the protocol version and, in a build made with
   `MAIA_CLI_BUILD_COMMIT`, the commit. Each command-tree fragment lives in
@@ -2762,7 +2764,7 @@ coordinator`, and the Node admits the coordinator tool operations and
   message and document uses the new paths; the worker Skill names MCP tools
   only, so its digest is unchanged. The orchestration guidance digest, and
   with it the voice system prompt digest, changed. The standalone
-  executable grows by 5,640 bytes for the leaf formatters, two-phase
+  executable grows by 5,320 bytes for the leaf formatters, two-phase
   prompts, doctor, completion and suggestions, so its ceiling rises from
   345 to 348 KiB. The protocol does not yet report a turn's model-call
   count; the Node would need to add it to turn token usage before

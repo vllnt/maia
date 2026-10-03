@@ -47,14 +47,14 @@ export const PROJECT_TREE: TreeFragment = {
       { run: [project, "runProjectShow"] },
     ],
     [
-      "project create (--input-stdin [--dry-run] | --confirm-stdin)",
+      "project create (--input-stdin --dry-run | --confirm-stdin)",
       1,
       ["project.create.preview", "project.create.confirm"],
       "Create a Project after a preview.",
       { kind: "two-phase", run: [project, "runProjectCreate"] },
     ],
     [
-      "project rename (--input-stdin [--dry-run] | --confirm-stdin)",
+      "project rename (--input-stdin --dry-run | --confirm-stdin)",
       1,
       ["project.rename.preview", "project.rename.confirm"],
       "Rename a Project after a preview.",
@@ -173,14 +173,14 @@ export const PROJECT_TREE: TreeFragment = {
       { run: [container, "runContainerShow"] },
     ],
     [
-      "container create (--input-stdin [--dry-run] | --confirm-stdin)",
+      "container create (--input-stdin --dry-run | --confirm-stdin)",
       1,
       ["container.create.preview", "container.create.confirm"],
       "Create a container after a preview.",
       { kind: "two-phase", run: [container, "runContainerCreate"] },
     ],
     [
-      "container rename (--input-stdin [--dry-run] | --confirm-stdin)",
+      "container rename (--input-stdin --dry-run | --confirm-stdin)",
       1,
       ["container.rename.preview", "container.rename.confirm"],
       "Rename a container after a preview.",

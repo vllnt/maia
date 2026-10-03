@@ -153,7 +153,8 @@ export const isolatedEnvironment = (isolation, environment) =>
 /**
  * The CLI's environment in a dev worktree: its MAIA_HOME, and the dev Node
  * profile as MAIA_PROFILE, which the CLI applies to the commands that reach a
- * Node. A caller's own MAIA_PROFILE, or a `--profile` flag, wins.
+ * Node. An inherited MAIA_PROFILE never wins, so an empty or foreign value
+ * cannot reach the default Node; a `--profile` flag still does.
  * @param {Isolation | undefined} isolation
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  * @returns {NodeJS.ProcessEnv}
@@ -163,7 +164,7 @@ export const isolatedCliEnvironment = (isolation, environment) =>
     ? { ...environment }
     : {
         ...isolatedEnvironment(isolation, environment),
-        ["MAIA_PROFILE"]: environment.MAIA_PROFILE ?? isolation.profile,
+        ["MAIA_PROFILE"]: isolation.profile,
       };
 
 const effectiveUserIdentity = () =>

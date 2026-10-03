@@ -167,14 +167,17 @@ export type TwoPhaseSpec<TPreview extends object, TConfirm, TRequirements> = {
     preview: object,
   ) => Effect.Effect<CliNodeResult<TConfirm>, CliArgumentError, TRequirements>;
   readonly context: CommandContext;
-  readonly describe: (preview: TPreview) => string;
   readonly mode: TwoPhaseMode;
   readonly preview: () => Effect.Effect<
     CliNodeResult<TPreview>,
     CliArgumentError,
     TRequirements
   >;
-  readonly question: string;
+  /** What a person reads and answers at a terminal; without it a prompt confirms nothing. */
+  readonly prompt?: {
+    readonly describe: (preview: TPreview) => string;
+    readonly question: string;
+  };
   readonly writeConfirm: (result: CliNodeResult<TConfirm>) => number;
   readonly writePreview: (result: CliNodeResult<TPreview>) => number;
 };
@@ -205,12 +208,17 @@ export const runTwoPhase = <TPreview extends object, TConfirm, TRequirements>(
       const piped = yield* readPipedPreview(context);
       return spec.writeConfirm(yield* spec.confirm(piped));
     }
-    const { confirm, describe, question, writeConfirm, writePreview } = spec;
+    const { confirm, prompt, writeConfirm, writePreview } = spec;
     const previewed = yield* spec.preview();
     if (mode === "dry-run" || !previewed.ok) return writePreview(previewed);
     if (
       mode === "prompt" &&
-      !(yield* personConfirms(context, describe(previewed.value), question))
+      (prompt === undefined ||
+        !(yield* personConfirms(
+          context,
+          prompt.describe(previewed.value),
+          prompt.question,
+        )))
     )
       return EXIT_CANCELLED;
     return writeConfirm(yield* confirm(previewed.value));
@@ -256,7 +264,6 @@ export type InputTwoPhaseSpec<
   ) => Effect.Effect<CliNodeResult<TConfirm>, never, TRequirements>;
   readonly confirmSchema: SafeParser<TConfirmParameters>;
   readonly context: CommandContext;
-  readonly describe: (preview: TPreview) => string;
   readonly label: string;
   readonly preview?: (
     parameters: TPreviewParameters,
@@ -264,7 +271,6 @@ export type InputTwoPhaseSpec<
   /** Preview-side fields the confirmation omits, beyond issue and expiry times. */
   readonly previewOnly?: readonly string[];
   readonly previewSchema: SafeParser<TPreviewParameters>;
-  readonly question: string;
   readonly tokens: readonly string[];
   readonly write: (result: CliNodeResult<TConfirm | TPreview>) => number;
 };
@@ -322,29 +328,36 @@ const confirmPreview = <TConfirmParameters, TConfirm, TRequirements>(
           ),
   );
 
-/** Reads the input-stdin leaf's flags: one of input or confirmation, never both. */
+/**
+ * Reads the input-stdin leaf's flags. Its request arrives on standard input,
+ * so no person can answer a prompt: `--input-stdin --dry-run` previews and
+ * `--confirm-stdin` confirms that preview piped back.
+ */
 const readInputMode = (
   tokens: readonly string[],
-  context: CommandContext,
-): TwoPhaseMode => {
+): "confirm-stdin" | "dry-run" => {
   const parsed = parseOptions(
     tokens,
     new Set(),
     new Set(["--input-stdin", ...TWO_PHASE_FLAGS]),
   );
   requirePositionals(parsed.positionals, 0);
-  const mode = readTwoPhaseMode(parsed.flags, context);
-  if ((mode === "confirm-stdin") === parsed.flags.has("--input-stdin"))
-    throw new CliArgumentError(
-      "Use one of '--input-stdin' or '--confirm-stdin'.",
-    );
-  return mode;
+  const mode = requestedTwoPhaseMode(parsed.flags);
+  const input = parsed.flags.has("--input-stdin");
+  if (mode === "confirm-stdin" && !input) return mode;
+  if (mode === "dry-run" && input) return mode;
+  throw new CliArgumentError(
+    mode === "confirm-stdin"
+      ? "Use one of '--input-stdin' or '--confirm-stdin'."
+      : "Preview with '--input-stdin --dry-run', then pipe that preview to '--confirm-stdin'.",
+  );
 };
 
 /**
  * A two-phase leaf whose preview input is JSON on standard input:
- * `--input-stdin [--dry-run]` previews (and confirms at a terminal), and
- * `--confirm-stdin` confirms a piped preview.
+ * `--input-stdin --dry-run` previews, and `--confirm-stdin` confirms that
+ * preview piped back. Standard input carries the request, so it never
+ * prompts.
  */
 export const runInputTwoPhase = <
   TPreviewParameters,
@@ -365,10 +378,8 @@ export const runInputTwoPhase = <
     runTwoPhase({
       confirm: (previewed) => confirmPreview(spec, previewed),
       context: spec.context,
-      describe: spec.describe,
-      mode: readInputMode(spec.tokens, spec.context),
+      mode: readInputMode(spec.tokens),
       preview: () => previewFromStdin(spec.context, spec),
-      question: spec.question,
       writeConfirm: spec.write,
       writePreview: spec.write,
     }),

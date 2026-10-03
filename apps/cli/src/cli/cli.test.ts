@@ -744,17 +744,44 @@ void test("MAIA_PROFILE, MAIA_NODE and MAIA_NO_INPUT stand in for their flags; a
         return "y";
       }),
   };
-  const noInput = await run(
-    ["hold", "place", "--input-stdin"],
-    [["MAIA_NO_INPUT", "1"]],
-    prompting,
+  const adopt = [
+    "session",
+    "adopt",
+    "claude:00000000-0000-4000-8000-000000000001",
+    "--workspace",
+    "workspace_1",
+  ];
+  const refusals = [
+    await run(adopt, [["MAIA_NO_INPUT", "1"]], prompting),
+    await run([...adopt, "--no-input"], [], prompting),
+  ];
+  const allowed = await Promise.all(
+    ["0", ""].map(async (value) => {
+      const io = createIo();
+      await run(adopt, [["MAIA_NO_INPUT", value]], {
+        ...prompting,
+        ...io.io,
+        interactive: true,
+        prompt: prompting.prompt,
+      });
+      return io.stderr.join("").includes("No person can confirm here");
+    }),
   );
-  const flagged = await run(
-    ["hold", "place", "--input-stdin", "--no-input"],
-    [],
-    prompting,
+  const piped = createIo();
+  const stdinLeaf = await run(["hold", "place", "--input-stdin"], [], {
+    ...prompting,
+    ...piped.io,
+    interactive: true,
+    prompt: prompting.prompt,
+  });
+  assert.deepEqual(
+    [refusals, allowed, stdinLeaf, asked],
+    [[64, 64], [false, false], 64, []],
   );
-  assert.deepEqual([noInput, flagged, asked], [64, 64, []]);
+  assert.match(
+    piped.stderr.join(""),
+    /Preview with '--input-stdin --dry-run', then pipe that preview to '--confirm-stdin'\./u,
+  );
 });
 
 void test("reads durations as 30s, 10m or 1h within a range", () => {

@@ -1,8 +1,6 @@
 import type { ProtocolError } from "@maiaos/sdk";
 import * as Cause from "effect/Cause";
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 
 import {
@@ -34,6 +32,8 @@ import type {
   CliNodeConnector,
   CliNodeOperations,
 } from "../local-node/index.js";
+
+import type { EnvironmentOptions } from "./environment.js";
 
 export type {
   CliDependencies,
@@ -101,25 +101,17 @@ const parseInvocation = (input: CliInvocation): ParsedInvocation => {
   }
 };
 
-const readVariable = (name: string) =>
-  Effect.map(
-    Effect.orElseSucceed(Config.option(Config.String(name)), Option.none),
-    (value) => Option.getOrUndefined(value),
-  );
+/** A command no variable applies to: local commands read their own input. */
+const NO_ENVIRONMENT: EnvironmentOptions = {};
 
-/**
- * `MAIA_PROFILE`, `MAIA_NODE` and `MAIA_NO_INPUT` stand in for their flags; a
- * flag wins. A variable applies to the leaves that take its option.
- */
-const environmentOptions = Effect.gen(function* () {
-  return {
-    node: yield* readVariable("MAIA_NODE"),
-    noInput: yield* readVariable("MAIA_NO_INPUT"),
-    profile: yield* readVariable("MAIA_PROFILE"),
-  };
-});
-
-type EnvironmentOptions = Effect.Success<typeof environmentOptions>;
+/** The environment's stand-ins, loaded for a Node-backed command and never for a local one. */
+const readEnvironment = (leaf: TreeNode): Effect.Effect<EnvironmentOptions> =>
+  isNodeBacked(leaf)
+    ? Effect.flatMap(
+        Effect.promise(() => import("./environment.js")),
+        (module) => module.environmentOptions,
+      )
+    : Effect.succeed(NO_ENVIRONMENT);
 
 const fromEnvironment = (
   option: "--node" | "--profile",
@@ -329,7 +321,7 @@ const runParsed = (
   if (isHelpInvocation(parsed)) return runHelp(input, parsed);
   return Effect.gen(function* () {
     const { leaf, rest } = findLeaf(parsed.tokens);
-    const resolved = resolveOptions(parsed, leaf, yield* environmentOptions);
+    const resolved = resolveOptions(parsed, leaf, yield* readEnvironment(leaf));
     if (
       parsed.node === undefined &&
       resolved.node !== undefined &&

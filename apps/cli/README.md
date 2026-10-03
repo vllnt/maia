@@ -96,7 +96,7 @@ selects a local Node runtime profile, not a configuration profile.
 `MAIA_PROFILE`, `MAIA_NODE` and `MAIA_NO_INPUT` stand in for `--profile`,
 `--node` and `--no-input` on the commands that take them; a flag wins.
 `--timeout` and `--stall-after` take durations such as `30s`, `10m` or `1h`;
-lists show 20 items per page by default. `maia version --json` reports the
+lists show 20 items per page unless their usage shows another range. `maia version --json` reports the
 version, the protocol and, in a build made with `MAIA_CLI_BUILD_COMMIT`, the
 commit. `-v` is not an option; use `--version` or `maia version`.
 `maia completion <bash|zsh|fish>` prints a completion script generated from
@@ -125,9 +125,12 @@ the same command ID; the Node replays the first result instead of acting twice.
 A person-facing prompt appears only at a terminal, without `--json` and
 `--no-input`; otherwise the command exits 64 and names its flags.
 
-A consequential mutation that needs a preview is two-phase. `--dry-run` (or
-`--input-stdin`) previews, `--confirm-stdin` confirms a preview piped back, and
-at a terminal the command previews and asks y/N:
+A consequential mutation that needs a preview is two-phase. `--dry-run`
+previews and `--confirm-stdin` confirms a preview piped back. At a terminal a
+command that takes its request as flags (`session adopt`, `project guard set`,
+`setup`, `node install`, `node remove`) previews and asks y/N; one that reads
+its request from `--input-stdin` never prompts, so it needs `--dry-run` or
+`--confirm-stdin`:
 
 ```sh
 maia --json hold place --input-stdin --dry-run < in.json | maia hold place --confirm-stdin

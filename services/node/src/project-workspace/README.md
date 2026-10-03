@@ -4,8 +4,8 @@ The Project create/rename slice extends the existing Protocol → SDK → Node �
 boundary. It does not add a renderer mutation path or an alternate database.
 
 CLI commands accept bounded protocol-shaped JSON through `--input-stdin`. Each
-is one two-phase command: `--input-stdin` previews (`--dry-run` only previews),
-and `--confirm-stdin` confirms the preview piped back:
+is one two-phase command: `--input-stdin --dry-run` previews and
+`--confirm-stdin` confirms the preview piped back:
 
 - `maia project create`
 - `maia project rename`

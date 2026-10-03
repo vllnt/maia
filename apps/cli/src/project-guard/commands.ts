@@ -1,4 +1,7 @@
-import { projectGuardConfirmParametersSchema } from "@maiaos/sdk";
+import {
+  projectGuardConfirmParametersSchema,
+  type ProjectGuardPreviewResult,
+} from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -45,6 +48,13 @@ export const runProjectGuardShow = (
 const confirmGuardParameters = (preview: object) =>
   confirmParameters(projectGuardConfirmParametersSchema, preview, ["current"]);
 
+/** What a person reads before confirming new guards at a terminal. */
+const GUARD_PROMPT = {
+  describe: (preview: ProjectGuardPreviewResult): string =>
+    formatProjectGuardResult({ command: preview.method, result: preview }),
+  question: "Set these guards?",
+};
+
 /**
  * `maia project guard set <project-id>`: the Node previews the new guards,
  * then a person confirms, or `--confirm-stdin` confirms a piped preview.
@@ -68,12 +78,10 @@ export const runProjectGuardSet = (
       confirm: (preview) =>
         Effect.flatMap(confirmGuardParameters(preview), confirmProjectGuard),
       context,
-      describe: (preview) =>
-        formatProjectGuardResult({ command: preview.method, result: preview }),
       mode,
       preview: () =>
         Effect.flatMap(readGuardPreview(parsed), previewProjectGuard),
-      question: "Set these guards?",
+      prompt: GUARD_PROMPT,
       writeConfirm: write(context),
       writePreview: write(context),
     });

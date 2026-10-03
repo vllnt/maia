@@ -64,7 +64,7 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // after the command tree; this review approves 4,200 more. Reviewed for the
 // scope-first command tree (D-106): fragments beside their features, leaf
 // runners and formatters, two-phase leaves, doctor, completion and
-// suggestions add 16,157 packed bytes after the creation receipts; this review approves 16,200
+// suggestions add 16,080 packed bytes after the creation receipts; this review approves 16,200
 // more.
 const APPROVED_PACKED_BYTES =
   302_159 +
@@ -109,9 +109,9 @@ const COMMAND_TREE_ENTRY_DELTA = 30;
 // D-106: fragments move beside their features (a tree scope each), the
 // approval, interaction and turn scopes move under session, relocation moves
 // to a new execution scope, and leaf formatters, two-phase leaves, doctor,
-// completion and suggestions add modules: twenty more modules, each with its
-// declaration.
-const SCOPE_FIRST_TREE_ENTRY_DELTA = 40;
+// completion, suggestions and the on-demand environment reader add modules:
+// twenty-one more modules, each with its declaration.
+const SCOPE_FIRST_TREE_ENTRY_DELTA = 42;
 // EF2: the process runtime and its deferred Stdio reader (bootstrap/process,
 // bootstrap/stdio), the deferred CLI services (cli/services), the JSON
 // decoder and its deferred Schema half (command-line/json,
@@ -197,10 +197,10 @@ const EFFECT_ENTRY_DELTA = 12;
 // 5,084 more standalone bytes. Printing each created Session's receipt IDs
 // and reconcile command gives 1,257,078 unpacked bytes and adds 156
 // standalone bytes (3,916 left). The scope-first command tree (D-106) gives
-// 434,323 packed and 1,308,520 unpacked bytes, and 5,640 more
+// 434,246 packed and 1,308,087 unpacked bytes, and 5,320 more
 // standalone bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 434_323;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_308_520;
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 434_246;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_308_087;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -236,15 +236,15 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // 4,072. Raised from 345 KiB for the scope-first command tree (D-106): each
 // leaf loads its runner on demand, which keeps the startup path free of Node
 // clients, but the one compressed bundle carries every leaf's formatter, the
-// two-phase prompts, doctor, completion and command suggestions: 5,640 bytes,
-// 1,724 above that ceiling; 348 KiB leaves 1,348.
+// two-phase prompts, doctor, completion and command suggestions: 5,320 bytes,
+// 1,404 above that ceiling; 348 KiB leaves 1,668.
 const STANDALONE_CEILING_BYTES = 348 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 355_004;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 354_684;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "3c1969fb094272297ce9421f074573bae47bc425eb6fb5504e068a9fc83e97a7";
+  "70ce762729a64087f04ab2faf44e793f1a9946152ae5e41c30a21ea2c2eb4c89";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

@@ -24,7 +24,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:abe5a99cdbe2af4bb17a23c68fa913c9efdce3a5f5ca736f8bc52b9aa38b769f";
+  "sha256:4dfa9a5166fec45277e1e1ea33f402acf42d690edae6f4f51a0a1314f1d48854";
 /** Leaves that also hold subcommands: `agent extension` and `login gateway`. */
 const LEAVES_WITH_SUBCOMMANDS = ["agent", "login"] as const;
 /** Leaves with more than one usage; every other leaf has one. */

@@ -135,11 +135,10 @@ export const runAdopt = (
       confirm: (preview) =>
         Effect.suspend(() => confirmSessionAdopt(previewIdOf(preview))),
       context,
-      describe: formatAdoptPreview,
       mode,
       preview: () =>
         Effect.suspend(() => previewSessionAdopt(readAdopt(parsed))),
-      question: "Adopt this session?",
+      prompt: { describe: formatAdoptPreview, question: "Adopt this session?" },
       writeConfirm: (result) =>
         write(result, context, {
           command: "session.adopt.confirm",

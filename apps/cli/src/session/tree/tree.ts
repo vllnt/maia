@@ -149,7 +149,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session agent-permission set (--input-stdin [--dry-run] | --confirm-stdin)",
+      "session agent-permission set (--input-stdin --dry-run | --confirm-stdin)",
       1,
       ["session.agent-permission.preview", "session.agent-permission.confirm"],
       "Grant or change an agent permission after a preview.",

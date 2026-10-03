@@ -151,13 +151,10 @@ export const runHoldPlace = (
     confirm: context.dependencies.confirmHoldPlace,
     confirmSchema: holdPlaceConfirmParametersSchema,
     context,
-    describe: (preview) =>
-      formatHoldResult({ command: preview.method, result: preview }),
     label: "hold input",
     preview: context.dependencies.previewHoldPlace,
     previewOnly: ["holdId", "sessions"],
     previewSchema: holdPlacePreviewParametersSchema,
-    question: "Place this hold?",
     tokens,
     write: (result) => writeResponse(result, undefined, context),
   }).pipe(Effect.catch(reportFailure(context)));
@@ -171,13 +168,10 @@ export const runHoldRelease = (
     confirm: context.dependencies.confirmHoldRelease,
     confirmSchema: holdReleaseConfirmParametersSchema,
     context,
-    describe: (preview) =>
-      formatHoldResult({ command: preview.method, result: preview }),
     label: "hold input",
     preview: context.dependencies.previewHoldRelease,
     previewOnly: ["targets"],
     previewSchema: holdReleasePreviewParametersSchema,
-    question: "Release this hold?",
     tokens,
     write: (result) => writeResponse(result, undefined, context),
   }).pipe(Effect.catch(reportFailure(context)));

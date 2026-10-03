@@ -23,7 +23,7 @@ export const SAFETY_TREE: TreeFragment = {
       { run: [hold, "runHoldList"] },
     ],
     [
-      "hold place (--input-stdin [--dry-run] | --confirm-stdin)",
+      "hold place (--input-stdin --dry-run | --confirm-stdin)",
       1,
       ["hold.place.preview", "hold.place.confirm"],
       "Place an emergency hold after a preview.",
@@ -34,7 +34,7 @@ export const SAFETY_TREE: TreeFragment = {
       },
     ],
     [
-      "hold release (--input-stdin [--dry-run] | --confirm-stdin)",
+      "hold release (--input-stdin --dry-run | --confirm-stdin)",
       1,
       ["hold.release.preview", "hold.release.confirm"],
       "Release a hold after a preview.",

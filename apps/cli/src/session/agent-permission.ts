@@ -3,7 +3,6 @@ import {
   agentPermissionConfirmParametersSchema,
   type AgentPermissionPreviewParameters,
   agentPermissionPreviewParametersSchema,
-  type AgentPermissionPreviewResult,
 } from "@maiaos/sdk";
 
 import {
@@ -46,11 +45,9 @@ export const runAgentPermissionSet = (
     confirm: context.dependencies.confirmAgentPermission,
     confirmSchema: agentPermissionConfirmParametersSchema,
     context,
-    describe: describePreview,
     label: "Agent permission input",
     preview: context.dependencies.previewAgentPermission,
     previewSchema: agentPermissionPreviewParametersSchema,
-    question: "Grant this permission?",
     tokens,
     write: (result) =>
       writeSessionResult(result, context, (value) =>
@@ -59,6 +56,3 @@ export const runAgentPermissionSet = (
           : { command: value.method, result: value },
       ),
   });
-
-const describePreview = (preview: AgentPermissionPreviewResult): string =>
-  `Session ${preview.sessionId} in Workspace ${preview.workspaceId} may call: ${preview.operationIds.join(", ")}\nDefinition: ${preview.definitionRef.key}@${preview.definitionRef.version}\n`;

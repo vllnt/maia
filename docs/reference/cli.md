@@ -122,7 +122,8 @@ version --json` reports `{command, name, version, protocol, commit?}`, with
   `commit` only in a build made with `MAIA_CLI_BUILD_COMMIT`. `-v` is not an
   option. `maia completion <bash|zsh|fish>` prints a shell completion script.
 - `connection` commands accept the account name wherever they take
-  `<connection-id>`. Lists default to 20 items per page.
+  `<connection-id>`. A list returns 20 items per page unless its usage
+  shows another range.
 - Inside a Codex or Claude Code Session the Node launched,
   `MAIA_SESSION_CREDENTIAL` is that Session's own credential and
   `MAIA_NODE_ORIGIN` the Node's exact loopback origin. With
@@ -151,7 +152,10 @@ A failure writes one line to stderr; `recovery` appears when a mutation's
 outcome is unknown, and a usage error (exit 64) adds the nearest command's
 `usage` lines and a `hint` with an example and the help to run. (`maia doctor`
 is the exception: it always writes its check result to stdout, a failed one
-included.)
+included.) The exit code carries a command's outcome: `maia doctor` with a
+failed check, or `session turn wait` with a turn that failed or did not
+settle, prints `"ok": true` with the result (`result.result.ok`, or each
+turn's `state` and `satisfied`) and exits 70, 74 or 76.
 
 ```json
 {
@@ -460,7 +464,7 @@ live item stream (S12b).
 … session turn show <turn-id> [--include-content]
 … session turn wait <turn-id>... [--any] [--timeout <duration>]
 … session turn interrupt <turn-id> --expected-session-revision <revision> [--command-id <id>]
-… session agent-permission set (--input-stdin [--dry-run] | --confirm-stdin)
+… session agent-permission set (--input-stdin --dry-run | --confirm-stdin)
 … mcp [--worker]
 ```
 
@@ -508,7 +512,7 @@ list` appends the reason and detail to `session.runtime.failed` and
   cursor; five reattaches without progress exit 69. An unknown Session exits 66. Codex and Claude Code Sessions stream today; Pi Sessions show turn
   boundaries only.
 - `session agent-permission set` is a two-phase, human-only Agent grant:
-  `--input-stdin [--dry-run]` previews and `--confirm-stdin` confirms
+  `--input-stdin --dry-run` previews and `--confirm-stdin` confirms
   ([README](../../apps/cli/README.md)); it enables no bound worker.
 - `maia mcp --worker` requires the Session credential and loopback origin,
   never discovers an operator profile, and exposes exactly the worker role's
@@ -633,19 +637,19 @@ Emergency holds (S20) on exact Projects and accounts.
 
 ```text
 … hold list [--state <active|released>] [--limit <1..100>] [--after <cursor>]
-… hold place (--input-stdin [--dry-run] | --confirm-stdin)
-… hold release (--input-stdin [--dry-run] | --confirm-stdin)
+… hold place (--input-stdin --dry-run | --confirm-stdin)
+… hold release (--input-stdin --dry-run | --confirm-stdin)
 ```
 
 - `hold list` is `hold.list`. `hold place` and `hold release` are two-phase
   leaves over `hold.place.preview` and `hold.place.confirm`, and
   `hold.release.preview` and `hold.release.confirm`. All four are human-only:
-  no MCP tool, no automatic confirmation. `--input-stdin` previews and, at a
-  terminal, asks y/N; `--dry-run` only previews; `--confirm-stdin` confirms a
-  preview piped back, for example
+  no MCP tool, no automatic confirmation. The request arrives on stdin, so
+  these leaves never prompt: `--input-stdin --dry-run` previews and
+  `--confirm-stdin` confirms that preview piped back, for example
   `maia --json hold place --input-stdin --dry-run < in.json | maia hold place --confirm-stdin`.
-  Without a terminal and without a flag the command exits 64 and names the
-  flags.
+  Without `--dry-run` or `--confirm-stdin` the command exits 64 and names
+  them.
 - `hold place --input-stdin` takes strict JSON
   `{ commandId, reason, running, targets }` on stdin (8 KiB, 32 chunks). `targets` lists 1 to 64 exact, existing
   `{ "kind": "project" | "connection", "id": ... }` entries; there is no
@@ -781,10 +785,10 @@ Candidates for R0, R1 and R1a.
 ```text
 … container list [--limit <1..100>] [--after <cursor>]
 … container show <container-id> [--limit <1..100>] [--after <cursor>]
-… container create (--input-stdin [--dry-run] | --confirm-stdin)
-… container rename (--input-stdin [--dry-run] | --confirm-stdin)
-… project create (--input-stdin [--dry-run] | --confirm-stdin)
-… project rename (--input-stdin [--dry-run] | --confirm-stdin)
+… container create (--input-stdin --dry-run | --confirm-stdin)
+… container rename (--input-stdin --dry-run | --confirm-stdin)
+… project create (--input-stdin --dry-run | --confirm-stdin)
+… project rename (--input-stdin --dry-run | --confirm-stdin)
 … workspace context show
 … workspace membership attach <workspace-id> --project <project-id> --repository <repository-id> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]
 … workspace select <workspace-id> --project <project-id> --repository <repository-id> --expected-active-workspace-id <workspace-id> --expected-active-context-revision <revision> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]
@@ -801,9 +805,9 @@ Candidates for R0, R1 and R1a.
 ```
 
 - `container` and `project` create and rename are two-phase leaves. They
-  take strict JSON on stdin (8 KiB, 32 chunks): `--input-stdin` previews
-  (and, at a terminal, asks y/N), `--dry-run` only previews, and
-  `--confirm-stdin` confirms the preview piped back, which carries its
+  take strict JSON on stdin (8 KiB, 32 chunks), so they never prompt:
+  `--input-stdin --dry-run` previews and `--confirm-stdin` confirms the
+  preview piped back, which carries its
   `inputDigest` and `proof`. For example
   `maia --json project create --input-stdin --dry-run < in.json | maia project create --confirm-stdin`.
   Inputs and rules:
