@@ -269,7 +269,9 @@ it("built CLI and SDK place, enforce and release a hold over the authenticated N
   expect(held.stderr).toContain(preview.holdId);
   const listed = runCli(root, ["hold", "list", "--state", "active"]);
   expect(listed.status).toBe(0);
-  expect(listed.stdout).toContain(`${preview.holdId}\tactive\tstop`);
+  expect(listed.stdout).toMatch(
+    new RegExp(`^${preview.holdId} +active +stop `, "mu"),
+  );
 
   const releasePreview = holdReleasePreviewResultSchema.parse(
     jsonResult(

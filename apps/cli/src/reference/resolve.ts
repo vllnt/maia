@@ -539,10 +539,29 @@ const resolveAll = (
   );
 };
 
-const settled = (state: Resolving): ResolvedArguments => ({
+/**
+ * An attached command speaks for its Session through this machine's
+ * invocation channel, which cannot resolve names: it takes exact IDs.
+ */
+const unresolved = (tokens: readonly string[]): Resolving => ({
+  answers: new Map(),
+  resolutions: [],
+  tokens,
+});
+
+/** A refusal the CLI reports with the Node's error and its exit code. */
+const reported =
+  (context: CommandContext) =>
+  ({ error }: ReferenceRefused) =>
+    Effect.succeed<ResolvedArguments>({
+      exitCode: reportError(error, context),
+      ok: false,
+    });
+
+const settled = ({ resolutions, tokens }: Resolving): ResolvedArguments => ({
   ok: true,
-  resolutions: state.resolutions,
-  tokens: state.tokens,
+  resolutions,
+  tokens,
 });
 
 /**
@@ -563,21 +582,21 @@ export const resolveLeafArguments = ({
   CliServices
 > => {
   const { call } = context.dependencies;
-  if (call === undefined)
-    return Effect.succeed({ ok: true, resolutions: [], tokens });
+  if (call === undefined) return Effect.succeed(settled(unresolved(tokens)));
   const { args } = parseUsage(usage);
   const path = context.node === undefined ? cwd : undefined;
   return locate(args, tokens).pipe(
     Effect.flatMap(({ given, targets }) =>
-      resolveAll(call, tokens, plan(missingScope(args, given), path, targets)),
+      given.has("--attached")
+        ? Effect.succeed(unresolved(tokens))
+        : resolveAll(
+            call,
+            tokens,
+            plan(missingScope(args, given), path, targets),
+          ),
     ),
     Effect.map(settled),
-    Effect.catchTag("ReferenceRefused", ({ error }) =>
-      Effect.succeed({
-        exitCode: reportError(error, context),
-        ok: false as const,
-      }),
-    ),
+    Effect.catchTag("ReferenceRefused", reported(context)),
   );
 };
 

@@ -287,6 +287,9 @@ in order:
 2. the selected Workspace (`maia workspace select`), or its Project;
 3. otherwise it exits 64 and names the flags to pass.
 
+An attached command (`--attached`) speaks for its Session through this
+machine's invocation channel and takes exact IDs as typed.
+
 The same order applies to a mutation (`session create` without
 `--workspace` creates in the folder's Workspace); the CLI says which default
 it used on stderr and in `resolved`, so pass the flag to choose another.

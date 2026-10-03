@@ -658,3 +658,26 @@ void test("a Windows folder is not sent; the Node uses the selection", () => {
   assert.equal(workingFolder("C:\\Users\\me"), undefined);
   assert.equal(workingFolder("/Users/me"), "/Users/me");
 });
+
+void test("an attached command takes its IDs as typed: no lookup", async () => {
+  const seen: unknown[] = [];
+  await run(
+    [
+      "--json",
+      "session",
+      "message",
+      "send",
+      "--session",
+      "recipient",
+      "--attached",
+      "--subject",
+      "s",
+      "--body-stdin",
+    ],
+    {
+      call: callAnswering(() => resolved("session_full"), seen),
+      sendAttachedSessionMessage: () => Effect.die(new Error("stop here")),
+    },
+  );
+  assert.deepEqual(seen, []);
+});
