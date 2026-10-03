@@ -50,7 +50,10 @@ export type AppShellProps = {
   readonly leading: ReactNode;
   /** The quick navigation chips above the dock. */
   readonly nav?: ReactNode;
-  /** Whether the title shows; it always names the main region. */
+  /**
+   * Whether the title shows, on every width; it always names the main
+   * region. A page whose scope switcher names it hides it.
+   */
   readonly showTitle?: boolean;
   readonly title: string;
   /** Beside the title, such as the Session's status. */
@@ -130,7 +133,7 @@ export function AppShell({
             <Title
               accessory={titleAccessory}
               compact={density === "compact"}
-              {...(showTitle || density === "compact" ? { title } : {})}
+              {...(showTitle ? { title } : {})}
             />
           </HeaderSide>
           <View flex={1} />

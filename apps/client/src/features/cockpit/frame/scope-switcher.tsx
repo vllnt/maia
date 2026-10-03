@@ -194,17 +194,16 @@ function Pill({
         {...(showAll ? { glyph: "layers" as const } : {})}
         initial={label.charAt(0).toUpperCase()}
       />
-      {compact ? undefined : (
-        <Text
-          color="$foreground"
-          fontSize="$body"
-          fontWeight="600"
-          maxWidth={220}
-          numberOfLines={1}
-        >
-          {label}
-        </Text>
-      )}
+      <Text
+        color="$foreground"
+        flexShrink={1}
+        fontSize={compact ? "$control" : "$body"}
+        fontWeight="600"
+        maxWidth={compact ? 132 : 220}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
       <Icon
         color={getVariable(theme.mutedForeground)}
         glyph="chevronDown"
@@ -213,6 +212,9 @@ function Pill({
     </View>
   );
 }
+
+// The pill gives way to the page title on a phone, truncating its name.
+const styles = StyleSheet.create({ shrink: { flexShrink: 1, minWidth: 0 } });
 
 /**
  * The scope pill: the current Workspace, or every Workspace, with a menu
@@ -240,6 +242,7 @@ export function ScopeSwitcher({
         onPress={() => {
           setOpen(true);
         }}
+        style={styles.shrink}
       >
         {({ focused, hovered }) => (
           <Pill
