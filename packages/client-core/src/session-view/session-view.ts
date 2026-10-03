@@ -23,6 +23,7 @@ import {
   type CockpitErrorReason,
   confirmMutation,
   mutate,
+  PLATFORM_DENIED,
   read,
 } from "../cockpit/index.js";
 import { nextCompactId } from "../id-generator/index.js";
@@ -463,22 +464,28 @@ const wait = (context: Context, rounds: number) =>
     yield* Ref.set(context.waiting, Option.some(fiber));
   });
 
-/** The answer to send: the uncertain one again, or a new one bound to its digest. */
+/**
+ * The answer to send. It reads the request first, every time: the person
+ * decides on what the Node shows, and the Desktop gate forgets requests
+ * it showed 32 reads ago. The uncertain answer goes again with its command ID, so
+ * the Node replays its receipt or says the approval closed; any other
+ * answer needs an open request and gets a new command bound to its digest.
+ */
 const approvalRequest = (
   context: Context,
   approvalId: string,
   decision: "approve" | "deny",
 ) =>
   Effect.gen(function* () {
+    const shown = yield* read("approval.show", (options) =>
+      context.client.showApproval({ approvalId }, options),
+    );
     const { uncertainApproval } = yield* SubscriptionRef.get(context.ref);
     if (
       uncertainApproval?.approvalId === approvalId &&
       uncertainApproval.decision === decision
     )
       return uncertainApproval;
-    const shown = yield* read("approval.show", (options) =>
-      context.client.showApproval({ approvalId }, options),
-    );
     if (shown.approval.status !== "pending")
       return yield* new CockpitError({
         code: "approval_closed",
@@ -496,7 +503,8 @@ const approvalRequest = (
 
 /**
  * Sends one answer behind the native sheet, waiting as long as the sheet
- * may stay open; an unknown outcome keeps it for the same retry.
+ * may stay open; an unknown outcome takes the one uncertain-answer slot for
+ * the same retry.
  */
 const sendApproval = (context: Context, request: ApprovalRespondParameters) =>
   confirmMutation("approval.respond", (options) =>
@@ -512,7 +520,7 @@ const sendApproval = (context: Context, request: ApprovalRespondParameters) =>
     ),
   );
 
-/** Failures that leave an earlier unknown answer unresolved: keep it. */
+/** Failures that sent nothing, or may have: an earlier unknown answer stays. */
 const UNRESOLVED: ReadonlySet<CockpitErrorReason> = new Set([
   "declined",
   "offline",
@@ -520,22 +528,45 @@ const UNRESOLVED: ReadonlySet<CockpitErrorReason> = new Set([
   "sheet_busy",
 ]);
 
+/** Whether a failure leaves an unknown answer to the same request open. */
+const unresolved = (error: CockpitError): boolean =>
+  UNRESOLVED.has(error.reason) ||
+  // The Desktop gate stopped the request before it reached the Node.
+  (error.reason === "denied" && error.code === PLATFORM_DENIED);
+
+type ApprovalOutcome = Result.Result<
+  { readonly approval: { readonly status: string } },
+  CockpitError
+>;
+
+/**
+ * The notice says what the Node recorded, not which button the person pressed. An
+ * unknown answer to this approval clears once the Node settles it; one to
+ * another approval keeps its slot.
+ */
 const afterApproval =
   (
+    approvalId: string,
     decision: "approve" | "deny",
-    outcome: Result.Result<unknown, CockpitError>,
+    outcome: ApprovalOutcome,
   ) =>
   ({ uncertainApproval, ...state }: SessionViewState): SessionViewState => {
+    const keep =
+      uncertainApproval !== undefined &&
+      (uncertainApproval.approvalId !== approvalId ||
+        (Result.isFailure(outcome) && unresolved(outcome.failure)));
+    const slot = keep ? { uncertainApproval } : {};
     if (Result.isSuccess(outcome))
-      return { ...state, notice: { action: decision, kind: "accepted" } };
-    return {
-      ...state,
-      notice: failed(decision, outcome.failure),
-      ...(UNRESOLVED.has(outcome.failure.reason) &&
-      uncertainApproval !== undefined
-        ? { uncertainApproval }
-        : {}),
-    };
+      return {
+        ...state,
+        ...slot,
+        notice: {
+          action:
+            outcome.success.approval.status === "denied" ? "deny" : "approve",
+          kind: "accepted",
+        },
+      };
+    return { ...state, ...slot, notice: failed(decision, outcome.failure) };
   };
 
 const respondApproval = (
@@ -547,7 +578,10 @@ const respondApproval = (
     Effect.flatMap((request) => sendApproval(context, request)),
     Effect.result,
     Effect.flatMap((outcome) =>
-      SubscriptionRef.update(context.ref, afterApproval(decision, outcome)),
+      SubscriptionRef.update(
+        context.ref,
+        afterApproval(approvalId, decision, outcome),
+      ),
     ),
   );
 

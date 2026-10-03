@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { Turn } from "@maiaos/sdk";
+import {
+  type ApprovalRespondParameters,
+  MaiaClientError,
+  type Turn,
+} from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import { type FakeNode, makeFakeNode } from "../testing/fake-node.js";
@@ -185,5 +189,274 @@ void test("a failed read keeps the last view and reports the reason", () =>
       assert.equal(state.error, "denied");
       assert.equal(state.session?.id, "session_0_1");
       assert.equal(state.busy, undefined);
+    }),
+  ));
+
+const APPROVAL = "approval_session_0_1";
+/** The Desktop gate keeps the last 32 requests it showed (`MAX_REMEMBERED_PREVIEWS`). */
+const GATE_MEMORY = 32;
+
+/** A native bridge reason, as the Desktop transport reports it. */
+const native = (reason: string) =>
+  new MaiaClientError("cancelled", "Stopped.", { cause: { reason } });
+
+const gateKey = (approval: {
+  readonly approvalId: string;
+  readonly requestDigest: string;
+}) => `${approval.approvalId}\u0000${approval.requestDigest}`;
+
+/**
+ * The Desktop gate in front of a fake Node: it remembers the last
+ * requests `approval.show` returned and refuses to send an answer to one it
+ * forgot, as `node_bridge.rs` does. A scripted reason stops the next answer
+ * at the sheet; nothing then reaches the Node.
+ */
+const gated = (node: FakeNode) => {
+  const remembered: string[] = [];
+  const stops: string[] = [];
+  const answers: ApprovalRespondParameters[] = [];
+  const client: typeof node.client = {
+    ...node.client,
+    respondToApproval: (request, options) => {
+      answers.push(request);
+      const stop = stops.shift();
+      if (stop !== undefined) return Promise.reject(native(stop));
+      if (!remembered.includes(gateKey(request)))
+        return Promise.reject(native("request_denied"));
+      return node.client.respondToApproval(request, options);
+    },
+    showApproval: (request, options) =>
+      node.client.showApproval(request, options).then((shown) => {
+        remembered.push(gateKey(shown.approval));
+        if (remembered.length > GATE_MEMORY) remembered.shift();
+        return shown;
+      }),
+  };
+  return {
+    answers,
+    client,
+    /** Other Sessions' requests shown since, enough to push one out. */
+    showOthers: (count: number) =>
+      Effect.promise(() =>
+        Promise.all(
+          Array.from({ length: count }, (_, index) =>
+            client.showApproval(
+              { approvalId: `approval_session_other_${String(index)}` },
+              { messageId: `show_${String(index)}` },
+            ),
+          ),
+        ),
+      ),
+    stopNext: (reason: string) => {
+      stops.push(reason);
+    },
+  };
+};
+
+const setupGated = () =>
+  Effect.gen(function* () {
+    const node = makeFakeNode({
+      projectsPerWorkspace: 1,
+      sessionsPerProject: 2,
+      workspaces: 1,
+    });
+    const gate = gated(node);
+    const view = yield* makeSessionView({
+      client: gate.client,
+      sessionId: "session_0_1",
+      timeline: finalTextTimeline(gate.client),
+    });
+    return { gate, node, view };
+  });
+
+const approvalCalls = (node: FakeNode) =>
+  node.calls.filter((call) => call.startsWith("approval."));
+
+void test("a retry reads the request again and repeats the unknown answer's command", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { gate, node, view } = yield* setupGated();
+      node.loseNext("approval.respond");
+      yield* view.respondApproval(APPROVAL, "approve");
+      const unknown = (yield* view.current).uncertainApproval;
+      assert.ok(unknown);
+      yield* view.respondApproval(APPROVAL, "approve");
+      const answered = yield* view.current;
+      assert.deepEqual(answered.notice, {
+        action: "approve",
+        kind: "accepted",
+      });
+      assert.equal(answered.uncertainApproval, undefined);
+      assert.deepEqual(approvalCalls(node), [
+        "approval.show",
+        "approval.respond",
+        "approval.show",
+        "approval.respond",
+      ]);
+      assert.deepEqual(
+        gate.answers.map((answer) => answer.commandId),
+        [unknown.commandId, unknown.commandId],
+      );
+    }),
+  ));
+
+void test("an answer the Desktop gate forgot is shown again before the same command repeats", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { gate, node, view } = yield* setupGated();
+      node.loseNext("approval.respond");
+      yield* view.respondApproval(APPROVAL, "approve");
+      const unknown = (yield* view.current).uncertainApproval;
+      assert.ok(unknown);
+      // Other Sessions' requests push this one out of the gate's memory.
+      yield* gate.showOthers(GATE_MEMORY);
+      yield* view.respondApproval(APPROVAL, "approve");
+      const answered = yield* view.current;
+      assert.deepEqual(answered.notice, {
+        action: "approve",
+        kind: "accepted",
+      });
+      assert.deepEqual(
+        gate.answers.map((answer) => answer.commandId),
+        [unknown.commandId, unknown.commandId],
+      );
+    }),
+  ));
+
+void test("a failure that sent nothing keeps the earlier unknown answer for the same retry", () =>
+  Effect.runPromise(
+    Effect.forEach(
+      [
+        ["confirmation_declined", "declined"],
+        ["confirmation_unavailable", "sheet_busy"],
+        ["deadline_before_dispatch", "offline"],
+        ["request_denied", "denied"],
+      ] as const,
+      ([stop, reason]) =>
+        Effect.gen(function* () {
+          const { gate, node, view } = yield* setupGated();
+          node.loseNext("approval.respond");
+          yield* view.respondApproval(APPROVAL, "approve");
+          const unknown = (yield* view.current).uncertainApproval;
+          assert.ok(unknown);
+          gate.stopNext(stop);
+          yield* view.respondApproval(APPROVAL, "approve");
+          const stopped = yield* view.current;
+          assert.equal(
+            stopped.notice?.kind === "failed" ? stopped.notice.reason : "",
+            reason,
+            stop,
+          );
+          assert.deepEqual(stopped.uncertainApproval, unknown, stop);
+          yield* view.respondApproval(APPROVAL, "approve");
+          assert.deepEqual(
+            gate.answers.map((answer) => answer.commandId),
+            [unknown.commandId, unknown.commandId, unknown.commandId],
+            stop,
+          );
+          assert.equal((yield* view.current).uncertainApproval, undefined);
+        }),
+      { discard: true },
+    ),
+  ));
+
+void test("a closed approval drops the unknown answer", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { node, view } = yield* setupGated();
+      node.loseNext("approval.respond");
+      yield* view.respondApproval(APPROVAL, "approve");
+      assert.ok((yield* view.current).uncertainApproval);
+      node.failNext("approval.respond", "approval_closed");
+      yield* view.respondApproval(APPROVAL, "approve");
+      const closed = yield* view.current;
+      assert.equal(closed.uncertainApproval, undefined);
+      assert.deepEqual(closed.notice, {
+        action: "approve",
+        code: "approval_closed",
+        kind: "failed",
+        reason: "refused",
+      });
+    }),
+  ));
+
+void test("one slot holds the newest unknown answer; another approval's answer leaves it", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { node, view } = yield* setupGated();
+      const other = "approval_session_0_0";
+      node.loseNext("approval.respond");
+      yield* view.respondApproval(APPROVAL, "approve");
+      const first = (yield* view.current).uncertainApproval;
+      assert.equal(first?.approvalId, APPROVAL);
+      yield* view.respondApproval(other, "deny");
+      assert.deepEqual((yield* view.current).uncertainApproval, first);
+      node.loseNext("approval.respond");
+      yield* view.respondApproval("approval_session_0_9", "approve");
+      assert.equal(
+        (yield* view.current).uncertainApproval?.approvalId,
+        "approval_session_0_9",
+      );
+    }),
+  ));
+
+void test("Deny answers deny, and declining at the sheet sends nothing", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { gate, node, view } = yield* setupGated();
+      gate.stopNext("confirmation_declined");
+      yield* view.respondApproval(APPROVAL, "deny");
+      const declined = yield* view.current;
+      assert.deepEqual(declined.notice, {
+        action: "deny",
+        code: "confirmation_declined",
+        kind: "failed",
+        reason: "declined",
+      });
+      assert.equal(declined.uncertainApproval, undefined);
+      assert.deepEqual(approvalCalls(node), ["approval.show"]);
+      yield* view.respondApproval(APPROVAL, "deny");
+      assert.deepEqual((yield* view.current).notice, {
+        action: "deny",
+        kind: "accepted",
+      });
+      assert.deepEqual(
+        gate.answers.map((answer) => answer.decision),
+        ["deny", "deny"],
+      );
+      const shown = yield* Effect.promise(() =>
+        node.client.showApproval({ approvalId: APPROVAL }, { messageId: "x" }),
+      );
+      assert.equal(shown.approval.status, "denied");
+    }),
+  ));
+
+void test("the notice says what the Node recorded, not which button was pressed", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 1,
+        sessionsPerProject: 2,
+        workspaces: 1,
+      });
+      // A Node that recorded a denial for this answer.
+      const client: typeof node.client = {
+        ...node.client,
+        respondToApproval: (request, options) =>
+          node.client.respondToApproval(
+            { ...request, decision: "deny" },
+            options,
+          ),
+      };
+      const view = yield* makeSessionView({
+        client,
+        sessionId: "session_0_1",
+        timeline: finalTextTimeline(client),
+      });
+      yield* view.respondApproval(APPROVAL, "approve");
+      assert.deepEqual((yield* view.current).notice, {
+        action: "deny",
+        kind: "accepted",
+      });
     }),
   ));

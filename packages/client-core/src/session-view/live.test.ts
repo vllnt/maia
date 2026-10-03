@@ -328,7 +328,7 @@ void test("an approval answer waits while the native sheet stays open", () =>
     }).pipe(Effect.provide(TestClock.layer())),
   ));
 
-void test("approve reads the request, answers bound to its digest and repeats an unknown answer", () =>
+void test("approve reads the request, answers bound to its digest and repeats an unknown answer after reading it again", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const { node, view } = yield* setup([]);
@@ -348,7 +348,12 @@ void test("approve reads the request, answers bound to its digest and repeats an
       assert.equal(answered.uncertainApproval, undefined);
       assert.deepEqual(
         node.calls.filter((call) => call.startsWith("approval.")),
-        ["approval.show", "approval.respond", "approval.respond"],
+        [
+          "approval.show",
+          "approval.respond",
+          "approval.show",
+          "approval.respond",
+        ],
       );
       // A resolved approval is not answered twice.
       yield* view.respondApproval(approvalId, "deny");
