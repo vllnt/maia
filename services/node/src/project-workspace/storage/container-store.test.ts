@@ -1,7 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
-import { projectRegisterResultSchema } from "@maiaos/protocol";
+import {
+  containerIndexRows,
+  projectRegisterResultSchema,
+} from "@maiaos/protocol";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
@@ -492,6 +495,39 @@ it.effect(
         "container_3",
       ]);
       expect(third.nextCursor).toBeUndefined();
+    }),
+);
+
+it.effect(
+  "never repeats a Workspace or a Project within a page, or a Project across pages",
+  () =>
+    withDatabase((db) => {
+      const counts = [0, 3, 1, 5, 0, 2, 4];
+      seedIndex(db, counts.length, (w) => counts[w - 1] ?? 0);
+      const seeded = counts.flatMap((count, index) =>
+        Array.from(
+          { length: count },
+          (_, project) => `project_${String(index + 1)}_${String(project + 1)}`,
+        ),
+      );
+      [1, 2, 3, 5, 8, 500].forEach((limit) => {
+        const { pages } = readWholeIndex(db, limit);
+        pages.forEach((page) => {
+          const workspaces = page.items.map((entry) => entry.container.id);
+          const projects = page.items.flatMap((entry) =>
+            entry.projects.map((project) => project.id),
+          );
+          expect(new Set(workspaces).size).toBe(workspaces.length);
+          expect(new Set(projects).size).toBe(projects.length);
+          expect(containerIndexRows(page.items)).toBeLessThanOrEqual(limit);
+        });
+        const all = pages.flatMap((page) =>
+          page.items.flatMap((entry) =>
+            entry.projects.map((project) => project.id),
+          ),
+        );
+        expect(all).toEqual(seeded);
+      });
     }),
 );
 

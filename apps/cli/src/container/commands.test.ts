@@ -266,6 +266,8 @@ const invalidSyntax = [
   ["list", "extra"],
   ["list", "--limit", "101"],
   ["list", "--limit", "0"],
+  ["list", "--limit", "500"],
+  ["show", "container_01", "--limit", "101"],
   ["list", "--after", "x".repeat(1025)],
   ["list", "--limit", "1", "--limit", "2"],
   ["index"],

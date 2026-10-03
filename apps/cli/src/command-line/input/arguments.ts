@@ -257,14 +257,19 @@ export const requireNoArguments = (
   }
 };
 
-export const readPageSize = (value: string | undefined): number => {
+/** A `--limit` from 1 to the top of the range (100 unless a list pages by more), or the default page. */
+export const readPageSize = (
+  value: string | undefined,
+  maximum = 100,
+): number => {
   if (value === undefined) return DEFAULT_PAGE_SIZE;
-  if (!/^(?:[1-9]|[1-9]\d|100)$/u.test(value)) {
+  const size = /^[1-9]\d{0,2}$/u.test(value) ? Number(value) : 0;
+  if (size < 1 || size > maximum) {
     throw new CliArgumentError(
-      "Option '--limit' must be an integer from 1 to 100.",
+      `Option '--limit' must be an integer from 1 to ${String(maximum)}.`,
     );
   }
-  return Number(value);
+  return size;
 };
 
 const readInt64 = (value: string, errorMessage: string): string => {

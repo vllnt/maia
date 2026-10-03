@@ -7,6 +7,7 @@ import {
   containerCreatePreviewResultSchema,
   type ContainerIndexListParameters,
   containerIndexListResultSchema,
+  containerIndexRows,
   type ContainerListParameters,
   containerListResultSchema,
   type ContainerRenameConfirmParameters,
@@ -103,12 +104,7 @@ const parseIndex = (
   parameters: ContainerIndexListParameters,
 ) => {
   const result = containerIndexListResultSchema.parse(value);
-  requireMatch(
-    result.items.reduce(
-      (rows, item) => rows + Math.max(item.projects.length, 1),
-      0,
-    ) <= parameters.limit,
-  );
+  requireMatch(containerIndexRows(result.items) <= parameters.limit);
   return result;
 };
 const parseShow = (value: unknown, parameters: ContainerShowParameters) => {

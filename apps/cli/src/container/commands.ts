@@ -31,30 +31,23 @@ type Parser<T> = { readonly parse: (input: unknown) => T };
 const invalidInput = () =>
   new CliArgumentError("Invalid container operation input.");
 
-const readPage = (action: "list" | "show", tokens: readonly string[]) => {
+/** `maia container index list` pages by up to 500 rows, the other reads by up to 100. */
+const MAX_INDEX_LIMIT = 500;
+
+const readPage = (
+  action: "index" | "list" | "show",
+  tokens: readonly string[],
+) => {
   const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-  requirePositionals(parsed.positionals, action === "list" ? 0 : 1);
+  requirePositionals(parsed.positionals, action === "show" ? 1 : 0);
   const afterCursor = parsed.options.get("--after");
   return {
     ...(afterCursor === undefined ? {} : { afterCursor }),
     ...(action === "show" ? { containerId: parsed.positionals[0] } : {}),
-    limit: readPageSize(parsed.options.get("--limit")),
-  };
-};
-
-/** An index page counts rows (a Project, or a Workspace with none), up to 500. */
-const readIndexPage = (tokens: readonly string[]) => {
-  const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-  requirePositionals(parsed.positionals, 0);
-  const afterCursor = parsed.options.get("--after");
-  const limit = parsed.options.get("--limit");
-  if (limit !== undefined && !/^(?:[1-9]\d{0,1}|[1-4]\d{2}|500)$/u.test(limit))
-    throw new CliArgumentError(
-      "Option '--limit' must be an integer from 1 to 500.",
-    );
-  return {
-    ...(afterCursor === undefined ? {} : { afterCursor }),
-    limit: limit === undefined ? readPageSize(limit) : Number(limit),
+    limit: readPageSize(
+      parsed.options.get("--limit"),
+      action === "index" ? MAX_INDEX_LIMIT : undefined,
+    ),
   };
 };
 
@@ -184,7 +177,7 @@ export const runContainerShow = leaf((tokens, context) =>
 export const runContainerIndexList = leaf((tokens, context) =>
   invoke(
     {
-      input: Effect.sync(() => readIndexPage(tokens)),
+      input: Effect.sync(() => readPage("index", tokens)),
       operation: context.dependencies.listContainerIndex,
       parameters: containerIndexListParametersSchema,
     },
