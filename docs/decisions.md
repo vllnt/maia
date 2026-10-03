@@ -2222,6 +2222,8 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Links:** [worker credentials](./maia-swarm/external-executors.md#session-bound-worker-credential),
   [roadmap S18 and S1](../ROADMAP.md), [D-074](#d-074), [D-086](#d-086).
 
+<a id="d-095"></a>
+
 ## D-095 Coding workers reach Maia through a Session-authenticated MCP launch (2026-10-03) — status: accepted
 
 - **Decision:** Codex and Claude Code coding Sessions launch `maia mcp
