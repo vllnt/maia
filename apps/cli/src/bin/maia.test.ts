@@ -57,7 +57,7 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // the approvals family, the SDK approval binding and the coordinator mark add
 // 5,970 packed bytes after D-084; this review approves 6,000 more. Reviewed
 // for the CLI command tree (D-103): its fragments, help and grammar ship as
-// modules and in the standalone, adding 12,192 packed bytes after the gateway
+// modules and in the standalone, adding 12,219 packed bytes after the gateway
 // hint; this review approves 12,500 more.
 const APPROVED_PACKED_BYTES =
   302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000 + 8000 + 5000 + 6000 + 12_500;
@@ -166,10 +166,10 @@ const EFFECT_ENTRY_DELTA = 12;
 // endpoint gives 1,217,349 unpacked bytes and adds 32 standalone bytes
 // (1,396 left). The command tree (D-103) replaces the help rows, the family
 // usage literals and help.ts with feature fragments, summaries, help on every
-// node and the agent contract: 413,987 packed and 1,251,805 unpacked bytes,
-// and 5,808 more standalone bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 413_987;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_251_805;
+// node and the agent contract: 414,014 packed and 1,251,866 unpacked bytes,
+// and 5,552 more standalone bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 414_014;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_251_866;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -197,15 +197,15 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // leaves 2,560. Raised from 332 KiB for the command tree (D-103): help data
 // loads on demand, but in the one compressed bundle its 166 summaries cost
 // about 2,100 bytes and help, the grammar reader and the contract the rest
-// of its 5,808 bytes, 4,412 above that ceiling after removing the family
-// usage literals; 338 KiB leaves 1,732.
+// of its 5,552 bytes, 4,156 above that ceiling after removing the family
+// usage literals; 338 KiB leaves 1,988.
 const STANDALONE_CEILING_BYTES = 338 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 344_380;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 344_124;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "e89e882ecc2cf5ff756ce4a7c7493fea1e5b5bd364cf782394d7fa3d28ae69df";
+  "9e2b04f37a24480fe51bf8695e2c974f2fa032bb8bf2b92d88b477d9142154e1";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
