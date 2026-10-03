@@ -217,8 +217,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // (1,272 left). The static receipt-list filter and typed-call table (D-113)
 // give 1,347,831 unpacked bytes and 252 fewer standalone bytes (1,524 left):
 // `maia mcp` still needs every descriptor for its coordinator tools.
+// Session task start failures, the setup cap note and archiving a Session
+// without a worktree give 1,350,004 unpacked bytes and 196 more standalone
+// bytes (864 left).
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 434_246;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_348_519;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_350_004;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -264,7 +267,7 @@ const STANDALONE_CEILING_BYTES = 355 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 362_460;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 362_656;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
   "02a38b15dc7da51bd9b0b97405a9f8b9fab29ab67b4967237c9ce072074e6d54";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
