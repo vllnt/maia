@@ -228,9 +228,13 @@ const fillUntilBlocked = (fixture: Fixture) =>
         TestClock.withLive,
       );
       if (result === "pending") {
-        expect(fixture.native.writableLength).toBeGreaterThan(0);
-        expect(fixture.native.writableNeedDrain).toBe(true);
-        expect(fixture.socket.bufferedAmount).toBeGreaterThan(0);
+        // The kernel may absorb the write between the verdict and these reads.
+        if (
+          fixture.native.writableLength === 0 ||
+          !fixture.native.writableNeedDrain ||
+          fixture.socket.bufferedAmount === 0
+        )
+          return yield* Effect.fail(new PressureLost());
         expect(fixture.socket.bufferedAmount).toBeLessThan(
           NODE_API_OBSERVATION_QUEUE_BYTES,
         );
@@ -239,13 +243,18 @@ const fillUntilBlocked = (fixture: Fixture) =>
     }).pipe(Effect.repeat({ until: ({ pending }) => pending }));
   });
 
-// The peer stays paused and reads nothing, so a fixture frame that completed
-// means the kernel absorbed it. The pressure ended, and later assertions say
-// nothing about the product. Check before each assertion that relies on it.
+// The peer stays paused and reads nothing, so the kernel alone can complete a
+// fixture frame, and its outcome is "completed". That ends the pressure, and
+// later assertions say nothing about the product. A frame that "failed" is the
+// socket ending (a close path that terminates), which the assertions after
+// this check still judge. Check before each assertion that relies on pressure.
 const requirePressure = (complete: Deferred.Deferred<"completed" | "failed">) =>
   Deferred.isDone(complete).pipe(
     Effect.flatMap((done) =>
-      done ? Effect.fail(new PressureLost()) : Effect.void,
+      done ? Deferred.await(complete) : Effect.succeed("pending" as const),
+    ),
+    Effect.flatMap((outcome) =>
+      outcome === "completed" ? Effect.fail(new PressureLost()) : Effect.void,
     ),
   );
 
@@ -384,6 +393,7 @@ describe("observation close behind real TCP write pressure", () => {
             expect(yield* Deferred.await(fixture.serverClosed)).toMatchObject({
               code: 1006,
             });
+            yield* requirePressure(complete);
             expect(yield* Deferred.await(complete)).toBe("failed");
           }
           expect(fixture.native.destroyed).toBe(true);

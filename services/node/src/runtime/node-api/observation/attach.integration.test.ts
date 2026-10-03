@@ -41,6 +41,8 @@ import { makeLocalNodeRequestExecutor } from "../request/index.js";
 const credential = Buffer.alloc(32, 41).toString("base64url");
 const EPOCH = "instance_attach_benchmark";
 const HANG_GUARD_MS = 120_000;
+/** Ten times the 150 ms budget plus a margin: a guard against added waits, never the budget. */
+const CATCH_UP_WALL_GUARD_MS = 2000;
 
 type Fixture = {
   readonly commits: Map<string, number>;
@@ -467,14 +469,18 @@ describe("session.attach over the real Node API", () => {
         // it wait: this process runs both the client and the server, so its
         // CPU time is the whole cost and does not grow with machine load. The
         // median is the stable statistic; single attaches show GC bursts.
+        // CPU time cannot see an added wait (a timer, a batching delay), so the
+        // median wall time also gets a hang guard far above any loaded run.
         // The first attach pays one-time costs (module warm-up, JIT), so one
         // unmeasured attach precedes the ten measured ones.
         const timings: number[] = [];
+        const walls: number[] = [];
         const views = yield* Effect.forEach(
           Array.from({ length: 11 }, (_, index) => index),
           (index) =>
             Effect.gen(function* () {
               const started = process.cpuUsage();
+              const wallStarted = performance.now();
               const view = yield* untilSynchronized(
                 sdkFrames(fixture, {
                   after: { epoch: EPOCH, sequence: 0 },
@@ -482,7 +488,10 @@ describe("session.attach over the real Node API", () => {
                 }),
               );
               const { system, user } = process.cpuUsage(started);
-              if (index > 0) timings.push((system + user) / 1000);
+              if (index > 0) {
+                timings.push((system + user) / 1000);
+                walls.push(performance.now() - wallStarted);
+              }
               return view;
             }),
         );
@@ -498,13 +507,14 @@ describe("session.attach over the real Node API", () => {
             sessionId,
           }),
         );
-        return { otherEpoch, resumed, timings, view: views[0] };
+        return { otherEpoch, resumed, timings, view: views[0], walls };
       }),
     );
     process.stdout.write(
       `[s12b] catch-up of 1,000 records: CPU p50 ${percentile(result.timings, 0.5).toFixed(1)} ms, p95 ${percentile(result.timings, 0.95).toFixed(1)} ms\n`,
     );
     expect(percentile(result.timings, 0.5)).toBeLessThan(150);
+    expect(percentile(result.walls, 0.5)).toBeLessThan(CATCH_UP_WALL_GUARD_MS);
     expect(result.view?.sequence).toBe(1000);
     expect(result.view?.turns[0]?.items).toHaveLength(256);
     expect(result.resumed.sequence).toBe(1000);

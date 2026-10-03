@@ -207,7 +207,7 @@ proven by recorded fixtures; per-Session ingest with live and durable lanes;
 `attachSession`; one `client-core` reducer; `maia session attach`. Acceptance:
 harness delta to rendered CLI line p95 under 100 ms locally at 1 and 100
 streaming Sessions (synthetic harness); at most 3 durable writes per second
-per streaming Session; attach catch-up of 1,000 records under 150 ms; a slow
+per streaming Session; attach catch-up of 1,000 records under 150 ms (the test gates median CPU work, with a 2 s wall-clock guard, so machine load cannot flake it); a slow
 subscriber gets `resync` without slowing others. Done 2 October 2026 (source candidate,
 D-077): measured p95 36.0 ms at 1 and 39.3 ms at 100 Sessions, at most 2.78
 durable writes per second per Session, catch-up p95 22.9 ms, and a stalled
