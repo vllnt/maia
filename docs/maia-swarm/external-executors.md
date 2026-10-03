@@ -107,7 +107,9 @@ no subscription and records no usage or limit window.
   a new window). Maia then interrupts the turn and waits up to 10 seconds: if
   Codex confirms, the turn fails with `authentication_failed` or
   `connection_failed` (or completes, if Codex finished it); otherwise it is
-  `outcome-unknown` with the same reason ([decision](../decisions.md#d-090)).
+  `outcome-unknown` with the same reason, and the Session's Codex may still be
+  working on that turn while the next one starts
+  ([decision](../decisions.md#d-090)).
   A provider that never answers and draws no retry notice has no such bound:
   `session observe` reports the turn stalled and `turn interrupt` ends it.
   Records of an ended turn never reach the next one. The reason names the
@@ -394,10 +396,12 @@ outlives the Node ends its tree when the Node's control pipe closes, but the
 host may have died too:
 
 - On Linux the target dies with its host (a parent-death signal), and on
-  Windows the job ends the whole tree. Startup waits 8 seconds for the
-  previous host's grace and cleanup, then settles started permits as failed,
-  and the integration authorization stays active. On Linux, processes the
-  target started can outlive a dead host in their cgroup.
+  Windows the job ends the whole tree. Startup waits up to 8 seconds after
+  it began for the previous host's grace and cleanup, then settles started
+  permits as failed, and the integration authorization stays active. On
+  Linux, processes the target started can outlive a dead host in their
+  cgroup. Both rest on the hosts' source; no run has yet killed a host on
+  Linux or Windows.
 - On macOS nothing ends the tree of a host that died, so startup fences the
   authorization as `cleanup_unknown`, and Sessions on that vendor fail until
   a person acts.

@@ -2156,8 +2156,9 @@ coordinator`, and the Node admits the coordinator tool operations and
   ran. The permit start window widens from exactly 2 to at most 15 seconds
   (migration 56), and a later START fails that one launch with a retryable
   `deadline_exceeded`. At startup a previous process's started permit settles
-  `failed` only where the kernel ends a dead host's target (Linux, Windows),
-  after 8 seconds for that host's grace and cleanup; on macOS it stays fenced
+  `failed` only where the kernel ends a dead host's target (Linux, Windows;
+  read from the hosts' source, not yet observed), up to 8 seconds after
+  startup for that host's grace and cleanup; on macOS it stays fenced
   as `cleanup_unknown`. `integration remove` also starts from
   `cleanup_unknown`. A failed Session or turn carries a `failure` (a protocol
   error code and a message of at most 256 bytes Maia wrote) through storage,
