@@ -151,8 +151,8 @@ void test("managed result read reuses registered read-only SDK operation and bou
   const methods = readRepositorySource(
     "packages/protocol/src/local-node/node-api/methods.ts",
   );
-  const policy = readRepositorySource(
-    "packages/protocol/src/command-receipt/policy.ts",
+  const descriptor = readRepositorySource(
+    "packages/protocol/src/session/feature.ts",
   );
   const schema = readRepositorySource(
     "packages/protocol/src/turn/effect-schema.ts",
@@ -161,7 +161,11 @@ void test("managed result read reuses registered read-only SDK operation and bou
     "packages/sdk/src/client/local-node-client.ts",
   );
   assert.match(methods, /"turn.show"/u);
-  assert.match(policy, /"turn.show"/u);
+  // A read that records no receipt of its own, so receipt.list never filters on it.
+  assert.match(
+    descriptor,
+    /method: "turn\.show",\s+nodeHandler: "turn",\s+policy: \{[^}]*ownReceipt: false,[^}]*risk: "read",\s+\}/u,
+  );
   assert.match(schema, /method: Schema.Literal\("turn.show"\)/u);
   assert.match(schema, /responseText: turnResponseTextEffectSchema/u);
   assert.match(sdk, /showTurn:/u);

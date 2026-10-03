@@ -8,10 +8,7 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 
-import {
-  MAX_RECEIPT_LIST_PAGE_SIZE,
-  RECEIPT_LIST_FILTER_METHODS,
-} from "./policy.js";
+import { MAX_RECEIPT_LIST_PAGE_SIZE } from "./policy.js";
 import { COMMAND_RECEIPT_SCHEMA_VERSION } from "./version.js";
 
 export const commandReceiptEffectSchema = Schema.Struct({
@@ -43,10 +40,6 @@ export const receiptGetResultEffectSchema = Schema.Struct({
 
 export const receiptListCursorEffectSchema = protocolIdentifierEffectSchema;
 
-const receiptListMethodFilterEffectSchema = Schema.Literals(
-  RECEIPT_LIST_FILTER_METHODS,
-);
-
 const receiptListItemMethodEffectSchema = protocolIdentifierEffectSchema;
 
 const receiptListWindowIsInclusive = (input: {
@@ -63,20 +56,26 @@ const receiptListWindowIsInclusive = (input: {
   );
 };
 
-const receiptListParametersStructEffectSchema = Schema.Struct({
-  actor: Schema.optional(protocolIdentifierEffectSchema),
-  afterCursor: Schema.optional(receiptListCursorEffectSchema),
-  limit: Schema.Int.check(
-    Schema.isGreaterThanOrEqualTo(1),
-    Schema.isLessThanOrEqualTo(MAX_RECEIPT_LIST_PAGE_SIZE),
-  ),
-  method: Schema.optional(receiptListMethodFilterEffectSchema),
-  since: Schema.optional(recordedAtEffectSchema),
-  until: Schema.optional(recordedAtEffectSchema),
-});
-
-export const receiptListParametersEffectSchema =
-  receiptListParametersStructEffectSchema.check(
+/**
+ * `receipt.list` parameters around the method filter, which the local-node
+ * composition supplies from the feature registry's receipt classification.
+ */
+export const makeReceiptListParametersEffectSchema = <
+  const TMethodFilter extends Schema.Top,
+>(
+  methodFilter: TMethodFilter,
+) =>
+  Schema.Struct({
+    actor: Schema.optional(protocolIdentifierEffectSchema),
+    afterCursor: Schema.optional(receiptListCursorEffectSchema),
+    limit: Schema.Int.check(
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(MAX_RECEIPT_LIST_PAGE_SIZE),
+    ),
+    method: Schema.optional(methodFilter),
+    since: Schema.optional(recordedAtEffectSchema),
+    until: Schema.optional(recordedAtEffectSchema),
+  }).check(
     Schema.makeFilter(receiptListWindowIsInclusive, {
       expected: "an inclusive since/until recorded-at range",
     }),

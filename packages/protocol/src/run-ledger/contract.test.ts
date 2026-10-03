@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  RECEIPT_LIST_FILTER_METHODS,
-  RECEIPT_LIST_NON_FILTER_METHODS,
-} from "../command-receipt/index.js";
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
 import {
   LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
+  RECEIPT_LIST_FILTER_METHODS,
+  RECEIPT_LIST_NON_FILTER_METHODS,
 } from "../local-node/index.js";
 
 import {

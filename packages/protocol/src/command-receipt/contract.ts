@@ -7,7 +7,6 @@ import {
   receiptGetResultEffectSchema,
   receiptListCursorEffectSchema,
   receiptListItemEffectSchema,
-  receiptListParametersEffectSchema,
   receiptListResultEffectSchema,
 } from "./effect-schema.js";
 
@@ -35,13 +34,6 @@ export const receiptListCursorSchema = makeEffectRuntimeSchema(
 );
 export type ReceiptListCursor = InferRuntimeSchema<
   typeof receiptListCursorSchema
->;
-
-export const receiptListParametersSchema = makeEffectRuntimeSchema(
-  receiptListParametersEffectSchema,
-);
-export type ReceiptListParameters = InferRuntimeSchema<
-  typeof receiptListParametersSchema
 >;
 
 export const receiptListItemSchema = makeEffectRuntimeSchema(

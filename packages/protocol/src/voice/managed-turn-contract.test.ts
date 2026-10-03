@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { RECEIPT_LIST_FILTER_METHODS } from "../command-receipt/index.js";
 import { MAIA_PROTOCOL_VERSION } from "../envelope/index.js";
 import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import {
   localNodeRequestPayloadSchema,
   NODE_API_OPERATION_REGISTRY,
   nodeApiHttpRequestSchema,
+  RECEIPT_LIST_FILTER_METHODS,
 } from "../local-node/index.js";
 
 import {

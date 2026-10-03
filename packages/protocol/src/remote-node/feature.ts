@@ -16,6 +16,7 @@ export const REMOTE_NODE_FEATURE_OPERATIONS = [
       confirmation: "none",
       effectClass: "none",
       idempotency: "none",
+      ownReceipt: false,
       receipt: "none",
       releaseQualified: false,
       revisionGuard: false,

@@ -9,7 +9,6 @@ import type {
 import type {
   ReceiptGetParameters,
   ReceiptGetResult,
-  ReceiptListParameters,
   ReceiptListResult,
 } from "../command-receipt/index.js";
 import type {
@@ -333,6 +332,7 @@ import {
   nodeApiObservationSubscribeEffectSchema,
   nodeApiObservedAggregateEffectSchema,
   nodeApiReadyRecordEffectSchema,
+  receiptListParametersEffectSchema,
 } from "./effect-schema.js";
 import {
   LOCAL_NODE_CONTROL_REQUEST_METHODS,
@@ -1029,3 +1029,10 @@ export {
   NODE_API_STREAM_OPERATION_IDS,
   nodeApiOperationExposure,
 } from "./node-api/index.js";
+
+export const receiptListParametersSchema = makeEffectRuntimeSchema(
+  receiptListParametersEffectSchema,
+);
+export type ReceiptListParameters = InferRuntimeSchema<
+  typeof receiptListParametersSchema
+>;

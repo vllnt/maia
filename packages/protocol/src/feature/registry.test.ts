@@ -179,6 +179,7 @@ test("binds the consequential relay to confirmation and receipt recovery", () =>
     confirmation: VOICE_ORCHESTRATOR_ASK_AUTHORITY.confirmation,
     effectClass: VOICE_ORCHESTRATOR_ASK_AUTHORITY.effectClass,
     idempotency: "command-id",
+    ownReceipt: true,
     receipt: "required",
     releaseQualified: false,
     revisionGuard: true,

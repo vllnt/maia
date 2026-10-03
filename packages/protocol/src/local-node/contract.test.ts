@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  RECEIPT_LIST_FILTER_METHODS,
-  RECEIPT_LIST_NON_FILTER_METHODS,
-} from "../command-receipt/index.js";
-
-import {
   localNodeOperationErrorCodeSchema,
   localNodeRequestChannel,
   localNodeRequestPayloadSchema,
@@ -14,6 +9,10 @@ import {
   monitorBootstrapCreateResultSchema,
   nodeApiInvocationAuthenticationSchema,
 } from "./contract.js";
+import {
+  RECEIPT_LIST_FILTER_METHODS,
+  RECEIPT_LIST_NON_FILTER_METHODS,
+} from "./index.js";
 import { LOCAL_NODE_REQUEST_METHODS } from "./node-api/index.js";
 
 const unavailableObservations = {

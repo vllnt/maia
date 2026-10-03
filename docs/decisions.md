@@ -2645,5 +2645,9 @@ coordinator`, and the Node admits the coordinator tool operations and
   from them: the same operations, names, descriptions, input schemas and
   hints, now in registry order instead of the hand-written order. A test pins
   the reviewed allowlist with its hints; the worker projection is unchanged.
+  The same descriptors carry `policy.ownReceipt`, whether an operation records
+  a receipt under its own method; the `receipt.list` filter is derived from it
+  plus a residual inventory of undescribed methods, composed in local-node,
+  and equals the reviewed 79-method filter (94 others).
 - **Links:** [coordinator tools](../packages/protocol/src/coordinator-tool/README.md),
   [D-095](#d-095).

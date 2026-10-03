@@ -47,6 +47,8 @@ export {
   nodeApiObservedAggregateSchema,
   type NodeApiReadyRecord,
   nodeApiReadyRecordSchema,
+  type ReceiptListParameters,
+  receiptListParametersSchema,
 } from "./contract.js";
 export {
   AGENT_REQUEST_OPERATION_IDS,
@@ -93,3 +95,8 @@ export {
   type NodeApiOperationId,
   type NodeApiStreamOperationId,
 } from "./node-api/index.js";
+export {
+  RECEIPT_LIST_FILTER_METHODS,
+  RECEIPT_LIST_NON_FILTER_METHODS,
+  type ReceiptListFilterMethod,
+} from "./receipt-list.js";

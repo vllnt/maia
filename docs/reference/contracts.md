@@ -497,7 +497,12 @@ returns an `inputDigest`, a `proof`, `issuedAt` and `expiresAt`; the confirm
 repeats the input with the digest and proof and returns `delivery` (`new` or
 `duplicate`) and a `CommandReceipt` (`schemaVersion: 1`;
 `packages/protocol/src/command-receipt`), retrievable with `receipt.get` and
-`receipt.list`. The generic contract below is the target.
+`receipt.list`. `receipt.list` filters on the methods that record a receipt
+under their own method: a described operation's `policy.ownReceipt`, plus a
+reviewed inventory of undescribed methods in
+`packages/protocol/src/local-node/receipt-list.ts`. Returning or reconciling
+another operation's receipt (system setup, voice managed confirmation) does
+not make a method filterable. The generic contract below is the target.
 
 `operation.preview` takes an exact operation ID and canonical candidate input,
 authorizes the actor, resolves targets, validates revisions and returns:

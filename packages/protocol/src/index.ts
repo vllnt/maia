@@ -44,8 +44,6 @@ export {
   receiptListCursorSchema,
   type ReceiptListItem,
   receiptListItemSchema,
-  type ReceiptListParameters,
-  receiptListParametersSchema,
   type ReceiptListResult,
   receiptListResultSchema,
 } from "./command-receipt/index.js";
@@ -502,6 +500,8 @@ export {
   type NodeApiReadyRecord,
   nodeApiReadyRecordSchema,
   type NodeApiStreamOperationId,
+  type ReceiptListParameters,
+  receiptListParametersSchema,
 } from "./local-node/index.js";
 export {
   canonicalOrchestrationRunCreateParametersJson,

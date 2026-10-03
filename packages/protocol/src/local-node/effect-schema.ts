@@ -5,9 +5,9 @@ import {
   approvalResultEffectSchema,
 } from "../approval/effect-schema.js";
 import {
+  makeReceiptListParametersEffectSchema,
   receiptGetParametersEffectSchema,
   receiptGetResultEffectSchema,
-  receiptListParametersEffectSchema,
   receiptListResultEffectSchema,
 } from "../command-receipt/effect-schema.js";
 import {
@@ -123,6 +123,7 @@ import {
   NODE_API_OPERATION_PATH,
   NODE_API_SCHEMA_VERSION,
 } from "./node-api/index.js";
+import { RECEIPT_LIST_FILTER_METHODS } from "./receipt-list.js";
 
 export const localNodeLifecycleEffectSchema = Schema.Literals([
   "starting",
@@ -139,6 +140,12 @@ export const localNodeOperationErrorCodeEffectSchema = Schema.Literals([
 ]);
 
 const emptyParametersEffectSchema = Schema.Record(Schema.String, Schema.Never);
+
+/** `receipt.list` filters on the methods that record their own receipt. */
+export const receiptListParametersEffectSchema =
+  makeReceiptListParametersEffectSchema(
+    Schema.Literals(RECEIPT_LIST_FILTER_METHODS),
+  );
 
 export const localNodeRequestPayloadEffectSchema = Schema.Union([
   presentationRequestEffectSchema,

@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  RECEIPT_LIST_FILTER_METHODS,
-  RECEIPT_LIST_NON_FILTER_METHODS,
-} from "../command-receipt/index.js";
-import {
   AGENT_REQUEST_OPERATION_IDS,
   LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
   localNodeRequestChannel,
   localNodeRequestPayloadSchema,
+  RECEIPT_LIST_FILTER_METHODS,
+  RECEIPT_LIST_NON_FILTER_METHODS,
 } from "../local-node/index.js";
 
 const mutation = {

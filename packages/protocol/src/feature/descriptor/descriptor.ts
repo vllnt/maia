@@ -26,6 +26,12 @@ export type MaiaFeatureRiskPolicy = {
   readonly effectClass:
     "external-uncertain" | "native-idempotent" | "native-reconcilable" | "none";
   readonly idempotency: "command-id" | "none" | "scope-and-tool-call-id";
+  /**
+   * Whether the operation records a receipt under its own method, so that
+   * `receipt.list` can filter on it. Returning or reconciling another
+   * operation's receipt (`receipt`, `receiptMethod`) is a separate fact.
+   */
+  readonly ownReceipt: boolean;
   readonly receipt: "none" | "reconciles" | "required";
   readonly receiptMethod?: "turn.send";
   readonly releaseQualified: boolean;

@@ -40,14 +40,16 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * registry 83 files, about 724 KB). Deriving the coordinator tools from the
  * descriptors lets the package entry reach the feature registry's entry,
  * registry and the Node status, voice and portfolio descriptors (142 files,
- * about 5 KB fewer bytes than before the derivation).
+ * about 5 KB fewer bytes than before the derivation). Composing the
+ * receipt-list filter from the descriptors in local-node adds that
+ * composition's receipt-list declaration (143).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 142,
+      ["."]: 143,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./feature-registry"]: 83,

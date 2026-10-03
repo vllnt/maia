@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  RECEIPT_LIST_FILTER_METHODS,
-  RECEIPT_LIST_NON_FILTER_METHODS,
-} from "../command-receipt/index.js";
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
 import { invocationContextShowResultSchema } from "../invocation-context/index.js";
 import {
@@ -11,6 +7,8 @@ import {
   LOCAL_NODE_REQUEST_METHODS,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
+  RECEIPT_LIST_FILTER_METHODS,
+  RECEIPT_LIST_NON_FILTER_METHODS,
 } from "../local-node/index.js";
 import { sessionCreateParametersSchema } from "../session/index.js";
 

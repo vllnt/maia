@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { receiptListParametersSchema } from "../command-receipt/index.js";
+import { receiptListParametersSchema } from "../local-node/index.js";
 import {
   LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
