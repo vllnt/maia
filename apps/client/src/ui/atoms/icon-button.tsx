@@ -156,6 +156,7 @@ export function IconButton({
     <InteractiveFrame
       current={current}
       disabled={disabled}
+      dismissible={tooltip !== undefined}
       label={label}
       onPress={onPress}
       {...(pressed === undefined ? {} : { pressed })}

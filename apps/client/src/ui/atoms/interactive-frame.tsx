@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 
 import {
   type AccessibilityRole,
@@ -8,10 +8,12 @@ import {
   type ViewStyle,
 } from "react-native";
 
+import { dismissOnEscape } from "../../platform/hover-escape";
+
 import { interactiveAccessibilityProps } from "./interactive-frame-accessibility";
 
 export type InteractiveFrameState = {
-  /** Escape closed what the control shows on hover or focus, until the next hover or focus. */
+  /** Escape closed what a `dismissible` control shows on hover or focus, until the next hover or focus. */
   dismissed: boolean;
   focused: boolean;
   /** Focus arrived without a press, as from the keyboard (`:focus-visible`). */
@@ -26,6 +28,11 @@ export type InteractiveFrameProps = {
   /** A navigation control for the page a person is on: `aria-current="page"`. */
   current?: boolean;
   disabled?: boolean;
+  /**
+   * The control shows something on hover or keyboard focus, such as a
+   * tooltip, that Escape dismisses without moving the pointer or focus.
+   */
+  dismissible?: boolean;
   focusRef?: Ref<View>;
   label: string;
   onFocus?: () => void;
@@ -42,6 +49,7 @@ export type InteractiveFrameProps = {
 
 /** Focus, keyboard focus, hover and Escape, with the handlers that track them. */
 function useFrameState(
+  dismissible: boolean,
   onFocus?: () => void,
   onHoverIn?: () => void,
 ): {
@@ -54,6 +62,16 @@ function useFrameState(
   const [dismissed, setDismissed] = useState(false);
   // A press that brings focus with it does not count as keyboard focus.
   const pointing = useRef(false);
+  const showing = dismissible && (hovered || focusVisible) && !dismissed;
+  useEffect(
+    () =>
+      showing
+        ? dismissOnEscape(() => {
+            setDismissed(true);
+          })
+        : undefined,
+    [showing],
+  );
   return {
     handlers: {
       onBlur: () => {
@@ -75,10 +93,6 @@ function useFrameState(
       onHoverOut: () => {
         setHovered(false);
       },
-      // React Native Web's Pressable takes key events; the native types omit them.
-      onKeyDown: (event: { readonly key: string }) => {
-        if (event.key === "Escape") setDismissed(true);
-      },
       onPressIn: () => {
         pointing.current = true;
       },
@@ -91,6 +105,7 @@ export function InteractiveFrame({
   children,
   current = false,
   disabled = false,
+  dismissible = false,
   focusRef,
   label,
   onFocus,
@@ -101,7 +116,7 @@ export function InteractiveFrame({
   selected,
   style,
 }: InteractiveFrameProps) {
-  const { handlers, state } = useFrameState(onFocus, onHoverIn);
+  const { handlers, state } = useFrameState(dismissible, onFocus, onHoverIn);
   return (
     <Pressable
       {...interactiveAccessibilityProps({ disabled, label, role, selected })}

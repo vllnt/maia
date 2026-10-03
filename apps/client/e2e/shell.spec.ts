@@ -76,6 +76,14 @@ const accessible = async (page: Page, where: string) => {
     await shot(page, `nav-tooltip-${size.name}`);
     await accessible(page, `/ at ${size.name}`);
     const tip = pages.getByText("Sessions", { exact: true });
+    // Escape hides it under a resting pointer, and does nothing else.
+    await page.keyboard.press("Escape");
+    await expect(tip).toHaveCount(0);
+    await expect(page).toHaveURL(/\/$/u);
+    await shot(page, `nav-tooltip-dismissed-${size.name}`);
+    await page.mouse.move(0, 0);
+    await sessions.hover();
+    await expect(tip).toBeVisible();
     await page.mouse.move(0, 0);
     await expect(tip).toHaveCount(0);
     // Keyboard focus shows it too, and Escape dismisses it in place.

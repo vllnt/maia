@@ -71,6 +71,8 @@ place. One Work cockpit above the routes ([decision](../../docs/decisions.md#d-0
 serves every page: a page holds the rows that fit the window, `mod+K` opens
 the launcher, `j`/`k`/Enter/Escape triage, `[`/`]` turn pages, the command
 dock opens New Session with a typed task, and `?` lists every shortcut.
+Escape first hides a tooltip under the pointer or on the focused icon
+(`src/platform/hover-escape`); the next Escape reaches the shortcuts.
 Every registered remote Node that is ready gets its own cockpit; pages show
 all Nodes combined or the one chosen in `/nodes`, and each Session's actions
 go to its own Node. The Session page streams the conversation, answers
