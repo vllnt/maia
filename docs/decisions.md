@@ -13,7 +13,7 @@ decision. "Planned" names the roadmap slice that implements it.
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083, D-107); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041, D-087, D-105); home,
-release and compatibility (D-042–D-044, D-072, D-080, D-085, D-112); telemetry and voice data
+release and compatibility (D-042–D-044, D-072, D-080, D-085, D-111, D-112); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089, D-109); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
@@ -3136,3 +3136,33 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [remote install](./operations.md#remote-node-install),
   [launch details](./maia-node/harness-configuration.md#worker-mcp-at-launch),
   [D-104](#d-104).
+
+<a id="d-111"></a>
+
+## D-111 The vouch policy applies the probe's private-group rule (2026-10-03) — status: accepted
+
+- **Decision:** amends [D-085](#d-085) and the vouch policy's file check. The
+  Node vouches for an executable (`integration plan`, `apply` and each
+  launch) when its owner is the Node's user or root and nobody else can
+  write it, the user's private group aside, with D-085's definition of that
+  group read from `/etc/passwd` and `/etc/group`. One rule serves the Node
+  and the remote probe: `ownershipProblem` and `userPrivateGroupId` in the
+  launch scope, plus shell twins the probe runs, tested against the same
+  cases. A file the policy refuses for its shape, owner, mode, links or
+  size fails with `configuration_invalid` and a message that names the
+  path, its mode and the fix (for example `chmod go-w '<path>'`), not
+  `transport_failed`. A file that changes under the check still fails with
+  the generic refusal.
+- **Why:** D-085 fixed the probe alone, so a remote install pinned Codex
+  from a 775 npm tree and then `setup` and `integration plan codex` refused
+  it with `transport_failed`, while `session create` pointed at that same
+  plan as the next step.
+- **Rejected:** raising `maximumVouchedTargetBytes` (256 MiB) to fit Codex's
+  285 MB musl native binary: the policy hashes the whole target at plan,
+  apply and every launch, and Codex's npm entry script `bin/codex.js` is
+  the target the install pins; a looser rule for the Node than the probe.
+- **Consequences:** the 256 MiB bound stays; pinning the native binary is
+  refused with a message that names the entry script. A platform without
+  POSIX user ids fails closed instead of skipping the owner check.
+- **Links:** [D-085](#d-085), [remote install](./operations.md#remote-node-install),
+  [vendor executors](./maia-swarm/external-executors.md#codex-executor).

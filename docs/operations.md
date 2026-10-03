@@ -240,7 +240,9 @@ version` (both must report the release version), recording the release in the
   passes only for the user's private group (Ubuntu's `775` default): named
   after the user, its primary group, with no other member in `/etc/group` and
   no other `/etc/passwd` entry using it as primary group. A
-  script's Node.js interpreter gets the same check. "Pinned" means the
+  script's Node.js interpreter gets the same check. The Node's vouch policy
+  applies the same rule to the file when a person approves it with
+  `integration plan` ([decision](./decisions.md#d-111)). "Pinned" means the
   install records each path and digest (the plan shows them) and puts the
   directories on the unit's PATH, which holds the release's `bin/` (its
   `maia` launcher alone) first, then those directories, the release's runtime and

@@ -101,6 +101,15 @@ no subscription and records no usage or limit window.
   granular policy there from experimental clients alone. Maia declines every
   other request a worker sends
   ([decision](../decisions.md#d-101)).
+- A person approves the binary with `maia integration plan codex` and
+  `maia integration apply codex --plan <plan-id>`. The vouch policy checks
+  the resolved file (for an npm install, `bin/codex.js`) at plan, apply and
+  every launch: owned by the Node's user or root, writable by nobody else
+  but the user's private group (Ubuntu's 775 default), one link, executable
+  and at most 256 MiB. Codex's 285 MB native binary is over that bound, so
+  the entry script is the target. A refused file fails with
+  `configuration_invalid` naming the path, its mode and the fix
+  ([decision](../decisions.md#d-111)).
 - A usage limit (`usageLimitExceeded`) fails the turn as
   `failed/runtime_failed`; Maia then reads `account/rateLimits/read` and marks
   the account `limitedUntil` its reset.
