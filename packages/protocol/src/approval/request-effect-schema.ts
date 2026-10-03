@@ -1,0 +1,192 @@
+import * as Schema from "effect/Schema";
+
+import {
+  aggregateRevisionEffectSchema,
+  protocolIdentifierEffectSchema as id,
+  recordedAtEffectSchema,
+} from "../envelope/effect-schema.js";
+
+export const APPROVAL_SCHEMA_VERSION = "maia.approval/v1";
+/** How long a worker waits for a person before the Node denies the request. */
+export const APPROVAL_TTL_MILLISECONDS = 10 * 60 * 1000;
+export const MAX_APPROVAL_PAGE_SIZE = 50;
+/** The exact command, patch summary, tool call or question a person reads. */
+export const MAX_APPROVAL_SUMMARY_BYTES = 8192;
+export const MAX_APPROVAL_REASON_BYTES = 1024;
+export const MAX_APPROVAL_ANSWER_BYTES = 4096;
+
+const utf8 = new TextEncoder();
+const TAB = 9;
+const LINE_FEED = 10;
+const CARRIAGE_RETURN = 13;
+const LAST_C0_CONTROL = 31;
+const DELETE = 127;
+const LAST_C1_CONTROL = 159;
+/** LF, CRLF and tabs are formatting; any other control could drive a terminal. */
+const hasTerminalControl = (value: string): boolean =>
+  Array.from({ length: value.length }, (_, index) => index).some((index) => {
+    const code = value.codePointAt(index) ?? 0;
+    if (code === CARRIAGE_RETURN)
+      return value.codePointAt(index + 1) !== LINE_FEED;
+    if (code === TAB || code === LINE_FEED) return false;
+    return (
+      code <= LAST_C0_CONTROL || (code >= DELETE && code <= LAST_C1_CONTROL)
+    );
+  });
+const text = (maximumBytes: number) =>
+  Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.makeFilter(
+      (value) =>
+        utf8.encode(value).byteLength <= maximumBytes &&
+        !hasTerminalControl(value),
+      { expected: `text of at most ${String(maximumBytes)} UTF-8 bytes` },
+    ),
+  );
+
+export const approvalDigestEffectSchema = Schema.String.check(
+  Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),
+);
+export const approvalKindEffectSchema = Schema.Literals([
+  "command",
+  "file_change",
+  "question",
+  "tool",
+]);
+export const approvalStatusEffectSchema = Schema.Literals([
+  "approved",
+  "answered",
+  "cancelled",
+  "denied",
+  "expired",
+  "pending",
+]);
+export const approvalDecisionEffectSchema = Schema.Literals([
+  "answer",
+  "approve",
+  "approve_for_session",
+  "deny",
+]);
+const optionEffectSchema = Schema.Struct({
+  label: text(240),
+  optionId: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,31}$/u)),
+});
+const revision = aggregateRevisionEffectSchema.check(
+  Schema.isPattern(/^[12]$/u),
+);
+
+const resolutionEffectSchema = Schema.Struct({
+  /** The person who decided, or `node` for an expiry or a stop. */
+  actorId: id,
+  answer: Schema.optional(text(MAX_APPROVAL_ANSWER_BYTES)),
+  forSession: Schema.optional(Schema.Literal(true)),
+  reason: Schema.optional(text(MAX_APPROVAL_REASON_BYTES)),
+  resolvedAt: recordedAtEffectSchema,
+});
+
+const resolutionMatches = ({
+  forSessionOffered,
+  kind,
+  resolution,
+  revision: current,
+  status,
+}: {
+  readonly forSessionOffered: boolean;
+  readonly kind: string;
+  readonly resolution?: typeof resolutionEffectSchema.Type;
+  readonly revision: string;
+  readonly status: string;
+}): boolean => {
+  if (status === "pending") return current === "1" && resolution === undefined;
+  if (current !== "2" || resolution === undefined) return false;
+  if ((resolution.answer !== undefined) !== (status === "answered"))
+    return false;
+  if (
+    resolution.forSession === true &&
+    (!forSessionOffered || status !== "approved")
+  )
+    return false;
+  if (status === "answered") return kind === "question";
+  if (status === "approved") return kind !== "question";
+  return true;
+};
+
+/**
+ * One request a running worker holds open for a person: a command or patch
+ * to approve, a tool call outside its profile, or a question. The digest
+ * binds a decision to the request a person read.
+ */
+export const approvalEffectSchema = Schema.Struct({
+  approvalId: id,
+  createdAt: recordedAtEffectSchema,
+  executor: Schema.Literals(["claude-code", "codex-cli"]),
+  expiresAt: recordedAtEffectSchema,
+  /** Whether the vendor can apply an approval to the rest of the Session. */
+  forSessionOffered: Schema.Boolean,
+  kind: approvalKindEffectSchema,
+  options: Schema.optional(
+    Schema.Array(optionEffectSchema).check(Schema.isBetweenLength(2, 8)),
+  ),
+  /** The worker's own explanation, when it gave one. */
+  reason: Schema.optional(text(MAX_APPROVAL_REASON_BYTES)),
+  requestDigest: approvalDigestEffectSchema,
+  resolution: Schema.optional(resolutionEffectSchema),
+  revision,
+  schemaVersion: Schema.Literal(APPROVAL_SCHEMA_VERSION),
+  sessionId: id,
+  status: approvalStatusEffectSchema,
+  summary: text(MAX_APPROVAL_SUMMARY_BYTES),
+  turnId: id,
+  workspaceId: id,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      Date.parse(value.expiresAt) > Date.parse(value.createdAt) &&
+      (value.options === undefined || value.kind === "question") &&
+      resolutionMatches(value),
+    { expected: "a consistent approval lifecycle" },
+  ),
+);
+
+export const approvalListParametersEffectSchema = Schema.Struct({
+  limit: Schema.Int.check(
+    Schema.isBetween({ maximum: MAX_APPROVAL_PAGE_SIZE, minimum: 1 }),
+  ),
+  /** `true` (the default) lists pending requests; `false` adds the latest resolved ones. */
+  pendingOnly: Schema.optional(Schema.Boolean),
+  sessionId: Schema.optional(id),
+});
+export const approvalShowParametersEffectSchema = Schema.Struct({
+  approvalId: id,
+});
+export const approvalRespondParametersEffectSchema = Schema.Struct({
+  answer: Schema.optional(text(MAX_APPROVAL_ANSWER_BYTES)),
+  approvalId: id,
+  commandId: id,
+  decision: approvalDecisionEffectSchema,
+  reason: Schema.optional(text(MAX_APPROVAL_REASON_BYTES)),
+  /** The digest of the request the person read; the Node refuses any other. */
+  requestDigest: approvalDigestEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      (value.answer !== undefined) === (value.decision === "answer") &&
+      (value.reason === undefined || value.decision === "deny"),
+    { expected: "an answer only to answer, a reason only to deny" },
+  ),
+);
+
+export const approvalRequestEffectSchema = Schema.Union([
+  Schema.Struct({
+    method: Schema.Literal("approval.list"),
+    parameters: approvalListParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("approval.respond"),
+    parameters: approvalRespondParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("approval.show"),
+    parameters: approvalShowParametersEffectSchema,
+  }),
+]);

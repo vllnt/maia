@@ -14,10 +14,12 @@ type ToolEntry = {
 
 /**
  * The operations an external coordinator (Claude Code, Codex) may call as MCP
- * tools. The coordinator acts with the operator's local credential, as the CLI
- * does, so it may send turns. Approving executables, creating or changing
- * accounts, integrations, Projects and containers, and answering interactions
- * stay with a person and have no tool.
+ * tools, and the coordinator principal's whole allow list: `maia mcp`
+ * identifies itself as that principal, and the Node refuses it every other
+ * operation with `role_denied`. It may create and drive Sessions and send
+ * turns. Answering approvals and interactions, confirming previews,
+ * approving executables, and creating or changing accounts, integrations,
+ * Projects and containers stay with a person and have no tool.
  */
 const COORDINATOR_TOOLS = [
   {
@@ -228,6 +230,18 @@ const COORDINATOR_TOOLS = [
     description:
       'Settle a task\'s active dispatch once its turn settled: outcome "succeeded" (needs a completed turn) or "failed", the dispatch Session, optional later turnId and evidence. A third failed dispatch stops the task. Reuse commandId to retry.',
     operation: "run.ledger.task.settle",
+  },
+  {
+    description:
+      "List what workers wait on a person for: command and patch approvals, tool calls outside their profile and questions, pending by default (pendingOnly false adds resolved ones), optionally for one Session. Only a person answers them, with maia approve, deny or answer; tell the user what is waiting.",
+    operation: "approval.list",
+    readOnly: true,
+  },
+  {
+    description:
+      "Show one approval request: the exact command, patch summary, tool call or question, its Session, turn, expiry and how it was resolved.",
+    operation: "approval.show",
+    readOnly: true,
   },
   {
     description:

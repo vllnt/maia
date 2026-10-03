@@ -21,6 +21,15 @@ export const NODE_API_WEBSOCKET_PROTOCOL = "maia.node.observations.v1";
  */
 export const NODE_API_SESSION_CREDENTIAL_SCHEME = "Maia-Session";
 export const NODE_API_SESSION_CREDENTIAL_BYTES = 32;
+/**
+ * `x-maia-principal: coordinator`, beside the operator's bearer, makes the
+ * request an external coordinator's (`maia mcp`): the Node admits the
+ * coordinator tool operations and refuses the rest, so a coordinator never
+ * answers an approval or confirms a preview. Without it, a request is a
+ * person's operator request.
+ */
+export const NODE_API_PRINCIPAL_HEADER = "x-maia-principal";
+export const NODE_API_COORDINATOR_PRINCIPAL = "coordinator";
 
 export const MAX_NODE_API_BODY_BYTES = 1_048_576;
 export const MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES = 8192;

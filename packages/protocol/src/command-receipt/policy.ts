@@ -5,6 +5,7 @@ export const MAX_RECEIPT_LIST_PAGE_SIZE = 32;
 export const MAX_RECEIPT_LIST_RESULT_BYTES = 64 * 1024;
 
 export const RECEIPT_LIST_FILTER_METHODS = [
+  "approval.respond",
   "connection.capacity.set",
   "connection.create",
   "connection.gateway.create",
@@ -86,6 +87,8 @@ export const RECEIPT_LIST_FILTER_METHODS = [
 ] as const satisfies readonly LocalNodeRequestMethod[];
 
 export const RECEIPT_LIST_NON_FILTER_METHODS = [
+  "approval.list",
+  "approval.show",
   "connection.detect",
   "connection.list",
   "connection.models.list",

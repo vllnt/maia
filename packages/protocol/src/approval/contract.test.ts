@@ -1,0 +1,211 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  RECEIPT_LIST_FILTER_METHODS,
+  RECEIPT_LIST_NON_FILTER_METHODS,
+} from "../command-receipt/index.js";
+import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import {
+  LOCAL_NODE_METHOD_EXPOSURE,
+  localNodeRequestPayloadSchema,
+} from "../local-node/index.js";
+import { sessionStreamRecordSchema } from "../session-stream/index.js";
+
+import {
+  approvalListParametersSchema as list,
+  approvalListResultSchema as listResult,
+  approvalRespondParametersSchema as respond,
+  approvalRespondResultSchema as respondResult,
+  approvalSchema,
+} from "./contract.js";
+
+const digest = `sha256:${"a".repeat(64)}`;
+const pending = {
+  approvalId: "approval_01",
+  createdAt: "2026-10-03T12:00:00.000Z",
+  executor: "codex-cli",
+  expiresAt: "2026-10-03T12:10:00.000Z",
+  forSessionOffered: true,
+  kind: "command",
+  requestDigest: digest,
+  revision: "1",
+  schemaVersion: "maia.approval/v1",
+  sessionId: "session_01",
+  status: "pending",
+  summary: "touch /tmp/outside",
+  turnId: "turn_01",
+  workspaceId: "workspace_01",
+} as const;
+const approved = {
+  ...pending,
+  resolution: {
+    actorId: "actor_local_user",
+    resolvedAt: "2026-10-03T12:01:00.000Z",
+  },
+  revision: "2",
+  status: "approved",
+} as const;
+const receipt = {
+  actorId: "actor_local_user",
+  aggregateRevision: "2",
+  commandId: "command_01",
+  createdAt: "2026-10-03T12:01:00.000Z",
+  eventCursor: "9",
+  method: "approval.respond",
+  receiptId: "receipt_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "approval_01", type: "approval" },
+  updatedAt: "2026-10-03T12:01:00.000Z",
+} as const;
+
+describe("approval records", () => {
+  it("accepts a pending request and each resolution", () => {
+    expect(approvalSchema.parse(pending)).toEqual(pending);
+    expect(approvalSchema.parse(approved)).toEqual(approved);
+    const question = {
+      ...pending,
+      forSessionOffered: false,
+      kind: "question",
+      options: [
+        { label: "Postgres", optionId: "option_1" },
+        { label: "SQLite", optionId: "option_2" },
+      ],
+      resolution: { ...approved.resolution, answer: "SQLite" },
+      revision: "2",
+      status: "answered",
+      summary: "Which database?",
+    } as const;
+    expect(approvalSchema.parse(question)).toEqual(question);
+    const expired = {
+      ...pending,
+      resolution: {
+        actorId: "node",
+        reason: "No person answered in time.",
+        resolvedAt: pending.expiresAt,
+      },
+      revision: "2",
+      status: "expired",
+    } as const;
+    expect(approvalSchema.parse(expired)).toEqual(expired);
+  });
+
+  it("refuses an inconsistent lifecycle", () => {
+    [
+      { ...pending, revision: "2" },
+      { ...approved, resolution: undefined },
+      { ...approved, kind: "question" },
+      { ...pending, kind: "command", options: [] },
+      { ...approved, resolution: { ...approved.resolution, answer: "yes" } },
+      {
+        ...approved,
+        forSessionOffered: false,
+        resolution: { ...approved.resolution, forSession: true },
+      },
+      {
+        ...approved,
+        resolution: { ...approved.resolution, forSession: true },
+        status: "denied",
+      },
+      { ...pending, expiresAt: pending.createdAt },
+      { ...pending, summary: "run \u001B[2Jclear" },
+    ].forEach((value) => {
+      expect(approvalSchema.safeParse(value).success).toBe(false);
+    });
+  });
+});
+
+describe("approval operations", () => {
+  it("binds a decision to the request digest and its own fields", () => {
+    const base = {
+      approvalId: "approval_01",
+      commandId: "command_01",
+      requestDigest: digest,
+    };
+    expect(respond.safeParse({ ...base, decision: "approve" }).success).toBe(
+      true,
+    );
+    expect(
+      respond.safeParse({ ...base, decision: "deny", reason: "Not now." })
+        .success,
+    ).toBe(true);
+    expect(
+      respond.safeParse({ ...base, answer: "SQLite", decision: "answer" })
+        .success,
+    ).toBe(true);
+    [
+      { ...base, decision: "answer" },
+      { ...base, answer: "yes", decision: "approve" },
+      { ...base, decision: "approve", reason: "fine" },
+      { approvalId: "approval_01", commandId: "c", decision: "approve" },
+      { ...base, actorId: "actor_x", decision: "approve" },
+    ].forEach((value) => {
+      expect(respond.safeParse(value).success).toBe(false);
+    });
+    expect(list.safeParse({ limit: 50 }).success).toBe(true);
+    expect(list.safeParse({ limit: 51 }).success).toBe(false);
+  });
+
+  it("checks results against their receipt", () => {
+    const result = {
+      approval: approved,
+      commandId: "command_01",
+      delivery: "new",
+      method: "approval.respond",
+      receipt,
+    } as const;
+    expect(respondResult.parse(result)).toEqual(result);
+    expect(
+      respondResult.safeParse({ ...result, approval: pending }).success,
+    ).toBe(false);
+    expect(
+      respondResult.safeParse({
+        ...result,
+        receipt: { ...receipt, actorId: "actor_other" },
+      }).success,
+    ).toBe(false);
+    expect(
+      listResult.safeParse({
+        items: [pending, pending],
+        method: "approval.list",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("keeps answers human-only and lists only reads as coordinator tools", () => {
+    expect(LOCAL_NODE_METHOD_EXPOSURE["approval.respond"]).toBe("human-only");
+    expect(RECEIPT_LIST_FILTER_METHODS).toContain("approval.respond");
+    expect(RECEIPT_LIST_NON_FILTER_METHODS).toEqual(
+      expect.arrayContaining(["approval.list", "approval.show"]),
+    );
+    expect(COORDINATOR_TOOL_OPERATIONS).toEqual(
+      expect.arrayContaining(["approval.list", "approval.show"]),
+    );
+    expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("approval.respond");
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "approval.show",
+        parameters: { approvalId: "approval_01" },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("names the approval on its stream item", () => {
+    const record = {
+      epoch: "epoch_01",
+      item: {
+        approvalId: "approval_01",
+        kind: "approval_request",
+        summary: "touch /tmp/outside",
+      },
+      itemId: "approval_01",
+      recordedAt: "2026-10-03T12:00:00.000Z",
+      schemaVersion: "maia.session-stream/v1",
+      sequence: 3,
+      sessionId: "session_01",
+      turnId: "turn_01",
+      type: "item.started",
+    } as const;
+    expect(sessionStreamRecordSchema.parse(record)).toEqual(record);
+  });
+});

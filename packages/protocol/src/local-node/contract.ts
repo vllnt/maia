@@ -1,4 +1,12 @@
 import type {
+  ApprovalListParameters,
+  ApprovalListResult,
+  ApprovalRespondParameters,
+  ApprovalRespondResult,
+  ApprovalShowParameters,
+  ApprovalShowResult,
+} from "../approval/index.js";
+import type {
   ReceiptGetParameters,
   ReceiptGetResult,
   ReceiptListParameters,
@@ -352,6 +360,9 @@ type LocalNodeRequest<TMethod extends string, TParameters> = {
 };
 
 export type LocalNodeRequestPayload =
+  | LocalNodeRequest<"approval.list", ApprovalListParameters>
+  | LocalNodeRequest<"approval.respond", ApprovalRespondParameters>
+  | LocalNodeRequest<"approval.show", ApprovalShowParameters>
   | LocalNodeRequest<"connection.capacity.set", ConnectionCapacitySetParameters>
   | LocalNodeRequest<"connection.create", ConnectionCreateParameters>
   | LocalNodeRequest<"connection.detect", ConnectionDetectParameters>
@@ -792,6 +803,9 @@ export type MonitorBootstrapCreateResult = InferRuntimeSchema<
 export type LocalNodeSuccessResult =
   | AgentPermissionConfirmResult
   | AgentPermissionPreviewResult
+  | ApprovalListResult
+  | ApprovalRespondResult
+  | ApprovalShowResult
   | ConnectionCapacitySetResult
   | ConnectionCreateResult
   | ConnectionDetectResult

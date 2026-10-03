@@ -95,6 +95,8 @@ const fileChangeItem = Schema.Struct({
   truncated,
 });
 const approvalRequestItem = Schema.Struct({
+  /** The Node's approval a person answers with `approval.respond`. */
+  approvalId: Schema.optional(id),
   decision: Schema.optional(Schema.Literals(["approved", "declined"])),
   kind: Schema.Literal("approval_request"),
   summary: boundedText(MAX_SESSION_ITEM_FIELD_BYTES),

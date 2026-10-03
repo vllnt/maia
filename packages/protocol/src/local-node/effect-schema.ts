@@ -1,6 +1,10 @@
 import * as Schema from "effect/Schema";
 
 import {
+  approvalRequestEffectSchema,
+  approvalResultEffectSchema,
+} from "../approval/effect-schema.js";
+import {
   receiptGetParametersEffectSchema,
   receiptGetResultEffectSchema,
   receiptListParametersEffectSchema,
@@ -143,6 +147,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   executionWorktreeRequestPayloadEffectSchema,
   integrationAuthorizationRequestPayloadEffectSchema,
   interactionRequestEffectSchema,
+  approvalRequestEffectSchema,
   invocationContextRequestPayloadEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
   Schema.Struct({
@@ -412,6 +417,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof executionWorktreeSuccessResultEffectSchema,
   typeof integrationAuthorizationSuccessResultEffectSchema,
   typeof interactionResultEffectSchema,
+  typeof approvalResultEffectSchema,
   typeof invocationContextSuccessResultEffectSchema,
   typeof installedHarnessListResultEffectSchema,
   typeof localNodeStatusResultEffectSchema,
@@ -446,6 +452,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     executionWorktreeSuccessResultEffectSchema,
     integrationAuthorizationSuccessResultEffectSchema,
     interactionResultEffectSchema,
+    approvalResultEffectSchema,
     invocationContextSuccessResultEffectSchema,
     installedHarnessListResultEffectSchema,
     localNodeStatusResultEffectSchema,

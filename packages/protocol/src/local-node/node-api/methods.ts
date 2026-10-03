@@ -5,6 +5,9 @@ import {
 } from "./policy.js";
 
 export const LOCAL_NODE_REQUEST_METHODS = [
+  "approval.list",
+  "approval.respond",
+  "approval.show",
   "connection.capacity.set",
   "connection.create",
   "connection.detect",
@@ -184,6 +187,9 @@ export type LocalNodeRequestMethod =
  * Each new canonical method requires an explicit review here. */
 /* eslint-disable @typescript-eslint/naming-convention -- Canonical wire operation IDs are exact registry keys. */
 export const LOCAL_NODE_METHOD_EXPOSURE = /* @__PURE__ */ Object.freeze({
+  "approval.list": "unsupported",
+  "approval.respond": "human-only",
+  "approval.show": "unsupported",
   "connection.capacity.set": "human-only",
   "connection.create": "human-only",
   "connection.detect": "unsupported",
