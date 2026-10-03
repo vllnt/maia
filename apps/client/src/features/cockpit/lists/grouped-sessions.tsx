@@ -108,7 +108,7 @@ export function GroupedSessions({
     () => groupedRows(state, query.q, projectId),
     [projectId, query.q, state],
   );
-  const { ids, overview } = usePreview(whole, fit.rows);
+  const { ids, overview } = usePreview(whole, fit.rows ?? 0);
   usePageKeys({
     filterRef,
     ids,
@@ -118,6 +118,7 @@ export function GroupedSessions({
   return (
     <ListTemplate aside={<SessionStatistics overview={whole} />}>
       <ListHeader
+        count={whole.total}
         onNew={() => {
           dispatch({ overlay: { kind: "new" }, type: "overlay" });
         }}

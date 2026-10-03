@@ -19,6 +19,7 @@ import {
   adoptabilityText,
   adoptionStageText,
   executorLabel,
+  livenessText,
   livenessTone,
   projectCounts,
   registrationText,
@@ -63,15 +64,17 @@ function SessionRow({
       gap="$space2"
       paddingLeft="$space3"
     >
-      <Badge tone={livenessTone(row)}>{row.liveness}</Badge>
-      {row.orphaned ? <Badge tone="danger">orphaned</Badge> : undefined}
+      {livenessText(row) === undefined ? undefined : (
+        <Badge tone={livenessTone(row)}>{livenessText(row)}</Badge>
+      )}
+      {row.orphaned ? <Badge tone="danger">Folder missing</Badge> : undefined}
       <Text color="$foreground" fontSize="$meta" userSelect="text">
         {`${executorLabel(row.executor)} ${shortId(row.nativeId)}${row.title === undefined ? "" : ` · ${row.title}`}`}
       </Text>
       <Note>{row.adoptedSessionId ?? adoptabilityText[row.adoptability]}</Note>
       {choosable ? (
         <Button
-          accessibilityLabel={`Adopt ${row.key}`}
+          accessibilityLabel={`Import ${row.key}`}
           onPress={() => {
             actions.toggleSession(row.key, row.adoptability === "attest");
           }}
@@ -79,9 +82,7 @@ function SessionRow({
           size="compact"
           variant={selected ? "primary" : "ghost"}
         >
-          {row.adoptability === "attest"
-            ? "I closed it elsewhere; adopt"
-            : "Adopt"}
+          {row.adoptability === "attest" ? "It’s closed. Import" : "Import"}
         </Button>
       ) : undefined}
     </View>
@@ -117,16 +118,12 @@ function ProjectRow({
         <Text color="$foreground" fontSize="$control" fontWeight="600">
           {project.name}
         </Text>
-        <Badge
-          tone={
-            project.registeredProjectId === undefined ? "neutral" : "positive"
-          }
-        >
-          {project.registeredProjectId === undefined ? project.kind : "Project"}
-        </Badge>
+        {project.registeredProjectId === undefined ? undefined : (
+          <Badge tone="positive">Added</Badge>
+        )}
         {registrable ? (
           <Button
-            accessibilityLabel={`Register ${project.name}`}
+            accessibilityLabel={`Add ${project.name}`}
             onPress={() => {
               actions.toggleRepository(project.key);
             }}
@@ -134,7 +131,7 @@ function ProjectRow({
             size="compact"
             variant={selected ? "primary" : "ghost"}
           >
-            Register as Project
+            Add as Project
           </Button>
         ) : undefined}
       </View>
@@ -156,12 +153,10 @@ function ProjectRow({
 }
 
 function Summary({ view }: { readonly view: DiscoveryView }) {
-  const { bySource, excluded, total } = view.summary;
+  const { total } = view.summary;
   return (
     <View gap="$space1">
-      <Note>
-        {`${String(total)} sessions found: Claude Code ${String(bySource.claude)} · Codex ${String(bySource.codex)}. ${String(excluded.maiaOwned + excluded.subagent)} Maia-owned or subagent sessions are counted, not listed.${view.more ? " More exist than this page shows." : ""}`}
-      </Note>
+      <Note>{`${String(total)} ${total === 1 ? "session" : "sessions"} found`}</Note>
       {view.sourceErrors.map((error) => (
         <Text
           color="$statusWarningForeground"
@@ -202,12 +197,10 @@ function AdoptionRow({ item }: { readonly item: Adoption }) {
         {`${executorLabel(executor)} ${shortId(nativeId)}: ${adoptionStageText[stage]}`}
       </Text>
       {preview === undefined ? undefined : (
-        <Note>
-          {`Runs on ${preview.connectionId} in ${preview.workingDirectory} (${preview.workingDirectoryOrigin}); preview ${preview.previewId.slice(0, 14)}… expires ${preview.expiresAt}`}
-        </Note>
+        <Note>{`Runs in ${preview.workingDirectory}`}</Note>
       )}
       {adopted === undefined ? undefined : (
-        <Note>{`Session ${adopted.session.id} (stopped; resume it from its detail) · receipt ${adopted.receipt.receiptId}`}</Note>
+        <Note>Imported. Open it to resume.</Note>
       )}
       {error === undefined || stage === "adopted" ? undefined : (
         <Text color="$errorForeground" fontSize="$meta" userSelect="text">
@@ -216,7 +209,7 @@ function AdoptionRow({ item }: { readonly item: Adoption }) {
       )}
       {nextStep === undefined ? undefined : (
         <View gap="$space1">
-          <Note>Next step, in a terminal:</Note>
+          <Note>Then run:</Note>
           <CommandLine command={nextStep} />
         </View>
       )}
@@ -249,17 +242,17 @@ function Actions({
     <View flexDirection="row" flexWrap="wrap" gap="$space2">
       {repositories.size === 0 ? undefined : (
         <Button disabled={busy} onPress={handleRegister}>
-          {`Register ${String(repositories.size)} as Projects`}
+          {`Add ${String(repositories.size)} ${repositories.size === 1 ? "Project" : "Projects"}`}
         </Button>
       )}
       {sessions.size === 0 ? undefined : (
         <Button disabled={busy} onPress={handlePreview}>
-          {`Preview adopting ${String(sessions.size)}`}
+          {`Review ${String(sessions.size)}`}
         </Button>
       )}
       {confirmable === 0 ? undefined : (
         <Button disabled={busy} onPress={handleConfirm} variant="primary">
-          {`Confirm ${String(confirmable)} adoptions`}
+          {`Import ${String(confirmable)}`}
         </Button>
       )}
       {sessions.size >= MAX_ADOPTION_BATCH ||
@@ -286,8 +279,7 @@ function ScanControls({
         onPress={() => {
           scan(includeContent);
         }}
-        size="compact"
-        variant="ghost"
+        variant="secondary"
       >
         Scan again
       </Button>
@@ -297,8 +289,7 @@ function ScanControls({
           scan(!includeContent);
         }}
         pressed={includeContent}
-        size="compact"
-        variant={includeContent ? "primary" : "ghost"}
+        variant={includeContent ? "primary" : "secondary"}
       >
         Show titles
       </Button>
@@ -320,7 +311,7 @@ function Discovered({
   if (discovery.status === "failed")
     return (
       <Text color="$errorForeground" fontSize="$meta" role="status">
-        {`Couldn’t scan (${discovery.error.detail ?? discovery.error.reason}).`}
+        Couldn’t scan.
       </Text>
     );
   const { projects } = discovery.value;

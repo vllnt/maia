@@ -21,8 +21,8 @@ export const READY: LifecycleRecord = {
 };
 
 /**
- * Installs the emulated Desktop lifecycle commands. Call it before any
- * bridge fixture so it wraps the bridge the fixture sets.
+ * Installs the emulated Desktop lifecycle commands. Install it once per
+ * page, before any bridge fixture, so it wraps the bridge the fixture sets.
  */
 const ALWAYS_READY: LifecycleScript = { start: [READY], status: [READY] };
 
@@ -35,8 +35,7 @@ export const installLifecycleFixture = (
       catch: (error) => error,
       try: () =>
         page.addInitScript((value) => {
-          if (!Reflect.has(globalThis, "__LIFECYCLE_SCRIPT__"))
-            Reflect.set(globalThis, "__LIFECYCLE_SCRIPT__", value);
+          Reflect.set(globalThis, "__LIFECYCLE_SCRIPT__", value);
         }, script),
     });
     yield* Effect.tryPromise({

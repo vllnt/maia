@@ -6,7 +6,7 @@ import {
   type PortfolioRow,
 } from "@maiaos/client-core/cockpit";
 
-import type { BadgeTone } from "../../../ui/atoms";
+import type { BadgeTone, IconGlyph } from "../../../ui/atoms";
 
 export const attentionTone = (reason: AttentionItem["reason"]): BadgeTone =>
   reason === "failed" ? "danger" : "warning";
@@ -30,6 +30,26 @@ export const codeLabel = (code: string): string =>
 /** The Node-reported state as a word; the state code stays the source. */
 export const stateLabel = (state: PortfolioRow["state"]): string =>
   state === "waiting-approval" ? "Needs approval" : codeLabel(state);
+
+const ACTIVE_STATES: ReadonlySet<string> = new Set([
+  "running",
+  "starting",
+  "stopping",
+]);
+
+/**
+ * A row's leading glyph, which repeats its status text: alert for what
+ * needs a person, activity for what moves, a clock for what waits and a
+ * check for what stopped.
+ */
+export const rowGlyph = (
+  row: Pick<OverviewRow, "reason" | "state">,
+): IconGlyph => {
+  if (row.reason !== undefined) return "circleAlert";
+  if (ACTIVE_STATES.has(row.state)) return "activity";
+  if (row.state === "idle") return "clock";
+  return row.state === "stopped" ? "circleCheck" : "circleAlert";
+};
 
 /** An overview row's state word and tone: its attention reason, else its state. */
 export const overviewStatus = (

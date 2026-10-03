@@ -7,8 +7,13 @@ import { View } from "@tamagui/core";
 import { ListRow, ListSection } from "../../../ui/molecules";
 
 import { useRowFocus } from "./row-focus";
-import { GROUP_TITLES, overviewLabel, overviewStatus } from "./row-text";
-import { rowDetail, rowTitle } from "./row-title";
+import {
+  GROUP_TITLES,
+  overviewLabel,
+  overviewStatus,
+  rowGlyph,
+} from "./row-text";
+import { useRowText } from "./row-text-hook";
 
 /**
  * The grouped overview: each group's first rows under a flat heading with
@@ -37,8 +42,13 @@ export function OverviewSections({
     focusRequest,
     ...(selectedId === undefined ? {} : { id: selectedId }),
   });
+  const text = useRowText(
+    overview.groups.flatMap((group) => group.rows),
+    inProject,
+    now,
+  );
   return (
-    <View gap="$space3">
+    <View gap="$space3" paddingBottom="$space4" paddingHorizontal="$space3">
       {overview.groups
         .filter((group) => group.total > 0)
         .map((group) => (
@@ -58,8 +68,9 @@ export function OverviewSections({
               const selected = row.sessionId === selectedId;
               return (
                 <ListRow
-                  detail={rowDetail(row, inProject, now)}
+                  detail={text.detail(row)}
                   focusRef={register(row.sessionId)}
+                  glyph={rowGlyph(row)}
                   key={row.sessionId}
                   label={overviewLabel(row, selected)}
                   onPress={() => {
@@ -67,7 +78,7 @@ export function OverviewSections({
                   }}
                   selected={selected}
                   status={overviewStatus(row)}
-                  title={rowTitle(row, inProject)}
+                  title={text.title(row)}
                 />
               );
             })}

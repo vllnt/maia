@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ago, executorName, rowDetail, rowTitle } from "./row-title.ts";
+import {
+  ago,
+  distinctDetails,
+  executorName,
+  rowDetail,
+  rowTitle,
+} from "./row-title.ts";
 
 const row = {
   executor: "codex-cli",
@@ -34,4 +40,19 @@ void test("rows say when they changed, in the fewest words", () => {
   assert.equal(rowDetail(earlier, false, observed), "Codex · 2h ago");
   assert.equal(rowDetail(earlier, true, observed), "2h ago");
   assert.equal(rowDetail(earlier, false), "Codex");
+});
+
+void test("two rows that would read the same gain a short ID; others stay plain", () => {
+  const first = { ...row, sessionId: "session_abcd1111" };
+  const second = { ...row, sessionId: "session_abcd2222" };
+  const other = { ...row, executor: "claude-code", sessionId: "session_x" };
+  const details = distinctDetails(
+    [first, second, other],
+    (item) => rowDetail(item, false),
+    (item) => rowTitle(item, false),
+  );
+  assert.deepEqual(
+    [...details.values()],
+    ["Codex · …1111", "Codex · …2222", "Claude Code"],
+  );
 });

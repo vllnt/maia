@@ -1,7 +1,19 @@
-import { type ReactNode, type RefObject, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
-import { type ListQuery, parseListQuery } from "@maiaos/client-core/navigation";
+import {
+  type ListQuery,
+  MAX_QUERY_TEXT,
+  parseListQuery,
+} from "@maiaos/client-core/navigation";
 import { Text, View } from "@tamagui/core";
+import { Effect } from "effect";
 import { useLocalSearchParams } from "expo-router";
 
 import { launchEffect } from "../../../platform/runtime";
@@ -48,7 +60,7 @@ export function ListHeader({
     <View alignItems="center" flexDirection="row" gap="$space3">
       <Heading
         color="$foreground"
-        flexShrink={1}
+        flex={1}
         fontSize="$body"
         fontWeight="600"
         level={2}
@@ -56,9 +68,11 @@ export function ListHeader({
       >
         {title}
       </Heading>
-      <Text color="$mutedForeground" flex={1} fontSize="$meta">
-        {count === undefined ? "" : formatCount(count)}
-      </Text>
+      {count === undefined ? undefined : (
+        <Text color="$mutedForeground" fontSize="$meta">
+          {formatCount(count)}
+        </Text>
+      )}
       {onNew === undefined ? undefined : (
         <IconButton glyph="plus" label="New Session" onPress={onNew} />
       )}
@@ -66,17 +80,38 @@ export function ListHeader({
   );
 }
 
+/** The pause after the last key before the URL takes the search text. */
+const SEARCH_SETTLE = "150 millis";
+
 /**
- * Keeps the typed text ahead of the URL: each key replaces `q` in place,
- * and a `q` the URL changes by itself (back, forward) replaces the text.
+ * The field owns the text while a person types; the URL takes it once
+ * typing pauses, so a late URL echo never overwrites newer keys. A search
+ * the URL changes by itself (back, forward) replaces the text.
  */
-const useSearchText = (value: string) => {
+const useSearchText = (value: string, onSearch: (text: string) => void) => {
   const [text, setText] = useState(value);
-  const [seen, setSeen] = useState(value);
-  if (value !== seen) {
-    setSeen(value);
+  const [written, setWritten] = useState(value);
+  if (value !== written && value !== text) {
+    setWritten(value);
     setText(value);
   }
+  const latest = useRef(onSearch);
+  useEffect(() => {
+    latest.current = onSearch;
+  }, [onSearch]);
+  useEffect(() => {
+    if (text === written) return;
+    return launchEffect(
+      Effect.sleep(SEARCH_SETTLE).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            setWritten(text);
+            latest.current(text);
+          }),
+        ),
+      ),
+    );
+  }, [text, written]);
   return [text, setText] as const;
 };
 
@@ -90,16 +125,14 @@ export function SearchField({
   readonly onSearch: (text: string) => void;
   readonly value: string;
 }) {
-  const [text, setText] = useSearchText(value);
+  const [text, setText] = useSearchText(value, onSearch);
   return (
     <InputField
       {...semanticLabelProps("Search Sessions")}
       inputRef={filterRef}
-      onChangeText={(next: string) => {
-        setText(next);
-        onSearch(next);
-      }}
-      placeholder="Search…"
+      maxLength={MAX_QUERY_TEXT}
+      onChangeText={setText}
+      placeholder="Search Sessions…"
       value={text}
     />
   );

@@ -21,8 +21,13 @@ import { useCockpitContext, usePageKeys } from "../provider";
 import { ListHeader, ListMeta, SearchField } from "./list-parts";
 import { useFittedRows, usePaged } from "./paging";
 import { useRowFocus } from "./row-focus";
-import { GROUP_TITLES, overviewLabel, overviewStatus } from "./row-text";
-import { rowDetail, rowTitle } from "./row-title";
+import {
+  GROUP_TITLES,
+  overviewLabel,
+  overviewStatus,
+  rowGlyph,
+} from "./row-text";
+import { useRowText } from "./row-text-hook";
 
 const FILTER_OPTIONS: readonly ("all" | ListFilter)[] = [
   "all",
@@ -78,12 +83,14 @@ function SessionRows({
     focusRequest: ui.focusRequest,
     ...(selected === undefined ? {} : { id: selected }),
   });
+  const text = useRowText(rows, inProject, now);
   return (
-    <View gap="$space2" padding="$space1">
+    <View gap="$space2" paddingBottom="$space4" paddingHorizontal="$space3">
       {rows.map((row) => (
         <ListRow
-          detail={rowDetail(row, inProject, now)}
+          detail={text.detail(row)}
           focusRef={register(row.sessionId)}
+          glyph={rowGlyph(row)}
           key={row.sessionId}
           label={overviewLabel(row, row.sessionId === selected)}
           onPress={() => {
@@ -91,7 +98,7 @@ function SessionRows({
           }}
           selected={row.sessionId === selected}
           status={overviewStatus(row)}
-          title={rowTitle(row, inProject)}
+          title={text.title(row)}
         />
       ))}
     </View>

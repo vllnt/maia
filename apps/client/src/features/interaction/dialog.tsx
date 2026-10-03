@@ -21,7 +21,7 @@ export function InteractionDialog({
 }) {
   return (
     <Modal
-      {...semanticLabelProps("Recorded questions")}
+      {...semanticLabelProps("Questions")}
       animationType="none"
       onRequestClose={onClose}
       transparent
@@ -53,9 +53,9 @@ export function InteractionDialog({
             justifyContent="space-between"
             padding="$space3"
           >
-            <Heading level={2}>Recorded questions</Heading>
+            <Heading level={2}>Questions</Heading>
             <Button onPress={onClose} variant="ghost">
-              Close questions
+              Close
             </Button>
           </View>
           <ScrollSurface accessibilityLabel="Question records" flexShrink={1}>

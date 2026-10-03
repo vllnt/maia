@@ -25,6 +25,8 @@ export type LauncherResult =
       readonly detail: string;
       readonly kind: "session";
       readonly projectId: string;
+      /** Matched by search but not shown: the exact Session ID. */
+      readonly searchText: string;
       readonly sessionId: string;
       readonly title: string;
     }
@@ -54,7 +56,7 @@ const commandResults = (
     (command) => command.unavailable === undefined && available(command.id),
   ).map((command) => ({
     commandId: command.id,
-    detail: `Command · ${command.section}`,
+    detail: "Command",
     kind: "command",
     title: command.title,
     ...(command.unavailable === undefined
@@ -64,7 +66,7 @@ const commandResults = (
 
 const portfolioResults = (index: PortfolioIndex): readonly LauncherResult[] => [
   ...[...index.workspaces.values()].map((workspace): LauncherResult => ({
-    detail: `Workspace · ${String(workspace.projectIds.length)} Projects`,
+    detail: `Workspace · ${String(workspace.projectIds.length)} ${workspace.projectIds.length === 1 ? "Project" : "Projects"}`,
     kind: "workspace",
     title: workspace.name,
     workspaceId: workspace.id,
@@ -91,8 +93,8 @@ const stateWord = (state: string): string =>
     : `${state.charAt(0).toUpperCase()}${state.slice(1).replaceAll("-", " ")}`;
 
 /**
- * A Session reads as its Project; the quiet line names its executor, state
- * and exact ID, which a search still matches.
+ * A Session reads as its Project; the quiet line names its executor and
+ * state, and a search still matches its exact ID.
  */
 const sessionResults = (
   index: PortfolioIndex,
@@ -113,10 +115,10 @@ const sessionResults = (
                 session.executor.kind,
             ]),
         stateWord(session.state),
-        session.id,
       ].join(" · "),
       kind: "session",
       projectId: session.projectId,
+      searchText: session.id,
       sessionId: session.id,
       title: index.projects.get(session.projectId)?.name ?? session.projectId,
     }));
@@ -127,7 +129,10 @@ const score = (result: LauncherResult, query: string): number => {
   const title = result.title.toLowerCase();
   if (title.startsWith(query)) return 3;
   if (title.split(/[\s._-]+/u).some((word) => word.startsWith(query))) return 2;
-  return `${title} ${result.detail.toLowerCase()}`.includes(query) ? 1 : 0;
+  const hidden = result.kind === "session" ? result.searchText : "";
+  return `${title} ${result.detail.toLowerCase()} ${hidden}`.includes(query)
+    ? 1
+    : 0;
 };
 
 const candidates = (search: {

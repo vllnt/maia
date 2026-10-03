@@ -44,3 +44,38 @@ export const rowDetail = (
     " · ",
   );
 };
+
+/** The last characters of a Session ID, enough to tell two rows apart. */
+export const shortSessionId = (sessionId: string): string =>
+  `…${sessionId.slice(-4)}`;
+
+/**
+ * The detail of each row in a list, with a short ID added where two
+ * rows would otherwise read the same.
+ */
+export const distinctDetails = (
+  rows: readonly PortfolioRow[],
+  detail: (row: PortfolioRow) => string,
+  title: (row: PortfolioRow) => string,
+): ReadonlyMap<string, string> => {
+  const texts = rows.map((row) => ({
+    detail: detail(row),
+    key: `${title(row)}\u0000${detail(row)}`,
+    row,
+  }));
+  const seen = texts.reduce<ReadonlyMap<string, number>>(
+    (counts, text) =>
+      new Map(counts).set(text.key, (counts.get(text.key) ?? 0) + 1),
+    new Map(),
+  );
+  return new Map(
+    texts.map((text) => [
+      text.row.sessionId,
+      (seen.get(text.key) ?? 0) > 1
+        ? [text.detail, shortSessionId(text.row.sessionId)]
+            .filter((part) => part !== "")
+            .join(" · ")
+        : text.detail,
+    ]),
+  );
+};

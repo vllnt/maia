@@ -1,5 +1,4 @@
 import type {
-  CliDetection,
   CockpitState,
   OnboardingState,
   VendorAccount,
@@ -61,33 +60,18 @@ export function NodeSection({
   );
 }
 
-function SystemCli({
-  account,
-  detection,
-}: {
-  readonly account: VendorAccount;
-  readonly detection: CliDetection;
-}) {
+function SystemCli({ account }: { readonly account: VendorAccount }) {
   if (account.hasSystemDefault)
-    return <Note>{`Uses your signed-in ${account.label}.`}</Note>;
+    return <Note>{`Using your ${account.label} sign-in.`}</Note>;
   return (
     <View gap="$space1">
       <Note>{`To use your signed-in ${account.label}, run:`}</Note>
       <CommandLine command={account.systemDefaultCommand} />
-      {detection.status === "not-on-this-node" ? (
-        <Note>One-click setup is coming.</Note>
-      ) : undefined}
     </View>
   );
 }
 
-function Vendor({
-  account,
-  detection,
-}: {
-  readonly account: VendorAccount;
-  readonly detection: CliDetection;
-}) {
+function Vendor({ account }: { readonly account: VendorAccount }) {
   const badge = signInLabel[account.signIn];
   return (
     <View gap="$space1">
@@ -100,8 +84,8 @@ function Vendor({
       {account.connections.map((connection) => (
         <Note key={connection.connectionId}>{connection.name}</Note>
       ))}
-      <SystemCli account={account} detection={detection} />
-      <Note>Or sign in another account:</Note>
+      <SystemCli account={account} />
+      <Note>Use another account:</Note>
       <CommandLine command={account.loginCommand} />
     </View>
   );
@@ -114,29 +98,25 @@ export function AccountsSection({
   readonly onRefresh: () => void;
   readonly state: OnboardingState;
 }) {
-  const { accounts, cliDetection } = state;
+  const { accounts } = state;
   return (
     <Section title="Accounts">
       {accounts.status === "failed" ? (
         <Text color="$errorForeground" fontSize="$meta" role="status">
-          {`Couldn’t read Connections (${accounts.error.reason}).`}
+          Couldn’t check accounts.
         </Text>
       ) : undefined}
       {accounts.status === "busy" || accounts.status === "idle" ? (
-        <Note>Reading Connections…</Note>
+        <Note>Checking accounts…</Note>
       ) : undefined}
       {accounts.status === "ready"
         ? accounts.value.map((account) => (
-            <Vendor
-              account={account}
-              detection={cliDetection}
-              key={account.executor}
-            />
+            <Vendor account={account} key={account.executor} />
           ))
         : undefined}
       <View alignSelf="flex-start">
         <Button onPress={onRefresh} size="compact" variant="ghost">
-          Check accounts again
+          Check again
         </Button>
       </View>
     </Section>

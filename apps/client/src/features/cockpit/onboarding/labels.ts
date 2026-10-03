@@ -15,7 +15,7 @@ export const signInLabel: Record<
   ["none"]: { text: "No account", tone: "neutral" },
   ["signed-in"]: { text: "Signed in", tone: "positive" },
   ["signed-out"]: { text: "Signed out", tone: "danger" },
-  ["unchecked"]: { text: "Checking…", tone: "neutral" },
+  ["unchecked"]: { text: "Not checked", tone: "neutral" },
 };
 
 export const executorLabel = (executor: DiscoveredRow["executor"]): string =>
@@ -37,21 +37,26 @@ export const adoptabilityText: Record<DiscoveredRow["adoptability"], string> = {
 
 export const projectCounts = (project: ProposedProject): string =>
   [
-    `${String(project.sessionCount)} sessions`,
-    `${String(project.counts.live)} live`,
-    `${String(project.counts.ended)} ended`,
-    `${String(project.counts.unknown)} unknown`,
-    `${String(project.counts.orphaned)} orphaned`,
+    `${String(project.sessionCount)} ${project.sessionCount === 1 ? "session" : "sessions"}`,
+    ...(project.counts.live === 0
+      ? []
+      : [`${String(project.counts.live)} running`]),
   ].join(" · ");
+
+/** A discovered session's liveness, in words; unknown shows nothing. */
+export const livenessText = (row: DiscoveredRow): string | undefined => {
+  if (row.liveness === "live") return "Running";
+  return row.liveness === "ended" ? "Ended" : undefined;
+};
 
 export const adoptionStageText: Record<Adoption["stage"], string> = {
   ["adopted"]: "Imported",
-  ["confirming"]: "Waiting for your confirmation…",
+  ["confirming"]: "Confirming…",
   ["declined"]: "Declined",
-  ["expired"]: "Expired; choose it again",
-  ["previewed"]: "Ready; confirm to import",
-  ["previewing"]: "Previewing…",
-  ["refused"]: "Refused",
+  ["expired"]: "Expired. Select it again.",
+  ["previewed"]: "Ready to import",
+  ["previewing"]: "Checking…",
+  ["refused"]: "Couldn’t import",
   ["unknown"]: "Not sure it went through; confirm again",
 };
 
@@ -75,12 +80,12 @@ export const registrationText = (item: Registration): string => {
   const why = item.error?.detail ?? item.error?.reason ?? "";
   switch (item.stage) {
     case "registered":
-      return `${item.name}: registered as ${item.projectId ?? ""} (receipt ${item.receiptId ?? ""})`;
+      return `${item.name}: added`;
     case "sending":
-      return `${item.name}: registering…`;
+      return `${item.name}: adding…`;
     case "unknown":
-      return `${item.name}: the Node may have registered it; register again to finish (${why})`;
+      return `${item.name}: not sure it was added. Try again.`;
     case "failed":
-      return `${item.name}: not registered (${why})`;
+      return `${item.name}: couldn’t add${why === "" ? "" : ` (${why})`}`;
   }
 };

@@ -76,28 +76,28 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["mod+k"],
     id: "launcher.open",
     section: "Navigate",
-    title: "Open the launcher",
+    title: "Search",
   },
   {
     context: "list",
     defaultChords: ["?"],
     id: "help.toggle",
     section: "Navigate",
-    title: "Show keyboard shortcuts",
+    title: "Keyboard shortcuts",
   },
   {
     context: "overlay",
     defaultChords: ["escape"],
     id: "overlay.close",
     section: "Navigate",
-    title: "Close the open overlay",
+    title: "Close",
   },
   {
     context: "list",
     defaultChords: ["escape"],
     id: "detail.close",
     section: "Navigate",
-    title: "Go back",
+    title: "Back to the list",
   },
   {
     context: "list",
@@ -118,7 +118,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["enter", "o"],
     id: "attention.open",
     section: "Navigate",
-    title: "Open the selected Session",
+    title: "Open",
   },
   {
     context: "list",
@@ -153,7 +153,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: [],
     id: "view.onboarding",
     section: "Navigate",
-    title: "Go to Get started",
+    title: "Get started",
   },
   {
     context: "list",
@@ -167,14 +167,14 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["mod+["],
     id: "nav.back",
     section: "Navigate",
-    title: "Back in history",
+    title: "Back",
   },
   {
     context: "global",
     defaultChords: ["mod+]"],
     id: "nav.forward",
     section: "Navigate",
-    title: "Forward in history",
+    title: "Forward",
   },
   {
     context: "list",
@@ -196,14 +196,14 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "session.stop",
     operation: "session.stop",
     section: "Session",
-    title: "Stop the selected Session",
+    title: "Stop Session",
   },
   {
     context: "list",
     defaultChords: ["a"],
     id: "session.archive",
     section: "Session",
-    title: "Archive the selected Session",
+    title: "Archive Session",
     unavailable:
       "Session archive is not an operation on this Node yet (S5); nothing was changed.",
   },
@@ -213,7 +213,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "turn.wait",
     operation: "turn.wait",
     section: "Session",
-    title: "Wait for the running turn",
+    title: "Wait for reply",
   },
   {
     context: "global",
@@ -221,7 +221,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "turn.interrupt",
     operation: "turn.interrupt",
     section: "Session",
-    title: "Interrupt the running turn",
+    title: "Interrupt reply",
   },
   {
     context: "list",
@@ -237,7 +237,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "session.bulkCreate",
     operation: "session.create",
     section: "Create",
-    title: "Create many Sessions from task lines",
+    title: "New Sessions from a list",
   },
   {
     context: "editor",
@@ -245,7 +245,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "composer.send",
     operation: "turn.send",
     section: "Compose",
-    title: "Send the message",
+    title: "Send",
   },
 ];
 

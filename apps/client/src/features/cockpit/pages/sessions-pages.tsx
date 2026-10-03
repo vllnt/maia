@@ -64,12 +64,7 @@ export function SessionsPage() {
   const title =
     query.state === undefined ? "Sessions" : GROUP_TITLES[query.state];
   return (
-    <CockpitPage
-      route={SESSIONS}
-      scope={{ kind: "all" }}
-      showTitle={false}
-      title="Sessions"
-    >
+    <CockpitPage route={SESSIONS} scope={{ kind: "all" }} title="Sessions">
       {gate ??
         (context.state === undefined ? undefined : (
           <SessionsBody
@@ -93,7 +88,6 @@ export function AttentionPage() {
     <CockpitPage
       route={ATTENTION}
       scope={{ kind: "all" }}
-      showTitle={false}
       title={GROUP_TITLES.attention}
     >
       {gate ??

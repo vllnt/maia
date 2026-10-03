@@ -68,31 +68,51 @@ void test("a ready Node mounts at once and is never started", () =>
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   ));
 
-void test("a starting Node is read again with a growing pause until ready", () =>
+void test("a starting Node is started once (idempotent) and read with a growing pause", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const host = yield* scriptedHost({
+        start: [starting],
         status: [starting, starting, starting, ready],
       });
       const boot = yield* makeBoot(host.lifecycle);
       yield* settle;
       assert.equal((yield* boot.current).phase, "waiting");
-      assert.deepEqual(yield* host.calls, ["status"]);
+      assert.deepEqual(yield* host.calls, ["status", "start"]);
       // 250 ms, then 500 ms, then 1 s: no read before each pause ends.
       yield* TestClock.adjust("249 millis");
       yield* settle;
-      assert.deepEqual(yield* host.calls, ["status"]);
+      assert.equal((yield* host.calls).length, 2);
       yield* TestClock.adjust("1 millis");
       yield* settle;
-      assert.deepEqual(yield* host.calls, ["status", "status"]);
+      assert.deepEqual(yield* host.calls, ["status", "start", "status"]);
       yield* TestClock.adjust("500 millis");
       yield* settle;
-      assert.equal((yield* host.calls).length, 3);
+      assert.equal((yield* host.calls).length, 4);
       assert.equal((yield* boot.current).phase, "waiting");
       yield* TestClock.adjust("1 second");
       yield* settle;
       assert.equal((yield* boot.current).phase, "ready");
-      assert.ok(!(yield* host.calls).includes("start"));
+      assert.equal(
+        (yield* host.calls).filter((call) => call === "start").length,
+        1,
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+  ));
+
+void test("a host still detecting at launch is asked to start, then waited for", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const host = yield* scriptedHost({
+        start: [starting],
+        status: [{ state: "detecting" }, ready],
+      });
+      const boot = yield* makeBoot(host.lifecycle);
+      yield* settle;
+      assert.deepEqual(yield* host.calls, ["status", "start"]);
+      yield* TestClock.adjust("250 millis");
+      yield* settle;
+      assert.equal((yield* boot.current).phase, "ready");
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   ));
 
@@ -150,7 +170,10 @@ void test("a failed start stops with its reason, and Start Maia runs the sequenc
 void test("a Node that never becomes ready stops at the timeout, honestly", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const host = yield* scriptedHost({ status: [starting] });
+      const host = yield* scriptedHost({
+        start: [starting],
+        status: [starting],
+      });
       const boot = yield* makeBoot(host.lifecycle, { timeout: "10 seconds" });
       yield* settle;
       yield* TestClock.adjust("9 seconds");
@@ -159,12 +182,53 @@ void test("a Node that never becomes ready stops at the timeout, honestly", () =
       const reads = (yield* host.calls).length;
       // The pause stops growing at 2 seconds, so reads keep coming.
       assert.ok(reads >= 6, `expected at least 6 reads, saw ${String(reads)}`);
-      yield* TestClock.adjust("4 seconds");
+      yield* TestClock.adjust("2 seconds");
       yield* settle;
       assert.deepEqual(yield* boot.current, {
         phase: "stopped",
         reason: "readiness_timeout",
       });
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+  ));
+
+void test("a host call that never answers still ends at the timeout", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const boot = yield* makeBoot(
+        { start: Effect.never, status: Effect.never },
+        { timeout: "10 seconds" },
+      );
+      yield* settle;
+      assert.equal((yield* boot.current).phase, "checking");
+      yield* TestClock.adjust("10 seconds");
+      yield* settle;
+      assert.deepEqual(yield* boot.current, {
+        phase: "stopped",
+        reason: "readiness_timeout",
+      });
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+  ));
+
+void test("a missed status answer while starting keeps waiting", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const answers = yield* Ref.make(0);
+      const status = Ref.updateAndGet(answers, (count) => count + 1).pipe(
+        Effect.flatMap((count) => {
+          if (count === 1) return Effect.succeed<NodeLifecycleState>(starting);
+          if (count === 2)
+            return Effect.fail(new NodeLifecycleError({ message: "busy" }));
+          return Effect.succeed(ready);
+        }),
+      );
+      const boot = yield* makeBoot({ start: Effect.succeed(starting), status });
+      yield* settle;
+      yield* TestClock.adjust("250 millis");
+      yield* settle;
+      assert.equal((yield* boot.current).phase, "waiting");
+      yield* TestClock.adjust("500 millis");
+      yield* settle;
+      assert.equal((yield* boot.current).phase, "ready");
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   ));
 
@@ -190,16 +254,19 @@ void test("an unreachable host stops instead of retrying blindly", () =>
 void test("a second Start Maia while one runs is ignored", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const host = yield* scriptedHost({ status: [starting, ready] });
+      const host = yield* scriptedHost({
+        start: [starting],
+        status: [starting, ready],
+      });
       const boot = yield* makeBoot(host.lifecycle);
       yield* settle;
       yield* boot.restart;
       yield* boot.restart;
       yield* settle;
-      assert.deepEqual(yield* host.calls, ["status"]);
+      assert.deepEqual(yield* host.calls, ["status", "start"]);
       yield* TestClock.adjust("250 millis");
       yield* settle;
       assert.equal((yield* boot.current).phase, "ready");
-      assert.deepEqual(yield* host.calls, ["status", "status"]);
+      assert.deepEqual(yield* host.calls, ["status", "start", "status"]);
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   ));

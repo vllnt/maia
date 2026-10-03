@@ -5,6 +5,7 @@ import {
   codeLabel,
   overviewLabel,
   overviewStatus,
+  rowGlyph,
   stateLabel,
   stateTone,
 } from "./row-text.ts";
@@ -43,4 +44,14 @@ void test("overview rows speak in the triage lists' words and label every code",
     tone: "warning",
   });
   assert.equal(codeLabel("outcome-unknown"), "Outcome unknown");
+  assert.deepEqual(
+    [
+      rowGlyph(row),
+      rowGlyph(stalled),
+      rowGlyph({ state: "failed" }),
+      rowGlyph({ state: "idle" }),
+      rowGlyph({ state: "stopped" }),
+    ],
+    ["activity", "circleAlert", "circleAlert", "clock", "circleCheck"],
+  );
 });

@@ -105,15 +105,19 @@ function WorkspaceBody({
         <StatGrid
           items={[
             { label: "Sessions", primary: true, value: totals.sessions },
-            { label: "Running", primary: true, value: totals.running },
-            { label: GROUP_TITLES.attention, value: totals.attention },
+            {
+              label: GROUP_TITLES.attention,
+              primary: true,
+              value: totals.attention,
+            },
+            { label: GROUP_TITLES.active, value: totals.running },
             { label: "Projects", value: projects.length },
           ]}
         />
       }
       balanced
     >
-      <ListHeader title="Projects" />
+      <ListHeader count={projects.length} title="Projects" />
       <View flex={1} minHeight={0} onLayout={fit.handleLayout}>
         <ProjectRows projects={visible} />
         <CollectionPagination

@@ -29,7 +29,7 @@ export type SessionDetailControls = {
 
 const OPEN = new Set(["dispatching", "queued", "running"]);
 
-/** One quiet line: who runs the Session and its number of turns. */
+/** One quiet line: who runs the Session and its number of messages. */
 function Summary({ state }: { readonly state?: SessionViewState }) {
   const session = state?.session;
   const turns = state?.turns.length ?? 0;
@@ -38,7 +38,7 @@ function Summary({ state }: { readonly state?: SessionViewState }) {
       <Text color="$mutedForeground" fontSize="$meta">
         {session === undefined
           ? "Loading…"
-          : `${executorName(session.executor?.kind)} · ${String(turns)} ${turns === 1 ? "turn" : "turns"}`}
+          : `${executorName(session.executor?.kind)} · ${String(turns)} ${turns === 1 ? "message" : "messages"}`}
       </Text>
       {state?.error === undefined ? undefined : (
         <Text color="$errorForeground" fontSize="$meta" role="alert">
@@ -265,8 +265,12 @@ function InterruptConfirm({
     state.notice.reason === "outcome_unknown";
   return (
     <ConfirmAction
-      action={retry ? "Retry interrupt" : "Interrupt turn"}
-      detail={`Interrupt ${request.turnId} at revision ${request.expectedRevision} (command ${request.commandId}). The turn settles as interrupted.${retry ? " The last attempt has an unknown outcome; this repeats the same command." : ""}`}
+      action={retry ? "Interrupt again" : "Interrupt reply?"}
+      detail={
+        retry
+          ? "Not sure the last interrupt went through."
+          : "The agent stops its current reply."
+      }
       onCancel={onCancel}
       onConfirm={onConfirm}
     />

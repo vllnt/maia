@@ -61,7 +61,7 @@ const expectAccounts = async (work: Locator) => {
   const accounts = section(work, "Accounts");
   await expect(accounts.getByText("Signed in")).toBeVisible();
   await expect(
-    accounts.getByText("Uses your signed-in Claude Code."),
+    accounts.getByText("Using your Claude Code sign-in."),
   ).toBeVisible();
   await expect(accounts.getByText("No account")).toBeVisible();
   await expect(
@@ -78,9 +78,7 @@ const expectAccounts = async (work: Locator) => {
 /** Metadata by default; titles after the explicit toggle and not before. */
 const expectPrivateScan = async (page: Page, work: Locator) => {
   const bring = section(work, "Import Sessions");
-  await expect(
-    bring.getByText("3 sessions · 1 live · 1 ended · 1 unknown · 0 orphaned"),
-  ).toBeVisible();
+  await expect(bring.getByText("3 sessions found")).toBeVisible();
   await expect(bring.getByText(/Fix the build/u)).toHaveCount(0);
   const [first] = await callsOf(page, "discovery.sessions.list");
   expect(first?.parameters.includeContentFields).toBeUndefined();
@@ -92,15 +90,11 @@ const expectPrivateScan = async (page: Page, work: Locator) => {
 };
 
 const registerRepository = async (page: Page, bring: Locator) => {
-  await bring.getByRole("button", { name: "Register app" }).click();
+  await bring.getByRole("button", { name: "Add app" }).click();
   await bring
-    .getByRole("button", { exact: true, name: "Register 1 as Projects" })
+    .getByRole("button", { exact: true, name: "Add 1 Project" })
     .click();
-  await expect(
-    bring.getByText(
-      "app: registered as project_app (receipt receipt_project_app)",
-    ),
-  ).toBeVisible();
+  await expect(bring.getByText("app: added")).toBeVisible();
   const registered = await callsOf(page, "project.register");
   expect(
     registered.map((call) => [call.parameters.name, call.parameters.rootPath]),
@@ -109,21 +103,19 @@ const registerRepository = async (page: Page, bring: Locator) => {
 
 const adoptWithSheets = async (page: Page, bring: Locator) => {
   await expect(bring.getByText("Running elsewhere")).toBeVisible();
-  await bring.getByRole("button", { name: `Adopt ${ENDED}` }).click();
-  await bring.getByRole("button", { name: `Adopt ${CODEX}` }).click();
-  await bring.getByRole("button", { name: "Preview adopting 2" }).click();
-  await expect(bring.getByText(/Ready; confirm to import/u)).toHaveCount(2);
+  await bring.getByRole("button", { name: `Import ${ENDED}` }).click();
+  await bring.getByRole("button", { name: `Import ${CODEX}` }).click();
+  await bring.getByRole("button", { name: "Review 2" }).click();
+  await expect(bring.getByText(/: Ready to import$/u)).toHaveCount(2);
   expect(await callsOf(page, "session.adopt.confirm")).toEqual([]);
   // A declined sheet sends nothing and stops the batch.
   await Effect.runPromise(declineNextSheet(page));
-  await bring.getByRole("button", { name: "Confirm 2 adoptions" }).click();
+  await bring.getByRole("button", { name: "Import 2" }).click();
   await expect(bring.getByText(/Not sure it went through/u)).toBeVisible();
   expect(await held(page)).toEqual(["session.adopt.confirm"]);
   expect(await callsOf(page, "session.adopt.confirm")).toEqual([]);
-  await bring.getByRole("button", { name: "Confirm 2 adoptions" }).click();
-  await expect(
-    bring.getByText(/Session session_adopted \(stopped/u),
-  ).toBeVisible();
+  await bring.getByRole("button", { name: "Import 2" }).click();
+  await expect(bring.getByText("Imported. Open it to resume.")).toBeVisible();
   await expect(
     bring.getByText(/Adoption needs a system-default codex-cli Connection/u),
   ).toBeVisible();

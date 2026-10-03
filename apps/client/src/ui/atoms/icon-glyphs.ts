@@ -43,6 +43,10 @@ export const iconGlyphs = {
     { d: "M12 8v4", kind: "path" },
     { d: "M12 16h.01", kind: "path" },
   ],
+  circleCheck: [
+    { cx: 12, cy: 12, kind: "circle", r: 10 },
+    { d: "m9 12 2 2 4-4", kind: "path" },
+  ],
   circleSlash: [
     { cx: 12, cy: 12, kind: "circle", r: 10 },
     { d: "M22 2 2 22", kind: "path" },
@@ -62,6 +66,15 @@ export const iconGlyphs = {
     { cx: 12, cy: 12, kind: "circle", r: 1 },
     { cx: 19, cy: 12, kind: "circle", r: 1 },
     { cx: 5, cy: 12, kind: "circle", r: 1 },
+  ],
+  folderGit: [
+    {
+      d: "M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5",
+      kind: "path",
+    },
+    { cx: 13, cy: 12, kind: "circle", r: 2 },
+    { d: "M18 19c-2.8 0-5-2.2-5-5v8", kind: "path" },
+    { cx: 20, cy: 19, kind: "circle", r: 2 },
   ],
   house: [
     { d: "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8", kind: "path" },

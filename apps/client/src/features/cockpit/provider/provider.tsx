@@ -202,7 +202,9 @@ export function CockpitProvider({
   const navigation = useNavigation();
   const registerPage = useCallback((next: PageKeys) => {
     setKeys(next);
-    dispatch({ ids: next.ids, type: "reconcile" });
+    // A page with no rows yet (still measuring) keeps the selection, so
+    // coming back to a list returns to the row a person left.
+    if (next.ids.length > 0) dispatch({ ids: next.ids, type: "reconcile" });
   }, []);
   const parentOf = useCallback(
     (route: AppRoute) => parentRoute(route, routeContext(state)),

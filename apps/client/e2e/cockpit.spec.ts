@@ -82,7 +82,7 @@ test("@desktop keyboard triage walks attention by exact ID and confirms a stop",
   await expect(selected(page)).toHaveAttribute("aria-label", first ?? "");
   await page.keyboard.press("?");
   const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
-  await expect(help.getByText("Open the launcher")).toBeVisible();
+  await expect(help.getByText("Search", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(help).toHaveCount(0);
   await page.keyboard.press("a");
@@ -248,7 +248,7 @@ test("@desktop the focused Session sends with the keyboard and waits for the fin
   const detail = page.getByRole("region", { name: "Session session_1_0" });
   await expect(detail.getByText("Seed reply 2")).toBeVisible();
   await expect(
-    detail.getByText("Codex · 3 turns", { exact: true }),
+    detail.getByText("Codex · 3 messages", { exact: true }),
   ).toBeVisible();
   const composer = detail.getByRole("textbox", {
     name: "Message this Session",

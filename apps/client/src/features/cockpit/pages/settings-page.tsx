@@ -20,7 +20,7 @@ const NO_IDS: readonly string[] = [];
 type Section = "keyboard" | "node" | "voice";
 
 const SECTIONS: readonly { readonly id: Section; readonly title: string }[] = [
-  { id: "node", title: "This Node" },
+  { id: "node", title: "Node" },
   { id: "keyboard", title: "Keyboard" },
   { id: "voice", title: "Voice" },
 ];
@@ -39,14 +39,6 @@ function NodeSection() {
           : `${status.label} · ${status.detail}`}
       </Text>
       <View flexDirection="row" gap="$space2">
-        <Button
-          onPress={() => {
-            navigation.go({ name: "nodes" });
-          }}
-          variant="primary"
-        >
-          All Nodes
-        </Button>
         <Button
           onPress={() => {
             navigation.go({ name: "start" });

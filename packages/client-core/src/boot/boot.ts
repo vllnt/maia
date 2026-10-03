@@ -1,5 +1,4 @@
 import {
-  Clock,
   Data,
   Duration,
   Effect,
@@ -71,82 +70,88 @@ const settled = (lifecycle: NodeLifecycleState): BootState | undefined => {
 };
 
 type Run = {
-  readonly deadline: number;
   readonly lifecycle: NodeLifecycle;
   readonly options: Readonly<Record<keyof BootOptions, Duration.Duration>>;
   readonly ref: SubscriptionRef.SubscriptionRef<BootState>;
 };
 
-/** A failed bridge call stops the sequence rather than looping on it. */
+/** A bridge call that fails reads as an unreachable host. */
+const unreachable: NodeLifecycleState = {
+  reason: "host_unreachable",
+  state: "unavailable",
+};
+
 const read = (
+  effect: Effect.Effect<NodeLifecycleState, NodeLifecycleError>,
+): Effect.Effect<NodeLifecycleState> =>
+  effect.pipe(Effect.catch(() => Effect.succeed(unreachable)));
+
+/**
+ * A status read while the Node starts: a failed call is one missed answer,
+ * not a verdict, so the sequence keeps waiting until its deadline.
+ */
+const poll = (
   effect: Effect.Effect<NodeLifecycleState, NodeLifecycleError>,
 ): Effect.Effect<NodeLifecycleState> =>
   effect.pipe(
     Effect.catch(() =>
-      Effect.succeed<NodeLifecycleState>({
-        reason: "host_unreachable",
-        state: "unavailable",
-      }),
+      Effect.succeed<NodeLifecycleState>({ state: "starting" }),
     ),
   );
 
-type Step = {
-  readonly current: NodeLifecycleState;
-  readonly delay: Duration.Duration;
-  readonly started: boolean;
-};
-
 /**
- * One step: publish what the host said, start a stopped Node once, or
- * pause and read again until the deadline.
+ * Status reads with a growing pause until the host reports the Node ready
+ * or stopped. The caller bounds the whole wait.
  */
-const step = (
+const waitForReady = (
   run: Run,
-  { current, delay, started }: Step,
-): Effect.Effect<void> =>
+  current: NodeLifecycleState,
+  delay: Duration.Duration,
+): Effect.Effect<BootState> =>
   Effect.gen(function* () {
     const outcome = settled(current);
-    if (outcome?.phase === "ready" || (outcome !== undefined && started))
-      return yield* SubscriptionRef.set(run.ref, outcome);
-    yield* SubscriptionRef.set(run.ref, { phase: "waiting" });
-    if (outcome !== undefined)
-      return yield* step(run, {
-        current: yield* read(run.lifecycle.start),
-        delay,
-        started: true,
-      });
-    if ((yield* Clock.currentTimeMillis) >= run.deadline)
-      return yield* SubscriptionRef.set(run.ref, {
-        phase: "stopped",
-        reason: "readiness_timeout",
-      });
+    if (outcome !== undefined) return outcome;
     yield* Effect.sleep(delay);
-    return yield* step(run, {
-      current: yield* read(run.lifecycle.status),
-      delay: Duration.min(Duration.times(delay, 2), run.options.maxDelay),
-      started,
-    });
+    return yield* waitForReady(
+      run,
+      yield* poll(run.lifecycle.status),
+      Duration.min(Duration.times(delay, 2), run.options.maxDelay),
+    );
   });
 
 /**
- * Status, then one automatic start when no Node runs, then status reads
- * with a growing pause until the host reports ready, stops, or the timeout
- * passes. The state follows every step, so the screen tells the truth.
+ * Status; unless the Node is ready, one start (the host's start is
+ * idempotent: it adopts a running Node, keeps a start in flight, or spawns
+ * one); then status reads until the host reports ready or stopped. The
+ * whole sequence, every host call included, ends at the timeout. The state
+ * follows every step, so the screen tells the truth.
  */
-const sequence = (run: Omit<Run, "deadline">) =>
+const sequence = (run: Run) =>
   Effect.gen(function* () {
     yield* SubscriptionRef.set(run.ref, { phase: "checking" });
-    const deadline =
-      (yield* Clock.currentTimeMillis) + Duration.toMillis(run.options.timeout);
-    yield* step(
-      { ...run, deadline },
-      {
-        current: yield* read(run.lifecycle.status),
-        delay: run.options.initialDelay,
-        started: false,
-      },
+    const first = yield* read(run.lifecycle.status);
+    if (first.state === "ready")
+      return yield* SubscriptionRef.set(run.ref, {
+        instanceId: first.instanceId,
+        phase: "ready",
+      });
+    yield* SubscriptionRef.set(run.ref, { phase: "waiting" });
+    const outcome = yield* waitForReady(
+      run,
+      yield* read(run.lifecycle.start),
+      run.options.initialDelay,
     );
-  });
+    yield* SubscriptionRef.set(run.ref, outcome);
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: run.options.timeout,
+      orElse: () =>
+        SubscriptionRef.set(run.ref, {
+          phase: "stopped",
+          reason: "readiness_timeout",
+        }),
+    }),
+  );
 
 const durations = (options: BootOptions) => ({
   initialDelay: Duration.fromInputUnsafe(

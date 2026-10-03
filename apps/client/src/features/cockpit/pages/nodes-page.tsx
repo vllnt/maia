@@ -8,7 +8,6 @@ import type { BadgeTone } from "../../../ui/atoms";
 import { ListRow } from "../../../ui/molecules";
 import { ListTemplate } from "../../shell";
 import { CockpitPage } from "../frame";
-import { ListHeader } from "../lists";
 import { useCockpitContext, usePageKeys } from "../provider";
 
 const NODES: AppRoute = { name: "nodes" };
@@ -31,9 +30,8 @@ export function NodesPage() {
   const ids = useMemo(() => nodes.map((node) => node.nodeId), [nodes]);
   usePageKeys({ ids, route: NODES });
   return (
-    <CockpitPage route={NODES} scope={{ kind: "all" }} title="Nodes">
+    <CockpitPage route={NODES} title="Nodes">
       <ListTemplate>
-        <ListHeader count={nodes.length} title="Nodes" />
         <View gap="$space2" padding="$space1" role="list">
           {nodes.map((node) => {
             const health = HEALTH[node.health];

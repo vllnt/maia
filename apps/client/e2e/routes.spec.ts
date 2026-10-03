@@ -5,12 +5,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { Effect } from "effect";
 
-import {
-  type CockpitFixture,
-  installCockpitFixture,
-  SMALL_FIXTURE,
-} from "./cockpit-fixture";
-import { installLifecycleFixture, READY } from "./lifecycle-fixture";
+import { installCockpitFixture, SMALL_FIXTURE } from "./cockpit-fixture";
+import { type LifecycleScript, READY } from "./lifecycle-fixture";
 
 /** The Pencil core frames: desktop, portrait tablet and phone. */
 const SIZES = [
@@ -105,8 +101,10 @@ SIZES.forEach((size) => {
   });
 });
 
-const open = async (page: Page, fixture: CockpitFixture = SMALL_FIXTURE) => {
-  await Effect.runPromise(installCockpitFixture(page, fixture));
+const open = async (page: Page, lifecycle?: LifecycleScript) => {
+  await Effect.runPromise(
+    installCockpitFixture(page, SMALL_FIXTURE, lifecycle),
+  );
   return watchErrors(page);
 };
 
@@ -218,18 +216,15 @@ test("@desktop pagination pages through the rows that fit, by URL and keys", asy
 test("@desktop a slow Node shows one starting line, then the routes", async ({
   page,
 }) => {
-  await Effect.runPromise(
-    installLifecycleFixture(page, {
-      start: [READY],
-      status: [
-        { state: "starting" },
-        { state: "starting" },
-        { state: "starting" },
-        READY,
-      ],
-    }),
-  );
-  const errors = await open(page);
+  const errors = await open(page, {
+    start: [{ state: "starting" }],
+    status: [
+      { state: "starting" },
+      { state: "starting" },
+      { state: "starting" },
+      READY,
+    ],
+  });
   await page.goto("/attention");
   await expect(page.getByText("Starting Maia…")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0);
@@ -240,20 +235,17 @@ test("@desktop a slow Node shows one starting line, then the routes", async ({
     () =>
       (Reflect.get(globalThis, "__LIFECYCLE__") as { calls: string[] }).calls,
   );
-  expect(lifecycle).toEqual(["status", "status", "status", "status"]);
+  expect(lifecycle).toEqual(["status", "start", "status", "status", "status"]);
   expect(errors).toEqual([]);
 });
 
 test("@desktop a Node that will not start offers one Start Maia action", async ({
   page,
 }) => {
-  await Effect.runPromise(
-    installLifecycleFixture(page, {
-      start: [{ reason: "spawn_failed", state: "failed" }, READY],
-      status: [{ reason: "node_not_running", state: "unavailable" }],
-    }),
-  );
-  const errors = await open(page);
+  const errors = await open(page, {
+    start: [{ reason: "spawn_failed", state: "failed" }, READY],
+    status: [{ reason: "node_not_running", state: "unavailable" }],
+  });
   await page.goto("/");
   await expect(page.getByText("Maia isn’t running.")).toBeVisible();
   await page.getByRole("button", { exact: true, name: "Start Maia" }).click();
@@ -274,16 +266,13 @@ SIZES.forEach((size) => {
     test.skip(capture === undefined, "Captures run only for design review.");
     const directory = capture ?? "";
     await mkdir(directory, { recursive: true });
-    await Effect.runPromise(
-      installLifecycleFixture(page, {
-        start: [{ reason: "spawn_failed", state: "failed" }, READY],
-        status: [
-          { state: "starting" },
-          { reason: "node_not_running", state: "unavailable" },
-        ],
-      }),
-    );
-    await open(page);
+    await open(page, {
+      start: [{ state: "starting" }, READY],
+      status: [
+        { state: "starting" },
+        { reason: "node_not_running", state: "unavailable" },
+      ],
+    });
     await page.setViewportSize({ height: size.height, width: size.width });
     const shot = (name: string) =>
       page.screenshot({ path: `${directory}/${name}-${size.name}-light.png` });

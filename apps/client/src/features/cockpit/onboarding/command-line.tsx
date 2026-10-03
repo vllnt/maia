@@ -16,9 +16,7 @@ const copyText = (text: string) =>
     yield* clipboard.writeText(text);
     return "Copied";
   }).pipe(
-    Effect.catch(() =>
-      Effect.succeed("Could not copy; select the command and copy it."),
-    ),
+    Effect.catch(() => Effect.succeed("Couldn’t copy.")),
     Effect.provide(browserErrorClipboardLayer),
   );
 

@@ -34,16 +34,12 @@ function Recovery({
     <View gap="$space2">
       {state.recovery.map((entry) => (
         <View gap="$space2" key={entry.interactionId}>
-          <Text userSelect="text">{`Unverified submission: ${entry.interactionId} · ${entry.commandId}`}</Text>
-          <Text>
-            Retry sends the original answer with the same command ID. It does
-            not send a new answer.
-          </Text>
+          <Text>Not sure your answer was saved.</Text>
           <Button
             disabled={view === undefined || state.busy}
             onPress={() => view?.run(view.retry(entry.interactionId))}
           >
-            Retry original answer
+            Send again
           </Button>
         </View>
       ))}
@@ -125,7 +121,7 @@ function QuestionRecords(props: RecordsProps) {
   const error =
     state?.error === undefined
       ? undefined
-      : `Couldn’t load questions (${state.error.replaceAll("_", " ")}). Refresh to try again.`;
+      : `Couldn’t load questions (${state.error.replaceAll("_", " ")}).`;
   return (
     <View gap="$space3" padding="$space4">
       {state === undefined || state.busy ? (
@@ -137,6 +133,11 @@ function QuestionRecords(props: RecordsProps) {
         </Text>
       )}
       {state?.page?.items.length === 0 ? <Text>No questions.</Text> : undefined}
+      {(state?.page?.items.length ?? 0) > 0 ? (
+        <Text color="$mutedForeground" fontSize="$meta">
+          Answering approves nothing.
+        </Text>
+      ) : undefined}
       <Cards {...props} />
       {state === undefined ? undefined : <Recovery state={state} view={view} />}
       <QuestionActions {...props} />

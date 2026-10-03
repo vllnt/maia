@@ -4,7 +4,10 @@ import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { Effect } from "effect";
 
-import { installLifecycleFixture } from "./lifecycle-fixture";
+import {
+  installLifecycleFixture,
+  type LifecycleScript,
+} from "./lifecycle-fixture";
 
 export type CockpitFixture = {
   readonly connections: number;
@@ -85,10 +88,14 @@ const exposedByBridge = browser(() =>
  * Installs the inert synthetic Node before the exported client loads. Like
  * the bridge, it refuses any operation the bridge does not expose.
  */
-export const installCockpitFixture = (page: Page, fixture: CockpitFixture) =>
+export const installCockpitFixture = (
+  page: Page,
+  fixture: CockpitFixture,
+  lifecycle?: LifecycleScript,
+) =>
   Effect.gen(function* () {
     const bridge = yield* exposedByBridge;
-    yield* installLifecycleFixture(page);
+    yield* installLifecycleFixture(page, lifecycle);
     yield* browser(() =>
       page.addInitScript(
         (config) => {

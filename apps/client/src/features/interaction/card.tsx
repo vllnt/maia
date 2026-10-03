@@ -70,7 +70,7 @@ function AnswerControls({ answer, disabled, item, onChange, onSubmit }: Props) {
         onPress={onSubmit}
         variant="primary"
       >
-        Record answer
+        Answer
       </Button>
     </View>
   );
@@ -106,19 +106,16 @@ export function InteractionCard(props: Props) {
           {`${item.lifecycleStatus.charAt(0).toUpperCase()}${item.lifecycleStatus.slice(1)}`}
         </Text>
       )}
-      <Text color="$mutedForeground" fontSize="$meta">
-        Your answer is recorded; it approves nothing.
-      </Text>
       {item.lifecycleStatus === "pending" ? (
         <AnswerControls {...props} disabled={disabled || answerDisabled} />
       ) : undefined}
       {recordedAnswer(item) === undefined ? undefined : (
         <Text color="$foreground" userSelect="text">
-          {`Recorded answer: ${recordedAnswer(item)}`}
+          {`Your answer: ${recordedAnswer(item)}`}
         </Text>
       )}
       <Button disabled={disabled} onPress={onRead} variant="ghost">
-        Refresh
+        Reload
       </Button>
     </View>
   );
