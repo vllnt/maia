@@ -69,74 +69,54 @@ it("carries the protocol-owned role and guard codes across the storage error bou
 const SOURCE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /**
- * Every way Node source can produce the failure a Session or turn stores: a
+ * The direct ways Node source builds the failure a Session or turn stores: a
  * runtime error carrying one, a function returning one or a literal of one.
+ * The fallback in `failureDetailOf` stores any runtime error's own message;
+ * those messages already cross the API as Maia wrote them, and this scan
+ * does not cover them.
  */
-const FAILURE_PRODUCER_PATTERNS = [
-  /new NodeRuntimeError\(/gu,
-  /\)\s*:\s*FailureDetail\b/gu,
-  /:\s*FailureDetail\s*=(?!>)/gu,
-  /\bfailure:\s*\{/gu,
-];
+const FAILURE_PRODUCER_PATTERN =
+  /new NodeRuntimeError\(|\)\s*:\s*FailureDetail\b|:\s*FailureDetail\s*=(?!>)|\bfailure:\s*\{/u;
 
 /**
- * The reviewed matches. A new one fails the test below until a reviewer
- * confirms its message is Maia's own words, never vendor output, and adds it.
+ * Each reviewed line, by file. A new one fails the test below until a
+ * reviewer confirms its message is Maia's own words, never vendor output.
  */
 const REVIEWED_FAILURE_PRODUCERS = [
-  {
-    count: 1,
-    file: "harness/codex/session-protocol.ts",
-    why: "fixed sentences by Codex error class and HTTP status",
-  },
-  {
-    count: 4,
-    file: "harness/codex/session.ts",
-    why: "the classifier's details, a constant and a fixed suffix",
-  },
-  {
-    count: 1,
-    file: "orchestration/storage.ts",
-    why: "not a Session failure: a dispatch's code and platform",
-  },
-  {
-    count: 2,
-    file: "runtime/errors/errors.ts",
-    why: "a runtime error's own message, which already crosses the API",
-  },
-  {
-    count: 3,
-    file: "session/application/activation.ts",
-    why: "constant sentences for refused, held and interrupted launches",
-  },
-  {
-    count: 1,
-    file: "session/turn/storage/record.ts",
-    why: "not a producer: the turn read rebuilds what storage holds",
-  },
+  // Fixed sentences by Codex error class and HTTP status.
+  "harness/codex/session-protocol.ts: ): FailureDetail => {",
+  // The classifier's failure, a constant and Maia's fixed suffix.
+  "harness/codex/session.ts: new NodeRuntimeError({",
+  "harness/codex/session.ts: ): FailureDetail =>",
+  "harness/codex/session.ts: const retriedFailure = (state: TurnState): FailureDetail =>",
+  "harness/codex/session.ts: new NodeRuntimeError({",
+  // Not a Session failure: an orchestration dispatch's code and platform.
+  "orchestration/storage.ts: failure: {",
+  // The fallback, and the factory that carries no failure.
+  "runtime/errors/errors.ts: export const failureDetailOf = (error: NodeRuntimeError): FailureDetail => {",
+  "runtime/errors/errors.ts: ): NodeRuntimeError => new NodeRuntimeError({ code, message, retryable });",
+  // Constant sentences for refused, held and interrupted launches.
+  "session/application/activation.ts: const notActivatable: FailureDetail = {",
+  "session/application/activation.ts: failure: {",
+  "session/application/activation.ts: failure: {",
+  // Not a producer: the turn read rebuilds what storage holds.
+  "session/turn/storage/record.ts: failure: { code: row.failureCode, message: row.failureMessage },",
 ];
 
-const failureProducerCount = (source: string): number =>
-  FAILURE_PRODUCER_PATTERNS.reduce(
-    (count, pattern) => count + (source.match(pattern)?.length ?? 0),
-    0,
-  );
-
-it("keeps every producer of a stored failure message reviewed", async () => {
+it("keeps every direct producer of a stored failure message reviewed", async () => {
   const entries = await readdir(SOURCE_ROOT, { recursive: true });
   const files = entries
     .filter((entry) => entry.endsWith(".ts") && !entry.endsWith(".test.ts"))
     .toSorted();
-  const counted = await Promise.all(
-    files.map(async (file) => ({
-      count: failureProducerCount(
-        await readFile(join(SOURCE_ROOT, file), "utf8"),
-      ),
-      file,
-    })),
+  const lines = await Promise.all(
+    files.map(async (file) => {
+      const source = await readFile(join(SOURCE_ROOT, file), "utf8");
+      return source
+        .split("\n")
+        .filter((line) => FAILURE_PRODUCER_PATTERN.test(line))
+        .map((line) => `${file}: ${line.trim()}`);
+    }),
   );
 
-  expect(counted.filter(({ count }) => count > 0)).toEqual(
-    REVIEWED_FAILURE_PRODUCERS.map(({ count, file }) => ({ count, file })),
-  );
+  expect(lines.flat()).toEqual(REVIEWED_FAILURE_PRODUCERS);
 });
