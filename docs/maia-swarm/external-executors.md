@@ -326,6 +326,15 @@ A coding Session (S5) writes code in a worktree of its own
   its worktree exists (no account free, for example) leaves the worktree
   Workspace; retrying the same command ID reuses it, and a person removes an
   abandoned one with `execution worktree remove`.
+- Parallel creates in one Project wait instead of failing: repository
+  inspections take one of two slots (62 more wait, 30 seconds each, then a
+  retryable `repository_unavailable`), and the Node runs `git worktree`
+  commands one at a time, because Git fails one that lists worktrees while
+  another is added. When the Node cannot confirm the worktree it added, the
+  create reconciles that unknown outcome itself, at once and on each retry of
+  the same command ID: the exact worktree at the base commit completes it and
+  the Session uses it; an absent one fails it definitely. A person never runs
+  `execution worktree reconcile` for a Session's worktree.
 - `session diff <session-id> [--stat]` (MCP `session_diff`) lists each
   changed file with its line counts, then the patch, cut at 48 KiB. An active
   worktree diffs live, untracked files included, through a Node-private
