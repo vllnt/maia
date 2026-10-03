@@ -15,7 +15,8 @@ export const signInLabel: Record<
   ["none"]: { text: "No account", tone: "neutral" },
   ["signed-in"]: { text: "Signed in", tone: "positive" },
   ["signed-out"]: { text: "Signed out", tone: "danger" },
-  ["unchecked"]: { text: "Not checked", tone: "neutral" },
+  // The Node reads an account's sign-in when it first reads its usage.
+  ["unchecked"]: { text: "Sign-in not checked yet", tone: "neutral" },
 };
 
 export const executorLabel = (executor: DiscoveredRow["executor"]): string =>

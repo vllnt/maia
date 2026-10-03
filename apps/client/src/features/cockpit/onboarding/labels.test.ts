@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { projectCounts, shortId, toggled } from "./labels.ts";
+import { projectCounts, shortId, signInLabel, toggled } from "./labels.ts";
 
 void test("rows name a session by a short stable ID and count each state", () => {
   assert.equal(shortId("0e1c9f7a-1b2c-4d5e-8f90-1234567890ab"), "0e1c9f7a…");
@@ -24,4 +24,8 @@ void test("a toggle adds a missing choice and removes a present one", () => {
   assert.deepEqual([...once], ["a"]);
   assert.deepEqual([...toggled(once, "a")], []);
   assert.deepEqual([...toggled(once, "b", 1)], ["a"]);
+});
+
+void test("an account the Node has not read yet says what is unknown", () => {
+  assert.equal(signInLabel.unchecked.text, "Sign-in not checked yet");
 });
