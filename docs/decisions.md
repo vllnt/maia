@@ -2770,4 +2770,42 @@ coordinator`, and the Node admits the coordinator tool operations and
   count; the Node would need to add it to turn token usage before
   `session turn show` can print it.
 - **Links:** [CLI reference](./reference/cli.md#agent-contract),
-  [CLI README](../apps/cli/README.md#commands), [D-103](#d-103).
+  [CLI README](../apps/cli/README.md#commands), [D-103](#d-103); the
+  `saturated` retry and the model-call count amended by [D-108](#d-108).
+
+<a id="d-108"></a>
+
+## D-108 A saturated refusal names what is full, and turns report their model calls (2026-10-03) — status: accepted
+
+- **Decision:** amends D-106. A `saturated` protocol error may carry
+  `saturation`: `admission` when the Node's request, connection or Session
+  request slots were full, or `account` when an account's Session slots or
+  its vendor limit refused it. The CLI retries only `admission`, and a
+  client transport that was full; an `account` refusal, or one that names
+  nothing, exits 75 at once. A completed turn records its token usage with
+  an optional `modelCallCount`: Codex counts one call per raised thread token
+  total in its `thread/tokenUsage/updated` notifications, Claude Code reports
+  its result's `num_turns`; the Session's usage item carries the same count.
+  The setup preview repeats the requested `maxConcurrentSessions` and each
+  existing Connection's cap. A running Session whose latest turn failed or
+  ended with an unknown outcome reports `turn_failed` attention until a
+  later turn completes.
+- **Why:** the CLI retried an account that stays full for minutes with the
+  same backoff as a busy Node; a turn's cost was unknown without its model
+  calls (vendor executors also never recorded a turn's tokens); the CLI
+  copied the previewed cap into its dry-run itself; a failed turn in a
+  Session that kept running needed no person by any attention rule.
+- **Rejected:** a new error code for account limits (`saturated` is the
+  documented code for a full account, D-097); counting every usage
+  notification (Codex repeats the last total when its rate limits change);
+  inventing a count where the runtime reports none.
+- **Consequences:** strict readers of the error, turn, usage item, setup
+  preview and attention schemas need the new fields and value, so Node and
+  clients update together. The first Codex notification after a Node restart
+  cannot be told from a repeat, so a resumed thread may count one call, and
+  that call's tokens, too many on its first turn. Other `saturated` refusals (a runtime still
+  stopping, a hold, a full guard preview store) name nothing and are no
+  longer retried by the CLI.
+- **Links:** [CLI reference](./reference/cli.md#agent-contract),
+  [protocol](../packages/protocol/README.md), [D-097](#d-097),
+  [D-106](#d-106).

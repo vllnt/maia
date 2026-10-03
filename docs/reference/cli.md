@@ -218,8 +218,10 @@ every command in `commands`.
   (or a named `--expected-*-revision`). Pass a `--command-id` you choose:
   after exit 76, run `maia receipt show <command-id>`, then retry with the
   same command ID, and the Node replays the first result. The CLI itself
-  retries a `saturated` answer four times with short jittered backoff and the
-  same request body before it exits 75.
+  retries a `saturated` answer whose `saturation` is `admission` (the Node's
+  request slots were full) four times with short jittered backoff and the
+  same request body before it exits 75; an `account` refusal (an account's
+  Session slots or vendor limit) exits 75 at once.
 - Lists take `--limit` and `--after <cursor>`; pass `nextCursor` as `--after`.
 - An explicit flag wins over its environment variable (`MAIA_PROFILE`,
   `MAIA_NODE`, `MAIA_NO_INPUT`), which wins over the default.
@@ -333,9 +335,10 @@ Plus `help`, `version`, `completion`, `doctor` and the
   Session truth stays in `session show` and `session events list`. A Session that
   needs the orchestrator carries one `attention` value, most urgent first:
   `failed`, `approval_pending`, `question` (an unanswered recorded question),
-  `stalled` or `settled_unreviewed` (a Run ledger dispatch whose turns ended
-  and nobody settled); a requested Session without a live runtime still
-  reports it.
+  `turn_failed` (a running Session whose latest turn failed or ended with an
+  unknown outcome, until a later turn completes), `stalled` or
+  `settled_unreviewed` (a Run ledger dispatch whose turns ended and nobody
+  settled); a requested Session without a live runtime still reports it.
 
 ### Source candidates (release-disabled)
 
@@ -433,8 +436,9 @@ set` changes an account's `--max-sessions`.
   `claude-system` or `codex-system`; `--max-sessions` sets its cap, default 2)
   and the executable it approves, asks (or takes `--yes`), then confirms
   that exact preview. `--dry-run` only previews and `--confirm-stdin` confirms
-  a preview piped back. Accounts and approvals that exist show as such; a
-  skipped CLI says why. `--json` prints `{ preview, result }` and needs
+  a preview piped back; the Node's preview repeats the `--max-sessions` it was
+  given, so the piped confirmation carries it. Accounts and approvals that
+  exist show as such, with their Session cap; a skipped CLI says why. `--json` prints `{ preview, result }` and needs
   `--yes`; with `--json`, `connection detect` and `setup` mark each binary
   path `pathScope: "node-local"`, a path on the Node's machine. When no
   installed CLI is usable, setup fails with `resource_not_found` (exit 66)
@@ -488,7 +492,9 @@ interrupt` included (as `--expected-session-revision`): `session show`
   `session show`, `session turn show` and `session turn wait` add a `failed:
 <code>: <message>` line for a failure with a reason, and `session events
 list` appends the reason and detail to `session.runtime.failed` and
-  `turn.failed`.
+  `turn.failed`. `session turn show` prints a completed turn's tokens, with
+  its model calls when the runtime counted them (Codex from its token-usage
+  notifications, Claude Code from its result's `num_turns`).
 - `session create --base` makes a coding Session: the Node creates its own
   worktree Workspace from that ref on branch `maia/<workspace-id>` and the
   worker may write inside it
@@ -502,7 +508,8 @@ list` appends the reason and detail to `session.runtime.failed` and
   call, file change, error and token usage as it streams, deltas included. It
   reads; turns still go through `session turn send`. Text output prints `## turn`
   lines, `user>`/`assistant>`/`thinking>` items, `$ <command>` with its
-  output and `[exit <code>]`. `--json` writes each `session.attach` frame as
+  output and `[exit <code>]`, and a `tokens:` line with cached tokens and,
+  when counted, model calls. `--json` writes each `session.attach` frame as
   one NDJSON line, and every record carries `epoch` and `sequence`.
   `--after <epoch>:<sequence>` resumes after a record; a different epoch (the
   Node restarted) or a gap over 1,000 records or 8 MiB restarts from a
