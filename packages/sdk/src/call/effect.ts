@@ -30,26 +30,38 @@ const isCallResult = <TMethod extends LocalNodeCallMethod>(
   method: TMethod,
 ): result is LocalNodeCallResult<TMethod> => result.method === method;
 
-const commandIdOf = (value: unknown): unknown =>
+const field = (value: unknown, name: string): unknown =>
   typeof value === "object" && value !== null
-    ? Reflect.get(value, "commandId")
+    ? Reflect.get(value, name)
     : undefined;
 
 /**
- * The Node answered this operation and, for a command, under the command ID
- * the caller sent: its receipt echoes it.
+ * A command's receipt echoes the command ID sent, and its target is the
+ * resource the request named (`sessionId` for a `session` target).
  */
+const receiptMatches = (parameters: unknown, receipt: unknown): boolean => {
+  const commandId = field(parameters, "commandId");
+  if (commandId === undefined) return true;
+  const target = field(receipt, "target");
+  const type = field(target, "type");
+  const named =
+    typeof type === "string" ? field(parameters, `${type}Id`) : undefined;
+  return (
+    field(receipt, "commandId") === commandId &&
+    (named === undefined || field(target, "id") === named)
+  );
+};
+
+/** The Node answered this operation, and a command's receipt matches the request. */
 const parseCallResult = <TMethod extends LocalNodeCallMethod>(
   method: TMethod,
   parameters: unknown,
   value: unknown,
 ): LocalNodeCallResult<TMethod> => {
   const result = localNodeSuccessResultSchema.parse(value);
-  const commandId = commandIdOf(parameters);
-  const receipt: unknown = Reflect.get(result, "receipt");
   if (
     isCallResult(result, method) &&
-    (commandId === undefined || commandIdOf(receipt) === commandId)
+    receiptMatches(parameters, field(result, "receipt"))
   )
     return result;
   throw new MaiaClientError(

@@ -94,7 +94,7 @@ void test("the typed call sends a descriptor-bound read and returns its typed re
   ]);
 });
 
-void test("the typed call verifies a command's receipt echoes its command ID", async () => {
+void test("the typed call verifies a command's receipt echoes its command ID and target", async () => {
   assert.deepEqual(
     await clientFor(renamed).call("session.rename", rename, options),
     renamed,
@@ -103,6 +103,14 @@ void test("the typed call verifies a command's receipt echoes its command ID", a
     clientFor(renamed).call(
       "session.rename",
       { ...rename, commandId: "command_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+  await assert.rejects(
+    clientFor(renamed).call(
+      "session.rename",
+      { ...rename, sessionId: "session_other" },
       options,
     ),
     hasCode("outcome_unknown"),
