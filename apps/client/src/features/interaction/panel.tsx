@@ -103,41 +103,31 @@ function QuestionActions({ drafts, onDrafts, state, view }: RecordsProps) {
           disabled={view === undefined || state.busy}
           onPress={() => view?.run(view.refresh(state.page?.nextCursor))}
         >
-          Next question page
+          More
         </Button>
       )}
       {drafts.size === 0 ? undefined : (
-        <>
-          <Text color="$mutedForeground" fontSize="$caption">
-            Up to eight local drafts are kept for this Session view. Drafts are
-            not answers.
-          </Text>
-          <Button
-            onPress={() => {
-              onDrafts(new Map());
-            }}
-            variant="ghost"
-          >
-            Clear local drafts
-          </Button>
-        </>
+        <Button
+          onPress={() => {
+            onDrafts(new Map());
+          }}
+          variant="ghost"
+        >
+          Clear drafts
+        </Button>
       )}
     </View>
   );
 }
 
 function QuestionRecords(props: RecordsProps) {
-  const { state, target, view } = props;
-  const scopeLabel = `Project ${target.projectId} · Session ${target.sessionId}`;
+  const { state, view } = props;
   const error =
     state?.error === undefined
       ? undefined
-      : `Interaction ${state.error.replaceAll("_", " ")}. Refresh to read Node state; unverified submissions keep their original recovery key.`;
+      : `Couldn’t load questions (${state.error.replaceAll("_", " ")}). Refresh to try again.`;
   return (
     <View gap="$space3" padding="$space4">
-      <Text color="$mutedForeground" fontSize="$caption" userSelect="text">
-        {scopeLabel}
-      </Text>
       {state === undefined || state.busy ? (
         <Text role="status">Loading questions…</Text>
       ) : undefined}
@@ -146,9 +136,7 @@ function QuestionRecords(props: RecordsProps) {
           {error}
         </Text>
       )}
-      {state?.page?.items.length === 0 ? (
-        <Text>No questions on this page.</Text>
-      ) : undefined}
+      {state?.page?.items.length === 0 ? <Text>No questions.</Text> : undefined}
       <Cards {...props} />
       {state === undefined ? undefined : <Recovery state={state} view={view} />}
       <QuestionActions {...props} />

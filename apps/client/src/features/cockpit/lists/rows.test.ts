@@ -90,9 +90,11 @@ void test("a state filter holds one overview group whole", () => {
   );
 });
 
-void test("groups share the rows that fit, at least one each", () => {
-  assert.equal(previewRowsFor(10, 3), 2);
-  assert.equal(previewRowsFor(20, 2), 9);
-  assert.equal(previewRowsFor(2, 3), 1);
-  assert.equal(previewRowsFor(10, 0), 1);
+void test("the rows that fit go to the earlier groups first, at least one each", () => {
+  // Ten rows fit; three headings and three first rows leave four.
+  assert.deepEqual(previewRowsFor(10, [5, 3, 10]), [5, 1, 1]);
+  assert.deepEqual(previewRowsFor(12, [2, 3, 10]), [2, 3, 4]);
+  assert.deepEqual(previewRowsFor(4, [5, 0, 10]), [1, 0, 1]);
+  assert.deepEqual(previewRowsFor(0, [5, 3]), [1, 1]);
+  assert.deepEqual(previewRowsFor(10, [0, 0, 0]), [0, 0, 0]);
 });

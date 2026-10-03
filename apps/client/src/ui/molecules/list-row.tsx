@@ -116,7 +116,7 @@ function RowContentView({ chevron, detail, glyph, status, title }: RowContent) {
       <Text
         color="$mutedForeground"
         flex={1}
-        fontFamily="$mono"
+        fontFamily="$body"
         fontSize="$meta"
         numberOfLines={1}
         textAlign="left"

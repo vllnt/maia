@@ -297,6 +297,7 @@ SIZES.forEach((size) => {
     await page
       .getByRole("button", { name: "Workspace: All Workspaces. Switch" })
       .click();
+    await expect(page.getByRole("menuitem").first()).toBeVisible();
     await shot("scope-menu");
     await page.keyboard.press("Escape");
     await page.keyboard.press("ControlOrMeta+k");
@@ -322,6 +323,9 @@ SIZES.forEach((size) => {
       .fill("session_1_0");
     await page.keyboard.press("Enter");
     await page.getByRole("button", { exact: true, name: "Questions" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Recorded questions" }),
+    ).toBeVisible();
     await shot("questions");
   });
 });

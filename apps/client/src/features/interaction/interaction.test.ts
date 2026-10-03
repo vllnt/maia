@@ -26,7 +26,7 @@ void test("interaction features consume client-core, never native or execution a
         files.join("\n"),
         /@maiaos\/sdk|@tauri-apps|__TAURI|dangerouslySetInnerHTML|WebView|workspace\.select|session\.(?:start|create)|turn\.send|setTimeout|setInterval/u,
       );
-      assert.match(files[0] ?? "", /does not authorize any operation/u);
+      assert.match(files[0] ?? "", /it approves nothing/u);
       assert.match(files[4] ?? "", /interruptFiber\(fiber\)/u);
       const adapter = yield* source("../../platform/desktop/interaction.ts");
       assert.match(

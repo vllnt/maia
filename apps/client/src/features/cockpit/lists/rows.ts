@@ -47,8 +47,22 @@ export const filteredRows = (
 };
 
 /**
- * Rows each overview group shows: the rows that fit, shared by the groups
- * that have any, with one row's height kept for each group's heading.
+ * Rows each overview group shows, in group order: every group with rows
+ * keeps one, and the rest of the rows that fit (less one heading per group)
+ * go to the earlier groups first, so what needs a person shows whole.
  */
-export const previewRowsFor = (fit: number, groups: number): number =>
-  groups === 0 ? 1 : Math.max(1, Math.floor((fit - groups) / groups));
+export const previewRowsFor = (
+  fit: number,
+  totals: readonly number[],
+): readonly number[] => {
+  const shown = totals.filter((total) => total > 0).length;
+  const spare = Math.max(0, fit - 2 * shown);
+  return totals.reduce<{ readonly left: number; readonly rows: number[] }>(
+    (plan, total) => {
+      if (total === 0) return { ...plan, rows: [...plan.rows, 0] };
+      const extra = Math.min(total - 1, plan.left);
+      return { left: plan.left - extra, rows: [...plan.rows, 1 + extra] };
+    },
+    { left: spare, rows: [] },
+  ).rows;
+};

@@ -80,9 +80,7 @@ test("@desktop @desktop-webkit typed answers are literal, keyboard accessible an
       yield* setup(page);
       yield* browser(() =>
         expect(
-          page.getByText(
-            "Recorded only. This answer does not authorize any operation.",
-          ),
+          page.getByText("Your answer is recorded; it approves nothing."),
         ).toHaveCount(2),
       );
       yield* browser(() =>
@@ -172,9 +170,7 @@ test("@desktop @desktop-webkit lost acknowledgement survives a Session change an
       );
       yield* selectSession(page, "session_other");
       yield* browser(() =>
-        expect(
-          page.getByText("No questions on this page.", { exact: true }),
-        ).toBeVisible(),
+        expect(page.getByText("No questions.", { exact: true })).toBeVisible(),
       );
       yield* browser(() =>
         expect(
@@ -262,7 +258,9 @@ test("@desktop @desktop-webkit native deny after preparation releases the failed
           .click(),
       );
       yield* browser(() =>
-        expect(page.getByText(/Interaction denied/u)).toBeVisible(),
+        expect(
+          page.getByText(/Couldn’t load questions \(denied\)/u),
+        ).toBeVisible(),
       );
       yield* browser(() =>
         expect(
@@ -329,7 +327,9 @@ test("@desktop @desktop-webkit native deny after preparation releases the failed
         );
         yield* browser(() =>
           expect(
-            page.getByText(new RegExp(`Interaction ${error}`, "u")),
+            page.getByText(
+              new RegExp(`Couldn’t load questions \\(${error}\\)`, "u"),
+            ),
           ).toBeVisible(),
         );
         yield* browser(() =>
@@ -346,9 +346,7 @@ test("@desktop @desktop-webkit native deny after preparation releases the failed
             .click(),
         );
         yield* browser(() =>
-          expect(
-            page.getByText(new RegExp(`Last Node state: ${status}`, "u")),
-          ).toBeVisible(),
+          expect(page.getByText(new RegExp(`^${status}$`, "iu"))).toBeVisible(),
         );
         yield* browser(() =>
           expect(
@@ -410,7 +408,9 @@ test("@desktop @desktop-webkit denied questions do not fall back to synthetic or
     Effect.gen(function* () {
       yield* setup(page, "denied");
       yield* browser(() =>
-        expect(page.getByText(/Interaction denied/u)).toBeVisible(),
+        expect(
+          page.getByText(/Couldn’t load questions \(denied\)/u),
+        ).toBeVisible(),
       );
       yield* browser(() =>
         expect(

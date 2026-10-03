@@ -66,18 +66,19 @@ export function SessionStatistics({
 
 /** Each group's first rows, the ones that fit, and the keys that walk them. */
 const usePreview = (whole: CockpitOverview, fit: number) => {
-  const shown = whole.groups.filter((group) => group.total > 0).length;
-  const preview = previewRowsFor(fit, shown);
-  const overview = useMemo(
-    () => ({
+  const overview = useMemo(() => {
+    const plan = previewRowsFor(
+      fit,
+      whole.groups.map((group) => group.total),
+    );
+    return {
       ...whole,
-      groups: whole.groups.map((group) => ({
+      groups: whole.groups.map((group, position) => ({
         ...group,
-        rows: group.rows.slice(0, preview),
+        rows: group.rows.slice(0, plan[position] ?? 1),
       })),
-    }),
-    [preview, whole],
-  );
+    };
+  }, [fit, whole]);
   const ids = useMemo(
     () =>
       overview.groups.flatMap((group) =>

@@ -101,11 +101,13 @@ export function InteractionCard(props: Props) {
       <Text color="$foreground" userSelect="text">
         {item.body}
       </Text>
-      <Text color="$mutedForeground" fontSize="$caption" userSelect="text">
-        {`Last Node state: ${item.lifecycleStatus} · revision ${item.revision}`}
-      </Text>
-      <Text color="$mutedForeground" fontSize="$bodySmall">
-        Recorded only. This answer does not authorize any operation.
+      {item.lifecycleStatus === "pending" ? undefined : (
+        <Text color="$mutedForeground" fontSize="$meta" userSelect="text">
+          {`${item.lifecycleStatus.charAt(0).toUpperCase()}${item.lifecycleStatus.slice(1)}`}
+        </Text>
+      )}
+      <Text color="$mutedForeground" fontSize="$meta">
+        Your answer is recorded; it approves nothing.
       </Text>
       {item.lifecycleStatus === "pending" ? (
         <AnswerControls {...props} disabled={disabled || answerDisabled} />
@@ -116,7 +118,7 @@ export function InteractionCard(props: Props) {
         </Text>
       )}
       <Button disabled={disabled} onPress={onRead} variant="ghost">
-        Read current record
+        Refresh
       </Button>
     </View>
   );
