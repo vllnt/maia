@@ -190,7 +190,7 @@ const assertApplyAuthorizationGate = (
   if (latest?.state === "cleanup_unknown" || latest?.state === "revoking") {
     throw makeNodeRuntimeError(
       "storage_conflict",
-      "The previous integration authorization is revoking or cleanup_unknown.",
+      `The previous integration authorization is revoking or cleanup_unknown. Run 'maia integration ${latest.integration} remove', then plan and apply.`,
       true,
     );
   }
@@ -440,6 +440,11 @@ export const applyCodexIntegrationAuthorization = (
     integration: CODEX_INTEGRATION,
   });
 
+/**
+ * Remove starts from the active authorization, or retires one fenced as
+ * cleanup_unknown: the person asks again, and the process manager's answer
+ * for the trees it still owns decides whether it ends revoked.
+ */
 const readActiveAuthorizationForRevocation = (
   database: DatabaseSync,
   integration: VendorIntegration,
@@ -447,6 +452,10 @@ const readActiveAuthorizationForRevocation = (
   const active = activeAuthorization(database, integration);
   if (active !== undefined) {
     return active;
+  }
+  const latest = latestAuthorization(database, integration);
+  if (latest?.state === "cleanup_unknown") {
+    return latest;
   }
   throw makeNodeRuntimeError(
     "resource_not_found",
@@ -472,6 +481,7 @@ const markAuthorizationRevoking = (
       `UPDATE integration_authorization_revisions
          SET state = 'revoking',
              revocation_started_at = ?,
+             cleanup_unknown_at = NULL,
              updated_at = ?
          WHERE authorization_revision = ?`,
     )

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import {
@@ -202,6 +203,79 @@ it.effect("applies, shows, and removes the Claude Code authorization", () =>
       },
     ]);
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "lets a person retire a cleanup_unknown authorization and approve again",
+  () =>
+    Effect.gen(function* () {
+      const { application, root } = yield* openApplication;
+      const first = yield* planClaude(application);
+      const applied = yield* applyVendorIntegration(
+        application,
+        claudeCodeIntegrationApplication,
+        {
+          commandId: "command_apply_fenced",
+          planId: first.planId,
+          requestDigest: digest("digest_apply_fenced"),
+        },
+      );
+      yield* Effect.sync(() => {
+        const raw = new DatabaseSync(join(root, "maia.sqlite"));
+        raw
+          .prepare(
+            `UPDATE integration_authorization_revisions
+             SET state = 'cleanup_unknown', revocation_started_at = ?,
+                 cleanup_unknown_at = ?, updated_at = ?
+             WHERE authorization_revision = ?`,
+          )
+          .run(
+            applied.recordedAt,
+            applied.recordedAt,
+            applied.recordedAt,
+            Number(applied.authorization.revision),
+          );
+        raw.close();
+      });
+      const second = yield* planVendorIntegration(
+        application,
+        claudeCodeIntegrationApplication,
+        {
+          commandId: "command_plan_after_fence",
+          requestDigest: digest("digest_plan_after_fence"),
+        },
+      );
+      const refused = yield* Effect.flip(
+        applyVendorIntegration(application, claudeCodeIntegrationApplication, {
+          commandId: "command_apply_while_fenced",
+          planId: second.planId,
+          requestDigest: digest("digest_apply_while_fenced"),
+        }),
+      );
+      const removed = yield* removeVendorIntegration(
+        application,
+        claudeCodeIntegrationApplication,
+        {
+          commandId: "command_remove_fenced",
+          requestDigest: digest("digest_remove_fenced"),
+        },
+      );
+      const reapplied = yield* applyVendorIntegration(
+        application,
+        claudeCodeIntegrationApplication,
+        {
+          commandId: "command_apply_after_remove",
+          planId: second.planId,
+          requestDigest: digest("digest_apply_after_remove"),
+        },
+      );
+
+      expect(refused.message).toContain(
+        "Run 'maia integration claude-code remove', then plan and apply.",
+      );
+      expect(removed.authorization.state).toBe("revoked");
+      expect(reapplied.authorization.state).toBe("active");
+    }).pipe(Effect.scoped),
 );
 
 it.effect("fails closed without a node PATH source for Claude Code", () =>
