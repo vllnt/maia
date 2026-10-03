@@ -58,15 +58,16 @@ Verified in source; not release-qualified:
     with confirmation), a command dock whose task text opens the New Session
     sheet, a focused Session detail with the live item stream (messages,
     reasoning summaries, tool calls, commands with output, file changes,
-    approval requests read-only, errors), a summary, its changed files
+    approval requests answered with Approve or Deny through the native sheet, errors), a summary, its changed files
     (`session diff --stat`), interrupt, wait, stop, resume and archive, queued
-    turns and a composer, and single and bulk Session creation (executor with
-    its accounts, Connection or gateway, gateway model, base branch for a
-    worktree; exact preview, one confirmation, per-item receipts). Measured in headless
+    turns and a composer, and single and bulk Session creation through the
+    SDK (executor with its detected readiness and accounts, Connection or
+    gateway, gateway model, base branch for a worktree; exact preview, one
+    confirmation, per-item results). Measured in headless
     Chromium with a synthetic 24/96/1,056 fixture and its 2x case, key-to-paint
     p95 stays at two frames (about 31 ms); this is renderer evidence only.
 - Desktop reaches Node only through eleven Tauri commands: `node_request` (the
-  68 operations whose feature descriptor has reviewed Desktop exposure),
+  71 operations whose feature descriptor has reviewed Desktop exposure),
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, `observation_subscribe`, `observation_cancel`,
   `session_attach`, `session_detach`, `voice_realtime_token` and
