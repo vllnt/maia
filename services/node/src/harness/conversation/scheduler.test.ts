@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   makeNodeRuntimeError,
-  type NodeRuntimeError,
+  NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
 import {
@@ -217,6 +217,103 @@ describe("shared Session conversation scheduler", () => {
       expect(result).toContain(expected);
     },
   );
+
+  it("records why a runtime failed a turn and why an activation failed", async () => {
+    const failures: unknown[] = [];
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const base = activation(state, "turn.failed");
+          const runtime = yield* service(() =>
+            Effect.succeed(
+              conversation((input) =>
+                Effect.succeed({
+                  requestId: input.requestId,
+                  settled: Effect.fail(
+                    new NodeRuntimeError({
+                      code: "authentication_failed",
+                      failure: {
+                        code: "authentication_failed",
+                        message: "The model provider rejected the credentials.",
+                      },
+                      message: "The Codex turn failed.",
+                      retryable: false,
+                    }),
+                  ),
+                }),
+              ),
+            ),
+          );
+          yield* runtime.activateSession({
+            ...base,
+            turns: {
+              ...base.turns,
+              onFailed: (input) =>
+                Effect.sync(() => failures.push(input)).pipe(
+                  Effect.andThen(base.turns.onFailed(input)),
+                ),
+            },
+          });
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          const opened = yield* Effect.result(
+            Effect.scoped(
+              Effect.gen(function* () {
+                const failing =
+                  yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+                    {
+                      executableVersion: "0.153.4",
+                      openConversation: () =>
+                        Effect.fail(
+                          makeNodeRuntimeError(
+                            "command_not_implemented",
+                            "Codex is not authorized on this node.",
+                          ),
+                        ),
+                      runtimeName: "test_executor",
+                    },
+                    { requestIdFor: (turnId) => `executor.${turnId}` },
+                  );
+                const done = yield* Deferred.make<unknown>();
+                yield* failing.activateSession({
+                  ...activation(yield* harness, "never"),
+                  onFailed: (reason, failure) =>
+                    Deferred.succeed(done, { failure, reason }).pipe(
+                      Effect.asVoid,
+                    ),
+                });
+                return yield* Deferred.await(done).pipe(
+                  Effect.timeout("2 seconds"),
+                );
+              }),
+            ),
+          );
+          return { opened, state: state.callbacks };
+        }),
+      ),
+    );
+    expect(failures).toEqual([
+      {
+        failure: {
+          code: "authentication_failed",
+          message: "The model provider rejected the credentials.",
+        },
+        reason: "runtime_failed",
+        state: "failed",
+        turnId: "turn_executor",
+      },
+    ]);
+    expect(result.opened).toMatchObject({
+      _tag: "Success",
+      success: {
+        failure: {
+          code: "command_not_implemented",
+          message: "Codex is not authorized on this node.",
+        },
+        reason: "activation_failed",
+      },
+    });
+  });
 
   it("reports an activation that cannot open as failed", async () => {
     const result = await Effect.runPromise(

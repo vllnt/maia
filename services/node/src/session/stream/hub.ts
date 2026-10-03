@@ -39,7 +39,10 @@ import {
 /** One active Session's writer: the scheduler reports turns, the adapter items. */
 export type SessionStreamIngest = {
   readonly items: SessionItemSink;
-  readonly turnCompleted: (status: SessionTurnStatus) => void;
+  readonly turnCompleted: (
+    status: SessionTurnStatus,
+    failure?: { readonly code: string; readonly message: string },
+  ) => void;
   readonly turnStarted: (turnId: string) => void;
 };
 
@@ -513,8 +516,8 @@ const ingestFor = (context: HubContext, entry: Entry): SessionStreamIngest => {
         after();
       },
     },
-    turnCompleted: (status) => {
-      entry.state.turnCompleted(status);
+    turnCompleted: (status, failure) => {
+      entry.state.turnCompleted(status, failure);
       after();
     },
     turnStarted: (turnId) => {

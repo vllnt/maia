@@ -8,7 +8,10 @@ import {
 } from "@maiaos/protocol";
 import { Predicate } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import {
+  type FailureDetail,
+  makeNodeRuntimeError,
+} from "../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
@@ -67,6 +70,7 @@ type CompletedTurnUpdate = {
 };
 
 type FailTurnInput = {
+  readonly failure?: FailureDetail;
   readonly reason: TurnFailureReason;
   readonly state: TurnFailureState;
   readonly turnId: string;
@@ -419,13 +423,17 @@ const updateFailedTurn = (
 ): void => {
   const result = database
     .prepare(
-      `UPDATE session_turns SET state = ?, failure_reason = ?, revision = ?,
+      `UPDATE session_turns SET state = ?, failure_reason = ?,
+       failure_code = NULLIF(?, ''), failure_message = NULLIF(?, ''),
+       revision = ?,
        session_revision = ?, updated_at = ? WHERE turn_id = ?
        AND state IN ('queued', 'dispatching', 'running') AND revision = ?`,
     )
     .run(
       input.input.state,
       input.input.reason,
+      input.input.failure?.code ?? "",
+      input.input.failure?.message ?? "",
       input.nextRevision,
       input.nextSessionRevision,
       input.recordedAt,
@@ -443,6 +451,7 @@ export const failTurn = (
   const row = requireState(database, input.turnId, TURN_FAILURE_SOURCE_STATES);
   return appendTurnEvent(database, {
     eventPayload: {
+      ...(input.failure === undefined ? {} : { failure: input.failure }),
       reason: input.reason,
       state: input.state,
       turnId: row.id,

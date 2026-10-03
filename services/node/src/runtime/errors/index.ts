@@ -1,5 +1,7 @@
 export {
   asNodeRuntimeError,
+  type FailureDetail,
+  failureDetailOf,
   makeNodeRuntimeError,
   NodeRuntimeError,
   type NodeRuntimeErrorCode,

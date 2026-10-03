@@ -16,6 +16,7 @@ import {
 } from "effect";
 
 import {
+  failureDetailOf,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
@@ -185,12 +186,15 @@ const interruptFailure = () =>
 type TurnFailure = Parameters<ConversationActivation["turns"]["onFailed"]>[0];
 
 /**
- * A runtime that refused the turn (policy, account limit) did no work, so the
- * failure is definite; every other failure leaves the outcome unknown.
+ * A runtime that refused the turn (policy, account limit) or reported why the
+ * turn failed did no further work, so the failure is definite; every other
+ * failure leaves the outcome unknown.
  */
-const turnFailure = (
+const turnFailureState = (
   error: NodeRuntimeError,
 ): Pick<TurnFailure, "reason" | "state"> => {
+  if (error.failure !== undefined)
+    return { reason: "runtime_failed", state: "failed" };
   if (error.code === "command_not_implemented")
     return { reason: "turn_rejected", state: "failed" };
   if (error.code === "saturated")
@@ -217,6 +221,13 @@ const superviseScheduler = (
     ),
     Effect.forkScoped,
   );
+
+const turnFailure = (
+  error: NodeRuntimeError,
+): Pick<TurnFailure, "failure" | "reason" | "state"> => ({
+  ...turnFailureState(error),
+  failure: failureDetailOf(error),
+});
 
 const failTurn = (
   activation: ConversationActivation,
@@ -325,7 +336,12 @@ const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
       return status === undefined
         ? Effect.void
         : streamTurn(context, (ingest) => {
-            ingest.turnCompleted(status);
+            ingest.turnCompleted(
+              status,
+              Result.isFailure(settled)
+                ? failureDetailOf(settled.failure)
+                : undefined,
+            );
           });
     }),
   );
@@ -347,7 +363,7 @@ const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
   );
   if (opened._tag === "Failure") {
     yield* streamTurn(context, (ingest) => {
-      ingest.turnCompleted("failed");
+      ingest.turnCompleted("failed", failureDetailOf(opened.failure));
     });
     yield* failTurn(context.activation, turn, opened.failure);
     return;
@@ -438,7 +454,7 @@ const failLiveTurn = Effect.fn("Conversation.failLiveTurn")(function* (
   if (live === undefined || live.settled) return;
   live.settled = true;
   yield* streamTurn(run, (ingest) => {
-    ingest.turnCompleted("failed");
+    ingest.turnCompleted("failed", failureDetailOf(failure));
   });
   yield* failTurn(run.activation, live.turn, failure);
   yield* Deferred.fail(live.interruptOutcome, interruptFailure());
@@ -480,6 +496,7 @@ const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
       yield* failLiveTurnOrLog(run, outcome.failure);
       yield* run.activation.onFailed(
         started.value ? "runtime_exited" : "activation_failed",
+        failureDetailOf(outcome.failure),
       );
     }
   },

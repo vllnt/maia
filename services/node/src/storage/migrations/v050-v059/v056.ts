@@ -65,6 +65,22 @@ ALTER TABLE ${table} ADD COLUMN failure_message TEXT CHECK (
   length(CAST(failure_message AS BLOB)) BETWEEN 1 AND 256
 );`;
 
+/** The Session runtime and turn failure columns, alone. */
+export const runtimeFailureColumnsSql = `${failureColumnsSql("session_runtime_activations")}
+${failureColumnsSql("session_turns")}`;
+
+/** Removes the failure columns again, for fixtures that restore an older shape. */
+export const dropRuntimeFailureColumnsSql = [
+  "session_runtime_activations",
+  "session_turns",
+]
+  .flatMap((table) =>
+    ["failure_code", "failure_message"].map(
+      (column) => `ALTER TABLE ${table} DROP COLUMN ${column};`,
+    ),
+  )
+  .join("\n");
+
 /**
  * Version 56 records why a Session runtime or a turn failed, as a protocol
  * error code and a short message Maia wrote, and widens the integration
@@ -72,8 +88,7 @@ ALTER TABLE ${table} ADD COLUMN failure_message TEXT CHECK (
  * for eight parallel launches on a loaded host outlasted 2 seconds.
  */
 export const migrationFiftySixSql = `
-${failureColumnsSql("session_runtime_activations")}
-${failureColumnsSql("session_turns")}
+${runtimeFailureColumnsSql}
 
 CREATE TABLE migration_fifty_four_sequences (
   name TEXT PRIMARY KEY NOT NULL,

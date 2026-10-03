@@ -2,7 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { Session } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  type FailureDetail,
+  makeNodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
@@ -241,6 +244,7 @@ export const claimReadySessionRecovery = (
 const appendFailureEvent = (input: {
   readonly activation: SessionRuntimeActivation;
   readonly database: DatabaseSync;
+  readonly failure?: FailureDetail;
   readonly reason: SessionActivationFailureReason;
   readonly recordedAt: string;
   readonly session: StoredSession;
@@ -249,6 +253,7 @@ const appendFailureEvent = (input: {
   appendActivationEvent({
     ...input,
     eventPayload: {
+      ...(input.failure === undefined ? {} : { failure: input.failure }),
       reason: input.reason,
       ...sessionRuntimeProfile(input.session),
     },
@@ -256,6 +261,7 @@ const appendFailureEvent = (input: {
     mutate: () => {
       markActivationFailed({
         database: input.database,
+        ...(input.failure === undefined ? {} : { failure: input.failure }),
         reason: input.reason,
         recordedAt: input.recordedAt,
         revision,
@@ -268,6 +274,7 @@ const appendFailureEvent = (input: {
 export const failSessionActivation = (
   database: DatabaseSync,
   input: {
+    readonly failure?: FailureDetail;
     readonly reason: SessionActivationFailureReason;
     readonly sessionId: string;
   },
@@ -285,6 +292,7 @@ export const failSessionActivation = (
   appendFailureEvent({
     activation,
     database,
+    ...(input.failure === undefined ? {} : { failure: input.failure }),
     reason: input.reason,
     recordedAt,
     session,

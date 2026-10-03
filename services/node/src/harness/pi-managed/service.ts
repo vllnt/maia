@@ -1,7 +1,10 @@
 import type { Turn } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type {
+  FailureDetail,
+  NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import type { RuntimeSessionObservation } from "../conversation/index.js";
 
 export type PiManagedSessionBinding = {
@@ -18,6 +21,7 @@ export type PiManagedTurnOperations = {
     readonly turnId: string;
   }) => Effect.Effect<void, NodeRuntimeError>;
   readonly onFailed: (input: {
+    readonly failure?: FailureDetail;
     readonly reason:
       | "output_limit_exceeded"
       | "protocol_invalid"
@@ -50,6 +54,7 @@ export type PiManagedSessionActivationInput = {
   readonly nodePrivateRoot: string;
   readonly onFailed: (
     reason: "activation_failed" | "runtime_exited",
+    failure?: FailureDetail,
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly onStarted: (
     binding: PiManagedSessionBinding,

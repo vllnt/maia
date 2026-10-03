@@ -1,3 +1,4 @@
+import { HOLD_ADMISSION_ERROR_CODE } from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import { preflightAgentPermissions } from "../../agent/index.js";
@@ -12,6 +13,8 @@ import type {
 } from "../../harness/pi-managed/index.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
+  type FailureDetail,
+  failureDetailOf,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
@@ -69,12 +72,18 @@ const resumeRequest = Effect.fn("Session.resumeRequest")(function* (
   };
 });
 
+type RuntimeRecoveryFailure = {
+  readonly failure?: FailureDetail;
+  readonly reason: "activation_failed" | "runtime_exited";
+};
+
 const failRuntimeRecovery = Effect.fn("Session.failRuntimeRecovery")(function* (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
-  reason: "activation_failed" | "runtime_exited",
+  { failure, reason }: RuntimeRecoveryFailure,
 ) {
   yield* services.database.failSessionActivation({
+    ...(failure === undefined ? {} : { failure }),
     reason,
     sessionId: activation.sessionId,
   });
@@ -83,8 +92,11 @@ const failRuntimeRecovery = Effect.fn("Session.failRuntimeRecovery")(function* (
 
 const makeActivationFailureCallback =
   (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
-  (reason: "activation_failed" | "runtime_exited") =>
-    failRuntimeRecovery(services, activation, reason);
+  (reason: "activation_failed" | "runtime_exited", failure?: FailureDetail) =>
+    failRuntimeRecovery(services, activation, {
+      ...(failure === undefined ? {} : { failure }),
+      reason,
+    });
 
 const makeActivationStartedCallback =
   (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
@@ -135,6 +147,7 @@ const failActivationAndRethrow = (
 ) =>
   services.database
     .failSessionActivation({
+      failure: failureDetailOf(error),
       reason: "activation_failed",
       sessionId: activation.sessionId,
     })
@@ -267,6 +280,11 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   },
 );
 
+const notActivatable: FailureDetail = {
+  code: "command_not_implemented",
+  message: "This Session has no runtime this Node can launch.",
+};
+
 /** Pi Sessions and bound vendor executor Sessions are the activatable runtimes. */
 const isActivatable = (activation: SessionRuntimeActivation): boolean =>
   activation.runtime === "pi" || activation.executor !== undefined;
@@ -316,18 +334,23 @@ const scheduleActivation = Effect.fn("Session.scheduleActivation")(
           ),
           Effect.andThen(scheduleValidatedActivation(services, activation)),
         )
-      : failRuntimeRecovery(services, activation, "activation_failed"),
+      : failRuntimeRecovery(services, activation, {
+          failure: notActivatable,
+          reason: "activation_failed",
+        }),
 );
 
 const failRepositoryRecovery = Effect.fn("Session.failRepositoryRecovery")(
   function* (
     services: SessionActivationServices,
     activation: SessionRuntimeActivation,
+    error: NodeRuntimeError,
   ) {
     yield* services.database.failPendingSessionTurnsForRepositoryChange(
       activation.sessionId,
     );
     yield* services.database.failSessionActivation({
+      failure: failureDetailOf(error),
       reason: "activation_failed",
       sessionId: activation.sessionId,
     });
@@ -352,10 +375,13 @@ const recoverExpectedActivationFailure = (
     error.code === "repository_invalid" ||
     error.code === "repository_unavailable"
   ) {
-    return failRepositoryRecovery(services, activation);
+    return failRepositoryRecovery(services, activation, error);
   }
   if (expectedRuntimeRecoveryCodes.has(error.code)) {
-    return failRuntimeRecovery(services, activation, "activation_failed");
+    return failRuntimeRecovery(services, activation, {
+      failure: failureDetailOf(error),
+      reason: "activation_failed",
+    });
   }
   return Effect.fail(error);
 };
@@ -370,7 +396,14 @@ const failHeldActivation = Effect.fn("Session.failHeldActivation")(function* (
 ) {
   const hold = yield* services.database.findSessionHold(activation.sessionId);
   if (hold === undefined) return false;
-  yield* failRuntimeRecovery(services, activation, "activation_failed");
+  yield* failRuntimeRecovery(services, activation, {
+    failure: {
+      code: HOLD_ADMISSION_ERROR_CODE,
+      message:
+        "The Session's Project or account is on hold; resume it after the hold is released.",
+    },
+    reason: "activation_failed",
+  });
   return true;
 });
 
@@ -383,7 +416,10 @@ const scheduleRecoverableActivation = Effect.fn(
   if (yield* failHeldActivation(services, activation)) return;
   const activate = isActivatable(activation)
     ? activateValidatedSession(services, activation)
-    : failRuntimeRecovery(services, activation, "activation_failed");
+    : failRuntimeRecovery(services, activation, {
+        failure: notActivatable,
+        reason: "activation_failed",
+      });
   yield* activate.pipe(
     Effect.catch((error) =>
       recoverExpectedActivationFailure(services, activation, error),
@@ -430,6 +466,11 @@ const failUncertainLaunches = Effect.fn("Session.failUncertainLaunches")(
       launching,
       (activation) =>
         database.failSessionActivation({
+          failure: {
+            code: "outcome_unknown",
+            message:
+              "The Node stopped while this Session's runtime was launching.",
+          },
           reason: "activation_outcome_unknown",
           sessionId: activation.sessionId,
         }),
@@ -452,7 +493,10 @@ const claimReadyPiRecoveries = Effect.fn("Session.claimReadyPiRecoveries")(
     yield* Effect.forEach(
       ready.filter((activation) => !isActivatable(activation)),
       (activation) =>
-        failRuntimeRecovery(services, activation, "activation_failed"),
+        failRuntimeRecovery(services, activation, {
+          failure: notActivatable,
+          reason: "activation_failed",
+        }),
       { discard: true },
     );
     return yield* Effect.all(
@@ -502,7 +546,10 @@ const scheduleQueuedActivations = Effect.fn(
     (activation) =>
       isActivatable(activation)
         ? scheduleNewSessionActivation(services, activation.sessionId)
-        : failRuntimeRecovery(services, activation, "activation_failed"),
+        : failRuntimeRecovery(services, activation, {
+            failure: notActivatable,
+            reason: "activation_failed",
+          }),
     { discard: true },
   );
 });

@@ -160,7 +160,8 @@ const markActivationStopped = (
   database
     .prepare(
       `UPDATE session_runtime_activations SET status = 'stopped',
-       failure_reason = NULL, updated_at = ? WHERE session_id = ?`,
+       failure_reason = NULL, failure_code = NULL, failure_message = NULL,
+       updated_at = ? WHERE session_id = ?`,
     )
     .run(recordedAt, sessionId);
 };
@@ -289,9 +290,11 @@ const reopenActivation = (input: {
     .prepare(
       input.activation.runtimeThreadId === undefined
         ? `UPDATE session_runtime_activations SET status = 'queued',
-           failure_reason = NULL, updated_at = ? WHERE session_id = ?`
+           failure_reason = NULL, failure_code = NULL, failure_message = NULL,
+       updated_at = ? WHERE session_id = ?`
         : `UPDATE session_runtime_activations SET status = 'recovering',
-           failure_reason = NULL, updated_at = ? WHERE session_id = ?`,
+           failure_reason = NULL, failure_code = NULL, failure_message = NULL,
+       updated_at = ? WHERE session_id = ?`,
     )
     .run(input.recordedAt, input.activation.sessionId);
 };

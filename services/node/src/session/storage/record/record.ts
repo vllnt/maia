@@ -38,10 +38,22 @@ const worktreeProjection = (
 
 export const SESSION_AGGREGATE_TYPE = "session";
 
+const decodeFailure = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({ code: Schema.String, message: Schema.String }),
+  ),
+);
+
+const failureProjection = (
+  value: null | string,
+): Pick<StoredSession, "failure"> =>
+  value === null ? {} : { failure: decodeFailure(value) };
+
 const sessionRowSchema = Schema.Struct({
   createdAt: Schema.String,
   definitionRefJson: Schema.NullOr(Schema.String),
   executorJson: Schema.NullOr(Schema.String),
+  failureJson: Schema.NullOr(Schema.String),
   id: Schema.String,
   profile: Schema.String,
   projectId: Schema.String,
@@ -76,6 +88,10 @@ export const sessionSelect = `SELECT sessions.sequence,
     WHERE session_id = sessions.session_id) AS definitionRefJson,
   ${sessionExecutorJsonColumn},
   ${sessionWorktreeJsonColumn},
+  (SELECT json_object('code', failure_code, 'message', failure_message)
+    FROM session_runtime_activations
+    WHERE session_id = sessions.session_id AND sessions.state = 'failed'
+      AND failure_code IS NOT NULL) AS failureJson,
   sessions.state, sessions.revision, sessions.created_at AS createdAt,
   sessions.updated_at AS updatedAt, workspaces.project_id AS projectId
   FROM sessions
@@ -108,6 +124,7 @@ export const sessionFromRow = (row: SessionRow): StoredSession => {
           ),
         }),
     ...executorProjection(row.executorJson),
+    ...failureProjection(row.failureJson),
     ...worktreeProjection(row.worktreeJson),
   };
 };

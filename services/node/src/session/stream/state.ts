@@ -210,14 +210,21 @@ export class SessionStreamState {
     this.#record(turnId, { type: "turn.started" });
   }
 
-  turnCompleted(status: SessionTurnStatus): void {
+  turnCompleted(
+    status: SessionTurnStatus,
+    failure?: { readonly code: string; readonly message: string },
+  ): void {
     const turnId = this.#turnId;
     if (turnId === undefined) return;
     this.#flushDeltas();
     [...this.#open.keys()].forEach((key) => {
       this.#closeOpen(key, closedItemStatus(status));
     });
-    this.#record(turnId, { status, type: "turn.completed" });
+    this.#record(turnId, {
+      ...(failure === undefined || status !== "failed" ? {} : { failure }),
+      status,
+      type: "turn.completed",
+    });
     this.#turnId = undefined;
   }
 

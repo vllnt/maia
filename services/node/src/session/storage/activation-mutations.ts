@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import type { FailureDetail } from "../../runtime/errors/index.js";
+
 import type { SessionActivationFailureReason } from "./activation-record.js";
 
 export const markActivationReady = (input: {
@@ -54,6 +56,7 @@ export const markActivationRecovering = (input: {
 
 export const markActivationFailed = (input: {
   readonly database: DatabaseSync;
+  readonly failure?: FailureDetail;
   readonly reason: SessionActivationFailureReason;
   readonly recordedAt: string;
   readonly revision: bigint;
@@ -62,9 +65,17 @@ export const markActivationFailed = (input: {
   input.database
     .prepare(
       `UPDATE session_runtime_activations SET status = 'failed',
-        failure_reason = ?, updated_at = ? WHERE session_id = ?`,
+        failure_reason = ?, failure_code = NULLIF(?, ''),
+        failure_message = NULLIF(?, ''),
+        updated_at = ? WHERE session_id = ?`,
     )
-    .run(input.reason, input.recordedAt, input.sessionId);
+    .run(
+      input.reason,
+      input.failure?.code ?? "",
+      input.failure?.message ?? "",
+      input.recordedAt,
+      input.sessionId,
+    );
   input.database
     .prepare(
       `UPDATE sessions SET state = 'failed', revision = ?, updated_at = ?

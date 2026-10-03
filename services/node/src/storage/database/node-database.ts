@@ -141,6 +141,7 @@ import {
 } from "../../run-ledger/index.js";
 import {
   asNodeRuntimeError,
+  type FailureDetail,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
@@ -460,10 +461,12 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
       sessionId: string,
     ) => Effect.Effect<number, NodeRuntimeError>;
     readonly failSessionActivation: (input: {
+      readonly failure?: FailureDetail;
       readonly reason: SessionActivationFailureReason;
       readonly sessionId: string;
     }) => Effect.Effect<void, NodeRuntimeError>;
     readonly failTurn: (input: {
+      readonly failure?: FailureDetail;
       readonly reason: TurnFailureReason;
       readonly state: TurnFailureState;
       readonly turnId: string;

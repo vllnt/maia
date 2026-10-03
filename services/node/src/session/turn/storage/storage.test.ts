@@ -28,6 +28,7 @@ import {
   completeTurn,
   failPendingSessionTurns,
   failPendingSessionTurnsForRepositoryChange,
+  failTurn,
   interruptTurn,
   markTurnRunning,
   reconcileInFlightTurns,
@@ -635,6 +636,47 @@ describe("durable session turns", () => {
         payload: { turnId: turn.id },
       }),
     ]);
+  });
+
+  it("persists and shows why a runtime failed a turn", () => {
+    const turn = send(database, {
+      commandId: "command_turn_failed_detail",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn_failed_detail", turnId: turn.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    const failure = {
+      code: "authentication_failed",
+      message: "The model provider rejected the credentials (HTTP 401).",
+    };
+
+    expect(
+      failTurn(
+        database,
+        { failure, reason: "runtime_failed", state: "failed", turnId: turn.id },
+        "2026-08-10T08:00:07.000Z",
+      ),
+    ).toMatchObject({
+      failure,
+      failureReason: "runtime_failed",
+      state: "failed",
+    });
+    expect(showTurn(database, turn.id).turn).toMatchObject({ failure });
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "6",
+        limit: 8,
+        sessionId,
+      }).items.at(-1),
+    ).toMatchObject({
+      eventType: "turn.failed",
+      payload: { failure, reason: "runtime_failed", state: "failed" },
+    });
   });
 
   it("fails in-flight work to an explicit unknown outcome during restart reconciliation", () => {

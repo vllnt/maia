@@ -332,6 +332,40 @@ describe("Session stop and resume storage", () => {
     ).toBeUndefined();
   });
 
+  it("shows why a Session failed until a resume clears it", () => {
+    const sessionId = makeReadySession(database);
+    const failure = {
+      code: "command_not_implemented",
+      message: "Codex is not authorized on this node.",
+    };
+    const failed = failSessionActivation(
+      database,
+      { failure, reason: "runtime_exited", sessionId },
+      "2026-08-10T08:00:05.000Z",
+    );
+    const event = listSessionEvents(database, {
+      afterSessionCursor: "0",
+      limit: 32,
+      sessionId,
+    }).items.find((entry) => entry.eventType === "session.runtime.failed");
+
+    expect(failed.failure).toEqual(failure);
+    expect(event?.payload).toMatchObject({ failure, reason: "runtime_exited" });
+    const resumed = resume(database, {
+      commandId: "command_resume_after_failure",
+      expectedRevision: failed.revision,
+      sessionId,
+    });
+    expect(resumed.session.failure).toBeUndefined();
+    expect(
+      database
+        .prepare(
+          "SELECT failure_code IS NULL AND failure_message IS NULL AS cleared FROM session_runtime_activations WHERE session_id = ?",
+        )
+        .get(sessionId),
+    ).toEqual({ cleared: 1 });
+  });
+
   it("storage rejects stopped activations with a failure or a partial thread", () => {
     const sessionId = makeReadySession(database);
     stop(database, {

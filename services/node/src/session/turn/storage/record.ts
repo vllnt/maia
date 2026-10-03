@@ -16,6 +16,8 @@ import {
 const turnRowSchema = Schema.Struct({
   commandId: Schema.String,
   createdAt: Schema.String,
+  failureCode: Schema.NullOr(Schema.String),
+  failureMessage: Schema.NullOr(Schema.String),
   failureReason: Schema.NullOr(Schema.String),
   id: Schema.String,
   inputText: Schema.String,
@@ -47,6 +49,7 @@ export const turnSelect = `SELECT sequence, turn_id AS id,
   session_id AS sessionId, command_id AS commandId, state, input_text AS inputText,
   runtime_turn_id AS runtimeTurnId, response_text AS responseText,
   token_usage_json AS tokenUsageJson, failure_reason AS failureReason,
+  failure_code AS failureCode, failure_message AS failureMessage,
   revision, session_revision AS sessionRevision, created_at AS createdAt,
   updated_at AS updatedAt FROM session_turns`;
 
@@ -85,6 +88,11 @@ export const turnFromRow = (row: TurnRow): Turn => {
     case "outcome-unknown":
       return turnSchema.parse({
         ...turnBaseFromRow(row),
+        ...(row.failureCode === null || row.failureMessage === null
+          ? {}
+          : {
+              failure: { code: row.failureCode, message: row.failureMessage },
+            }),
         failureReason: row.failureReason,
         state: row.state,
       });

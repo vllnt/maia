@@ -28,6 +28,9 @@ const SETTLED_STATES = new Set<Turn["state"]>([
 
 const compact = (turn: Turn): WaitItem => ({
   ...("failureReason" in turn ? { failureReason: turn.failureReason } : {}),
+  ...("failure" in turn && turn.failure !== undefined
+    ? { failure: turn.failure }
+    : {}),
   id: turn.id,
   revision: turn.revision,
   sessionId: turn.sessionId,

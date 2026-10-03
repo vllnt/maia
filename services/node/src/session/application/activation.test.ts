@@ -25,7 +25,11 @@ import {
   migrationFortySevenSql,
   sessionExecutorBindingModelSql,
 } from "../../storage/migrations/v040-v049/index.js";
-import { migrationFiftyFiveSql } from "../../storage/migrations/v050-v059/index.js";
+import {
+  dropRuntimeFailureColumnsSql,
+  migrationFiftyFiveSql,
+  runtimeFailureColumnsSql,
+} from "../../storage/migrations/v050-v059/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   sessionCreateRequestDigest,
@@ -453,7 +457,8 @@ describe("session activation application recovery", () => {
               migrationFortyFourSql +
               migrationFortySevenSql +
               migrationFortyEightSql +
-              migrationFiftyFiveSql,
+              migrationFiftyFiveSql +
+              runtimeFailureColumnsSql,
           );
         } finally {
           fixtureSchema.close();
@@ -498,6 +503,7 @@ describe("session activation application recovery", () => {
       DROP TABLE project_session_guards;
       DROP TABLE session_lineage;
       DROP TABLE session_credentials;
+      ${dropRuntimeFailureColumnsSql}
       PRAGMA foreign_keys = OFF;
       UPDATE sessions SET runtime = 'codex', profile = 'codex'
       WHERE session_id = '${created.session.id}';

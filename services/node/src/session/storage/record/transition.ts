@@ -15,13 +15,16 @@ import {
 
 import { sessionRuntimeProfile } from "./runtime-profile.js";
 
+/** A failure describes the failed state alone; a transition leaves it behind. */
+const withoutFailure = ({ failure, ...session }: Session): Session => session;
+
 /** The Session one revision later, in `state`. */
 export const nextSession = (
   session: StoredSession,
   input: { readonly recordedAt: string; readonly state: Session["state"] },
 ): StoredSession => ({
   ...sessionSchema.parse({
-    ...projectStoredSession(session),
+    ...withoutFailure(projectStoredSession(session)),
     revision: advanceSignedSqliteInteger(session.revision).toString(),
     schemaVersion: SESSION_SCHEMA_VERSION,
     state: input.state,

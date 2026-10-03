@@ -56,22 +56,61 @@ export const nodeRuntimeErrorSchema = Schema.TaggedStruct("NodeRuntimeError", {
   retryable: Schema.Boolean,
 });
 
+/**
+ * Why a Session runtime or a turn failed, as stored and shown: a protocol
+ * error code and a short message Maia wrote, never vendor output.
+ */
+export type FailureDetail = {
+  readonly code: string;
+  readonly message: string;
+};
+
+const MAX_FAILURE_MESSAGE_BYTES = 256;
+
 export class NodeRuntimeError extends Error {
   readonly _tag = "NodeRuntimeError";
   readonly code: NodeRuntimeErrorCode;
+  /** What a runtime reported about the work it failed, when it said. */
+  readonly failure?: FailureDetail;
   readonly retryable: boolean;
 
   constructor(options: {
     readonly code: NodeRuntimeErrorCode;
+    readonly failure?: FailureDetail;
     readonly message: string;
     readonly retryable: boolean;
   }) {
     super(options.message);
     this.name = "NodeRuntimeError";
     this.code = options.code;
+    if (options.failure !== undefined) this.failure = options.failure;
     this.retryable = options.retryable;
   }
 }
+
+const boundedMessage = (message: string): string => {
+  const encoded = Buffer.from(message, "utf8");
+  if (encoded.byteLength <= MAX_FAILURE_MESSAGE_BYTES) return message;
+  return `${encoded
+    .subarray(0, MAX_FAILURE_MESSAGE_BYTES - 3)
+    .toString("utf8")
+    .replace(/\uFFFD+$/u, "")}...`;
+};
+
+/**
+ * The failure to record for an error: what the runtime reported, or the
+ * error's own code and message, which already cross the API as Maia wrote
+ * them. Maia cuts the message to 256 bytes.
+ */
+export const failureDetailOf = (error: NodeRuntimeError): FailureDetail => {
+  const detail = error.failure ?? { code: error.code, message: error.message };
+  return {
+    code: detail.code,
+    message: boundedMessage(
+      detail.message.length > 0 ? detail.message : detail.code,
+    ),
+  };
+};
 
 export const makeNodeRuntimeError = (
   code: NodeRuntimeErrorCode,
