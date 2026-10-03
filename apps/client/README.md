@@ -80,7 +80,7 @@ microphone, `mod+shift+D` and Escape. The
 live-terminal client is retained in `src/features/terminal` but not mounted.
 
 Desktop also lists Sessions from this computer and the remote Nodes registered
-with `maia node add`, with a Node label and filter. New Session selects its Node
+with `maia node install`, with a Node label and filter. New Session selects its Node
 before its Project and Connection. Remote Nodes refresh every 15 seconds over
 the SSH bridge; a connection failure remains visible with its reason. A creation
 preview stays bound to its original Node and is disabled if that Node disappears

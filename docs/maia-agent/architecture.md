@@ -315,7 +315,7 @@ Client attachment is not a Session state ([attachments](../maia-node/architectur
 
 - `/detach`, terminal EOF or transport loss closes only that attachment. The Session continues headless; stopping work needs `session.stop`.
 - Reconnect opens a new attachment from the last acknowledged cursor; it never creates another Session.
-- v1 has no `maia session detach <id>`. Automation uses `session show`, `session events` and cursors.
+- v1 has no `maia session detach <id>`. Automation uses `session show`, `session events list` and cursors.
 - `/detach` exists only in a managed attached renderer, not in local `maia agent`.
 - Client detachment is unrelated to `detach-to-project`, which changes a parent/child relation under Swarm policy.
 

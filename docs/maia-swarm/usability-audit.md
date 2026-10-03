@@ -22,7 +22,8 @@ grows.
    ready takes 9 commands (clone, `cd`, `pnpm dev:setup`, `dev:doctor`,
    `dev:cli`, `dev:worktree create`, `cd`, `dev:node`, `maia status`), and 7
    more to a first Session: two `maia login`, two `integration … plan` and
-   `apply` pairs, and `maia project add`. Friction: `pnpm dev:cli` never
+   `apply` pairs, and `maia project add` (now `maia project register`).
+   Friction: `pnpm dev:cli` never
    checked that `~/.local/bin` is on `PATH`, and an unavailable Node gave no
    next step (both fixed). The README showed only the isolated dev Node, which
    a brain started in another repository cannot reach, because `maia` there
@@ -86,7 +87,9 @@ Smaller items:
   says to omit it; the Node message is next, after S24 lands in
   `services/node/src/connection`.
 - The CLI usage line `turn interrupt <turn-id> --expected-revision <revision>`
-  does not say which revision; the line changes with the next help digest.
+  does not say which revision; the line changes with the next help digest (it
+  is now `session turn interrupt <turn-id> --expected-session-revision
+<revision>`).
 - Adding Projects and accounts has no MCP tool on purpose: a person does it
   ([coordinator tools](./external-executors.md#coordinator-plugin-and-maia-mcp)).
 
@@ -116,10 +119,10 @@ node services/node/dist/bin/maia-node.mjs --desktop   # terminal 1: your real pr
 maia status
 maia login codex --name codex-1
 maia login claude --name claude-1
-maia integration codex plan && maia integration codex apply <plan-id>
-maia integration claude-code plan && maia integration claude-code apply <plan-id>
-maia connection usage codex-1 --refresh
-maia project add <path-to-repository>
+maia integration plan codex && maia integration apply codex --plan <plan-id>
+maia integration plan claude-code && maia integration apply claude-code --plan <plan-id>
+maia connection usage show codex-1 --refresh
+maia project register <path-to-repository>
 cd <path-to-repository> && claude --plugin-dir ~/Github/maiaos/plugins/maia
 codex plugin marketplace add ~/Github/maiaos && codex plugin add maia@maiaos && codex mcp list
 codex   # then: "$maia:maia-orchestration start two Codex and two Claude Code workers …"

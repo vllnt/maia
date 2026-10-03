@@ -15,8 +15,8 @@ persist user-authored notes that outlive Sessions. The authenticated CLI
 intent and not the Project page.
 
 ```text
-maia project context record <project-id> --body-stdin [--command-id <id>]
-maia project context list <project-id> [--limit <1..100>] [--after <cursor>]
+maia project context record --project <project-id> --body-stdin [--command-id <id>]
+maia project context list --project <project-id> [--limit <1..100>] [--after <cursor>]
 maia project context show <note-id>
 ```
 

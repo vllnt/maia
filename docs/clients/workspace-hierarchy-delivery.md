@@ -74,7 +74,7 @@ rules:
 ## Project metadata protocol/SDK handoff (candidate)
 
 Implemented in protocol, SDK, Node (migration 36) and CLI
-(`maia project create-preview|create-confirm|rename-preview|rename-confirm --input-stdin`).
+(`maia project create` and `maia project rename`, each two-phase: `--input-stdin` previews and `--confirm-stdin` confirms).
 Evidence: `services/node/src/project-workspace/project-workspace.integration.test.ts`,
 `services/node/src/project-workspace/storage/project-metadata-store.test.ts` and
 `services/node/src/project-workspace/project-workspace.test.ts`. R0 must still

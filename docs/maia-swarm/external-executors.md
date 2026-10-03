@@ -63,7 +63,8 @@ process belongs to Maia's process manager
   path whose real location leaves the worktree (absolute or `..` globs,
   symlinks out) and points Grep and Glob without a path at the worktree. Unlike
   `canUseTool`, the hook also sees auto-allowed reads.
-- A person approves the binary with `maia integration claude-code plan|apply`.
+- A person approves the binary with `maia integration plan claude-code` and `maia integration apply
+claude-code --plan <plan-id>`.
   The official installer hard-links the current version into
   `ClaudeCode.app`, and Maia's vouch policy refuses a user-owned binary with
   more than one link. `plan` therefore copies the resolved binary into a
@@ -111,7 +112,7 @@ no subscription and records no usage or limit window.
   the turn other than an `error` notification ends the window, and the next
   retry starts a new one; no window runs while a request waits on a
   person). Maia then interrupts the turn and
-  waits up to 10 seconds (a person's `turn interrupt` meanwhile waits only
+  waits up to 10 seconds (a person's `session turn interrupt` meanwhile waits only
   for the rest of them): if Codex confirms, the turn fails with
   `authentication_failed`, or with the class Codex kept retrying
   (`rate_limited` for a 429, `provider_unavailable` for a 5xx,
@@ -120,7 +121,7 @@ no subscription and records no usage or limit window.
   Codex may still be working on that turn while the next one starts
   ([decision](../decisions.md#d-090)).
   A provider that never answers and draws no retry notice has no such bound:
-  `session observe` reports the turn stalled and `turn interrupt` ends it.
+  `session observe` reports the turn stalled and `session turn interrupt` ends it.
   Records of an ended turn never reach the next one. The reason names the
   class of Codex's error and its HTTP status in Maia's words; neither the
   reason nor the stream's `error` items copy the provider's text, which can
@@ -161,10 +162,10 @@ Tool7, that holds its own accounts and models.
   `--command-id <id>` finishes the gateway. A gateway whose key file is
   missing or unsafe fails closed: disable it and log in again under a new
   name.
-- `maia connection models <connection>` (MCP `connection_models_list`) reads
+- `maia connection models list --connection <connection>` (MCP `connection_models_list`) reads
   `/v1/models` once, at most 1 MiB in 10 seconds, without following a
   redirect, and accepts the OpenAI and Anthropic list forms.
-- `session create <workspace> --connection <gateway> --executor
+- `session create --workspace <workspace> --connection <gateway> --executor
 <claude-code|codex-cli> [--model <id>]` binds the gateway. Slot caps, holds,
   receipts and `disable` apply as for a vendor account; a disabled gateway or
   an unreadable key fails the launch closed. Gateways never take part in
@@ -185,8 +186,8 @@ loopback). For example, with its API key supplied by your secret manager in
 ```sh
 printf '%s' "$PROXY_API_KEY" | maia login gateway --name proxy \
   --base-url http://127.0.0.1:8317 --api-key-stdin
-maia connection models proxy
-maia session create <workspace-id> --connection proxy \
+maia connection models list --connection proxy
+maia session create --workspace <workspace-id> --connection proxy \
   --executor claude-code --model <model-id>
 ```
 
@@ -277,7 +278,7 @@ reaches the Node only with its own credential, never the operator's bearer.
 A coding Session (S5) writes code in a worktree of its own
 ([decision](../decisions.md#d-075)).
 
-- `session create <workspace-id> --executor <kind> --base <ref>` (MCP
+- `session create --workspace <workspace-id> --executor <kind> --base <ref>` (MCP
   `session_create` with `worktree.baseRef`) resolves the ref to a commit in
   the Workspace's registered repository and creates a new worktree Workspace
   through the existing worktree owner (`execution.worktree.create`), on branch
@@ -426,7 +427,7 @@ A coding Session (S5) writes code in a worktree of its own
 - The `maia` Claude Code plugin (`plugins/maia`, listed by the repository's
   `.claude-plugin/marketplace.json`) ships the `maia-orchestration` Skill. It
   teaches the loop: discover Projects, Workspaces and accounts, create and
-  start Sessions, send turns, join them with `turn wait`, watch
+  start Sessions, send turns, join them with `session turn wait`, watch
   `session observe`, and interrupt, stop or resume. Its `registry-lock.json`
   claims only registered commands and is checked by the HPS0 bundle contract.
   Load it with `claude --plugin-dir plugins/maia`, or add the repository as a
@@ -457,7 +458,7 @@ A coding Session (S5) writes code in a worktree of its own
 
 ## Stop, resume and wait
 
-Besides `turn send`, a brain drives each Session with three primitives:
+Besides `session turn send`, a brain drives each Session with three primitives:
 
 - `session stop` records the stop, fails queued turns as `turn_rejected`,
   settles an in-flight turn `outcome-unknown`, then ends the process tree. The
@@ -467,18 +468,18 @@ Besides `turn send`, a brain drives each Session with three primitives:
   starts fresh. Account slots and limit windows apply as for `session start`.
   A resume waits for the previous runtime to end, or fails retryably, so two
   runtimes never share one Session.
-- `turn wait` waits on 1 to 16 turns (all, or `--any`). Each Node wait lasts at
-  most 4 seconds; the CLI repeats it until `--timeout` (1 to 86,400 seconds),
+- `session turn wait` waits on 1 to 16 turns (all, or `--any`). Each Node wait
+  lasts at most 4 seconds; the CLI repeats it until `--timeout` (1s to 24h),
   and the MCP `turn_wait` tool makes one bounded wait per call. The bound
   keeps a wait inside the SDK's 5-second request deadline and limits how long
   it holds one of the Node's request permits; a longer wait needs a
   per-operation deadline and a separate admission pool first. A brain can fan
-  out turns and join them without polling `turn show`. A wait holds nothing a
+  out turns and join them without polling `session turn show`. A wait holds nothing a
   turn needs to settle.
 
 A failed Session or turn says why: `failure` carries a protocol error code and
 a message of at most 256 bytes that Maia wrote, never vendor output or a
-credential. `session show`, `session.runtime.failed`, `turn show`, `turn wait`,
+credential. `session show`, `session.runtime.failed`, `session turn show`, `session turn wait`,
 `turn.failed` and the stream's failed `turn.completed` record carry it, and
 the CLI prints it as a `failed: <code>: <message>` line. A stop or resume
 clears a Session's failure. `session create` refuses an executor the Node
@@ -561,7 +562,7 @@ both caps only from measurements.
   `account/read`, `account/rateLimits/read` and `usageLimitExceeded`; Claude
   `rate_limit_event` and its `/usage` read inside running Sessions. Maia polls
   no private usage endpoint. `limitedUntil` is an availability state, separate
-  from sign-in state. `maia connection usage <id> --refresh` reads Codex now
+  from sign-in state. `maia connection usage show <id> --refresh` reads Codex now
   through a short-lived app-server; a Claude account shows the last snapshot a
   Session recorded.
 
@@ -595,7 +596,7 @@ usage refresh, and `resource_not_found` means no account of that kind exists.
 Every later turn stays on the Session's account, because the vendor thread
 lives in that account's root. `session start` and `session resume` refuse an
 account that is disabled, limited or out of slots (or a Node at its 8-Session
-cap); `turn send` refuses a limited account and names its reset time.
+cap); `session turn send` refuses a limited account and names its reset time.
 
 ### Connection pools (planned, S2)
 
@@ -686,9 +687,9 @@ Status: source candidate (S1, S4b, [decision](../decisions.md#d-086)).
   waiting (`approval_pending_limit`).
 - **Where it shows.** Each request is an `approval_request` item naming its
   `approvalId` on the Session's stream and makes `session observe` report
-  `attention: approval_pending` (a question: `question`). `maia approvals
+  `attention: approval_pending` (a question: `question`). `maia session approval
 list`, the MCP tool `approval_list` and Desktop read them.
-- **Who answers.** Only a person: `maia approve`, `deny` and `answer` at an
+- **Who answers.** Only a person: `maia session approval approve`, `deny` and `answer` at an
   interactive terminal, or Desktop through the native sheet, which shows the
   request the Node returned for `approval.show` and refuses an answer it has
   not shown. `maia mcp` reaches the Node as the coordinator principal
@@ -793,7 +794,7 @@ Node.js runtime, the Maia build and its linux-x64 process host, registers a
 systemd user service, and rolls back or uninstalls; every step is idempotent,
 reports what it changed and stops at the first missing prerequisite, such as
 a privilege it cannot obtain ([operations](../operations.md#remote-node-install)).
-Planned: the same steps as `maia node add` and agent operations, installed
+Planned: the same steps as `maia node install` and agent operations, installed
 harness discovery, and enrollment (MN1). Until enrollment exists, SSH carries
 the bootstrap and the Node API through the SSH stdio bridge
 ([decision](../decisions.md#d-072)); it is not a control protocol of its own.

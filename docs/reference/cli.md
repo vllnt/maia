@@ -24,9 +24,11 @@ no current command changes meaning before then.
 
 1. `packages/protocol` owns every operation ID, schema, error, risk class,
    authority scope, event and receipt policy. Each CLI usage maps to one
-   registered operation. Each command is authored once, as a leaf of the
-   command tree's feature fragments (`apps/cli/src/command-tree/features/`),
-   with its usage, availability, operations and kind. The typed tree test
+   registered operation. Each command is authored once, as a leaf of a
+   command-tree fragment in its feature's `tree/` scope (for example
+   `apps/cli/src/session/tree/`), with its usage, availability, operations and
+   kind; `apps/cli/src/command-tree/` holds the grammar, help and suggestions.
+   The typed tree test
    checks every leaf against the inventory in
    `apps/cli/src/testing/node-operation-registry.ts`, which the compiler
    holds exhaustive over the protocol methods and SDK operations, and
@@ -37,9 +39,12 @@ no current command changes meaning before then.
    `nextCursor` in the result. Cursors are opaque.
 4. Consequential mutations use exact IDs, expected revisions, a command ID
    (idempotency key), preview and human confirmation where the operation
-   requires it, and a receipt. Current commands have no `--yes`. After an
+   requires it, and a receipt. Only `setup`, `node install` and `node remove`
+   take `--yes`. After an
    uncertain result, reconcile with `maia receipt show <command-id>` and retry
-   with the same command ID.
+   with the same command ID. A consequential mutation that needs a preview is
+   two-phase: `--dry-run` or `--input-stdin` previews, `--confirm-stdin`
+   confirms the preview piped back.
 5. Identity comes from the authenticated transport; no flag sets the actor
    (`receipt list --actor` only filters).
 6. Output never contains credentials, prompt bodies, hidden reasoning, raw
@@ -62,31 +67,49 @@ no current command changes meaning before then.
 ## Global grammar
 
 ```text
-maia [--json] [--profile <name>] [--node <name>] <node-backed command> ...
+maia [--json] [--profile <name>] [--node <name>] [--no-input] <node-backed command> ...
 maia [--json] help [<command>...]
 maia [--json] <command>... (-h | --help)
 maia [--json] version
-maia [--json] recovery
+maia completion <bash|zsh|fish>
+maia [--json] doctor
 maia agent ...
 ```
 
-- Global options (`--json`, `--profile`, `--node`, `-h`/`--help`) may appear
-  once each, before or after the command; none is parsed under `maia agent`.
-  After `--`, only `--json` is still read. `-h` and `--help` are never an
-  option's value.
+Commands are scope-first: `maia <scope> [<sub-scope>] <verb> [<id>] [flags]`,
+for example `maia session turn send --session <session-id> ...`. The ID of
+the resource a command is about is positional (`session show <session-id>`);
+the ID of a parent or related resource is a flag (`--workspace`, `--run`,
+`--session`, `--project`). The earlier paths (`approve`, `turn`, `monitor`,
+`recovery`, `*-preview` and `*-confirm`, and the rest) are retired with no
+alias ([decision](../decisions.md#d-106)). An unknown or retired path prints a
+short `Did you mean 'maia ...'?` and runs nothing.
+
+- Global options (`--json`, `--profile`, `--node`, `--no-input`,
+  `-h`/`--help`) may appear once each, anywhere before `--`; none is parsed
+  under `maia agent`. Everything after `--` belongs to the command, `--json`
+  included. `-h` and `--help` are never an option's value.
 - `--profile <name>` selects an existing local Maia Node profile for that
   invocation only (default `default`). It is not a configuration or
-  execution profile: a command that takes its own `--profile`
-  (`workspace execution set --profile <profile-id>`, `node add --profile
-<name>`) keeps it after the command path. Version, recovery, `maia agent`
-  and model-provider login reject it; help ignores it.
+  execution profile: those are `--execution-profile` (`workspace execution
+set`) and, for a remote Node, `--remote-profile` (`node install`). `version`,
+  `completion`, `maia agent` and model-provider login reject it; help ignores
+  it.
 - `--node <name>` routes a Node-backed command,
   `maia mcp` included, to a remote Node the local Node registered
-  (`maia node add`), through one SSH stdio bridge per invocation. It needs
-  the Node `ready` and fails closed (`node_unavailable`, exit 69) without
-  falling back to the local Node. `maia node` itself rejects it, and so does
-  a Session credential (`role_denied`). `maia --node <name> login
-codex|claude` runs the pinned vendor sign-in on that host over `ssh -t`.
+  (`maia node install`), through one SSH stdio bridge per invocation. It
+  needs the Node `ready` and fails closed (`node_unavailable`, exit 69)
+  without falling back to the local Node. `maia node install|list|remove`
+  rejects it, and so does a Session credential (`role_denied`).
+  `maia --node <name> login codex|claude` runs the pinned vendor sign-in on
+  that host over `ssh -t`.
+- `--no-input` forbids prompts: a command that would ask a person fails with
+  exit 64 and names its flags.
+- `MAIA_PROFILE`, `MAIA_NODE` and `MAIA_NO_INPUT` stand in for `--profile`,
+  `--node` and `--no-input` on the commands that take them; a flag wins. With
+  `MAIA_NODE` set and no `--json`, the command first prints
+  `node: <name> (MAIA_NODE)` on stderr.
+- `--timeout` and `--stall-after` take a duration: `30s`, `10m` or `1h`.
 - `maia agent` forwards every following token to the Agent unchanged.
 - Arguments outside `maia agent` are bounded: at most 32 tokens, 4 KiB per
   token, 16 KiB in total.
@@ -94,9 +117,12 @@ codex|claude` runs the pinned vendor sign-in on that host over `ssh -t`.
   and `-h` or `--help` anywhere print one command: a group lists its
   subcommands, a leaf its usage, typed arguments, an example and its
   operation. `--help` after a leaf's arguments still shows that leaf. Help
-  never reaches a Node. `version`, `--version` and `-v` print the version.
+  never reaches a Node. `version` and `--version` print the version; `maia
+version --json` reports `{command, name, version, protocol, commit?}`, with
+  `commit` only in a build made with `MAIA_CLI_BUILD_COMMIT`. `-v` is not an
+  option. `maia completion <bash|zsh|fish>` prints a shell completion script.
 - `connection` commands accept the account name wherever they take
-  `<connection-id>`.
+  `<connection-id>`. Lists default to 20 items per page.
 - Inside a Codex or Claude Code Session the Node launched,
   `MAIA_SESSION_CREDENTIAL` is that Session's own credential and
   `MAIA_NODE_ORIGIN` the Node's exact loopback origin. With
@@ -111,7 +137,7 @@ codex|claude` runs the pinned vendor sign-in on that host over `ssh -t`.
 ### JSON output and exit codes
 
 With `--json`, success writes one line to stdout. `result.command` names the
-command (`project.add`, `turn.wait`, ...); the rest is that command's
+command (`project.register`, `turn.wait`, ...); the rest is that command's
 projection, usually the operation result under `result.result`:
 
 ```json
@@ -123,8 +149,9 @@ projection, usually the operation result under `result.result`:
 
 A failure writes one line to stderr; `recovery` appears when a mutation's
 outcome is unknown, and a usage error (exit 64) adds the nearest command's
-`usage` lines and a `hint` with an example and the help to run. (`maia recovery` is the exception: it always writes its
-check result to stdout.)
+`usage` lines and a `hint` with an example and the help to run. (`maia doctor`
+is the exception: it always writes its check result to stdout, a failed one
+included.)
 
 ```json
 {
@@ -149,11 +176,15 @@ unknown outcome, the `maia receipt show` command to run.
 |   64 | usage error: invalid argument or unknown command                       |
 |   66 | resource not found                                                     |
 |   69 | Maia Node unavailable, or an unsupported Node.js runtime               |
-|   70 | other failure                                                          |
-|   74 | deadline exceeded, or `turn wait` ended before turns settled           |
+|   70 | other failure, a waited turn that failed, or a failed `doctor` check   |
+|   74 | deadline exceeded, or `session turn wait` ended before turns settled   |
 |   75 | temporary: saturated, held, a full guard or retryable; try again later |
 |   76 | outcome unknown: reconcile by command ID                               |
 |   77 | authentication failed, forbidden context override or `role_denied`     |
+
+`session turn wait` exits 70 when a turn it waited for failed, 74 at the
+deadline and 76 when a turn's outcome is unknown. `maia doctor` exits 70 when
+a check fails and names the next command beside each failure.
 
 `maia agent` exits 2 on any error it reports itself, and 70 when the Agent
 payload cannot load.
@@ -172,14 +203,22 @@ every command in `commands`.
   typed arguments: type, choices, integer range, required and repeatable. In a usage, `<x>` is a value,
   `[x]` optional, `(a | b)` one of, `<a|b>` a choice, `<1..100>` an integer
   range and `x...` repeatable.
-- The CLI prompts only when stdin and stderr are terminals and `--json` is
-  absent; otherwise a command that needs a person fails and names its flag.
+- The CLI prompts only when stdin and stderr are terminals and neither
+  `--json` nor `--no-input` (`MAIA_NO_INPUT=1`) is present; otherwise a command
+  that needs a person fails with exit 64 and names its flags.
+- A two-phase command previews with `--dry-run` (or `--input-stdin`) and
+  confirms that preview from stdin with `--confirm-stdin`, for example
+  `maia --json hold place --input-stdin --dry-run < in.json | maia hold place --confirm-stdin`.
+- Durations are `30s`, `10m` or `1h`.
 - A mutation that guards a revision takes the current `--expected-revision`
   (or a named `--expected-*-revision`). Pass a `--command-id` you choose:
   after exit 76, run `maia receipt show <command-id>`, then retry with the
-  same command ID, and the Node replays the first result.
+  same command ID, and the Node replays the first result. The CLI itself
+  retries a `saturated` answer four times with short jittered backoff and the
+  same request body before it exits 75.
 - Lists take `--limit` and `--after <cursor>`; pass `nextCursor` as `--after`.
-- An explicit flag wins over the environment and defaults.
+- An explicit flag wins over its environment variable (`MAIA_PROFILE`,
+  `MAIA_NODE`, `MAIA_NO_INPUT`), which wins over the default.
 
 ## Commands today
 
@@ -193,36 +232,46 @@ stands for `maia [--json] [--profile <name>]`.
 
 ```text
 … status
-… monitor
-… project add <repository> [--name <name>] [--command-id <id>]
+… node status
+… node monitor
+… project register <path> [--name <name>] [--command-id <id>]
 … project list [--limit <1..100>] [--after <cursor>]
 … project show <project-id>
-… project context record <project-id> --body-stdin [--command-id <id>]
-… project context list <project-id> [--limit <1..100>] [--after <cursor>]
+… project context record --project <project-id> --body-stdin [--command-id <id>]
+… project context list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … project context show <note-id>
 … workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … workspace show <workspace-id>
-… workspace repo add <workspace-id> <repository> --expected-revision <revision> [--name <name>] [--command-id <id>]
-… session create (<workspace-id> | --workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>] [--message <text> | --prompt-stdin | --from-file <path>]
+… workspace repository attach <path> --workspace <workspace-id> --expected-revision <revision> [--name <name>] [--command-id <id>]
+… session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>] [--message <text> | --prompt-stdin | --from-file <path>]
 … session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]
 … session show <session-id>
-… session events <session-id> [--limit <1..32>] [--after <session-cursor>]
-… session observe [<session-id>...] [--stall-after <10..86400 seconds>]
+… session events list --session <session-id> [--limit <1..32>] [--after <session-cursor>]
+… session observe [<session-id>...] [--stall-after <duration>]
 … receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]
 … receipt show <command-id>
 ```
 
-Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-flags).
+Plus `help`, `version`, `completion`, `doctor` and the
+[Agent launch grammar](#agent-launch-flags).
 
-- `status` reports Node readiness with storage and process health; `--json`
-  returns a compact projection.
-- `monitor` prints a loopback monitor URL carrying a short-lived bootstrap
-  token.
-- `recovery` is a model-free installation check that runs before the product
-  CLI loads. It checks the bootstrap, the exact Node.js runtime, the CLI
-  payload and the Agent payload. It reads no Project configuration, starts no
-  Node, loads no extension, calls no model and repairs nothing; a failed check
-  reports `repair: reinstall` and exits 70.
+- `node status` reports Node readiness with storage and process health;
+  `--json` returns a compact projection. `maia status` is a shortcut for it.
+- `node monitor` prints a loopback monitor URL carrying a short-lived
+  bootstrap token.
+- `doctor` is a read-only check of this installation, the Node and the worker
+  accounts. Before the product CLI loads it checks the bootstrap, the exact
+  Node.js runtime, the CLI payload and the Agent payload; a failed one reports
+  `next: reinstall Maia`. A sound installation then checks the CLI, the Node,
+  and for each installed vendor CLI its account and approved executable, and
+  that a worker is ready. Each failed check names the next command to run
+  (`maia setup`, `maia login codex`, `maia integration plan codex`, ...). It
+  reads no Project configuration, loads no extension, calls no model and
+  repairs nothing. A failed check exits 70, and `--json` still writes the
+  checks to stdout.
+- `completion <bash|zsh|fish>` prints a shell completion script generated from
+  the command tree.
+- `version --json` reports `{command, name, version, protocol, commit?}`.
 - `project context` stores user-authored notes that outlive Sessions
   ([coordinator](../coordinator.md)).
 - `session create` with `--message <text>`, `--prompt-stdin` or
@@ -243,8 +292,10 @@ Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-
   `recovery.commandId` to reconcile with `receipt show`. It exits 0 when
   every item settled, 76 when one is unknown and 70 otherwise. The CLI runs a batch once: running the command
   again starts a new batch with new Sessions, so reconcile an unknown item
-  instead. Only an SDK caller that keeps the outcomes retries in place. `--command-id` and the Agent definition flags do
-  not apply.
+  instead. Only an SDK caller that keeps the outcomes retries in place.
+  `--command-id` names the one Session of `--message` or `--prompt-stdin`
+  (its start and first turn take `<id>.start` and `<id>.send`) and is refused
+  with `--from-file`. The Agent definition flags do not apply.
 - `session list --all` lists every Session of the Node in creation order;
   `--state` keeps the named states and `--attention` the Sessions that need a
   person. JSON carries the Node's `attention` value of each listed Session
@@ -253,8 +304,8 @@ Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-
 - `session create` options `--connection`, `--executor` and the Agent
   definition flags are mutually exclusive, except that a gateway
   `--connection` takes `--executor` (required) and `--model` (optional, an id
-  from `connection models`).
-  - `--connection` binds one account; `--executor` lets the Node pick the
+  from `connection models list`).
+  - `--connection` binds one account, by name or ID; `--executor` lets the Node pick the
     least-used account that can take the Session
     ([rules](../maia-swarm/external-executors.md#account-selection),
     [decision](../decisions.md#d-021)). The binding is final.
@@ -273,9 +324,9 @@ Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-
   elapsed time, native activity (record count, last record kind, idle time,
   declined vendor requests) and process usage (CPU time, RSS, process count; an
   unmeasurable value is absent, never zero). Health is `idle` between turns,
-  `working` while records arrive, and `stalled` after `--stall-after` seconds
-  of silence (default 180). It never returns prompt or model text. Durable
-  Session truth stays in `session show` and `session events`. A Session that
+  `working` while records arrive, and `stalled` after `--stall-after` of
+  silence (10s to 24h, default 3m). It never returns prompt or model text. Durable
+  Session truth stays in `session show` and `session events list`. A Session that
   needs the orchestrator carries one `attention` value, most urgent first:
   `failed`, `approval_pending`, `question` (an unanswered recorded question),
   `stalled` or `settled_unreviewed` (a Run ledger dispatch whose turns ended
@@ -288,15 +339,18 @@ Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-
 
 The remote Nodes this Node installed over SSH (S14,
 [decision](../decisions.md#d-080), [operations](../operations.md#remote-node-install)).
-`node add` previews (probe and plan), asks for confirmation (`--yes` for a
-script) and waits until the Node is ready; `node list` adds the reachability
-this CLI observes now; `node remove` uninstalls, and `--purge` also deletes
-the profile's state. `--json` prints one lossless result.
+`node install` previews (probe and plan), asks for confirmation and waits until
+the Node is ready; `node list` adds the reachability this CLI observes now;
+`node remove` uninstalls, and `--purge` also deletes the profile's state.
+`install` and `remove` are two-phase: at a terminal they preview and ask y/N,
+`--yes` skips the question for a script, `--dry-run` only previews, and
+`--confirm-stdin` confirms a preview piped back. `--json` prints one lossless
+result.
 
 ```text
-… node add <host> --release <maia-node.release.json> --node-runtime <node> [--name <name>] [--root <dir>] [--profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--yes] [--command-id <id>]
+… node install <host> --release <maia-node.release.json> --node-runtime <node> [--name <name>] [--root <dir>] [--remote-profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 … node list [--all]
-… node remove <name> [--purge] [--yes] [--command-id <id>]
+… node remove <node> [--purge] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 ```
 
 #### Login, Connections, and models
@@ -310,24 +364,23 @@ catalog itself is planned with R10
 … login
 … login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..16>]
 … login <model-provider> [--api-key-stdin]
+… login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>] [--command-id <id>]
 … connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]
 … connection list [--limit <1..100>] [--after <cursor>]
-… connection show <connection-id>
-… connection login <connection-id> [--device-code]
-… connection signin <connection-id> [--device-code] [--command-id <id>]
-… connection enable <connection-id> --expected-revision <revision> [--command-id <id>]
-… connection disable <connection-id> --expected-revision <revision> [--command-id <id>]
-… connection limit <connection-id> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]
-… connection usage <connection-id> [--refresh]
-… login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>] [--command-id <id>]
-… connection models <connection-id>
+… connection show <connection>
 … connection detect
-… setup [--max-sessions <1..16>] [--yes] [--command-id <id>]
-… integration <codex|claude-code> plan
-… integration <codex|claude-code> status
-… integration <codex|claude-code> apply <plan-id> [--command-id <id>]
-… integration <codex|claude-code> remove [--command-id <id>]
-… provider list
+… connection login start <connection> [--device-code] [--command-id <id>]
+… connection usage show <connection> [--refresh]
+… connection models list --connection <connection>
+… connection capacity set <connection> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]
+… connection enable <connection> --expected-revision <revision> [--command-id <id>]
+… connection disable <connection> --expected-revision <revision> [--command-id <id>]
+… setup [--max-sessions <1..16>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+… integration plan <codex|claude-code>
+… integration status <codex|claude-code>
+… integration apply <codex|claude-code> --plan <plan-id> [--command-id <id>]
+… integration remove <codex|claude-code> [--command-id <id>]
+… provider pool list
 ```
 
 - `maia login` is the one sign-in ([decision](../decisions.md#d-020);
@@ -350,16 +403,18 @@ catalog itself is planned with R10
   `SSH_CLIENT` or `SSH_TTY` set) or, on Linux and BSD, without `DISPLAY` or
   `WAYLAND_DISPLAY`. Codex then uses its device code (`--device-code` forces
   it); Claude Code prints a link and waits for the pasted code.
-- `connection usage` shows the last usage snapshot: plan, 5-hour and weekly
-  windows (percent used, reset time) and reset credits. `--refresh` reads the
-  vendor now. `connection signin` asks the Node to start a Codex sign-in, for a
-  Node on another machine.
+- `connection usage show` shows the last usage snapshot: plan, 5-hour and
+  weekly windows (percent used, reset time) and reset credits. `--refresh`
+  reads the vendor now. `connection login start` asks the Node to start a
+  Codex sign-in, for a Node on another machine; to sign in from this
+  terminal use `login <claude|codex> --name <name>`. `connection capacity
+set` changes an account's `--max-sessions`.
 - `login gateway` stores a [gateway Connection](../maia-swarm/external-executors.md#gateway-connections):
   the base URL (`https://`, or `http://` to a loopback host, without
   credentials, query or trailing slash) and the API key read from stdin. The
   key never appears in output; leave `/v1` out of the URL. After a failure
   that names a command id, rerun with `--command-id <id>` to finish the same
-  gateway. `connection models` lists the model ids the
+  gateway. `connection models list` lists the model ids the
   gateway serves. A gateway has no usage or sign-in; `connection disable`
   removes it reversibly.
 - `connection detect` (MCP `connection_detect`) shows what the Node sees of
@@ -371,20 +426,23 @@ catalog itself is planned with R10
   shows no account identity ([decision](../decisions.md#d-084)).
 - `setup` uses them as they are: it previews, for each usable CLI, the
   system-default account it creates (`claude` or `codex`, else
-  `claude-system` or `codex-system`; `--max-sessions` sets its cap, default 2) and the executable it approves, asks (or takes `--yes`), then confirms
-  that exact preview. Accounts and approvals that exist show as such; a
+  `claude-system` or `codex-system`; `--max-sessions` sets its cap, default 2)
+  and the executable it approves, asks (or takes `--yes`), then confirms
+  that exact preview. `--dry-run` only previews and `--confirm-stdin` confirms
+  a preview piped back. Accounts and approvals that exist show as such; a
   skipped CLI says why. `--json` prints `{ preview, result }` and needs
   `--yes`; with `--json`, `connection detect` and `setup` mark each binary
   path `pathScope: "node-local"`, a path on the Node's machine. When no
   installed CLI is usable, setup fails with `resource_not_found` (exit 66)
   and names each CLI's reason.
-- `integration <codex|claude-code> plan` records the exact executable path,
-  identity and SHA-256 that `apply` makes active. A changed binary fails closed
+- `integration plan <codex|claude-code>` records the exact executable path,
+  identity and SHA-256 that `integration apply <vendor> --plan <plan-id>` makes
+  active. A changed binary fails closed
   until planned and applied again. For Claude Code, `plan` approves a
   Maia-owned copy of the resolved `claude` binary. `remove` also retires an
-  authorization fenced as `cleanup_unknown`; `status` then names that step
+  authorization fenced as `cleanup_unknown`; `integration status` then names that step
   ([after a crash](../maia-swarm/external-executors.md#stop-resume-and-wait)).
-- `provider list` shows configured provider pools without credentials.
+- `provider pool list` shows configured provider pools without credentials.
 
 #### Sessions, turns and the coordinator MCP server
 
@@ -395,38 +453,38 @@ live item stream (S12b).
 … session diff <session-id> [--stat]
 … session archive <session-id> --expected-revision <revision> [--command-id <id>]
 … session attach <session-id> [--after <epoch>:<sequence>] [--no-follow]
-… session start <session-id> --expected-revision <revision> [--command-id <id>] [--wait]
+… session start <session-id> --expected-revision <revision> [--command-id <id>] [--wait [--timeout <duration>]]
 … session stop <session-id> --expected-revision <revision> [--command-id <id>]
 … session resume <session-id> --expected-revision <revision> [--command-id <id>]
-… turn send <session-id> --prompt-stdin --expected-revision <revision> [--command-id <id>]
-… turn show <turn-id> [--include-content]
-… turn wait <turn-id>... [--any] [--timeout <1..86400 seconds>]
-… turn interrupt <turn-id> --expected-revision <revision> [--command-id <id>]
-… session agent-permission preview --input-stdin
-… session agent-permission confirm --input-stdin
-… session relocate plan <session-id> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch>
-… session relocate apply <session-id> <plan-id> --plan-digest <digest> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch> [--command-id <id>]
-… session relocate show <relocation-id>
-… session relocate reconcile <relocation-id> --expected-operation-revision <revision> [--command-id <id>]
+… session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--command-id <id>]
+… session turn show <turn-id> [--include-content]
+… session turn wait <turn-id>... [--any] [--timeout <duration>]
+… session turn interrupt <turn-id> --expected-session-revision <revision> [--command-id <id>]
+… session agent-permission set (--input-stdin [--dry-run] | --confirm-stdin)
 … mcp [--worker]
 ```
 
-- Every Session mutation takes the Session's revision, `turn interrupt`
-  included: `session show` returns it, and so does `turn show` as
-  `sessionRevision` for the Session's newest turn. A stale revision fails with
-  exit 75, and the message names the current one.
+- Every Session mutation takes the Session's revision, `session turn
+interrupt` included (as `--expected-session-revision`): `session show`
+  returns it, and so does `session turn show` as `sessionRevision` for the
+  Session's newest turn. A stale revision fails with exit 75, and the message
+  names the current one.
 - Stop, resume and wait semantics are in
   [vendor executors](../maia-swarm/external-executors.md#stop-resume-and-wait).
   CLI specifics: `session start --wait` then polls until the Session runs or
-  stops, at most two minutes, and prints its state: exit 0 when running, 70
-  when failed, stopping or stopped, 74 at the deadline. `session stop` waits at most 3
+  stops, by default at most two minutes (`--timeout <duration>`, 1s to 1h, needs
+  `--wait`), and prints its state: exit 0 when running, 70 when failed,
+  stopping or stopped, 74 at the deadline. `session stop` waits at most 3
   seconds for runtime teardown;
   `session resume` exits 75 while the previous runtime is still stopping;
-  `turn wait` defaults to `--timeout 600`, exits 74 when the turns have not
-  settled, and never returns turn text (`turn show --include-content` does).
-  `session show`, `turn show` and `turn wait` add a `failed: <code>:
-<message>` line for a failure with a reason, and `session events` appends
-  the reason and detail to `session.runtime.failed` and `turn.failed`.
+  `session turn wait` defaults to `--timeout 10m` (1s to 24h), exits 0 when
+  the turns settled, 70 when a waited turn failed, 74 when the turns have not
+  settled and 76 when a turn's outcome is unknown, and never returns turn text
+  (`session turn show --include-content` does).
+  `session show`, `session turn show` and `session turn wait` add a `failed:
+<code>: <message>` line for a failure with a reason, and `session events
+list` appends the reason and detail to `session.runtime.failed` and
+  `turn.failed`.
 - `session create --base` makes a coding Session: the Node creates its own
   worktree Workspace from that ref on branch `maia/<workspace-id>` and the
   worker may write inside it
@@ -438,7 +496,7 @@ live item stream (S12b).
   ([design](../maia-node/architecture.md#live-session-item-stream)): the
   replay or snapshot, then each message, reasoning summary, command, tool
   call, file change, error and token usage as it streams, deltas included. It
-  reads; turns still go through `turn send`. Text output prints `## turn`
+  reads; turns still go through `session turn send`. Text output prints `## turn`
   lines, `user>`/`assistant>`/`thinking>` items, `$ <command>` with its
   output and `[exit <code>]`. `--json` writes each `session.attach` frame as
   one NDJSON line, and every record carries `epoch` and `sequence`.
@@ -449,7 +507,8 @@ live item stream (S12b).
   (a slow terminal) or a lost connection the command reattaches after its
   cursor; five reattaches without progress exit 69. An unknown Session exits 66. Codex and Claude Code Sessions stream today; Pi Sessions show turn
   boundaries only.
-- `session agent-permission` previews and confirms a human-only Agent grant
+- `session agent-permission set` is a two-phase, human-only Agent grant:
+  `--input-stdin [--dry-run]` previews and `--confirm-stdin` confirms
   ([README](../../apps/cli/README.md)); it enables no bound worker.
 - `maia mcp --worker` requires the Session credential and loopback origin,
   never discovers an operator profile, and exposes exactly the worker role's
@@ -470,21 +529,21 @@ What running workers wait on a person for (S1, S4b;
 [decision](../decisions.md#d-086)).
 
 ```text
-… approvals list [--session <session-id>] [--all] [--limit <1..50>]
-… approvals show <approval-id>
-… approve <approval-id> [--for-session] [--command-id <id>]
-… deny <approval-id> [--reason <text>] [--command-id <id>]
-… answer <approval-id> (--text <answer> | --option <option-id>) [--command-id <id>]
+… session approval list [--session <session-id>] [--all] [--limit <1..50>]
+… session approval show <approval-id>
+… session approval approve <approval-id> [--for-session] [--command-id <id>]
+… session approval deny <approval-id> [--reason <text>] [--command-id <id>]
+… session approval answer <approval-id> (--text <answer> | --option <option-id>) [--command-id <id>]
 ```
 
-- `approvals list` and `show` map to `approval.list` and `approval.show`, also
+- `session approval list` and `show` map to `approval.list` and `approval.show`, also
   the MCP tools `approval_list` and `approval_show`; `list` shows pending
   requests, newest first, and `--all` adds resolved ones. Each request names
   its Session, turn, kind (`command`, `file_change`, `tool`, `question`),
   expiry and the exact text a person decides on: the command and its folder,
   a patch's files with line counts and the digest of every diff, a tool call
   with its whole input, or a question with its options.
-- `approve`, `deny` and `answer` map to `approval.respond` and are
+- `session approval approve`, `deny` and `answer` map to `approval.respond` and are
   human-only: they refuse to run without an interactive terminal (an agent's
   shell or a pipe has none), there is no MCP tool, and the Node refuses the
   coordinator principal and every Session credential. Each first shows the
@@ -502,13 +561,14 @@ What running workers wait on a person for (S1, S4b;
 Advisory port leases (S16 `port` kind).
 
 ```text
-… port lease --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>] [--command-id <id>]
-… port renew <lease-id> --expected-revision <revision> [--command-id <id>]
-… port release <lease-id> [--command-id <id>]
-… port list [--session <session-id>] [--limit <1..100>] [--after <cursor>]
+… port lease acquire --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>] [--command-id <id>]
+… port lease renew <lease-id> --expected-revision <revision> [--command-id <id>]
+… port lease release <lease-id> [--command-id <id>]
+… port lease list [--session <session-id>] [--limit <1..100>] [--after <cursor>]
 ```
 
-- One to one with `port.lease.acquire`, `renew`, `release` and `list`, also
+- One to one with `port.lease.acquire`, `renew`, `release` and `list` (the
+  `port lease` leaves), also
   served as the MCP tools `port_lease_acquire`, `port_lease_renew`,
   `port_lease_release` and `port_lease_list`.
 - A lease holds 1 to 8 TCP ports from the Node's range (`MAIA_PORT_RANGE`,
@@ -532,28 +592,30 @@ Session-bound worker credentials and fan-out guards (S18).
 
 ```text
 … project guard show <project-id>
-… project guard preview <project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>]
-… project guard confirm --input-stdin
+… project guard set (<project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>] [--dry-run] | --confirm-stdin)
 ```
 
-- One to one with `project.guard.show` (also the MCP tool
-  `project_guard_show`), `project.guard.preview` and `project.guard.confirm`.
-  Preview and confirm are human-only: no MCP tool, no automatic confirmation.
+- `project guard show` is `project.guard.show` (also the MCP tool
+  `project_guard_show`). `project guard set` is two-phase over
+  `project.guard.preview` and `project.guard.confirm`, both human-only: no MCP
+  tool, no automatic confirmation. With the limits it previews and, at a
+  terminal, asks y/N; `--dry-run` only previews; `--confirm-stdin` confirms a
+  preview piped back.
 - `show` prints the source (`default` at revision 0 until a person confirms
   new guards, then `project`), the revision and the four limits; JSON output
   is the lossless result. Defaults: depth 1 (Sessions an operator creates
   cannot create children), 8 live children per parent, 60 messages per
   Session per minute and 8 port leases per Session.
-- `preview` takes all four limits at the guard's exact revision;
+- The preview takes all four limits at the guard's exact revision;
   `--command-id` defaults to a fresh one. It returns the current guard, the
   proposed limits, `inputDigest`, `proof` and a 30-second expiry. Human text
   shows the current and proposed lines and omits the proof; JSON output
   carries it.
-- `confirm` reads strict JSON on stdin (8 KiB, 32 chunks): the preview's
-  `commandId`, `projectId`, `expectedRevision`, `limits`, `inputDigest` and
-  `proof`, nothing else. It replaces the guard and returns it with its
-  receipt (target type `project_guard`). An unknown outcome names the command
-  ID for `maia receipt show`.
+- `--confirm-stdin` reads that `--json --dry-run` preview from stdin (at most
+  64 KiB), for example
+  `maia --json project guard set <project-id> ... --dry-run | maia project guard set --confirm-stdin`.
+  It replaces the guard and returns it with its receipt (target type `project_guard`). An unknown
+  outcome names the command ID for `maia receipt show`.
 - The Node enforces the guards when a Session creates a child, sends a
   message or leases a port. `guard_live_children_exceeded`,
   `guard_messages_per_minute_exceeded` and
@@ -571,35 +633,39 @@ Emergency holds (S20) on exact Projects and accounts.
 
 ```text
 … hold list [--state <active|released>] [--limit <1..100>] [--after <cursor>]
-… hold place-preview --input-stdin
-… hold place-confirm --input-stdin
-… hold release-preview --input-stdin
-… hold release-confirm --input-stdin
+… hold place (--input-stdin [--dry-run] | --confirm-stdin)
+… hold release (--input-stdin [--dry-run] | --confirm-stdin)
 ```
 
-- One to one with `hold.list`, `hold.place.preview`, `hold.place.confirm`,
-  `hold.release.preview` and `hold.release.confirm`. All five are human-only:
-  no MCP tool, no automatic confirmation.
-- Place preview takes strict JSON `{ commandId, reason, running, targets }`
-  on stdin (8 KiB, 32 chunks). `targets` lists 1 to 64 exact, existing
+- `hold list` is `hold.list`. `hold place` and `hold release` are two-phase
+  leaves over `hold.place.preview` and `hold.place.confirm`, and
+  `hold.release.preview` and `hold.release.confirm`. All four are human-only:
+  no MCP tool, no automatic confirmation. `--input-stdin` previews and, at a
+  terminal, asks y/N; `--dry-run` only previews; `--confirm-stdin` confirms a
+  preview piped back, for example
+  `maia --json hold place --input-stdin --dry-run < in.json | maia hold place --confirm-stdin`.
+  Without a terminal and without a flag the command exits 64 and names the
+  flags.
+- `hold place --input-stdin` takes strict JSON
+  `{ commandId, reason, running, targets }` on stdin (8 KiB, 32 chunks). `targets` lists 1 to 64 exact, existing
   `{ "kind": "project" | "connection", "id": ... }` entries; there is no
   wildcard and no `all`. `reason` is a 1–128 character label. `running` is
   `keep` (reject new work) or `stop` (also stop the Sessions running on the
   targets). The preview returns the Node `holdId`, the Sessions now
   `starting`, `running` or `recovering` on the targets, `inputDigest`, `proof`
   and a 30-second expiry; for `stop` the digest binds that Session list.
-- Confirmation repeats the preview input plus `inputDigest` and `proof`, and
-  returns the hold, its receipt (target type `hold`), `stoppedSessionIds` and
+- Confirmation takes the preview (its input plus `inputDigest` and `proof`)
+  and returns the hold, its receipt (target type `hold`), `stoppedSessionIds` and
   the delivery status. It fails with exit 75 and places no hold when a Session
   started on the targets after the preview. When a stopped runtime has not
   ended within 3 seconds, it fails with retryable `saturated` (exit 75) although
   the hold is placed; repeat the same confirmation to wait for it.
-- Release preview takes `{ commandId, holdId, expectedRevision }`;
+- `hold release --input-stdin` takes `{ commandId, holdId, expectedRevision }`;
   confirmation adds `inputDigest` and `proof` and returns the released hold
   (revision 2) with its receipt. A released hold stays listed as evidence;
   Sessions it stopped stay stopped until `session resume`.
 - While a hold is active, `session create`, `session start`, `session resume`,
-  `turn send`, `run create`, Session spawn and the voice relay on a held target
+  `session turn send`, `run create`, Session spawn and the voice relay on a held target
   fail with error code `held` and exit 75; the message names the hold and the
   target. `session create --executor` skips held accounts. JSON preview output
   carries the confirmation proof; human text omits it. Design, measurements
@@ -613,16 +679,17 @@ messages and adopt an ended one as a Maia Session (S11,
 [decision](../decisions.md#d-078)).
 
 ```text
-… import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]
-… session adopt <claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>]
-… session adopt-confirm <adopt-preview-id>
-… session history <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]
+… import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--after <cursor>]
+… session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>] [--dry-run] | --confirm-stdin)
+… session history read <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]
 ```
 
 - One to one with `discovery.sessions.list`, `session.adopt.preview`,
-  `session.adopt.confirm` and `session.history.read`. The two reads are also
-  coordinator MCP tools (`discovery_sessions_list`, `session_history_read`);
-  the preview and confirmation are human-only. A Maia-launched worker gets
+  `session.adopt.confirm` and `session.history.read`. `session adopt` is one
+  two-phase leaf: `--dry-run` only previews, `--confirm-stdin` confirms a
+  preview piped back, and at a terminal it previews and asks y/N. The two
+  reads are also coordinator MCP tools (`discovery_sessions_list`,
+  `session_history_read`); the preview and confirmation are human-only. A Maia-launched worker gets
   `authentication_failed` for all four.
 - `scan` lists metadata: native ID, directory, Git repository and branch,
   last activity, model when known, live, ended or unknown with its evidence,
@@ -641,7 +708,7 @@ system-default`) and a Workspace of the same repository. The Session runs
   `relocated` otherwise (Codex only; Claude Code resumes a session from its
   own directory). Claude Code is live while its `sessions/<pid>.json` record
   exists; Codex keeps no liveness Maia can read, so a person passes
-  `--attest-ended` after closing it elsewhere. `adopt-confirm` checks liveness
+  `--attest-ended` after closing it elsewhere. The confirmation checks liveness
   and the claim again and creates a stopped Session bound to the native ID;
   `maia session resume` continues the native session. A native session is
   adopted at most once.
@@ -661,12 +728,12 @@ The S19 Run ledger over executor Sessions
 ([coordination](../maia-swarm/coordination.md#orchestrator-memory-the-run-ledger)).
 
 ```text
-… run ledger create <workspace-id> --graph-stdin [--command-id <id>]
+… run ledger create --workspace <workspace-id> --graph-stdin [--command-id <id>]
 … run ledger list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]
-… run ledger task list <run-id> [--ready]
-… run ledger task show <run-id> <task-id>
-… run ledger task dispatch <run-id> <task-id> --session <session-id> --expected-task-revision <revision> --expected-session-revision <revision> [--command-id <id>]
-… run ledger task settle <run-id> <task-id> --session <session-id> --outcome <succeeded|failed> --expected-task-revision <revision> --evidence-stdin [--turn <turn-id>] [--command-id <id>]
+… run ledger task list --run <run-id> [--ready]
+… run ledger task show <task-id> --run <run-id>
+… run ledger task dispatch <task-id> --run <run-id> --session <session-id> --expected-task-revision <revision> --expected-session-revision <revision> [--command-id <id>]
+… run ledger task settle <task-id> --run <run-id> --session <session-id> --outcome <succeeded|failed> --expected-task-revision <revision> --evidence-stdin [--turn <turn-id>] [--command-id <id>]
 ```
 
 - One to one with `run.ledger.create`, `list`, `task.list`, `task.show`,
@@ -690,21 +757,21 @@ Registered; S17 completes them. `run create` and its siblings are the
 local-v1 terminal Run, separate from the Run ledger above.
 
 ```text
-… session message send <recipient-session-id> --attached --subject <text> --body-stdin [--command-id <id>]
+… session message send --session <recipient-session-id> --attached --subject <text> --body-stdin [--command-id <id>]
 … session inbox check --attached [--limit <1..16>]
 … session inbox ack <delivery-id> --attached --expected-mailbox-revision <revision> [--command-id <id>]
-… run create <workspace-id> <terminal-id> --graph-stdin [--command-id <id>]
+… run create --workspace <workspace-id> --terminal <terminal-id> --graph-stdin [--command-id <id>]
 … run list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]
 … run show <run-id>
-… run task list <run-id> [--limit <1..32>] [--after <cursor>]
-… run task show <run-id> <task-id>
-… run inbox check <run-id> --owner <run|dispatch> --owner-id <id> --coordinator-epoch 1 [--limit <1..16>]
-… run inbox ack <run-id> --owner <run|dispatch> --owner-id <id> --delivery-id <id> --expected-mailbox-revision <revision> --coordinator-epoch 1 [--command-id <id>]
-… run question open <run-id> <dispatch-id> --subject <text> --body-stdin --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1 [--command-id <id>]
-… run question reply <run-id> <dispatch-id> <question-id> --answer-stdin --expected-run-revision <revision> --expected-dispatch-revision <revision> --expected-question-revision <revision> --coordinator-epoch 1 [--command-id <id>]
-… run question cancel <run-id> <dispatch-id> <question-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --expected-question-revision <revision> --coordinator-epoch 1 [--command-id <id>]
-… run dispatch show <run-id>
-… run dispatch settle-terminal <run-id> <dispatch-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1 [--command-id <id>]
+… run task list --run <run-id> [--limit <1..32>] [--after <cursor>]
+… run task show <task-id> --run <run-id>
+… run inbox check --run <run-id> --owner <run|dispatch> --owner-id <id> --coordinator-epoch 1 [--limit <1..16>]
+… run inbox ack <delivery-id> --run <run-id> --owner <run|dispatch> --owner-id <id> --expected-mailbox-revision <revision> --coordinator-epoch 1 [--command-id <id>]
+… run question open --run <run-id> --dispatch <dispatch-id> --subject <text> --body-stdin --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1 [--command-id <id>]
+… run question reply <question-id> --run <run-id> --dispatch <dispatch-id> --answer-stdin --expected-run-revision <revision> --expected-dispatch-revision <revision> --expected-question-revision <revision> --coordinator-epoch 1 [--command-id <id>]
+… run question cancel <question-id> --run <run-id> --dispatch <dispatch-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --expected-question-revision <revision> --coordinator-epoch 1 [--command-id <id>]
+… run dispatch show --run <run-id>
+… run dispatch settle-terminal <dispatch-id> --run <run-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1 [--command-id <id>]
 ```
 
 #### Workspaces, Projects, views and questions
@@ -714,37 +781,37 @@ Candidates for R0, R1 and R1a.
 ```text
 … container list [--limit <1..100>] [--after <cursor>]
 … container show <container-id> [--limit <1..100>] [--after <cursor>]
-… container create-preview --input-stdin
-… container create-confirm --input-stdin
-… container rename-preview --input-stdin
-… container rename-confirm --input-stdin
-… project create-preview --input-stdin
-… project create-confirm --input-stdin
-… project rename-preview --input-stdin
-… project rename-confirm --input-stdin
+… container create (--input-stdin [--dry-run] | --confirm-stdin)
+… container rename (--input-stdin [--dry-run] | --confirm-stdin)
+… project create (--input-stdin [--dry-run] | --confirm-stdin)
+… project rename (--input-stdin [--dry-run] | --confirm-stdin)
 … workspace context show
-… workspace membership attach <workspace-id> <project-id> <repository-id> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]
-… workspace select <workspace-id> <project-id> <repository-id> --expected-active-workspace-id <workspace-id> --expected-active-context-revision <revision> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]
+… workspace membership attach <workspace-id> --project <project-id> --repository <repository-id> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]
+… workspace select <workspace-id> --project <project-id> --repository <repository-id> --expected-active-workspace-id <workspace-id> --expected-active-context-revision <revision> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]
 … context show [--attached]
-… presentation catalog
-… presentation directory --input-stdin
-… presentation projects --input-stdin
-… presentation sessions --input-stdin
-… interaction create --input-stdin
-… interaction list <project-id> <session-id> [--status <pending|answered|cancelled|expired>] [--limit <1..100>] [--after <cursor>]
-… interaction show <interaction-id>
-… interaction respond --input-stdin
-… interaction cancel --input-stdin
+… presentation catalog show
+… presentation workspace-directory show --input-stdin
+… presentation project-list show --input-stdin
+… presentation session-list show --input-stdin
+… session interaction create --input-stdin
+… session interaction list --session <session-id> --project <project-id> [--status <pending|answered|cancelled|expired>] [--limit <1..100>] [--after <cursor>]
+… session interaction show <interaction-id>
+… session interaction respond --input-stdin
+… session interaction cancel --input-stdin
 ```
 
-- Preview/confirm pairs take strict JSON on stdin (8 KiB, 32 chunks). Confirm
-  repeats the preview input plus its `inputDigest` and `proof`. Inputs and
-  rules:
+- `container` and `project` create and rename are two-phase leaves. They
+  take strict JSON on stdin (8 KiB, 32 chunks): `--input-stdin` previews
+  (and, at a terminal, asks y/N), `--dry-run` only previews, and
+  `--confirm-stdin` confirms the preview piped back, which carries its
+  `inputDigest` and `proof`. For example
+  `maia --json project create --input-stdin --dry-run < in.json | maia project create --confirm-stdin`.
+  Inputs and rules:
   [containers](../clients/workspace-hierarchy-delivery.md),
   [Project metadata](../clients/workspace-hierarchy-delivery.md#project-metadata-protocolsdk-handoff-candidate).
 - `presentation` reads return catalog-bound view specifications
   ([presentation runtime](../clients/presentation-runtime.md)).
-- `interaction` records an external question and its answer (128 KiB, 32
+- `session interaction` records an external question and its answer (128 KiB, 32
   chunks per input); an answer is data, never approval to act
   ([README](../../apps/cli/README.md#external-questions-and-recorded-answers-source-candidate),
   shape in [Interaction and response](#interaction-and-response)).
@@ -753,31 +820,33 @@ Candidates for R0, R1 and R1a.
 
 ```text
 … workspace execution show <workspace-id>
-… workspace execution set <workspace-id> (--profile <profile-id> | --policy <policy-id>) --expected-revision <revision> [--command-id <id>]
+… workspace execution set <workspace-id> (--execution-profile <profile-id> | --policy <policy-id>) --expected-revision <revision> [--command-id <id>]
 … workspace execution clear <workspace-id> --expected-revision <revision> [--command-id <id>]
-… execution catalog
+… execution catalog show
 … execution command run <instance-id> --expected-revision <revision> [--command-id <id>] -- <absolute-executable> [arguments...]
 … execution file read <instance-id> <relative-path> --expected-revision <revision> [--command-id <id>]
-… execution checkpoint create <instance-id> --expected-instance-revision <revision> [--command-id <id>]
+… execution checkpoint create --instance <instance-id> --expected-instance-revision <revision> [--command-id <id>]
 … execution checkpoint show <checkpoint-id>
-… execution worktree create <project-id> <repository-id> <base-revision> --expected-project-revision <revision> [--command-id <id>]
-… execution worktree import <project-id> <repository-id> <root-path> --expected-project-revision <revision> [--command-id <id>]
+… execution worktree create --project <project-id> --repository <repository-id> --base <base-revision> --expected-project-revision <revision> [--command-id <id>]
+… execution worktree import <root-path> --project <project-id> --repository <repository-id> --expected-project-revision <revision> [--command-id <id>]
 … execution worktree status <workspace-id>
 … execution worktree reconcile <operation-id> --expected-operation-revision <revision> [--command-id <id>]
 … execution worktree remove plan <workspace-id>
-… execution worktree remove apply <workspace-id> <plan-id> --plan-digest <digest> --expected-workspace-revision <revision> [--command-id <id>]
-… execution placement create session <session-id> <instance-id> --expected-session-revision <revision> --expected-workspace-revision <revision> --expected-instance-revision <revision> [--command-id <id>]
-… execution placement create attempt <run-id> <task-id> <attempt-id> <instance-id> --expected-attempt-revision <revision> --expected-workspace-revision <revision> --expected-instance-revision <revision> [--command-id <id>]
-… execution placement show session <session-id>
-… execution placement show attempt <attempt-id>
-… terminal create <workspace-id> [--interactive --columns <2..500> --rows <2..300>] [--command-id <id>]
+… execution worktree remove apply <workspace-id> --plan <plan-id> --plan-digest <digest> --expected-workspace-revision <revision> [--command-id <id>]
+… execution placement create (--session <session-id> --expected-session-revision <revision> | --attempt <attempt-id> --run <run-id> --task <task-id> --expected-attempt-revision <revision>) --instance <instance-id> --expected-workspace-revision <revision> --expected-instance-revision <revision> [--command-id <id>]
+… execution placement show (--session <session-id> | --attempt <attempt-id>)
+… execution relocation plan <session-id> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch>
+… execution relocation apply <session-id> --plan <plan-id> --plan-digest <digest> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch> [--command-id <id>]
+… execution relocation show <relocation-id>
+… execution relocation reconcile <relocation-id> --expected-operation-revision <revision> [--command-id <id>]
+… terminal create --workspace <workspace-id> [--interactive --columns <2..500> --rows <2..300>] [--command-id <id>]
 … terminal list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]
 … terminal show <terminal-id>
-… terminal events <terminal-id> [--limit <1..32>] [--after <terminal-cursor>]
 … terminal read <terminal-id> [--limit <1..8>] [--after <chunk-cursor>]
-… terminal controller request <terminal-id> --terminal-generation <1..65535> --lease-ms <1000..30000> [--command-id <id>]
-… terminal controller request show <terminal-id> <controller-request-id> --terminal-generation <1..65535>
-… terminal controller acquire <terminal-id> <controller-request-id> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
+… terminal events list --terminal <terminal-id> [--limit <1..32>] [--after <terminal-cursor>]
+… terminal controller request create --terminal <terminal-id> --terminal-generation <1..65535> --lease-ms <1000..30000> [--command-id <id>]
+… terminal controller request show <controller-request-id> --terminal <terminal-id> --terminal-generation <1..65535>
+… terminal controller acquire <terminal-id> --request <controller-request-id> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
 ```
 
 The remaining terminal mutations each require the controller fence
@@ -800,8 +869,8 @@ The owner document holds the design; this table is the index.
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | S12     | `session attach <session-id>`: live renderer; `/detach` closes only this client                                                                                                       | [Live Session item stream](../maia-node/architecture.md#live-session-item-stream)                                      |
 | S13     | `config.resolve`, `config.plan`, `config.apply`, `config.drift`, `config.import`                                                                                                      | [Harness configuration](../maia-node/harness-configuration.md#operations) ([decision](../decisions.md#d-039))          |
-| S14     | `node add <host>` over SSH                                                                                                                                                            | [ROADMAP S14](../../ROADMAP.md#v1-external-brain-and-vendor-executors)                                                 |
-| S15     | `port list` attribution of listening sockets to Sessions (`--port <n>`, `--unleased`); host and agent metrics                                                                         | [Shared resources](../maia-swarm/coordination.md#shared-resources-one-lease-table)                                     |
+| S14     | `node install <host>` over SSH                                                                                                                                                        | [ROADMAP S14](../../ROADMAP.md#v1-external-brain-and-vendor-executors)                                                 |
+| S15     | `port lease list` attribution of listening sockets to Sessions (`--port <n>`, `--unleased`); host and agent metrics                                                                   | [Shared resources](../maia-swarm/coordination.md#shared-resources-one-lease-table)                                     |
 | S16     | `lock` kind (wave 2): `lock acquire <key> [--ttl] [--reason] [--wait]`, `lock renew`, `lock release`, `lock list`                                                                     | [Shared resources](../maia-swarm/coordination.md#shared-resources-one-lease-table) ([decision](../decisions.md#d-027)) |
 | S17     | enables the registered `session message send`, `session inbox`, `run inbox` above                                                                                                     | [Safety](../maia-swarm/coordination.md#safety) ([decision](../decisions.md#d-030))                                     |
 | S20     | hold and release of one exact Project, Connection, Node or capability; `capability.revoke`                                                                                            | [Kill switches](../operations.md#capability-enablement-and-kill-switches) ([decision](../decisions.md#d-029))          |
@@ -827,8 +896,8 @@ without a roadmap slice yet.
 
 **Planned**: R1 bounded reads and S12 streams over the
 [observation plane](../operations.md#live-observability-contract). Today
-`session observe` and `session events` are the implemented reads; `monitor`
-prints a monitor URL.
+`session observe` and `session events list` are the implemented reads;
+`node monitor` prints a monitor URL.
 
 ```text
 maia observe health [--watch]
@@ -1610,7 +1679,7 @@ names that appear in older Pi setups but not in the observed source.
 | `pi-prompt`, `pi-prompt-conformance`                                                                                            | optional client helper plus deterministic context and contract tests; never required for kernel correctness or instruction authority                                                                                                                                                                   | no hidden prompt source, snapshot digest tests                                               |
 | `pi-projects` (`/projects`), `pi-cd` (`/cd`)                                                                                    | `project.*` operations; no ambient model cwd: path scope is explicit per activation and tool call                                                                                                                                                                                                      | exact root and admission, cwd confusion, containment tests                                   |
 | `pi-session-chrome`, `pi-session-title`, `pi-session-scratch`, `pi-terminal-ui` (`/dashboard`)                                  | Session metadata, owned disposable scratch and replaceable SDK projections; the old UI is not ported, a minimal `PiTuiRenderer` renders SDK Session events                                                                                                                                             | no authority in titles or status; renderer parity fixture                                    |
-| `pi-events` (`/events`), `pi-telemetry`                                                                                         | Node ordered events through `session events`, `session observe` and R1 `observe`; redacted events, traces and evaluation evidence (T-slices)                                                                                                                                                           | cursor gap, backpressure, reconnect, consent, retention, secret-scan tests                   |
+| `pi-events` (`/events`), `pi-telemetry`                                                                                         | Node ordered events through `session events list`, `session observe` and R1 `observe`; redacted events, traces and evaluation evidence (T-slices)                                                                                                                                                      | cursor gap, backpressure, reconnect, consent, retention, secret-scan tests                   |
 | Not in the observed source: `pi-subagents`, `pi-session-links`, `pi-factory`, `pi-fleet`, `pi-workflows`, `pi-cursor`, `pi-rlm` | subagents and session links as `pi-agents` and `pi-interactions`; Factory/Fleet as Projects, Sessions, Routines, queues and receipts; no workflow DSL; Cursor as external executor Sessions (`session.send`, `session.stop`); RLM `exec` rejected until a sandbox, authority and receipt design exists | explicit unsupported diagnostics; no duplicate dispatch                                      |
 
 R4 [coordinator learning](../maia-agent/coordinator-learning.md) adds scoped

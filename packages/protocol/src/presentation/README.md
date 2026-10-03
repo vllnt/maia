@@ -72,8 +72,9 @@ as one candidate; old catalog versions fail closed.
 The ordinary control dispatcher routes these operations before Invocation identity
 or data access. SDK response checks capture the original validated request rather
 than retaining caller-mutable correlation fields. CLI source exposes
-`presentation catalog`, `presentation directory --input-stdin` and
-`presentation projects --input-stdin`, plus `presentation sessions --input-stdin`, through public
+`presentation catalog show`, `presentation workspace-directory show --input-stdin`,
+`presentation project-list show --input-stdin` and
+`presentation session-list show --input-stdin` through public
 SDK methods; source fixtures cover strict admission and unchanged result data.
 
 A disposable real built Node/CLI fixture covers catalog negotiation, empty and

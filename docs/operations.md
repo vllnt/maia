@@ -145,14 +145,14 @@ and [D-080](./decisions.md#d-080)), run end to end on the owner's VPS
 Nodes and runs their installs; the CLI drives it:
 
 ```sh
-maia node add <ssh-host> --release <linux-x64 stage>/maia-node.release.json --node-runtime <node 24.19.0 linux-x64> \
-  [--name <name>] [--root ~/.maia] [--profile default] [--keep 3] [--codex-bin <path>] [--claude-bin <path>] [--yes]
+maia node install <ssh-host> --release <linux-x64 stage>/maia-node.release.json --node-runtime <node 24.19.0 linux-x64> \
+  [--name <name>] [--root ~/.maia] [--remote-profile default] [--keep 3] [--codex-bin <path>] [--claude-bin <path>] [--yes]
 maia node list [--all]
-maia node remove <name> [--purge] [--yes]
+maia node remove <node> [--purge] [--yes]
 maia --node <name> <command>        # status, session …, mcp, login codex|claude
 ```
 
-`node add` probes the host through the local Node (nothing changes there),
+`node install` probes the host through the local Node (nothing changes there),
 shows the plan with the pinned executors and any change from the last
 install, asks for confirmation and waits until the Node is ready; the
 confirmation binds the plan digest, so a host or artifact that changed in
@@ -288,7 +288,7 @@ p50 42 ms and p95 119 to 128 ms, and a port-lease grant at p50 85 to 101 ms
 and p95 233 to 244 ms (two runs of 200 sequential samples each); opening the
 bridge (SSH connect, discovery, greeting) took 2.0 to 2.4 s. A first install
 took 44 s, 27 s of it uploading 140 MiB; readiness after the restart took
-3.4 s. An upgrade uploading 20 MiB took 22 s and a rollback 3.7 s. Through `maia node add` (S14, load average 14.7, ICMP average 43 ms) a
+3.4 s. An upgrade uploading 20 MiB took 22 s and a rollback 3.7 s. Through `maia node add` (now `maia node install`; S14, load average 14.7, ICMP average 43 ms) a
 first install took 40 s from probe to ready, a reinstall 14 s and `node
 remove --purge` 4 s; a `maia --node` command takes 1.7 to 1.8 s, mostly
 opening the bridge (1.7 s), and over one bridge `node.status` measured p50
@@ -782,7 +782,7 @@ revoked grant ends the stream and its old cursor cannot resume. The target
 command surface (R1) is in the
 [CLI reference](./reference/cli.md#live-observability).
 
-Today `maia monitor` prints a loopback monitor URL with a short-lived token;
+Today `maia node monitor` prints a loopback monitor URL with a short-lived token;
 the target makes it an alias of `maia observe health --watch`, never a second
 data source. Desktop, mobile and the terminal UI use the same SDK queries and
 streams.

@@ -26,10 +26,10 @@ prerequisite ([decision](../decisions.md#d-027)).
 ### Port leases (source candidate)
 
 ```text
-maia port lease --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>]
-maia port renew <lease-id> --expected-revision <revision>
-maia port release <lease-id>
-maia port list [--session <session-id>] [--limit <1..100>] [--after <cursor>]
+maia port lease acquire --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>]
+maia port lease renew <lease-id> --expected-revision <revision>
+maia port lease release <lease-id>
+maia port lease list [--session <session-id>] [--limit <1..100>] [--after <cursor>]
 ```
 
 - The Node allocates 1 to 8 TCP ports from its range (`MAIA_PORT_RANGE`,
@@ -79,7 +79,7 @@ maia port list [--session <session-id>] [--limit <1..100>] [--after <cursor>]
   digits, `-` and `_`, valid as a Docker Compose project name), `MAIA_PORT`,
   `MAIA_PORTS` for Pi Sessions, and a stable preferred port derived from the
   Project, worktree and name.
-- **Listener attribution (S15):** `maia port list [--port <n>] [--unleased]`
+- **Listener attribution (S15):** `maia port lease list [--port <n>] [--unleased]`
   joins listening sockets with leases and process trees: port, interface,
   process, command, Session, and how it was attributed (lease, tree, working
   directory or none).
@@ -97,12 +97,12 @@ restarts rebuilds its state by reading it
 ([decision](../decisions.md#d-073)).
 
 ```text
-maia run ledger create <workspace-id> --graph-stdin [--command-id <id>]
+maia run ledger create --workspace <workspace-id> --graph-stdin [--command-id <id>]
 maia run ledger list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]
-maia run ledger task list <run-id> [--ready]
-maia run ledger task show <run-id> <task-id>
-maia run ledger task dispatch <run-id> <task-id> --session <session-id> --expected-task-revision <revision> --expected-session-revision <revision> [--command-id <id>]
-maia run ledger task settle <run-id> <task-id> --session <session-id> --outcome <succeeded|failed> --expected-task-revision <revision> --evidence-stdin [--turn <turn-id>] [--command-id <id>]
+maia run ledger task list --run <run-id> [--ready]
+maia run ledger task show <task-id> --run <run-id>
+maia run ledger task dispatch <task-id> --run <run-id> --session <session-id> --expected-task-revision <revision> --expected-session-revision <revision> [--command-id <id>]
+maia run ledger task settle <task-id> --run <run-id> --session <session-id> --outcome <succeeded|failed> --expected-task-revision <revision> --evidence-stdin [--turn <turn-id>] [--command-id <id>]
 ```
 
 - The graph on stdin is `{ "tasks": [{ "clientKey", "dependsOn", "objective"
@@ -111,7 +111,7 @@ maia run ledger task settle <run-id> <task-id> --session <session-id> --outcome 
 - A **dispatch** is one attempt at a Task on one running Codex or Claude Code
   Session of the Run's Workspace. The Node queues the Task's objective as a
   turn in the transaction that records the dispatch; wait on that turn with
-  `turn wait`. A Session holds one active dispatch at a time.
+  `session turn wait`. A Session holds one active dispatch at a time.
 - **Settle** records the outcome, the settled turn (the dispatched one or a
   later turn of the same Session, after it ended) and evidence (1 to 8192
   bytes). `succeeded` needs a completed turn. A Task that fails three
@@ -127,7 +127,7 @@ maia run ledger task settle <run-id> <task-id> --session <session-id> --outcome 
   its Sessions with `session list`, then reads every Task and dispatch, with
   its Session and turn, from `run ledger task list`.
 - A Node without the Session's executor runtime refuses a new dispatch with
-  `command_not_implemented` before recording anything, as `turn send` does;
+  `command_not_implemented` before recording anything, as `session turn send` does;
   a retry of a recorded dispatch still replays its receipt.
 - The MCP tools `run_ledger_create`, `run_ledger_list`,
   `run_ledger_task_list`, `run_ledger_task_show`, `run_ledger_task_dispatch`
@@ -185,7 +185,7 @@ a shared message board reached with one shared credential
   `guard_depth_exceeded`, `guard_live_children_exceeded`,
   `guard_messages_per_minute_exceeded`, `guard_leases_per_session_exceeded`.
   A person reads them with `maia project guard show` and changes them with
-  `maia project guard preview`, then `confirm`
+  `maia project guard set` (a preview, then a confirmation)
   (`project.guard.show` is also an MCP tool). Messages are parent-mediated;
   there is no broadcast board, LLM voting or consensus.
 - **Liveness belongs to the Node.** No worker heartbeats and no typing into

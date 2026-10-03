@@ -74,7 +74,7 @@ changing files. Node returns exact Project and repository IDs; invalid or
 already-registered targets are explained, never duplicated; registration is
 clearly not cloning or moving files. The normalized registration and any initial
 Workspace relationship show before confirmation. **Needs:** a preview and
-confirmation path; today `project.register` (CLI `maia project add`) commits
+confirmation path; today `project.register` (CLI `maia project register`) commits
 directly.
 
 ### WP-04 — Create a new repository-backed Project

@@ -40,8 +40,8 @@ secret storage, identity and incident behavior are in
 
 `maia login` is the one sign-in entry point
 ([decision](../decisions.md#d-020)); the exact grammar is in the
-[CLI reference](../reference/cli.md#commands-today). `maia connection login`
-and `signin` sign one existing account in again, and `maia agent login` still
+[CLI reference](../reference/cli.md#commands-today). `maia connection login start`
+asks the Node to sign one existing account in again, and `maia agent login` still
 opens Pi's interactive `/login`, which writes the same `auth.json` without
 Maia's key checks.
 
@@ -91,7 +91,7 @@ Rules that hold today:
   provider's raw error.
 - The Node reads `auth.json` only as an owner-only regular file (mode `0600`,
   no symbolic link, one hard link). It projects OAuth providers as provider
-  pools (`maia provider list`) and leases one credential to a managed Pi
+  pools (`maia provider pool list`) and leases one credential to a managed Pi
   worker; API keys are not leased. The packaged worker keeps the lease in
   memory. On macOS the Pi RPC path instead writes the leased access and
   refresh token to an owner-only per-Session `auth.json` under the Node state
@@ -107,9 +107,9 @@ Rules that hold today:
   names and `gateway` appear only as arguments (`login codex`,
   `login gateway`, `integration claude-code`).
 - Source candidates today: `maia login`, `maia setup`, the
-  `maia connection` family (create, detect, list, show, login, signin,
-  enable, disable, limit, usage, models),
-  `maia provider list` (provider pools) and `maia integration` for Codex and
+  `maia connection` family (create, detect, list, show, login start,
+  enable, disable, capacity set, usage show, models list),
+  `maia provider pool list` (provider pools) and `maia integration` for Codex and
   Claude Code (approval of the exact vendor executable).
 - Target vocabulary without a roadmap slice:
 

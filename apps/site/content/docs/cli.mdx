@@ -23,16 +23,18 @@ current evidence. They are not implemented under the release-gated AGENTS
 meaning and are not product enablement:
 
 - `maia help` / `maia --help`
-- `maia status`
+- `maia status` (shortcut for `maia node status`)
 - `maia version` / `maia --version`
-- `maia project add | list | show`
+- `maia doctor` — read-only check of the installation, the Node and accounts
+- `maia completion <bash|zsh|fish>`
+- `maia project register | list | show`
 - `maia workspace list | show`
-- `maia workspace repo add`
+- `maia workspace repository attach`
 - `maia receipt show`
 - `maia receipt list` — bounded no-payload index; grammar in
   `maia help receipt --json`
 - `maia runtime probe codex`
-- `maia session create | list | show | events`
+- `maia session create | list | show | events list`
 
 `maia status` is read/probe-only in desktop-managed mode. `runtime probe
 codex` does not copy credentials or start a model turn. Windows returns
@@ -43,7 +45,7 @@ codex` does not copy credentials or start a model turn. Windows returns
 These exist in source and remain blocked. They are not enabled:
 
 - `maia session start` — blocked Codex activation
-- `turn send` / `turn show` — ordinary routing rejects the family
+- `session turn send` / `session turn show` — ordinary routing rejects the family
 - macOS live-terminal create/list/show/events/read, controller
   request/show/acquire/release, input write, resize/signal/close
 - local-v1 `maia run` orchestration subset

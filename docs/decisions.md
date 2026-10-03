@@ -2712,3 +2712,60 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Links:** [UI](./clients/ui.md),
   [client README](../apps/client/README.md),
   [client-core](../packages/client-core/README.md).
+
+<a id="d-106"></a>
+
+## D-106 Scope-first CLI paths, two-phase leaves and agent-friendly conventions, dispatched from the command tree (2026-10-03) — status: accepted
+
+- **Decision:** owner-approved CLI reorganization, slice 2, as a clean break
+  (Maia is unreleased, so no aliases). Paths are scope-first, noun then
+  verb, with one closed verb set: turns, approvals, questions and
+  interactions live under `maia session …`, relocation under
+  `maia execution relocation …`, the Node's own status under
+  `maia node status` (with a top-level `status` shortcut), remote installs
+  under `maia node install`, and every list or show leaf names its scope with
+  a flag (`--session`, `--project`, `--run`, `--workspace`, `--terminal`)
+  and takes at most one positional reference. Each preview and confirm pair
+  is one two-phase leaf: at a terminal it previews and asks y/N; a script
+  previews with `--dry-run` and pipes that preview to `--confirm-stdin`;
+  without a terminal and without a flag it exits 64 naming the flags, and
+  `--yes` stays on `setup`, `node install` and `node remove`. A mistyped or
+  retired path prints "Did you mean 'maia …'?" and never runs. Global
+  options go anywhere before `--`, and every token after `--` belongs to the
+  command, `--json` included. `MAIA_PROFILE`, `MAIA_NODE` and
+  `MAIA_NO_INPUT` stand in for `--profile`, `--node` and `--no-input` on the
+  leaves that take them; a flag wins. `-v` is gone; `--timeout` and
+  `--stall-after` take durations (`30s`, `10m`); `import scan` pages with
+  `--after`; the default page size is the protocol's 20; `doctor` replaces
+  `recovery`; `completion bash|zsh|fish` is generated from the tree;
+  `version --json` adds the protocol version and, in a build made with
+  `MAIA_CLI_BUILD_COMMIT`, the commit. Each command-tree fragment lives in
+  its feature's `tree/` scope, each leaf names a lazily loaded runner and
+  owns its human formatter, and the CLI dispatches from the tree, so the
+  hand-kept command lists and the dev isolation regex are gone. The
+  protocol descriptors' `projections.cli` becomes a boolean; registry
+  parity joins it to the tree and checks the grammar policy (a revision
+  guard needs an `--expected-*` flag, a command ID needs `--command-id`).
+  A `saturated` answer is retried four times with short jittered backoff
+  and the same request body. `session turn wait` exits 70 when a waited
+  turn failed.
+- **Why:** paths grew one family at a time and mixed nouns, verbs and
+  positional orders; a two-step command pair was two commands to learn and
+  could not prompt; agents need one non-interactive rule, durations, stable
+  exit codes and suggestions instead of guessing.
+- **Rejected:** aliases for the old paths (a second grammar to keep and
+  test); `--yes` on every two-phase leaf (a person should confirm a hold,
+  a guard or an agent permission they saw); a client-side dry run (a second
+  authority); borderless table headers for lists (deferred: every list
+  formatter changes again with Session titles in slice 3).
+- **Consequences:** every Skill, guidance copy, fixture, Node recovery
+  message and document uses the new paths; the worker Skill names MCP tools
+  only, so its digest is unchanged. The orchestration guidance digest, and
+  with it the voice system prompt digest, changed. The standalone
+  executable grows by 5,640 bytes for the leaf formatters, two-phase
+  prompts, doctor, completion and suggestions, so its ceiling rises from
+  345 to 348 KiB. The protocol does not yet report a turn's model-call
+  count; the Node would need to add it to turn token usage before
+  `session turn show` can print it.
+- **Links:** [CLI reference](./reference/cli.md#agent-contract),
+  [CLI README](../apps/cli/README.md#commands), [D-103](#d-103).

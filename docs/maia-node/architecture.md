@@ -743,7 +743,7 @@ re-exports it unchanged.
 - A full attachment queue (256 records or 2 MiB) fails that queue: the viewer
   gets `resync` once its socket drains, or the socket closes with 4429 if it
   stays stalled past the write deadline. Either way it reattaches after its
-  cursor. Attach is view-only; input and approvals stay with `turn send`.
+  cursor. Attach is view-only; input and approvals stay with `session turn send` and `session approval`.
 
 **Latency budget (a target to measure).** Local, harness output to rendered
 client: p50 30–40 ms, p95 under 100 ms (coalescing window, loopback, one frame

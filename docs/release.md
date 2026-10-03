@@ -206,7 +206,7 @@ Planned for RL4.
 - **Apply** (`maia update [--channel] [--version]`, previewed and explicitly
   confirmed like every consequential mutation):
   1. Install the target side by side in `~/.maia/versions/<version>/` and verify
-     it (integrity, signatures, `maia --version`, `maia recovery`).
+     it (integrity, signatures, `maia --version`, `maia doctor`).
   2. Preflight: free disk for the database backup, service manager present, no
      newer state than the target can read.
   3. Drain: stop admitting Sessions, let running turns finish up to a deadline,

@@ -31,20 +31,24 @@ a canary build.
 ```sh
 maia status
 maia --json project list
-maia --json session create <workspace-id> --executor codex-cli --command-id create-1
-maia --json session start <session-id> --expected-revision 1 --command-id start-1
+maia --json session create --workspace <workspace-id> --executor codex-cli --command-id create-1
+maia --json session start <session-id> --expected-revision 1 --command-id start-1 --wait
 printf '%s' "Explain the build" |
-  maia --json turn send <session-id> --prompt-stdin --expected-revision <revision> --command-id send-1
-maia --json turn wait <turn-id> --timeout 600
-maia --json turn show <turn-id> --include-content
+  maia --json session turn send --session <session-id> --prompt-stdin --expected-revision <revision> --command-id send-1
+maia --json session turn wait <turn-id> --timeout 10m
+maia --json session turn show <turn-id> --include-content
 ```
+
+`session create --message <text>` creates, starts and sends the first turn in
+one command, and `maia doctor` checks the installation, the Node and the
+accounts, naming the next command for each failure.
 
 A coding Session writes in a worktree of its own from a base ref; review and
 retire it with `diff` and `archive`
 ([coding Sessions](../../docs/maia-swarm/external-executors.md#coding-sessions)):
 
 ```sh
-maia --json session create <workspace-id> --executor claude-code --base main --command-id code-1
+maia --json session create --workspace <workspace-id> --executor claude-code --base main --command-id code-1
 maia session diff <session-id> --stat
 maia --json session archive <session-id> --expected-revision <revision> --command-id archive-1
 ```
@@ -55,30 +59,48 @@ maia --json session archive <session-id> --expected-revision <revision> --comman
 every command (`maia session start --help`). `maia help --json` describes
 every command, with its availability (implemented or source candidate),
 example and operation, plus the [agent contract](../../docs/reference/cli.md#agent-contract);
-`maia <command> --help --json` adds typed arguments. One command tree in
-`src/command-tree/` authors each command once.
+`maia <command> --help --json` adds typed arguments. Each command is authored
+once, as a leaf of a command-tree fragment in its feature's `tree/` scope;
+`src/command-tree/` holds the grammar, help and suggestions.
 
-| Family                                    | What it does                                                                             |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `status`, `monitor`                       | Node readiness and health; a one-time loopback URL for the admin monitor                 |
-| `login`, `connection`, `integration`      | Sign in worker accounts and model providers, usage, executable approval                  |
-| `project`, `workspace`, `container`       | Register repositories, Project guards, Workspaces and containers                         |
-| `session`, `turn`                         | Create, start, observe, stop, resume, diff and archive workers; send, wait and interrupt |
-| `receipt`                                 | Look up the outcome of any mutation by command ID                                        |
-| `port`                                    | Advisory loopback port leases for Sessions sharing one machine                           |
-| `hold`                                    | Emergency holds on exact Projects and accounts; release them                             |
-| `interaction`                             | Record-only questions to a person                                                        |
-| `approvals`, `approve`, `deny`, `answer`  | What workers wait on a person for; a person decides at a terminal                        |
-| `run`, `terminal`, `execution`, `context` | Runs and the Run ledger, terminals, execution environments, context                      |
-| `presentation`, `provider`                | Read-only view specifications and model-provider pools                                   |
-| `agent`                                   | Maia's interactive coding agent on the official Pi SDK                                   |
-| `mcp`                                     | Coordinator or worker MCP server over stdio                                              |
-| `node`                                    | Remote Nodes over SSH: add, list, remove; `--node <name>` routes any command to one      |
-| `recovery`, `version`                     | Model-free installation check and version                                                |
+Paths are scope-first: a noun, then a verb (`session turn send`,
+`connection capacity set`). The ID a command is about is positional; the ID of
+a parent or related resource is a flag (`--session`, `--workspace`, `--run`).
+An unknown or retired path prints `Did you mean 'maia ...'?` and runs nothing.
+
+| Family                                     | What it does                                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `status`, `node status`, `node monitor`    | Node readiness and health (`status` is a shortcut); a one-time loopback URL for the admin monitor |
+| `setup`, `login`, `connection`             | Use installed vendor CLIs, sign in worker accounts and model providers, usage, capacity           |
+| `integration`, `provider`                  | Approve vendor executables; model-provider pools                                                  |
+| `project`, `workspace`, `container`        | Register repositories, Project guards, Workspaces and containers                                  |
+| `session`                                  | Create, start, observe, stop, resume, diff and archive workers; adopt, message, approve           |
+| `session turn`                             | Send, show, wait for and interrupt turns                                                          |
+| `session approval`, `session interaction`  | What workers wait on a person for; record-only questions to a person                              |
+| `receipt`                                  | Look up the outcome of any mutation by command ID                                                 |
+| `port`                                     | Advisory loopback port leases for Sessions sharing one machine                                    |
+| `hold`                                     | Emergency holds on exact Projects and accounts; release them                                      |
+| `run`, `terminal`, `context`               | Runs and the Run ledger, terminals, context                                                       |
+| `execution`                                | Execution environments, worktrees, placements and relocation                                      |
+| `import`                                   | Find Claude Code and Codex sessions to adopt                                                      |
+| `presentation`                             | Read-only view specifications                                                                     |
+| `agent`                                    | Maia's interactive coding agent on the official Pi SDK                                            |
+| `mcp`                                      | Coordinator or worker MCP server over stdio                                                       |
+| `node install`, `node list`, `node remove` | Remote Nodes over SSH; `--node <name>` routes any command to one                                  |
+| `doctor`, `version`, `completion`          | Installation, Node and account check; version; shell completion (`bash`, `zsh`, `fish`)           |
 
 Global options may go anywhere before `--`:
-`maia [--json] [--profile <name>] [--node <name>] <command>`. `--profile`
+`maia [--json] [--profile <name>] [--node <name>] [--no-input] <command>`;
+everything after `--` belongs to the command, `--json` included. `--profile`
 selects a local Node runtime profile, not a configuration profile.
+`MAIA_PROFILE`, `MAIA_NODE` and `MAIA_NO_INPUT` stand in for `--profile`,
+`--node` and `--no-input` on the commands that take them; a flag wins.
+`--timeout` and `--stall-after` take durations such as `30s`, `10m` or `1h`;
+lists show 20 items per page by default. `maia version --json` reports the
+version, the protocol and, in a build made with `MAIA_CLI_BUILD_COMMIT`, the
+commit. `-v` is not an option; use `--version` or `maia version`.
+`maia completion <bash|zsh|fish>` prints a completion script generated from
+the command tree.
 
 ## Output and exit codes
 
@@ -86,20 +108,30 @@ A JSON result is `{ "ok": true, "result": { "command", "result" } }` on stdout
 or `{ "ok": false, "error": { "code", "message", "retryable" } }` on stderr;
 a usage error adds the command's `usage` lines and a `hint`.
 
-| Exit | Meaning                                            |
-| ---- | -------------------------------------------------- |
-| 0    | Done                                               |
-| 64   | Invalid usage                                      |
-| 66   | Unknown ID                                         |
-| 69   | Node unavailable                                   |
-| 70   | Other failure: read the message                    |
-| 74   | Deadline reached (for example `turn wait`)         |
-| 75   | Retry later: revision changed, full, limited, held |
-| 76   | Outcome unknown: check `maia receipt show`         |
-| 77   | Not permitted                                      |
+| Exit | Meaning                                                              |
+| ---- | -------------------------------------------------------------------- |
+| 0    | Done                                                                 |
+| 64   | Invalid usage                                                        |
+| 66   | Unknown ID                                                           |
+| 69   | Node unavailable                                                     |
+| 70   | Other failure, a waited turn that failed, or a failed `doctor` check |
+| 74   | Deadline reached (for example `session turn wait`)                   |
+| 75   | Retry later: revision changed, full, limited, held                   |
+| 76   | Outcome unknown: check `maia receipt show`                           |
+| 77   | Not permitted                                                        |
 
 Mutations take the current revision and a command ID you choose. Retry with
 the same command ID; the Node replays the first result instead of acting twice.
+A person-facing prompt appears only at a terminal, without `--json` and
+`--no-input`; otherwise the command exits 64 and names its flags.
+
+A consequential mutation that needs a preview is two-phase. `--dry-run` (or
+`--input-stdin`) previews, `--confirm-stdin` confirms a preview piped back, and
+at a terminal the command previews and asks y/N:
+
+```sh
+maia --json hold place --input-stdin --dry-run < in.json | maia hold place --confirm-stdin
+```
 
 ## Sign-in
 
@@ -110,11 +142,11 @@ maia login                     # list worker accounts and model providers
 maia login claude              # add or re-sign a Claude Code account
 maia login codex [--name codex-2] [--device-code]
 maia login vercel-ai-gateway   # a model provider from Pi's catalog
-maia connection usage codex-1 [--refresh]
+maia connection usage show codex-1 [--refresh]
 printf %s "$AI_GATEWAY_API_KEY" | maia login gateway --name vercel \
   --base-url https://ai-gateway.vercel.sh --api-key-stdin
-maia connection models vercel
-maia session create <workspace-id> --connection vercel \
+maia connection models list --connection vercel
+maia session create --workspace <workspace-id> --connection vercel \
   --executor claude-code --model anthropic/claude-sonnet-4.5
 ```
 
@@ -122,8 +154,9 @@ maia session create <workspace-id> --connection vercel \
 Maia-managed account root; Maia never reads or stores that credential. Model
 providers store one credential per provider in Maia's `auth.json`. On a server,
 Codex signs in with a device code and Claude Code with a link and a pasted
-code. A person approves vendor executables with `maia integration
-<codex|claude-code> plan` and `apply <plan-id>`. A gateway Connection lets
+code. A person approves vendor executables with `maia integration plan
+<codex|claude-code>` and `maia integration apply <codex|claude-code> --plan
+<plan-id>`. `maia connection capacity set` changes an account's session cap. A gateway Connection lets
 Claude Code and Codex Sessions use an AI gateway's models with its API key,
 which the CLI reads from stdin and never prints; a subscription proxy can
 breach provider terms, so prefer an API-key gateway.
@@ -164,28 +197,28 @@ also selects worker tools when either variable is present. Only Project-scoped `
 checks expiry and revocation on every call.
 
 ```sh
-maia session create <workspace-id> --role orchestrator
+maia session create --workspace <workspace-id> --role orchestrator
 maia project guard show <project-id>
-maia --json project guard preview <project-id> --expected-revision 0 \
+maia --json project guard set <project-id> --expected-revision 0 \
   --max-depth 2 --max-live-children 4 --max-messages-per-minute 60 \
-  --max-leases-per-session 8 |
-  jq -c '.result.result | {commandId, projectId, expectedRevision, limits, inputDigest, proof}' |
-  maia project guard confirm --input-stdin
+  --max-leases-per-session 8 --dry-run |
+  maia project guard set --confirm-stdin
 ```
 
 A person previews a Project's guards and confirms the preview within 30
-seconds; human preview text never shows the proof. The Node enforces the
+seconds (at a terminal, `project guard set` previews and asks y/N); human
+preview text never shows the proof. The Node enforces the
 guards when a Session creates a child, sends a message or leases a port. A
 full guard exits 75; the depth guard exits 70 until a person raises it.
 
 ## Emergency holds (source candidate)
 
 ```sh
-maia --json hold place-preview --input-stdin   # {commandId, reason, running, targets}
-maia --json hold place-confirm --input-stdin   # the same input plus inputDigest and proof
+# place.json: {commandId, reason, running, targets}
+maia --json hold place --input-stdin --dry-run < place.json | maia hold place --confirm-stdin
 maia hold list --state active
-maia --json hold release-preview --input-stdin # {commandId, holdId, expectedRevision}
-maia --json hold release-confirm --input-stdin
+# release.json: {commandId, holdId, expectedRevision}
+maia --json hold release --input-stdin --dry-run < release.json | maia hold release --confirm-stdin
 ```
 
 A hold names exact Projects or accounts, for example
@@ -198,9 +231,9 @@ or release a hold.
 ## External questions and recorded answers (source candidate)
 
 ```sh
-maia --json interaction create --input-stdin
-maia --json interaction list <project-id> <session-id> --status pending --limit 8
-maia --json interaction respond --input-stdin
+maia --json session interaction create --input-stdin
+maia --json session interaction list --session <session-id> --project <project-id> --status pending --limit 8
+maia --json session interaction respond --input-stdin
 ```
 
 A question or selection is attached to an idle Session and answered by a
@@ -213,8 +246,8 @@ reconcile with `maia receipt show`. See the
 
 Source-implemented candidate; many families are release-disabled, as
 `maia help --json` reports. Planned: `maia session attach` with live streaming
-(S12), `maia lock` (S16), `maia node add` for fleets
-(S14) and `maia update` (RL4). A team Workspace first-owner bootstrap is
+(S12), `maia lock` (S16), `maia node install` for fleets (S14) and
+`maia update` (RL4). A team Workspace first-owner bootstrap is
 designed, not implemented; see
 [team Workspaces and Control Nodes](../../docs/team-workspaces-and-control-nodes.md).
 
@@ -227,7 +260,7 @@ pnpm --filter @maiaos/cli typecheck
 pnpm --filter @maiaos/cli test
 ```
 
-The release entry is a standalone, tree-shaken executable with a 338 KiB hard
+The release entry is a standalone, tree-shaken executable with a 348 KiB hard
 ceiling; `src/bin/maia.test.ts` locks the packed contents and size. The
 package's library entry exports `makeCli` and `runCli`, which return an Effect
 of the exit code ([D-068](../../docs/decisions.md#d-068)); the `maia` binary

@@ -30,7 +30,7 @@ built so that path stays open; see [Direction](#direction-an-agent-hub).
 | Maia Node: SQLite state, authenticated loopback HTTP API, ordered events, receipts and restart recovery                                            | Implemented (source candidate) |
 | Worker Sessions for Claude Code (Agent SDK) and Codex (`codex app-server`), read-only in a Maia-created Git worktree                               | Implemented (source candidate) |
 | `maia login`: one sign-in for worker accounts and model providers; `session create --executor` picks the account with most usage left              | Implemented (source candidate) |
-| Fan-out and join: `session create`, `start`, `stop`, `resume`, `observe`; `turn send`, `wait`, `interrupt`                                         | Implemented (source candidate) |
+| Fan-out and join: `session create`, `start`, `stop`, `resume`, `observe`; `session turn send`, `wait`, `interrupt`                                 | Implemented (source candidate) |
 | `maia mcp`: coordinator tools generated from the protocol registry; the `maia` plugin and its `maia-orchestration` Skill for Claude Code and Codex | Implemented (source candidate) |
 | `maia agent`: Maia's own interactive coding agent on the official Pi SDK                                                                           | Implemented (source candidate) |
 | Native process hosts: macOS (cooperative) and Linux (cgroup v2 with Landlock and seccomp); Windows is unsupported in v1                            | Implemented (source candidate) |
@@ -89,12 +89,12 @@ In a second terminal, in the same worktree (`maia` runs the checkout around
 your working directory; `pnpm maia <args>` works without installing):
 
 ```sh
-maia status                          # the Node reports ready
+maia status                          # the Node reports ready (maia doctor checks more)
 maia login                           # lists worker accounts and model providers
 maia login claude                    # or: maia login codex
-maia integration claude-code plan    # a person approves the vendor executable
-maia integration claude-code apply <plan-id>   # same for: integration codex
-maia project add <path-to-repository>   # returns a projectId and a workspaceId
+maia integration plan claude-code    # a person approves the vendor executable
+maia integration apply claude-code --plan <plan-id>   # same for: codex
+maia project register <path-to-repository>   # returns a projectId and a workspaceId
 ```
 
 Maia never reads or stores the vendor credential: `maia login claude` and
@@ -148,12 +148,12 @@ reads the results; the
 The same loop works from a shell:
 
 ```sh
-maia --json session create <workspace-id> --executor claude-code --command-id create-1
+maia --json session create --workspace <workspace-id> --executor claude-code --command-id create-1
 maia --json session start <session-id> --expected-revision 1 --command-id start-1
 printf '%s' "Summarize this repository" |
-  maia --json turn send <session-id> --prompt-stdin --expected-revision <revision> --command-id send-1
-maia --json turn wait <turn-id> --timeout 600
-maia --json turn show <turn-id> --include-content
+  maia --json session turn send --session <session-id> --prompt-stdin --expected-revision <revision> --command-id send-1
+maia --json session turn wait <turn-id> --timeout 10m
+maia --json session turn show <turn-id> --include-content
 ```
 
 ### 5. Work in parallel worktrees

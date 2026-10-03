@@ -90,7 +90,7 @@ also points at a canary build.
   one account Connection; when the caller names only the executor kind, the
   Node picks the eligible account with the most usage left. At most 8 Sessions
   run at once on a Node; each account allows 2 by default (1–16, set with
-  `maia login <claude|codex> --max-sessions` or `maia connection limit`).
+  `maia login <claude|codex> --max-sessions` or `maia connection capacity set`).
 - **Accounts.** A Connection is a named Codex or Claude Code account, either a
   Maia-managed account root or the system default login. The vendor CLI keeps
   custody of the credential; Maia never reads it. Vendor usage-limit signals

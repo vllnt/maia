@@ -10,7 +10,7 @@ projects. That fixture is not the operator's live ADE, not the 12-project /
 54-worktree host dump, and not a sealed G2 or F1 artifact.
 
 `--execute` **consumes** a fixture manifest. It does not create
-repositories, call `maia project add`, or call `orca repo add`.
+repositories, call `maia project register`, or call `orca repo add`.
 
 ## What this fixture is
 
