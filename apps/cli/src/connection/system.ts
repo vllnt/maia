@@ -25,9 +25,6 @@ import {
 
 const SETUP_USAGE =
   "maia setup [--max-sessions <1..16>] [--yes] [--command-id <id>]";
-/** Nothing to use: setup found no installed CLI it can use. */
-const EXIT_UNAVAILABLE = 69;
-
 class SetupNodeError extends Data.TaggedError("SetupNodeError")<{
   readonly error: ProtocolError;
 }> {}
@@ -52,6 +49,34 @@ const write = (
     context.json ? `${JSON.stringify({ ok: true, result: output })}\n` : text,
   );
 };
+
+/**
+ * Paths name files on the Node's own machine: `--json` keeps them for a
+ * local caller and marks each `pathScope: "node-local"`, so a caller on
+ * another machine knows not to open them.
+ */
+const nodeLocal = <TValue extends { readonly path: string }>(
+  value: TValue,
+) => ({
+  ...value,
+  pathScope: "node-local" as const,
+});
+
+const markDetected = (detected: ConnectionDetectResult) => ({
+  ...detected,
+  executors: detected.executors.map((item) =>
+    item.binary.found ? { ...item, binary: nodeLocal(item.binary) } : item,
+  ),
+});
+
+const markPreview = (preview: ConnectionSystemPreviewResult) => ({
+  ...preview,
+  items: preview.items.map((item) =>
+    item.executable === undefined
+      ? item
+      : { ...item, executable: nodeLocal(item.executable) },
+  ),
+});
 
 const signIn = (item: DetectedExecutor): string => {
   if (item.endpoint !== undefined)
@@ -87,7 +112,7 @@ export const runConnectionDetect = (
     );
     write(
       context,
-      { command: "connection.detect", result: detected },
+      { command: "connection.detect", result: markDetected(detected) },
       detected.executors.map(detectedText).join(""),
     );
     return 0;
@@ -212,17 +237,38 @@ const preview = (
   );
 
 /** Shows a plan with nothing to confirm: done when a CLI is in use, unavailable otherwise. */
+/**
+ * A plan with nothing to confirm: done when a CLI is in use, otherwise a
+ * `resource_not_found` failure (exit 66) whose message lists why setup
+ * skipped each CLI, so the exit code and `ok` always agree.
+ */
 const settled = (
   context: CommandContext,
   plan: ConnectionSystemPreviewResult,
 ): number => {
-  const usable = plan.items.some((item) => item.reason === undefined);
-  write(
+  if (plan.items.some((item) => item.reason === undefined)) {
+    write(
+      context,
+      { command: "setup", result: { preview: markPreview(plan) } },
+      `${previewText(plan)}Already set up.\n`,
+    );
+    return 0;
+  }
+  if (!context.json) context.io.stdout(previewText(plan));
+  const reasons = plan.items
+    .map(
+      (item) =>
+        `${item.executor} ${SKIPPED.get(item.reason ?? "missing") ?? ""}`,
+    )
+    .join("; ");
+  return reportError(
+    {
+      code: "resource_not_found",
+      message: `No installed CLI is usable: ${reasons}.`,
+      retryable: false,
+    },
     context,
-    { command: "setup", result: { preview: plan } },
-    `${previewText(plan)}${usable ? "Already set up.\n" : ""}`,
   );
-  return usable ? 0 : EXIT_UNAVAILABLE;
 };
 
 /** `maia setup`: detect, show what Maia will use, confirm, then set it up. */
@@ -242,7 +288,7 @@ export const runSetupCommand = (
     const result = yield* confirm(context, plan, input.maxConcurrentSessions);
     write(
       context,
-      { command: "setup", result: { preview: plan, result } },
+      { command: "setup", result: { preview: markPreview(plan), result } },
       confirmedText(result),
     );
     return 0;

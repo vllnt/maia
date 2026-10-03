@@ -65,13 +65,14 @@ const previewOf = (codex: Record<string, unknown>) => ({
   method: "connection.system.preview",
   proof,
 });
+const codexExecutable = {
+  action: "approve",
+  path: "/Users/example/.local/bin/codex",
+  version: "0.160.0",
+} as const;
 const toCreate = previewOf({
   connection: { action: "create", maxConcurrentSessions: 6, name: "codex" },
-  executable: {
-    action: "approve",
-    path: "/Users/example/.local/bin/codex",
-    version: "0.160.0",
-  },
+  executable: codexExecutable,
 });
 const receipt = (method: string, target: { id: string; type: string }) => ({
   actorId: "actor_local_user",
@@ -189,7 +190,16 @@ void test("connection detect prints kinds, versions and hosts, never an account"
   assert.equal(await json.run(["--json", "connection", "detect"]), 0);
   assert.deepEqual(JSON.parse(json.out.join("")), {
     ok: true,
-    result: { command: "connection.detect", result: detected },
+    result: {
+      command: "connection.detect",
+      result: {
+        ...detected,
+        executors: detected.executors.map((item) => ({
+          ...item,
+          binary: { ...item.binary, pathScope: "node-local" },
+        })),
+      },
+    },
   });
 });
 
@@ -295,7 +305,19 @@ void test("setup without a person needs --yes and --json prints both results", a
     ok: true,
     result: {
       command: "setup",
-      result: { preview: toCreate, result: confirmed },
+      result: {
+        preview: {
+          ...toCreate,
+          items: [
+            toCreate.items[0],
+            {
+              ...toCreate.items[1],
+              executable: { ...codexExecutable, pathScope: "node-local" },
+            },
+          ],
+        },
+        result: confirmed,
+      },
     },
   });
 });
@@ -327,8 +349,33 @@ void test("setup with nothing to do confirms nothing", async () => {
       reason: "signed-out",
     }),
   });
-  assert.equal(await none.run(["setup", "--command-id", "command_setup"]), 69);
+  assert.equal(await none.run(["setup", "--command-id", "command_setup"]), 66);
   assert.match(none.out.join(""), /codex-cli: skipped, signed out/u);
+  assert.match(
+    none.errors.join(""),
+    /No installed CLI is usable: claude-code its custom endpoint lives in ~\/\.claude\/settings\.json, which Maia's Claude Sessions do not load; codex-cli signed out; sign in with the CLI itself first\./u,
+  );
+
+  const noneJson = fixture({
+    ["connection.system.preview"]: previewOf({
+      auth: "none",
+      reason: "signed-out",
+    }),
+  });
+  assert.equal(
+    await noneJson.run(["--json", "setup", "--command-id", "command_setup"]),
+    66,
+  );
+  assert.equal(noneJson.out.join(""), "");
+  assert.deepEqual(JSON.parse(noneJson.errors.join("")), {
+    error: {
+      code: "resource_not_found",
+      message:
+        "No installed CLI is usable: claude-code its custom endpoint lives in ~/.claude/settings.json, which Maia's Claude Sessions do not load; codex-cli signed out; sign in with the CLI itself first.",
+      retryable: false,
+    },
+    ok: false,
+  });
 });
 
 void test("setup reports a stale confirmation and bad input", async () => {

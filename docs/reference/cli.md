@@ -336,7 +336,10 @@ catalog itself is planned with R10
   `claude-system` or `codex-system`; `--max-sessions` sets its cap, default 2) and the executable it approves, asks (or takes `--yes`), then confirms
   that exact preview. Accounts and approvals that exist show as such; a
   skipped CLI says why. `--json` prints `{ preview, result }` and needs
-  `--yes`. Exit 69 means no installed CLI is usable.
+  `--yes`; with `--json`, `connection detect` and `setup` mark each binary
+  path `pathScope: "node-local"`, a path on the Node's machine. When no
+  installed CLI is usable, setup fails with `resource_not_found` (exit 66)
+  and names each CLI's reason.
 - `integration <codex|claude-code> plan` records the exact executable path,
   identity and SHA-256 that `apply` makes active. A changed binary fails closed
   until planned and applied again. For Claude Code, `plan` approves a
