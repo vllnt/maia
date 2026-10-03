@@ -207,8 +207,7 @@ describe("Codex app-server item adapter (recorded fixtures)", () => {
       { kind: "message", role: "user", text: "Say hello." },
       {
         kind: "error",
-        message:
-          '{"error":{"message":"The scripted model rejected the request.","type":"invalid_request_error"}}',
+        message: "Codex ended the turn as failed.",
         retrying: false,
       },
     ]);

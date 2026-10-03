@@ -10,8 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { it as effectIt } from "@effect/vitest";
 import type { Connection, Turn } from "@maiaos/protocol";
-import { Effect, Redacted, Schedule, Semaphore } from "effect";
+import { Deferred, Effect, Fiber, Redacted, Schedule, Semaphore } from "effect";
+import { constVoid } from "effect/Function";
+import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeApprovalService } from "../../approval/index.js";
@@ -84,7 +87,17 @@ process.stdin.on("data", (chunk) => {
       }
       if (mode === "ask-unseen-patch") send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, itemId: "call_unseen", startedAtMs: 1 } });
       if (mode === "ask-question") send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [{ header: "Database", id: "db", options: [{ description: "", label: "Postgres" }, { description: "", label: "SQLite" }], question: "Which one?" }] } });
-      if (mode === "limit") {
+      const fail = (error, willRetry) => send({ method: "error", params: { error, threadId: "thread_01", turnId: "turn_native", willRetry } });
+      if (mode === "unauthorized") {
+        const refused = { codexErrorInfo: "other", message: "unexpected status 401 Unauthorized: Incorrect API key provided: sk-test-1234" };
+        fail(refused, false);
+        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: refused, id: "turn_native", status: "failed" } } });
+      } else if (mode === "auth-retry") {
+        fail({ codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } }, message: "Reconnecting... 1/5" }, true);
+      } else if (mode === "reconnect") {
+        fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, true);
+        fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, true);
+      } else if (mode === "limit") {
         send({ method: "error", params: { error: { codexErrorInfo: "usageLimitExceeded", message: "limit" }, threadId: "thread_01", turnId: "turn_native", willRetry: false } });
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "failed" } } });
       } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-")) {
@@ -183,6 +196,23 @@ const noQueuedTurns: Turn[] = [];
 const observe = (
   conversation: Effect.Success<ReturnType<typeof openCodexConversation>>,
 ) => conversation.observe ?? Effect.die(new Error("Codex must be observable."));
+
+/** The error a turn failed with; a settled turn fails the test. */
+const failureOf = (run: ConversationPromptRun) =>
+  Effect.flip(
+    run.settled.pipe(
+      Effect.flatMap(() => Effect.die(new Error("The turn settled."))),
+    ),
+  );
+
+/** Waits until the fake app-server logged a request with this method. */
+const receivedMethods = (log: string) =>
+  received(log).then((messages) => messages.map((message) => message.method));
+
+const untilReceived = (log: string, method: string) =>
+  Effect.promise(() =>
+    expect.poll(() => receivedMethods(log)).toContain(method),
+  );
 
 /** Resolves to the failure code of a settled turn, or "settled" on success. */
 const settledCode = (run: ConversationPromptRun) =>
@@ -438,6 +468,42 @@ describe("Codex app-server Session conversation", () => {
     ]);
   });
 
+  it("fails a turn Codex refused with a reason that never repeats the provider's text", async () => {
+    const { value } = await withConversation("unauthorized", (conversation) =>
+      conversation
+        .prompt({
+          message: "work",
+          requestId: "codex.turn.401",
+          turnId: "turn_01",
+        })
+        .pipe(Effect.flatMap(failureOf)),
+    );
+    expect(value.failure).toEqual({
+      code: "authentication_failed",
+      message:
+        "The model provider rejected the credentials (HTTP 401). Check the Connection's sign-in or API key.",
+    });
+    expect(JSON.stringify(value.failure)).not.toContain("sk-");
+  });
+
+  it("fails at once and interrupts Codex when it retries a refused credential", async () => {
+    const { value } = await withConversation(
+      "auth-retry",
+      (conversation, harness) =>
+        conversation
+          .prompt({
+            message: "work",
+            requestId: "codex.turn.auth",
+            turnId: "turn_01",
+          })
+          .pipe(
+            Effect.flatMap(failureOf),
+            Effect.tap(() => untilReceived(harness.log, "turn/interrupt")),
+          ),
+    );
+    expect(value.failure?.code).toBe("authentication_failed");
+  });
+
   it("interrupts the native turn and declines vendor approval requests", async () => {
     const interrupted = await withConversation("interrupt", (conversation) =>
       conversation
@@ -688,6 +754,52 @@ const gatewaySetup = async (
     harness,
   };
 };
+
+describe("Codex reconnecting to an unreachable provider", () => {
+  effectIt.effect(
+    "fails the turn after a retry window with no progress and interrupts Codex",
+    () =>
+      Effect.gen(function* () {
+        const { dependencies, harness } = yield* Effect.promise(() =>
+          setup("reconnect"),
+        );
+        const retried = yield* Deferred.make<true>();
+        const conversation = yield* openCodexConversation({
+          activation: activation(harness.root),
+          dependencies,
+          items: {
+            itemCompleted: constVoid,
+            itemDelta: constVoid,
+            itemStarted: ({ item }) => {
+              if (item.kind === "error")
+                Deferred.doneUnsafe(retried, Effect.succeed(true));
+            },
+          },
+        });
+        const run = yield* conversation.prompt({
+          message: "work",
+          requestId: "codex.turn.reconnect",
+          turnId: "turn_01",
+        });
+        const settled = yield* Effect.forkChild(failureOf(run));
+        yield* Deferred.await(retried);
+        yield* TestClock.adjust("29 seconds");
+        const early = yield* Fiber.await(settled).pipe(
+          Effect.timeoutOption("0 millis"),
+        );
+        yield* TestClock.adjust("1 second");
+        const failure = yield* Fiber.join(settled);
+
+        expect(early._tag).toBe("None");
+        expect(failure.failure).toEqual({
+          code: "connection_failed",
+          message: "Codex could not reach the model provider.",
+        });
+        yield* untilReceived(harness.log, "turn/interrupt");
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+});
 
 describe("Codex Session on a gateway Connection", () => {
   let fake: FakeGateway | undefined;

@@ -8,6 +8,7 @@ import { Schema } from "effect";
 import type { SessionItemSink } from "../../session/stream/index.js";
 
 import type { CodexRpcRecord } from "./session-channel.js";
+import { codexErrorNotification } from "./session-protocol.js";
 
 const decodeWith =
   <TValue>(schema: Schema.Codec<TValue>) =>
@@ -316,6 +317,10 @@ export class CodexItemStream {
       this.sink.itemDelta({ key: delta.itemId, text: delta.delta });
   }
 
+  /**
+   * The provider's own text can echo a credential fragment, so the durable
+   * item carries Maia's words for the error instead.
+   */
   #error(parameters: unknown): void {
     const error = decodeError(parameters);
     if (error === undefined) return;
@@ -323,7 +328,11 @@ export class CodexItemStream {
     const key = `codex.error.${String(this.#errors)}`;
     const item: SessionItem = {
       kind: "error",
-      message: error.error.message,
+      message:
+        error.willRetry === true
+          ? "Codex is reconnecting to the model provider."
+          : (codexErrorNotification(parameters)?.failure.message ??
+            "Codex reported an error."),
       ...(error.willRetry === undefined ? {} : { retrying: error.willRetry }),
     };
     this.sink.itemStarted({ item, key });

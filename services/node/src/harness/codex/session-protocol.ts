@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 
 import {
+  type FailureDetail,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
@@ -23,8 +24,13 @@ const accountSchema = Schema.Struct({
 const threadSchema = Schema.Struct({
   thread: Schema.Struct({ id: Schema.String }),
 });
+const codexErrorSchema = Schema.Struct({
+  codexErrorInfo: Schema.optional(Schema.Unknown),
+  message: Schema.optional(Schema.String),
+});
 const turnSchema = Schema.Struct({
   turn: Schema.Struct({
+    error: Schema.optional(Schema.NullOr(codexErrorSchema)),
     id: Schema.String,
     status: Schema.Literals([
       "completed",
@@ -41,7 +47,8 @@ const itemSchema = Schema.Struct({
   }),
 });
 const errorSchema = Schema.Struct({
-  error: Schema.Struct({ codexErrorInfo: Schema.optional(Schema.Unknown) }),
+  error: codexErrorSchema,
+  willRetry: Schema.optional(Schema.Boolean),
 });
 const windowSchema = Schema.NullOr(
   Schema.Struct({
@@ -119,6 +126,139 @@ export const completedCodexItem = (parameters: unknown) =>
 export const isCodexUsageLimit = (parameters: unknown): boolean =>
   decodeWith(errorSchema)(parameters)?.error.codexErrorInfo ===
   "usageLimitExceeded";
+
+type CodexFailureCode =
+  | "authentication_failed"
+  | "connection_failed"
+  | "context_window_exceeded"
+  | "policy_refused"
+  | "provider_unavailable"
+  | "rate_limited"
+  | "request_rejected"
+  | "runtime_failed";
+
+type FailureWords = { readonly next?: string; readonly said: string };
+
+/** Each class's sentence, and what to do about it where Maia knows. */
+const failureMessages = new Map<CodexFailureCode, FailureWords>([
+  [
+    "authentication_failed",
+    {
+      next: "Check the Connection's sign-in or API key.",
+      said: "The model provider rejected the credentials",
+    },
+  ],
+  ["connection_failed", { said: "Codex could not reach the model provider" }],
+  [
+    "context_window_exceeded",
+    { said: "The conversation is longer than the model's context window" },
+  ],
+  [
+    "policy_refused",
+    { said: "The model provider refused the request under its usage policy" },
+  ],
+  ["provider_unavailable", { said: "The model provider is unavailable" }],
+  ["rate_limited", { said: "The model provider is limiting the request rate" }],
+  ["request_rejected", { said: "The model provider rejected the request" }],
+  ["runtime_failed", { said: "Codex ended the turn as failed" }],
+]);
+
+const unitFailureCodes: Readonly<Record<string, CodexFailureCode>> = {
+  badRequest: "request_rejected",
+  contextWindowExceeded: "context_window_exceeded",
+  cyberPolicy: "policy_refused",
+  internalServerError: "provider_unavailable",
+  misalignmentPolicyViolation: "policy_refused",
+  rateLimitExceeded: "rate_limited",
+  serverOverloaded: "provider_unavailable",
+  unauthorized: "authentication_failed",
+};
+
+const connectionVariants = new Set([
+  "httpConnectionFailed",
+  "responseStreamConnectionFailed",
+  "responseStreamDisconnected",
+  "responseTooManyFailedAttempts",
+]);
+
+const httpStatusSchema = Schema.Record(
+  Schema.String,
+  Schema.Struct({
+    httpStatusCode: Schema.optional(Schema.NullOr(Schema.Number)),
+  }),
+);
+
+const statusFailureCode = (status: number): CodexFailureCode | undefined => {
+  if (status === 401 || status === 403) return "authentication_failed";
+  if (status === 429) return "rate_limited";
+  return status >= 500 ? "provider_unavailable" : undefined;
+};
+
+/** `{ httpConnectionFailed: { httpStatusCode: 401 } }` and its kin. */
+const variantFailure = (info: unknown) => {
+  const variants = decodeWith(httpStatusSchema)(info);
+  const [name, detail] = Object.entries(variants ?? {})[0] ?? [];
+  if (name === undefined || !connectionVariants.has(name)) return;
+  const status = detail?.httpStatusCode ?? undefined;
+  return {
+    code:
+      (status === undefined ? undefined : statusFailureCode(status)) ??
+      ("connection_failed" as const),
+    status,
+  };
+};
+
+/** Codex names some provider refusals, such as a 401, in its text alone. */
+const statusInText = (message: string | undefined): number | undefined => {
+  const match = /\b(401|403|429)\b/u.exec(message ?? "");
+  return match === null ? undefined : Number(match[1]);
+};
+
+const classify = (error: typeof codexErrorSchema.Type) => {
+  const info = error.codexErrorInfo;
+  if (typeof info === "string" && unitFailureCodes[info] !== undefined)
+    return { code: unitFailureCodes[info], status: undefined };
+  const variant = variantFailure(info);
+  if (variant !== undefined) return variant;
+  const status = statusInText(error.message);
+  return {
+    code:
+      (status === undefined ? undefined : statusFailureCode(status)) ??
+      ("runtime_failed" as const),
+    status,
+  };
+};
+
+/**
+ * Why Codex failed a turn, in Maia's words: the class of the error and its
+ * HTTP status, never the provider's text, which can echo a key fragment.
+ */
+export const codexFailureDetail = (
+  error: null | typeof codexErrorSchema.Type | undefined,
+): FailureDetail => {
+  const { code, status } =
+    error === undefined || error === null
+      ? { code: "runtime_failed" as const, status: undefined }
+      : classify(error);
+  const { next, said } = failureMessages.get(code) ?? {
+    said: "Codex ended the turn as failed",
+  };
+  const httpStatus = status === undefined ? "" : ` (HTTP ${String(status)})`;
+  return {
+    code,
+    message: `${said}${httpStatus}.${next === undefined ? "" : ` ${next}`}`,
+  };
+};
+
+/** An `error` notification: whether Codex retries, and why it failed. */
+export const codexErrorNotification = (parameters: unknown) => {
+  const decoded = decodeWith(errorSchema)(parameters);
+  if (decoded === undefined) return;
+  return {
+    failure: codexFailureDetail(decoded.error),
+    willRetry: decoded.willRetry ?? false,
+  };
+};
 
 /** The latest reset among exhausted windows, from `account/rateLimits/read`. */
 export const codexLimitResetAt = (result: unknown): string | undefined => {
