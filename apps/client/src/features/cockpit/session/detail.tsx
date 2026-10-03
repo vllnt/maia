@@ -9,7 +9,6 @@ import {
 import type {
   CockpitClient,
   LifecycleAction,
-  SessionRuntime,
 } from "@maiaos/client-core/cockpit";
 import {
   projectConversation,
@@ -42,11 +41,6 @@ export type SessionDetailControls = {
   readonly wait: () => void;
 };
 
-const runtimeLine = (runtime?: SessionRuntime): string =>
-  runtime === undefined
-    ? "no live runtime"
-    : `${runtime.runtime} ${runtime.health}`;
-
 const join = (parts: readonly (string | undefined)[]) =>
   parts.filter((part) => part !== undefined && part !== "").join(" · ");
 
@@ -59,17 +53,13 @@ function StateBadge({ state }: { readonly state?: SessionViewState }) {
   );
 }
 
-/** Title, Project, executor, model, account, time, tokens and identity. */
+/** Title, Project, agent, model, account, turns, time and tokens. */
 function Summary({
   projectName,
-  runtime,
-  sessionId,
   state,
   summary,
 }: {
   readonly projectName: string;
-  readonly runtime?: SessionRuntime;
-  readonly sessionId: string;
   readonly state?: SessionViewState;
   readonly summary: SessionSummary;
 }) {
@@ -88,20 +78,14 @@ function Summary({
       </Text>
       <Text color="$mutedForeground" fontSize="$meta">
         {join([
-          summary.elapsed === undefined
-            ? undefined
-            : `${summary.elapsed} elapsed`,
-          summary.tokens === undefined ? undefined : `${summary.tokens} tokens`,
           `${String(summary.turns)} ${summary.turns === 1 ? "turn" : "turns"}`,
-          runtimeLine(runtime),
+          summary.elapsed,
+          summary.tokens === undefined ? undefined : `${summary.tokens} tokens`,
         ])}
-      </Text>
-      <Text color="$mutedForeground" fontSize="$meta" userSelect="text">
-        {`${sessionId} · revision ${state?.session?.revision ?? "…"}`}
       </Text>
       {state?.error === undefined ? undefined : (
         <Text color="$errorForeground" fontSize="$meta" role="alert">
-          {`Read failed (${state.error})`}
+          Couldn’t refresh. Showing the last known state.
         </Text>
       )}
     </View>
@@ -113,8 +97,8 @@ type Props = {
   readonly client: CockpitClient;
   readonly composerSurface: string;
   /**
-   * Back to the list, with the Project title. A page whose shell header
-   * owns back and the title omits it; the state badge stays either way.
+   * Back to the list, with the Project title and state. A page whose shell
+   * header owns back, the title and the state badge omits it.
    */
   readonly onBack?: () => void;
   readonly onControls: (controls?: SessionDetailControls) => void;
@@ -122,7 +106,6 @@ type Props = {
   readonly projectName: string;
   /** The Session revision the cockpit holds; a newer one rereads the view. */
   readonly revision?: string;
-  readonly runtime?: SessionRuntime;
   readonly sessionId: string;
   /** Wide panels put the summary beside the conversation. */
   readonly wide: boolean;
@@ -223,8 +206,7 @@ function Body({
  * confirmation dialogs reach its actions through `onControls`.
  */
 export function SessionDetail(props: Props) {
-  const { composerSurface, onBack, projectName, runtime, sessionId, wide } =
-    props;
+  const { composerSurface, onBack, projectName, sessionId, wide } = props;
   const { actions, cancelInterrupt, heading, interrupt, state } =
     useDetailView(props);
   const { available, conversation, summary } = useProjections(state);
@@ -237,9 +219,7 @@ export function SessionDetail(props: Props) {
       role="region"
       {...semanticLabelProps(`Session ${sessionId}`)}
     >
-      {onBack === undefined ? (
-        <StateBadge {...known} />
-      ) : (
+      {onBack === undefined ? undefined : (
         <ViewHeader
           headingLevel={2}
           headingRef={heading}
@@ -261,13 +241,7 @@ export function SessionDetail(props: Props) {
         }
         wide={wide}
       >
-        <Summary
-          projectName={projectName}
-          {...(runtime === undefined ? {} : { runtime })}
-          sessionId={sessionId}
-          {...known}
-          summary={summary}
-        />
+        <Summary projectName={projectName} {...known} summary={summary} />
         <SessionActions actions={actions} available={available} {...known} />
         <ChangesPanel {...known} />
       </Body>
@@ -299,10 +273,15 @@ function InterruptConfirm({
     state.notice.reason === "outcome_unknown";
   return (
     <ConfirmAction
-      action={retry ? "Retry interrupt" : "Interrupt turn"}
-      detail={`Interrupt ${request.turnId} at revision ${request.expectedRevision} (command ${request.commandId}). The turn settles as interrupted.${retry ? " The last attempt has an unknown outcome; this repeats the same command." : ""}`}
+      action="Interrupt"
+      detail={
+        retry
+          ? "Not sure the last interrupt went through. Interrupt again to retry safely."
+          : "The agent stops working on the current message."
+      }
       onCancel={onCancel}
       onConfirm={onConfirm}
+      title="Interrupt the reply?"
     />
   );
 }

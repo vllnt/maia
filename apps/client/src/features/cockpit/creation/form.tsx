@@ -76,7 +76,7 @@ function ProjectPicker({
       <InputField
         {...semanticLabelProps("Find a Project")}
         onChangeText={setFilter}
-        placeholder="Type to find a Project"
+        placeholder="Find a Project"
         value={filter}
       />
       <View flexDirection="row" flexWrap="wrap" gap="$space1">
@@ -133,7 +133,7 @@ function ExecutorPicker({
   } = fields;
   return (
     <View gap="$space1">
-      <Label>Executor</Label>
+      <Label>Agent and account</Label>
       <View flexDirection="row" flexWrap="wrap" gap="$space1">
         {EXECUTOR_KINDS.map((kind) => (
           <Button
@@ -153,13 +153,6 @@ function ExecutorPicker({
   );
 }
 
-const accountLabel = (
-  connection: NonNullable<CreationChoices["connections"]>[number],
-) =>
-  connection.executor === "gateway"
-    ? `${connection.name} (gateway, ${connection.state})`
-    : `${connection.name} (${connection.state}, max ${String(connection.maxConcurrentSessions)})`;
-
 function AccountPicker({
   choices,
   fields,
@@ -173,7 +166,7 @@ function AccountPicker({
   const accounts = connectionsFor(choices.connections ?? [], fields.executor);
   return (
     <View gap="$space1">
-      <Label>Account or gateway (Connection)</Label>
+      <Label>Account</Label>
       <View flexDirection="row" flexWrap="wrap" gap="$space1">
         <Button
           onPress={() => {
@@ -183,7 +176,7 @@ function AccountPicker({
           size="compact"
           variant={connectionId === undefined ? "primary" : "secondary"}
         >
-          Node picks
+          Auto
         </Button>
         {accounts.map((connection) => (
           <Button
@@ -200,7 +193,7 @@ function AccountPicker({
               connectionId === connection.connectionId ? "primary" : "secondary"
             }
           >
-            {accountLabel(connection)}
+            {connection.name}
           </Button>
         ))}
       </View>
@@ -219,11 +212,7 @@ function ModelField({
   readonly onChange: (fields: CreationFields) => void;
 }) {
   if (!acceptsModel(choices.connections ?? [], fields.connectionId))
-    return (
-      <Text color="$mutedForeground" fontSize="$caption">
-        Model: account default
-      </Text>
-    );
+    return null;
   return (
     <View gap="$space1">
       <Label>Model</Label>
@@ -280,8 +269,7 @@ export function CreationForm({
   readonly mode: "bulk" | "single";
   readonly onChange: (fields: CreationFields) => void;
 }) {
-  const textLabel =
-    mode === "bulk" ? "Tasks, one per line" : "First message (optional)";
+  const textLabel = mode === "bulk" ? "Tasks, one per line" : "Task";
   return (
     <View gap="$space3">
       <NodeLine />
@@ -310,7 +298,7 @@ export function CreationForm({
           placeholder={
             mode === "bulk"
               ? "Fix the flaky login test\nUpdate the API docs"
-              : "What should this Session do?"
+              : "What should it do?"
           }
           value={fields.text}
         />

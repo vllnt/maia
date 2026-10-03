@@ -7,12 +7,7 @@ import type {
 } from "@maiaos/client-core/session-view";
 import { Text, View } from "@tamagui/core";
 
-import {
-  Badge,
-  type BadgeTone,
-  Heading,
-  ScrollSurface,
-} from "../../../ui/atoms";
+import { Badge, type BadgeTone, ScrollSurface } from "../../../ui/atoms";
 import { codeLabel } from "../lists";
 
 import { MessageText, MonoBlock } from "./message-text";
@@ -62,10 +57,18 @@ const shown = ({ text, truncated }: SessionViewItem) =>
 const itemState = ({ status }: SessionViewItem) =>
   status === "open" ? "running" : status;
 
-/** A badge for what differs from a plain finish; none otherwise. */
+const NOTABLE = new Set([
+  "declined",
+  "failed",
+  "incomplete",
+  "interrupted",
+  "outcome-unknown",
+]);
+
+/** A badge for an item that did not finish plainly; none otherwise. */
 const unusual = (entry: SessionViewItem) => {
   const state = itemState(entry);
-  return state === "completed" ? {} : { status: state };
+  return NOTABLE.has(state) ? { status: state } : {};
 };
 
 type ItemOf<TKind extends SessionViewItem["item"]["kind"]> = Extract<
@@ -210,7 +213,10 @@ function TurnEntry({
         <Item agent={agent} entry={entry} key={entry.itemId} />
       ))}
       {turn.items.length === 0 ? (
-        <Entry author={agent} status={turn.status}>
+        <Entry
+          author={agent}
+          {...(NOTABLE.has(turn.status) ? { status: turn.status } : {})}
+        >
           <MessageText
             muted={turn.responseText === undefined}
             text={turn.responseText ?? turn.failureReason ?? "No reply yet."}
@@ -302,9 +308,9 @@ export function Conversation({
 }) {
   const body = (
     <>
-      {loading ? <Text role="status">Loading Session…</Text> : undefined}
+      {loading ? <Text role="status">Loading…</Text> : undefined}
       {!loading && turns.length === 0 ? (
-        <Text color="$mutedForeground">No turns yet.</Text>
+        <Text color="$mutedForeground">No messages yet.</Text>
       ) : undefined}
       {turns.map((turn) => (
         <TurnEntry agent={agent} key={turn.turnId} turn={turn} />
@@ -325,15 +331,7 @@ export function Conversation({
       role="region"
     >
       <View alignItems="center" flexDirection="row" gap="$space2">
-        <Heading
-          color="$foreground"
-          flex={1}
-          fontSize="$body"
-          fontWeight="600"
-          level={3}
-        >
-          Conversation
-        </Heading>
+        <View flex={1} />
         <LiveLine {...(live === undefined ? {} : { live })} />
       </View>
       {scroll ? <FollowingScroll>{body}</FollowingScroll> : body}

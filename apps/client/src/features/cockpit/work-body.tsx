@@ -72,7 +72,6 @@ function Detail({
   readonly sessionId: string;
 }) {
   const session = state.index.sessions.get(sessionId);
-  const runtime = state.runtimes.get(sessionId);
   return (
     <SessionDetail
       {...(attach === undefined ? {} : { attach })}
@@ -93,7 +92,6 @@ function Detail({
         state.index.projects.get(session?.projectId ?? "")?.name ?? "Session"
       }
       {...(session === undefined ? {} : { revision: session.revision })}
-      {...(runtime === undefined ? {} : { runtime })}
       sessionId={sessionId}
       wide={wide}
     />

@@ -137,8 +137,10 @@ test("@desktop the Session streams every item kind, reattaches after a resync an
   await expect(
     summary.getByRole("heading", { name: "Fix the failing test" }),
   ).toBeVisible();
-  await expect(summary.getByText(/Codex CLI · account-0/u)).toBeVisible();
-  await expect(summary.getByText(/4\.2k tokens · 1 turn/u)).toBeVisible();
+  await expect(summary.getByText(/Codex · account-0/u)).toBeVisible();
+  await expect(
+    summary.getByText(/^1 turn · .+ · 4\.2k tokens$/u),
+  ).toBeVisible();
   const changes = detail.getByRole("region", { name: "Changes" });
   await expect(
     changes.getByText("maia/session_4_0 · 2 files · +128 −42"),
@@ -196,13 +198,11 @@ test("@desktop the Session streams every item kind, reattaches after a resync an
   await expect(page.locator('img[src="x"]')).toHaveCount(0);
 
   await detail.getByRole("button", { exact: true, name: "Interrupt" }).click();
-  const confirm = page.getByRole("dialog", { name: "Interrupt turn" });
+  const confirm = page.getByRole("dialog", { name: "Interrupt the reply?" });
   await expect(
-    confirm.getByText(/^Interrupt turn_live at revision 1 \(command command_/u),
+    confirm.getByText("The agent stops working on the current message."),
   ).toBeVisible();
-  await confirm
-    .getByRole("button", { exact: true, name: "Interrupt turn" })
-    .click();
+  await confirm.getByRole("button", { exact: true, name: "Interrupt" }).click();
   await expect(conversation.getByText("Turn interrupted")).toBeVisible();
   const afterInterrupt = await calls(page);
   const interrupts = afterInterrupt.filter(
@@ -236,36 +236,28 @@ test("@desktop archive keeps the branch, then resume runs the Session again", as
     detail.getByRole("button", { exact: true, name: "Resume" }),
   ).toHaveCount(0);
   await detail.getByRole("button", { exact: true, name: "Archive" }).click();
-  const confirm = page.getByRole("dialog", { name: "Archive Session" });
+  const confirm = page.getByRole("dialog", { name: "Archive Session?" });
   await expect(
     confirm.getByText(
       new RegExp(
-        `^Archive ${STREAMING} in Project 4 at revision 3 \\(command command_[0-9a-f]+\\)\\.`,
+        "^Project 4 · Codex stops; its work is committed to its branch",
         "u",
       ),
     ),
   ).toBeVisible();
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-archive-confirm.png` });
-  await confirm
-    .getByRole("button", { exact: true, name: "Archive Session" })
-    .click();
-  await expect(
-    work(page).getByText(
-      new RegExp(`^Archived ${STREAMING} \\(receipt receipt_command_`, "u"),
-    ),
-  ).toBeVisible();
+  await confirm.getByRole("button", { exact: true, name: "Archive" }).click();
+  await expect(work(page).getByText(/^Archived\.$/u)).toBeVisible();
   await expect(detail.getByText("Stopped", { exact: true })).toBeVisible();
   await expect(
     detail.getByRole("button", { exact: true, name: "Archive" }),
   ).toHaveCount(0);
   await detail.getByRole("button", { exact: true, name: "Resume" }).click();
   await page
-    .getByRole("dialog", { name: "Resume Session" })
-    .getByRole("button", { exact: true, name: "Resume Session" })
+    .getByRole("dialog", { name: "Resume Session?" })
+    .getByRole("button", { exact: true, name: "Resume" })
     .click();
-  await expect(
-    work(page).getByText(new RegExp(`^Resumed ${STREAMING} \\(receipt`, "u")),
-  ).toBeVisible();
+  await expect(work(page).getByText("Resumed.")).toBeVisible();
   const afterResume = await calls(page);
   const lifecycle = afterResume
     .filter((call) =>
@@ -293,24 +285,21 @@ test("@desktop New Session picks the executor, a gateway model and a base branch
     .getByRole("button", { name: "Claude Code · 1 account, 1 gateway" })
     .click();
   await sheet.getByRole("button", { exact: true, name: "Project 1" }).click();
-  await sheet.getByRole("button", { name: /^account-1 \(enabled/u }).click();
-  await expect(sheet.getByText("Model: account default")).toBeVisible();
+  await sheet.getByRole("button", { exact: true, name: "account-1" }).click();
   await sheet
-    .getByRole("button", { name: "team-gateway (gateway, enabled)" })
+    .getByRole("button", { exact: true, name: "team-gateway" })
     .click();
   await sheet.getByRole("textbox", { name: "Model" }).fill("claude-sonnet-5");
   await sheet.getByRole("textbox", { name: "Base branch" }).fill("main");
-  await sheet
-    .getByRole("textbox", { name: "First message (optional)" })
-    .fill("Review the parser");
+  await sheet.getByRole("textbox", { name: "Task" }).fill("Review the parser");
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-new-session.png` });
   await sheet.getByRole("button", { exact: true, name: "Preview" }).click();
   await Promise.all(
     [
-      "Executor: Claude Code",
-      "Account: team-gateway (connection_gateway)",
+      "Agent: Claude Code",
+      "Account: team-gateway",
       "Model: claude-sonnet-5",
-      "Worktree: one per Session, from main",
+      "Worktree: from main",
     ].map((line) =>
       expect(sheet.getByText(line, { exact: true })).toBeVisible(),
     ),

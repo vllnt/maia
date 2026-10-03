@@ -23,12 +23,14 @@ type Props = {
   readonly ui: CockpitUiState;
 };
 
+/** "<Project> · <Agent>": what a person recognizes, never an ID. */
 const describe = (state: CockpitState, sessionId: string) => {
   const session = state.index.sessions.get(sessionId);
   const project =
-    state.index.projects.get(session?.projectId ?? "")?.name ??
-    "an unknown Project";
-  return `${sessionId} in ${project}`;
+    state.index.projects.get(session?.projectId ?? "")?.name ?? "Session";
+  const agent = session?.executor?.kind;
+  if (agent === undefined) return project;
+  return `${project} · ${agent === "claude-code" ? "Claude Code" : "Codex"}`;
 };
 
 /** The one open overlay: launcher, help, creation or a lifecycle confirmation. */

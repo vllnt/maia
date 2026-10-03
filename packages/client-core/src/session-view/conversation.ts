@@ -130,7 +130,7 @@ export type SessionSummary = {
 
 const EXECUTOR_LABELS = new Map([
   ["claude-code", "Claude Code"],
-  ["codex-cli", "Codex CLI"],
+  ["codex-cli", "Codex"],
 ]);
 
 /** The first line of the first prompt, as a title; at most 80 characters. */

@@ -110,7 +110,7 @@ void test("the summary names the executor, account, model, time and tokens", () 
     {
       connection: "work account",
       elapsed: "8m 3s",
-      executor: "Codex CLI",
+      executor: "Codex",
       model: "gpt-5",
       title: "Fix the failing test",
       tokens: "1.2k",

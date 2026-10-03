@@ -22,42 +22,45 @@ type Phase =
     }
   | { readonly kind: "running"; readonly request: LifecycleRequest };
 
-/** What each action does, its button and its past tense. */
+/** Each action's button, its question, what happens and its notices. */
 const COPY: Readonly<
   Record<
     LifecycleAction,
-    { readonly button: string; readonly done: string; readonly effect: string }
+    {
+      readonly button: string;
+      readonly done: string;
+      readonly effect: string;
+      readonly title: string;
+    }
   >
 > = {
   archive: {
-    button: "Archive Session",
-    done: "Archived",
-    effect: "Stops it and commits its work to its kept branch.",
+    button: "Archive",
+    done: "Archived.",
+    effect: "stops; its work is committed to its branch, which is kept.",
+    title: "Archive Session?",
   },
   resume: {
-    button: "Resume Session",
-    done: "Resumed",
-    effect: "Starts it again on its thread.",
+    button: "Resume",
+    done: "Resumed.",
+    effect: "starts again.",
+    title: "Resume Session?",
   },
   stop: {
-    button: "Stop Session",
-    done: "Stopped",
-    effect:
-      "Queued turns fail, a running turn settles with an unknown outcome, and the Session can resume later.",
+    button: "Stop",
+    done: "Stopped.",
+    effect: "stops. Queued messages are dropped; you can resume it later.",
+    title: "Stop Session?",
   },
 };
 
-const refusal = (
-  action: LifecycleAction,
-  sessionId: string,
-  error: CockpitError,
-) => `The Node did not ${action} ${sessionId} (${error.code ?? error.reason}).`;
+const refusal = (action: LifecycleAction, error: CockpitError) =>
+  `Couldn’t ${action} (${error.code ?? error.reason}).`;
 
 const detail = (action: LifecycleAction, target: string, phase: Phase) => {
-  if (phase.kind === "preparing") return `Preparing to ${action} ${target}…`;
-  const { kind, request } = phase;
-  const unknown = kind === "ready" && phase.unknown;
-  return `${codeLabel(action)} ${target} at revision ${request.expectedRevision} (command ${request.commandId}). ${COPY[action].effect}${unknown ? " The last attempt has an unknown outcome; this repeats the same command." : ""}`;
+  if (phase.kind === "ready" && phase.unknown)
+    return `Not sure the last ${action} went through. ${codeLabel(action)} again to retry safely.`;
+  return `${target} ${COPY[action].effect}`;
 };
 
 /** Prepares the request when the dialog opens; a refusal closes it. */
@@ -118,7 +121,7 @@ export function LifecycleConfirm({
     action,
     cockpit,
     onRefused: (error) => {
-      onNotice(refusal(action, sessionId, error));
+      onNotice(refusal(action, error));
       onClose();
     },
     sessionId,
@@ -140,20 +143,20 @@ export function LifecycleConfirm({
         }
         onNotice(
           Result.isSuccess(result)
-            ? `${COPY[action].done} ${sessionId} (receipt ${result.success.receipt.receiptId}).`
-            : refusal(action, sessionId, result.failure),
+            ? COPY[action].done
+            : refusal(action, result.failure),
         );
         onClose();
       },
     });
   };
-  const unknown = phase.kind === "ready" && phase.unknown;
   return (
     <ConfirmAction
-      action={unknown ? `Retry ${action}` : COPY[action].button}
+      action={COPY[action].button}
       detail={detail(action, target, phase)}
       onCancel={onClose}
       onConfirm={confirm}
+      title={COPY[action].title}
     />
   );
 }

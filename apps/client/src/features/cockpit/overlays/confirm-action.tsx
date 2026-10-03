@@ -10,16 +10,19 @@ export function ConfirmAction({
   detail,
   onCancel,
   onConfirm,
+  title = action,
 }: {
   readonly action: string;
   readonly detail: string;
   readonly onCancel: () => void;
   readonly onConfirm: () => void;
+  /** The dialog's question; the action's label by default. */
+  readonly title?: string;
 }) {
   return (
-    <OverlayFrame label={action} onClose={onCancel} width={440}>
+    <OverlayFrame label={title} onClose={onCancel} width={440}>
       <Text color="$foreground" fontSize="$body" fontWeight="600">
-        {action}
+        {title}
       </Text>
       <Text color="$mutedForeground" fontSize="$bodySmall" userSelect="text">
         {detail}

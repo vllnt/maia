@@ -47,7 +47,7 @@ export function PreviewList({
         fontWeight="600"
         role="status"
       >
-        {`${String(preview.items.length)} Sessions will be created (preview ${preview.digest})`}
+        {`${String(preview.items.length)} ${preview.items.length === 1 ? "Session" : "Sessions"} to create`}
       </Text>
       {preview.warnings.map((warning) => (
         <Text
