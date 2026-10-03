@@ -50,8 +50,12 @@ const inspectionFailure =
           "Fix its permissions or remove it from the Node's PATH",
         );
 
+/** macOS volumes ignore case and Unicode form by default, so `WorkTree` is `worktree`. */
+const folded = (path: string): string =>
+  process.platform === "darwin" ? path.normalize("NFC").toLowerCase() : path;
+
 const outside = (root: string, path: string): boolean => {
-  const part = relative(root, path);
+  const part = relative(folded(root), folded(path));
   return part === ".." || part.startsWith("../") || isAbsolute(part);
 };
 
@@ -119,19 +123,23 @@ const creatable = (trust: Trust, parent: string) =>
 
 /**
  * Who other than the Node's owner could rename or replace `hop`. In a sticky
- * world-writable directory such as /tmp, the entry's owner alone can; a
- * link's owner is unknown, so it fails closed.
+ * world-writable directory such as /tmp, the directory's and the entry's
+ * owners alone can, so it holds when the Node's user or root owns the
+ * directory and the Node's user owns the entry; a link's owner is unknown,
+ * so it fails closed.
  */
 const replacer = (trust: Trust, hop: Hop) =>
   Effect.gen(function* () {
     const parent = dirname(hop.path);
     if (workerWritable(trust, parent)) return "worker";
     const files = yield* FileSystem.FileSystem;
-    const { mode } = yield* files.stat(parent);
+    const { mode, uid } = yield* files.stat(parent);
     if ((mode & 0o002) === 0) return "none";
-    return (mode & 0o1000) === 0 || !Option.contains(hop.owner, trust.user)
-      ? "other"
-      : "none";
+    const held =
+      (mode & 0o1000) !== 0 &&
+      Option.contains(hop.owner, trust.user) &&
+      (Option.contains(uid, trust.user) || Option.contains(uid, 0));
+    return held ? "none" : "other";
   });
 
 /** Who could replace an entry on the way: the worker, another user or none. */
@@ -179,16 +187,18 @@ const trustedInterpreter = (directory: string, trust: Trust) =>
       );
   }).pipe(Effect.mapError(inspectionFailure(join(directory, "node"))));
 
-/** A PATH entry Maia keeps, or skips because it cannot supply a binary. */
+/**
+ * A PATH entry Maia keeps, or skips because it cannot supply a binary:
+ * absent, blocked (unsearchable or looping) or redirectable by another user.
+ */
 type Entry = {
   readonly kept: Option.Option<string>;
-  /** Skipped though it may hold the CLI: unsearchable, looping or redirectable. */
-  readonly untrusted: boolean;
+  readonly skipped: "absent" | "blocked" | "none" | "redirectable";
 };
 
-const skipped = (untrusted: boolean): Entry => ({
+const skipped = (reason: Entry["skipped"]): Entry => ({
   kept: Option.none(),
-  untrusted,
+  skipped: reason,
 });
 
 /** An existing PATH entry: refused when anyone but the owner can write it. */
@@ -204,7 +214,7 @@ const existingEntry = (directory: string, path: string, trust: Trust) =>
       );
     const files = yield* FileSystem.FileSystem;
     const info = yield* files.stat(path);
-    if (info.type !== "Directory") return skipped(false);
+    if (info.type !== "Directory") return skipped("absent");
     if ((info.mode & 0o002) !== 0)
       return yield* Effect.fail(
         refused(
@@ -214,7 +224,7 @@ const existingEntry = (directory: string, path: string, trust: Trust) =>
         ),
       );
     yield* trustedInterpreter(path, trust);
-    return { kept: Option.some(path), untrusted: false };
+    return { kept: Option.some(path), skipped: "none" } as const;
   });
 
 /**
@@ -236,7 +246,7 @@ const trustedEntry = (directory: string, trust: Trust) =>
           FROM_PATH,
         ),
       );
-    if (replacing === "other") return skipped(true);
+    if (replacing === "other") return skipped("redirectable");
     if (location.state === "found")
       return yield* existingEntry(directory, location.path, trust);
     if (yield* creatable(trust, location.parent))
@@ -249,7 +259,7 @@ const trustedEntry = (directory: string, trust: Trust) =>
           FROM_PATH,
         ),
       );
-    return skipped(location.state === "blocked");
+    return skipped(location.state);
   }).pipe(Effect.mapError(inspectionFailure(directory)));
 
 /** Maia checks every entry, even one that does not yet contain maia or node. */
@@ -270,45 +280,44 @@ const trustedDirectories = Effect.fn("WorkerMcp.trustedDirectories")(function* (
     ),
   );
   // An unknown user ID matches no owner, so sticky directories fail closed.
-  const trust: Trust = { roots, user: process.getuid?.() ?? -1 };
+  const trust: Trust = { roots, user: process.geteuid?.() ?? -1 };
   const entries = yield* Effect.forEach(directories, (directory) =>
-    trustedEntry(directory, trust),
+    Effect.map(trustedEntry(directory, trust), (entry) => ({
+      ...entry,
+      directory,
+    })),
   );
-  return {
-    directories: entries.flatMap(({ kept }) => Option.toArray(kept)),
-    trust,
-    untrusted: directories.filter((_, index) => entries[index]?.untrusted),
-  };
+  return { entries, trust };
 });
 
 type Found = Extract<Location, { readonly state: "found" }>;
 type Search = {
-  readonly found: Option.Option<Found>;
-  /** PATH entries skipped though they may hold the CLI. */
-  readonly untrusted: readonly string[];
+  /** `maia` files Maia could not search: behind a loop or no permission. */
+  readonly blocked: readonly string[];
+  readonly found: Option.Option<{ readonly directory: string } & Found>;
 };
 
 /** The first `maia` file on the checked PATH. */
 const firstMaia = (
   directories: readonly string[],
-  untrusted: readonly string[],
+  blocked: readonly string[],
 ): Effect.Effect<Search, NodeRuntimeError, FileSystem.FileSystem> => {
   const [directory, ...rest] = directories;
   if (directory === undefined)
-    return Effect.succeed({ found: Option.none(), untrusted });
+    return Effect.succeed({ blocked, found: Option.none() });
   const file = join(directory, "maia");
   return Effect.gen(function* () {
     const location = yield* locate(file);
     if (location.state !== "found")
       return yield* firstMaia(
         rest,
-        location.state === "blocked" ? [...untrusted, directory] : untrusted,
+        location.state === "blocked" ? [...blocked, file] : blocked,
       );
     const files = yield* FileSystem.FileSystem;
     const info = yield* files.stat(location.path);
     return info.type === "File"
-      ? { found: Option.some(location), untrusted }
-      : yield* firstMaia(rest, untrusted);
+      ? { blocked, found: Option.some({ ...location, directory }) }
+      : yield* firstMaia(rest, blocked);
   }).pipe(Effect.mapError(inspectionFailure(file)));
 };
 
@@ -319,31 +328,75 @@ const replaceableFile = (trust: Trust, found: Found) =>
     return yield* worldWritable(found.path);
   }).pipe(Effect.mapError(inspectionFailure(found.path)));
 
+type Checked = { readonly directory: string } & Entry;
+
+/** Entries Maia could not use ahead of `directory`, so an operator sees what PATH lost. */
+const bypassed = (entries: readonly Checked[], directory: string) =>
+  entries
+    .slice(
+      0,
+      entries.findIndex(({ kept }) => Option.contains(kept, directory)),
+    )
+    .filter(
+      ({ skipped: reason }) =>
+        reason === "blocked" || reason === "redirectable",
+    )
+    .map(({ directory: entry }) => entry);
+
+/** Leads with the install hint and names the first entry Maia could not search. */
+const noMaia = (entries: readonly Checked[], search: Search) => {
+  const blocked = [
+    ...entries
+      .filter(({ skipped: reason }) => reason === "blocked")
+      .map(({ directory }) => directory),
+    ...search.blocked,
+  ][0];
+  return makeNodeRuntimeError(
+    "configuration_invalid",
+    `Worker MCP found no maia on the Node's PATH; install the Maia CLI into a PATH directory ${RESTART}.${blocked === undefined ? "" : ` It cannot search ${blocked}.`}`,
+  );
+};
+
+/** Logs PATH entries a later one replaced: their paths, never the environment. */
+const logBypassed = (
+  entries: readonly Checked[],
+  search: Search,
+  found: { readonly directory: string; readonly path: string },
+) => {
+  const skippedEntries = [
+    ...bypassed(entries, found.directory),
+    ...search.blocked,
+  ];
+  return skippedEntries.length === 0
+    ? Effect.void
+    : Effect.logWarning(
+        "maia.node.worker_mcp_path_entries_skipped",
+        new Map<string, unknown>([
+          ["command", found.path],
+          ["skipped", skippedEntries],
+        ]),
+      );
+};
+
 const resolveCommand = Effect.fn("WorkerMcp.resolveCommand")(function* (
   input: LaunchInput,
 ) {
-  const { directories, trust, untrusted } = yield* trustedDirectories(input);
-  const search = yield* firstMaia(directories, untrusted);
-  const skippedEntry = search.untrusted[0];
+  const { entries, trust } = yield* trustedDirectories(input);
+  const directories = entries.flatMap(({ kept }) => Option.toArray(kept));
+  const search = yield* firstMaia(directories, []);
   if (Option.isNone(search.found))
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "configuration_invalid",
-        skippedEntry === undefined
-          ? `Worker MCP found no maia on the Node's PATH; install the Maia CLI into a PATH directory ${RESTART}.`
-          : `Worker MCP found no maia on the Node's PATH and skipped ${skippedEntry}, which it cannot search or another user could redirect; fix it or install the Maia CLI elsewhere ${RESTART}.`,
-      ),
-    );
-  const command = search.found.value.path;
-  if (yield* replaceableFile(trust, search.found.value))
+    return yield* Effect.fail(noMaia(entries, search));
+  const found = search.found.value;
+  if (yield* replaceableFile(trust, found))
     return yield* Effect.fail(
       refused(
         "a maia the coding Session or another user can write",
-        command,
+        found.path,
         "Install the Maia CLI in a directory only its owner can write",
       ),
     );
-  return { command, directories };
+  yield* logBypassed(entries, search, found);
+  return { command: found.path, directories };
 });
 
 /**

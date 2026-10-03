@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Effect, FileSystem, type Scope } from "effect";
+import { Effect, FileSystem, Logger, type Scope } from "effect";
 import { expect } from "vitest";
 
 import { prepareWorkerMcp } from "./launch.js";
@@ -316,8 +316,22 @@ it.effect(
     ),
 );
 
+/** Runs `effect`, collecting the messages it logs. */
+const logged = <TValue, TError, TRequirements>(
+  effect: Effect.Effect<TValue, TError, TRequirements>,
+) => {
+  const messages: unknown[] = [];
+  const logger = Logger.make(({ message }) => {
+    messages.push(message);
+  });
+  return effect.pipe(
+    Effect.map((value) => ({ messages, value })),
+    Effect.provide(Logger.layer([logger])),
+  );
+};
+
 it.effect(
-  "skips PATH entries another user could redirect and refuses ones the worker could",
+  "skips PATH entries another user could redirect, logs them, and refuses ones the worker could",
   () =>
     withFiles(
       Effect.gen(function* () {
@@ -330,12 +344,23 @@ it.effect(
         });
         yield* files.symlink(bin, join(shared, "link"));
         yield* files.chmod(shared, 0o777);
-        const resolved = yield* launch(
-          `${packaged}:${join(shared, "link")}:${bin}`,
+        const { messages, value } = yield* logged(
+          launch(`${packaged}:${join(shared, "link")}:${bin}`),
         );
-        expect(resolved.args.slice(3, 5)).toEqual([bin, join(bin, "maia")]);
+        expect(value.args.slice(3, 5)).toEqual([bin, join(bin, "maia")]);
+        expect(messages).toEqual([
+          [
+            "maia.node.worker_mcp_path_entries_skipped",
+            new Map<string, unknown>([
+              ["command", join(bin, "maia")],
+              ["skipped", [packaged, join(shared, "link")]],
+            ]),
+          ],
+        ]);
+        // A redirectable entry is not an error to name: the hint leads.
         const message = yield* refusal(join(shared, "link"));
-        expect(message).toContain(`skipped ${join(shared, "link")}`);
+        expect(message).toContain("install the Maia CLI");
+        expect(message).not.toContain(join(shared, "link"));
         // In a sticky directory such as /tmp, the owner's own entries hold.
         yield* files.chmod(shared, 0o1777);
         expect((yield* launch(`${packaged}:${bin}`)).args.slice(3, 5)).toEqual([
@@ -343,8 +368,8 @@ it.effect(
           join(packaged, "maia"),
         ]);
         // A link's owner is unknown, so a link there still does not.
-        expect(yield* refusal(join(shared, "link"))).toContain(
-          `skipped ${join(shared, "link")}`,
+        expect((yield* launch(`${join(shared, "link")}:${bin}`)).args[3]).toBe(
+          bin,
         );
         // The worker could repoint a middle hop: refused, not skipped.
         const via = join(root, "via");
@@ -358,6 +383,77 @@ it.effect(
 );
 
 it.effect(
+  "trusts the owner's entries in a root-owned sticky directory and refuses a node linked there",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, commandOf, files, refusal, root } = yield* layout;
+        // The system's own /tmp: sticky, world-writable and owned by root.
+        const owned = yield* files.makeTempDirectoryScoped({
+          directory: "/tmp",
+          prefix: "maia-mcp-sticky-",
+        });
+        yield* files.writeFileString(join(owned, "maia"), "#!/bin/sh\n", {
+          mode: 0o700,
+        });
+        yield* files.writeFileString(join(owned, "node"), "#!/bin/sh\n", {
+          mode: 0o700,
+        });
+        expect(yield* commandOf(owned)).toMatch(/\/maia$/u);
+        const shared = join(root, "shared");
+        yield* files.makeDirectory(shared);
+        yield* files.chmod(shared, 0o1777);
+        yield* files.symlink(join(owned, "node"), join(shared, "node"));
+        yield* files.symlink(join(shared, "node"), join(bin, "node"));
+        expect(yield* refusal(bin)).toContain(join(bin, "node"));
+      }),
+    ),
+);
+
+it.effect(
+  "follows .. after an absolute or relative link from the link's target",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, files, launch, refusal, root, worktree } = yield* layout;
+        yield* files.makeDirectory(join(worktree, "sub"));
+        yield* files.symlink(join(worktree, "sub"), join(root, "absolute"));
+        yield* files.symlink("worktree/sub", join(root, "relative"));
+        // Lexically these are the root; exec lands in the worktree.
+        yield* Effect.forEach(["absolute", "relative"], (name) =>
+          Effect.gen(function* () {
+            const entry = `${join(root, name)}/..`;
+            expect(yield* refusal(`${entry}:${bin}`)).toContain(entry);
+          }),
+        );
+        yield* files.makeDirectory(join(bin, "sub"));
+        yield* files.symlink(join(bin, "sub"), join(root, "into-bin"));
+        const resolved = yield* launch(`${join(root, "into-bin")}/..`);
+        expect(resolved.args.slice(3, 5)).toEqual([bin, join(bin, "maia")]);
+      }),
+    ),
+);
+
+it.effect.skipIf(process.platform !== "darwin")(
+  "refuses a worktree path spelled in another case on a case-insensitive volume",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, files, refusal, root, worktree } = yield* layout;
+        yield* files.makeDirectory(join(worktree, "bin"));
+        yield* files.writeFileString(
+          join(worktree, "bin", "maia"),
+          "#!/bin/sh\n",
+          { mode: 0o700 },
+        );
+        const changed = join(root, "WORKTREE", "bin");
+        expect(yield* files.exists(changed)).toBe(true);
+        expect(yield* refusal(`${changed}:${bin}`)).toContain(changed);
+      }),
+    ),
+);
+
+it.effect.skipIf(process.getuid?.() === 0)(
   "skips unsearchable and looping PATH entries unless someone else could replace them",
   () =>
     withFiles(
@@ -366,14 +462,16 @@ it.effect(
           yield* layout;
         const locked = join(root, "locked");
         const loop = join(root, "loop-a");
+        const loopy = join(root, "loopy");
         const unsearchable = join(root, "unsearchable");
         const workerLocked = join(temporaryDirectory, "locked");
         yield* Effect.forEach(
-          [join(locked, "bin"), unsearchable, join(workerLocked, "bin")],
+          [join(locked, "bin"), loopy, unsearchable, join(workerLocked, "bin")],
           (path) => files.makeDirectory(path, { recursive: true }),
         );
         yield* files.symlink(join(root, "loop-b"), loop);
         yield* files.symlink(loop, join(root, "loop-b"));
+        yield* files.symlink(join(loopy, "maia"), join(loopy, "maia"));
         yield* Effect.forEach([locked, workerLocked], (path) =>
           files.chmod(path, 0o000),
         );
@@ -385,18 +483,33 @@ it.effect(
           ).pipe(Effect.ignore),
         );
         const resolved = yield* launch(
-          [join(locked, "bin"), locked, loop, join(loop, "bin"), bin].join(":"),
+          [
+            join(locked, "bin"),
+            locked,
+            loop,
+            join(loop, "bin"),
+            loopy,
+            bin,
+          ].join(":"),
         );
         expect(resolved.args.slice(3, 5)).toEqual([
-          `${locked}:${bin}`,
+          `${locked}:${loopy}:${bin}`,
           join(bin, "maia"),
         ]);
-        yield* Effect.forEach([join(locked, "bin"), locked, loop], (path) =>
-          Effect.gen(function* () {
-            const message = yield* refusal(path);
-            expect(message).toContain(`no maia on the Node's PATH`);
-            expect(message).toContain(`skipped ${path}`);
-          }),
+        // The install hint leads; the first entry Maia could not search follows.
+        yield* Effect.forEach(
+          [
+            [join(locked, "bin"), join(locked, "bin")],
+            [locked, join(locked, "maia")],
+            [loop, loop],
+            [loopy, join(loopy, "maia")],
+          ] as const,
+          ([path, named]) =>
+            Effect.gen(function* () {
+              const message = yield* refusal(path);
+              expect(message).toMatch(/^Worker MCP found no maia/u);
+              expect(message).toContain(`It cannot search ${named}.`);
+            }),
         );
         expect(yield* refusal(`${join(workerLocked, "bin")}:${bin}`)).toContain(
           join(workerLocked, "bin"),

@@ -211,13 +211,17 @@ filesystem and network restrictions unchanged.
   the worker could redirect, and a `maia` or `node` that is world-writable or
   that the worker or another user could replace anywhere on its way. Every
   hop's directory and every ancestor counts: a world-writable one makes its
-  entry replaceable unless it is sticky, like `/tmp`, and the Node's user owns
-  the entry ([decision](../decisions.md#d-104)). An entry another user could
+  entry replaceable unless it is sticky, like `/tmp`, the Node's user or root
+  owns it and the Node's user owns the entry
+  ([decision](../decisions.md#d-104)). On macOS, worker paths match in any
+  letter case. An entry another user could
   redirect is skipped and left out of the pinned PATH; stock macOS reaches
   `/System/Cryptexes/App/usr/bin` that way. Group-writable directories stay
   trusted, since package managers such as Homebrew install into them; their
   group is inside the trust boundary. Each refusal names the PATH entry or
-  file and the fix, and the no-maia error names the first skipped entry. A fixed `/bin/sh`
+  file and the fix. The no-maia error leads with the install hint and names
+  the first entry it could not search; skipped entries ahead of the resolved
+  `maia` are logged as a warning. A fixed `/bin/sh`
   command changes to `/`, sets PATH to the canonical directories it checked,
   so the CLI's env-node shebang searches only those whatever PATH the vendor
   passes on, and executes the resolved CLI with `mcp --worker`; this also

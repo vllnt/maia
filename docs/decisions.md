@@ -2353,15 +2353,20 @@ coordinator`, and the Node admits the coordinator tool operations and
   each `maia` and `node` in it, one link hop at a time and checks every entry
   passed: each hop's directory and every ancestor of the result up to `/`.
   An entry is replaceable when the worker can write its directory, or when
-  the directory is world-writable, unless it is sticky and the Node's user
-  owns the entry; a link's owner is unknown, so a link there is replaceable.
+  the directory is world-writable, unless it is sticky, the Node's effective
+  user or root owns it and the Node's user owns the entry; a link's owner is
+  unknown, so a link there is replaceable. On macOS the worker's checkout and
+  temporary directory match in any letter case and Unicode form, as the
+  default volume does.
   A PATH entry the worker could redirect refuses launch; one another user
   could redirect is skipped and left out of the pinned PATH. A selected
   `maia`, or a `node` in a kept entry, refuses when anything on its way is
   replaceable or the file itself is world-writable. An entry the Node cannot
   search, or a link loop, is skipped like a missing entry unless someone else
-  could create or replace it, and the no-maia error names the first skipped
-  entry. Group-writable directories stay trusted.
+  could create or replace it. The no-maia error leads with the install hint
+  and names the first entry or `maia` link Maia could not search; when a
+  later entry supplies `maia`, a warning log lists the entries skipped ahead
+  of it. Group-writable directories stay trusted.
 - **Why:** a world-writable file, a middle link hop or a world-writable
   parent let another user swap the CLI or interpreter while the old checks
   passed, and a single unreadable entry or link loop refused every coding
@@ -2372,7 +2377,9 @@ coordinator`, and the Node admits the coordinator tool operations and
   Integrity Protection guards with flags stat cannot see. A skipped entry
   supplies nothing, so skipping keeps the guarantee. Reading file flags or
   link owners would need a native probe.
-- **Consequences:** the pinned PATH omits such system entries. A `maia` or
+- **Consequences:** the pinned PATH omits such system entries; where one
+  precedes the CLI, as Cryptexes does on stock macOS, each launch logs that
+  warning. A `maia` or
   `node` reached through a link in a sticky directory such as `/tmp` refuses
   even when the Node's user owns the link.
 - **Links:** [D-095](#d-095),
