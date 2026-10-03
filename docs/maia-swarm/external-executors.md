@@ -200,7 +200,9 @@ reaches the Node only with its own credential, never the operator's bearer.
   bearer.
 - `session.list` without `projectId` uses the Project resolved by the Node
   from the Session's Workspace. The scope is applied before SQLite pagination,
-  including state and attention filters. An explicit different Project fails
+  including state and attention filters. Without `afterCursor` and `limit`
+  a list returns the first page of 20 Sessions, so a worker may call
+  `session_list` with `{}`. An explicit different Project fails
   `role_denied`; an unavailable credential or Project scope never falls back
   to a whole-Node list. Humans and external coordinators retain their current
   list behavior; coordinator Project grants are a separate follow-up

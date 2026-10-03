@@ -155,6 +155,7 @@
     "DEFAULT_RECEIPT_LIST_PAGE_SIZE": "value",
     "DEFAULT_SESSION_GUARD_LIMITS": "value",
     "DEFAULT_SESSION_INBOX_CHECK_LIMIT": "value",
+    "DEFAULT_SESSION_LIST_PAGE_SIZE": "value",
     "DEFAULT_SESSION_STALL_AFTER_SECONDS": "value",
     "DetectedExecutor": "type",
     "detectedExecutorSchema": "value",

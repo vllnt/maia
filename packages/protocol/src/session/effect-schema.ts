@@ -62,7 +62,8 @@ const mailboxBodyEffectSchema = mailboxTextEffectSchema(
 
 const revisionEffectSchema = aggregateRevisionEffectSchema;
 
-const pageSizeEffectSchema = Schema.Int.check(
+/** 1 to 100 items. */
+export const pageSizeEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1),
   Schema.isLessThanOrEqualTo(MAX_PAGE_SIZE),
 );
@@ -306,14 +307,15 @@ export const sessionSpawnParametersEffectSchema = Schema.Struct({
 
 /**
  * One page of Sessions in creation order: of one Project, or of the whole
- * Node without `projectId`; without `afterCursor` the first page. `states`
- * keeps Sessions in those states; `attention` keeps Sessions the Node
- * reports an attention value for.
+ * Node without `projectId`; without `afterCursor` the first page and without
+ * `limit` `DEFAULT_SESSION_LIST_PAGE_SIZE` Sessions. `states` keeps Sessions
+ * in those states; `attention` keeps Sessions the Node reports an attention
+ * value for.
  */
 export const sessionListParametersEffectSchema = Schema.Struct({
   afterCursor: Schema.optional(revisionEffectSchema),
   attention: Schema.optional(Schema.Boolean),
-  limit: pageSizeEffectSchema,
+  limit: Schema.optional(pageSizeEffectSchema),
   projectId: Schema.optional(protocolIdentifierEffectSchema),
   states: Schema.optional(
     Schema.Array(sessionStateEffectSchema).check(

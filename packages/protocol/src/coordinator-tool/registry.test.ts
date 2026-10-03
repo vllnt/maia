@@ -6,6 +6,7 @@ import {
   LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
 } from "../local-node/index.js";
+import { DEFAULT_SESSION_LIST_PAGE_SIZE } from "../session/index.js";
 import { SESSION_ROLE_OPERATIONS } from "../session-guard/index.js";
 
 import {
@@ -85,7 +86,7 @@ describe("coordinator tool registry", () => {
       "workspace.list",
     ].forEach((operation) => {
       const tool = tools.find((item) => item.operation === operation);
-      expect(tool?.inputSchema.required).not.toContain("afterCursor");
+      expect(tool?.inputSchema.required ?? []).not.toContain("afterCursor");
       expect(tool?.description).toContain("First page: omit afterCursor");
     });
   });
@@ -132,11 +133,17 @@ describe("worker MCP projection", () => {
     );
     expect(tools.map(({ name }) => name)).not.toContain("session_create");
     expect(tools.map(({ name }) => name)).not.toContain("approval_respond");
-    expect(tools.find(({ name }) => name === "session_list")).toMatchObject({
+    const sessionList = tools.find(({ name }) => name === "session_list");
+    expect(sessionList).toMatchObject({
       description: expect.stringContaining("this worker's Project only"),
       operation: "session.list",
       readOnly: true,
     });
+    // A worker may list its Project's Sessions with no arguments at all.
+    expect(sessionList?.inputSchema.required ?? []).toEqual([]);
+    expect(sessionList?.description).toContain(
+      `limit defaults to ${String(DEFAULT_SESSION_LIST_PAGE_SIZE)}`,
+    );
     tools.forEach((tool) => {
       expect(tool.inputSchema.type).toBe("object");
       expect(tool.inputSchema.additionalProperties).toBe(false);

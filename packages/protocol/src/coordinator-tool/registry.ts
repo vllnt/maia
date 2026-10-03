@@ -1,4 +1,5 @@
 import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
+import { DEFAULT_SESSION_LIST_PAGE_SIZE } from "../session/index.js";
 import { SESSION_ROLE_OPERATIONS } from "../session-guard/index.js";
 
 import {
@@ -87,8 +88,7 @@ const COORDINATOR_TOOLS = [
     readOnly: true,
   },
   {
-    description:
-      "List Sessions with state, revision and attention: one Project, or the whole Node without projectId; filter by states or attention: true. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.",
+    description: `List Sessions with state, revision and attention: one Project, or the whole Node without projectId; filter by states or attention: true. First page: omit afterCursor; next page: afterCursor set to the result nextCursor. limit defaults to ${String(DEFAULT_SESSION_LIST_PAGE_SIZE)}.`,
     operation: "session.list",
     readOnly: true,
   },
@@ -321,8 +321,7 @@ export const workerToolDefinitions = (): readonly WorkerToolDefinition[] => {
     return operation === "session.list"
       ? {
           ...tool,
-          description:
-            'List Sessions in this worker\'s Project only. First page: afterCursor "0"; next page: nextCursor.',
+          description: `List Sessions in this worker's Project only. First page: omit afterCursor; next page: afterCursor set to the result nextCursor. limit defaults to ${String(DEFAULT_SESSION_LIST_PAGE_SIZE)}.`,
         }
       : tool;
   });

@@ -5,6 +5,7 @@ import {
   protocolIdentifierEffectSchema,
 } from "../envelope/effect-schema.js";
 import {
+  pageSizeEffectSchema,
   sessionListParametersEffectSchema,
   sessionListResultEffectSchema,
   sessionObservationEffectSchema,
@@ -89,7 +90,11 @@ const runtimeObservations = Schema.Struct({
 });
 export const presentationSessionListParametersEffectSchema = Schema.Struct({
   ...binding,
-  page: sessionListParametersEffectSchema,
+  // A view bounds its rows, so its page always names a size.
+  page: Schema.Struct({
+    ...sessionListParametersEffectSchema.fields,
+    limit: pageSizeEffectSchema,
+  }),
 }).check(
   Schema.makeFilter(
     (value) =>

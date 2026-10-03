@@ -696,7 +696,7 @@ it.effect(
         const mcp = yield* start(environment);
         const firstPage = { afterCursor: "0", limit: 10 };
         yield* Effect.forEach(
-          [firstPage, { ...firstPage, projectId: fixture.projectId }],
+          [{}, firstPage, { ...firstPage, projectId: fixture.projectId }],
           (parameters) =>
             Effect.gen(function* () {
               expect(yield* mcp.call("session_list", parameters)).toMatchObject(

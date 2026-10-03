@@ -478,6 +478,7 @@ describe("session.list protocol", () => {
     [
       { afterCursor: "0", limit: 50, projectId: "project_alpha" },
       { afterCursor: "0", limit: 50 },
+      {},
       {
         afterCursor: "12",
         attention: true,
@@ -496,6 +497,8 @@ describe("session.list protocol", () => {
       { afterCursor: "0", limit: 50, states: [] },
       { afterCursor: "0", limit: 50, states: ["sleeping"] },
       { afterCursor: "0", attention: "yes", limit: 50 },
+      { limit: 0 },
+      { limit: 101 },
     ].forEach((parameters) => {
       expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
         false,

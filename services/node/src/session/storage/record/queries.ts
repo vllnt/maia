@@ -1,6 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 import {
+  DEFAULT_SESSION_LIST_PAGE_SIZE,
   type SessionListParameters,
   sessionListParametersSchema,
   type SessionListResult,
@@ -90,6 +91,7 @@ export const listSessions = (
   context?: SessionListAttentionContext,
 ): SessionListResult => {
   const parameters = sessionListParametersSchema.parse(rawParameters);
+  const limit = parameters.limit ?? DEFAULT_SESSION_LIST_PAGE_SIZE;
   const clauses = listClauses(parameters, context);
   const rows = statementWithBigInts(
     database,
@@ -97,14 +99,14 @@ export const listSessions = (
      WHERE ${clauses.map((clause) => clause.sql).join(" AND ")}
      ORDER BY sessions.sequence LIMIT ?`,
   )
-    .all(...clauses.flatMap((clause) => clause.values), parameters.limit + 1)
+    .all(...clauses.flatMap((clause) => clause.values), limit + 1)
     .map(decodeSessionRow);
-  const visible = rows.slice(0, parameters.limit);
+  const visible = rows.slice(0, limit);
   const last = visible.at(-1);
   return sessionListResultSchema.parse({
     items: visible.map((row) => projectStoredSession(sessionFromRow(row))),
     method: "session.list",
-    ...(rows.length > parameters.limit && last !== undefined
+    ...(rows.length > limit && last !== undefined
       ? { nextCursor: last.sequence.toString() }
       : {}),
   });

@@ -3,6 +3,8 @@ export const MAX_SESSION_MESSAGE_BODY_BYTES = 4096;
 export const MAX_SESSION_MESSAGE_SUBJECT_BYTES = 128;
 export const MAX_SESSION_MAILBOX_CONTENT_BYTES = 1024 * 1024;
 export const DEFAULT_SESSION_INBOX_CHECK_LIMIT = 8;
+/** The page size of a Session list that does not ask for one. */
+export const DEFAULT_SESSION_LIST_PAGE_SIZE = 20;
 export const MAX_SESSION_INBOX_CHECK_LIMIT = 16;
 export const MAX_SESSION_INBOX_CHECK_RESULT_BYTES = 64 * 1024;
 export const MAX_SESSION_OBSERVE_IDS = 32;
