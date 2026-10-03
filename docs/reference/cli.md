@@ -536,7 +536,9 @@ set` changes an account's `--max-sessions`.
   that exact preview. `--dry-run` only previews and `--confirm-stdin` confirms
   a preview piped back; the Node's preview repeats the `--max-sessions` it was
   given, so the piped confirmation carries it. Accounts and approvals that
-  exist show as such, with their Session cap; a skipped CLI says why. `--json` prints `{ preview, result }` and needs
+  exist show as such, with their Session cap; an existing account keeps
+  that cap when `--max-sessions` differs, and a `note` (`notes` in `--json`)
+  names `connection capacity set` to change it; a skipped CLI says why. `--json` prints `{ preview, result }` and needs
   `--yes`; with `--json`, `connection detect` and `setup` mark each binary
   path `pathScope: "node-local"`, a path on the Node's machine. When no
   installed CLI is usable, setup fails with `resource_not_found` (exit 66)

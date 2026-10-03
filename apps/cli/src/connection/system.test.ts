@@ -456,6 +456,108 @@ void test("setup --dry-run prints the Node's preview, cap included, for --confir
   ]);
 });
 
+const existingCapped = (cap: number, executable: Record<string, unknown>) =>
+  previewOf({
+    connection: {
+      action: "existing",
+      connectionId: "connection_codex",
+      maxConcurrentSessions: cap,
+      name: "codex",
+    },
+    executable,
+  });
+const approved = {
+  action: "existing",
+  path: "/Users/example/.local/bin/codex",
+};
+
+const runCapped = (argv: readonly string[], cap = 2) => {
+  const done = fixture({
+    ["connection.system.preview"]: existingCapped(cap, approved),
+  });
+  return done
+    .run([...argv, "--command-id", "command_setup"])
+    .then((code) => ({ code, out: done.out.join("") }));
+};
+
+void test("setup --max-sessions tells how an existing account keeps its cap", async () => {
+  const note =
+    "existing account codex keeps Sessions<=2, not 4; use 'maia connection capacity set codex --max-sessions 4 --expected-revision <revision>' to change it.";
+  const text = await runCapped(["setup", "--max-sessions", "4"]);
+  assert.equal(text.code, 0);
+  assert.match(text.out, /use account codex \(2 Sessions\)/u);
+  assert.ok(text.out.includes(`  note: ${note}\n`));
+  assert.ok(text.out.includes("Already set up."));
+  const same = await runCapped(["setup", "--max-sessions", "4"], 4);
+  assert.equal(same.out.includes("note:"), false);
+  const unasked = await runCapped(["setup"]);
+  assert.equal(unasked.out.includes("note:"), false);
+  const json = await runCapped(["--json", "setup", "--max-sessions", "4"]);
+  assert.deepEqual(
+    (
+      JSON.parse(json.out) as {
+        readonly result: {
+          readonly result: { readonly preview: { readonly notes: unknown } };
+        };
+      }
+    ).result.result.preview.notes,
+    [note],
+  );
+});
+
+void test("a dry-run preview with notes still confirms through --confirm-stdin", async () => {
+  const previewed = fixture({
+    ["connection.system.preview"]: existingCapped(2, codexExecutable),
+  });
+  assert.equal(
+    await previewed.run([
+      "--json",
+      "setup",
+      "--dry-run",
+      "--max-sessions",
+      "4",
+      "--command-id",
+      "command_setup",
+    ]),
+    0,
+  );
+  const printed = previewed.out.join("");
+  assert.match(printed, /"notes":\["existing account codex keeps Sessions<=2/u);
+  const piping = fixture({ ["connection.system.confirm"]: confirmed });
+  const written: string[] = [];
+  const io: CliIo = {
+    stderr: (text) => {
+      written.push(text);
+    },
+    stdin: () => Effect.succeed(printed),
+    stdout: (text) => {
+      written.push(text);
+    },
+  };
+  const cli = makeCli(
+    scriptedDependencies(
+      scriptedConnector(
+        scriptedConnection(
+          scriptedTransport(
+            () => ({ ok: true, result: confirmed }),
+            piping.requests,
+          ),
+        ),
+      ),
+    ),
+  );
+  assert.equal(
+    await Effect.runPromise(cli(["setup", "--confirm-stdin"], "0.0.0", io)),
+    0,
+  );
+  assert.deepEqual(piping.requests, [
+    {
+      method: "connection.system.confirm",
+      parameters: { commandId: "command_setup", inputDigest: digest, proof },
+    },
+  ]);
+});
+
 void test("setup reports a stale confirmation and bad input", async () => {
   const stale = fixture({ ["connection.system.preview"]: toCreate });
   assert.notEqual(

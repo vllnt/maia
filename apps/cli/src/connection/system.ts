@@ -76,7 +76,12 @@ const markDetected = (detected: ConnectionDetectResult) => ({
   ),
 });
 
-const markPreview = (preview: ConnectionSystemPreviewResult) => ({
+/** The Node's preview and what the CLI adds: notes on a requested cap it cannot apply. */
+type SetupPlan = ConnectionSystemPreviewResult & {
+  readonly notes?: readonly string[];
+};
+
+const markPreview = (preview: SetupPlan) => ({
   ...preview,
   items: preview.items.map((item) =>
     item.executable === undefined
@@ -170,8 +175,29 @@ const itemText = (item: SetupItem): string => {
 const hasWork = (item: SetupItem): boolean =>
   item.connection?.action === "create" || item.executable?.action === "approve";
 
-const previewText = (preview: ConnectionSystemPreviewResult): string =>
-  `Maia uses the installed CLIs as they are, with your own login and config:\n${preview.items.map(itemText).join("")}`;
+const previewText = (preview: SetupPlan): string =>
+  `Maia uses the installed CLIs as they are, with your own login and config:\n${preview.items.map(itemText).join("")}${(preview.notes ?? []).map((note) => `  note: ${note}\n`).join("")}`;
+
+/**
+ * `--max-sessions` sizes an account setup creates. An existing account keeps
+ * its cap, which `connection capacity set` changes, so say so.
+ */
+const withCapacityNotes = (
+  plan: ConnectionSystemPreviewResult,
+  requested: number | undefined,
+): SetupPlan => {
+  const notes = plan.items.flatMap(({ connection, reason }) =>
+    requested === undefined ||
+    reason !== undefined ||
+    connection?.action !== "existing" ||
+    connection.maxConcurrentSessions === requested
+      ? []
+      : [
+          `existing account ${connection.name} keeps Sessions<=${String(connection.maxConcurrentSessions)}, not ${String(requested)}; use 'maia connection capacity set ${connection.name} --max-sessions ${String(requested)} --expected-revision <revision>' to change it.`,
+        ],
+  );
+  return notes.length === 0 ? plan : { ...plan, notes };
+};
 
 const confirmedText = (result: ConnectionSystemConfirmResult): string =>
   result.items
@@ -200,7 +226,7 @@ const confirm = (context: CommandContext, preview: object) =>
     const parameters = yield* confirmParameters(
       connectionSystemConfirmParametersSchema,
       preview,
-      ["items"],
+      ["items", "notes"],
     );
     return yield* required(
       context.dependencies.confirmSystemConnections?.(parameters),
@@ -219,6 +245,10 @@ const preview = (
           ? {}
           : { maxConcurrentSessions: input.maxConcurrentSessions }),
       }),
+    ).pipe(
+      Effect.map((plan) =>
+        withCapacityNotes(plan, input.maxConcurrentSessions),
+      ),
     ),
   );
 
@@ -227,10 +257,7 @@ const preview = (
  * `resource_not_found` failure (exit 66) whose message lists why setup
  * skipped each CLI, so the exit code and `ok` always agree.
  */
-const settled = (
-  context: CommandContext,
-  plan: ConnectionSystemPreviewResult,
-): number => {
+const settled = (context: CommandContext, plan: SetupPlan): number => {
   if (plan.items.some((item) => item.reason === undefined)) {
     write(
       context,
@@ -256,7 +283,7 @@ const settled = (
 const writeConfirmed = (
   context: CommandContext,
   result: ConnectionSystemConfirmResult,
-  plan?: ConnectionSystemPreviewResult,
+  plan?: SetupPlan,
 ): number => {
   write(
     context,
@@ -272,10 +299,7 @@ const writeConfirmed = (
   return 0;
 };
 
-const writeDryRun = (
-  context: CommandContext,
-  plan: ConnectionSystemPreviewResult,
-): number => {
+const writeDryRun = (context: CommandContext, plan: SetupPlan): number => {
   write(
     context,
     { command: "connection.system.preview", result: markPreview(plan) },
