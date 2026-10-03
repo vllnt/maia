@@ -1,4 +1,5 @@
 import {
+  type CommandReceipt,
   MAX_TURN_INPUT_BYTES,
   type SessionCreateParameters,
   type SessionStartParameters,
@@ -76,12 +77,26 @@ export type SessionCreationStage =
 export type SessionCreationOperation =
   "session.create" | "session.show" | "session.start" | "turn.send";
 
+/** The Node's receipt of each step that committed, by step. */
+export type SessionCreationReceipts = {
+  readonly create?: CommandReceipt;
+  readonly send?: CommandReceipt;
+  readonly start?: CommandReceipt;
+};
+
 export type SessionCreationOutcome = {
-  /** Why the item stopped; `operationId` names the step that failed. */
+  /**
+   * Why the item stopped; `operationId` names the step that failed and
+   * `commandId` its command, when that step is a mutation: the ID to
+   * reconcile with `receipt.get` after an unknown outcome.
+   */
   readonly error?: MaiaError & {
+    readonly commandId?: string;
     readonly operationId: SessionCreationOperation;
   };
   readonly index: number;
+  /** Every mutation that committed ends in a receipt; a retry keeps them. */
+  readonly receipts: SessionCreationReceipts;
   /** The requests already sent, replayed unchanged on retry. */
   readonly sent: {
     readonly create?: SessionCreateParameters;

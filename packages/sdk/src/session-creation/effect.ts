@@ -278,6 +278,7 @@ const createStep = <TError>(
     });
     yield* update(context, (outcome) => ({
       ...outcome,
+      receipts: { ...outcome.receipts, create: result.receipt },
       sessionId: result.session.id,
       stage: "created",
     }));
@@ -296,13 +297,17 @@ const startStep = <TError>(
       expectedRevision: session.revision,
       sessionId: session.id,
     };
-    yield* send(context, {
+    const result = yield* send(context, {
       operation: "session.start",
       parameters,
       record: (sent) => ({ ...sent, start: parameters }),
       request: context.client.startSession,
     });
-    yield* update(context, (outcome) => ({ ...outcome, stage: "started" }));
+    yield* update(context, (outcome) => ({
+      ...outcome,
+      receipts: { ...outcome.receipts, start: result.receipt },
+      stage: "started",
+    }));
   });
 
 const runningStep = <TError>(context: ItemContext<TError>, sessionId: string) =>
@@ -344,12 +349,33 @@ const sendStep = <TError>(
     });
     yield* update(context, (outcome) => ({
       ...outcome,
+      receipts: { ...outcome.receipts, send: result.receipt },
       stage: "sent",
       turnId: result.turn.id,
     }));
   });
 
-/** A Session that never ran counts as refused; `classifyClientError` names any other failure. */
+/** The command ID a failed mutation step sent. */
+const failedCommand = (
+  sent: Outcome["sent"],
+  operationId: SessionCreationOperation,
+): string | undefined => {
+  switch (operationId) {
+    case "session.create":
+      return sent.create?.commandId;
+    case "session.start":
+      return sent.start?.commandId;
+    case "turn.send":
+      return sent.send?.commandId;
+    case "session.show":
+      return undefined;
+  }
+};
+
+/**
+ * A Session that never ran counts as refused; `classifyClientError` names
+ * any other failure. A failed mutation keeps its command ID to reconcile.
+ */
 const failedOutcome = (outcome: Outcome, failure: StepFailure): Outcome => {
   const operationId = failure.operation;
   const error =
@@ -365,9 +391,14 @@ const failedOutcome = (outcome: Outcome, failure: StepFailure): Outcome => {
           operationId,
           retryable: !STOPPED_STATES.has(failure.state),
         };
+  const commandId = failedCommand(outcome.sent, operationId);
   return {
     ...outcome,
-    error: { ...error, operationId },
+    error: {
+      ...error,
+      ...(commandId === undefined ? {} : { commandId }),
+      operationId,
+    },
     stage: error.kind === "outcome_unknown" ? "unknown" : "refused",
   };
 };
@@ -392,6 +423,7 @@ const runItem = <TError>(
 
 const pending = (item: SessionCreationItem): Outcome => ({
   index: item.index,
+  receipts: {},
   sent: {},
   stage: "pending",
 });
@@ -435,6 +467,7 @@ const foreign = (item: SessionCreationItem): Outcome => ({
     retryable: false,
   },
   index: item.index,
+  receipts: {},
   sent: {},
   stage: "refused",
 });

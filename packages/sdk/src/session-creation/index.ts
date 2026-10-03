@@ -13,6 +13,7 @@ export {
   type SessionCreationOperation,
   type SessionCreationOutcome,
   type SessionCreationPlan,
+  type SessionCreationReceipts,
   type SessionCreationRefusal,
   type SessionCreationStage,
   type SessionCreationTemplate,

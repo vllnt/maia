@@ -376,10 +376,13 @@ void test("a retry replays only unsettled items with the same IDs and never send
   assert.deepEqual(firstRun[1]?.error, {
     _tag: "MaiaError",
     code: "outcome_unknown",
+    commandId: second.commands.send,
     kind: "outcome_unknown",
     operationId: "turn.send",
     retryable: true,
   });
+  assert.equal(firstRun[2]?.error?.commandId, third.commands.create);
+  assert.deepEqual(firstRun[2]?.receipts, {});
   assert.equal(node.turns.length, 2);
 
   const before = node.calls.length;
@@ -403,6 +406,57 @@ void test("a retry replays only unsettled items with the same IDs and never send
     [`turn.send:${second.commands.send}`, `turn.send:${third.commands.send}`],
   );
   assert.deepEqual(retried[1]?.sent.send, firstRun[1]?.sent.send);
+  assert.equal(
+    retried[1]?.receipts.send?.commandId,
+    second.commands.send,
+    "the replayed turn keeps the receipt its first delivery committed",
+  );
+  assert.equal(retried[2]?.receipts.create?.commandId, third.commands.create);
+});
+
+void test("each item carries the receipt of every step it committed, or its failed command", async () => {
+  const node = makeNode((call) =>
+    call.method === "session.start" && call.commandId === "command_9"
+      ? "before"
+      : undefined,
+  );
+  const newId = ids();
+  const plan = await planSessionCreation(
+    node.client,
+    {
+      session: { executor: "codex-cli" },
+      split: "lines",
+      text: "one\ntwo\nthree",
+      workspaceId: "workspace_main",
+    },
+    { newId },
+  );
+  const failing = plan.items[2];
+  assert.equal(failing?.commands.start, "command_9");
+  node.failing.add("session_1");
+  const outcomes = await createSessions(node.client, plan, { newId });
+  assert.deepEqual(stages(outcomes), ["refused", "sent", "unknown"]);
+  const [refused, sent, unknown] = outcomes;
+  assert.deepEqual(
+    Object.entries(sent?.receipts ?? {}).map(([step, value]) => [
+      step,
+      value.method,
+      value.commandId,
+    ]),
+    [
+      ["create", "session.create", plan.items[1]?.commands.create],
+      ["start", "session.start", plan.items[1]?.commands.start],
+      ["send", "turn.send", plan.items[1]?.commands.send],
+    ],
+  );
+  assert.equal(sent?.receipts.send?.target.id, sent?.turnId);
+  assert.equal(sent?.error, undefined);
+  assert.deepEqual(Object.keys(refused?.receipts ?? {}), ["create", "start"]);
+  assert.equal(refused?.error?.operationId, "session.show");
+  assert.equal(refused?.error?.commandId, undefined);
+  assert.deepEqual(Object.keys(unknown?.receipts ?? {}), ["create"]);
+  assert.equal(unknown?.error?.operationId, "session.start");
+  assert.equal(unknown?.error?.commandId, "command_9");
 });
 
 void test("a Session that fails to start is refused with its state, and a task-less item settles once started", async () => {

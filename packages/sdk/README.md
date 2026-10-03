@@ -75,7 +75,10 @@ before it returns the client.
   item, four at a time: `session.create`, `session.start`,
   `awaitSessionRunning`, then the task as the first `turn.send`. Each item
   ends `sent` (or `started` without a task), `refused` with its `MaiaError`,
-  or `unknown`. Called again with `previous` outcomes, it replays only the
+  or `unknown`. Each outcome carries the Node's `receipts` of the steps that
+  committed (`create`, `start`, `send`); a failed mutation step's error
+  carries its `commandId`, the ID to reconcile with `receipt.get` after an
+  unknown outcome. Called again with `previous` outcomes, it replays only the
   unsettled items with the same command IDs and request bodies, so the Node
   answers with the original Sessions and turns and no turn is sent twice.
   The SDK composes existing operations here and owns no authority.
