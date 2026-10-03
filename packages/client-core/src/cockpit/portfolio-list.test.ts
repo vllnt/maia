@@ -7,6 +7,7 @@ import { makeFakeNode } from "../testing/fake-node.js";
 
 import { loadPortfolioIndex } from "./portfolio-index.js";
 import {
+  describeRow,
   initialPortfolioList,
   projectPortfolioList,
   reducePortfolioList,
@@ -74,5 +75,34 @@ void test("filters by scope, state and text and pages newest first", () =>
         { state: "idle", type: "toggle-state" },
       );
       assert.deepEqual(toggledOff.states, []);
+    }),
+  ));
+
+void test("a row carries the Session's title, and text finds a Session by it", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 1,
+        sessionsPerProject: 2,
+        workspaces: 1,
+      });
+      const index = yield* loadPortfolioIndex(node.client, "local");
+      const [first] = index.sessions.values();
+      if (first === undefined) throw new Error("No Session.");
+      const titled = { ...first, title: "Fix the build" };
+      assert.equal(
+        describeRow(index, new Map(), titled).title,
+        "Fix the build",
+      );
+      assert.equal(describeRow(index, new Map(), first).title, undefined);
+      const sessions = new Map(index.sessions).set(first.id, titled);
+      const found = projectPortfolioList({ ...index, sessions }, new Map(), {
+        ...initialPortfolioList,
+        text: "fix the",
+      });
+      assert.deepEqual(
+        found.rows.map((row) => row.sessionId),
+        [first.id],
+      );
     }),
   ));

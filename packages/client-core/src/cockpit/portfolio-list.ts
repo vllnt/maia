@@ -33,6 +33,8 @@ export type PortfolioRow = {
   readonly projectName: string;
   readonly sessionId: string;
   readonly state: SessionState;
+  /** The Session's title, when it has one; rows may show it. */
+  readonly title?: string;
   readonly turnRunning: boolean;
   readonly updatedAt: string;
   readonly workspaceNames: readonly string[];
@@ -116,6 +118,7 @@ export const describeRow = (
     projectName: project?.name ?? session.projectId,
     sessionId: session.id,
     state: session.state,
+    ...(session.title === undefined ? {} : { title: session.title }),
     updatedAt: session.updatedAt,
     workspaceNames: (project?.workspaceIds ?? []).map(
       (id) => index.workspaces.get(id)?.name ?? id,
@@ -127,6 +130,7 @@ const matchesText = (row: PortfolioRow, text: string): boolean =>
   text === "" ||
   [
     row.sessionId,
+    row.title ?? "",
     row.projectName,
     row.state,
     row.executor ?? "",

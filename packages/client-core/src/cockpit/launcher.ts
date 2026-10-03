@@ -139,7 +139,7 @@ const sessionResults = (
       ].join(" · "),
       kind: "session",
       projectId: session.projectId,
-      searchText: session.id,
+      searchText: `${session.id} ${session.title ?? ""}`,
       sessionId: session.id,
       title: index.projects.get(session.projectId)?.name ?? session.projectId,
     }));
