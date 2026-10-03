@@ -87,6 +87,17 @@ export const scopeProjects = (
   return new Set(index.workspaces.get(scope.workspaceId)?.projectIds ?? []);
 };
 
+/**
+ * What a Session's live runtime adds to its status: its health, and
+ * whether a turn is running. Every list, count and status reads it here.
+ */
+export const runtimeStatus = (
+  runtime?: SessionRuntime,
+): Pick<PortfolioRow, "health" | "turnRunning"> => ({
+  ...(runtime === undefined ? {} : { health: runtime.health }),
+  turnRunning: runtime?.turn !== undefined,
+});
+
 export const describeRow = (
   index: PortfolioIndex,
   runtimes: ReadonlyMap<string, SessionRuntime>,
@@ -99,13 +110,12 @@ export const describeRow = (
     ...(session.executor === undefined
       ? {}
       : { executor: session.executor.kind }),
-    ...(runtime === undefined ? {} : { health: runtime.health }),
+    ...runtimeStatus(runtime),
     ...(node === undefined ? {} : { node: node.hostLabel }),
     projectId: session.projectId,
     projectName: project?.name ?? session.projectId,
     sessionId: session.id,
     state: session.state,
-    turnRunning: runtime?.turn !== undefined,
     updatedAt: session.updatedAt,
     workspaceNames: (project?.workspaceIds ?? []).map(
       (id) => index.workspaces.get(id)?.name ?? id,

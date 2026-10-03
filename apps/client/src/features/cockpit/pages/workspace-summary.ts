@@ -1,4 +1,8 @@
-import { type CockpitState, isWorking } from "@maiaos/client-core/cockpit";
+import {
+  type CockpitState,
+  isWorking,
+  runtimeStatus,
+} from "@maiaos/client-core/cockpit";
 
 import type { BadgeTone } from "../../../ui/atoms";
 
@@ -39,11 +43,9 @@ export const summarizeProjects = (
   state.index.sessions.forEach((session) => {
     const prior = counted.get(session.projectId);
     if (prior === undefined) return;
-    const runtime = state.runtimes.get(session.id);
     const working = isWorking({
-      ...(runtime === undefined ? {} : { health: runtime.health }),
+      ...runtimeStatus(state.runtimes.get(session.id)),
       state: session.state,
-      turnRunning: runtime?.turn !== undefined,
     });
     counted.set(session.projectId, {
       ...prior,

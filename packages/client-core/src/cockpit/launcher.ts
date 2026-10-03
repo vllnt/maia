@@ -5,7 +5,11 @@ import { type CommandId, COMMANDS } from "../commands/index.js";
 import type { SessionRuntime } from "./attention.js";
 import { sessionStatusLabel } from "./overview.js";
 import type { PortfolioIndex } from "./portfolio-index.js";
-import { type CockpitScope, scopeProjects } from "./portfolio-list.js";
+import {
+  type CockpitScope,
+  runtimeStatus,
+  scopeProjects,
+} from "./portfolio-list.js";
 
 /**
  * One launcher choice, bound to an exact ID, never a display name. Choosing
@@ -97,12 +101,9 @@ const statusOf = (
   session: Session,
 ): string => {
   const reason = index.attention.get(session.id);
-  const runtime = runtimes.get(session.id);
   return sessionStatusLabel({
     ...(reason === undefined ? {} : { reason }),
-    ...(runtime === undefined
-      ? {}
-      : { health: runtime.health, turnRunning: runtime.turn !== undefined }),
+    ...runtimeStatus(runtimes.get(session.id)),
     state: session.state,
   });
 };

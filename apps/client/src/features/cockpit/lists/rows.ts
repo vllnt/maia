@@ -4,6 +4,7 @@ import {
   filterPortfolioRows,
   type OverviewRow,
   projectOverview,
+  runtimeStatus,
   type SessionStatusInput,
 } from "@maiaos/client-core/cockpit";
 import type { ListQuery } from "@maiaos/client-core/navigation";
@@ -24,12 +25,9 @@ export const sessionStatusRow = (
   const attention = state.attention.find(
     (item) => item.sessionId === sessionId,
   );
-  const runtime = state.runtimes.get(sessionId);
   return {
     ...(attention === undefined ? {} : { reason: attention.reason }),
-    ...(runtime === undefined
-      ? {}
-      : { health: runtime.health, turnRunning: runtime.turn !== undefined }),
+    ...runtimeStatus(state.runtimes.get(sessionId)),
     state: session.state,
   };
 };
