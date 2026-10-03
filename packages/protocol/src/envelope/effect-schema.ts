@@ -59,6 +59,16 @@ export const protocolErrorEffectSchema = Schema.Struct({
   retryable: Schema.Boolean,
 });
 
+/**
+ * Why a Session or a turn failed: a protocol error code and a short message
+ * Maia wrote. It never carries vendor output, credentials or paths a client
+ * did not already send.
+ */
+export const failureDetailEffectSchema = Schema.Struct({
+  code: protocolErrorCodeEffectSchema,
+  message: Schema.String.check(Schema.isBetweenLength(1, 256)),
+});
+
 export const protocolErrorEnvelopeEffectSchema = Schema.Struct({
   correlationId: Schema.optional(protocolIdentifierEffectSchema),
   kind: Schema.Literal("response"),

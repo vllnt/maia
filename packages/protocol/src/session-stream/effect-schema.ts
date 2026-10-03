@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import {
+  failureDetailEffectSchema,
   protocolErrorEffectSchema,
   protocolIdentifierEffectSchema as id,
   protocolVersionEffectSchema,
@@ -166,6 +167,8 @@ const turnStartedRecord = Schema.Struct({
 });
 const turnCompletedRecord = Schema.Struct({
   ...recordFields,
+  /** Why a failed turn failed, when the runtime said. */
+  failure: Schema.optional(failureDetailEffectSchema),
   status: sessionTurnStatusEffectSchema,
   type: Schema.Literal("turn.completed"),
 });

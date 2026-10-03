@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import {
   aggregateRevisionEffectSchema,
+  failureDetailEffectSchema,
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
@@ -67,6 +68,7 @@ const turnFailedEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.failed"),
   payload: turnEventPayload({
+    failure: Schema.optional(failureDetailEffectSchema),
     reason: Schema.Literals([
       "approval_required",
       "output_limit_exceeded",

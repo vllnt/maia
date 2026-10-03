@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
+  failureDetailEffectSchema,
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
@@ -86,6 +87,8 @@ const completedTurnEffectSchema = Schema.Struct({
 });
 const failedTurnEffectSchema = Schema.Struct({
   ...turnBaseFields,
+  /** What the runtime reported, when it said why the turn failed. */
+  failure: Schema.optional(failureDetailEffectSchema),
   failureReason: Schema.Literals([
     "approval_required",
     "repository_changed",
@@ -96,6 +99,7 @@ const failedTurnEffectSchema = Schema.Struct({
 });
 const unknownTurnEffectSchema = Schema.Struct({
   ...turnBaseFields,
+  failure: Schema.optional(failureDetailEffectSchema),
   failureReason: Schema.Literals([
     "output_limit_exceeded",
     "protocol_invalid",
@@ -164,6 +168,7 @@ export const turnWaitParametersEffectSchema = Schema.Struct({
 
 /** A turn's settlement without its text; `turn show` returns the content. */
 const turnWaitItemEffectSchema = Schema.Struct({
+  failure: Schema.optional(failureDetailEffectSchema),
   failureReason: Schema.optional(
     Schema.Literals([
       "approval_required",

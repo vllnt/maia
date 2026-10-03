@@ -5,6 +5,7 @@ import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js"
 import { connectionModelIdEffectSchema } from "../connection/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
+  failureDetailEffectSchema,
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
@@ -108,6 +109,8 @@ export const sessionEffectSchema = Schema.Struct({
   ...sessionBaseFields,
   agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   executor: Schema.optional(sessionExecutorEffectSchema),
+  /** Why the runtime of a failed Session failed, when Maia knows. */
+  failure: Schema.optional(failureDetailEffectSchema),
   schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
   /** A coding Session's own worktree; a reading Session has none. */
   worktree: Schema.optional(sessionWorktreeEffectSchema),
@@ -116,7 +119,8 @@ export const sessionEffectSchema = Schema.Struct({
     (value) =>
       (value.executor === undefined ||
         value.agentDefinitionRef === undefined) &&
-      (value.worktree === undefined || value.executor !== undefined),
+      (value.worktree === undefined || value.executor !== undefined) &&
+      (value.failure === undefined || value.state === "failed"),
     {
       expected:
         "an executor Session without an Agent definition, and a worktree only for an executor Session",
@@ -215,6 +219,7 @@ const sessionRuntimeFailedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.runtime.failed",
     Schema.Struct({
+      failure: Schema.optional(failureDetailEffectSchema),
       reason: Schema.Literals([
         "activation_failed",
         "activation_outcome_unknown",
