@@ -557,6 +557,29 @@ describe("Claude Code Session conversation", () => {
     ).toMatchObject({ name: "maia" });
     await expect(readdir(join(context.root, "account"))).resolves.toEqual([]);
 
+    const asking = await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: { ...activation(context.root), access: "write" },
+          dependencies: {
+            ...context.dependencies,
+            approvals: {
+              ask: () => Effect.succeed({ decision: "deny", reason: "no" }),
+            },
+            query: (request) => {
+              seen.push(request.options);
+              return query(request);
+            },
+          },
+          preparation: injected,
+        }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+      ),
+    ).then(() => seen.at(-1));
+    expect(asking?.tools).toEqual(
+      expect.arrayContaining(["AskUserQuestion", "Skill"]),
+    );
+    expect(asking?.plugins).toEqual(options?.plugins);
+
     const plain = await open();
     expect(plain?.plugins).toBeUndefined();
     expect(plain?.skills).toBeUndefined();

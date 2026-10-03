@@ -2119,7 +2119,7 @@ coordinator`, and the Node admits the coordinator tool operations and
   `.agents/skills/maia-worker/`, ignored through the repository's
   `.git/info/exclude` (Codex reads it there), and passes it to
   Claude Code as a Node-owned launch plugin (`--plugin-dir-no-mcp`) with the
-  `Skill` tool limited to it. Migration 53 records what each launch injected
+  `Skill` tool limited to it. Migration 55 records what each launch injected
   (`worktree.skills` in `session show`); `.maia/worktree.json`
   `"workerSkills": false` turns it off per Project. Reading Sessions, which
   have no shell, get none.

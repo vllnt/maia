@@ -315,6 +315,11 @@ const workerPluginFor = (input: OpenInput, files: FileSystem.FileSystem) =>
     input.preparation,
   );
 
+const turnsFor = (input: OpenInput) =>
+  new ClaudeTurns(
+    input.items === undefined ? undefined : new ClaudeItemStream(input.items),
+  );
+
 /** Creates the SDK query; the SDK asks the bridge for its process at once. */
 const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
   input: OpenInput,
@@ -329,9 +334,7 @@ const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
     executable,
     files: yield* fileSystem,
     sessionUuid: sessionUuidFor(input.activation),
-    turns: new ClaudeTurns(
-      input.items === undefined ? undefined : new ClaudeItemStream(input.items),
-    ),
+    turns: turnsFor(input),
   };
   const workerPlugin = yield* workerPluginFor(input, launch.files);
   const options = queryOptions(input, launch, workerPlugin);
