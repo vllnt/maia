@@ -85,6 +85,8 @@ const toCreate = previewOf({
   connection: { action: "create", maxConcurrentSessions: 6, name: "codex" },
   executable: codexExecutable,
 });
+/** The Node repeats the requested cap in its preview; the confirmation sends it back. */
+const toCreateCapped = { ...toCreate, maxConcurrentSessions: 6 };
 const receipt = (method: string, target: { id: string; type: string }) => ({
   actorId: "actor_local_user",
   aggregateRevision: "1",
@@ -218,7 +220,7 @@ void test("connection detect prints kinds, versions and hosts, never an account"
 void test("setup --yes previews, then confirms the exact preview", async () => {
   const run = fixture({
     ["connection.system.confirm"]: confirmed,
-    ["connection.system.preview"]: toCreate,
+    ["connection.system.preview"]: toCreateCapped,
   });
   const argv = [
     "setup",
@@ -341,6 +343,7 @@ void test("setup with nothing to do confirms nothing", async () => {
       connection: {
         action: "existing",
         connectionId: "connection_codex",
+        maxConcurrentSessions: 4,
         name: "codex",
       },
       executable: {
@@ -353,7 +356,7 @@ void test("setup with nothing to do confirms nothing", async () => {
   assert.equal(done.requests.length, 1);
   assert.match(
     done.out.join(""),
-    /use account codex; executable already approved[\s\S]*Already set up\./u,
+    /use account codex \(4 Sessions\); executable already approved[\s\S]*Already set up\./u,
   );
 
   const none = fixture({
@@ -388,6 +391,69 @@ void test("setup with nothing to do confirms nothing", async () => {
     },
     ok: false,
   });
+});
+
+void test("setup --dry-run prints the Node's preview, cap included, for --confirm-stdin", async () => {
+  const previewed = fixture({ ["connection.system.preview"]: toCreateCapped });
+  assert.equal(
+    await previewed.run([
+      "--json",
+      "setup",
+      "--dry-run",
+      "--max-sessions",
+      "6",
+      "--command-id",
+      "command_setup",
+    ]),
+    0,
+  );
+  const printed = previewed.out.join("");
+  assert.equal(
+    (
+      JSON.parse(printed) as {
+        readonly result: { readonly result: Record<string, unknown> };
+      }
+    ).result.result.maxConcurrentSessions,
+    6,
+  );
+  const piping = fixture({ ["connection.system.confirm"]: confirmed });
+  const written: string[] = [];
+  const io: CliIo = {
+    stderr: (text) => {
+      written.push(text);
+    },
+    stdin: () => Effect.succeed(printed),
+    stdout: (text) => {
+      written.push(text);
+    },
+  };
+  const cli = makeCli(
+    scriptedDependencies(
+      scriptedConnector(
+        scriptedConnection(
+          scriptedTransport(
+            () => ({ ok: true, result: confirmed }),
+            piping.requests,
+          ),
+        ),
+      ),
+    ),
+  );
+  assert.equal(
+    await Effect.runPromise(cli(["setup", "--confirm-stdin"], "0.0.0", io)),
+    0,
+  );
+  assert.deepEqual(piping.requests, [
+    {
+      method: "connection.system.confirm",
+      parameters: {
+        commandId: "command_setup",
+        inputDigest: digest,
+        maxConcurrentSessions: 6,
+        proof,
+      },
+    },
+  ]);
 });
 
 void test("setup reports a stale confirmation and bad input", async () => {

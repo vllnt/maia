@@ -158,7 +158,7 @@ const itemText = (item: SetupItem): string => {
   const account =
     connection?.action === "create"
       ? `create account ${connection.name} (system default, ${String(connection.maxConcurrentSessions)} Sessions)`
-      : `use account ${connection?.name ?? ""}`;
+      : `use account ${connection?.name ?? ""} (${String(connection?.maxConcurrentSessions ?? "")} Sessions)`;
   const approval =
     executable?.action === "approve"
       ? `approve ${executable.path}`
@@ -194,11 +194,7 @@ const readSetup = (parsed: ParsedOptions) => {
   };
 };
 
-type SetupPreview = ReturnType<typeof markPreview> & {
-  readonly maxConcurrentSessions?: number;
-};
-
-/** The confirmation binds the preview's digest and proof, and the limit it previewed. */
+/** The confirmation binds the preview's digest and proof, and the cap it previewed. */
 const confirm = (context: CommandContext, preview: object) =>
   Effect.gen(function* () {
     const parameters = yield* confirmParameters(
@@ -276,23 +272,13 @@ const writeConfirmed = (
   return 0;
 };
 
-/** The preview a confirmation sends back, with the session limit asked for. */
-const withSessionLimit = (
-  plan: Parameters<typeof markPreview>[0],
-  maxConcurrentSessions: number | undefined,
-): SetupPreview => ({
-  ...markPreview(plan),
-  ...(maxConcurrentSessions === undefined ? {} : { maxConcurrentSessions }),
-});
-
 const writeDryRun = (
   context: CommandContext,
-  plan: Parameters<typeof previewText>[0],
-  withLimit: SetupPreview,
+  plan: ConnectionSystemPreviewResult,
 ): number => {
   write(
     context,
-    { command: "connection.system.preview", result: withLimit },
+    { command: "connection.system.preview", result: markPreview(plan) },
     `${previewText(plan)}Confirm with: maia --json setup --dry-run | maia setup --confirm-stdin\n`,
   );
   return 0;
@@ -321,8 +307,7 @@ export const runSetup = (
         yield* confirm(context, yield* readPipedPreview(context)),
       );
     const plan = yield* preview(context, input);
-    const withLimit = withSessionLimit(plan, input.maxConcurrentSessions);
-    if (requested === "dry-run") return writeDryRun(context, plan, withLimit);
+    if (requested === "dry-run") return writeDryRun(context, plan);
     if (!plan.items.some(hasWork)) return settled(context, plan);
     const mode = requested ?? promptOrRefuse(context, true);
     if (!context.json) context.io.stdout(previewText(plan));
@@ -330,7 +315,7 @@ export const runSetup = (
       context.io.stderr("Cancelled; nothing changed.\n");
       return EXIT_CANCELLED;
     }
-    return writeConfirmed(context, yield* confirm(context, withLimit), plan);
+    return writeConfirmed(context, yield* confirm(context, plan), plan);
   }).pipe(Effect.catch(reportSetupFailure(context)));
 
 const reportSetupFailure = (context: CommandContext) => (error: unknown) =>

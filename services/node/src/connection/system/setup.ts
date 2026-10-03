@@ -252,6 +252,7 @@ const plannedConnection = (
     : {
         action: "existing",
         connectionId: state.existing.connectionId,
+        maxConcurrentSessions: state.existing.maxConcurrentSessions,
         name: state.existing.name,
       };
 
@@ -334,6 +335,9 @@ export const previewSystemConnections = Effect.fn(
     commandId: parameters.commandId,
     ...issued,
     ...plan,
+    ...(parameters.maxConcurrentSessions === undefined
+      ? {}
+      : { maxConcurrentSessions: parameters.maxConcurrentSessions }),
     method: "connection.system.preview",
   };
 });

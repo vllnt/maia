@@ -229,6 +229,42 @@ describe("connection.system preview and confirm", () => {
     ).toBeDefined();
   });
 
+  it("carries each Connection's slot cap and the cap a confirmation repeats", () => {
+    const existing = {
+      ...items[1],
+      connection: {
+        action: "existing",
+        connectionId: "connection_codex",
+        maxConcurrentSessions: 4,
+        name: "codex",
+      },
+    } as const;
+    const value = {
+      ...preview,
+      items: [items[0], existing],
+      maxConcurrentSessions: 6,
+    };
+    expect(previewResult.parse(value)).toEqual(value);
+    expect(
+      confirmParameters.parse({
+        commandId: value.commandId,
+        inputDigest,
+        maxConcurrentSessions: value.maxConcurrentSessions,
+        proof,
+      }),
+    ).toBeDefined();
+    expect(() =>
+      previewResult.parse({ ...value, maxConcurrentSessions: 17 }),
+    ).toThrow();
+    const { maxConcurrentSessions: _cap, ...uncapped } = existing.connection;
+    expect(() =>
+      previewResult.parse({
+        ...value,
+        items: [items[0], { ...existing, connection: uncapped }],
+      }),
+    ).toThrow();
+  });
+
   it("returns each used Connection with the receipts this command caused", () => {
     const value = {
       actorId: "actor_local_user",

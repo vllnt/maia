@@ -75,9 +75,11 @@ operator without an Invocation attachment may call these operations.
   are never included; unsafe URLs use a `<url>` placeholder.
 - `connection.system.preview` takes a `commandId` and an optional
   `maxConcurrentSessions` and returns per executor either a skip `reason` or
-  the planned `connection` (`create` with name and cap, or `existing`) and
-  `executable` (`approve` or `existing`), with a one-minute `proof`, the
-  `inputDigest`, the actor and the expiry.
+  the planned `connection` (`create` with name and cap, or `existing` with
+  its ID, name and current cap) and `executable` (`approve` or `existing`),
+  with a one-minute `proof`, the `inputDigest`, the actor, the expiry and,
+  when the request gave one, the same `maxConcurrentSessions`, so a piped
+  preview carries every field its confirmation repeats.
 - `connection.system.confirm` repeats `commandId`, `maxConcurrentSessions`,
   `inputDigest` and `proof`. Node claims the proof once, re-detects and
   refuses any change to the previewed steps, then for each executor approves

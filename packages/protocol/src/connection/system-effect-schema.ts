@@ -132,6 +132,8 @@ const plannedConnectionEffectSchema = Schema.Union([
   Schema.Struct({
     action: Schema.Literal("existing"),
     connectionId: id,
+    /** The existing Connection's Session slots; setup leaves them as they are. */
+    maxConcurrentSessions: connectionSessionLimitEffectSchema,
     name: connectionNameEffectSchema,
   }),
 ]);
@@ -176,6 +178,8 @@ export const connectionSystemPreviewResultEffectSchema = Schema.Struct({
   inputDigest: digestEffectSchema,
   issuedAt: recordedAtEffectSchema,
   items: executorPair(setupItemEffectSchema),
+  /** The slot cap the caller requested, which its confirmation repeats. */
+  maxConcurrentSessions: Schema.optional(connectionSessionLimitEffectSchema),
   method: Schema.Literal("connection.system.preview"),
   proof: proofEffectSchema,
 }).check(

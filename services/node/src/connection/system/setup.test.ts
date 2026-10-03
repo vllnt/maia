@@ -123,13 +123,18 @@ const openSetup = (
     return services;
   });
 
+/** What a confirmation repeats from its preview, the previewed cap included. */
 const confirmationOf = (preview: {
   readonly commandId: string;
   readonly inputDigest: string;
+  readonly maxConcurrentSessions?: number;
   readonly proof: string;
 }) => ({
   commandId: preview.commandId,
   inputDigest: preview.inputDigest,
+  ...(preview.maxConcurrentSessions === undefined
+    ? {}
+    : { maxConcurrentSessions: preview.maxConcurrentSessions }),
   proof: preview.proof,
 });
 
@@ -166,10 +171,8 @@ describe("maia setup", () => {
           executor: "codex-cli",
         },
       ]);
-      const confirmation = {
-        ...confirmationOf(preview),
-        maxConcurrentSessions: 6,
-      };
+      expect(preview.maxConcurrentSessions).toBe(6);
+      const confirmation = confirmationOf(preview);
       const confirmed = yield* confirmSystemConnections(
         services,
         ACTOR,
@@ -211,9 +214,18 @@ describe("maia setup", () => {
         commandId: "command_setup_again",
       });
       expect([
-        again.items[1].connection?.action,
+        again.items[1].connection,
         again.items[1].executable?.action,
-      ]).toEqual(["existing", "existing"]);
+      ]).toEqual([
+        {
+          action: "existing",
+          connectionId: confirmed.items[0]?.connection.connectionId,
+          maxConcurrentSessions: 6,
+          name: "codex",
+        },
+        "existing",
+      ]);
+      expect(again.maxConcurrentSessions).toBeUndefined();
     }).pipe(Effect.scoped),
   );
 
