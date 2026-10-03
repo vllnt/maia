@@ -15,6 +15,7 @@ import { Effect, Option, Semaphore } from "effect";
 
 import {
   makeNodeRuntimeError,
+  makeSaturatedError,
   type NodeRuntimeError,
   type NodeRuntimeErrorCode,
 } from "../../errors/index.js";
@@ -98,6 +99,9 @@ export const localNodeErrorResponse = (
         code: error.code,
         message: error.message,
         retryable: error.retryable,
+        ...(error.saturation === undefined
+          ? {}
+          : { saturation: error.saturation }),
       },
       ok: false,
     },
@@ -186,11 +190,7 @@ const authenticationFailure = (
 const saturatedRequest = (correlationId: string): LocalNodeRequestOutcome => ({
   rejected: "saturated",
   response: localNodeErrorResponse(
-    makeNodeRuntimeError(
-      "saturated",
-      "The local Maia node is saturated.",
-      true,
-    ),
+    makeSaturatedError("admission", "The local Maia node is saturated."),
     correlationId,
   ),
   stop: false,

@@ -68,6 +68,32 @@ describe("protocol envelope primitives", () => {
         .success,
     ).toBe(false);
   });
+
+  it("names what is full only on a saturated error", () => {
+    const saturated = {
+      code: "saturated",
+      message: "m",
+      retryable: true,
+    } as const;
+    ["admission", "account"].forEach((saturation) => {
+      expect(protocolErrorSchema.parse({ ...saturated, saturation })).toEqual({
+        ...saturated,
+        saturation,
+      });
+    });
+    expect(
+      protocolErrorSchema.safeParse({ ...saturated, saturation: "disk" })
+        .success,
+    ).toBe(false);
+    expect(
+      protocolErrorSchema.safeParse({
+        code: "busy",
+        message: "m",
+        retryable: true,
+        saturation: "admission",
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe("protocol envelope schemas", () => {

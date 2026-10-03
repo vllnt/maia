@@ -386,21 +386,29 @@ const discoveryOptionsOf = (
   return Effect.isEffect(source) ? source : Effect.succeed(source);
 };
 
-/** The Node turned the request away before admitting it: the Node is full. */
-export const isSaturated = (error: unknown): boolean => {
-  if (maiaClientErrorCode(error) === "saturated") return true;
+/**
+ * Admission refused the request for a moment: the Node's request slots, or
+ * the client's own transport, were full. An account's full Session slots or
+ * its vendor limit last until a Session ends or the limit resets, so the CLI
+ * reports them at once instead of retrying.
+ */
+export const isBriefSaturation = (error: unknown): boolean => {
   const remoteError =
     error instanceof Error && "remoteError" in error
       ? error.remoteError
       : undefined;
   const parsed = protocolErrorSchema.safeParse(remoteError);
-  return parsed.success && parsed.data.code === "saturated";
+  if (parsed.success)
+    return (
+      parsed.data.code === "saturated" && parsed.data.saturation === "admission"
+    );
+  return maiaClientErrorCode(error) === "saturated";
 };
 
 /**
- * A full Node admits nothing, so a retry is safe: four more attempts over
- * about 1.5 s, jittered so parallel callers spread out. Each attempt is a new
- * request; its parameters, command ID included, stay the same.
+ * Admission refused the request before it ran, so a retry is safe: four more
+ * attempts over about 1.5 s, jittered so parallel callers spread out. Each
+ * attempt is a new request; its parameters, command ID included, stay the same.
  */
 export const SATURATION_RETRY = Schedule.exponential("100 millis").pipe(
   Schedule.jittered,
@@ -423,7 +431,7 @@ const nodeClientOperation =
           Effect.retry({
             schedule: SATURATION_RETRY,
             times: SATURATION_RETRIES,
-            while: isSaturated,
+            while: isBriefSaturation,
           }),
         );
       }),

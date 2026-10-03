@@ -48,6 +48,7 @@ import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
+  makeSaturatedError,
   type NodeRuntimeError,
 } from "../errors/index.js";
 
@@ -652,10 +653,9 @@ const dispatchParsedRequest = (
         context.admission.nonControl,
         execute,
         Effect.fail(
-          makeNodeRuntimeError(
-            "saturated",
+          makeSaturatedError(
+            "admission",
             "The Node API ordinary operation limit was reached.",
-            true,
           ),
         ),
       );
@@ -914,10 +914,9 @@ const listenHttpServer = (
 const saturatedConnection = (response: ServerResponse) =>
   writeError(
     response,
-    makeNodeRuntimeError(
-      "saturated",
+    makeSaturatedError(
+      "admission",
       "The Node API connection limit was reached.",
-      true,
     ),
   );
 

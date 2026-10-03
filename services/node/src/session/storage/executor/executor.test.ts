@@ -217,7 +217,11 @@ describe("vendor executor Session bindings", () => {
       await startSession(database, second.session.id, "command_auto_2_start");
       await expect(
         startSession(database, unstarted.session.id, "command_auto_3_start"),
-      ).rejects.toMatchObject({ code: "saturated", retryable: true });
+      ).rejects.toMatchObject({
+        code: "saturated",
+        retryable: true,
+        saturation: "account",
+      });
       await expect(
         autoCreate(database, workspaceId, "command_auto_4"),
       ).rejects.toMatchObject({
@@ -226,6 +230,7 @@ describe("vendor executor Session bindings", () => {
           "(codex-busy: full 1/1, codex-light: full 1/1, codex-out: signed out). Stop a finished Session, add an account with 'maia login codex --name <name>', or raise a cap with 'maia connection capacity set'.",
         ),
         retryable: true,
+        saturation: "account",
       });
       await expect(
         createSession(database, {

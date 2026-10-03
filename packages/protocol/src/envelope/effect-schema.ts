@@ -57,7 +57,18 @@ export const protocolErrorEffectSchema = Schema.Struct({
   code: protocolErrorCodeEffectSchema,
   message: Schema.String.check(Schema.isBetweenLength(1, 1024)),
   retryable: Schema.Boolean,
-});
+  /**
+   * What is full when `code` is `saturated`: `admission`, the Node's request
+   * slots, frees within moments; `account`, an account's Session slots or its
+   * vendor limit, holds until a Session ends or the limit resets.
+   */
+  saturation: Schema.optional(Schema.Literals(["admission", "account"])),
+}).check(
+  Schema.makeFilter(
+    (error) => error.saturation === undefined || error.code === "saturated",
+    { expected: "a saturation kind only on a saturated error" },
+  ),
+);
 
 /**
  * Why a Session or a turn failed: a protocol error code and a short message

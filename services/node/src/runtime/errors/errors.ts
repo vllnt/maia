@@ -5,6 +5,7 @@ import {
   HOLD_ADMISSION_ERROR_CODE,
   INTERACTION_EXPIRED_ERROR_CODE,
   PORT_LEASE_ERROR_CODES,
+  type ProtocolError,
   RUN_LEDGER_ERROR_CODES,
   SESSION_GUARD_ERROR_CODES,
   SESSION_ROLE_DENIED_ERROR_CODE,
@@ -59,24 +60,31 @@ export const nodeRuntimeErrorSchema = Schema.TaggedStruct("NodeRuntimeError", {
 
 const MAX_FAILURE_MESSAGE_BYTES = 256;
 
+/** What a `saturated` refusal says is full: the Node's request slots or an account. */
+export type SaturationKind = NonNullable<ProtocolError["saturation"]>;
+
 export class NodeRuntimeError extends Error {
   readonly _tag = "NodeRuntimeError";
   readonly code: NodeRuntimeErrorCode;
   /** What a runtime reported about the work it failed, when it said. */
   readonly failure?: FailureDetail;
   readonly retryable: boolean;
+  /** What is full, on a `saturated` refusal that knows. */
+  readonly saturation?: SaturationKind;
 
   constructor(options: {
     readonly code: NodeRuntimeErrorCode;
     readonly failure?: FailureDetail;
     readonly message: string;
     readonly retryable: boolean;
+    readonly saturation?: SaturationKind;
   }) {
     super(options.message);
     this.name = "NodeRuntimeError";
     this.code = options.code;
     if (options.failure !== undefined) this.failure = options.failure;
     this.retryable = options.retryable;
+    if (options.saturation !== undefined) this.saturation = options.saturation;
   }
 }
 
@@ -109,6 +117,23 @@ export const makeNodeRuntimeError = (
   message: string,
   retryable = false,
 ): NodeRuntimeError => new NodeRuntimeError({ code, message, retryable });
+
+/**
+ * A retryable `saturated` refusal that names what is full: `admission`, the
+ * Node's request slots, frees within moments, so a client may retry at once;
+ * `account`, an account's Session slots or vendor limit, holds until a
+ * Session ends or the limit resets.
+ */
+export const makeSaturatedError = (
+  saturation: SaturationKind,
+  message: string,
+): NodeRuntimeError =>
+  new NodeRuntimeError({
+    code: "saturated",
+    message,
+    retryable: true,
+    saturation,
+  });
 
 export const asNodeRuntimeError = (
   error: unknown,

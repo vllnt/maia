@@ -5,7 +5,10 @@ import { Schema } from "effect";
 
 import { listStoredExecutorConnections } from "../../../connection/index.js";
 import { findActiveHold, heldError } from "../../../hold/index.js";
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  makeSaturatedError,
+} from "../../../runtime/errors/index.js";
 
 import type { SessionExecutor } from "./binding.js";
 import { liveExecutorSessions } from "./capacity.js";
@@ -189,10 +192,9 @@ const saturatedError = (
   const full = reasons.includes("full")
     ? ` Stop a finished Session, add an account with 'maia login ${vendorCommand(kind)} --name <name>', or raise a cap with 'maia connection capacity set'.`
     : "";
-  return makeNodeRuntimeError(
-    "saturated",
+  return makeSaturatedError(
+    "account",
     `Every ${kind} account is busy, limited or used up (${accountStates(candidates, reasons)})${release === undefined ? "" : `; the first frees up at ${release}`}.${full}`,
-    true,
   );
 };
 

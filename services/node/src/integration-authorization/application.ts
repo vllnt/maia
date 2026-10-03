@@ -6,6 +6,7 @@ import { Effect, Semaphore } from "effect";
 import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
 import {
   makeNodeRuntimeError,
+  makeSaturatedError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import {
@@ -143,10 +144,9 @@ export const withPlanAndStatusAdmission = <TValue>(
         admitted
           ? Effect.succeed(true)
           : Effect.fail(
-              makeNodeRuntimeError(
-                "saturated",
+              makeSaturatedError(
+                "admission",
                 "The integration authorization request limit is saturated.",
-                true,
               ),
             ),
       ),

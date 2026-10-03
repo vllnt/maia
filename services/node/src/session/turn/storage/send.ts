@@ -17,6 +17,7 @@ import { commandReceiptFromPersisted } from "../../../command-receipt/storage/in
 import { readStoredConnection } from "../../../connection/index.js";
 import {
   makeNodeRuntimeError,
+  makeSaturatedError,
   NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
 import {
@@ -110,10 +111,9 @@ const requireAvailableAccount = (
     session.executor.connectionId,
   );
   if (limitedUntil !== null && limitedUntil > recordedAt)
-    throw makeNodeRuntimeError(
-      "saturated",
+    throw makeSaturatedError(
+      "account",
       `The Session's account is limited until ${limitedUntil}.`,
-      true,
     );
 };
 

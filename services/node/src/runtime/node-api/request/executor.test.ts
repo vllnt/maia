@@ -46,6 +46,9 @@ describe("transport-neutral request executor", () => {
             fixture.executeRequest(request, "executor_test_credential").pipe(
               Effect.map((outcome) => {
                 expect(outcome.rejected).toBe("saturated");
+                expect(outcome.response.payload).toMatchObject({
+                  error: { code: "saturated", saturation: "admission" },
+                });
               }),
             ),
           );

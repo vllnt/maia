@@ -3,7 +3,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 
 import { readStoredConnection } from "../../../connection/index.js";
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  makeSaturatedError,
+} from "../../../runtime/errors/index.js";
 
 import type { SessionExecutor } from "./binding.js";
 
@@ -45,18 +48,16 @@ export const requireExecutorCapacity = (
       "The executor connection is disabled.",
     );
   if (connection.limitedUntil !== null && connection.limitedUntil > recordedAt)
-    throw makeNodeRuntimeError(
-      "saturated",
+    throw makeSaturatedError(
+      "account",
       `The executor connection is limited until ${connection.limitedUntil}.`,
-      true,
     );
   if (
     liveExecutorSessions(database, executor.connectionId) >=
     connection.maxConcurrentSessions
   )
-    throw makeNodeRuntimeError(
-      "saturated",
+    throw makeSaturatedError(
+      "account",
       "The executor connection has no free Session slot.",
-      true,
     );
 };

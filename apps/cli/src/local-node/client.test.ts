@@ -403,6 +403,51 @@ const saturatedTransport = (refusals: number, requests: unknown[]) => ({
   },
 });
 
+const remoteRefusal = (saturation?: "account" | "admission") =>
+  new MaiaClientError("remote_error", "Refused.", {
+    remoteError: {
+      code: "saturated",
+      message: "Full.",
+      retryable: true,
+      ...(saturation === undefined ? {} : { saturation }),
+    },
+  });
+
+const refusingTransport = (error: MaiaClientError, requests: unknown[]) => ({
+  request: (envelope: { readonly payload: unknown }) => {
+    requests.push(envelope.payload);
+    return Promise.reject(error);
+  },
+});
+
+void test("retries only a saturated answer that admission pressure caused", () =>
+  runWithCliServices(
+    Effect.gen(function* () {
+      const attempts = yield* Effect.forEach(
+        [remoteRefusal("admission"), remoteRefusal("account"), remoteRefusal()],
+        (error) =>
+          Effect.gen(function* () {
+            const requests: unknown[] = [];
+            const fiber = yield* Effect.forkChild(
+              makeCliNodeOperations({
+                connector: () =>
+                  Effect.succeed(
+                    scriptedConnection(refusingTransport(error, requests)),
+                  ),
+              }).runNodeClientOperation((client, options) =>
+                client.status(options),
+              ),
+            );
+            yield* TestClock.adjust("30 seconds");
+            const refused = yield* Fiber.join(fiber);
+            assert.equal(refused.ok ? "" : refused.error.code, "saturated");
+            return requests.length;
+          }),
+      );
+      assert.deepEqual(attempts, [5, 1, 1]);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));
+
 void test("retries a saturated Node with the same request body, then reports it", () =>
   runWithCliServices(
     Effect.gen(function* () {

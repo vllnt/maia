@@ -11,6 +11,7 @@ import { Effect, Option, Semaphore } from "effect";
 
 import {
   makeNodeRuntimeError,
+  makeSaturatedError,
   type NodeRuntimeError,
 } from "../../errors/index.js";
 
@@ -60,10 +61,9 @@ const roleDenied = (role: SessionRole, method: string) =>
   );
 
 const saturated = () =>
-  makeNodeRuntimeError(
-    "saturated",
+  makeSaturatedError(
+    "admission",
     "The Node's Session request limit was reached.",
-    true,
   );
 
 const isControlRequest = (

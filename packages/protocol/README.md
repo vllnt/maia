@@ -52,7 +52,9 @@ if (parsed.success) console.log(MAIA_PROTOCOL_VERSION, parsed.data.limit);
   the public API.
 - **Envelopes, errors and receipts.** Envelopes carry the
   `maia.protocol/v1alpha1` identifier. Errors have a stable `code` and a
-  `retryable` flag. A mutation's receipt binds actor, command ID, method,
+  `retryable` flag; a `saturated` error may add `saturation`: `admission`
+  (the Node's request slots, free within moments) or `account` (an account's
+  Session slots or vendor limit). A mutation's receipt binds actor, command ID, method,
   target and revision, so a retry with the same command ID replays the first
   result.
 - **Node API transport.** Unary operations use `POST /api/v1/operations` on

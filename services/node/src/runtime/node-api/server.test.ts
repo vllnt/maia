@@ -3058,7 +3058,11 @@ describe("Node API lifecycle admission reserve", () => {
                     ).toMatchObject({
                       correlationId: "request_overflow",
                       payload: {
-                        error: { code: "saturated", retryable: true },
+                        error: {
+                          code: "saturated",
+                          retryable: true,
+                          saturation: "admission",
+                        },
                         ok: false,
                       },
                     });
