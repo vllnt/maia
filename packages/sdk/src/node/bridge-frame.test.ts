@@ -8,6 +8,7 @@ import {
   decodeRequestFrame,
   decodeServerFrame,
   encodeFrame,
+  failureRemoteError,
   type FrameLine,
   splitFrameLines,
 } from "./bridge-frame.js";
@@ -128,4 +129,33 @@ void test("each server frame decodes and a foreign protocol does not", () => {
     ),
     undefined,
   );
+});
+
+void test("a failure frame keeps the remote Node's saturation kind", () => {
+  const remoteError = {
+    code: "saturated",
+    message: "The local Maia node is saturated.",
+    retryable: true,
+    saturation: "admission",
+  } as const;
+  const failure = (value: Record<string, unknown>) => {
+    const frame = decodeServerFrame(
+      encodeFrame({
+        code: "saturated",
+        message: "busy",
+        messageId: "m1",
+        remoteError: value,
+        type: "failure",
+      }).trim(),
+    );
+    assert.equal(frame?.type, "failure");
+    return frame?.type === "failure" ? failureRemoteError(frame) : undefined;
+  };
+  assert.deepEqual(failure(remoteError), remoteError);
+  assert.deepEqual(failure({ ...remoteError, saturation: "account" }), {
+    ...remoteError,
+    saturation: "account",
+  });
+  assert.equal(failure({ ...remoteError, retryable: "yes" }), undefined);
+  assert.equal(failure({ ...remoteError, saturation: "disk" }), undefined);
 });

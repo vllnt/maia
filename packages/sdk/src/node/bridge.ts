@@ -5,7 +5,6 @@ import {
   localNodeStatusResultSchema,
   MAX_BRIDGE_FRAME_BYTES,
   MAX_BRIDGE_IN_FLIGHT,
-  type ProtocolError,
   type ProtocolRequestEnvelope,
 } from "@maiaos/protocol";
 import type * as Cause from "effect/Cause";
@@ -35,6 +34,7 @@ import {
 import {
   decodeServerFrame,
   encodeFrame,
+  failureRemoteError,
   type FrameLine,
   splitFrameLines,
 } from "./bridge-frame.js";
@@ -78,20 +78,10 @@ const isClientCode = (code: string): code is MaiaClientErrorCode =>
   BASE_CLIENT_CODES.has(code) ||
   localNodeOperationErrorCodeSchema.safeParse(code).success;
 
-const remoteError = (
-  value: Readonly<Record<string, unknown>> | undefined,
-): ProtocolError | undefined =>
-  value !== undefined &&
-  typeof value.code === "string" &&
-  typeof value.message === "string" &&
-  typeof value.retryable === "boolean"
-    ? { code: value.code, message: value.message, retryable: value.retryable }
-    : undefined;
-
 const clientError = (
   frame: Extract<BridgeServerFrame, { type: "failure" }>,
 ): MaiaClientError => {
-  const remote = remoteError(frame.remoteError);
+  const remote = failureRemoteError(frame);
   return new MaiaClientError(
     isClientCode(frame.code) ? frame.code : "transport_failure",
     frame.message,

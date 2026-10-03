@@ -30,6 +30,7 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
+  toProtocolError,
 } from "../../errors/index.js";
 import { localNodeCredentialsMatch } from "../request/index.js";
 
@@ -589,13 +590,7 @@ const terminalErrorFrame = (
   sequence: string,
 ): NodeApiObservationFrame => ({
   correlationId: session.correlationId,
-  data: {
-    error: {
-      code: error.code,
-      message: error.message,
-      retryable: error.retryable,
-    },
-  },
+  data: { error: toProtocolError(error) },
   kind: "error",
   operationId: "observe.events",
   protocolVersion: MAIA_PROTOCOL_VERSION,

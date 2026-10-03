@@ -18,6 +18,7 @@ import {
   makeSaturatedError,
   type NodeRuntimeError,
   type NodeRuntimeErrorCode,
+  toProtocolError,
 } from "../../errors/index.js";
 const ORDINARY_REQUEST_LIMIT = 6;
 
@@ -95,14 +96,7 @@ export const localNodeErrorResponse = (
   localNodeResponseEnvelopeSchema.parse({
     ...responseMetadata(correlationId),
     payload: {
-      error: {
-        code: error.code,
-        message: error.message,
-        retryable: error.retryable,
-        ...(error.saturation === undefined
-          ? {}
-          : { saturation: error.saturation }),
-      },
+      error: toProtocolError(error),
       ok: false,
     },
   });

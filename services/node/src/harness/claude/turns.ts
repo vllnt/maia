@@ -3,6 +3,7 @@ import { Deferred, Effect, Predicate, Schema } from "effect";
 
 import {
   makeNodeRuntimeError,
+  makeSaturatedError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
@@ -219,10 +220,9 @@ const allowedWith = (updatedInput?: Readonly<Record<string, unknown>>) => ({
 
 const turnFailure = (reason: "error" | "interrupted" | "limited") => {
   if (reason === "limited")
-    return makeNodeRuntimeError(
-      "saturated",
+    return makeSaturatedError(
+      "account",
       "The Claude account reached its usage limit.",
-      true,
     );
   return makeNodeRuntimeError(
     "transport_failed",

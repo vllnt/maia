@@ -13,7 +13,10 @@ import {
   remotePlatformLayer,
   runRemoteCommandLine,
 } from "../remote/index.js";
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  type NodeRuntimeError,
+  toProtocolError,
+} from "../runtime/errors/index.js";
 import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
 
 const EXIT_SOFTWARE = 70;
@@ -283,12 +286,6 @@ const reportError = (report: ErrorReport): number => {
   return report.exitCode ?? EXIT_USAGE;
 };
 
-const runtimeProtocolError = (error: NodeRuntimeError): ProtocolError => ({
-  code: error.code,
-  message: error.message,
-  retryable: error.retryable,
-});
-
 const desktopRuntimeOptions = (
   parsed: DesktopArguments,
   options: RunNodeCliOptions,
@@ -317,7 +314,7 @@ const runDesktop = (parsed: DesktopArguments, options: RunNodeCliOptions) => {
     Effect.catch((error) =>
       Effect.sync(() =>
         reportError({
-          error: runtimeProtocolError(error),
+          error: toProtocolError(error),
           exitCode: error.retryable ? EXIT_TEMPORARY_FAILURE : EXIT_SOFTWARE,
           io: options.io,
           json: parsed.json,

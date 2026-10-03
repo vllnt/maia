@@ -183,6 +183,41 @@ void test("surfaces a structured error from an in-memory transport", async () =>
   },
 );
 
+void test("keeps what a saturated answer says is full, as a bridge or HTTP relays it", async () => {
+  const kinds = await Promise.all(
+    (["admission", "account"] as const).map((saturation) =>
+      createMaiaClient({
+        request(envelope) {
+          return Promise.resolve({
+            correlationId: envelope.messageId,
+            kind: "response",
+            messageId: `response_${saturation}`,
+            payload: {
+              error: {
+                code: "saturated",
+                message: "Full.",
+                retryable: true,
+                saturation,
+              },
+              ok: false,
+            },
+            protocolVersion: MAIA_PROTOCOL_VERSION,
+          });
+        },
+      })
+        .request(request)
+        .then(
+          () => "settled",
+          (error: unknown) =>
+            error instanceof MaiaClientError
+              ? error.remoteError?.saturation
+              : "other",
+        ),
+    ),
+  );
+  assert.deepEqual(kinds, ["admission", "account"]);
+});
+
 void test("wraps failures and forwards cancellation to in-memory transport", async () => {
   const signal: CancellationSignal = new AbortController().signal;
   let capturedSignal: CancellationSignal | undefined;

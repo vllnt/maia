@@ -22,6 +22,7 @@ import {
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
+  toProtocolError,
 } from "../../errors/index.js";
 import { localNodeCredentialsMatch } from "../request/index.js";
 
@@ -119,13 +120,7 @@ const terminalError = (stream: AttachStream, error: NodeRuntimeError) =>
   websocketClosed(stream.socket)
     ? Effect.void
     : send(stream, {
-        data: {
-          error: {
-            code: error.code,
-            message: error.message,
-            retryable: error.retryable,
-          },
-        },
+        data: { error: toProtocolError(error) },
         kind: "error",
         terminal: true,
       }).pipe(

@@ -5,6 +5,8 @@ import {
   bridgeRequestFrameSchema,
   type BridgeServerFrame,
   bridgeServerFrameSchema,
+  type ProtocolError,
+  protocolErrorSchema,
 } from "@maiaos/protocol";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -29,6 +31,17 @@ export const decodeServerFrame = (
   line: string,
 ): BridgeServerFrame | undefined => {
   const parsed = bridgeServerFrameSchema.safeParse(parseJson(line));
+  return parsed.success ? parsed.data : undefined;
+};
+
+/**
+ * The remote Node's protocol error a failure frame carries, `saturation`
+ * included, or undefined when it carries none or a malformed one.
+ */
+export const failureRemoteError = (
+  frame: Extract<BridgeServerFrame, { readonly type: "failure" }>,
+): ProtocolError | undefined => {
+  const parsed = protocolErrorSchema.safeParse(frame.remoteError);
   return parsed.success ? parsed.data : undefined;
 };
 

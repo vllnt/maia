@@ -13,6 +13,7 @@ import {
 
 import {
   makeNodeRuntimeError,
+  makeSaturatedError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
@@ -287,10 +288,9 @@ const settleFromCompletion = (
   }
   if (state.limited)
     return Effect.fail(
-      makeNodeRuntimeError(
-        "saturated",
+      makeSaturatedError(
+        "account",
         "The Codex account reached its usage limit.",
-        true,
       ),
     );
   if (completion.status === "failed")

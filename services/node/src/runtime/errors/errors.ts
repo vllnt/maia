@@ -135,6 +135,14 @@ export const makeSaturatedError = (
     saturation,
   });
 
+/** The protocol error a client reads for a Node error, `saturation` included. */
+export const toProtocolError = (error: NodeRuntimeError): ProtocolError => ({
+  code: error.code,
+  message: error.message,
+  retryable: error.retryable,
+  ...(error.saturation === undefined ? {} : { saturation: error.saturation }),
+});
+
 export const asNodeRuntimeError = (
   error: unknown,
   code: NodeRuntimeErrorCode,

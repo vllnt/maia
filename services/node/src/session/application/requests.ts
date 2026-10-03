@@ -15,7 +15,7 @@ import type { RepositoryInspector } from "../../project-workspace/repository/ind
 import type { ProviderPoolService } from "../../provider/index.js";
 import {
   makeNodeRuntimeError,
-  type NodeRuntimeError,
+  NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
@@ -289,10 +289,13 @@ const requireAvailableProvider = Effect.fn("Session.requireAvailableProvider")(
   ) {
     if (provider.availableCredentialCount < 1) {
       return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "saturated",
-          "The default Maia provider pool has no available credential.",
-        ),
+        new NodeRuntimeError({
+          code: "saturated",
+          message:
+            "The default Maia provider pool has no available credential.",
+          retryable: false,
+          saturation: "account",
+        }),
       );
     }
     return provider;
