@@ -19,9 +19,15 @@ export const formatFailureCell = (failure: Failure): string =>
     isTerminalControl(character) ? "�" : character,
   ).join("")}`;
 
-/** A failed Session's or turn's reason, on its own line. */
-export const formatFailure = (failure?: Failure): string =>
-  failure === undefined ? "" : `failed: ${formatFailureCell(failure)}\n`;
+/**
+ * Why a Session or turn failed, or gave up on a turn whose outcome stays
+ * unknown, on its own line after its state.
+ */
+export const formatFailure = (
+  failure?: Failure,
+  state: "failed" | "outcome-unknown" = "failed",
+): string =>
+  failure === undefined ? "" : `${state}: ${formatFailureCell(failure)}\n`;
 
 const eventFailure = (event: SessionEvent): string => {
   const { eventType, payload } = event;

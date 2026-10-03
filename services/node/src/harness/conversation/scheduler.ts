@@ -217,6 +217,15 @@ const turnFailureState = (
   return { reason: "runtime_exited", state: "outcome-unknown" };
 };
 
+/**
+ * The stream's `turn.completed` has no unknown status, so it carries why a
+ * turn failed when the failure is definite and nothing otherwise.
+ */
+const definiteFailure = (error: NodeRuntimeError) =>
+  turnFailureState(error).state === "failed"
+    ? failureDetailOf(error)
+    : undefined;
+
 const superviseScheduler = (
   fibers: FiberSet.FiberSet<unknown, NodeRuntimeError>,
   runtimeName: string,
@@ -348,7 +357,7 @@ const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
             ingest.turnCompleted(
               status,
               Result.isFailure(settled)
-                ? failureDetailOf(settled.failure)
+                ? definiteFailure(settled.failure)
                 : undefined,
             );
           });
@@ -372,7 +381,7 @@ const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
   );
   if (opened._tag === "Failure") {
     yield* streamTurn(context, (ingest) => {
-      ingest.turnCompleted("failed", failureDetailOf(opened.failure));
+      ingest.turnCompleted("failed", definiteFailure(opened.failure));
     });
     yield* failTurn(context.activation, turn, opened.failure);
     return;
@@ -463,7 +472,7 @@ const failLiveTurn = Effect.fn("Conversation.failLiveTurn")(function* (
   if (live === undefined || live.settled) return;
   live.settled = true;
   yield* streamTurn(run, (ingest) => {
-    ingest.turnCompleted("failed", failureDetailOf(failure));
+    ingest.turnCompleted("failed", definiteFailure(failure));
   });
   yield* failTurn(run.activation, live.turn, failure);
   yield* Deferred.fail(live.interruptOutcome, interruptFailure());

@@ -1044,13 +1044,13 @@ const formatTurnSuccess = (result: CliTurnResult): string => {
       return `${result.result.turnId}\t${result.result.state}\t${result.result.revision}\n`;
     case "turn.show": {
       const turn = result.result.turn;
-      return `${turn.id}\t${turn.state}\t${turn.revision}\t${turn.sessionId}\n${formatFailure("failure" in turn ? turn.failure : undefined)}`;
+      return `${turn.id}\t${turn.state}\t${turn.revision}\t${turn.sessionId}\n${"failure" in turn ? formatFailure(turn.failure, turn.state) : ""}`;
     }
     case "turn.wait":
       return result.result.turns
         .map(
           (turn) =>
-            `${tab([turn.id, turn.state, turn.revision, turn.sessionId, ...(turn.failureReason === undefined ? [] : [turn.failureReason])])}\n${formatFailure(turn.failure)}`,
+            `${tab([turn.id, turn.state, turn.revision, turn.sessionId, ...(turn.failureReason === undefined ? [] : [turn.failureReason])])}\n${turn.state === "failed" || turn.state === "outcome-unknown" ? formatFailure(turn.failure, turn.state) : ""}`,
         )
         .join("");
   }

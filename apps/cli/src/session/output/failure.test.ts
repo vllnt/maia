@@ -21,6 +21,16 @@ void test("prints a failure's reason and keeps control characters off the termin
     }),
     "failed: connection_failed: Codex could not reach�[2J the provider.\n",
   );
+  assert.equal(
+    formatFailure(
+      {
+        code: "authentication_failed",
+        message: "Codex did not confirm it stopped the turn.",
+      },
+      "outcome-unknown",
+    ),
+    "outcome-unknown: authentication_failed: Codex did not confirm it stopped the turn.\n",
+  );
 });
 
 const items: SessionEventsListResult["items"] = [
