@@ -8,12 +8,12 @@ import {
   type ViewStyle,
 } from "react-native";
 
-import { dismissOnEscape } from "../../platform/hover-escape";
+import { dismissOnKey } from "../../platform/hover-escape";
 
 import { interactiveAccessibilityProps } from "./interactive-frame-accessibility";
 
 export type InteractiveFrameState = {
-  /** Escape closed what a `dismissible` control shows on hover or focus, until the next hover or focus. */
+  /** A key press hid what a `dismissible` control shows on hover or focus, until the next hover or focus. */
   dismissed: boolean;
   focused: boolean;
   /** Focus arrived without a press, as from the keyboard (`:focus-visible`). */
@@ -30,7 +30,8 @@ export type InteractiveFrameProps = {
   disabled?: boolean;
   /**
    * The control shows something on hover or keyboard focus, such as a
-   * tooltip, that Escape dismisses without moving the pointer or focus.
+   * tooltip, that the next key press hides without moving the pointer or
+   * focus; an Escape that hides it does nothing else.
    */
   dismissible?: boolean;
   focusRef?: Ref<View>;
@@ -66,7 +67,7 @@ function useFrameState(
   useEffect(
     () =>
       showing
-        ? dismissOnEscape(() => {
+        ? dismissOnKey(() => {
             setDismissed(true);
           })
         : undefined,

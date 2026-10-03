@@ -1,1 +1,1 @@
-export { dismissOnEscape } from "./hover-escape";
+export { dismissOnKey } from "./hover-escape";

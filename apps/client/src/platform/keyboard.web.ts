@@ -62,7 +62,9 @@ const press = (event: KeyboardEvent): KeyPress => {
  * One window-level listener for the whole client, in the capture phase:
  * React Native Web text inputs stop key events from bubbling, so a bubble
  * listener would miss every key typed in a field. A handled key stops the
- * browser default (for example the address bar on mod+K).
+ * browser default (for example the address bar on mod+K). It skips a key
+ * already handled: `hover-escape` listens first and takes the Escape that
+ * hides a tooltip.
  */
 export const platformKeyboard: KeyboardPort = {
   available: true,

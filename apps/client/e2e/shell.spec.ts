@@ -84,6 +84,13 @@ const accessible = async (page: Page, where: string) => {
     await page.mouse.move(0, 0);
     await sessions.hover();
     await expect(tip).toBeVisible();
+    // A shortcut hides it too, so one Escape closes the overlay it opened.
+    await page.keyboard.press("ControlOrMeta+k");
+    const launcher = page.getByRole("dialog", { name: "Launcher" });
+    await expect(launcher).toBeVisible();
+    await expect(tip).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(launcher).toHaveCount(0);
     await page.mouse.move(0, 0);
     await expect(tip).toHaveCount(0);
     // Keyboard focus shows it too, and Escape dismisses it in place.

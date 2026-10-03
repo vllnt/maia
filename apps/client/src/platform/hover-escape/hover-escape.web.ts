@@ -1,24 +1,27 @@
-/** Calls `dismiss` on each Escape until the returned unregister runs. */
-type DismissOnEscape = (dismiss: () => void) => () => void;
+/** Calls `dismiss` on each key press until the returned unregister runs. */
+type DismissOnKey = (dismiss: () => void) => () => void;
+
+const composing = (event: Event): boolean =>
+  "isComposing" in event && event.isComposing === true;
 
 const escapePressed = (event: Event): boolean =>
-  "key" in event &&
-  event.key === "Escape" &&
-  !("isComposing" in event && event.isComposing === true);
+  "key" in event && event.key === "Escape";
 
 /**
- * Escape for content a control shows on hover or focus (WCAG 1.4.13): a
- * pointer resting on a control gets no key events, so one capture listener
- * on `target` takes Escape while any dismissal waits for it and marks the
- * key handled, which the command keyboard then skips.
+ * Hides content a control shows on hover or focus (WCAG 1.4.13): a pointer
+ * resting on a control gets no key events, so one capture listener on
+ * `target` hides it on the next key press. An Escape that hid something is
+ * marked handled, which the command keyboard skips; any other key, such as
+ * a shortcut that opens an overlay, hides it and goes on, so a later Escape
+ * reaches that overlay.
  */
-export const escapeDismissal = (target: EventTarget): DismissOnEscape => {
+export const keyDismissal = (target: EventTarget): DismissOnKey => {
   const dismissals = new Set<() => void>();
   target.addEventListener(
     "keydown",
     (event) => {
-      if (dismissals.size === 0 || !escapePressed(event)) return;
-      event.preventDefault();
+      if (dismissals.size === 0 || composing(event)) return;
+      if (escapePressed(event)) event.preventDefault();
       [...dismissals].forEach((dismiss) => {
         dismiss();
       });
@@ -38,7 +41,8 @@ const ignore = (): undefined => undefined;
 
 /**
  * The window's dismissal. It installs as the client loads, before the
- * command keyboard subscribes on mount, so its listener runs first.
+ * command keyboard (`keyboard.web.ts`) subscribes on mount, so its
+ * listener runs first.
  */
-export const dismissOnEscape: DismissOnEscape =
-  typeof window === "undefined" ? () => ignore : escapeDismissal(window);
+export const dismissOnKey: DismissOnKey =
+  typeof window === "undefined" ? () => ignore : keyDismissal(window);
