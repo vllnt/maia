@@ -3,6 +3,7 @@ import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
 import { VOICE_FEATURE } from "../voice/index.js";
 
 import {
+  APPROVAL_FEATURE,
   CONNECTION_FEATURE,
   DISCOVERY_FEATURE,
   INTERACTION_FEATURE,
@@ -44,6 +45,7 @@ type RegisteredFeatures = readonly [
   typeof PROJECT_WORKSPACE_FEATURE,
   typeof CONNECTION_FEATURE,
   typeof INTERACTION_FEATURE,
+  typeof APPROVAL_FEATURE,
   typeof RUN_FEATURE,
   typeof PRESENTATION_FEATURE,
   typeof TERMINAL_FEATURE,
@@ -57,6 +59,7 @@ type RegisteredFeatureOperations = readonly [
   ...(typeof PROJECT_WORKSPACE_FEATURE)["operations"],
   ...(typeof CONNECTION_FEATURE)["operations"],
   ...(typeof INTERACTION_FEATURE)["operations"],
+  ...(typeof APPROVAL_FEATURE)["operations"],
   ...(typeof RUN_FEATURE)["operations"],
   ...(typeof PRESENTATION_FEATURE)["operations"],
   ...(typeof TERMINAL_FEATURE)["operations"],
@@ -71,6 +74,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PROJECT_WORKSPACE_FEATURE,
   CONNECTION_FEATURE,
   INTERACTION_FEATURE,
+  APPROVAL_FEATURE,
   RUN_FEATURE,
   PRESENTATION_FEATURE,
   TERMINAL_FEATURE,
@@ -85,6 +89,7 @@ export const MAIA_FEATURE_OPERATIONS: RegisteredFeatureOperations = [
   ...PROJECT_WORKSPACE_FEATURE.operations,
   ...CONNECTION_FEATURE.operations,
   ...INTERACTION_FEATURE.operations,
+  ...APPROVAL_FEATURE.operations,
   ...RUN_FEATURE.operations,
   ...PRESENTATION_FEATURE.operations,
   ...TERMINAL_FEATURE.operations,

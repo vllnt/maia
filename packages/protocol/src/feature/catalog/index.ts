@@ -1,3 +1,4 @@
+export { APPROVAL_FEATURE } from "./approval.js";
 export { CONNECTION_FEATURE } from "./connection.js";
 export { DISCOVERY_FEATURE } from "./discovery.js";
 export { INTERACTION_FEATURE } from "./interaction.js";

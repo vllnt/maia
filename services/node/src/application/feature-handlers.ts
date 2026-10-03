@@ -4,6 +4,7 @@ import type {
   MaiaFeatureNodeHandlerMethod,
 } from "@maiaos/protocol/feature-registry";
 
+import { executeApprovalRequest } from "../approval/index.js";
 import { executeConnectionRequest } from "../connection/index.js";
 import { executeDiscoveryRequest } from "../discovery/index.js";
 import { executeInteractionRequest } from "../interaction/index.js";
@@ -64,6 +65,10 @@ const projectMetadataOperations = (
     "projectMetadata"
   >,
 ) => executeProjectMetadataRequest(services, request);
+const approvalOperations = (
+  services: ExecutorServices<typeof executeApprovalRequest>,
+  request: FeatureRequest<typeof executeApprovalRequest, "approval">,
+) => executeApprovalRequest(services, request);
 const connectionOperations = (
   services: ExecutorServices<typeof executeConnectionRequest>,
   request: FeatureRequest<typeof executeConnectionRequest, "connection">,
@@ -94,6 +99,7 @@ const liveTerminalOperations = (
 ) => executeLiveTerminalRequest(services, request);
 
 export const NODE_FEATURE_HANDLERS = {
+  approval: approvalOperations,
   connection: connectionOperations,
   container: containerOperations,
   discovery: discoveryOperations,

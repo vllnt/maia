@@ -79,7 +79,8 @@ void test("locks the current public inventory from source registries", () => {
 // The old 107 count missed project.context.{list,record,show} and session.spawn
 // in 0183124. Accepted containers add six; confirmed Project metadata adds
 // four; advisory port leases add four; gateway Connections add two; Project
-// guards add three.
+// guards add three; worker approvals add three, approval.respond with one
+// case per command (approve, deny, answer).
 const OPERATIONS_SINCE_107 = [
   "connection.gateway.create",
   "connection.models.list",
@@ -104,10 +105,16 @@ const OPERATIONS_SINCE_107 = [
   "project.guard.confirm",
   "project.guard.preview",
   "project.guard.show",
+  "approval.list",
+  "approval.show",
 ];
 
 void test("accounts for every operation added since the stale 107 count", () => {
   const { report } = currentReport();
+  assert.equal(
+    report.cases.filter((entry) => entry.method === "approval.respond").length,
+    3,
+  );
   OPERATIONS_SINCE_107.forEach((method) => {
     assert.equal(
       report.cases.filter((entry) => entry.method === method).length,

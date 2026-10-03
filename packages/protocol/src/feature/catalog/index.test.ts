@@ -8,6 +8,7 @@ import type {
 } from "../descriptor/index.js";
 
 import {
+  APPROVAL_FEATURE,
   CONNECTION_FEATURE,
   DISCOVERY_FEATURE,
   INTERACTION_FEATURE,
@@ -25,6 +26,7 @@ const features: readonly MaiaFeatureDescriptor[] = [
   PROJECT_WORKSPACE_FEATURE,
   CONNECTION_FEATURE,
   INTERACTION_FEATURE,
+  APPROVAL_FEATURE,
   RUN_FEATURE,
   PRESENTATION_FEATURE,
   TERMINAL_FEATURE,
@@ -84,6 +86,7 @@ test("gates exactly the consequential and destructive catalog operations nativel
       ["project.create.confirm", "consequential"],
       ["connection.system.confirm", "consequential"],
       ["interaction.respond", "consequential"],
+      ["approval.respond", "consequential"],
       ["terminal.create", "consequential"],
       ["terminal.input.write", "consequential"],
       ["terminal.session.signal", "destructive"],

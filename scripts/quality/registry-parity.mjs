@@ -51,6 +51,7 @@ const SOURCE_PATHS = {
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",
   sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
+  sdkApproval: "packages/sdk/src/approval/approval.ts",
   sdkConnection: "packages/sdk/src/connection/connection.ts",
   sdkContainer: "packages/sdk/src/container/container.ts",
   sdkDiscovery: "packages/sdk/src/discovery/discovery.ts",
@@ -334,6 +335,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   nodeFeatureHandlers: RequiredSource;
  *   sdk: RequiredSource;
  *   sdkAgentPermission: RequiredSource;
+ *   sdkApproval: RequiredSource;
  *   sdkContainer: RequiredSource;
  *   sdkConnection: RequiredSource;
  *   sdkDiscovery: RequiredSource;
@@ -690,7 +692,11 @@ const parseInventoryMatch = (match, suffix) => {
     sdkOperation: match[3] ?? false,
     usage: expandUsagePrefix(match[4], match[5], suffix),
   };
-  return match[6] === undefined ? [row] : [row, { ...row, usage: match[6] }];
+  const additional =
+    match[7] === undefined
+      ? [match[6]].filter((usage) => usage !== undefined)
+      : quotedMatches(match[7], /"([^"]+)"/gu);
+  return [row, ...additional.map((usage) => ({ ...row, usage }))];
 };
 
 /**
@@ -705,7 +711,7 @@ export const parseCliInventory = (source) => {
   if (block === null) return [];
   const suffix = parseTerminalFenceSuffix(source);
   const pattern =
-    /\[\s*([0-4])\s*,\s*"([a-z][a-z0-9.-]*)"(?:\s*,\s*"([A-Za-z][A-Za-z0-9]*)"(?:\s*,\s*(?:terminalFencedUsage\(\s*"([^"]+)"\s*,?\s*\)|"([^"]+)")(?:\s*,\s*"([^"]+)")?)?)?\s*,?\s*\]/gu;
+    /\[\s*([0-4])\s*,\s*"([a-z][a-z0-9.-]*)"(?:\s*,\s*"([A-Za-z][A-Za-z0-9]*)"(?:\s*,\s*(?:terminalFencedUsage\(\s*"([^"]+)"\s*,?\s*\)|"([^"]+)")(?:\s*,\s*(?:"([^"]+)"|\[((?:\s*"[^"]+"\s*,?)+)\s*\]))?)?)?\s*,?\s*\]/gu;
   return [...(block[1] ?? "").matchAll(pattern)].flatMap((match) =>
     parseInventoryMatch(match, suffix),
   );
@@ -1918,6 +1924,7 @@ const readRequiredSource = (root, path) => {
 const loadSdkSources = (read) => ({
   sdk: read(SOURCE_PATHS.sdk),
   sdkAgentPermission: read(SOURCE_PATHS.sdkAgentPermission),
+  sdkApproval: read(SOURCE_PATHS.sdkApproval),
   sdkConnection: read(SOURCE_PATHS.sdkConnection),
   sdkContainer: read(SOURCE_PATHS.sdkContainer),
   sdkDiscovery: read(SOURCE_PATHS.sdkDiscovery),
@@ -1971,6 +1978,7 @@ const sourcesAreComplete = (sources) =>
   sources.nodeFeatureHandlers.content !== false &&
   sources.sdk.content !== false &&
   sources.sdkAgentPermission.content !== false &&
+  sources.sdkApproval.content !== false &&
   sources.sdkConnection.content !== false &&
   sources.sdkContainer.content !== false &&
   sources.sdkDiscovery.content !== false &&
@@ -2067,6 +2075,7 @@ const parseAllSdkOperations = (required) => {
   const clients = [
     [required.sdk, "LocalNodeClient"],
     [required.sdkAgentPermission, "AgentPermissionClient"],
+    [required.sdkApproval, "ApprovalClient"],
     [required.sdkConnection, "ConnectionClient"],
     [required.sdkContainer, "ContainerClient"],
     [required.sdkDiscovery, "DiscoveryClient"],
