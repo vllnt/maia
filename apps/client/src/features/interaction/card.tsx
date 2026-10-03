@@ -5,7 +5,7 @@ import type {
 import { getVariable, Text, useTheme, View } from "@tamagui/core";
 
 import { Button, TextField } from "../../ui/atoms";
-import { type as typeTokens } from "../../ui/theme";
+import { space, type as typeTokens } from "../../ui/theme";
 
 import { hasDraft, toggleOption } from "./drafts";
 
@@ -112,7 +112,8 @@ export function InteractionCard(props: Props) {
           {`Your answer: ${recordedAnswer(item)}`}
         </Text>
       )}
-      <View alignItems="flex-start">
+      {/* The quiet button's padding sits outside the text edge. */}
+      <View alignItems="flex-start" marginLeft={-space.space3}>
         <Button
           disabled={disabled}
           onPress={onRead}

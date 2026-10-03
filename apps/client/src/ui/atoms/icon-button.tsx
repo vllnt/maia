@@ -2,7 +2,7 @@ import { getVariable, styled, Text, useTheme, View } from "@tamagui/core";
 import type { ReactNode } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
 
-import { elevation, icon } from "../theme";
+import { elevation, icon, radius } from "../theme";
 
 import { Icon } from "./icon";
 import type { IconGlyph } from "./icon-glyphs";
@@ -159,7 +159,11 @@ export function IconButton({
       label={label}
       onPress={onPress}
       {...(pressed === undefined ? {} : { pressed })}
-      style={style}
+      // The browser's focus outline follows the control's corners.
+      style={[
+        { borderRadius: variant === "primary" ? radius.pill : radius.control },
+        style,
+      ]}
     >
       {({ dismissed, focused, focusVisible, hovered, pressed: pressing }) => (
         <IconButtonFrame

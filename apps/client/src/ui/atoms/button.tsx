@@ -2,7 +2,7 @@ import { getVariable, styled, Text, useTheme, View } from "@tamagui/core";
 import type { ReactNode } from "react";
 import type { StyleProp, TextStyle, ViewStyle } from "react-native";
 
-import { elevation, icon } from "../theme";
+import { elevation, icon, radius } from "../theme";
 
 import { Icon } from "./icon";
 import type { IconGlyph } from "./icon-glyphs";
@@ -167,7 +167,8 @@ export function Button({
       label={accessibilityLabel ?? String(children)}
       onPress={onPress}
       {...(toggled === undefined ? {} : { pressed: toggled })}
-      style={style}
+      // The browser's focus outline follows the control's corners.
+      style={[{ borderRadius: radius.control }, style]}
     >
       {({ focused, hovered, pressed }) => (
         <ButtonFrame

@@ -86,7 +86,7 @@ function Cards({ drafts, onDrafts, state, view }: RecordsProps) {
 
 function QuestionActions({ drafts, onDrafts, state, view }: RecordsProps) {
   return (
-    <View gap="$space2">
+    <View gap="$space2" paddingBottom="$space2">
       <Button
         disabled={view === undefined || state?.busy === true}
         onPress={() => view?.run(view.refresh())}
