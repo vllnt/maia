@@ -134,7 +134,7 @@ coding Session (S5) gets the
 (Maia-managed, system default or gateway); reading Sessions have no shell, so
 they get none. The reviewed copy is
 [`plugins/maia/worker-skills/maia-worker/SKILL.md`](../../plugins/maia/worker-skills/maia-worker/SKILL.md)
-(1,379 bytes), outside the orchestrator plugin's `skills` folder so the
+(1,444 bytes), outside the orchestrator plugin's `skills` folder so the
 user's own harness never loads it. The Node embeds the same bytes, a test
 keeps them equal, and another checks every command and option the Skill
 names against the CLI usage registry.
@@ -194,7 +194,9 @@ Why these routes (observed on 3 October 2026, without a model turn):
   not read by workers. It stays the installer for `config.apply`.
 
 A worker uses the Skill only where its sandbox lets it run `maia` and reach
-the Node origin, and on macOS neither does yet (S18c). In a real Codex run
+the Node origin, and on macOS neither does yet. Maia does not widen the
+sandboxes: workers will reach the Node through `maia mcp` as an MCP server
+carrying their Session credential (S18c, next slice). In a real Codex run
 the worker found the Skill, ran `maia --json context show` as it says, and
 the `maia-write` sandbox refused to run a `maia` installed under the home
 folder; it also refuses loopback connections. Claude's Bash sandbox denies

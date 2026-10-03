@@ -25,7 +25,8 @@ Always pass \`--json\`; never pass \`--profile\` or \`--node\`.
 - If \`allowedActions\` has \`session.create\`: \`maia --json session create
 <workspace-id> --executor <codex-cli|claude-code> --command-id <id>\` creates
   a reading child in your own Workspace; retry with the same command id. A
-  person starts it, sends its turns and reads its results.
+  person starts it, sends its turns and reads its results; skip \`--message\`
+  and \`--from-file\`, which also start and send.
 
 The Project's limits (defaults: depth 1, so no children; 8 live children and 8
 port leases per Session) fail with a \`guard_\` error code that names the limit

@@ -2109,6 +2109,8 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Links:** [vendor executors](./maia-swarm/external-executors.md#approvals-and-worker-questions),
   [CLI reference](./reference/cli.md), [roadmap S1 and S4b](../ROADMAP.md).
 
+<a id="d-087"></a>
+
 ## D-087 Coding Sessions get the maia-worker Skill at launch without the skills CLI (2026-10-03) — status: accepted
 
 - **Decision:** owner request (3 Oct 2026): every agent Session Maia
@@ -2136,7 +2138,11 @@ coordinator`, and the Node admits the coordinator tool operations and
   Codex sandbox, and absent for system-default Connections).
 - **Consequences:** on macOS no worker sandbox can run `maia` or reach the
   Node origin yet: a real Codex worker found the Skill, ran its command and
-  was refused (S18c). The Skill teaches only what a Session credential
+  was refused. Sandboxes stay as they are; workers will reach Maia through
+  `maia mcp` as an MCP server carrying their Session credential (S18c, the
+  next slice), and the Skill then points at its tools. `session create
+--message` and `--from-file` also start the child and send its first turn,
+  which no Session role reaches, so the Skill tells workers to skip them. The Skill teaches only what a Session credential
   reaches today; the other worker Skills stay in S22.
 - **Links:** [worker Skill at launch](./maia-node/harness-configuration.md#worker-skill-at-launch),
   [D-040](#d-040), [D-074](#d-074), [D-075](#d-075).
