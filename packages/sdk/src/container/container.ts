@@ -3,6 +3,8 @@ import type {
   ContainerCreateConfirmResult,
   ContainerCreatePreviewParameters,
   ContainerCreatePreviewResult,
+  ContainerIndexListParameters,
+  ContainerIndexListResult,
   ContainerListParameters,
   ContainerListResult,
   ContainerRenameConfirmParameters,
@@ -30,6 +32,11 @@ export type ContainerClient = {
     parameters: ContainerRenameConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ContainerRenameConfirmResult>;
+  /** One page of every Workspace with its Projects, read in pages of rows. */
+  readonly listContainerIndex: (
+    parameters: ContainerIndexListParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ContainerIndexListResult>;
   readonly listContainers: (
     parameters: ContainerListParameters,
     options: LocalNodeRequestOptions,
@@ -63,6 +70,11 @@ export {
   type ContainerCreatePreviewParameters,
   containerCreatePreviewParametersSchema,
   type ContainerCreatePreviewResult,
+  type ContainerIndexEntry,
+  type ContainerIndexListParameters,
+  containerIndexListParametersSchema,
+  type ContainerIndexListResult,
+  type ContainerIndexProject,
   type ContainerListParameters,
   containerListParametersSchema,
   type ContainerListResult,

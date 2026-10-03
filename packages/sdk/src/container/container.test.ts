@@ -314,3 +314,56 @@ void test("container SDK rejects malformed input before transport and preserves 
       assert.deepEqual(result, duplicate);
     }),
   ));
+const index = {
+  items: [
+    {
+      container,
+      projectCount: 2,
+      projects: [
+        { id: "project_01", name: "Notes", path: "/work/notes", revision: "1" },
+      ],
+    },
+    {
+      container: { ...container, id: "container_02" },
+      projectCount: 0,
+      projects: [],
+    },
+  ],
+  method: "container.index.list",
+  nextCursor: "cursor_2_0_a",
+};
+void test("container index SDK forwards one page request and returns the page", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const signal = new AbortController().signal;
+      const parameters = { afterCursor: "cursor_1_1_a", limit: 2 };
+      const result = yield* Effect.promise(() =>
+        clientFor(index, (payload, actualSignal) => {
+          assert.deepEqual(payload, {
+            method: "container.index.list",
+            parameters,
+          });
+          assert.equal(actualSignal, signal);
+        }).listContainerIndex(parameters, { messageId: "request_01", signal }),
+      );
+      assert.deepEqual(result, index);
+    }),
+  ));
+void test("container index SDK rejects a page with more rows than the limit, or another method", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      yield* Effect.forEach(
+        [index, { ...index, method: "container.list" }],
+        (result) =>
+          Effect.promise(() =>
+            assert.rejects(
+              clientFor(result).listContainerIndex(
+                { limit: 1 },
+                { messageId: "request_01" },
+              ),
+              invalidResponse,
+            ),
+          ),
+      );
+    }),
+  ));
