@@ -63,6 +63,7 @@ export function OverlayHost(props: Props) {
         index={state.index}
         onChoose={onChoose}
         onClose={close}
+        runtimes={state.runtimes}
         scope={
           projectId === undefined
             ? { kind: "all" }

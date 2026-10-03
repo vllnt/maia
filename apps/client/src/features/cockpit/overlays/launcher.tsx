@@ -6,6 +6,7 @@ import {
   type LauncherResult,
   type PortfolioIndex,
   searchLauncher,
+  type SessionRuntime,
 } from "@maiaos/client-core/cockpit";
 import { Text, View } from "@tamagui/core";
 
@@ -104,20 +105,22 @@ export function Launcher({
   index,
   onChoose,
   onClose,
+  runtimes,
   scope,
 }: {
   readonly available: CommandAvailability;
   readonly index: PortfolioIndex;
   readonly onChoose: (result: LauncherResult) => void;
   readonly onClose: () => void;
+  readonly runtimes: ReadonlyMap<string, SessionRuntime>;
   readonly scope: CockpitScope;
 }) {
   const input = useRef<InputFieldHandle>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const results = useMemo(
-    () => searchLauncher(index, scope, { available, input: query }),
-    [available, index, query, scope],
+    () => searchLauncher(index, scope, { available, input: query, runtimes }),
+    [available, index, query, runtimes, scope],
   );
   useEffect(() => {
     input.current?.focus();

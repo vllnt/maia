@@ -1,7 +1,8 @@
-import type {
-  AttentionItem,
-  AttentionReason,
-  SessionRuntime,
+import {
+  type AttentionItem,
+  attentionLabel,
+  type AttentionReason,
+  type SessionRuntime,
 } from "./attention.js";
 import type { PortfolioIndex } from "./portfolio-index.js";
 import {
@@ -50,6 +51,33 @@ const MOVING: ReadonlySet<SessionState> = new Set([
 export const isWorking = (row: PortfolioRow): boolean =>
   MOVING.has(row.state) &&
   !(row.state === "running" && row.health === "idle" && !row.turnRunning);
+
+/** A Session state as a word: `waiting-approval` is "Needs approval". */
+export const sessionStateLabel = (state: string): string =>
+  state === "waiting-approval"
+    ? "Needs approval"
+    : `${state.charAt(0).toUpperCase()}${state.slice(1).replaceAll("-", " ")}`;
+
+/** What a status reads from; runtime fields are absent when unobserved. */
+export type SessionStatusInput = Pick<OverviewRow, "reason" | "state"> &
+  Partial<Pick<PortfolioRow, "health" | "turnRunning">>;
+
+/**
+ * A running Session whose live runtime is idle with no turn: its work
+ * finished, as the Node's runtime observation says.
+ */
+export const finishedTurn = (row: SessionStatusInput): boolean =>
+  row.state === "running" && row.health === "idle" && row.turnRunning === false;
+
+/**
+ * The one word a Session's status reads everywhere: the Node's attention
+ * reason, else its state, where a finished turn reads Idle.
+ */
+export const sessionStatusLabel = (row: SessionStatusInput): string => {
+  if (row.reason !== undefined) return attentionLabel(row.reason);
+  if (finishedTurn(row)) return "Idle";
+  return sessionStateLabel(row.state);
+};
 
 /**
  * Which resting group a Session the Node does not flag belongs to: what is

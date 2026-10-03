@@ -1,9 +1,12 @@
 import {
   type AttentionItem,
-  attentionLabel,
+  finishedTurn,
   type OverviewGroupId,
   type OverviewRow,
   type PortfolioRow,
+  sessionStateLabel,
+  type SessionStatusInput,
+  sessionStatusLabel,
 } from "@maiaos/client-core/cockpit";
 
 import type { BadgeTone, IconGlyph } from "../../../ui/atoms";
@@ -29,18 +32,7 @@ export const codeLabel = (code: string): string =>
 
 /** The Node-reported state as a word; the state code stays the source. */
 export const stateLabel = (state: PortfolioRow["state"]): string =>
-  state === "waiting-approval" ? "Needs approval" : codeLabel(state);
-
-/** What a status reads from a row; runtime fields are absent elsewhere. */
-type StatusRow = Pick<OverviewRow, "reason" | "state"> &
-  Partial<Pick<OverviewRow, "health" | "turnRunning">>;
-
-/**
- * A running Session whose live runtime is idle with no turn: its work
- * finished, as the Node's runtime observation says.
- */
-const finishedTurn = (row: StatusRow): boolean =>
-  row.state === "running" && row.health === "idle" && row.turnRunning === false;
+  sessionStateLabel(state);
 
 const ACTIVE_STATES: ReadonlySet<string> = new Set([
   "running",
@@ -53,7 +45,7 @@ const ACTIVE_STATES: ReadonlySet<string> = new Set([
  * needs a person, activity for what moves, a clock for what waits and a
  * check for what stopped.
  */
-export const rowGlyph = (row: StatusRow): IconGlyph => {
+export const rowGlyph = (row: SessionStatusInput): IconGlyph => {
   if (row.reason !== undefined) return "circleAlert";
   if (finishedTurn(row)) return "clock";
   if (ACTIVE_STATES.has(row.state)) return "activity";
@@ -62,19 +54,16 @@ export const rowGlyph = (row: StatusRow): IconGlyph => {
 };
 
 /**
- * An overview row's state word and tone: its attention reason, else its
- * state, where a running Session whose runtime reports no turn reads Idle.
+ * An overview row's status word, which the launcher shares, and its tone.
  */
 export const overviewStatus = (
-  row: StatusRow,
+  row: SessionStatusInput,
 ): { readonly label: string; readonly tone: BadgeTone } => {
+  const label = sessionStatusLabel(row);
   if (row.reason !== undefined)
-    return {
-      label: attentionLabel(row.reason),
-      tone: attentionTone(row.reason),
-    };
-  if (finishedTurn(row)) return { label: "Idle", tone: "neutral" };
-  return { label: stateLabel(row.state), tone: stateTone(row.state) };
+    return { label, tone: attentionTone(row.reason) };
+  if (finishedTurn(row)) return { label, tone: "neutral" };
+  return { label, tone: stateTone(row.state) };
 };
 
 /** An overview row's accessible name, in the triage lists' wording. */

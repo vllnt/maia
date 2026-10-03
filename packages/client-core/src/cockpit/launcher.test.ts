@@ -6,7 +6,8 @@ import { Effect } from "effect";
 import { makeFakeNode } from "../testing/fake-node.js";
 
 import { searchLauncher } from "./launcher.js";
-import { loadPortfolioIndex } from "./portfolio-index.js";
+import { sessionStatusLabel } from "./overview.js";
+import { applyAttention, loadPortfolioIndex } from "./portfolio-index.js";
 
 void test("ranks commands, scopes, Projects and in-scope Sessions by exact ID", () =>
   Effect.runPromise(
@@ -78,5 +79,40 @@ void test("ranks commands, scopes, Projects and in-scope Sessions by exact ID", 
       );
       // Searching never reaches the Node.
       assert.equal(node.calls.length, calls);
+    }),
+  ));
+
+void test("a Session reads the status the lists show: attention first, then a finished turn as Idle", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 2,
+        sessionsPerProject: 2,
+        workspaces: 1,
+      });
+      const loaded = yield* loadPortfolioIndex(node.client, "local");
+      const index = applyAttention(loaded, [
+        { attention: "stalled", sessionId: "session_1_0" },
+      ]);
+      const details = searchLauncher(
+        index,
+        { kind: "project", projectId: "project_1" },
+        { input: "session_" },
+      ).map((result) => result.detail);
+      assert.match(details[0] ?? "", / · Stalled$/u);
+      assert.doesNotMatch(details[1] ?? "", /Stalled/u);
+      assert.equal(
+        sessionStatusLabel({
+          health: "idle",
+          state: "running",
+          turnRunning: false,
+        }),
+        "Idle",
+      );
+      assert.equal(sessionStatusLabel({ state: "running" }), "Running");
+      assert.equal(
+        sessionStatusLabel({ state: "waiting-approval" }),
+        "Needs approval",
+      );
     }),
   ));

@@ -79,10 +79,14 @@ export type {
   OverviewInput,
   OverviewRow,
 } from "./overview.js";
+export type { SessionStatusInput } from "./overview.js";
 export {
+  finishedTurn,
   isWorking,
   OVERVIEW_PREVIEW_ROWS,
   projectOverview,
+  sessionStateLabel,
+  sessionStatusLabel,
 } from "./overview.js";
 export type {
   IndexedProject,

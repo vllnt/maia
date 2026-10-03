@@ -1,5 +1,9 @@
+import type { Session } from "@maiaos/sdk";
+
 import { type CommandId, COMMANDS } from "../commands/index.js";
 
+import type { SessionRuntime } from "./attention.js";
+import { sessionStatusLabel } from "./overview.js";
 import type { PortfolioIndex } from "./portfolio-index.js";
 import { type CockpitScope, scopeProjects } from "./portfolio-list.js";
 
@@ -86,18 +90,30 @@ const EXECUTOR_NAMES: ReadonlyMap<string, string> = new Map([
   ["codex-cli", "Codex"],
 ]);
 
-/** A Session state as a word: `waiting-approval` is "Needs approval". */
-const stateWord = (state: string): string =>
-  state === "waiting-approval"
-    ? "Needs approval"
-    : `${state.charAt(0).toUpperCase()}${state.slice(1).replaceAll("-", " ")}`;
+/** The status the lists show: the Node's attention reason first. */
+const statusOf = (
+  index: PortfolioIndex,
+  runtimes: ReadonlyMap<string, SessionRuntime>,
+  session: Session,
+): string => {
+  const reason = index.attention.get(session.id);
+  const runtime = runtimes.get(session.id);
+  return sessionStatusLabel({
+    ...(reason === undefined ? {} : { reason }),
+    ...(runtime === undefined
+      ? {}
+      : { health: runtime.health, turnRunning: runtime.turn !== undefined }),
+    state: session.state,
+  });
+};
 
 /**
  * A Session reads as its Project; the quiet line names its executor and
- * state, and a search still matches its exact ID.
+ * the status the lists show, and a search still matches its exact ID.
  */
 const sessionResults = (
   index: PortfolioIndex,
+  runtimes: ReadonlyMap<string, SessionRuntime>,
   scope: CockpitScope,
 ): readonly LauncherResult[] => {
   const projects = scopeProjects(index, scope);
@@ -114,7 +130,7 @@ const sessionResults = (
               EXECUTOR_NAMES.get(session.executor.kind) ??
                 session.executor.kind,
             ]),
-        stateWord(session.state),
+        statusOf(index, runtimes, session),
       ].join(" · "),
       kind: "session",
       projectId: session.projectId,
@@ -140,6 +156,7 @@ const candidates = (search: {
   readonly commandsOnly: boolean;
   readonly index: PortfolioIndex;
   readonly query: string;
+  readonly runtimes: ReadonlyMap<string, SessionRuntime>;
   readonly scope: CockpitScope;
 }): readonly LauncherResult[] =>
   search.commandsOnly
@@ -149,8 +166,17 @@ const candidates = (search: {
         ...portfolioResults(search.index),
         ...(search.query === ""
           ? []
-          : sessionResults(search.index, search.scope)),
+          : sessionResults(search.index, search.runtimes, search.scope)),
       ];
+
+type Ranked = { readonly result: LauncherResult; readonly score: number };
+
+/** Best score first, then kind, then title. */
+const byRank = (left: Ranked, right: Ranked): number =>
+  right.score - left.score ||
+  KIND_ORDER.indexOf(left.result.kind) -
+    KIND_ORDER.indexOf(right.result.kind) ||
+  left.result.title.localeCompare(right.result.title);
 
 /**
  * Ranked choices for a query. Commands that cannot run here, or not on this
@@ -161,24 +187,30 @@ const candidates = (search: {
 export const searchLauncher = (
   index: PortfolioIndex,
   scope: CockpitScope,
-  search: { readonly available?: CommandAvailability; readonly input: string },
+  search: {
+    readonly available?: CommandAvailability;
+    readonly input: string;
+    /** Live runtimes, so a finished turn reads Idle as in the lists. */
+    readonly runtimes?: ReadonlyMap<string, SessionRuntime>;
+  },
 ): readonly LauncherResult[] => {
-  const { available = () => true, input } = search;
+  const { available = () => true, input, runtimes = new Map() } = search;
   const commandsOnly = input.startsWith(">");
   const query = (commandsOnly ? input.slice(1) : input).trim().toLowerCase();
-  return candidates({ available, commandsOnly, index, query, scope })
-    .map((result) => ({
+  return candidates({
+    available,
+    commandsOnly,
+    index,
+    query,
+    runtimes,
+    scope,
+  })
+    .map((result): Ranked => ({
       result,
       score: query === "" ? 1 : score(result, query),
     }))
     .filter((entry) => entry.score > 0)
-    .toSorted(
-      (left, right) =>
-        right.score - left.score ||
-        KIND_ORDER.indexOf(left.result.kind) -
-          KIND_ORDER.indexOf(right.result.kind) ||
-        left.result.title.localeCompare(right.result.title),
-    )
+    .toSorted(byRank)
     .slice(0, MAX_LAUNCHER_RESULTS)
     .map((entry) => entry.result);
 };
