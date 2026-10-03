@@ -1,5 +1,6 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
+import { failureDetailSchema } from "@maiaos/protocol";
 import {
   agentDefinitionReferenceSchema,
   agentDefinitionSnapshotSchema,
@@ -36,18 +37,44 @@ const worktreeProjection = (
   return worktree === undefined ? {} : { worktree };
 };
 
+const definitionProjection = (
+  value: null | string,
+): Pick<StoredSession, "agentDefinitionRef"> =>
+  value === null
+    ? {}
+    : {
+        agentDefinitionRef: agentDefinitionReferenceSchema.parse(
+          JSON.parse(value),
+        ),
+      };
+
 export const SESSION_AGGREGATE_TYPE = "session";
 
-const decodeFailure = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({ code: Schema.String, message: Schema.String }),
-  ),
+const decodeJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Unknown),
 );
 
+/** Notes a Session whose stored failure the protocol cannot carry. */
+export type UnreadableFailureSink = (sessionId: string) => void;
+
+/**
+ * A stored failure the protocol cannot carry, such as one an older or newer
+ * Node wrote, reads as no failure so the Session itself stays readable.
+ */
 const failureProjection = (
-  value: null | string,
-): Pick<StoredSession, "failure"> =>
-  value === null ? {} : { failure: decodeFailure(value) };
+  row: SessionRow,
+  onUnreadable?: UnreadableFailureSink,
+): Pick<StoredSession, "failure"> => {
+  if (row.failureJson === null) return {};
+  const json = decodeJson(row.failureJson);
+  const failure =
+    json._tag === "Some"
+      ? failureDetailSchema.safeParse(json.value)
+      : undefined;
+  if (failure?.success === true) return { failure: failure.data };
+  onUnreadable?.(row.id);
+  return {};
+};
 
 const sessionRowSchema = Schema.Struct({
   createdAt: Schema.String,
@@ -100,7 +127,10 @@ export const sessionSelect = `SELECT sessions.sequence,
 export const decodeSessionRow = (row: unknown): SessionRow =>
   decodeSessionRowValue(row);
 
-export const sessionFromRow = (row: SessionRow): StoredSession => {
+export const sessionFromRow = (
+  row: SessionRow,
+  onUnreadable?: UnreadableFailureSink,
+): StoredSession => {
   const identity = requirePersistedSessionIdentity(row);
   return {
     ...projectPersistedSession({
@@ -116,15 +146,9 @@ export const sessionFromRow = (row: SessionRow): StoredSession => {
       workspaceRevision: row.workspaceRevision.toString(),
     }),
     ...identity,
-    ...(row.definitionRefJson === null
-      ? {}
-      : {
-          agentDefinitionRef: agentDefinitionReferenceSchema.parse(
-            JSON.parse(row.definitionRefJson),
-          ),
-        }),
+    ...definitionProjection(row.definitionRefJson),
     ...executorProjection(row.executorJson),
-    ...failureProjection(row.failureJson),
+    ...failureProjection(row, onUnreadable),
     ...worktreeProjection(row.worktreeJson),
   };
 };
@@ -158,6 +182,7 @@ export const readDefinitionSnapshot = (
 export const readSession = (
   database: DatabaseSync,
   sessionId: string,
+  onUnreadable?: UnreadableFailureSink,
 ): StoredSession => {
   const row = statementWithBigInts(
     database,
@@ -169,5 +194,5 @@ export const readSession = (
       "The session was not found.",
     );
   }
-  return sessionFromRow(decodeSessionRow(row));
+  return sessionFromRow(decodeSessionRow(row), onUnreadable);
 };

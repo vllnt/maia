@@ -970,6 +970,34 @@ const wrapSessionRead = <TValue>(
     try: operation,
   });
 
+/**
+ * A Session read that drops a stored failure the protocol cannot carry
+ * logs which Sessions it read that way.
+ */
+const readSessionsNotingFailures = <TValue>(
+  operation: (onUnreadable: (sessionId: string) => void) => TValue,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  Effect.suspend(() => {
+    const unreadable: string[] = [];
+    return wrapSessionRead(() =>
+      operation((sessionId) => {
+        unreadable.push(sessionId);
+      }),
+    ).pipe(
+      Effect.tap(() =>
+        Effect.forEach(
+          unreadable,
+          (sessionId) =>
+            Effect.logWarning(
+              "maia.node.session_failure_unreadable",
+              new Map([["sessionId", sessionId]]),
+            ),
+          { discard: true },
+        ),
+      ),
+    );
+  });
+
 const withSessionWrite = <TValue>(
   semaphore: Semaphore.Semaphore,
   message: string,
@@ -1341,13 +1369,21 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
   listSessions: (
     input: SessionListParameters,
     attention?: SessionListAttentionContext,
-  ) => wrapSessionRead(() => listSessions(database, input, attention)),
+  ) =>
+    readSessionsNotingFailures((onUnreadable) =>
+      listSessions(database, input, {
+        ...(attention === undefined ? {} : { attention }),
+        onUnreadable,
+      }),
+    ),
   readSessionIdentity: (sessionId: string) =>
     wrapSessionRead(() =>
       sessionRuntimeProfile(readSession(database, sessionId)),
     ),
   showSession: (sessionId: string) =>
-    wrapSessionRead(() => showSession(database, sessionId)),
+    readSessionsNotingFailures((onUnreadable) =>
+      showSession(database, sessionId, onUnreadable),
+    ),
   showTurn: (turnId: string) =>
     wrapSessionRead(() => showTurn(database, turnId)),
 });

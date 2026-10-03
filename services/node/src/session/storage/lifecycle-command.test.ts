@@ -26,9 +26,11 @@ import { createSession } from "./create.js";
 import { listSessionEvents } from "./events.js";
 import { resumeSession, stopSession } from "./lifecycle-command.js";
 import {
+  listSessions,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionStartRequestDigest,
+  showSession,
 } from "./record/index.js";
 
 const actorId = "actor_local_user";
@@ -364,6 +366,50 @@ describe("Session stop and resume storage", () => {
         )
         .get(sessionId),
     ).toEqual({ cleared: 1 });
+  });
+
+  it("reads a Session whose stored failure is malformed as one without a failure", () => {
+    const sessionId = makeReadySession(database);
+    failSessionActivation(
+      database,
+      {
+        failure: { code: "runtime_failed", message: "Codex failed." },
+        reason: "runtime_exited",
+        sessionId,
+      },
+      "2026-08-10T08:00:05.000Z",
+    );
+    const unreadable: string[] = [];
+    const noteUnreadable = (id: string) => {
+      unreadable.push(id);
+    };
+    const reads = [
+      "failure_code = 'runtime-'",
+      "failure_message = NULL, failure_code = 'runtime_failed'",
+    ].map((change) => {
+      database
+        .prepare(
+          `UPDATE session_runtime_activations SET ${change} WHERE session_id = ?`,
+        )
+        .run(sessionId);
+      const shown = showSession(database, sessionId, noteUnreadable).session;
+      const [listed] = listSessions(
+        database,
+        {},
+        { onUnreadable: noteUnreadable },
+      ).items;
+      return [shown.state, shown.failure, listed?.state, listed?.failure];
+    });
+
+    expect(reads).toEqual(
+      Array.from({ length: 2 }, () => [
+        "failed",
+        undefined,
+        "failed",
+        undefined,
+      ]),
+    );
+    expect(unreadable).toEqual(Array.from({ length: 4 }, () => sessionId));
   });
 
   it("storage rejects stopped activations with a failure or a partial thread", () => {

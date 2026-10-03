@@ -19,6 +19,7 @@ export {
   readSession,
   SESSION_AGGREGATE_TYPE,
   statementWithBigInts,
+  type UnreadableFailureSink,
 } from "./record.js";
 export {
   sessionCreateRequestDigest,
