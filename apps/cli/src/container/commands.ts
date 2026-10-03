@@ -67,11 +67,7 @@ const writeResponse = (
     const error = protocolErrorSchema.parse(response.error);
     // Never reflect server diagnostics or input/proof material into CLI errors.
     return reportError(
-      {
-        code: error.code,
-        message: "Container operation failed.",
-        retryable: error.retryable,
-      },
+      { ...error, message: "Container operation failed." },
       {
         ...context,
         ...(response.recovery === undefined

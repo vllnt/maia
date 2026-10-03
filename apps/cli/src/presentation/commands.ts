@@ -38,11 +38,7 @@ const writeResponse = (
   if (!response.ok) {
     const error = protocolErrorSchema.parse(response.error);
     return reportError(
-      {
-        code: error.code,
-        message: "Presentation operation failed.",
-        retryable: error.retryable,
-      },
+      { ...error, message: "Presentation operation failed." },
       context,
     );
   }

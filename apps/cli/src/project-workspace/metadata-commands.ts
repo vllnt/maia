@@ -40,11 +40,7 @@ const writeResponse = (
   if (!response.ok) {
     const error = protocolErrorSchema.parse(response.error);
     return reportError(
-      {
-        code: error.code,
-        message: "Project operation failed.",
-        retryable: error.retryable,
-      },
+      { ...error, message: "Project operation failed." },
       {
         ...context,
         ...(response.recovery === undefined

@@ -120,17 +120,10 @@ const writeResponse = (
 ): number => {
   if (!response.ok) {
     const error = protocolErrorSchema.parse(response.error);
-    return reportError(
-      {
-        code: error.code,
-        message: error.message,
-        retryable: error.retryable,
-      },
-      {
-        ...context,
-        ...(error.code === "outcome_unknown" ? recoveryFor(parameters) : {}),
-      },
-    );
+    return reportError(error, {
+      ...context,
+      ...(error.code === "outcome_unknown" ? recoveryFor(parameters) : {}),
+    });
   }
   writeSuccess(
     {

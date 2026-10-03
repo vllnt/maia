@@ -63,10 +63,9 @@ const writeResponse = (
     const error = protocolErrorSchema.parse(response.error);
     return reportError(
       {
-        code: error.code,
+        ...error,
         message:
           "Interaction operation failed. Answers never authorize operations.",
-        retryable: error.retryable,
       },
       {
         ...context,
