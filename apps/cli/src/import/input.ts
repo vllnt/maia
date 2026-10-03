@@ -143,6 +143,8 @@ export const readAdoptPreviewId = (tokens: readonly string[]): string => {
   requirePositionals(parsed.positionals, 1);
   const [previewId = ""] = parsed.positionals;
   if (!previewId.startsWith("adopt_"))
-    throw new CliArgumentError("The adoption preview ID starts with adopt_.");
+    throw new CliArgumentError(
+      "The adoption preview ID must start with adopt_.",
+    );
   return previewId;
 };

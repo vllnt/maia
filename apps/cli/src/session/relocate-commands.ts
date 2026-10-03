@@ -113,7 +113,7 @@ const runSessionRelocateShow = (
     const parsed = parseOptions(tokens, new Set());
     requirePositionals(parsed.positionals, 1);
     const relocationId = parsed.positionals[0];
-    if (relocationId === undefined) throw unknownCommand();
+    if (relocationId === undefined) throw missingArgument();
     const operation = context.dependencies.showExecutionRelocation;
     if (operation === undefined) throw new Error("Missing relocation client.");
     const result = yield* operation(relocationId);

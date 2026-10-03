@@ -32,7 +32,10 @@ const RANGE = /^<(\d+)\.\.(\d+)(?: [a-z]+)?>$/u;
 const CHOICES = /^<([a-z0-9-]+(?:\|[a-z0-9-]+)+)>$/u;
 const LIST = /^<([a-z-]+)>\[,<[a-z-]+>\.\.\.\]$/u;
 
-/** Splits on a separator outside brackets, so a group stays one token. */
+/**
+ * Splits on a separator outside brackets, so a group stays one token. An
+ * alternative's `|` follows a space; `-e|--extension` names one option.
+ */
 const splitTopLevel = (text: string, separator: " " | "|"): string[] => {
   const cuts = (text.match(/./gsu) ?? []).reduce<{
     readonly depth: number;
@@ -43,7 +46,9 @@ const splitTopLevel = (text: string, separator: " " | "|"): string[] => {
         return { ...state, depth: state.depth + 1 };
       if ("])>".includes(character))
         return { ...state, depth: state.depth - 1 };
-      return character === separator && state.depth === 0
+      return character === separator &&
+        state.depth === 0 &&
+        (separator === " " || text[index - 1] === " ")
         ? { ...state, indexes: [...state.indexes, index] }
         : state;
     },
@@ -81,8 +86,11 @@ const describeValue = (
       ? { choices: value.split(","), type: "list" }
       : { choices: [value], type: "choice" };
   }
-  const name = value.replaceAll(/^<|>.*$/gu, "");
-  const named = NAMED_TYPES.find(([pattern]) => pattern.test(name));
+  const name = /^<([a-z0-9.-]+)>$/u.exec(value)?.[1];
+  const named =
+    name === undefined
+      ? undefined
+      : NAMED_TYPES.find(([pattern]) => pattern.test(name));
   return named === undefined ? {} : { type: named[1] };
 };
 
@@ -149,7 +157,7 @@ const parseToken = (
       state,
       {
         name,
-        ...describeValue(name),
+        ...(name.startsWith("<") ? describeValue(name) : {}),
         ...(token.endsWith("...") ? { repeated: true as const } : {}),
       },
       scope,

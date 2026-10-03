@@ -51,6 +51,27 @@ void test("keeps each root command in exactly one fragment", () => {
   assert.equal(new Set(roots).size, roots.length);
 });
 
+void test("gives every usage of one path the same operations and kind", () => {
+  const byPath = new Map<string, string>();
+  const findings = FRAGMENTS.flatMap(([, leaves]) => [...leaves]).flatMap(
+    ([usage, , operations, , extra]) => {
+      const path = usage
+        .split(" ")
+        .filter((word, index, words) =>
+          words
+            .slice(0, index + 1)
+            .every((each) => /^[a-z][a-z0-9-]*$/u.test(each)),
+        )
+        .join(" ");
+      const shape = JSON.stringify([operations, extra?.kind]);
+      const first = byPath.get(path);
+      if (first === undefined) byPath.set(path, shape);
+      return first === undefined || first === shape ? [] : [usage];
+    },
+  );
+  assert.deepEqual(findings, []);
+});
+
 void test("writes every summary as one sentence and every usage once", () => {
   const rows = FRAGMENTS.flatMap(([, leaves]) => [...leaves]);
   const groups = FRAGMENTS.flatMap(([entries]) => [...entries]);

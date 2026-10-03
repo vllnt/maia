@@ -31,7 +31,7 @@ export const CLI_CONTRACT = {
   grammar:
     "<x> is a value, [x] optional, (a | b) one of, <a|b> a choice, <1..100> an integer range, x... repeats; 'maia <command> --help --json' lists typed arguments.",
   idempotency:
-    "Mutations take --command-id <id> and the current --expected-revision; retry with the same command ID and the Node replays the first result.",
+    "A mutation that guards a revision takes the current --expected-revision (or a named --expected-*-revision); --command-id <id> names the mutation, and a retry with the same command ID replays the first result.",
   input:
     "Prompts appear only when stdin and stderr are terminals and --json is absent; otherwise a confirming command fails and names its flag.",
   pagination:
@@ -237,7 +237,7 @@ const formatLeaf = (node: TreeNode): string[] => [
 const formatGroup = (node: TreeNode): string[] => [
   ...(node.forms.length === 0
     ? [`Usage: maia ${node.path.join(" ")} <command>`, node.summary]
-    : [""]),
+    : []),
   "",
   "Commands:",
   ...childLines(node),

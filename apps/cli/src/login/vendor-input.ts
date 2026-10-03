@@ -45,7 +45,7 @@ export const readVendorLogin = (
   const vendor = parsed.positionals[0] ?? "";
   const executor = vendorExecutor(vendor);
   if (executor === undefined || (vendor !== "claude" && vendor !== "codex"))
-    throw new CliArgumentError("Sign in to claude or codex.");
+    throw new CliArgumentError("The vendor must be claude or codex.");
   const name = parsed.options.get("--name");
   return {
     deviceCode: parsed.flags.has("--device-code"),

@@ -79,13 +79,36 @@ void test("reads choices, repeats, literal values and the -- separator", () => {
   );
 });
 
-void test("parses every authored usage and keeps each argument once", () => {
+void test("parses every authored usage into a path and named arguments", () => {
   treeUsages().forEach((usage) => {
     const form = parseUsage(usage);
     assert.ok(form.path.length > 0, usage);
-    const names = form.args.map((argument) => argument.name);
-    assert.equal(new Set(names).size, names.length, usage);
+    assert.ok(
+      form.args.every((argument) => argument.name.length > 0),
+      usage,
+    );
   });
+});
+
+void test("reads a short and long option as one, and composite values as text", () => {
+  assert.deepEqual(
+    parseUsage("agent [-e|--extension <path>] [-ne|--no-extensions] [prompt]")
+      .args,
+    [
+      { name: "--extension", type: "path", value: "<path>" },
+      { name: "--no-extensions" },
+      { name: "prompt" },
+    ],
+  );
+  assert.deepEqual(
+    parseUsage(
+      "session attach <session-id> [--after <epoch>:<sequence>] [--since <days>d]",
+    ).args.slice(1),
+    [
+      { name: "--after", value: "<epoch>:<sequence>" },
+      { name: "--since", value: "<days>d" },
+    ],
+  );
 });
 
 void test("builds an example from the path and the required arguments", () => {

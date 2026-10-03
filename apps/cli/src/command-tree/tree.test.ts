@@ -30,6 +30,16 @@ const LEAVES_WITH_SUBCOMMANDS = [
   "login",
   "terminal controller request",
 ] as const;
+/** Leaves with more than one usage; every other leaf has one. */
+const LEAVES_WITH_FORMS = ["login", "agent"] as const;
+/** Surfaces the CLI does not offer and its help must not mention. */
+const ABSENT_FRAGMENTS = [
+  "observer",
+  "controller renew",
+  "restart",
+  "delete",
+  "--fields",
+] as const;
 const MAXIMUM_DEPTH = 4;
 const MAXIMUM_SUMMARY_LENGTH = 72;
 
@@ -160,6 +170,26 @@ void test("keeps groups summarised and leaves within the tree's shape", () => {
       .map((node) => node.path.join(" "))
       .toSorted(),
     [...LEAVES_WITH_SUBCOMMANDS],
+  );
+});
+
+void test("gives more than one usage only to the declared leaves, and no absent surface", () => {
+  assert.deepEqual(
+    treeNodes()
+      .filter((node) => node.forms.length > 1)
+      .map((node) => node.path.join(" ")),
+    [...LEAVES_WITH_FORMS],
+  );
+  const usages = treeUsages();
+  assert.deepEqual(
+    ABSENT_FRAGMENTS.filter((fragment) =>
+      usages.some((usage) => usage.includes(fragment)),
+    ),
+    [],
+  );
+  assert.equal(
+    usages.some((usage) => /--agent(?=[\s\]]|$)/u.test(usage)),
+    false,
   );
 });
 

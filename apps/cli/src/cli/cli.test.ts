@@ -13,7 +13,11 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 
-import { parseArguments, reportError } from "../command-line/index.js";
+import {
+  parseArguments,
+  reportError,
+  takeGlobalOption,
+} from "../command-line/index.js";
 import { createHelpTree, createTreeDigest } from "../command-tree/index.js";
 import { type CliIo, makeCli } from "../index.js";
 import { makeTestCli, runTestCli } from "../testing/cli.js";
@@ -323,6 +327,36 @@ void test("reads global options and help anywhere before --", async () => {
   assert.throws(
     () => parseArguments(["--node", "box-1", "status", "--node", "box-2"]),
     /Option '--node' may be used only once\./u,
+  );
+  const payload = parseArguments([
+    "execution",
+    "command",
+    "run",
+    "i1",
+    "--node",
+    "box-1",
+    "--",
+    "/usr/bin/aws",
+    "--node",
+    "x",
+    "--profile",
+    "foo",
+  ]);
+  assert.equal(payload.node, "box-1");
+  assert.deepEqual(payload.tokens.slice(4), [
+    "--",
+    "/usr/bin/aws",
+    "--node",
+    "x",
+    "--profile",
+    "foo",
+  ]);
+  assert.deepEqual(
+    takeGlobalOption(
+      ["status", "--profile", "rt", "--", "--profile", "foo"],
+      "--profile",
+    ),
+    { tokens: ["status", "--", "--profile", "foo"], value: "rt" },
   );
   const profiles: (string | undefined)[] = [];
   const cli = makeTestCli((profile, remote) => {

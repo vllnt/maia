@@ -90,6 +90,10 @@ void test("lists a group's children and a leaf's several forms", () => {
   const session = formatNodeHelp(findNode(["session"]).node);
   assert.match(session, /^Usage: maia session <command>/u);
   assert.match(session, /\n {2}relocate +Move a Session/u);
+  assert.equal(
+    formatNodeHelp(findNode(["login"]).node).includes("\n\n\n"),
+    false,
+  );
   const login = createNodeHelp("0.0.0", findNode(["login"]).node);
   assert.equal(login.forms?.length, 3);
   assert.deepEqual(

@@ -109,7 +109,11 @@ const extractLeadingOptions = (
 
 const HELP_FLAGS: ReadonlySet<string> = new Set(["-h", "--help"]);
 
-/** Global options may appear anywhere before `--`; the CLI never reads them after it. */
+/**
+ * `--node`, `--profile`, `-h` and `--help` may appear anywhere before `--`;
+ * the CLI never reads them after it, and `-h` and `--help` are never an
+ * option's value. The CLI reads `--json` anywhere, as before.
+ */
 const optionEnd = (tokens: readonly string[]): number => {
   const end = tokens.indexOf("--");
   return end === -1 ? tokens.length : end;
@@ -122,14 +126,17 @@ const optionEnd = (tokens: readonly string[]): number => {
 export const takeGlobalOption = (
   tokens: readonly string[],
   option: LeadingOption,
-  leading: string | undefined,
+  leading?: string,
 ): { readonly tokens: readonly string[]; readonly value?: string } => {
   const end = optionEnd(tokens);
   const index = tokens.indexOf(option);
   if (index === -1 || index >= end) {
     return { tokens, ...(leading === undefined ? {} : { value: leading }) };
   }
-  if (leading !== undefined || tokens.includes(option, index + 1)) {
+  if (
+    leading !== undefined ||
+    tokens.slice(0, end).includes(option, index + 1)
+  ) {
     throw new CliArgumentError(`Option '${option}' may be used only once.`);
   }
   const value = readLeadingOption(tokens.slice(index, end), option);
