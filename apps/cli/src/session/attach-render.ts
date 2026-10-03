@@ -65,7 +65,7 @@ const footer = (record: CompletedRecord): string => {
   if (item.kind === "file_change")
     return `${item.changes.map((change) => `${change.change} ${change.path}\n`).join("")}${status}`;
   if (item.kind === "usage")
-    return `tokens: ${String(item.inputTokens)} in (${String(item.cachedInputTokens)} cached), ${String(item.outputTokens)} out${item.modelCallCount === undefined ? "" : `, ${String(item.modelCallCount)} model calls`}\n`;
+    return `tokens: ${String(item.inputTokens)} in (${String(item.cachedInputTokens)} cached), ${String(item.outputTokens)} out${item.modelCallCount === undefined ? "" : `, ${String(item.modelCallCount)} model call${item.modelCallCount === 1 ? "" : "s"}`}\n`;
   return status;
 };
 
