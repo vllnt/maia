@@ -11,7 +11,7 @@ import {
   MaiaClientError,
 } from "../index.js";
 
-import { LOCAL_NODE_CALL_COMMAND_METHODS } from "./call.js";
+import { LOCAL_NODE_CALL_ENTRIES, type LocalNodeCallMethod } from "./call.js";
 
 const at = "2026-10-03T12:00:00.000Z";
 const session = {
@@ -141,22 +141,35 @@ void test("the typed call refuses another method's answer and invalid input", as
   assert.deepEqual(seen, []);
 });
 
-void test("the call-bound operations are the descriptors that bind the typed call", () => {
-  const bound = MAIA_FEATURE_OPERATIONS.filter(
-    ({ sdk }) => sdk.operation === "call",
+void test("the typed call refuses an operation that is not call-bound before sending", async () => {
+  const seen: unknown[] = [];
+  const call = clientFor(resolved, seen).call as (
+    method: string,
+    parameters: unknown,
+    requestOptions: typeof options,
+  ) => Promise<unknown>;
+  await assert.rejects(
+    call("session.show", { sessionId: "session_01" }, options),
+    hasCode("invalid_request"),
   );
+  assert.deepEqual(seen, []);
+});
+
+void test("the call-bound operations are the descriptors that bind the typed call", () => {
+  const complete: [
+    Exclude<LocalNodeCallMethod, (typeof LOCAL_NODE_CALL_ENTRIES)[number][0]>,
+  ] extends [never]
+    ? true
+    : never = true;
+  assert.equal(complete, true);
   assert.deepEqual(LOCAL_NODE_CALL_METHODS, [
     "session.rename",
     "reference.resolve",
   ]);
   assert.deepEqual(
-    LOCAL_NODE_CALL_METHODS,
-    bound.map(({ method }) => method),
-  );
-  assert.deepEqual(
-    LOCAL_NODE_CALL_COMMAND_METHODS,
-    bound
-      .filter(({ policy }) => policy.idempotency === "command-id")
-      .map(({ method }) => method),
+    LOCAL_NODE_CALL_ENTRIES,
+    MAIA_FEATURE_OPERATIONS.filter(({ sdk }) => sdk.operation === "call").map(
+      ({ method, policy }) => [method, policy.idempotency],
+    ),
   );
 });

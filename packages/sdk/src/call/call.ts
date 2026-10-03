@@ -19,43 +19,26 @@ type CallBoundOperation = Extract<
  */
 export type LocalNodeCallMethod = CallBoundOperation["method"];
 
-/** The call-bound operations whose descriptors take a command ID. */
-type LocalNodeCallCommandMethod = Extract<
-  CallBoundOperation,
-  { readonly policy: { readonly idempotency: "command-id" } }
->["method"];
+type LocalNodeCallEntry = {
+  readonly [
+    TOperation in CallBoundOperation as TOperation["method"]
+  ]: readonly [TOperation["method"], TOperation["policy"]["idempotency"]];
+}[LocalNodeCallMethod];
 
-/** A list's type when it names every `TMember`, else `never`. */
-type CompleteList<TList extends readonly TMember[], TMember> = [
-  TMember,
-] extends [TList[number]]
-  ? readonly TMember[]
-  : never;
-
-/*
- * Static lists, so a client does not bundle the feature descriptors:
- * `satisfies` rejects a method the descriptors do not bind and the list
- * type rejects a missing one.
+/**
+ * Each call-bound operation and its idempotency, in registry order. A static
+ * table keeps the feature descriptors out of client bundles; TypeScript reads
+ * its entry type from them and rejects an extra or different entry; its test
+ * rejects a missing one.
  */
-const CALL_METHODS = [
-  "session.rename",
-  "reference.resolve",
-] as const satisfies readonly LocalNodeCallMethod[];
-const CALL_COMMAND_METHODS = [
-  "session.rename",
-] as const satisfies readonly LocalNodeCallCommandMethod[];
+export const LOCAL_NODE_CALL_ENTRIES = [
+  ["session.rename", "command-id"],
+  ["reference.resolve", "none"],
+] as const satisfies readonly LocalNodeCallEntry[];
 
 /** Every call-bound operation, in registry order. */
-export const LOCAL_NODE_CALL_METHODS: CompleteList<
-  typeof CALL_METHODS,
-  LocalNodeCallMethod
-> = CALL_METHODS;
-
-/** The call-bound commands: a call to one is a verified mutation. */
-export const LOCAL_NODE_CALL_COMMAND_METHODS: CompleteList<
-  typeof CALL_COMMAND_METHODS,
-  LocalNodeCallCommandMethod
-> = CALL_COMMAND_METHODS;
+export const LOCAL_NODE_CALL_METHODS: readonly LocalNodeCallMethod[] =
+  LOCAL_NODE_CALL_ENTRIES.map(([method]) => method);
 
 export type LocalNodeCallParameters<TMethod extends LocalNodeCallMethod> =
   Extract<LocalNodeRequestPayload, { readonly method: TMethod }>["parameters"];

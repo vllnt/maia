@@ -42,7 +42,9 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * registry and the Node status, voice and portfolio descriptors (142 files,
  * about 5 KB fewer bytes than before the derivation). Composing the
  * receipt-list filter from the descriptors in local-node adds that
- * composition's receipt-list declaration (143). The reference scope (entry,
+ * composition's receipt-list declaration (143); since D-113 the filter is a
+ * static list whose declaration checks it against the descriptor types, at
+ * the same count. The reference scope (entry,
  * contract, policy and descriptor) adds four files to both the package entry
  * (147) and the feature registry (87).
  * Raise a ceiling together with its measured value

@@ -12,8 +12,7 @@ import {
 import { MaiaClientError } from "../request/index.js";
 
 import {
-  LOCAL_NODE_CALL_COMMAND_METHODS,
-  LOCAL_NODE_CALL_METHODS,
+  LOCAL_NODE_CALL_ENTRIES,
   type LocalNodeCallMethod,
   type LocalNodeCallResult,
   type LocalNodeEffectCallClient,
@@ -82,22 +81,22 @@ export const makeCallOperation = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): LocalNodeEffectCallClient<MaiaClientError | TError> => ({
   call: (method, parameters, options) => {
+    const idempotency = LOCAL_NODE_CALL_ENTRIES.find(
+      ([bound]) => bound === method,
+    )?.[1];
     const payload = localNodeRequestPayloadSchema.safeParse({
       method,
       parameters,
     });
     if (!payload.success)
       return Effect.fail(invalidCall(method, payload.error));
-    if (!LOCAL_NODE_CALL_METHODS.includes(method))
-      return Effect.fail(invalidCall(method));
+    if (idempotency === undefined) return Effect.fail(invalidCall(method));
     const effect = request(
       payload.data,
       { parse: (value) => parseCallResult(method, parameters, value) },
       options,
     );
-    return (LOCAL_NODE_CALL_COMMAND_METHODS as readonly string[]).includes(
-      method,
-    )
+    return idempotency === "command-id"
       ? verifiedMutation(effect, options)
       : effect;
   },
