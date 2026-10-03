@@ -137,8 +137,9 @@ maia run ledger task settle <run-id> <task-id> --session <session-id> --outcome 
 
 `session observe` reports one `attention` value per Session when it needs the
 orchestrator, most urgent first: `failed` (the Session failed),
-`approval_pending` (it waits for an approval), `question` (an unanswered
-recorded question), `stalled` (a running turn past the stall window) and
+`approval_pending` (its worker waits for a person to approve a command,
+patch or tool call), `question` (an unanswered recorded or worker question;
+[approvals](./external-executors.md#approvals-and-worker-questions)), `stalled` (a running turn past the stall window) and
 `settled_unreviewed` (a Run ledger dispatch whose turns ended and that nobody
 settled). `session list --all --attention` (`session.list` without a
 Project, with `attention: true`) pages through every Session of the Node that

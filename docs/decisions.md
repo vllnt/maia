@@ -2072,3 +2072,38 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   outside what the probe sees.
 - **Links:** [remote install](./operations.md#remote-node-install),
   [D-080](#d-080).
+
+## D-086 A coordinator is a Node principal, and only a person answers a worker's approval or question (2026-10-03) — status: accepted
+
+- **Decision:** `maia mcp` reaches the Node as the external-coordinator
+  principal: it sends the operator's bearer with `x-maia-principal:
+coordinator`, and the Node admits the coordinator tool operations and
+  refuses every other one with `role_denied` before any handler. Worker
+  approvals and questions are one Node-owned resource, `approval`
+  (`approval.list`, `show`, `respond`; table `session_approvals`). A coding
+  worker's request (a Codex command, patch or question on
+  `approvalPolicy: "on-request"`; a Claude Code read or edit outside its
+  worktree, or AskUserQuestion) waits for a person; `respond` binds the
+  decision to the digest of the exact text the person read and is
+  human-only: the CLI at an interactive terminal or Desktop's native sheet.
+  Expiry (10 minutes), a stop, a turn's end and a Node restart deny with a
+  Node receipt. Reading workers never ask.
+- **Why:** a brain must never approve its own worker's request, and a
+  decision must apply only to the request a person saw. One resource keeps
+  one expiry, stop and resume path for every vendor and both kinds of wait.
+- **Rejected:** worker questions as R1a interactions (those are
+  record-only, actor-scoped and never wake a worker; making them resume a
+  running turn changes their contract); a minted coordinator credential (on
+  one machine the coordinator holds the operator's bearer anyway, so it adds
+  storage without a stronger guarantee); auto-approving on errors or
+  timeouts; a Project-wide "ask for everything" option before a user needs
+  it.
+- **Consequences:** `maia approve`, `deny` and `answer` refuse to run
+  without a terminal; a program driving a pseudo-terminal can still pass that
+  check, so the guarantee against a brain with the operator's shell is the
+  absence of any tool or principal path, not the terminal test. Codex network
+  approvals are not mapped, so an approved network command can still fail.
+  Migration 53 adds `session_approvals`. The CLI standalone ceiling rises to
+  324 KiB.
+- **Links:** [vendor executors](./maia-swarm/external-executors.md#approvals-and-worker-questions),
+  [CLI reference](./reference/cli.md), [roadmap S1 and S4b](../ROADMAP.md).

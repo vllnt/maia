@@ -64,6 +64,7 @@ commands from source candidates; `maia help <family>` shows one family.
 | `port`                                    | Advisory loopback port leases for Sessions sharing one machine                           |
 | `hold`                                    | Emergency holds on exact Projects and accounts; release them                             |
 | `interaction`                             | Record-only questions to a person                                                        |
+| `approvals`, `approve`, `deny`, `answer`  | What workers wait on a person for; a person decides at a terminal                        |
 | `run`, `terminal`, `execution`, `context` | Runs and the Run ledger, terminals, execution environments, context                      |
 | `presentation`, `provider`                | Read-only view specifications and model-provider pools                                   |
 | `agent`                                   | Maia's interactive coding agent on the official Pi SDK                                   |

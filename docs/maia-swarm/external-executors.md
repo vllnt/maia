@@ -4,8 +4,9 @@ Status: **Source candidate**: the Codex executor (S3), `session observe`
 (S3b), the Claude Code executor (S6), stop, resume, wait and the `maia` plugin
 (S4a), `maia mcp` (S4c), Node account selection, the Linux process host
 (first part of S10), the S18a Session-bound worker credential with S18b
-fan-out guards, and coding Sessions (S5). **Planned**: S1, S4b, S2 pools, S7
-scale, the rest of S10, and S11
+fan-out guards, coding Sessions (S5), and the coordinator principal with
+worker approvals and questions (S1, S4b). **Planned**: S2 pools, S7 scale,
+the rest of S10, and S11
 ([roadmap](../../ROADMAP.md#v1-external-brain-and-vendor-executors)).
 
 ## Outcome
@@ -90,7 +91,10 @@ no subscription and records no usage or limit window.
   `TMPDIR`, and only `HOME`, `LANG`, `LC_ALL`, `PATH` and `USER` inherited.
 - Permission profile `maia-read` plus the MCP and feature switches in
   [containment policy](#containment-policy), with `approvalPolicy: "never"`.
-  Maia declines any approval request a worker sends.
+  A coding Session (`maia-write`) runs with `approvalPolicy: "on-request"`:
+  it asks only for what its profile denies, and a person decides
+  ([approvals](#approvals-and-worker-questions)). Maia declines every other
+  request a worker sends.
 - A usage limit (`usageLimitExceeded`) fails the turn as
   `failed/runtime_failed`; Maia then reads `account/rateLimits/read` and marks
   the account `limitedUntil` its reset.
@@ -308,10 +312,13 @@ A coding Session (S5) writes code in a worktree of its own
   (`packages/protocol/src/coordinator-tool/registry.ts`): each tool is one Node
   operation with the wire parameters as JSON arguments, so the brain needs no
   shell quoting or stdin. The CLI stays the fallback and the human surface.
-- The server uses the operator's local credential and profile and exposes no
-  human-only operation: approving executables, creating or changing accounts,
-  integrations, Projects and containers, and answering interactions stay with
-  a person. Failures come back as tool errors carrying the protocol error and
+- The server uses the operator's local credential and profile as the
+  coordinator principal and exposes no human-only operation: approving
+  executables, creating or changing accounts, integrations, Projects and
+  containers, answering interactions and approvals, and confirming previews
+  stay with a person, and the Node refuses them to the coordinator with
+  `role_denied`. It lists and shows pending approvals (`approval_list`,
+  `approval_show`) so the brain can tell the user what waits. Failures come back as tool errors carrying the protocol error and
   any command ID to reconcile.
 - Over SSH (`ssh host maia mcp`) the same server reaches another host's Node
   without a new listener.
@@ -421,10 +428,10 @@ cap); `turn send` refuses a limited account and names its reset time.
 Containment is the vendor sandbox that Maia configures, read-only first
 ([decision](../decisions.md#d-015)).
 
-| Phase                         | Codex                                                                                                                                          | Claude                                                                                                   |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Read-only (current)           | Profile `maia-read` (extends `:read-only`): root deny, minimal read, worktree read, network off, passed only as `-c` overrides; approvals off. | Read, Grep and Glob only inside the worktree; Bash, writes, web and MCP denied; no interactive approval. |
-| Coding (S5, source candidate) | Profile `maia-write` (extends `:read-only`): worktree write, the same denials; qualified on macOS against decoys with `codex sandbox`.         | Read, Grep, Glob, Edit, Write, NotebookEdit inside the worktree; Bash only in Claude's sandbox.          |
+| Phase                         | Codex                                                                                                                                                                  | Claude                                                                                                                                                                             |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read-only (current)           | Profile `maia-read` (extends `:read-only`): root deny, minimal read, worktree read, network off, passed only as `-c` overrides; approvals off.                         | Read, Grep and Glob only inside the worktree; Bash, writes, web and MCP denied; no interactive approval.                                                                           |
+| Coding (S5, source candidate) | Profile `maia-write` (extends `:read-only`): worktree write, the same denials; qualified on macOS against decoys with `codex sandbox`. Asks a person on request (S4b). | Read, Grep, Glob, Edit, Write, NotebookEdit inside the worktree; Bash only in Claude's sandbox. A read or edit outside the worktree, and AskUserQuestion, wait for a person (S4b). |
 
 `/tmp` stays reachable under the Codex profile, so each Session gets its own
 temporary directory.
@@ -447,9 +454,60 @@ merges into the user's MCP table instead of replacing it
   an MCP server starting, so a server from a project config layer cannot
   survive silently.
 
-Live tool approvals reach a person only after the external-coordinator
-principal exists (S1, S4b), so a brain can never approve its own worker's
-request.
+Only a person answers a worker's approval request; a brain never approves
+its own worker's request ([approvals](#approvals-and-worker-questions)).
+
+## Approvals and worker questions
+
+Status: source candidate (S1, S4b, [decision](../decisions.md#d-083)).
+
+- **Who asks.** A reading Session never asks: its profile denies writes
+  outright. A coding Session asks for what its profile denies. Codex runs
+  `approvalPolicy: "on-request"` and Maia holds its
+  `item/commandExecution/requestApproval`,
+  `item/fileChange/requestApproval` and `item/tool/requestUserInput`
+  requests; Claude Code's PreToolUse guard holds a read or edit whose path
+  leaves the worktree (never Git metadata, a link, an unavailable tool or a
+  call the guard cannot check) and AskUserQuestion. A Project-wide "ask for
+  everything" option is not built.
+- **What a person sees.** The Node records each request with its Session,
+  turn, kind and the exact text the decision binds: the command and its
+  folder, a patch's files with line counts and a digest of every diff, a
+  tool call with its whole input, or one question with its options.
+  `requestDigest` covers that text; `approval.respond` refuses any other
+  digest (`approval_request_changed`). A request too long to show (8 KiB),
+  a patch Maia never saw, several or secret questions at once, or text with
+  terminal controls is declined without asking.
+- **Where it shows.** Each request is an `approval_request` item naming its
+  `approvalId` on the Session's stream and makes `session observe` report
+  `attention: approval_pending` (a question: `question`). `maia approvals
+list`, the MCP tool `approval_list` and Desktop read them.
+- **Who answers.** Only a person: `maia approve`, `deny` and `answer` at an
+  interactive terminal, or Desktop through the native sheet, which shows the
+  request the Node returned for `approval.show` and refuses an answer it has
+  not shown. `maia mcp` reaches the Node as the coordinator principal
+  (`x-maia-principal: coordinator` beside the operator's bearer), which the
+  Node admits only for the coordinator tool operations; `approval.respond`,
+  interaction answers and every confirmation are `role_denied`. Session
+  credentials never reach `approval.respond` either.
+- **Decisions.** Approve once, approve for the rest of the Session where the
+  vendor offers it (Codex `acceptForSession`), deny with an optional reason,
+  or answer a question. The worker resumes with the decision; anything but a
+  person's yes (a denial, a failure, an unreadable request) declines.
+- **Expiry and stops.** A request waits 10 minutes, then the Node denies it
+  (`expired`). A Session stop, a turn's end or Claude abandoning the call
+  denies it (`cancelled`), and a Node restart cancels every request it left
+  open. Each resolution, the Node's included (actor `node`), has a receipt
+  and an `approval.resolved` event; a person's command id replays its
+  receipt.
+- **Known limits.** The coordinator mark is the coordinator's own choice: a
+  brain with the operator's shell could run the CLI itself, which refuses to
+  run without a terminal but cannot tell a person from a program driving a
+  pseudo-terminal. Under `maia-write` an approved command runs with Codex's
+  escalation, which in the qualifying run wrote outside the worktree but did
+  not resolve DNS: network approvals (`networkApprovalContext`,
+  `applyNetworkPolicyAmendment`) are not mapped. `maia --node <name> mcp`
+  does not carry the coordinator mark over the SSH bridge.
 
 ## Linux process host
 

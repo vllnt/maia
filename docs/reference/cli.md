@@ -410,8 +410,44 @@ live item stream (S12b).
   ([README](../../apps/cli/README.md)); it enables no bound worker.
 - `maia mcp` serves the coordinator tools of the protocol registry over
   stdio for Claude Code or Codex. It exposes no human-only operation except
-  `turn.send`, which the coordinator sends as the operator's client
+  `turn.send`, and reaches the Node as the coordinator principal: the Node
+  admits the coordinator tool operations and refuses every other one with
+  `role_denied`, so a coordinator never answers an approval or confirms a
+  preview
   ([details](../maia-swarm/external-executors.md#coordinator-plugin-and-maia-mcp)).
+
+#### Approvals and worker questions
+
+What running workers wait on a person for (S1, S4b;
+[decision](../decisions.md#d-083)).
+
+```text
+… approvals list [--session <session-id>] [--all] [--limit <1..50>]
+… approvals show <approval-id>
+… approve <approval-id> [--for-session] [--command-id <id>]
+… deny <approval-id> [--reason <text>] [--command-id <id>]
+… answer <approval-id> (--text <answer> | --option <option-id>) [--command-id <id>]
+```
+
+- `approvals list` and `show` map to `approval.list` and `approval.show`, also
+  the MCP tools `approval_list` and `approval_show`; `list` shows pending
+  requests, newest first, and `--all` adds resolved ones. Each request names
+  its Session, turn, kind (`command`, `file_change`, `tool`, `question`),
+  expiry and the exact text a person decides on: the command and its folder,
+  a patch's files with line counts and the digest of every diff, a tool call
+  with its whole input, or a question with its options.
+- `approve`, `deny` and `answer` map to `approval.respond` and are
+  human-only: they refuse to run without an interactive terminal (an agent's
+  shell or a pipe has none), there is no MCP tool, and the Node refuses the
+  coordinator principal and every Session credential. Each first shows the
+  request, then sends its `requestDigest`, so the Node applies the decision
+  only to the request the person read; `approve` also asks `[y/N]`.
+  `--for-session` approves the same request for the rest of the Session where
+  the vendor offers it (Codex). `--option` answers with that option's label.
+- A decision is final: a retry with the same command id replays its receipt;
+  any other decision on a resolved request is `approval_closed`, after the
+  expiry `approval_expired`, and on a changed request
+  `approval_request_changed`.
 
 #### Port leases
 

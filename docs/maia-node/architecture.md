@@ -679,8 +679,8 @@ client's cursor, or send a snapshot when the gap exceeds 1,000 records or
 8 MiB, then send `synchronized`, then live records; the client drops
 duplicates by sequence. A changed `epoch` means the Node restarted and the
 client resynchronizes. An open approval request is an open item, so
-`synchronized` lists it on every attach (no adapter produces one yet: Codex
-runs with approvals off and Claude Code with `dontAsk`). A slow subscriber gets `resync` instead of slowing the producer or
+`synchronized` lists it on every attach; coding Sessions produce them
+([approvals](../maia-swarm/external-executors.md#approvals-and-worker-questions)). A slow subscriber gets `resync` instead of slowing the producer or
 other viewers. One controller holds input and approvals; any number of
 viewers observe. `sessions.watch` carries only state and activity for
 dashboards; full item streams go to attached Sessions only.
