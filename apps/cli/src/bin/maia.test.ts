@@ -66,9 +66,9 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // runners and formatters, two-phase leaves, doctor, completion and
 // suggestions add 16,080 packed bytes after the creation receipts; this review approves 16,200
 // more. Reviewed for references, folder defaults and Session titles (D-107):
-// the reference scope, typed call, rename leaf and list tables add 14,101
+// the reference scope, typed call, rename leaf and list tables add 14,375
 // packed bytes over the scope-first tree's 434,246; this review approves
-// 14,200 more.
+// 14,400 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -82,7 +82,7 @@ const APPROVED_PACKED_BYTES =
   12_500 +
   4200 +
   16_200 +
-  14_200;
+  14_400;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -211,10 +211,10 @@ const EFFECT_ENTRY_DELTA = 12;
 // standalone bytes (1,344 left). The container index read (D-109) gives
 // 1,312,730 unpacked bytes and 836 more standalone bytes (508 left).
 // References, folder defaults, Session titles and list tables (D-107) give
-// 448,347 packed and 1,346,554 unpacked bytes and 5,996 more standalone
+// 448,621 packed and 1,346,996 unpacked bytes and 6,252 more standalone
 // bytes.
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 434_246;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_346_554;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_346_996;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -254,15 +254,15 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // 1,404 above that ceiling; 348 KiB leaves 1,668. Raised from 348 KiB for
 // references, folder defaults and Session titles (D-107): the resolver, the
 // typed call, the reference and rename leaves and list tables load on demand
-// but land in the one compressed bundle: 5,996 bytes, 5,488 above that
-// ceiling; 355 KiB leaves 1,680.
+// but land in the one compressed bundle: 6,252 bytes, 5,744 above that
+// ceiling; 355 KiB leaves 1,424.
 const STANDALONE_CEILING_BYTES = 355 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 361_840;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 362_096;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "894b60cdb253984db4a3e2806c3ab46810e0874df3d7b0db56087dcd4c6962d8";
+  "1f87f31c83110e0e441733e4bc9ffcdad9f505039f7b9c6e5baffd50d3474bdd";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
