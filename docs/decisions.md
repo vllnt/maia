@@ -18,7 +18,7 @@ release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and vo
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
-(D-057–D-059, D-061–D-068, D-102); execution authorizations (D-060).
+(D-057–D-059, D-061–D-068, D-102, D-113); execution authorizations (D-060).
 
 <a id="d-001"></a>
 
@@ -2693,7 +2693,8 @@ coordinator`, and the Node admits the coordinator tool operations and
   hand-kept filter list; a test-pinned static list in local-node is the
   fallback if a client budget needs the bytes back.
 - **Links:** [coordinator tools](../packages/protocol/src/coordinator-tool/README.md),
-  [D-095](#d-095).
+  [D-095](#d-095); the receipt filter and the SDK typed call lists amended by
+  [D-113](#d-113).
 
 <a id="d-091"></a>
 
@@ -2971,3 +2972,39 @@ worktree add`) has no default yet.
 - **Links:** [Workspace hierarchy](./clients/workspace-hierarchy-delivery.md),
   [client architecture](./clients/architecture.md), [D-012](#d-012),
   [D-102](#d-102), [D-106](#d-106).
+
+<a id="d-113"></a>
+
+## D-113 Request-schema clients get checked static lists instead of the feature registry (2026-10-03) — status: accepted
+
+- **Decision:** amends [D-102](#d-102). The `receipt.list` filter in
+  `local-node/receipt-list.ts` is one static, sorted list of the 80 methods
+  that record a receipt under their own method, and the SDK typed call keeps
+  its call-bound methods and its call-bound commands as two static lists.
+  Their types are read from the descriptors, so the type checker rejects a
+  list that misses a described method or holds one the descriptors do not
+  grant, in both directions: a described method is in the receipt filter
+  exactly when its `policy.ownReceipt` is true, and the call lists equal the
+  descriptors that bind `sdk.operation: "call"` and, of those, the ones whose
+  idempotency is the command ID. Tests also compare each list with the
+  registry at run time. The receipt filter's complement is derived from the
+  method catalog. The descriptors stay the one registry list; coordinator
+  tools, the coordinator allowlist and Node dispatch still read them.
+- **Why:** importing the registry at run time put every descriptor wherever
+  the request schema or the SDK client went. A list the type checker holds
+  to the descriptors keeps D-102's exact parity without that cost.
+- **Rejected:** a `<scope>/feature` sub-entry per scope (the request schema
+  and the typed call need every scope, so no client would import less);
+  moving the CLI's registry reads behind on-demand imports (the standalone is
+  one compressed bundle, so it saves no bytes); a coordinator text table
+  apart from the descriptors (a second place to edit each tool, against
+  D-102).
+- **Consequences:** the web renderer drops the descriptors: 58,840 fewer raw
+  bytes (4,104,913 to 4,046,073) and 9,935 fewer gzip bytes (920,830 to
+  910,895). The CLI standalone shrinks by only 164 bytes (362,096 to
+  361,932), since `maia mcp` still needs every descriptor for its tools, so
+  its 355 KiB ceiling stays (1,588 bytes left); the Node standalone shrinks
+  by 452 bytes. A descriptor change that moves a method in or out of these
+  lists now fails type checking until the list is edited.
+- **Links:** [contracts](./reference/contracts.md),
+  [SDK README](../packages/sdk/README.md), [D-102](#d-102), [D-107](#d-107).
