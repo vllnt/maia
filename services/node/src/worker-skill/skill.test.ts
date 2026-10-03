@@ -37,6 +37,8 @@ describe("the maia-worker Skill", () => {
     );
     expect(MAIA_WORKER_SKILL.instructions).toMatch(/^# Maia worker\n/u);
     expect(MAIA_WORKER_SKILL.instructions).toMatch(/widen the sandbox\.$/u);
+    // Printable ASCII and newlines: JSON quoting is then a valid TOML string.
+    expect(MAIA_WORKER_SKILL.instructions).toMatch(/^[\n\u0020-\u007E]*$/u);
   });
 
   it("names its folder and stays within the 1.5 KiB budget", () => {

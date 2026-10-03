@@ -2571,7 +2571,10 @@ coordinator`, and the Node admits the coordinator tool operations and
   behaviour); trimming the worker MCP schemas (under 1,000 tokens).
 - **Consequences:** a Codex worker no longer sees any Skill listing, so
   Skills a Project commits under `.agents/skills` or `.codex/skills` are not
-  offered to it; it can still read those files in its worktree. A coding
+  offered to it; it can still read those files in its worktree. The
+  worktree copy of `maia-worker` is no longer listed to Codex either; it
+  stays as the record the instructions follow. Codex 0.160 ignores unknown
+  `skills` keys, so a renamed key would silently bring the list back. A coding
   worker's `developer_instructions` replace any the user configured for
   Codex. Reading workers get the same prompt cuts and no instructions.
   Whether a resumed thread keeps the first launch's developer instructions

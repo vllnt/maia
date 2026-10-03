@@ -191,7 +191,9 @@ export const CODEX_WORKER_DISABLED_FEATURES = [
  * call: the Skills list (the profile denies the home folder holding the
  * user's Skills; a coding worker gets the worker Skill as developer
  * instructions instead), the bundled system Skills, and the multi-agent
- * messages `--disable multi_agent` leaves in.
+ * messages `--disable multi_agent` leaves in. Checked against Codex 0.160,
+ * which ignores unknown `skills` keys: re-measure with
+ * `codex debug prompt-input` when the qualified version changes.
  */
 export const CODEX_WORKER_PROMPT_ARGUMENTS = [
   "-c",
