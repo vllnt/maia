@@ -118,7 +118,7 @@ void test("gives the CLI the dev profile as MAIA_PROFILE over any inherited one"
     maiaHome: "/tmp/maia-home",
     name: "alpha",
     profile,
-    schemaVersion: 1,
+    schemaVersion: /** @type {const} */ (1),
   };
   const base = { ["PATH"]: "/bin" };
   assert.deepEqual(isolatedCliEnvironment(isolation, base), {

@@ -43,8 +43,8 @@ no current command changes meaning before then.
    take `--yes`. After an
    uncertain result, reconcile with `maia receipt show <command-id>` and retry
    with the same command ID. A consequential mutation that needs a preview is
-   two-phase: `--dry-run` or `--input-stdin` previews, `--confirm-stdin`
-   confirms the preview piped back.
+   two-phase: `--dry-run` previews (with `--input-stdin` where the request is
+   JSON on stdin), and `--confirm-stdin` confirms the preview piped back.
 5. Identity comes from the authenticated transport; no flag sets the actor
    (`receipt list --actor` only filters).
 6. Output never contains credentials, prompt bodies, hidden reasoning, raw
