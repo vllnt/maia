@@ -47,9 +47,9 @@ any deployment beyond loopback. Do not expose a Node outside `127.0.0.1`.
   requests are declined. On Linux, workers run under the cgroup v2 process host
   with Landlock, and launch fails closed without it; a Codex tree keeps
   Landlock's scoping but not its filesystem rules, which Codex's own
-  bubblewrap sandbox replaces for the commands it runs; the Codex binary
-  itself is trusted not to touch the cgroups of its own or other trees
-  (D-110).
+  bubblewrap sandbox replaces for the commands it runs; the app-server, the
+  worker MCP server and anything Codex runs outside bubblewrap are trusted
+  not to touch the cgroups of their own or other trees (D-110).
 - **Coordinator surface.** `maia mcp` exposes no account changes, executable
   approval, confirmations or interaction answers. Of the human-only
   operations it exposes only `turn.send`.

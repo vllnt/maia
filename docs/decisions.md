@@ -2988,7 +2988,7 @@ worktree add`) has no default yet.
   once-a-second containment check are unchanged. The mode refuses read
   denials (`filesystem_mode_invalid`). The Node writes the runtime directory
   and the Maia auth file into Codex's `maia-read` and `maia-write` profiles
-  as `deny` entries on every platform, each as named and with links resolved
+  as `deny` entries on every platform, each as named and with existing links resolved
   (its deepest existing ancestor), which hold even beneath a granted folder,
   and on Linux grants the profile read access to Codex's own program
   (the `@openai` scope folder of the npm package, or the approved binary).
@@ -3018,19 +3018,24 @@ worktree add`) has no default yet.
   that run in the app-server rather than in bubblewrap, and anything Codex
   runs outside its sandbox are trusted as the approved vendor binary, as in
   macOS's cooperative tier. Such a process can write anything under the
-  delegated cgroup parent its user owns: its own limits (the containment
-  check then fails the run within a second, `containment_lost`, which the
-  `vendor-limits` host check pins), its descendants' membership (a process
-  moved to a sibling cgroup escapes `cgroup.kill` unseen), and other trees'
-  limits, `cgroup.kill` and `cgroup.procs` or the parent's
-  `cgroup.subtree_control`, so it could stop or loosen other Sessions on the
-  same Node. On the VPS (Linux 6.17, Codex 0.157, a release with this
+  delegated cgroup parent its user owns: its `memory.max` and `pids.max`
+  (the containment check then fails the run within a second,
+  `containment_lost`, which the `vendor-limits` host check pins), its other
+  settings such as `memory.swap.max`, `memory.oom.group` and `cpu.weight`
+  (unseen), its descendants' membership (a process moved to a sibling
+  cgroup escapes `cgroup.kill`, and the `linux_cgroup_empty` cleanup proof
+  then reports a clean tree while it runs, so that proof is best effort for
+  a Codex tree), and other trees' limits, `cgroup.kill` and `cgroup.procs`
+  or the parent's `cgroup.subtree_control`, so it could stop or loosen other
+  Sessions on the same Node. On the VPS (Linux 6.17, Codex 0.157, a release with this
   change) a Codex coding Session started, ran a shell command that wrote and
   read a file in its worktree through bubblewrap, and completed its turn
   (2 model calls, about 20,000 tokens); archiving it removed its tree
-  cgroup. On Linux, Codex 0.157 kept a `deny` entry for a file created
-  after the app-server started unreadable and unwritable to its commands
-  (observed with `command/exec`, no model call). Whether a user's Codex
+  cgroup. On Linux, Codex 0.157 kept a `deny` entry beneath the worktree
+  for a file created, with its parent folder, after the app-server started
+  unreadable and unwritable to its commands (observed with `command/exec`,
+  no model call, under a profile shaped like `maia-write` without its Git
+  grants). Whether a user's Codex
   `allow` rules run a command outside the sandbox (D-101) now matters on
   Linux too; it is still unverified. Claude Code on Linux uses bubblewrap
   for its Bash sandbox as well and is not covered (no real run, by rule).

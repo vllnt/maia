@@ -789,8 +789,10 @@ confines each target before it runs:
   for every command the model runs; the app-server, the worker MCP server
   and anything Codex runs outside its sandbox are trusted as the approved
   binary. Such a process can write under the delegated cgroup parent: its
-  own limits (the containment check fails the run), its descendants'
-  membership, and other trees' limits and `cgroup.kill`. The mode refuses
+  `memory.max` and `pids.max` (the containment check fails the run), its
+  other settings (unseen), its descendants' membership (so the cleanup
+  proof is best effort for a Codex tree), and other trees' limits and
+  `cgroup.kill`. The mode refuses
   read denials (`filesystem_mode_invalid`). On
   Linux the profile also grants read access to Codex's own program, which
   its sandbox starts again inside bubblewrap.
