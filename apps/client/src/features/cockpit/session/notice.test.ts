@@ -30,9 +30,25 @@ void test("composer notices say what happened in a few words", () => {
     "Not sent. Try again.",
   );
   assert.equal(noticeText({ action: "deny", kind: "accepted" }), "Denied.");
-  assert.equal(
-    noticeText({ kind: "approval-settled", status: "approved" }),
-    "Already approved.",
+  assert.deepEqual(
+    (
+      [
+        "answered",
+        "approved",
+        "cancelled",
+        "denied",
+        "expired",
+        "pending",
+      ] as const
+    ).map((status) => noticeText({ kind: "approval-settled", status })),
+    [
+      "Already answered.",
+      "Already approved.",
+      "Already cancelled.",
+      "Already denied.",
+      "This request expired.",
+      "Still waiting for an answer.",
+    ],
   );
   assert.equal(
     noticeText({ action: "send", kind: "failed", reason: "outcome_unknown" }),

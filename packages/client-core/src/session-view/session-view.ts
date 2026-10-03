@@ -473,10 +473,11 @@ type PreparedAnswer =
   | { readonly kind: "settled"; readonly status: Approval["status"] };
 
 /**
- * The uncertain answer to repeat, while the request's digest still matches
- * it; a changed request is a new decision, so the old answer goes.
+ * Returns the uncertain answer to repeat while the request's digest still
+ * matches it. A changed request is a new decision: this drops the old
+ * answer from the slot.
  */
-const repeatable = (
+const reuseOrDropUncertain = (
   context: Context,
   approval: Pick<Approval, "approvalId" | "requestDigest">,
   decision: "approve" | "deny",
@@ -514,7 +515,7 @@ const prepareAnswer = (
     const { approval } = yield* read("approval.show", (options) =>
       context.client.showApproval({ approvalId }, options),
     );
-    const repeat = yield* repeatable(context, approval, decision);
+    const repeat = yield* reuseOrDropUncertain(context, approval, decision);
     if (repeat !== undefined) return { kind: "send", request: repeat };
     if (approval.status !== "pending")
       return { kind: "settled", status: approval.status };
@@ -559,7 +560,7 @@ const UNRESOLVED: ReadonlySet<CockpitErrorReason> = new Set([
 /** Whether a send failure leaves an unknown answer to the same request open. */
 const unresolved = (error: CockpitError): boolean =>
   UNRESOLVED.has(error.reason) ||
-  // The Desktop bridge stopped the request before it reached the Node.
+  // Refused by the Desktop or remote bridge before the Node; a replay is idempotent.
   (error.reason === "denied" && error.code === PLATFORM_DENIED);
 
 /** What the Node recorded for an approval, in the composer's words. */
@@ -605,16 +606,8 @@ const afterAnswer =
     };
   };
 
-/** The notice for an answer that never left: a failed read, or a settled request. */
-const unsentNotice = (
-  decision: "approve" | "deny",
-  prepared: Result.Result<PreparedAnswer, CockpitError>,
-): SessionViewNotice | undefined => {
-  if (Result.isFailure(prepared)) return failed(decision, prepared.failure);
-  return prepared.success.kind === "settled"
-    ? { kind: "approval-settled", status: prepared.success.status }
-    : undefined;
-};
+const setNotice = (context: Context, notice: SessionViewNotice) =>
+  SubscriptionRef.update(context.ref, (state) => ({ ...state, notice }));
 
 /**
  * Reads the request, then answers it. A failed read or a settled request
@@ -629,16 +622,15 @@ const respondApproval = (
     const prepared = yield* Effect.result(
       prepareAnswer(context, approvalId, decision),
     );
-    const unsent = unsentNotice(decision, prepared);
-    if (unsent !== undefined || Result.isFailure(prepared))
-      return yield* SubscriptionRef.update(context.ref, (state) => ({
-        ...state,
-        ...(unsent === undefined ? {} : { notice: unsent }),
-      }));
-    if (prepared.success.kind === "settled") return;
-    const outcome = yield* Effect.result(
-      sendApproval(context, prepared.success.request),
-    );
+    if (Result.isFailure(prepared))
+      return yield* setNotice(context, failed(decision, prepared.failure));
+    const answer = prepared.success;
+    if (answer.kind === "settled")
+      return yield* setNotice(context, {
+        kind: "approval-settled",
+        status: answer.status,
+      });
+    const outcome = yield* Effect.result(sendApproval(context, answer.request));
     yield* SubscriptionRef.update(
       context.ref,
       afterAnswer(approvalId, decision, outcome),

@@ -220,6 +220,11 @@ const gated = (node: FakeNode) => {
     respondToApproval: (request, options) => {
       answers.push(request);
       const stop = stops.shift();
+      // "lost": the request never reached the Node, but the client cannot know.
+      if (stop === "lost")
+        return Promise.reject(
+          new MaiaClientError("transport_failure", "Lost."),
+        );
       if (stop !== undefined) return Promise.reject(native(stop));
       if (!remembered.includes(gateKey(request)))
         return Promise.reject(native("request_denied"));
@@ -451,6 +456,15 @@ void test("a changed request drops the unknown answer and binds a new command to
       assert.ok(first !== undefined && second !== undefined);
       assert.notEqual(second.commandId, first.commandId);
       assert.equal(second.requestDigest, changed);
+      // The fake Node refuses the new digest; the slot holds no old answer.
+      const after = yield* view.current;
+      assert.equal(after.uncertainApproval, undefined);
+      assert.deepEqual(after.notice, {
+        action: "approve",
+        code: "approval_digest_mismatch",
+        kind: "failed",
+        reason: "refused",
+      });
     }),
   ));
 
@@ -550,6 +564,168 @@ void test("the notice says what the Node recorded, not which button was pressed"
       assert.deepEqual((yield* view.current).notice, {
         action: "deny",
         kind: "accepted",
+      });
+    }),
+  ));
+
+void test("every other status the Node records reads as settled", () =>
+  Effect.runPromise(
+    Effect.forEach(
+      ["answered", "cancelled", "expired", "pending"] as const,
+      (status) =>
+        Effect.gen(function* () {
+          const node = makeFakeNode({
+            projectsPerWorkspace: 1,
+            sessionsPerProject: 2,
+            workspaces: 1,
+          });
+          const client: typeof node.client = {
+            ...node.client,
+            respondToApproval: (request, options) =>
+              node.client
+                .respondToApproval(request, options)
+                .then((answer) => ({
+                  ...answer,
+                  approval: { ...answer.approval, status },
+                })),
+          };
+          const view = yield* makeSessionView({
+            client,
+            sessionId: "session_0_1",
+            timeline: finalTextTimeline(client),
+          });
+          yield* view.respondApproval(APPROVAL, "approve");
+          assert.deepEqual((yield* view.current).notice, {
+            kind: "approval-settled",
+            status,
+          });
+        }),
+      { discard: true },
+    ),
+  ));
+
+void test("switching decisions under an unknown answer: an open request gets a new command", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { gate, view } = yield* setupGated();
+      // Lost before the Node: the request stays open.
+      gate.stopNext("lost");
+      yield* view.respondApproval(APPROVAL, "approve");
+      const unknown = (yield* view.current).uncertainApproval;
+      assert.equal(unknown?.decision, "approve");
+      yield* view.respondApproval(APPROVAL, "deny");
+      const denied = yield* view.current;
+      assert.deepEqual(denied.notice, { action: "deny", kind: "accepted" });
+      assert.equal(denied.uncertainApproval, undefined);
+      const [first, second] = gate.answers;
+      assert.ok(first !== undefined && second !== undefined);
+      assert.notEqual(second.commandId, first.commandId);
+      assert.equal(second.decision, "deny");
+    }),
+  ));
+
+void test("switching decisions after the unknown answer landed sends nothing; the same button replays it", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { gate, node, view } = yield* setupGated();
+      node.loseNext("approval.respond");
+      yield* view.respondApproval(APPROVAL, "approve");
+      const unknown = (yield* view.current).uncertainApproval;
+      assert.ok(unknown);
+      yield* view.respondApproval(APPROVAL, "deny");
+      const settled = yield* view.current;
+      assert.deepEqual(settled.notice, {
+        kind: "approval-settled",
+        status: "approved",
+      });
+      assert.deepEqual(settled.uncertainApproval, unknown);
+      assert.equal(gate.answers.length, 1);
+      yield* view.respondApproval(APPROVAL, "approve");
+      const replayed = yield* view.current;
+      assert.deepEqual(replayed.notice, {
+        action: "approve",
+        kind: "accepted",
+      });
+      assert.equal(replayed.uncertainApproval, undefined);
+      assert.deepEqual(
+        gate.answers.map((answer) => answer.commandId),
+        [unknown.commandId, unknown.commandId],
+      );
+    }),
+  ));
+
+void test("a Node denial of the answer drops the unknown answer", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { node, view } = yield* setupGated();
+      node.loseNext("approval.respond");
+      yield* view.respondApproval(APPROVAL, "approve");
+      assert.ok((yield* view.current).uncertainApproval);
+      node.failNext("approval.respond", "authorization_failed");
+      yield* view.respondApproval(APPROVAL, "approve");
+      const denied = yield* view.current;
+      assert.equal(
+        denied.notice?.kind === "failed" ? denied.notice.reason : "",
+        "denied",
+      );
+      assert.equal(denied.uncertainApproval, undefined);
+    }),
+  ));
+
+void test("two answers at once run one after the other, never interleaved", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 1,
+        sessionsPerProject: 2,
+        workspaces: 1,
+      });
+      const log: string[] = [];
+      const traced =
+        <T>(name: string, run: () => Promise<T>) =>
+        (): Promise<T> => {
+          log.push(`${name}:start`);
+          return new Promise<void>((resolve) => {
+            setImmediate(resolve);
+          })
+            .then(run)
+            .then((value) => {
+              log.push(`${name}:end`);
+              return value;
+            });
+        };
+      const client: typeof node.client = {
+        ...node.client,
+        respondToApproval: (request, options) =>
+          traced("respond", () =>
+            node.client.respondToApproval(request, options),
+          )(),
+        showApproval: (request, options) =>
+          traced("show", () => node.client.showApproval(request, options))(),
+      };
+      const view = yield* makeSessionView({
+        client,
+        sessionId: "session_0_1",
+        timeline: finalTextTimeline(client),
+      });
+      yield* Effect.all(
+        [
+          view.respondApproval(APPROVAL, "approve"),
+          view.respondApproval(APPROVAL, "deny"),
+        ],
+        { concurrency: 2 },
+      );
+      assert.deepEqual(log, [
+        "show:start",
+        "show:end",
+        "respond:start",
+        "respond:end",
+        "show:start",
+        "show:end",
+      ]);
+      assert.deepEqual((yield* view.current).notice, {
+        kind: "approval-settled",
+        status: "approved",
       });
     }),
   ));
