@@ -3024,7 +3024,11 @@ worktree add`) has no default yet.
   moved to a sibling cgroup escapes `cgroup.kill` unseen), and other trees'
   limits, `cgroup.kill` and `cgroup.procs` or the parent's
   `cgroup.subtree_control`, so it could stop or loosen other Sessions on the
-  same Node. On Linux, Codex 0.157 kept a `deny` entry for a file created
+  same Node. On the VPS (Linux 6.17, Codex 0.157, a release with this
+  change) a Codex coding Session started, ran a shell command that wrote and
+  read a file in its worktree through bubblewrap, and completed its turn
+  (2 model calls, about 20,000 tokens); archiving it removed its tree
+  cgroup. On Linux, Codex 0.157 kept a `deny` entry for a file created
   after the app-server started unreadable and unwritable to its commands
   (observed with `command/exec`, no model call). Whether a user's Codex
   `allow` rules run a command outside the sandbox (D-101) now matters on
