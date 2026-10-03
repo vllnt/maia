@@ -2,121 +2,225 @@ import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Effect, FileSystem } from "effect";
+import { Effect, FileSystem, type Scope } from "effect";
 import { expect } from "vitest";
 
 import { prepareWorkerMcp } from "./launch.js";
 
+const credential = {
+  ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
+  ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+};
+
+/** A Node-installed `bin/maia` beside a worker's worktree and temporary directory. */
+const layout = Effect.gen(function* () {
+  const files = yield* FileSystem.FileSystem;
+  const root = yield* files.realPath(
+    yield* files.makeTempDirectoryScoped({ prefix: "maia-mcp-launch-" }),
+  );
+  const bin = join(root, "bin");
+  const worktree = join(root, "worktree");
+  const temporaryDirectory = join(root, "tmp");
+  yield* Effect.forEach([bin, worktree, temporaryDirectory], (path) =>
+    files.makeDirectory(path),
+  );
+  yield* files.writeFileString(join(bin, "maia"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o700,
+  });
+  const launch = (path: string) =>
+    prepareWorkerMcp({
+      credential,
+      environment: { ["PATH"]: path },
+      temporaryDirectory,
+      worktree,
+    });
+  const refusal = (path: string) =>
+    Effect.map(Effect.flip(launch(path)), (error) => {
+      expect(error.code).toBe("configuration_invalid");
+      return error.message;
+    });
+  const commandOf = (path: string) =>
+    Effect.map(launch(path), (resolved) => resolved.args[3]);
+  return {
+    bin,
+    commandOf,
+    files,
+    launch,
+    refusal,
+    root,
+    temporaryDirectory,
+    worktree,
+  };
+});
+
+const withFiles = <TValue, TError>(
+  effect: Effect.Effect<TValue, TError, FileSystem.FileSystem | Scope.Scope>,
+) => effect.pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer));
+
 it.effect(
   "resolves only a Node-installed CLI and keeps Session secrets out of its arguments",
   () =>
-    Effect.gen(function* () {
-      const files = yield* FileSystem.FileSystem;
-      const root = yield* files.makeTempDirectoryScoped({
-        prefix: "maia-mcp-launch-",
-      });
-      const bin = join(root, "bin");
-      const worktree = join(root, "worktree");
-      yield* files.makeDirectory(bin);
-      yield* files.makeDirectory(worktree);
-      const temporaryDirectory = join(root, "tmp");
-      yield* files.makeDirectory(temporaryDirectory);
-      yield* files.writeFileString(join(bin, "maia"), "#!/bin/sh\nexit 0\n", {
-        mode: 0o700,
-      });
-      const credential = {
-        ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-        ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
-      };
-      const launch = yield* prepareWorkerMcp({
-        credential,
-        environment: { ["PATH"]: bin },
-        temporaryDirectory,
-        worktree,
-      });
-      expect(launch).toEqual({
-        args: [
-          "-c",
-          'cd / && exec "$@"',
-          "maia-worker-mcp",
-          yield* files.realPath(join(bin, "maia")),
-          "mcp",
-          "--worker",
-        ],
-        command: "/bin/sh",
-      });
-      expect(JSON.stringify(launch)).not.toContain(
-        credential.MAIA_SESSION_CREDENTIAL,
-      );
-      yield* files.writeFileString(join(worktree, "node"), "worker code");
-      yield* files.symlink(join(worktree, "node"), join(bin, "node"));
-      const interpreterLaunch = prepareWorkerMcp({
-        credential,
-        environment: { ["PATH"]: bin },
-        temporaryDirectory,
-        worktree,
-      });
-      expect((yield* interpreterLaunch.pipe(Effect.flip)).code).toBe(
-        "configuration_invalid",
-      );
-      yield* files.remove(join(worktree, "node"));
-      expect((yield* interpreterLaunch.pipe(Effect.flip)).code).toBe(
-        "configuration_invalid",
-      );
-      yield* files.remove(join(bin, "node"));
-      yield* Effect.forEach(
-        [
-          {},
-          { ["MAIA_NODE_ORIGIN"]: credential.MAIA_NODE_ORIGIN },
-          { ...credential, ["MAIA_NODE_ORIGIN"]: "https://example.com" },
-        ] as readonly Readonly<Record<string, string>>[],
-        (bad) =>
-          Effect.gen(function* () {
-            expect(
-              (yield* prepareWorkerMcp({
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, files, launch, refusal, root, worktree } = yield* layout;
+        expect(yield* launch(bin)).toEqual({
+          args: [
+            "-c",
+            'cd / && exec "$@"',
+            "maia-worker-mcp",
+            join(bin, "maia"),
+            "mcp",
+            "--worker",
+          ],
+          command: "/bin/sh",
+        });
+        expect(JSON.stringify(yield* launch(bin))).not.toContain(
+          credential.MAIA_SESSION_CREDENTIAL,
+        );
+        yield* Effect.forEach(
+          [
+            {},
+            { ["MAIA_NODE_ORIGIN"]: credential.MAIA_NODE_ORIGIN },
+            { ...credential, ["MAIA_NODE_ORIGIN"]: "https://example.com" },
+          ] as readonly Readonly<Record<string, string>>[],
+          (bad) =>
+            Effect.gen(function* () {
+              const error = yield* prepareWorkerMcp({
                 credential: bad,
                 environment: { ["PATH"]: bin },
-                temporaryDirectory,
+                temporaryDirectory: join(root, "tmp"),
                 worktree,
-              }).pipe(Effect.flip)).code,
-            ).toBe("configuration_invalid");
-          }),
+              }).pipe(Effect.flip);
+              expect(error.code).toBe("configuration_invalid");
+              expect(error.message).toContain("Session credential");
+            }),
+        );
+        yield* files.writeFileString(
+          join(worktree, "maia"),
+          "#!/bin/sh\nexit 0\n",
+        );
+        expect(yield* refusal(worktree)).toContain(worktree);
+      }),
+    ),
+);
+
+it.effect(
+  "skips missing PATH entries and dangling links nobody else can redirect",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, commandOf, files, root } = yield* layout;
+        const other = join(root, "other");
+        yield* files.makeDirectory(other);
+        // The owner's dangling links: their targets sit in a private directory.
+        yield* files.symlink(join(root, "gone", "node"), join(other, "node"));
+        yield* files.symlink(join(root, "gone", "maia"), join(other, "maia"));
+        // A directory named maia cannot run either.
+        const shadow = join(root, "shadow");
+        yield* files.makeDirectory(join(shadow, "maia"), { recursive: true });
+        expect(
+          yield* commandOf(
+            [
+              join(root, "missing", "bin"),
+              // Stock macOS login PATH entries that often do not exist.
+              "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin",
+              "/pkg/env/global/bin",
+              other,
+              shadow,
+              join(bin, "maia"),
+              bin,
+            ].join(":"),
+          ),
+        ).toBe(join(bin, "maia"));
+      }),
+    ),
+);
+
+it.effect(
+  "refuses a node the worker can plant now or through a dangling link",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, files, refusal, temporaryDirectory, worktree } =
+          yield* layout;
+        yield* files.writeFileString(join(worktree, "node"), "worker code");
+        yield* files.symlink(join(worktree, "node"), join(bin, "node"));
+        expect(yield* refusal(bin)).toContain(join(bin, "node"));
+        // Dangling: the worker could create the target later.
+        yield* files.remove(join(worktree, "node"));
+        expect(yield* refusal(bin)).toContain(join(bin, "node"));
+        yield* files.remove(join(bin, "node"));
+        yield* files.symlink(
+          join(temporaryDirectory, "future", "node"),
+          join(bin, "node"),
+        );
+        expect(yield* refusal(bin)).toContain(join(bin, "node"));
+      }),
+    ),
+);
+
+it.effect(
+  "refuses PATH entries the worker can write or create, naming the entry",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, files, refusal, root, temporaryDirectory, worktree } =
+          yield* layout;
+        const linked = join(root, "linked-worktree");
+        yield* files.symlink(worktree, linked);
+        yield* Effect.forEach(
+          [
+            [".", '"."'],
+            [`${bin}:.`, '"."'],
+            [`${bin}::${bin}`, '""'],
+            [`${join(linked, "future", "bin")}:${bin}`, "future"],
+            [worktree, worktree],
+            [`${worktree}:${bin}`, worktree],
+            [`${temporaryDirectory}:${bin}`, temporaryDirectory],
+          ] as const,
+          ([path, named]) =>
+            Effect.gen(function* () {
+              const message = yield* refusal(path);
+              expect(message).toContain(named);
+              expect(message).toContain("Node's PATH");
+              expect(message).not.toContain("credential");
+            }),
+        );
+      }),
+    ),
+);
+
+it.effect(
+  "refuses world-writable entries but keeps group-writable package directories",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, commandOf, files, refusal, root } = yield* layout;
+        const shared = join(root, "shared");
+        yield* files.makeDirectory(shared);
+        yield* files.chmod(shared, 0o777);
+        expect(yield* refusal(`${shared}:${bin}`)).toContain(shared);
+        expect(yield* refusal(`${join(shared, "bin")}:${bin}`)).toContain(
+          join(shared, "bin"),
+        );
+        // Package managers such as Homebrew install into group-writable directories.
+        yield* files.chmod(shared, 0o775);
+        expect(yield* commandOf(`${shared}:${bin}`)).toBe(join(bin, "maia"));
+      }),
+    ),
+);
+
+it.effect("names PATH and the fix when no maia is installed", () =>
+  withFiles(
+    Effect.gen(function* () {
+      const { files, refusal, root } = yield* layout;
+      yield* files.makeDirectory(join(root, "empty"));
+      const message = yield* refusal(
+        `${join(root, "missing")}:${join(root, "empty")}`,
       );
-      const linked = join(root, "linked-worktree");
-      yield* files.symlink(worktree, linked);
-      yield* Effect.forEach(
-        [
-          ".",
-          `${join(root, "missing")}:${bin}`,
-          `${join(linked, "future", "bin")}:${bin}`,
-          `${bin}:.`,
-          worktree,
-          `${worktree}:${bin}`,
-          `${temporaryDirectory}:${bin}`,
-        ],
-        (path) =>
-          Effect.gen(function* () {
-            expect(
-              (yield* prepareWorkerMcp({
-                credential,
-                environment: { ["PATH"]: path },
-                temporaryDirectory,
-                worktree,
-              }).pipe(Effect.flip)).code,
-            ).toBe("configuration_invalid");
-          }),
-      );
-      yield* files.writeFileString(
-        join(worktree, "maia"),
-        "#!/bin/sh\nexit 0\n",
-      );
-      expect(
-        (yield* prepareWorkerMcp({
-          credential,
-          environment: { ["PATH"]: worktree },
-          temporaryDirectory,
-          worktree,
-        }).pipe(Effect.flip)).code,
-      ).toBe("configuration_invalid");
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+      expect(message).toContain("no maia on the Node's PATH");
+      expect(message).toContain("install the Maia CLI");
+      expect(message).not.toContain("credential");
+    }),
+  ),
 );
