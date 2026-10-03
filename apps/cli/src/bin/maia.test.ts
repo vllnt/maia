@@ -61,7 +61,7 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // `maia connection detect` and their schemas add 5,080 packed bytes after
 // D-083; this review approves 5,000 more. Reviewed for S1 and S4b (D-086):
 // the approvals family, the SDK approval binding and the coordinator mark add
-// 5,887 packed bytes after D-084; this review approves 6,000 more.
+// 5,970 packed bytes after D-084; this review approves 6,000 more.
 const APPROVED_PACKED_BYTES =
   302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000 + 8000 + 5000 + 6000;
 const APPROVED_ENTRY_COUNT = 71;
@@ -140,10 +140,10 @@ const EFFECT_ENTRY_DELTA = 12;
 // by 3,480 bytes, which stays under the 328 KiB ceiling (2,004 left). S1 and
 // S4b (D-086): the approvals family (`approvals`, `approve`, `deny`,
 // `answer`), its output, the SDK approval binding and the coordinator mark
-// grow it to 399,255 packed and 1,210,153 unpacked bytes and the standalone
-// by 3,432 bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 399_255;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_210_153;
+// grow it to 399,338 packed and 1,210,261 unpacked bytes and the standalone
+// by 3,540 bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 399_338;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_210_261;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -166,16 +166,16 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // session family already loads on demand, but its task commands and the
 // SDK's Session creation add 5,104 bytes to the one compressed bundle, 2,708
 // above that ceiling; 328 KiB leaves 5,484. Raised from 328 KiB for S1 and
-// S4b (D-086): the approvals family loads on demand, but its 3,432 bytes land
-// in the one compressed bundle, 1,428 above that ceiling after S45; 332 KiB
-// leaves 2,668.
+// S4b (D-086): the approvals family loads on demand, but its 3,540 bytes land
+// in the one compressed bundle, 1,536 above that ceiling after S45; 332 KiB
+// leaves 2,560.
 const STANDALONE_CEILING_BYTES = 332 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 337_300;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 337_408;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "12bb027237f9ddea24ee8356d58f6db9a3e04dd6819bb707f727856af6c803ae";
+  "32bd4fe0d014b8263040f69a62fed349ad91b79a6b021c42bd8aeb87e500c1c9";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
