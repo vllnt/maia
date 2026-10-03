@@ -86,6 +86,7 @@ const startUnderStandInNode = async (
     { stdio: "ignore" },
   );
   const exited = once(node, "exit");
+  exited.catch((error: unknown) => error);
   // The host blocks opening its control pipe, so it runs after this open.
   if (script === goneLauncherScript) await exited;
   const control = await open(fifo, "w");
@@ -247,7 +248,7 @@ describeDarwin("darwin-arm64 host after its Node dies", () => {
     }
   }, 15_000);
 
-  it("keeps the host and its group alive after its Node dies while it cannot prove the tree ended", async () => {
+  it("keeps the host and its group alive after its Node dies while it cannot show the tree ended", async () => {
     const escapedPidFile = join(fixture.root, "orphaned-unproven.pid");
     const started = await startUnderStandInNode(
       "orphaned-unproven",
@@ -268,7 +269,7 @@ describeDarwin("darwin-arm64 host after its Node dies", () => {
       });
       expect(pids.every((pid) => pidExists(pid))).toBe(true);
       // Once the escaped process ends, the group lists the host alone and
-      // no tracked member lives, so the host has its proof and exits.
+      // no tracked member lives, so the host sees the tree ended and exits.
       process.kill(pids[1] ?? 0, "SIGKILL");
       await Effect.runPromise(waitFor(() => !pidExists(started.hostPid)));
     } finally {

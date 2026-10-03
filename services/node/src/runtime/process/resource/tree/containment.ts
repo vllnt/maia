@@ -49,7 +49,7 @@ const decodeContainmentJson = Schema.decodeUnknownOption(
   { onExcessProperty: "error" },
 );
 
-/** Decodes a stored record; anything else is no proof at all. */
+/** Decodes a stored record; anything else is no evidence at all. */
 export const decodeProcessTreeContainment = (
   json: string,
 ): ProcessTreeContainment | undefined =>
@@ -141,27 +141,42 @@ const checkLinuxCgroupParent = (
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const parent = join(cgroupRoot, path);
-    if (!(yield* fileSystem.exists(parent)))
-      return yield* missingParentCheck(fileSystem, cgroupRoot);
-    const trees = (yield* fileSystem.readDirectory(parent)).filter((entry) =>
-      LINUX_TREE_NAME.test(entry),
+    const entries = yield* fileSystem.readDirectory(parent).pipe(
+      Effect.map(Option.some),
+      Effect.catch((error) =>
+        error.reason._tag === "NotFound"
+          ? Effect.succeed(Option.none<readonly string[]>())
+          : Effect.fail(error),
+      ),
     );
+    if (Option.isNone(entries))
+      return yield* missingParentCheck(fileSystem, cgroupRoot);
+    const trees = entries.value.filter((entry) => LINUX_TREE_NAME.test(entry));
     if (trees.length > MAXIMUM_TREE_ENTRIES) return "unknown";
     return worstCheck(
       yield* Effect.forEach(trees, (tree) =>
         checkLinuxTree(fileSystem, join(parent, tree)),
       ),
     );
-  }).pipe(Effect.catch(endedIfMissing), Effect.provide(NodeFileSystem.layer));
+  }).pipe(
+    Effect.catch(() => Effect.succeed<ProcessTreeContainmentCheck>("unknown")),
+    Effect.provide(NodeFileSystem.layer),
+  );
 
 /**
- * Checks a recorded tree without signalling anything. `ended` is a proof;
- * a reused process group or another Node's tree under the same cgroup parent
- * reads as `alive`, which keeps the permit fenced rather than wrongly freed.
+ * Checks a recorded tree without signalling anything. `ended` is the
+ * evidence recovery frees a vendor on; a reused process group or another
+ * Node's tree under the same cgroup parent reads as `alive`, which keeps the
+ * permit fenced rather than wrongly freed. A Windows job ends with its host
+ * (kill-on-close, no breakaway), which a Windows Node alone can rely on, and
+ * recovery asks about it once the host's grace has passed.
  */
 export const makeProcessTreeContainmentChecker =
   (
-    options: { readonly cgroupRoot?: string } = {},
+    options: {
+      readonly cgroupRoot?: string;
+      readonly platform?: NodeJS.Platform;
+    } = {},
   ): ProcessTreeContainmentChecker =>
   (containment) => {
     switch (containment.kind) {
@@ -173,7 +188,11 @@ export const makeProcessTreeContainmentChecker =
           containment.path,
         );
       case "windows_job":
-        return Effect.succeed("unknown");
+        return Effect.succeed(
+          (options.platform ?? process.platform) === "win32"
+            ? "ended"
+            : "unknown",
+        );
     }
   };
 

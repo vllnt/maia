@@ -2301,6 +2301,9 @@ coordinator`, and the Node admits the coordinator tool operations and
   (SIGTERM, 1 second, then SIGKILL, repeated each second), treats pipe and
   poll errors as closed pipes, and exits once the group lists it alone and
   no tracked member lives; until then it stays alive, and its group with it.
+  A failed group listing does not keep it forever, but a full member table
+  or a live member whose children it could not list does: a descendant may
+  then be untracked.
 - **Why:** after D-090 one SIGKILL of the Node mid-turn left Codex fenced on
   macOS until a person removed and re-approved it, although the host
   survives its Node and ends the tree, because the restarted Node kept
@@ -2328,8 +2331,10 @@ coordinator`, and the Node admits the coordinator tool operations and
   started permit fenced; it rests on the hosts' source and fixture tests,
   and no run has killed a Linux Node. On Windows (unsupported in v1) the
   host requires kill-on-close and refuses a job that allows breakaway, and
-  the target inherits only its three pipe handles, so the job ends the whole
-  tree with the host; that rests on the source, not a run. A macOS host
+  the target inherits only its three pipe handles, so the job ends every
+  process the tree started with the host; a Windows Node alone relies on
+  that. A process the tree had started through another service (WMI, Task
+  Scheduler, COM) is outside the job. This rests on the source, not a run. A macOS host
   whose Node died and whose tree it cannot show ended keeps running until a
   person ends it; `integration status` then asks for both the vendor process
   and the Maia process host to be ended before `remove`, `plan` and

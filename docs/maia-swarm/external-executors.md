@@ -420,9 +420,10 @@ recovery checks that record:
   8 seconds; another live tree under the same parent keeps it fenced. This
   rests on the host's source and fixture tests; no run has killed a Linux
   Node.
-- On Windows (unsupported in v1) the job ends the whole tree with its host,
-  so recovery settles the permit as failed 8 seconds after the Node started,
-  as before.
+- On Windows (unsupported in v1) the job ends every process the tree
+  started with its host (not one started through another service such as
+  Task Scheduler), so a Windows Node settles the permit as failed 8 seconds
+  after it started, as before.
 - A survivor, a check that cannot decide, or a permit with no record (one
   started by an older Node) fences the authorization as `cleanup_unknown`,
   and Sessions on that vendor fail until a person acts.

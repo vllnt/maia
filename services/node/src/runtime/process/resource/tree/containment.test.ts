@@ -118,7 +118,7 @@ describe("Linux tree cgroup checks", () => {
     await expect(checkLinux(root)).resolves.toBe("ended");
   });
 
-  it("proves the trees ended when every tree is gone or unpopulated", async () => {
+  it("reads the trees as ended when every tree is gone or unpopulated", async () => {
     const root = await cgroupRoot();
     await tree(root, "node");
     await tree(root, "maia-tree-0123456789abcdef", "populated 0\nfrozen 0\n");
@@ -137,7 +137,7 @@ describe("Linux tree cgroup checks", () => {
 });
 
 describe.skipIf(process.platform === "win32")("process group checks", () => {
-  it("reads a live process group as alive and proves it ended once its last member is gone", async () => {
+  it("reads a live process group as alive and as ended once its last member is gone", async () => {
     const leader = spawn("/bin/sleep", ["30"], {
       detached: true,
       stdio: "ignore",
@@ -158,5 +158,19 @@ describe.skipIf(process.platform === "win32")("process group checks", () => {
       await once(leader, "exit");
     }
     await expect(check()).resolves.toBe("ended");
+  });
+});
+
+const checkWindowsJob = (platform: NodeJS.Platform) =>
+  Effect.runPromise(
+    makeProcessTreeContainmentChecker({ platform })({ kind: "windows_job" }),
+  );
+
+describe("Windows job checks", () => {
+  it("reads a job as ended on a Windows Node alone", async () => {
+    const check = checkWindowsJob;
+    await expect(check("win32")).resolves.toBe("ended");
+    await expect(check("darwin")).resolves.toBe("unknown");
+    await expect(check("linux")).resolves.toBe("unknown");
   });
 });

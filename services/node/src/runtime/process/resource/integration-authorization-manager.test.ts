@@ -1130,6 +1130,51 @@ describe("codex integration authorization manager", () => {
     expect(readAuthorizationState(databasePath)).toBe("cleanup_unknown");
   });
 
+  it("asks about a Windows job once the host's grace has passed", async () => {
+    const recoverJob = (check: "ended" | "unknown") =>
+      Effect.promise(createDatabasePath).pipe(
+        Effect.flatMap((databasePath) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const { permitId } = seedPermit(
+                databasePath,
+                "started",
+                '{"kind":"windows_job"}',
+              );
+              const scripted = yield* scriptedChecks([check]);
+              const recovery = yield* Effect.forkChild(
+                createWrappedManager(databasePath, scripted.checker),
+              );
+              yield* TestClock.adjust("7900 millis");
+              const early = readPermitTerminal(databasePath, permitId);
+              const checkedEarly = (yield* Ref.get(scripted.checked)).length;
+              yield* TestClock.adjust("100 millis");
+              yield* Fiber.join(recovery);
+              return {
+                authorization: readAuthorizationState(databasePath),
+                checkedEarly,
+                early: early.state,
+                late: readPermitTerminal(databasePath, permitId),
+              };
+            }),
+          ),
+        ),
+        Effect.provide(TestClock.layer()),
+      );
+    await expect(Effect.runPromise(recoverJob("ended"))).resolves.toEqual({
+      authorization: "active",
+      checkedEarly: 0,
+      early: "started",
+      late: { reason: "failed", state: "terminal" },
+    });
+    await expect(Effect.runPromise(recoverJob("unknown"))).resolves.toEqual({
+      authorization: "cleanup_unknown",
+      checkedEarly: 0,
+      early: "started",
+      late: { reason: "cleanup_unknown", state: "terminal" },
+    });
+  });
+
   it("keeps a started permit fenced when its stored record is not one Maia wrote", async () => {
     const databasePath = await createDatabasePath();
     const { permitId } = seedPermit(

@@ -110,8 +110,11 @@ typedef struct {
   /* The Node that started this host; another parent means the Node died. */
   pid_t parent;
   bool parent_lost;
-  /* The member table filled up, so some member may be untracked. */
-  bool member_overflow;
+  /*
+   * Sticky: the member table filled up or a live member's children could
+   * not be listed, so some descendant may be untracked.
+   */
+  bool members_untracked;
   const char *prepare_diagnostic;
   bool has_attachment;
   uint8_t attachment_credential[MAIA_INVOCATION_ATTACHMENT_BYTES];
@@ -431,7 +434,7 @@ static int maia_track_member(maia_host *host, pid_t pid) {
   }
   if (host->member_count >= MAIA_MAX_PROCESSES) {
     host->containment_lost = true;
-    host->member_overflow = true;
+    host->members_untracked = true;
     return -1;
   }
   host->members[host->member_count] = (maia_member){
@@ -501,6 +504,7 @@ static size_t maia_observe_members(maia_host *host) {
           maia_same_member(member, &current) &&
           maia_member_can_execute(&current)) {
         host->containment_lost = true;
+        host->members_untracked = true;
       } else {
         member->active = false;
         active_members -= 1U;
@@ -1520,21 +1524,16 @@ static void maia_observe_target_exit(maia_host *host) {
 }
 
 /*
- * Once the Node is gone nobody can record a cleanup Maia could not prove, and
- * a restarted Node treats this host's process group as the tree. So the host
- * keeps killing every member it knows and stays alive until it proves the
- * tree ended; a host that lingers keeps the group, and so the fence, alive.
- */
-/*
- * After the Node died, a lost containment that came from a failed listing
- * must not keep the host forever: the tree is gone once the group lists no
- * member but this host, no tracked member lives and none went untracked.
+ * After the Node died, a lost containment that came from a failed group
+ * listing must not keep the host forever: the tree is gone once the group
+ * lists no member but this host, no tracked member lives and none may have
+ * gone untracked (a full table or an unlisted live member's children).
  */
 static bool maia_tree_observed_empty(const maia_host *host) {
   pid_t pids[MAIA_MAX_PROCESSES];
   const int count =
       maia_group_members(host->anchor_group, pids, MAIA_MAX_PROCESSES);
-  if (host->member_overflow || count < 0) {
+  if (host->members_untracked || count < 0) {
     return false;
   }
   for (int index = 0; index < count; index += 1) {
@@ -1550,6 +1549,12 @@ static bool maia_tree_observed_empty(const maia_host *host) {
   return true;
 }
 
+/*
+ * Once the Node is gone nobody can record a cleanup Maia could not show, and
+ * a restarted Node treats this host's process group as the tree. So the host
+ * keeps killing every member it knows and stays alive until it observes the
+ * tree ended; a host that lingers keeps the group, and so the fence, alive.
+ */
 static bool maia_keeps_killing(const maia_host *host, size_t members) {
   return host->parent_lost && members > 0U &&
          ((host->phase == MAIA_PHASE_TERMINATING && host->kill_sent) ||
@@ -1689,15 +1694,7 @@ static int maia_event_loop(maia_host *host) {
           (struct pollfd){.fd = host->target_stdin, .events = POLLOUT};
     }
     const int result = poll(descriptors, count, MAIA_POLL_MILLISECONDS);
-    if (result < 0 && errno != EINTR) {
-      if (!host->parent_lost) {
-        return -1;
-      }
-      /* Nobody else ends the tree now: back off and keep watching it. */
-      count = 0U;
-      const struct timespec pause = {.tv_sec = 0, .tv_nsec = 100000000L};
-      (void)nanosleep(&pause, NULL);
-    }
+    const int poll_error = result < 0 ? errno : 0;
     if (!host->parent_lost && getppid() != host->parent) {
       /*
        * The Node died, even if another process still holds its pipes: take
@@ -1713,6 +1710,15 @@ static int maia_event_loop(maia_host *host) {
       } else if (host->target <= 0 && host->phase != MAIA_PHASE_TERMINATING) {
         host->phase = MAIA_PHASE_FINISHING;
       }
+    }
+    if (result < 0 && poll_error != EINTR) {
+      if (!host->parent_lost) {
+        return -1;
+      }
+      /* Nobody else ends the tree now: back off and keep watching it. */
+      count = 0U;
+      const struct timespec backoff = {.tv_sec = 0, .tv_nsec = 100000000L};
+      (void)nanosleep(&backoff, NULL);
     }
     for (nfds_t index = 0U; index < count; index += 1U) {
       const struct pollfd descriptor = descriptors[index];

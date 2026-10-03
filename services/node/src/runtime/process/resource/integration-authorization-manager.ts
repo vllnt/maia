@@ -484,9 +484,9 @@ const treeEndedWithinGrace = (
   );
 
 /**
- * Whether a started permit's tree ended, by its record. A Windows job with
- * kill-on-close and no breakaway ends with its host, whose death the
- * restarted Node cannot observe, so it counts as ended once the grace passed.
+ * Whether a started permit's tree ended, by its record. The restarted Node
+ * cannot observe a Windows host's death, so it asks about the job once the
+ * host's grace has passed.
  */
 const startedTreeEnded = (
   scope: RecoveryScope,
@@ -494,18 +494,22 @@ const startedTreeEnded = (
 ): Effect.Effect<boolean> => {
   const deadlineMillis =
     scope.startedAtMillis + containmentGraceMillis[containment.kind];
+  const ended = treeEndedWithinGrace(
+    scope.checkContainment(containment),
+    deadlineMillis,
+  );
   return containment.kind === "windows_job"
     ? Effect.flatMap(Clock.currentTimeMillis, (now) =>
         Effect.sleep(Math.max(0, deadlineMillis - now)),
-      ).pipe(Effect.as(true))
-    : treeEndedWithinGrace(scope.checkContainment(containment), deadlineMillis);
+      ).pipe(Effect.andThen(ended))
+    : ended;
 };
 
 /**
  * Recovery runs once, when the Node starts and owns no process tree yet. A
  * dispatching permit never reached START, so its suspended process never ran
  * and it settles as failed. A started permit settles as failed when the
- * record of where its host kept the tree proves that tree ended; no record,
+ * record of where its host kept the tree shows that tree ended; no record,
  * a survivor or a check that cannot decide keeps it fenced as
  * cleanup_unknown for a person to inspect and remove.
  */
