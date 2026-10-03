@@ -10,7 +10,10 @@ use std::{
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, Stdio},
-    sync::{mpsc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -78,8 +81,26 @@ pub enum NodeLifecycleState {
     },
 }
 
+/// Retains the private stdin writer and reaps the exact child on every Rust exit.
+struct OwnedChild(Child);
+
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        stop_child(&mut self.0, STOP_GRACE);
+    }
+}
+
+impl OwnedChild {
+    fn id(&self) -> u32 {
+        self.0.id()
+    }
+    fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        self.0.try_wait()
+    }
+}
+
 struct Supervision {
-    child: Option<Child>,
+    child: Option<OwnedChild>,
     last_spawn: Option<Instant>,
     state: NodeLifecycleState,
 }
@@ -89,6 +110,7 @@ pub struct NodeLifecycle {
     executable: Option<PathBuf>,
     profile: Option<String>,
     supervision: Mutex<Supervision>,
+    closing: Arc<AtomicBool>,
 }
 
 impl NodeLifecycle {
@@ -105,6 +127,7 @@ impl NodeLifecycle {
             descriptor_path: profile.descriptor_path.clone(),
             executable,
             profile: profile.name.clone(),
+            closing: Arc::new(AtomicBool::new(false)),
             supervision: Mutex::new(Supervision {
                 child: None,
                 last_spawn: None,
@@ -157,7 +180,7 @@ impl NodeLifecycle {
     /// Re-detects an external Node unless Desktop supervises its own.
     pub async fn status(&self) -> NodeLifecycleState {
         let state = self.reap();
-        if self.supervising() {
+        if self.closing.load(Ordering::Acquire) || self.supervising() {
             return state;
         }
         let Some(descriptor_path) = self.descriptor_path.as_deref() else {
@@ -178,7 +201,7 @@ impl NodeLifecycle {
     /// rate-limited so a hostile renderer cannot cause a spawn storm.
     pub async fn start(&self) -> NodeLifecycleState {
         let state = self.reap();
-        if self.supervising() {
+        if self.closing.load(Ordering::Acquire) || self.supervising() {
             return state;
         }
         let (Some(profile), Some(descriptor_path)) =
@@ -209,7 +232,8 @@ impl NodeLifecycle {
             let Ok(mut supervision) = self.supervision.lock() else {
                 return state;
             };
-            if supervision.child.is_some()
+            if self.closing.load(Ordering::Acquire)
+                || supervision.child.is_some()
                 || matches!(supervision.state, NodeLifecycleState::Starting { .. })
                 || supervision
                     .last_spawn
@@ -224,12 +248,13 @@ impl NodeLifecycle {
         }
         let spawned = {
             let profile = profile.clone();
+            let closing = Arc::clone(&self.closing);
             tauri::async_runtime::spawn_blocking(move || {
-                start_child(&executable, &profile, READY_TIMEOUT)
+                start_child_until_closed(&executable, &profile, READY_TIMEOUT, &closing)
             })
             .await
         };
-        let (mut child, record) = match spawned {
+        let (child, record) = match spawned {
             Ok(Ok(started)) => started,
             Ok(Err(reason)) => return self.set(NodeLifecycleState::Failed { reason }),
             Err(_) => {
@@ -241,14 +266,19 @@ impl NodeLifecycle {
         match self.detect(&descriptor_path).await {
             Some(node) if node.pid == child.id() && node.instance_id == record.instance_id => {
                 if let Ok(mut supervision) = self.supervision.lock() {
-                    supervision.child = Some(child);
+                    if !self.closing.load(Ordering::Acquire) {
+                        supervision.child = Some(child);
+                        supervision.state = ready(node, NodeOwner::Desktop);
+                        return supervision.state.clone();
+                    }
                 }
-                self.set(ready(node, NodeOwner::Desktop))
+                let _ = tauri::async_runtime::spawn_blocking(move || drop(child)).await;
+                self.reap()
             }
             _ => {
                 // Stopping waits up to the grace period; keep it off the async runtime.
                 let _ = tauri::async_runtime::spawn_blocking(move || {
-                    stop_child(&mut child, STOP_GRACE);
+                    drop(child);
                 })
                 .await;
                 self.set(NodeLifecycleState::Failed {
@@ -260,14 +290,21 @@ impl NodeLifecycle {
 
     /// Stops only the Node this process started, gracefully first.
     pub fn shutdown(&self) {
+        self.closing.store(true, Ordering::Release);
+        // Even a poisoned state still owns its exact child and must release it.
         let child = self
             .supervision
             .lock()
-            .ok()
-            .and_then(|mut supervision| supervision.child.take());
-        if let Some(mut child) = child {
-            stop_child(&mut child, STOP_GRACE);
-        }
+            .unwrap_or_else(|error| error.into_inner())
+            .child
+            .take();
+        drop(child);
+    }
+}
+
+impl Drop for NodeLifecycle {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 
@@ -357,49 +394,75 @@ fn watch_stdout(stdout: ChildStdout, ready: mpsc::Sender<Option<Vec<u8>>>) {
     });
 }
 
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 fn start_child(
     executable: &Path,
     profile: &str,
     timeout: Duration,
-) -> Result<(Child, ReadyRecord), LifecycleReason> {
-    let mut child = Command::new(executable)
-        .args(["--desktop", "--profile", profile])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .map_err(|_| LifecycleReason::SpawnFailed)?;
-    let Some(stdout) = child.stdout.take() else {
-        stop_child(&mut child, STOP_GRACE);
+) -> Result<(OwnedChild, ReadyRecord), LifecycleReason> {
+    start_child_until_closed(executable, profile, timeout, &AtomicBool::new(false))
+}
+
+#[cfg(unix)]
+fn start_child_until_closed(
+    executable: &Path,
+    profile: &str,
+    timeout: Duration,
+    closing: &AtomicBool,
+) -> Result<(OwnedChild, ReadyRecord), LifecycleReason> {
+    if closing.load(Ordering::Acquire) {
+        return Err(LifecycleReason::SpawnFailed);
+    }
+    let mut child = OwnedChild(
+        Command::new(executable)
+            .args(["--desktop", "--profile", profile])
+            .env("MAIA_DESKTOP_PARENT_PIPE", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|_| LifecycleReason::SpawnFailed)?,
+    );
+    let Some(stdout) = child.0.stdout.take() else {
         return Err(LifecycleReason::SpawnFailed);
     };
     let (sender, receiver) = mpsc::channel();
     watch_stdout(stdout, sender);
-    let failure = match receiver.recv_timeout(timeout) {
-        Ok(Some(line)) => match parse_ready_record(&line, child.id(), profile) {
-            Some(record) => return Ok((child, record)),
-            None => LifecycleReason::ReadinessInvalid,
-        },
-        Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-            if matches!(child.try_wait(), Ok(Some(_))) {
-                LifecycleReason::ExitedBeforeReady
-            } else {
-                LifecycleReason::ReadinessInvalid
-            }
+    let deadline = Instant::now() + timeout;
+    let failure = loop {
+        if closing.load(Ordering::Acquire) {
+            break LifecycleReason::SpawnFailed;
         }
-        Err(mpsc::RecvTimeoutError::Timeout) => LifecycleReason::ReadinessTimeout,
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let received = receiver.recv_timeout(remaining.min(POLL_INTERVAL));
+        if matches!(received, Err(mpsc::RecvTimeoutError::Timeout)) && Instant::now() < deadline {
+            continue;
+        }
+        break match received {
+            Ok(Some(line)) => match parse_ready_record(&line, child.id(), profile) {
+                Some(record) => return Ok((child, record)),
+                None => LifecycleReason::ReadinessInvalid,
+            },
+            Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    LifecycleReason::ExitedBeforeReady
+                } else {
+                    LifecycleReason::ReadinessInvalid
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => LifecycleReason::ReadinessTimeout,
+        };
     };
-    stop_child(&mut child, STOP_GRACE);
     Err(failure)
 }
 
 #[cfg(not(unix))]
-fn start_child(
+fn start_child_until_closed(
     _executable: &Path,
     _profile: &str,
     _timeout: Duration,
-) -> Result<(Child, ReadyRecord), LifecycleReason> {
+    _closing: &AtomicBool,
+) -> Result<(OwnedChild, ReadyRecord), LifecycleReason> {
     Err(LifecycleReason::PlatformUnsupported)
 }
 
@@ -484,9 +547,129 @@ mod tests {
         let pid = child.id();
         assert!(alive(pid));
         let started = Instant::now();
-        stop_child(&mut child, Duration::from_secs(5));
+        stop_child(&mut child.0, Duration::from_secs(5));
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(!alive(pid));
+    }
+
+    #[test]
+    fn dropping_the_lifecycle_stops_only_its_owned_child() {
+        let script = script(&format!(
+            "trap 'exit 0' TERM\n{}\nwhile :; do sleep 0.05; done",
+            ready_line("work")
+        ));
+        let (child, _) =
+            start_child(&script.path, "work", Duration::from_secs(5)).expect("ready child");
+        let pid = child.id();
+        let lifecycle = NodeLifecycle::with_executable(&profile(Path::new("/missing")), None);
+        lifecycle.supervision.lock().unwrap().child = Some(child);
+        drop(lifecycle);
+        let stopped = !alive(pid);
+        if !stopped {
+            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+            unsafe { libc::waitpid(pid as libc::pid_t, std::ptr::null_mut(), 0) };
+        }
+        assert!(stopped, "dropping Desktop ownership orphaned its child");
+    }
+
+    #[test]
+    fn attached_nodes_survive_shutdown_and_drop() {
+        let script = script(&format!(
+            "{}\nwhile :; do sleep 0.05; done",
+            ready_line("work")
+        ));
+        let (external, _) = start_child(&script.path, "work", Duration::from_secs(5)).unwrap();
+        let lifecycle = NodeLifecycle::with_executable(&profile(Path::new("/missing")), None);
+        lifecycle.set(NodeLifecycleState::Ready {
+            owner: NodeOwner::External,
+            pid: external.id(),
+            profile: "work".into(),
+            instance_id: "external".into(),
+        });
+        lifecycle.shutdown();
+        lifecycle.shutdown();
+        drop(lifecycle);
+        assert!(alive(external.id()), "an attached Node was stopped");
+    }
+
+    fn wait_until(check: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !check() {
+            assert!(Instant::now() < deadline, "process fixture deadline");
+            thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    #[test]
+    fn shutdown_cancels_a_start_waiting_for_readiness() {
+        let script = script("echo $$ > \"$(dirname \"$0\")/pid\"\nwhile :; do sleep 0.05; done");
+        let lifecycle = Arc::new(NodeLifecycle::with_executable(
+            &profile(&script.directory.join("missing")),
+            Some(script.path.clone()),
+        ));
+        let starting = Arc::clone(&lifecycle);
+        let worker = thread::spawn(move || tauri::async_runtime::block_on(starting.start()));
+        wait_until(|| script.directory.join("pid").exists());
+        lifecycle.shutdown();
+        assert!(matches!(
+            worker.join().unwrap(),
+            NodeLifecycleState::Failed { .. }
+        ));
+        let pid: u32 = std::fs::read_to_string(script.directory.join("pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(!alive(pid));
+        // A renderer racing quit cannot restart a child after shutdown.
+        let state = tauri::async_runtime::block_on(lifecycle.start());
+        assert!(matches!(state, NodeLifecycleState::Failed { .. }));
+    }
+
+    // A separate process runs the production spawn path; the OS must close its
+    // private writer even when Rust destructors and Tauri callbacks cannot run.
+    #[test]
+    #[ignore = "subprocess fixture launched by parent_termination_closes_the_owned_pipe"]
+    fn owner_process_fixture() {
+        let executable = PathBuf::from(env::var_os("MAIA_LIFECYCLE_PIPE_FIXTURE").unwrap());
+        let (child, _) = start_child(&executable, "work", Duration::from_secs(30)).unwrap();
+        std::fs::write(
+            executable.with_extension("owner-ready"),
+            child.id().to_string(),
+        )
+        .unwrap();
+        loop {
+            thread::park();
+        }
+    }
+
+    #[test]
+    fn parent_termination_closes_the_owned_pipe() {
+        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGKILL] {
+            let script = script(&format!(
+                "[ \"$MAIA_DESKTOP_PARENT_PIPE\" = 1 ] || exit 9\n{}\ncat > /dev/null\necho drained > \"$0.drained\"",
+                ready_line("work"),
+            ));
+            let mut owner = OwnedChild(
+                Command::new(env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "node_lifecycle::tests::owner_process_fixture",
+                        "--ignored",
+                    ])
+                    .env("MAIA_LIFECYCLE_PIPE_FIXTURE", &script.path)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::inherit())
+                    .spawn()
+                    .unwrap(),
+            );
+            wait_until(|| script.path.with_extension("owner-ready").exists());
+            unsafe {
+                libc::kill(owner.id() as libc::pid_t, signal);
+            }
+            owner.0.wait().unwrap();
+            wait_until(|| script.path.with_extension("drained").exists());
+        }
     }
 
     #[test]
@@ -526,7 +709,7 @@ mod tests {
         let (mut child, _) =
             start_child(&script.path, "work", Duration::from_secs(5)).expect("ready child");
         let pid = child.id();
-        stop_child(&mut child, Duration::from_millis(200));
+        stop_child(&mut child.0, Duration::from_millis(200));
         assert!(!alive(pid));
     }
 
@@ -628,6 +811,44 @@ mod tests {
         lifecycle.shutdown();
     }
 
+    #[test]
+    #[ignore = "requires an isolated built Node wrapper, runtime root and MAIA_HOME"]
+    fn built_node_drains_after_owner_termination() {
+        let executable = PathBuf::from(env::var_os("MAIA_DESKTOP_LIFECYCLE_EXECUTABLE").unwrap());
+        let descriptor = PathBuf::from(env::var_os("MAIA_DESKTOP_NODE_DESCRIPTOR_PATH").unwrap());
+        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGKILL] {
+            let marker = executable.with_extension("owner-ready");
+            let _ = std::fs::remove_file(&marker);
+            let mut owner = OwnedChild(
+                Command::new(env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "node_lifecycle::tests::owner_process_fixture",
+                        "--ignored",
+                    ])
+                    .env("MAIA_LIFECYCLE_PIPE_FIXTURE", &executable)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::inherit())
+                    .spawn()
+                    .unwrap(),
+            );
+            wait_until(|| marker.exists());
+            let pid: u32 = std::fs::read_to_string(&marker).unwrap().parse().unwrap();
+            assert!(descriptor.exists());
+            unsafe {
+                libc::kill(owner.id() as libc::pid_t, signal);
+            }
+            owner.0.wait().unwrap();
+            wait_until(|| !alive(pid));
+            assert!(!descriptor.exists(), "Node did not drain its descriptor");
+            assert!(!descriptor.with_file_name("auth.token").exists());
+            assert!(!descriptor.with_file_name("instance.lock").exists());
+            let events =
+                std::fs::read_to_string(descriptor.with_file_name("events.ndjson")).unwrap();
+            assert!(events.contains("ready->draining"));
+        }
+    }
+
     /// Spawns a real built Node in an isolated runtime root, proves it through
     /// the production probe, then stops it.
     #[test]
@@ -657,6 +878,23 @@ mod tests {
         };
         assert!(alive(pid));
         assert_eq!(tauri::async_runtime::block_on(lifecycle.status()), state);
+        let attached = NodeLifecycle::with_executable(
+            &DesktopNodeProfile {
+                name: Some(env::var("MAIA_DESKTOP_PROFILE").unwrap()),
+                descriptor_path: Some(descriptor_path.clone()),
+            },
+            None,
+        );
+        assert!(matches!(
+            tauri::async_runtime::block_on(attached.start()),
+            NodeLifecycleState::Ready {
+                owner: NodeOwner::External,
+                ..
+            }
+        ));
+        attached.shutdown();
+        drop(attached);
+        assert!(alive(pid), "an attached lifecycle stopped the owned Node");
         lifecycle.shutdown();
         assert!(!alive(pid));
         assert!(!descriptor_path.exists(), "the Node left its descriptor");

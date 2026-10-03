@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
 import { Effect } from "effect";
 
-import { runNodeCli } from "../index.js";
+import { runDesktopNode, runNodeCli } from "../index.js";
+import { withConfiguredDesktopParent } from "../runtime/desktop-parent/index.js";
 import { readEmbeddedNativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
 
 declare const MAIA_NODE_NODE_VERSION: string;
@@ -45,6 +46,10 @@ if (process.versions.node === runtime.nodeVersion) {
   const nativeProcessHostIdentity =
     readEmbeddedNativeProcessHostReleaseIdentity();
   const main = runNodeCli(process.argv.slice(2), {
+    dependencies: {
+      startDesktop: (options) =>
+        runDesktopNode(options).pipe(withConfiguredDesktopParent),
+    },
     io,
     ...(nativeProcessHostIdentity === undefined
       ? {}

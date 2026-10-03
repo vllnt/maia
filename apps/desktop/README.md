@@ -142,8 +142,22 @@ SIGTERM, then SIGKILL after 10 seconds. A failed start is reported as
 `readiness_invalid`, `readiness_timeout`, `identity_mismatch`,
 `exited_after_ready`) and is not retried within 5 seconds. Without a Node or
 an executable the state is `unavailable` (`node_not_running`). Desktop never
-installs a LaunchAgent or service; that is the CLI's job (RL3). If Desktop
-crashes, its Node keeps running and the next launch adopts it as external.
+installs a LaunchAgent or service; that is the CLI's job (RL3).
+
+Desktop holds a private stdin pipe for each Node it starts and sets
+`MAIA_DESKTOP_PARENT_PIPE=1` on that child only. Closing Desktop, SIGTERM,
+SIGINT or a native host crash closes the pipe, including during startup.
+The Node interrupts its existing Effect scope to drain workers, the journal
+and runtime files. After 10 seconds it kills itself if draining has not
+finished. Rust also owns the child from spawn through readiness, stops it
+on drop, and fences new starts once shutdown begins. No PID discovered from
+a descriptor is ever used to stop an attached Node.
+
+Use a Node build that implements this pipe contract and an `exec` wrapper
+that preserves stdin. Standalone `maia-node --desktop` does not watch stdin
+unless the parent explicitly sets the flag. A renderer-only crash does not
+close the native host's pipe. The crash deadline requires a responsive Node
+event loop; it is not a guarantee against a frozen Node or operating system.
 
 - `MAIA_DESKTOP_PROFILE` selects a named profile (default `default`). A
   descriptor is accepted only from its own profile's runtime directory.

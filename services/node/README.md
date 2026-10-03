@@ -34,6 +34,13 @@ node services/node/dist/bin/maia-node.mjs --desktop --profile <name>
 
 `--desktop` runs the authenticated local Node in the foreground, and
 `--profile` selects its runtime storage (`default` when omitted).
+For a Desktop-owned child, the native host sets `MAIA_DESKTOP_PARENT_PIPE=1`
+and retains its stdin writer. EOF or a pipe error interrupts the existing
+Node scope, including during startup, to drain and release runtime authority.
+A separate Effect deadline kills this process after 10 seconds if its drain
+stalls. Without that explicit flag, stdin closure does not stop the Node;
+attached local services and remote Nodes keep their own lifetimes. The
+self-kill deadline requires a responsive Node event loop.
 `maia-node remote probe|install|rollback|uninstall <ssh-host>` installs a
 pinned Node on a Linux host as a systemd user service, and `maia-node bridge`
 serves that host's Node API over SSH standard input and output, with no

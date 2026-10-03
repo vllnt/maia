@@ -28,6 +28,7 @@ import {
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
+import { Effect } from "effect";
 import * as Predicate from "effect/Predicate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -79,6 +80,7 @@ type ProcessOutput = {
 
 type SpawnNodeOptions = {
   readonly databaseAcquisitionBarrier?: boolean;
+  readonly parentPipe?: boolean;
   readonly preparedClaimBarrier?: boolean;
   readonly startupBarrier?: boolean;
   readonly telemetryWriteBarrier?: boolean;
@@ -141,6 +143,8 @@ const spawnNode = (
 ): ChildProcess => {
   const environment = {
     ...process.env,
+    ["MAIA_DESKTOP_PARENT_PIPE"]: options.parentPipe === true ? "1" : "0",
+    ["MAIA_HOME"]: root,
     ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
     ["MAIA_NODE_TEST_MODE"]: "1",
     ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
@@ -162,7 +166,11 @@ const spawnNode = (
     [NODE_BIN_PATH, "--desktop", "--json"],
     {
       env: environment,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [
+        options.parentPipe === undefined ? "ignore" : "pipe",
+        "pipe",
+        "pipe",
+      ],
     },
   );
   children.add(child);
@@ -1479,6 +1487,80 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
       expect(runtime.map((record) => record.outcome)).toEqual(["interrupted"]);
     },
   );
+
+  it("drains the built Node when its Desktop parent pipe closes", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const node = yield* Effect.promise(() =>
+          startNode(undefined, { parentPipe: true }),
+        );
+        yield* Effect.sync(() => node.child.stdin?.end());
+        const code = yield* Effect.promise(() => waitForExit(node.child)).pipe(
+          Effect.timeout("5 seconds"),
+        );
+        expect(code).toBe(130);
+        yield* Effect.promise(() =>
+          expectMissing(join(node.runtimeDirectory, "connection.json")),
+        );
+        yield* Effect.promise(() =>
+          expectMissing(join(node.runtimeDirectory, "auth.token")),
+        );
+        yield* Effect.promise(() =>
+          expectMissing(join(node.runtimeDirectory, "instance.lock")),
+        );
+        const telemetry = yield* Effect.promise(() =>
+          readFile(node.observabilityPath, "utf8"),
+        );
+        expect(telemetry).toContain("ready->draining");
+        expect(telemetry).not.toContain("draining.forced");
+      }),
+    ));
+
+  it("drains a Desktop child whose owner disappears during startup", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const root = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "m-")));
+        runtimeRoots.add(root);
+        const directoryCreated = waitForRuntimeDirectoryCreation(root);
+        const child = spawnNode(root, {
+          parentPipe: true,
+          startupBarrier: true,
+        });
+        const runtimeDirectory = yield* Effect.promise(() => directoryCreated);
+        yield* Effect.promise(() =>
+          waitForFileCreation(runtimeDirectory, "startup.barrier"),
+        );
+        yield* Effect.sync(() => child.stdin?.end());
+        expect(
+          yield* Effect.promise(() => waitForExit(child)).pipe(
+            Effect.timeout("5 seconds"),
+          ),
+        ).toBe(130);
+        yield* Effect.promise(() =>
+          expectMissing(join(runtimeDirectory, "auth.token")),
+        );
+        yield* Effect.promise(() =>
+          expectMissing(join(runtimeDirectory, "instance.lock")),
+        );
+        yield* Effect.promise(() =>
+          expectMissing(join(runtimeDirectory, "startup.barrier")),
+        );
+      }),
+    ));
+
+  it("leaves a standalone Node running when unowned stdin closes", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const node = yield* Effect.promise(() =>
+          startNode(undefined, { parentPipe: false }),
+        );
+        yield* Effect.sync(() => node.child.stdin?.end());
+        const status = yield* Effect.promise(() => callStatusThroughSdk(node));
+        expect(status).toMatchObject({ lifecycle: "ready" });
+        yield* Effect.promise(() => callShutdownThroughSdk(node));
+        expect(yield* Effect.promise(() => waitForExit(node.child))).toBe(0);
+      }),
+    ));
 
   it.runIf(process.env.MAIA_NODE_PERFORMANCE_TEST === "1")(
     "keeps 30 real startup and authenticated-status runs within budget",
