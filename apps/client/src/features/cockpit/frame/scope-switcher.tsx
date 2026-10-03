@@ -195,15 +195,18 @@ function Pill({
         {...(showAll ? { glyph: "layers" as const } : {})}
         initial={label.charAt(0).toUpperCase()}
       />
-      <Text
-        color="$foreground"
-        flexShrink={1}
-        fontSize={compact ? "$control" : "$body"}
-        fontWeight="600"
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
+      {/* A phone names a chosen Workspace; the layers icon says "all". */}
+      {compact && showAll ? undefined : (
+        <Text
+          color="$foreground"
+          flexShrink={1}
+          fontSize={compact ? "$control" : "$body"}
+          fontWeight="600"
+          numberOfLines={1}
+        >
+          {label}
+        </Text>
+      )}
       <Icon
         color={getVariable(theme.mutedForeground)}
         glyph="chevronDown"
