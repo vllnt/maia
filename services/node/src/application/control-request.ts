@@ -1,45 +1,18 @@
 import type {
-  LocalNodeRequestPayload,
-  LocalNodeStatusResult,
   LocalNodeSuccessResult,
   SessionCreateResult,
 } from "@maiaos/protocol";
-import {
-  isMaiaFeatureNodeHandlerMethod,
-  type MaiaFeatureNodeHandlerMethod,
-} from "@maiaos/protocol/feature-registry";
 import type { InvocationSessionAttachment } from "@maiaos/protocol/invocation-context-candidate";
 import { Effect } from "effect";
 
-import type { AdminMonitorService } from "../admin-monitor/index.js";
-import type { AgentDefinitionResolver } from "../agent/index.js";
-import {
-  type ApprovalRequest,
-  type ApprovalService,
-  executeApprovalRequest,
-  isApprovalRequest,
-} from "../approval/index.js";
 import {
   type ConnectionRequest,
-  type ConnectionUsageService,
-  executeConnectionRequest,
-  type GatewayModelsService,
   isConnectionRequest,
-  type VendorCliService,
 } from "../connection/index.js";
 import {
-  type DiscoveryServices,
-  executeDiscoveryRequest,
-  isDiscoveryRequest,
-  requireAdoptedSessionResumable,
-} from "../discovery/index.js";
-import {
   executeExecutionRequest,
-  type ExecutionCommandRunner,
-  type ExecutionFileReader,
   type ExecutionRequest,
   ExecutionSelection,
-  type ExecutionWorktreeGitAdapter,
 } from "../execution/index.js";
 import {
   attemptPlacementRequestDigest,
@@ -49,10 +22,6 @@ import {
   executeHarnessRequest,
   type HarnessRequestServices,
 } from "../harness/application/index.js";
-import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
-import type { ExecutorRuntimes } from "../harness/conversation/index.js";
-import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
-import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
 import { makePiRpcRuntimeProbeService } from "../harness/pi-rpc/index.js";
 import {
   executeHoldRequest,
@@ -60,30 +29,11 @@ import {
   isHoldRequest,
 } from "../hold/index.js";
 import {
-  executeIntegrationAuthorizationRequest,
-  type IntegrationAuthorizationApplication,
-} from "../integration-authorization/index.js";
-import {
-  executeInteractionRequest,
   type InteractionRequest,
   isInteractionRequest,
 } from "../interaction/index.js";
-import {
-  type InvocationAttachmentContextResolver,
-  type InvocationAttachmentResolver,
-  showAuthenticatedClientContext,
-} from "../invocation-context/index.js";
+import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
-import {
-  executePortLeaseRequest,
-  isPortLeaseRequest,
-  type PortLeaseRequest,
-  type PortLeaseService,
-} from "../port-lease/index.js";
-import {
-  executePresentationRequest,
-  isPresentationRequest,
-} from "../presentation/index.js";
 import {
   executeProjectMetadataRequest,
   executeProjectWorkspaceContainerRequest,
@@ -94,78 +44,59 @@ import {
   isProjectMetadataRequest,
 } from "../project-workspace/contract/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import { executeProviderRequest } from "../provider/index.js";
 import {
-  executeProviderRequest,
-  type ProviderPoolService,
-} from "../provider/index.js";
-import {
-  executeRemoteNodeRequest,
   isRemoteNodeRequest,
-  type RemoteNodeJobs,
   type RemoteNodeRequest,
 } from "../remote/registry/index.js";
-import {
-  executeRunLedgerRequest,
-  isRunLedgerRequest,
-  type RunLedgerRequest,
-} from "../run-ledger/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
 import {
   createSessionRequest,
   endStoppedSessionRuntime,
-  executeSessionRequest,
   type SessionCreator,
-  type SessionRequestServices,
 } from "../session/application/index.js";
-import type { SessionWorktreeService } from "../session/index.js";
 import {
   sessionInboxAckRequestDigest,
   sessionMessageRequestDigest,
 } from "../session/storage/mailbox/index.js";
-import { executeTurnRequest } from "../session/turn/application/index.js";
 import {
   executeProjectGuardRequest,
   isProjectGuardRequest,
 } from "../session-guard/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
-import {
-  type ActivatedLiveTerminalRequest,
-  executeLiveTerminalRequest,
-  executeTerminalRequest,
-} from "../terminal/application/index.js";
-import type { LiveTerminalRuntimeService } from "../terminal/live/index.js";
+
 import type {
-  VoiceOrchestratorService,
-  VoicePiRelayEffect,
-} from "../voice/index.js";
-
-import { NODE_FEATURE_HANDLERS } from "./feature-handlers.js";
-
-type LocalControlRequest = Exclude<
-  LocalNodeRequestPayload,
-  { readonly method: "node.shutdown" | "node.status" }
->;
-
-type SessionControlRequest = Extract<
+  ControlServices,
+  LocalControlCommandContext,
   LocalControlRequest,
-  {
-    readonly method:
-      | "session.archive"
-      | "session.create"
-      | "session.diff"
-      | "session.events.list"
-      | "session.list"
-      | "session.observe"
-      | "session.resume"
-      | "session.show"
-      | "session.spawn"
-      | "session.start"
-      | "session.stop";
-  }
+} from "./control-services.js";
+import {
+  type DescribedControlRequest,
+  executeConnectionControlRequest,
+  executeFeatureControlRequest,
+  executeIntegrationControlRequest,
+  executeInteractionControlRequest,
+  executeRemoteNodeControlRequest,
+  executeSessionControlRequest,
+  isDescribedControlRequest,
+  sessionRequestServices,
+} from "./feature-handlers.js";
+
+export type {
+  ControlServices,
+  LocalControlCommandContext,
+} from "./control-services.js";
+
+/**
+ * Requests without a feature descriptor. Described requests go through the
+ * feature handler table; these keep their explicit routes until described.
+ */
+type UndescribedControlRequest = Exclude<
+  LocalControlRequest,
+  DescribedControlRequest
 >;
 
 type SessionMailboxControlRequest = Extract<
@@ -176,117 +107,6 @@ type SessionMailboxControlRequest = Extract<
   }
 >;
 
-type TurnControlRequest = Extract<
-  LocalControlRequest,
-  {
-    readonly method: "turn.interrupt" | "turn.send" | "turn.show" | "turn.wait";
-  }
->;
-
-type VoiceControlRequest = Extract<
-  LocalControlRequest,
-  { readonly method: MaiaFeatureNodeHandlerMethod<"voice"> }
->;
-
-type TerminalCreateControlRequest = Extract<
-  LocalControlRequest,
-  { readonly method: "terminal.create" }
->;
-
-type LegacyTerminalCreateControlRequest = Omit<
-  TerminalCreateControlRequest,
-  "parameters"
-> & {
-  readonly parameters: Exclude<
-    TerminalCreateControlRequest["parameters"],
-    { readonly mode: "interactive" }
-  >;
-};
-
-type LiveTerminalCreateControlRequest = Omit<
-  TerminalCreateControlRequest,
-  "parameters"
-> & {
-  readonly parameters: Extract<
-    TerminalCreateControlRequest["parameters"],
-    { readonly mode: "interactive" }
-  >;
-};
-
-type LegacyTerminalQueryControlRequest = Extract<
-  LocalControlRequest,
-  {
-    readonly method:
-      | "terminal.events.list"
-      | "terminal.list"
-      | "terminal.read"
-      | "terminal.show";
-  }
->;
-
-type TerminalControlRequest =
-  LegacyTerminalCreateControlRequest | LegacyTerminalQueryControlRequest;
-
-type LiveTerminalControlRequest =
-  | Exclude<
-      Extract<LocalControlRequest, { readonly method: `terminal.${string}` }>,
-      LegacyTerminalQueryControlRequest | TerminalCreateControlRequest
-    >
-  | LiveTerminalCreateControlRequest;
-
-export type ControlServices = {
-  /** Worker approvals a person answers; absent where no worker raises them. */
-  readonly approvals?: ApprovalService;
-  readonly codex: CodexRuntimeProbeService;
-  readonly connectionUsage?: ConnectionUsageService;
-  readonly database: NodeDatabaseResource;
-  readonly definitions?: AgentDefinitionResolver["Service"];
-  /** Native session stores; absent in Nodes built without discovery. */
-  readonly discovery?: Omit<DiscoveryServices, "database">;
-  readonly execution: ExecutionSelection["Service"];
-  readonly executionCommand?: ExecutionCommandRunner["Service"];
-  readonly executionFileReader?: ExecutionFileReader["Service"];
-  readonly executionWorktree?: ExecutionWorktreeGitAdapter["Service"];
-  readonly executors?: ExecutorRuntimes;
-  readonly gatewayModels?: GatewayModelsService;
-  readonly installedHarnesses: InstalledHarnessScannerService;
-  readonly invocationAttachment?: InvocationAttachmentResolver;
-  readonly invocationAttachmentContext?: InvocationAttachmentContextResolver;
-  readonly maiaVersion: string;
-  readonly manager?: ProcessResourceManagerService;
-  readonly monitor: AdminMonitorService;
-  readonly pi?: PiManagedRuntimeService;
-  readonly portLeases?: PortLeaseService;
-  readonly profile: string;
-  readonly providerPools?: ProviderPoolService;
-  /** Remote installs and removals this Node runs; absent where it runs none. */
-  readonly remoteNodes?: RemoteNodeJobs;
-  readonly runtimeDirectory: string;
-  readonly sessionWorktrees?: SessionWorktreeService;
-  readonly stateDirectory?: string;
-  readonly status?: Effect.Effect<LocalNodeStatusResult, NodeRuntimeError>;
-  readonly terminal: LiveTerminalRuntimeService;
-  /** The installed vendor CLIs; absent in Nodes built without vendors. */
-  readonly vendorCli?: VendorCliService;
-  readonly voiceOrchestrator?: VoiceOrchestratorService;
-  readonly voicePiRelay?: VoicePiRelayEffect["Service"];
-};
-
-const isSessionRequest = (
-  request: LocalControlRequest,
-): request is SessionControlRequest =>
-  request.method === "session.archive" ||
-  request.method === "session.create" ||
-  request.method === "session.diff" ||
-  request.method === "session.events.list" ||
-  request.method === "session.list" ||
-  request.method === "session.observe" ||
-  request.method === "session.resume" ||
-  request.method === "session.show" ||
-  request.method === "session.spawn" ||
-  request.method === "session.start" ||
-  request.method === "session.stop";
-
 const isSessionMailboxRequest = (
   request: LocalControlRequest,
 ): request is SessionMailboxControlRequest =>
@@ -294,31 +114,10 @@ const isSessionMailboxRequest = (
   request.method === "session.inbox.check" ||
   request.method === "session.message.send";
 
-const isTurnRequest = (
-  request: LocalControlRequest,
-): request is TurnControlRequest =>
-  request.method === "turn.interrupt" ||
-  request.method === "turn.send" ||
-  request.method === "turn.show" ||
-  request.method === "turn.wait";
-
-const isVoiceRequest = (
-  request: LocalControlRequest,
-): request is VoiceControlRequest =>
-  isMaiaFeatureNodeHandlerMethod("voice", request.method);
-
-const isTerminalRequest = (
-  request: LocalControlRequest,
-): request is TerminalControlRequest =>
-  (request.method === "terminal.create" && !("mode" in request.parameters)) ||
-  request.method === "terminal.events.list" ||
-  request.method === "terminal.list" ||
-  request.method === "terminal.read" ||
-  request.method === "terminal.show";
-
-type UnavailableLiveTerminalRequest = Exclude<
-  LiveTerminalControlRequest,
-  ActivatedLiveTerminalRequest
+/** Undescribed Terminal methods: the live ones this Node does not release-enable. */
+type UnavailableLiveTerminalRequest = Extract<
+  UndescribedControlRequest,
+  { readonly method: `terminal.${string}` }
 >;
 
 const unavailableLiveTerminalMethodList = [
@@ -349,24 +148,6 @@ const isUnavailableLiveTerminalRequest = (
   request: LocalControlRequest,
 ): request is UnavailableLiveTerminalRequest =>
   unavailableLiveTerminalMethods.has(request.method);
-
-const activatedLiveTerminalMethods = new Set<LocalControlRequest["method"]>([
-  "terminal.controller.acquire",
-  "terminal.controller.release",
-  "terminal.controller.request",
-  "terminal.controller.request.show",
-  "terminal.input.write",
-  "terminal.session.close",
-  "terminal.session.resize",
-  "terminal.session.signal",
-]);
-
-const isActivatedLiveTerminalRequest = (
-  request: LocalControlRequest,
-): request is ActivatedLiveTerminalRequest =>
-  request.method === "terminal.create"
-    ? "mode" in request.parameters
-    : activatedLiveTerminalMethods.has(request.method);
 
 const isInvocationContextRequest = (
   request: LocalControlRequest,
@@ -419,67 +200,12 @@ const isExecutionRequest = (
   request.method === "workspace.execution.configure" ||
   request.method === "workspace.execution.show";
 
-const sessionRuntime = (services: ControlServices) => ({
-  maiaVersion: services.maiaVersion,
-  runtimeDirectory: services.runtimeDirectory,
-  ...(services.stateDirectory === undefined
-    ? {}
-    : { stateDirectory: services.stateDirectory }),
-});
-
-const sessionRequestServices = (
-  services: ControlServices,
-  inspector: RepositoryInspector["Service"],
-): SessionRequestServices => ({
-  database: services.database,
-  inspector,
-  runtime: sessionRuntime(services),
-  ...(services.definitions === undefined
-    ? {}
-    : { definitions: services.definitions }),
-  ...(services.executors === undefined
-    ? {}
-    : { executors: services.executors }),
-  ...(services.pi === undefined ? {} : { pi: services.pi }),
-  ...(services.providerPools === undefined
-    ? {}
-    : { providerPools: services.providerPools }),
-  ...(services.sessionWorktrees === undefined
-    ? {}
-    : { worktrees: services.sessionWorktrees }),
-});
-
-const executeSessionControlRequest = Effect.fn("LocalControl.executeSession")(
-  function* (
-    services: ControlServices,
-    request: SessionControlRequest,
-  ): Effect.fn.Return<
-    LocalNodeSuccessResult,
-    NodeRuntimeError,
-    RepositoryInspector
-  > {
-    if (request.method === "session.resume" && services.discovery !== undefined)
-      yield* requireAdoptedSessionResumable(
-        { ...services.discovery, database: services.database },
-        request.parameters.sessionId,
-      );
-    const inspector = yield* RepositoryInspector;
-    return yield* executeSessionRequest(
-      sessionRequestServices(services, inspector),
-      request,
-    );
-  },
-);
-
 /** A Session's own credential creates a child; the Node stamps its actor and parent. */
 export const executeChildSessionCreate = Effect.fn(
   "LocalControl.executeChildSessionCreate",
 )(function* (
   services: ControlServices,
-  request: Extract<
-    SessionControlRequest,
-    { readonly method: "session.create" }
-  >,
+  request: Extract<LocalControlRequest, { readonly method: "session.create" }>,
   creator: SessionCreator,
 ): Effect.fn.Return<
   SessionCreateResult,
@@ -496,7 +222,7 @@ export const executeChildSessionCreate = Effect.fn(
 
 const rejectUnavailableLiveTerminalMethod = Effect.fn(
   "LocalControl.rejectUnavailableLiveTerminalMethod",
-)((method: LiveTerminalControlRequest["method"]) =>
+)((method: UnavailableLiveTerminalRequest["method"]) =>
   Effect.fail(
     makeNodeRuntimeError(
       "command_not_implemented",
@@ -506,45 +232,18 @@ const rejectUnavailableLiveTerminalMethod = Effect.fn(
 );
 
 const rejectUnavailableLiveTerminalRequest = (
-  request: LiveTerminalControlRequest,
+  request: UnavailableLiveTerminalRequest,
 ) => rejectUnavailableLiveTerminalMethod(request.method);
 
-const executeTurnControlRequest = Effect.fn("LocalControl.executeTurn")(
-  function* (
-    services: ControlServices,
-    request: TurnControlRequest,
-  ): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
-    return yield* executeTurnRequest(
-      {
-        database: services.database,
-        ...(services.executors === undefined
-          ? {}
-          : { executors: services.executors }),
-        ...(services.pi === undefined ? {} : { pi: services.pi }),
-      },
-      request,
-    );
-  },
-);
-
 type RegistryControlRequest = Exclude<
-  LocalControlRequest,
+  NonContextControlRequest,
   {
     readonly method:
-      | "context.show"
       | "harness.installed.list"
       | "monitor.bootstrap.create"
       | "runtime.probe"
-      | `approval.${string}`
-      | `connection.${string}`
       | `integration.${string}`
-      | `interaction.${string}`
-      | `node.remote.${string}`
-      | `port.lease.${string}`
-      | `presentation.${string}`
-      | `project.guard.${string}`
-      | `run.ledger.${string}`
-      | DiscoveryControlRequest["method"];
+      | `project.guard.${string}`;
   }
 >;
 
@@ -700,30 +399,6 @@ const executeExecutionControlRequest = (
     Effect.provideService(ExecutionSelection, services.execution),
   );
 
-const executeVoiceControlRequest = (
-  services: ControlServices,
-  request: VoiceControlRequest,
-) =>
-  request.method === "voice.pi.relay" && services.voicePiRelay === undefined
-    ? Effect.fail(
-        makeNodeRuntimeError(
-          "command_not_implemented",
-          "The Pi voice relay service is unavailable.",
-        ),
-      )
-    : NODE_FEATURE_HANDLERS.voice(
-        {
-          database: services.database,
-          ...(services.voiceOrchestrator === undefined
-            ? {}
-            : { orchestrator: services.voiceOrchestrator }),
-          ...(services.voicePiRelay === undefined
-            ? {}
-            : { relay: services.voicePiRelay }),
-        },
-        request,
-      );
-
 const executeProviderControlRequest = (
   services: ControlServices,
   request: Extract<
@@ -784,16 +459,12 @@ const executeInfrastructureRequest = Effect.fn(
   NodeRuntimeError,
   RepositoryInspector
 > {
-  if (isSessionRequest(request))
+  if (request.method === "session.spawn")
     return yield* executeSessionControlRequest(services, request);
   if (isHoldRequest(request))
     return yield* executeHoldControlRequest(services, request);
   if (isSessionMailboxRequest(request))
     return yield* rejectSessionMailboxRequest();
-  if (isTerminalRequest(request))
-    return yield* executeTerminalRequest(services.database, request);
-  if (isActivatedLiveTerminalRequest(request))
-    return yield* executeLiveTerminalRequest(services.terminal, request);
   if (isUnavailableLiveTerminalRequest(request))
     return yield* rejectUnavailableLiveTerminalRequest(request);
   if (isProjectMetadataRequest(request))
@@ -831,37 +502,9 @@ const executeRegistryRequest = Effect.fn("LocalControl.executeRegistry")(
       return yield* executeOrchestrationRequest(services.database, request);
     if (isProviderRequest(request))
       return yield* executeProviderControlRequest(services, request);
-    if (isTurnRequest(request))
-      return yield* executeTurnControlRequest(services, request);
-    if (isVoiceRequest(request))
-      return yield* executeVoiceControlRequest(services, request);
     return yield* executeInfrastructureRequest(services, request);
   },
 );
-
-const integrationAuthorizationApplication = (
-  services: ControlServices,
-): Effect.Effect<IntegrationAuthorizationApplication, NodeRuntimeError> =>
-  services.manager === undefined
-    ? Effect.fail(
-        makeNodeRuntimeError(
-          "command_not_implemented",
-          "Integration authorization is not source-enabled by this node.",
-        ),
-      )
-    : Effect.succeed({
-        ...(services.stateDirectory === undefined
-          ? {}
-          : {
-              claudeCode: {
-                pathValue: process.env.PATH ?? "",
-                stateDirectory: services.stateDirectory,
-              },
-            }),
-        database: services.database,
-        installedHarnesses: services.installedHarnesses,
-        manager: services.manager,
-      });
 
 const harnessRequestServices = (
   services: ControlServices,
@@ -899,23 +542,6 @@ const harnessRequestContext = (
   },
 });
 
-const executeIntegrationControlRequest = Effect.fn(
-  "LocalControl.executeIntegration",
-)(function* (
-  services: ControlServices,
-  request: Extract<
-    LocalControlRequest,
-    { readonly method: `integration.${string}` }
-  >,
-  commandId: string,
-): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
-  return yield* executeIntegrationAuthorizationRequest(
-    yield* integrationAuthorizationApplication(services),
-    request,
-    commandId,
-  );
-});
-
 const executeHarnessControlRequest = (
   services: ControlServices,
   request: Extract<
@@ -929,11 +555,6 @@ const executeHarnessControlRequest = (
     harnessRequestContext(services, commandId),
     request,
   );
-
-export type LocalControlCommandContext = {
-  readonly commandId: string;
-  readonly invocationCredential?: Uint8Array;
-};
 
 const attachedContextUnavailable = () =>
   Effect.fail(
@@ -956,24 +577,23 @@ const executeInvocationContextRequest = (
     : services.invocationAttachmentContext(invocationCredential);
 };
 
-type NonContextControlRequest = Exclude<
-  LocalControlRequest,
-  {
-    readonly method:
-      | "context.show"
-      | "discovery.sessions.list"
-      | "session.adopt.confirm"
-      | "session.adopt.preview"
-      | "session.history.read"
-      | `approval.${string}`
-      | `connection.${string}`
-      | `interaction.${string}`
-      | `node.remote.${string}`
-      | `port.lease.${string}`
-      | `presentation.${string}`
-      | `run.ledger.${string}`;
-  }
+type OperatorRecordRequest = Extract<
+  UndescribedControlRequest,
+  ConnectionRequest | InteractionRequest | RemoteNodeRequest
 >;
+
+const isOperatorRecordRequest = (
+  request: UndescribedControlRequest,
+): request is OperatorRecordRequest =>
+  isConnectionRequest(request) ||
+  isInteractionRequest(request) ||
+  isRemoteNodeRequest(request);
+
+type NonContextControlRequest = Exclude<
+  UndescribedControlRequest,
+  OperatorRecordRequest | { readonly method: "context.show" }
+>;
+
 const executeNonContextRequest = (
   services: ControlServices,
   request: NonContextControlRequest,
@@ -1005,135 +625,23 @@ const executeNonContextRequest = (
   return executeRegistryRequest(services, request);
 };
 
-type DiscoveryControlRequest = Extract<
-  LocalControlRequest,
-  {
-    readonly method:
-      | "discovery.sessions.list"
-      | "session.adopt.confirm"
-      | "session.adopt.preview"
-      | "session.history.read";
-  }
->;
-
-const executeDiscoveryControlRequest = (
-  services: ControlServices,
-  request: DiscoveryControlRequest,
-  invocationCredential?: Uint8Array,
-) =>
-  services.discovery === undefined
-    ? Effect.fail(
-        makeNodeRuntimeError(
-          "command_not_implemented",
-          "Session discovery is unavailable on this Node.",
-        ),
-      )
-    : executeDiscoveryRequest(
-        {
-          ...services.discovery,
-          database: services.database,
-          profile: services.profile,
-        },
-        request,
-        invocationCredential,
-      );
-
-type OperatorRecordRequest =
-  | ApprovalRequest
-  | ConnectionRequest
-  | DiscoveryControlRequest
-  | InteractionRequest
-  | PortLeaseRequest
-  | RemoteNodeRequest
-  | RunLedgerRequest;
-
-const isOperatorRecordRequest = (
-  request: LocalControlRequest,
-): request is OperatorRecordRequest =>
-  isApprovalRequest(request) ||
-  isDiscoveryRequest(request) ||
-  isInteractionRequest(request) ||
-  isConnectionRequest(request) ||
-  isPortLeaseRequest(request) ||
-  isRemoteNodeRequest(request) ||
-  isRunLedgerRequest(request);
-
-const executeRemoteNodeControlRequest = (
-  services: ControlServices,
-  request: RemoteNodeRequest,
-  invocationCredential?: Uint8Array,
-) =>
-  executeRemoteNodeRequest(
-    {
-      ...(services.remoteNodes === undefined
-        ? {}
-        : { jobs: services.remoteNodes }),
-      profile: services.profile,
-      store: services.database.remoteNodes,
-    },
-    request,
-    invocationCredential,
-  );
-
-/** Setup approves executables through the same integration path as `maia integration`. */
-const connectionServices = (services: ControlServices) => {
-  const vendorCli = services.vendorCli;
-  if (vendorCli === undefined) return services;
-  return {
-    ...services,
-    systemSetup: {
-      integration: (
-        request: Parameters<typeof executeIntegrationControlRequest>[1],
-        commandId: string,
-      ) => executeIntegrationControlRequest(services, request, commandId),
-      vendorCli,
-    },
-  };
-};
-
-const executeConnectionControlRequest = (
-  services: ControlServices,
-  request: ConnectionRequest,
-  invocationCredential?: Uint8Array,
-) =>
-  executeConnectionRequest(
-    connectionServices(services),
-    request,
-    invocationCredential,
-  );
 type ControlResult = Effect.Effect<
   LocalNodeSuccessResult,
   NodeRuntimeError,
   RepositoryInspector
 >;
 
-/** Operator record domains share one authentication gate before storage. */
+/** Undescribed operator record methods share the described domains' adapters. */
 const executeOperatorRecordRequest = (
   services: ControlServices,
   request: OperatorRecordRequest,
-  invocationCredential?: Uint8Array,
+  context: LocalControlCommandContext,
 ): ControlResult => {
-  if (isDiscoveryRequest(request))
-    return executeDiscoveryControlRequest(
-      services,
-      request,
-      invocationCredential,
-    );
-  if (isApprovalRequest(request))
-    return executeApprovalRequest(services, request, invocationCredential);
-  if (isPortLeaseRequest(request))
-    return executePortLeaseRequest(services, request, invocationCredential);
-  if (isRunLedgerRequest(request))
-    return executeRunLedgerRequest(services, request, invocationCredential);
   if (isRemoteNodeRequest(request))
-    return executeRemoteNodeControlRequest(
-      services,
-      request,
-      invocationCredential,
-    );
+    return executeRemoteNodeControlRequest(services, request, context);
   return isConnectionRequest(request)
-    ? executeConnectionControlRequest(services, request, invocationCredential)
-    : executeInteractionRequest(services, request, invocationCredential);
+    ? executeConnectionControlRequest(services, request, context)
+    : executeInteractionControlRequest(services, request, context);
 };
 
 const normalizeCommandContext = (
@@ -1153,12 +661,8 @@ export const executeLocalControlRequest = Effect.fn(
   RepositoryInspector
 > {
   const context = normalizeCommandContext(rawContext);
-  if (isPresentationRequest(request))
-    return yield* executePresentationRequest(
-      services,
-      request,
-      context.invocationCredential,
-    );
+  if (isDescribedControlRequest(request))
+    return yield* executeFeatureControlRequest(services, request, context);
   if (isInvocationContextRequest(request))
     return yield* executeInvocationContextRequest(
       services,
@@ -1166,10 +670,6 @@ export const executeLocalControlRequest = Effect.fn(
       context.invocationCredential,
     );
   if (isOperatorRecordRequest(request))
-    return yield* executeOperatorRecordRequest(
-      services,
-      request,
-      context.invocationCredential,
-    );
+    return yield* executeOperatorRecordRequest(services, request, context);
   return yield* executeNonContextRequest(services, request, context);
 });

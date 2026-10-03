@@ -142,6 +142,14 @@ also points at a canary build.
   leases-per-Session limits (`project.guard.*`), checked in the write that
   creates, sends or leases. See
   [vendor executors](../../docs/maia-swarm/external-executors.md#session-bound-worker-credential).
+- **Control dispatch.** An operator or coordinator request with a feature
+  descriptor goes through `application/feature-handlers.ts`: one
+  context-preserving adapter per registered Node handler, which forwards the
+  command ID and any attached credential, selects the executor's services and
+  fails closed when one is not composed (adopted-Session resume preflight,
+  legacy versus interactive `terminal.create`, voice relay availability).
+  Undescribed methods keep explicit routes in `application/control-request.ts`
+  until their descriptors land.
 - **Model providers.** `provider.pool.list` reads the owner-only `auth.json`
   that `maia login` writes. The managed Pi worker leases one credential in
   memory per Session and releases it after a cleanup proof.

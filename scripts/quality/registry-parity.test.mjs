@@ -614,11 +614,13 @@ void test("parses portfolio operations with exact existing CLI usage", () => {
 void test("parses compile-time Node feature handlers", () => {
   assert.deepEqual(
     parseNodeFeatureHandlers(`
-      export const NODE_FEATURE_HANDLERS = {
-        voice: executeVoiceRequest,
-      } as const satisfies Record<MaiaFeatureNodeHandler, unknown>;
+export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
+  approval: (services, request, context) =>
+    executeApprovalRequest(services, request, context.invocationCredential),
+  voice: executeVoiceControlRequest,
+};
     `),
-    ["voice"],
+    ["approval", "voice"],
   );
 });
 
@@ -638,10 +640,11 @@ void test("parses every catalog feature operation constant and its risk", () => 
   );
   assert.deepEqual(
     parseNodeFeatureHandlers(`
-      export const NODE_FEATURE_HANDLERS = {
-        projectWorkspace: projectWorkspaceOperations,
-        terminalLive: liveTerminalOperations,
-      } as const satisfies Record<MaiaFeatureNodeHandler, unknown>;
+export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
+  projectWorkspace: (services, request) =>
+    executeProjectWorkspaceRequest(services.database, request),
+  terminalLive: executeLiveTerminalControlRequest,
+};
     `),
     ["projectWorkspace", "terminalLive"],
   );
@@ -695,7 +698,7 @@ void test("ignores commented-out cross-surface feature wiring", () => {
   );
   assert.deepEqual(
     parseNodeFeatureHandlers(
-      "// export const NODE_FEATURE_HANDLERS = { voice: executeVoiceRequest } as const satisfies Record<MaiaFeatureNodeHandler, unknown>;",
+      "// export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {\n// voice: executeVoiceControlRequest,\n// };",
     ),
     [],
   );

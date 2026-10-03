@@ -785,12 +785,12 @@ export const parseFeatureOperations = (source) => {
 /** @param {string} source @returns {ReadonlyArray<string>} */
 export const parseNodeFeatureHandlers = (source) => {
   const block =
-    /export const NODE_FEATURE_HANDLERS = \{([\s\S]*?)\} as const satisfies Record<MaiaFeatureNodeHandler, unknown>;/u.exec(
+    /export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = \{([\s\S]*?)\n\};/u.exec(
       stripSourceComments(source),
     );
   return block === null
     ? []
-    : quotedMatches(block[1] ?? "", /\b([a-z][A-Za-z0-9]*):\s*[A-Za-z]/gu);
+    : quotedMatches(block[1] ?? "", /^ {2}([a-z][A-Za-z0-9]*):/gmu);
 };
 
 /** @param {string} source @returns {ReadonlyArray<DesktopMethod>} */

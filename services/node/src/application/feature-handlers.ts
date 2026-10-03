@@ -1,17 +1,32 @@
 import type {
   LocalNodeRequestPayload,
-  LocalNodeStatusResult,
+  LocalNodeSuccessResult,
 } from "@maiaos/protocol";
-import type {
-  MaiaFeatureNodeHandler,
-  MaiaFeatureNodeHandlerMethod,
+import {
+  MAIA_FEATURE_OPERATIONS,
+  type MaiaFeatureNodeHandler,
+  type MaiaFeatureNodeHandlerMethod,
+  type MaiaFeatureOperationMethod,
 } from "@maiaos/protocol/feature-registry";
-import type { Effect } from "effect";
+import { Effect } from "effect";
 
 import { executeApprovalRequest } from "../approval/index.js";
-import { executeConnectionRequest } from "../connection/index.js";
-import { executeDiscoveryRequest } from "../discovery/index.js";
-import { executeInteractionRequest } from "../interaction/index.js";
+import {
+  type ConnectionRequest,
+  executeConnectionRequest,
+} from "../connection/index.js";
+import {
+  executeDiscoveryRequest,
+  requireAdoptedSessionResumable,
+} from "../discovery/index.js";
+import {
+  executeIntegrationAuthorizationRequest,
+  type IntegrationAuthorizationApplication,
+} from "../integration-authorization/index.js";
+import {
+  executeInteractionRequest,
+  type InteractionRequest,
+} from "../interaction/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePortLeaseRequest } from "../port-lease/index.js";
 import { executePresentationRequest } from "../presentation/index.js";
@@ -20,174 +35,364 @@ import {
   executeProjectWorkspaceContainerRequest,
   executeProjectWorkspaceRequest,
 } from "../project-workspace/application/index.js";
-import { executeRemoteNodeRequest } from "../remote/registry/index.js";
+import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import {
+  executeRemoteNodeRequest,
+  type RemoteNodeRequest,
+} from "../remote/registry/index.js";
 import { executeRunLedgerRequest } from "../run-ledger/index.js";
-import { executeSessionRequest } from "../session/application/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
+import {
+  executeSessionRequest,
+  type SessionRequestServices,
+} from "../session/application/index.js";
 import { executeTurnRequest } from "../session/turn/application/index.js";
 import { executeProjectGuardRequest } from "../session-guard/index.js";
 import {
+  type ActivatedLiveTerminalRequest,
   executeLiveTerminalRequest,
   executeTerminalRequest,
 } from "../terminal/application/index.js";
 import { executeVoiceRequest } from "../voice/index.js";
 
-type Executor = (...arguments_: never[]) => unknown;
-type ExecutorServices<TExecutor extends Executor> = Parameters<TExecutor>[0];
-/** The executor's requests narrowed to the methods its feature registers. */
-type FeatureRequest<
-  TExecutor extends Executor,
-  THandler extends MaiaFeatureNodeHandler,
-> = Extract<
-  Parameters<TExecutor>[1],
-  { readonly method: MaiaFeatureNodeHandlerMethod<THandler> }
+import type {
+  ControlServices,
+  LocalControlCommandContext,
+  LocalControlRequest,
+} from "./control-services.js";
+
+/** The requests one registered handler serves, as the registry names them. */
+export type FeatureControlRequest<THandler extends MaiaFeatureNodeHandler> =
+  Extract<
+    LocalNodeRequestPayload,
+    { readonly method: MaiaFeatureNodeHandlerMethod<THandler> }
+  >;
+
+/**
+ * An application adapter: the whole control context in, the authoritative
+ * executor's result out. It keeps the caller's command ID and attached
+ * credential, selects the executor's services and applies the guards the
+ * executor needs before it runs.
+ */
+type FeatureAdapter<THandler extends MaiaFeatureNodeHandler> = (
+  services: ControlServices,
+  request: FeatureControlRequest<THandler>,
+  context: LocalControlCommandContext,
+) => Effect.Effect<
+  LocalNodeSuccessResult,
+  NodeRuntimeError,
+  RepositoryInspector
 >;
 
-// Each projection narrows one authoritative executor and registers no new
-// authority; the exactness check below compares it with the registry.
-const containerOperations = (
-  services: ExecutorServices<typeof executeProjectWorkspaceContainerRequest>,
-  request: FeatureRequest<
-    typeof executeProjectWorkspaceContainerRequest,
-    "container"
-  >,
-) => executeProjectWorkspaceContainerRequest(services, request);
-const sessionOperations = (
-  services: ExecutorServices<typeof executeSessionRequest>,
-  request: FeatureRequest<typeof executeSessionRequest, "session">,
-) => executeSessionRequest(services, request);
-const turnOperations = (
-  services: ExecutorServices<typeof executeTurnRequest>,
-  request: FeatureRequest<typeof executeTurnRequest, "turn">,
-) => executeTurnRequest(services, request);
-const projectWorkspaceOperations = (
-  services: ExecutorServices<typeof executeProjectWorkspaceRequest>,
-  request: FeatureRequest<
-    typeof executeProjectWorkspaceRequest,
-    "projectWorkspace"
-  >,
-) => executeProjectWorkspaceRequest(services, request);
-const projectMetadataOperations = (
-  services: ExecutorServices<typeof executeProjectMetadataRequest>,
-  request: FeatureRequest<
-    typeof executeProjectMetadataRequest,
-    "projectMetadata"
-  >,
-) => executeProjectMetadataRequest(services, request);
-const approvalOperations = (
-  services: ExecutorServices<typeof executeApprovalRequest>,
-  request: FeatureRequest<typeof executeApprovalRequest, "approval">,
-) => executeApprovalRequest(services, request);
-const connectionOperations = (
-  services: ExecutorServices<typeof executeConnectionRequest>,
-  request: FeatureRequest<typeof executeConnectionRequest, "connection">,
-) => executeConnectionRequest(services, request);
-const discoveryOperations = (
-  services: ExecutorServices<typeof executeDiscoveryRequest>,
-  request: FeatureRequest<typeof executeDiscoveryRequest, "discovery">,
-) => executeDiscoveryRequest(services, request);
-const interactionOperations = (
-  services: ExecutorServices<typeof executeInteractionRequest>,
-  request: FeatureRequest<typeof executeInteractionRequest, "interaction">,
-) => executeInteractionRequest(services, request);
-const runOperations = (
-  services: ExecutorServices<typeof executeOrchestrationRequest>,
-  request: FeatureRequest<typeof executeOrchestrationRequest, "run">,
-) => executeOrchestrationRequest(services, request);
-const presentationOperations = (
-  services: ExecutorServices<typeof executePresentationRequest>,
-  request: FeatureRequest<typeof executePresentationRequest, "presentation">,
-) => executePresentationRequest(services, request);
-const remoteNodeOperations = (
-  services: ExecutorServices<typeof executeRemoteNodeRequest>,
-  request: FeatureRequest<typeof executeRemoteNodeRequest, "remoteNode">,
-) => executeRemoteNodeRequest(services, request);
-const terminalOperations = (
-  services: ExecutorServices<typeof executeTerminalRequest>,
-  request: FeatureRequest<typeof executeTerminalRequest, "terminal">,
-) => executeTerminalRequest(services, request);
-const liveTerminalOperations = (
-  services: ExecutorServices<typeof executeLiveTerminalRequest>,
-  request: FeatureRequest<typeof executeLiveTerminalRequest, "terminalLive">,
-) => executeLiveTerminalRequest(services, request);
+type NodeFeatureHandlerTable = {
+  readonly [THandler in MaiaFeatureNodeHandler]: FeatureAdapter<THandler>;
+};
 
-const portLeaseOperations = (
-  services: ExecutorServices<typeof executePortLeaseRequest>,
-  request: FeatureRequest<typeof executePortLeaseRequest, "portLease">,
-) => executePortLeaseRequest(services, request);
-const runLedgerOperations = (
-  services: ExecutorServices<typeof executeRunLedgerRequest>,
-  request: FeatureRequest<typeof executeRunLedgerRequest, "runLedger">,
-) => executeRunLedgerRequest(services, request);
-const projectGuardOperations = (
-  services: ExecutorServices<typeof executeProjectGuardRequest>,
-  request: FeatureRequest<typeof executeProjectGuardRequest, "projectGuard">,
-) => executeProjectGuardRequest(services, request);
-/** The Node API answers `node.status` itself, before any control dispatch. */
-const nodeStatusOperations = (
-  services: {
-    readonly status: () => Effect.Effect<LocalNodeStatusResult>;
-  },
-  _request: Extract<
-    LocalNodeRequestPayload,
-    { readonly method: MaiaFeatureNodeHandlerMethod<"nodeStatus"> }
-  >,
-) => services.status();
+const unavailable = (message: string) =>
+  Effect.fail(makeNodeRuntimeError("command_not_implemented", message));
 
-export const NODE_FEATURE_HANDLERS = {
-  approval: approvalOperations,
-  connection: connectionOperations,
-  container: containerOperations,
-  discovery: discoveryOperations,
-  interaction: interactionOperations,
-  nodeStatus: nodeStatusOperations,
-  portLease: portLeaseOperations,
-  presentation: presentationOperations,
-  projectGuard: projectGuardOperations,
-  projectMetadata: projectMetadataOperations,
-  projectWorkspace: projectWorkspaceOperations,
-  remoteNode: remoteNodeOperations,
-  run: runOperations,
-  runLedger: runLedgerOperations,
-  session: sessionOperations,
-  terminal: terminalOperations,
-  terminalLive: liveTerminalOperations,
-  turn: turnOperations,
-  voice: executeVoiceRequest,
-} as const satisfies Record<MaiaFeatureNodeHandler, unknown>;
+const sessionRuntime = (services: ControlServices) => ({
+  maiaVersion: services.maiaVersion,
+  runtimeDirectory: services.runtimeDirectory,
+  ...(services.stateDirectory === undefined
+    ? {}
+    : { stateDirectory: services.stateDirectory }),
+});
 
-type AssertExact<TLeft, TRight> = [TLeft] extends [TRight]
-  ? [TRight] extends [TLeft]
-    ? true
-    : never
-  : never;
+export const sessionRequestServices = (
+  services: ControlServices,
+  inspector: RepositoryInspector["Service"],
+): SessionRequestServices => ({
+  database: services.database,
+  inspector,
+  runtime: sessionRuntime(services),
+  ...(services.definitions === undefined
+    ? {}
+    : { definitions: services.definitions }),
+  ...(services.executors === undefined
+    ? {}
+    : { executors: services.executors }),
+  ...(services.pi === undefined ? {} : { pi: services.pi }),
+  ...(services.providerPools === undefined
+    ? {}
+    : { providerPools: services.providerPools }),
+  ...(services.sessionWorktrees === undefined
+    ? {}
+    : { worktrees: services.sessionWorktrees }),
+});
 
-type HandlerRequest<THandler> = THandler extends (
-  ...arguments_: infer TArguments
-) => unknown
-  ? TArguments[1]
-  : never;
-type HandlerRequestMethod<THandler> =
-  HandlerRequest<THandler> extends {
-    readonly method: infer TMethod;
-  }
-    ? TMethod
-    : never;
-type InvalidNodeFeatureHandler = {
-  [THandler in MaiaFeatureNodeHandler]: [
-    AssertExact<
-      MaiaFeatureNodeHandlerMethod<THandler>,
-      Extract<
-        HandlerRequestMethod<(typeof NODE_FEATURE_HANDLERS)[THandler]>,
-        LocalNodeRequestPayload["method"]
-      >
-    >,
-  ] extends [never]
-    ? THandler
-    : never;
-}[MaiaFeatureNodeHandler];
+type SessionControlRequest = Parameters<typeof executeSessionRequest>[1];
 
-export const NODE_FEATURE_HANDLER_METHODS_ARE_EXACT: [
-  InvalidNodeFeatureHandler,
-] extends [never]
-  ? true
-  : never = true;
+/** Resuming an adopted Session first proves its native session idle (D-078). */
+export const executeSessionControlRequest = Effect.fn(
+  "LocalControl.executeSession",
+)(function* (
+  services: ControlServices,
+  request: SessionControlRequest,
+): Effect.fn.Return<
+  LocalNodeSuccessResult,
+  NodeRuntimeError,
+  RepositoryInspector
+> {
+  if (request.method === "session.resume" && services.discovery !== undefined)
+    yield* requireAdoptedSessionResumable(
+      { ...services.discovery, database: services.database },
+      request.parameters.sessionId,
+    );
+  const inspector = yield* RepositoryInspector;
+  return yield* executeSessionRequest(
+    sessionRequestServices(services, inspector),
+    request,
+  );
+});
+
+const executeTurnControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"turn">,
+) =>
+  executeTurnRequest(
+    {
+      database: services.database,
+      ...(services.executors === undefined
+        ? {}
+        : { executors: services.executors }),
+      ...(services.pi === undefined ? {} : { pi: services.pi }),
+    },
+    request,
+  );
+
+const voiceRequestServices = ({
+  database,
+  voiceOrchestrator,
+  voicePiRelay,
+}: ControlServices) => ({
+  database,
+  ...(voiceOrchestrator === undefined
+    ? {}
+    : { orchestrator: voiceOrchestrator }),
+  ...(voicePiRelay === undefined ? {} : { relay: voicePiRelay }),
+});
+
+/** The Pi relay fails closed before the adapter reads any voice service. */
+const executeVoiceControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"voice">,
+) =>
+  request.method === "voice.pi.relay" && services.voicePiRelay === undefined
+    ? unavailable("The Pi voice relay service is unavailable.")
+    : executeVoiceRequest(voiceRequestServices(services), request);
+
+type InteractiveTerminalCreate = Extract<
+  ActivatedLiveTerminalRequest,
+  { readonly method: "terminal.create" }
+>;
+
+/** `terminal.create` with a `mode` opens a live Terminal; without one it stays a legacy record. */
+const isInteractiveTerminalCreate = (
+  request: FeatureControlRequest<"terminal">,
+): request is InteractiveTerminalCreate =>
+  request.method === "terminal.create" && "mode" in request.parameters;
+
+const executeTerminalControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"terminal">,
+) =>
+  isInteractiveTerminalCreate(request)
+    ? executeLiveTerminalRequest(services.terminal, request)
+    : executeTerminalRequest(services.database, request);
+
+const executeDiscoveryControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"discovery">,
+  context: LocalControlCommandContext,
+) =>
+  services.discovery === undefined
+    ? unavailable("Session discovery is unavailable on this Node.")
+    : executeDiscoveryRequest(
+        {
+          ...services.discovery,
+          database: services.database,
+          profile: services.profile,
+        },
+        request,
+        context.invocationCredential,
+      );
+
+export const executeRemoteNodeControlRequest = (
+  services: ControlServices,
+  request: RemoteNodeRequest,
+  context: LocalControlCommandContext,
+) =>
+  executeRemoteNodeRequest(
+    {
+      ...(services.remoteNodes === undefined
+        ? {}
+        : { jobs: services.remoteNodes }),
+      profile: services.profile,
+      store: services.database.remoteNodes,
+    },
+    request,
+    context.invocationCredential,
+  );
+
+const integrationAuthorizationApplication = (
+  services: ControlServices,
+): Effect.Effect<IntegrationAuthorizationApplication, NodeRuntimeError> =>
+  services.manager === undefined
+    ? unavailable(
+        "Integration authorization is not source-enabled by this node.",
+      )
+    : Effect.succeed({
+        ...(services.stateDirectory === undefined
+          ? {}
+          : {
+              claudeCode: {
+                pathValue: process.env.PATH ?? "",
+                stateDirectory: services.stateDirectory,
+              },
+            }),
+        database: services.database,
+        installedHarnesses: services.installedHarnesses,
+        manager: services.manager,
+      });
+
+type IntegrationControlRequest = Extract<
+  LocalControlRequest,
+  { readonly method: `integration.${string}` }
+>;
+
+export const executeIntegrationControlRequest = Effect.fn(
+  "LocalControl.executeIntegration",
+)(function* (
+  services: ControlServices,
+  request: IntegrationControlRequest,
+  commandId: string,
+): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
+  return yield* executeIntegrationAuthorizationRequest(
+    yield* integrationAuthorizationApplication(services),
+    request,
+    commandId,
+  );
+});
+
+/** Setup approves executables through the same integration path as `maia integration`. */
+const connectionServices = (services: ControlServices) => {
+  const vendorCli = services.vendorCli;
+  if (vendorCli === undefined) return services;
+  return {
+    ...services,
+    systemSetup: {
+      integration: (request: IntegrationControlRequest, commandId: string) =>
+        executeIntegrationControlRequest(services, request, commandId),
+      vendorCli,
+    },
+  };
+};
+
+export const executeConnectionControlRequest = (
+  services: ControlServices,
+  request: ConnectionRequest,
+  context: LocalControlCommandContext,
+) =>
+  executeConnectionRequest(
+    connectionServices(services),
+    request,
+    context.invocationCredential,
+  );
+
+export const executeInteractionControlRequest = (
+  services: ControlServices,
+  request: InteractionRequest,
+  context: LocalControlCommandContext,
+) => executeInteractionRequest(services, request, context.invocationCredential);
+
+/** The Node API answers `node.status` before control dispatch; a composed status serves it here. */
+const executeNodeStatusControlRequest = (services: ControlServices) =>
+  services.status ?? unavailable("The Node API answers node.status itself.");
+
+/**
+ * One context-preserving adapter per registered Node handler. Authentication
+ * stays with the transport; each adapter forwards the attached credential to
+ * executors that refuse or scope it, and fails closed when a service it
+ * needs is not composed.
+ */
+export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
+  approval: (services, request, context) =>
+    executeApprovalRequest(services, request, context.invocationCredential),
+  connection: executeConnectionControlRequest,
+  container: (services, request) =>
+    executeProjectWorkspaceContainerRequest(services.database, request),
+  discovery: executeDiscoveryControlRequest,
+  interaction: executeInteractionControlRequest,
+  nodeStatus: executeNodeStatusControlRequest,
+  portLease: (services, request, context) =>
+    executePortLeaseRequest(services, request, context.invocationCredential),
+  presentation: (services, request, context) =>
+    executePresentationRequest(services, request, context.invocationCredential),
+  projectGuard: (services, request) =>
+    executeProjectGuardRequest(services.database, request),
+  projectMetadata: (services, request) =>
+    executeProjectMetadataRequest(services.database, request),
+  projectWorkspace: (services, request) =>
+    executeProjectWorkspaceRequest(services.database, request),
+  remoteNode: executeRemoteNodeControlRequest,
+  run: (services, request) =>
+    executeOrchestrationRequest(services.database, request),
+  runLedger: (services, request, context) =>
+    executeRunLedgerRequest(services, request, context.invocationCredential),
+  session: executeSessionControlRequest,
+  terminal: executeTerminalControlRequest,
+  terminalLive: (services, request) =>
+    executeLiveTerminalRequest(services.terminal, request),
+  turn: executeTurnControlRequest,
+  voice: executeVoiceControlRequest,
+};
+
+/** A control request whose operation has a feature descriptor. */
+export type DescribedControlRequest = Extract<
+  LocalControlRequest,
+  { readonly method: MaiaFeatureOperationMethod }
+>;
+
+const FEATURE_HANDLER_BY_METHOD: ReadonlyMap<string, MaiaFeatureNodeHandler> =
+  new Map(
+    MAIA_FEATURE_OPERATIONS.map(({ method, nodeHandler }) => [
+      method,
+      nodeHandler,
+    ]),
+  );
+
+export const isDescribedControlRequest = (
+  request: LocalControlRequest,
+): request is DescribedControlRequest =>
+  FEATURE_HANDLER_BY_METHOD.has(request.method);
+
+const dispatchFeature = <THandler extends MaiaFeatureNodeHandler>(
+  handler: THandler,
+  request: FeatureControlRequest<THandler>,
+): ((
+  services: ControlServices,
+  context: LocalControlCommandContext,
+) => ReturnType<FeatureAdapter<THandler>>) => {
+  const adapter: FeatureAdapter<THandler> = NODE_FEATURE_HANDLERS[handler];
+  return (services, context) => adapter(services, request, context);
+};
+
+/** Dispatches a described request to the adapter its descriptor names. */
+export const executeFeatureControlRequest = (
+  services: ControlServices,
+  request: DescribedControlRequest,
+  context: LocalControlCommandContext,
+): Effect.Effect<
+  LocalNodeSuccessResult,
+  NodeRuntimeError,
+  RepositoryInspector
+> => {
+  const handler = FEATURE_HANDLER_BY_METHOD.get(request.method);
+  return handler === undefined
+    ? unavailable(`No Node handler serves ${request.method}.`)
+    : dispatchFeature(handler, request)(services, context);
+};
