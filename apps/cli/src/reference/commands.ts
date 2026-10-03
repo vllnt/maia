@@ -10,6 +10,8 @@ import {
   writeNodeResult,
 } from "../command-line/index.js";
 
+import { workingFolder } from "./resolve.js";
+
 type Parameters = LocalNodeCallParameters<"reference.resolve">;
 type Kind = Parameters["kind"];
 
@@ -36,13 +38,10 @@ const readParameters = (
       "Name one kind (connection, container, project, session or workspace) and at most one reference.",
     );
   const projectId = parsed.options.get("--project");
+  const path =
+    context.node === undefined ? workingFolder(context.io.cwd) : undefined;
   if (reference === undefined)
-    return {
-      kind,
-      ...(context.node === undefined
-        ? { path: context.io.cwd ?? process.cwd() }
-        : {}),
-    };
+    return { kind, ...(path === undefined ? {} : { path }) };
   return { kind, reference, ...(projectId === undefined ? {} : { projectId }) };
 };
 

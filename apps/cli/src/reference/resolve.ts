@@ -453,3 +453,13 @@ export const prepareLeaf = (
       tokens: outcome.tokens,
     };
   });
+
+/** The folder the command runs in: the I/O's, else the process's; none when it no longer exists. */
+export const workingFolder = (cwd: string | undefined): string | undefined => {
+  if (cwd !== undefined) return cwd;
+  try {
+    return process.cwd();
+  } catch {
+    return undefined;
+  }
+};

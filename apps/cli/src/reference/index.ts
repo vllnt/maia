@@ -6,4 +6,5 @@ export {
   prepareLeaf,
   type ResolvedArguments,
   resolveLeafArguments,
+  workingFolder,
 } from "./resolve.js";

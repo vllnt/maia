@@ -338,7 +338,7 @@ const runResolved = (
     Effect.flatMap((module) =>
       module.prepareLeaf({
         context,
-        cwd: context.io.cwd ?? process.cwd(),
+        cwd: module.workingFolder(context.io.cwd),
         tokens: rest,
         usage,
       }),
