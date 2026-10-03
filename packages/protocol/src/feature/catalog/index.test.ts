@@ -50,7 +50,7 @@ test("versions every catalog feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(operations.length, 55);
+  assert.equal(operations.length, 58);
   assert.equal(
     operations.every(
       ({ policy, projections, sdk }) =>
