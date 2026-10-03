@@ -113,6 +113,14 @@ it. Give each one a self-contained task.
 - A stuck turn: `turn_show` it, then `turn_interrupt` with its `turnId` and
   `turn.sessionRevision`. The turn settles `interrupted`; the Session keeps
   running for the next turn.
+- A worker waiting on a person: `session_observe` shows `attention:
+"approval_pending"` (a command, patch or tool call to approve) or
+  `"question"`. `approval_list` (optionally `sessionId`) returns what waits,
+  newest first; `approval_show` returns one request with its exact command,
+  patch summary or question and its expiry. You can see these requests but
+  never answer them: tell the user what waits and that they decide from their
+  own terminal or Desktop. Meanwhile the turn stays running; an unanswered
+  request is denied after 10 minutes and the worker continues.
 - A finished or stuck worker: `session_stop`. Queued turns fail as
   `turn_rejected`; a running one becomes `outcome-unknown`. The Session keeps
   its Codex thread or Claude session.
