@@ -258,6 +258,23 @@ test("@desktop a Node that will not start offers one Start Maia action", async (
   expect(errors).toEqual([]);
 });
 
+/**
+ * Waits until no ancestor of the `role` element still hides it: a web modal
+ * mounts hidden and shows on its next effect.
+ */
+const shown = (page: Page, role: string) =>
+  page.waitForFunction((target) => {
+    const ancestors = (element: Element | null): Element[] =>
+      element === null ? [] : [element, ...ancestors(element.parentElement)];
+    const element = document.querySelector(`[role="${target}"]`);
+    return (
+      element !== null &&
+      ancestors(element).every(
+        (ancestor) => getComputedStyle(ancestor).opacity !== "0",
+      )
+    );
+  }, role);
+
 /** Overlays and boot states, saved when capturing for review. */
 SIZES.forEach((size) => {
   test(`@desktop capture overlays and boot states at ${size.name}`, async ({
@@ -287,6 +304,7 @@ SIZES.forEach((size) => {
       .getByRole("button", { name: "Workspace: All Workspaces. Switch" })
       .click();
     await expect(page.getByRole("menuitem").first()).toBeVisible();
+    await shown(page, "menu");
     await shot("scope-menu");
     await page.keyboard.press("Escape");
     await page.keyboard.press("ControlOrMeta+k");
@@ -312,9 +330,7 @@ SIZES.forEach((size) => {
       .fill("session_1_0");
     await page.keyboard.press("Enter");
     await page.getByRole("button", { exact: true, name: "Questions" }).click();
-    await expect(
-      page.getByRole("dialog", { name: "Recorded questions" }),
-    ).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Questions" })).toBeVisible();
     await shot("questions");
   });
 });
