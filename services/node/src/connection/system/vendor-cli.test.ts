@@ -347,12 +347,27 @@ describe("installed vendor CLI detection", () => {
     ["ignores", "failed"],
     ["rejects", "failed"],
     ["blank", "inconclusive"],
+    ["killed", "inconclusive"],
   ])("reads a Codex that %s the worker keys as %s", ([prompt, expected]) =>
     Effect.gen(function* () {
       const fakes = yield* vendorFakes;
       yield* writeFake(fakes, "codex", { prompt, state: "signed-in" });
       const codex = yield* (yield* detector(fakes)).detect("codex-cli");
       expect(codex.workerPrompt).toBe(expected);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("skips the prompt renders when the caller does not read them", () =>
+    Effect.gen(function* () {
+      const fakes = yield* vendorFakes;
+      yield* writeFake(fakes, "codex", { state: "signed-in" });
+      const cli = yield* detector(fakes);
+      const codex = yield* cli.detect("codex-cli", { workerPrompt: false });
+      expect(codex.auth).toBe("vendor-login");
+      expect(codex.workerPrompt).toBeUndefined();
+      const calls = (yield* recorded(fakes, "codex.arguments")).trim();
+      expect(calls).not.toMatch(/prompt-input/u);
+      expect((yield* cli.detect("codex-cli")).workerPrompt).toBe("ok");
     }).pipe(Effect.scoped),
   );
 });

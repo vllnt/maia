@@ -28,9 +28,14 @@ const MARKERS = [
 
 type Render = { readonly exitCode: number; readonly stdout: string };
 
+/** The shell's convention for a process a signal ended: 128 plus the signal number. */
+const KILLED_BY_SIGNAL = 128;
+
 /**
  * The control render (no keys) must show every marker, or the check cannot
- * tell; the worker render (Maia's keys) must exit 0 and show none.
+ * tell; the worker render (Maia's keys) must exit 0 and show none. A worker
+ * render a signal ended (a launcher reports an exit of 128 or more) says
+ * nothing about the keys: inconclusive, not failed.
  */
 export const judgeWorkerPrompt = (
   control: Option.Option<Render>,
@@ -42,7 +47,12 @@ export const judgeWorkerPrompt = (
       render.exitCode === 0 &&
       MARKERS.every((marker) => render.stdout.includes(marker)),
   );
-  if (!controlShowsAll || Option.isNone(worker)) return "inconclusive";
+  if (
+    !controlShowsAll ||
+    Option.isNone(worker) ||
+    worker.value.exitCode >= KILLED_BY_SIGNAL
+  )
+    return "inconclusive";
   return worker.value.exitCode === 0 &&
     MARKERS.every((marker) => !worker.value.stdout.includes(marker))
     ? "ok"

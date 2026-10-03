@@ -39,6 +39,11 @@ export type VendorCliProbe = Pick<
   "accountKind" | "auth" | "binary" | "endpoint" | "workerPrompt"
 >;
 
+export type DetectOptions = {
+  /** Render Codex's worker prompt (default true); setup never reads the result, so it passes false. */
+  readonly workerPrompt?: boolean;
+};
+
 export type VendorCliService = {
   /**
    * Never fails: a missing, hanging or unreadable CLI reads as missing or
@@ -46,6 +51,7 @@ export type VendorCliService = {
    */
   readonly detect: (
     executor: ConnectionExecutor,
+    options?: DetectOptions,
   ) => Effect.Effect<VendorCliProbe>;
   /**
    * The SHA-256 of the file a path runs, as an approval records it; cached
@@ -334,17 +340,22 @@ const checkWorkerPrompt = (
     Effect.orElseSucceed((): WorkerPromptCheck => "inconclusive"),
   );
 
+type ProbeTarget = {
+  readonly found: { readonly onNodePath: boolean; readonly path: string };
+  readonly options: DetectOptions;
+};
+
 const probeBinary = Effect.fn("VendorCli.probeBinary")(function* (
   context: Context,
   vendor: Vendor,
-  found: { readonly onNodePath: boolean; readonly path: string },
+  { found, options }: ProbeTarget,
 ) {
   const [version, status, endpoint, workerPrompt] = yield* Effect.all(
     [
       run(context, found.path, ["--version"]),
       run(context, found.path, vendor.status),
       readEndpoint(context, vendor),
-      vendor.command === "codex"
+      vendor.command === "codex" && options.workerPrompt !== false
         ? Effect.map(checkWorkerPrompt(context, found.path), Option.some)
         : Effect.succeedNone,
     ],
@@ -365,7 +376,10 @@ const probeBinary = Effect.fn("VendorCli.probeBinary")(function* (
 });
 
 const detectWith = (context: Context) =>
-  Effect.fn("VendorCli.detect")(function* (executor: ConnectionExecutor) {
+  Effect.fn("VendorCli.detect")(function* (
+    executor: ConnectionExecutor,
+    options: DetectOptions = {},
+  ) {
     const vendor = executor === "claude-code" ? CLAUDE : CODEX;
     const onPath = yield* onNodePath(context, vendor.command);
     const found = Option.isSome(onPath)
@@ -374,8 +388,8 @@ const detectWith = (context: Context) =>
     if (Option.isNone(found))
       return { auth: "unknown", binary: { found: false } } as const;
     return yield* probeBinary(context, vendor, {
-      onNodePath: Option.isSome(onPath),
-      path: found.value,
+      found: { onNodePath: Option.isSome(onPath), path: found.value },
+      options,
     });
   });
 
@@ -448,7 +462,8 @@ export const makeVendorCliService = (
     const detect = detectWith(context);
     const cache = yield* Ref.make<ReadonlyMap<string, CachedDigest>>(new Map());
     return {
-      detect: (executor) => readers.withPermits(1)(detect(executor)),
+      detect: (executor, options) =>
+        readers.withPermits(1)(detect(executor, options)),
       sha256: sha256With(context, cache),
     };
   });

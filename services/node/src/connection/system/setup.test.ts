@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
@@ -228,6 +228,31 @@ describe("maia setup", () => {
         "existing",
       ]);
       expect(again.maxConcurrentSessions).toBeUndefined();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("plans and confirms without the worker prompt renders", () =>
+    Effect.gen(function* () {
+      const fakes = yield* signedIn("signed-out");
+      const services = yield* openSetup(fakes);
+      const renders = Effect.promise(() =>
+        readFile(join(fakes.records, "codex.arguments"), "utf8"),
+      ).pipe(
+        Effect.map(
+          (text) =>
+            text
+              .split("\n")
+              .filter((line) => line.startsWith("debug prompt-input")).length,
+        ),
+      );
+      const preview = yield* previewSystemConnections(services, ACTOR, {
+        commandId: "command_setup_fast",
+      });
+      yield* confirmSystemConnections(services, ACTOR, confirmationOf(preview));
+      expect(yield* renders).toBe(0);
+      const detected = yield* detectSystemConnections(services);
+      expect(detected.executors[1].workerPrompt).toBe("ok");
+      expect(yield* renders).toBe(2);
     }).pipe(Effect.scoped),
   );
 

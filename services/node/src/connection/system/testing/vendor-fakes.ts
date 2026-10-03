@@ -13,10 +13,10 @@ export type FakeState = "hang" | "signed-in" | "signed-out";
 
 /**
  * How a fake `codex debug prompt-input` treats Maia's worker keys: drops the
- * Skills list and multi-agent text, ignores the keys, rejects them, or
- * renders nothing either way.
+ * Skills list and multi-agent text, ignores the keys, rejects them, exits
+ * 137 as a launcher reports a killed render, or renders nothing either way.
  */
-export type FakePrompt = "blank" | "honors" | "ignores" | "rejects";
+export type FakePrompt = "blank" | "honors" | "ignores" | "killed" | "rejects";
 
 export type VendorFakes = {
   readonly bin: string;
@@ -53,6 +53,7 @@ const promptRender = (prompt: FakePrompt, record: string): string[] => {
     blank: ["  printf '[]\\n'; exit 0"],
     honors: [...worker(["printf '[]\\n'; exit 0;;"]), ...FULL_RENDER],
     ignores: FULL_RENDER,
+    killed: [...worker(["exit 137;;"]), ...FULL_RENDER],
     rejects: [
       ...worker(["printf 'unknown key\\n' >&2; exit 1;;"]),
       ...FULL_RENDER,

@@ -18,6 +18,24 @@ describe("worker prompt judgement", () => {
       "failed",
     ],
     ["Codex rejects a key", rendered(FULL), rendered("", 1), "failed"],
+    [
+      "Codex exits with a plain error",
+      rendered(FULL),
+      rendered("", 127),
+      "failed",
+    ],
+    [
+      "a signal ends the worker render (exit 137)",
+      rendered(FULL),
+      rendered("", 137),
+      "inconclusive",
+    ],
+    [
+      "a signal ends the worker render after it showed a marker",
+      rendered(FULL),
+      rendered("<multi_agent_role>", 143),
+      "inconclusive",
+    ],
     ["the worker render times out", rendered(FULL), NONE, "inconclusive"],
     [
       "the control render fails",

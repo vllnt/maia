@@ -32,7 +32,7 @@ import type {
 } from "../index.js";
 
 import { staleSetupConfirmation } from "./store.js";
-import type { VendorCliService } from "./vendor-cli.js";
+import type { DetectOptions, VendorCliService } from "./vendor-cli.js";
 
 type IntegrationRequest = Extract<
   LocalNodeRequestPayload,
@@ -172,9 +172,10 @@ const systemConnection = (state: SystemSetupState) =>
 const detectOne = (
   services: SystemSetupServices,
   executor: ConnectionExecutor,
+  options: DetectOptions,
 ) =>
   Effect.all({
-    probe: services.vendorCli.detect(executor),
+    probe: services.vendorCli.detect(executor, options),
     state: services.database.systemSetup.state(executor),
   }).pipe(
     Effect.flatMap(({ probe, state }) =>
@@ -194,16 +195,19 @@ const detectOne = (
     ),
   );
 
-const detectBoth = (services: SystemSetupServices) =>
+const detectBoth = (services: SystemSetupServices, options: DetectOptions) =>
   Effect.all(
-    [detectOne(services, "claude-code"), detectOne(services, "codex-cli")],
+    [
+      detectOne(services, "claude-code", options),
+      detectOne(services, "codex-cli", options),
+    ],
     { concurrency: 2 },
   );
 
 export const detectSystemConnections = (
   services: SystemSetupServices,
 ): Effect.Effect<ConnectionDetectResult, NodeRuntimeError> =>
-  Effect.map(detectBoth(services), ([claude, codex]) => ({
+  Effect.map(detectBoth(services, {}), ([claude, codex]) => ({
     executors: [claude.item, codex.item],
     method: "connection.detect",
   }));
@@ -308,14 +312,19 @@ const planSetup = (
   actorId: string,
   parameters: ConnectionSystemPreviewParameters,
 ) =>
-  Effect.map(detectBoth(services), ([claude, codex]) => {
-    const sessions = parameters.maxConcurrentSessions ?? DEFAULT_SESSIONS;
-    const items = [
-      planItem(claude, sessions),
-      planItem(codex, sessions),
-    ] as const;
-    return { inputDigest: inputDigestOf(actorId, parameters, items), items };
-  });
+  // Preview and confirm plan from sign-in, endpoint and binary. The worker
+  // prompt renders (~0.1 s) change no step, so setup skips them.
+  Effect.map(
+    detectBoth(services, { workerPrompt: false }),
+    ([claude, codex]) => {
+      const sessions = parameters.maxConcurrentSessions ?? DEFAULT_SESSIONS;
+      const items = [
+        planItem(claude, sessions),
+        planItem(codex, sessions),
+      ] as const;
+      return { inputDigest: inputDigestOf(actorId, parameters, items), items };
+    },
+  );
 
 export const previewSystemConnections = Effect.fn(
   "Connection.previewSystemSetup",
