@@ -1,5 +1,6 @@
 import type {
   CoordinatorToolOperation,
+  LocalNodeCallMethod,
   LocalNodeRequestOptions,
 } from "@maiaos/sdk";
 import {
@@ -11,9 +12,12 @@ import {
   connectionShowParametersSchema,
   connectionUsageShowParametersSchema,
   containerIndexListParametersSchema,
+  COORDINATOR_TOOL_OPERATIONS,
   discoverySessionsListParametersSchema,
   invocationContextShowParametersSchema,
+  LOCAL_NODE_CALL_METHODS,
   type LocalNodeRequestMethod,
+  localNodeRequestPayloadSchema,
   portLeaseAcquireParametersSchema,
   portLeaseListParametersSchema,
   portLeaseReleaseParametersSchema,
@@ -90,11 +94,50 @@ const status: CoordinatorCall = (node, input) =>
     ? node.runNodeClientOperation((client, options) => client.status(options))
     : invalidNodeInput();
 
-/** Each coordinator tool's SDK operation; a registry test proves the map is complete. */
+type Payload = ReturnType<typeof localNodeRequestPayloadSchema.parse>;
+
+const callBound: ReadonlySet<string> = new Set(LOCAL_NODE_CALL_METHODS);
+
+const isCallPayload = (
+  payload: Payload,
+): payload is Extract<Payload, { readonly method: LocalNodeCallMethod }> =>
+  callBound.has(payload.method);
+
+const isCallBound = (
+  operation: CoordinatorToolOperation,
+): operation is CoordinatorToolOperation & LocalNodeCallMethod =>
+  callBound.has(operation);
+
+/** A descriptor-bound operation: the SDK's typed call, after the protocol checks its arguments. */
+const typedCall =
+  (method: LocalNodeCallMethod): CoordinatorCall =>
+  (node, input) => {
+    const payload = localNodeRequestPayloadSchema.safeParse({
+      method,
+      parameters: input,
+    });
+    if (!payload.success) return invalidNodeInput(payload.error);
+    const { data } = payload;
+    return isCallPayload(data)
+      ? node.runNodeClientOperation(
+          (client, options) =>
+            client.call(data.method, data.parameters, options),
+          recoveryOf(input),
+        )
+      : invalidNodeInput();
+  };
+
+/**
+ * Each coordinator tool's SDK operation: a descriptor-bound one through the
+ * typed call, the others by name. A registry test proves the map is complete.
+ */
 export const COORDINATOR_CALLS: ReadonlyMap<
   CoordinatorToolOperation,
   CoordinatorCall
 > = new Map<CoordinatorToolOperation, CoordinatorCall>([
+  ...COORDINATOR_TOOL_OPERATIONS.filter(isCallBound).map(
+    (operation) => [operation, typedCall(operation)] as const,
+  ),
   [
     "approval.list",
     validated(approvalListParametersSchema, (client, parameters, options) =>

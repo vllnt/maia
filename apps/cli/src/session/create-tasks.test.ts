@@ -401,13 +401,14 @@ void test("task options are exclusive and need a target before any request", asy
         "--from-file",
         "/nonexistent/tasks.txt",
         "--project",
-        "p",
+        "project_p",
       ],
     ].map((argv) => runTasks(argv)),
   );
+  // Without a target the CLI first asks the Node for the folder's default; no Node answers here.
   assert.deepEqual(
     invalid.map((result) => [result.code, result.planned.length]),
-    invalid.map(() => [64, 0]),
+    invalid.map((_, index) => [index === 0 ? 69 : 64, 0]),
   );
   assert.equal(invalid.at(-1)?.err.includes("/nonexistent"), false);
 });

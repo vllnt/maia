@@ -22,13 +22,13 @@ export const SESSION_TREE: TreeFragment = {
   ],
   leaves: [
     [
-      "session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>] [--message <text> | --prompt-stdin | --from-file <path>]",
+      "session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>] [--title <text>] [--message <text> | --prompt-stdin | --from-file <path>]",
       0,
       "session.create",
       "Create a Session, optionally starting it with a first message.",
       {
         example:
-          "maia --json session create --workspace workspace_1 --executor codex-cli --message 'Fix the build' --command-id create-1",
+          "maia --json session create --executor codex-cli --message 'Fix the build' --command-id create-1",
         run: [session, "runSessionCreate"],
       },
     ],
@@ -50,6 +50,17 @@ export const SESSION_TREE: TreeFragment = {
       {
         example: "maia --json session show session_1",
         run: [session, "runSessionShow"],
+      },
+    ],
+    [
+      "session rename <session-id> --title <text> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "session.rename",
+      "Rename a Session at its current revision.",
+      {
+        example:
+          "maia --json session rename session_1 --title 'Fix the build' --expected-revision 2",
+        run: [session, "runSessionRename"],
       },
     ],
     [

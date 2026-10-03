@@ -5,6 +5,7 @@ import { EXECUTION_TREE } from "../execution/tree/index.js";
 import { SAFETY_TREE } from "../hold/tree/index.js";
 import { RUN_TREE } from "../orchestration/tree/index.js";
 import { PROJECT_TREE } from "../project-workspace/tree/index.js";
+import { REFERENCE_TREE } from "../reference/tree/index.js";
 import { NODE_TREE } from "../remote-node/tree/index.js";
 import { SESSION_TREE } from "../session/tree/index.js";
 import { TERMINAL_TREE } from "../terminal/tree/index.js";
@@ -52,6 +53,7 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   SESSION_TREE,
   RUN_TREE,
   PROJECT_TREE,
+  REFERENCE_TREE,
   TERMINAL_TREE,
   EXECUTION_TREE,
   SAFETY_TREE,
@@ -64,7 +66,15 @@ export const TREE_SECTIONS = [
   ["Work", ["session", "run", "import"]],
   [
     "Resources",
-    ["project", "workspace", "container", "terminal", "execution", "port"],
+    [
+      "project",
+      "workspace",
+      "container",
+      "terminal",
+      "execution",
+      "port",
+      "reference",
+    ],
   ],
   ["Accounts and Nodes", ["connection", "integration", "provider", "node"]],
   ["Safety and audit", ["hold", "receipt", "context"]],

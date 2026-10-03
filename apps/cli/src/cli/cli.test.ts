@@ -152,11 +152,13 @@ void test("keeps built help exhaustive with the public protocol and SDK registri
     "showVoiceOrchestratorContext",
   ] as const;
 
+  // Descriptor-bound operations share the SDK's typed call; every other operation has its own method.
+  const namedOperations = sdkOperations.filter((name) => name !== "call");
   assert.equal(new Set(protocolMethods).size, protocolMethods.length);
-  assert.equal(new Set(sdkOperations).size, sdkOperations.length);
+  assert.equal(new Set(namedOperations).size, namedOperations.length);
   assert.deepEqual(
     [...runtimeSdkOperations, ...orchestratorSdkOperations].toSorted(),
-    sdkOperations.toSorted(),
+    [...new Set(sdkOperations)].toSorted(),
   );
 
   const help = spawnSync(process.execPath, [CLI_BIN_PATH, "help", "--json"], {

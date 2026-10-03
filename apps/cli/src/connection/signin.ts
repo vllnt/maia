@@ -13,7 +13,7 @@ import {
   formatConnectionResult,
   redactConnectionResult,
 } from "./output/index.js";
-import { callNode, resolveConnectionId } from "./resolve.js";
+import { callNode } from "./resolve.js";
 
 type SigninInput = ReturnType<typeof readConnectionSignin>;
 
@@ -29,7 +29,7 @@ const parseSignin = (tokens: readonly string[]) =>
 /** The sign-in binds the revision Maia reads right before it. */
 const startSignin = (context: CommandContext, input: SigninInput) =>
   Effect.gen(function* () {
-    const connectionId = yield* resolveConnectionId(context, input.connection);
+    const connectionId = input.connection;
     const shown = yield* callNode(context.dependencies.showConnection, (show) =>
       show({ connectionId }),
     );

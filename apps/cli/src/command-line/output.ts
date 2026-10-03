@@ -22,6 +22,8 @@ const EXIT_OUTCOME_UNKNOWN = 76;
 const EXIT_PERMISSION = 77;
 
 export type CliIo = {
+  /** The folder the command runs in; the process's own when absent. */
+  readonly cwd?: string;
   /** A person is at the terminal and can answer prompts. */
   readonly interactive?: boolean;
   /** Asks one question; `undefined` when input ended or the question was withdrawn. */
@@ -40,8 +42,25 @@ export type CliIo = {
 /** One command's output: its name and what it reports. */
 export type CliSuccessResult = { readonly command: string };
 
+/**
+ * One argument the CLI turned into an exact ID before it sent the command:
+ * the option or positional placeholder that carried it, the ID and label,
+ * how the Node found it (`path` and `selection` are defaults) and what was
+ * typed, absent for a default.
+ */
+export type CliResolution = {
+  readonly argument: string;
+  readonly id: string;
+  readonly kind: string;
+  readonly label?: string;
+  readonly match: "id" | "name" | "path" | "prefix" | "selection";
+  readonly reference?: string;
+};
+
 export type CliSuccessOutput = {
   readonly ok: true;
+  /** The references and defaults the CLI resolved, when it resolved any. */
+  readonly resolved?: readonly CliResolution[];
   readonly result: CliSuccessResult;
 };
 
@@ -57,10 +76,11 @@ export type CliErrorOutput = Partial<CliUsageHint> & {
   readonly recovery?: CliMutationRecovery;
 };
 
-/** Where a leaf writes: its terminal and whether it prints JSON. */
+/** Where a leaf writes: its terminal, whether it prints JSON and what the CLI resolved for it. */
 export type OutputContext = {
   readonly io: CliIo;
   readonly json: boolean;
+  readonly resolved?: readonly CliResolution[];
 };
 
 type ErrorContext = OutputContext & {
@@ -74,11 +94,15 @@ export type CliCommandOutput = CliSuccessResult;
 /** Writes one success: the JSON envelope, or the leaf's own human text. */
 export const writeSuccess = <TResult extends CliCommandOutput>(
   result: TResult,
-  { io, json }: OutputContext,
+  { io, json, resolved = [] }: OutputContext,
   human: (result: TResult) => string,
 ): void => {
   if (json) {
-    const output: CliSuccessOutput = { ok: true, result };
+    const output: CliSuccessOutput = {
+      ok: true,
+      ...(resolved.length === 0 ? {} : { resolved }),
+      result,
+    };
     io.stdout(`${JSON.stringify(output)}\n`);
     return;
   }

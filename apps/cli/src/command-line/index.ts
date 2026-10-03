@@ -29,6 +29,7 @@ export {
   type CliCommandOutput,
   type CliErrorOutput,
   type CliIo,
+  type CliResolution,
   type CliSuccessOutput,
   type CliSuccessResult,
   type NodeResultPresenter,

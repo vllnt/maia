@@ -28,3 +28,4 @@ export {
   runSessionStart,
   runSessionStop,
 } from "./commands.js";
+export { runSessionRename } from "./rename.js";

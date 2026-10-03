@@ -14,7 +14,12 @@ import {
   type CliDependencyResolver,
   makeCliDependencies,
 } from "../cli/index.js";
-import type { CliNodeConnector } from "../local-node/index.js";
+import {
+  type CliNodeCall,
+  type CliNodeConnector,
+  makeCallClient,
+  makeCliNodeOperations,
+} from "../local-node/index.js";
 
 import { NODE_STATUS } from "./node-status.js";
 
@@ -87,3 +92,20 @@ export const scriptedDependencies =
     ...makeCliDependencies(connector)(profile, remote),
     ...overrides,
   });
+
+/**
+ * The real typed call (the SDK client over a scripted transport) that answers
+ * each payload with `answer(payload)` and records it in `requests`.
+ */
+export const scriptedCall = (
+  answer: (payload: unknown) => ScriptedAnswer,
+  requests: unknown[] = [],
+): CliNodeCall =>
+  makeCallClient(
+    makeCliNodeOperations({
+      connector: scriptedConnector(
+        scriptedConnection(scriptedTransport(answer, requests)),
+      ),
+      discoveryOptions: {},
+    }),
+  ).call;

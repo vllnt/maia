@@ -63,6 +63,8 @@ export type CreateSessionInput = {
   readonly model?: string;
   /** What the Session's own credential reaches; the Node defaults to `worker`. */
   readonly role?: SessionCreateParameters["role"];
+  /** Otherwise the Session takes the first line of its first turn. */
+  readonly title?: string;
   readonly workspaceId: string;
 };
 
@@ -116,6 +118,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
           ...(input.executor === undefined ? {} : { executor: input.executor }),
           ...(input.model === undefined ? {} : { model: input.model }),
           ...(input.role === undefined ? {} : { role: input.role }),
+          ...(input.title === undefined ? {} : { title: input.title }),
           workspaceId: input.workspaceId,
           ...(input.baseRef === undefined
             ? {}

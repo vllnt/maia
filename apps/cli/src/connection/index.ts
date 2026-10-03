@@ -25,6 +25,5 @@ export {
   callNode,
   ConnectionNodeError,
   findConnectionByName,
-  resolveConnectionId,
 } from "./resolve.js";
 export { runConnectionDetect, runSetup } from "./system.js";

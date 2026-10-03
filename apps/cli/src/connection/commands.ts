@@ -40,7 +40,7 @@ import {
   formatConnectionResult,
   redactConnectionResult,
 } from "./output/index.js";
-import { ConnectionNodeError, resolveConnectionId } from "./resolve.js";
+import { ConnectionNodeError } from "./resolve.js";
 import { signInThroughNode } from "./signin.js";
 
 const invalidInput = (error?: unknown) =>
@@ -75,31 +75,15 @@ const boundaryFailure = (parameters: unknown): CliNodeResult<never> => ({
   ...recoveryFor(parameters),
 });
 
-/** A connection argument may be the account's name; the Node always gets the exact id. */
-const withExactConnection = (context: CommandContext, input: unknown) => {
-  if (
-    typeof input !== "object" ||
-    input === null ||
-    !("connectionId" in input) ||
-    typeof input.connectionId !== "string"
-  )
-    return Effect.succeed(input);
-  return resolveConnectionId(context, input.connectionId).pipe(
-    Effect.map((connectionId) => ({ ...input, connectionId })),
-  );
-};
-
 const request = <TParameters, TResult extends ConnectionResult>(
   spec: Operation<TParameters, TResult>,
-  context: CommandContext,
 ) =>
   Effect.gen(function* () {
     const parsed = yield* Effect.try({ catch: invalidInput, try: spec.input });
-    const raw = yield* fillCommandIdentifier(parsed);
-    const exact = yield* withExactConnection(context, raw);
+    const filled = yield* fillCommandIdentifier(parsed);
     const parameters = yield* Effect.try({
       catch: invalidInput,
-      try: () => spec.parameters.parse(exact),
+      try: () => spec.parameters.parse(filled),
     });
     const operation = spec.operation;
     if (operation === undefined)
@@ -139,7 +123,7 @@ const invoke = <TParameters, TResult extends ConnectionResult>(
   spec: Operation<TParameters, TResult>,
   context: CommandContext,
 ) =>
-  request(spec, context).pipe(
+  request(spec).pipe(
     Effect.map(({ parameters, response }) =>
       writeResponse(response, parameters, context),
     ),

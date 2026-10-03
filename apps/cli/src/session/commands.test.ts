@@ -8,6 +8,7 @@ import { makeTestCli, unexpected } from "../testing/cli.js";
 import {
   absentNodeConnector,
   answeringTransport,
+  scriptedCall,
   scriptedConnection,
   scriptedConnector,
   scriptedDependencies,
@@ -472,8 +473,33 @@ const createOnConnection = (connection: string) => [
 
 void test("session create --connection takes an account's name and sends its ID", async () => {
   const created: unknown[] = [];
+  const resolved: unknown[] = [];
+  const call = scriptedCall((payload) => {
+    resolved.push(payload);
+    return JSON.stringify(payload).includes('"vercel"')
+      ? {
+          ok: true,
+          result: {
+            id: "connection_vercel",
+            kind: "connection",
+            label: "vercel",
+            match: "name",
+            method: "reference.resolve",
+            outcome: "resolved",
+          },
+        }
+      : {
+          error: {
+            code: "resource_not_found",
+            message: "No Connection matches 'nobody'.",
+            retryable: false,
+          },
+          ok: false,
+        };
+  });
   const cli = makeTestCli(
     makeDependencies({
+      call,
       createSession: (input) => {
         created.push(input.connectionId);
         return Effect.succeed({
@@ -486,40 +512,37 @@ void test("session create --connection takes an account's name and sends its ID"
           },
         });
       },
-      listConnections: () =>
-        Effect.succeed({
-          ok: true,
-          value: {
-            items: [
-              {
-                configRoot: { kind: "system-default" },
-                connectionId: "connection_vercel",
-                createdAt: receipt.createdAt,
-                executor: "claude-code",
-                maxConcurrentSessions: 4,
-                name: "vercel",
-                revision: "1",
-                schemaVersion: 1,
-                state: "enabled",
-                updatedAt: receipt.createdAt,
-              },
-            ],
-            method: "connection.list",
-          },
-        } as never),
     }),
   );
-  assert.equal(
-    await cli(createOnConnection("vercel"), "0.0.0", createIo().io),
-    0,
-  );
+  const named = createIo();
+  assert.equal(await cli(createOnConnection("vercel"), "0.0.0", named.io), 0);
+  assert.deepEqual(JSON.parse(named.stdout.join("")).resolved, [
+    {
+      argument: "--connection",
+      id: "connection_vercel",
+      kind: "connection",
+      label: "vercel",
+      match: "name",
+      reference: "vercel",
+    },
+  ]);
   const unknown = createIo();
   assert.equal(
     await cli(createOnConnection("nobody"), "0.0.0", unknown.io),
-    64,
+    66,
   );
-  assert.match(unknown.stderr.join(""), /No connection is named 'nobody'/u);
+  assert.match(unknown.stderr.join(""), /No Connection matches 'nobody'/u);
   assert.deepEqual(created, ["connection_vercel"]);
+  assert.deepEqual(resolved, [
+    {
+      method: "reference.resolve",
+      parameters: { kind: "connection", reference: "vercel" },
+    },
+    {
+      method: "reference.resolve",
+      parameters: { kind: "connection", reference: "nobody" },
+    },
+  ]);
 });
 
 void test("binds a gateway connection with the executor and model it serves", async () => {
@@ -1423,10 +1446,11 @@ void test("session list --all filters the whole Node by state and attention and 
       ["session", "list", "--all", "--project", "project_01"],
     ].map((argv) => runList(argv)),
   );
+  // Without a scope the CLI asks the Node for the folder's Project; no Node answers here.
   assert.deepEqual(
     ambiguous.map((result) => [result.code, result.calls.length]),
     [
-      [64, 0],
+      [69, 0],
       [64, 0],
     ],
   );

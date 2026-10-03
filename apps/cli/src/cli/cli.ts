@@ -8,7 +8,9 @@ import {
   CliArgumentError,
   type CliDependencies,
   type CliIo,
+  type CliServices,
   type CommandContext,
+  type CommandEffect,
   parseArguments,
   type ParsedArguments,
   readGlobalValue,
@@ -291,27 +293,63 @@ const findLeaf = (
   return { leaf: node, rest: tokens.slice(consumed) };
 };
 
-/** Loads the leaf's feature module and runs its runner with the CLI's services. */
-const runLeaf = (
+/** Loads the leaf's feature module and runs its runner. */
+const leafProgram = (
+  leaf: TreeNode,
+  rest: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  const reference = leaf.run;
+  if (reference === undefined) return Effect.die(new Error("No runner."));
+  const [load, name] = reference;
+  return Effect.flatMap(Effect.promise(load), (module) => {
+    const runner: unknown = Reflect.get(module, name);
+    return typeof runner === "function"
+      ? (runner as LeafRunner)(rest, context)
+      : Effect.die(new Error(`No runner ${name}.`));
+  });
+};
+
+/** Runs a program with the CLI's services, loaded with the first command that needs them. */
+const withCliServices = <TValue>(
+  program: Effect.Effect<TValue, CliArgumentError, CliServices>,
+): Effect.Effect<TValue, CliArgumentError> =>
+  Effect.promise(() => import("./services.js")).pipe(
+    Effect.flatMap((services) => services.provideCliServices(program)),
+  );
+
+/** A leaf whose usage names a resource reference or a required scope. */
+const REFERENCES =
+  /<(?:[a-z]+-)*(?:connection|container|project|session|workspace)(?:-id)?>/u;
+
+/**
+ * Resolves the leaf's references and missing scope through the Node, then
+ * runs it with exact IDs; a person sees each resolution on standard error.
+ */
+const runResolved = (
   leaf: TreeNode,
   rest: readonly string[],
   context: CommandContext,
 ): Effect.Effect<number, CliArgumentError> => {
-  const reference = leaf.run;
-  if (reference === undefined) return Effect.die(new Error("No runner."));
-  const [load, name] = reference;
-  return Effect.promise(() => import("./services.js")).pipe(
-    Effect.flatMap((services) =>
-      services.provideCliServices(
-        Effect.flatMap(Effect.promise(load), (module) => {
-          const runner: unknown = Reflect.get(module, name);
-          return typeof runner === "function"
-            ? (runner as LeafRunner)(rest, context)
-            : Effect.die(new Error(`No runner ${name}.`));
-        }),
-      ),
+  const usage = leaf.forms[0]?.usage ?? "";
+  if (!REFERENCES.test(usage) || context.dependencies.call === undefined)
+    return withCliServices(leafProgram(leaf, rest, context));
+  const program = Effect.promise(() => import("../reference/index.js")).pipe(
+    Effect.flatMap((module) =>
+      module.prepareLeaf({
+        context,
+        cwd: context.io.cwd ?? process.cwd(),
+        tokens: rest,
+        usage,
+      }),
+    ),
+    Effect.flatMap((prepared) =>
+      prepared.ok
+        ? leafProgram(leaf, prepared.tokens, prepared.context)
+        : Effect.succeed(prepared.exitCode),
     ),
   );
+  return withCliServices(program);
 };
 
 const runParsed = (
@@ -330,7 +368,7 @@ const runParsed = (
       input.io.stderr(`node: ${resolved.node} (MAIA_NODE)\n`);
     const run = (scope?: Scope.Scope) =>
       Effect.suspend(() =>
-        runLeaf(leaf, rest, commandContext(input, resolved, scope)),
+        runResolved(leaf, rest, commandContext(input, resolved, scope)),
       );
     return yield* resolved.node === undefined
       ? run()
@@ -386,6 +424,7 @@ const loadApproval = () => import("../session/approval/index.js");
 const loadRemoteNode = () => import("../remote-node/index.js");
 const loadRunLedger = () => import("../run-ledger/index.js");
 const loadProjectGuard = () => import("../project-guard/index.js");
+const loadLocalNode = () => import("../local-node/index.js");
 
 const lazyDependencies = <
   TModule,
@@ -729,6 +768,11 @@ const makeDefaultCliDependencies = (
         "previewRemoteNodeRemove",
       ],
     },
+  ),
+  ...lazyDependencies(
+    loadLocalNode,
+    (module, node) => module.makeCallClient(node),
+    { ...binding, names: ["call"] },
   ),
   ...lazyDependencies(loadMcp, (module, node) => module.makeMcpClient(node), {
     ...binding,

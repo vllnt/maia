@@ -256,7 +256,7 @@ const invalidSyntax = [
   ["respond", "--yes"],
   ["cancel", "--input-stdin", "--input-stdin"],
   ["list", "--project", "project_01"],
-  ["list", "--project", "all projects", "--session", "session_01"],
+  ["list", "--session", "session_01", "--project"],
   [
     "list",
     "--project",

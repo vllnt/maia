@@ -71,6 +71,7 @@ export type CliSessionResult =
         readonly revision: string;
         readonly sessionId: string;
         readonly state: SessionCreateResult["session"]["state"];
+        readonly title?: string;
         readonly workspaceId: string;
         readonly workspaceRevision: string;
         readonly worktree?: SessionCreateResult["session"]["worktree"];

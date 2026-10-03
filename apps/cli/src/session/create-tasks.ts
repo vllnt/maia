@@ -62,7 +62,8 @@ const toInput = (
   request: SessionTasksRequest,
   text: string,
 ): SessionCreationInput => {
-  const { baseRef, connectionId, executor, model, role } = request.selection;
+  const { baseRef, connectionId, executor, model, role, title } =
+    request.selection;
   const { projectId, source, workspaceId } = request;
   return {
     ...(projectId === undefined ? {} : { projectId }),
@@ -71,6 +72,7 @@ const toInput = (
       ...(executor === undefined ? {} : { executor }),
       ...(model === undefined ? {} : { model }),
       ...(role === undefined ? {} : { role }),
+      ...(title === undefined ? {} : { title }),
       ...(baseRef === undefined ? {} : { worktree: { baseRef } }),
     },
     split: source.kind === "file" ? "lines" : "whole",

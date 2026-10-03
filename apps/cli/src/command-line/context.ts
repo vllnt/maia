@@ -100,7 +100,7 @@ import type {
 import type { HoldCliDependencies } from "../hold/index.js";
 import type { DiscoveryCliDependencies } from "../import/index.js";
 import type { IntegrationCliDependencies } from "../integration/index.js";
-import type { CliNodeEffect } from "../local-node/index.js";
+import type { CliNodeCall, CliNodeEffect } from "../local-node/index.js";
 import type { AgentProviderAccess } from "../login/index.js";
 import type { McpCliDependencies } from "../mcp/index.js";
 import type { makeOrchestrationClient } from "../orchestration/index.js";
@@ -149,7 +149,7 @@ import type {
 } from "../terminal/index.js";
 
 import type { CliArgumentError } from "./input/index.js";
-import type { CliIo } from "./output.js";
+import type { CliIo, CliResolution } from "./output.js";
 
 type OrchestrationClient = ReturnType<typeof makeOrchestrationClient>;
 type SessionClient = ReturnType<typeof makeSessionClient>;
@@ -199,6 +199,8 @@ export type CliDependencies = Partial<
     input: AttachRepositoryInput,
   ) => CliNodeEffect<WorkspaceRepositoryAttachResult>;
   readonly awaitSessionRunning?: SessionClient["awaitSessionRunning"];
+  /** The typed call of every descriptor-bound operation (`reference.resolve`, `session.rename`). */
+  readonly call?: CliNodeCall;
   readonly cancelRunQuestion: (
     input: Parameters<OrchestrationClient["cancelRunQuestion"]>[0],
   ) => CliNodeEffect<OrchestrationQuestionCancelResult>;
@@ -452,5 +454,7 @@ export type CommandContext = {
   readonly node?: string;
   /** The Node profile that `--profile` selected, if any. */
   readonly profile?: string;
+  /** The references and defaults the CLI resolved before the leaf ran. */
+  readonly resolved?: readonly CliResolution[];
   readonly version: string;
 };

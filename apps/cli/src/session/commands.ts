@@ -20,7 +20,6 @@ import { Effect } from "effect";
 
 import {
   CliArgumentError,
-  type CliServices,
   type CommandContext,
   type CommandEffect,
   type ParsedOptions,
@@ -29,13 +28,8 @@ import {
   readDuration,
   readExpectedRevision,
   readPageSize,
-  reportError,
   requirePositionals,
 } from "../command-line/index.js";
-import {
-  ConnectionNodeError,
-  resolveConnectionId,
-} from "../connection/index.js";
 
 import type {
   CreateSessionInput,
@@ -59,6 +53,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--agent-definition-version",
   "--agent-definition-digest",
   "--role",
+  "--title",
 ]);
 
 const summarizeSessionCreation = (result: SessionCreateResult) => ({
@@ -73,6 +68,9 @@ const summarizeSessionCreation = (result: SessionCreateResult) => ({
   revision: result.session.revision,
   sessionId: result.session.id,
   state: result.session.state,
+  ...(result.session.title === undefined
+    ? {}
+    : { title: result.session.title }),
   workspaceId: result.session.workspaceId,
   workspaceRevision: result.session.workspaceRevision,
   ...(result.session.worktree === undefined
@@ -150,12 +148,14 @@ const readSessionSelection = (
   const connectionId = options.get("--connection");
   const executor = readExecutorKind(options.get("--executor"));
   const model = options.get("--model");
+  const title = options.get("--title");
   const selection = {
     ...(commandId === undefined ? {} : { commandId }),
     ...(connectionId === undefined ? {} : { connectionId }),
     ...(executor === undefined ? {} : { executor }),
     ...(model === undefined ? {} : { model }),
     ...readSessionRole(options.get("--role")),
+    ...(title === undefined ? {} : { title }),
     workspaceId,
   };
   const baseRef = readBaseRef(options.get("--base"), selection);
@@ -240,6 +240,10 @@ const taskSource = (parsed: ParsedOptions): SessionTaskSource | undefined => {
     throw new CliArgumentError(
       "Use one of '--message', '--prompt-stdin' or '--from-file'.",
     );
+  if (file !== undefined && parsed.options.has("--title"))
+    throw new CliArgumentError(
+      "Option '--title' names one Session; with '--from-file' each Session takes its task's first line.",
+    );
   if (file !== undefined) return { kind: "file", path: file };
   if (message !== undefined) return { kind: "message", text: message };
   return stdin ? { kind: "stdin" } : undefined;
@@ -295,45 +299,6 @@ const readSessionTasks = (
   };
 };
 
-/** `--connection` takes an account's name or ID; the Node always gets the ID. */
-const exactConnection = <TSelection extends { readonly connectionId?: string }>(
-  context: CommandContext,
-  selection: TSelection,
-): Effect.Effect<
-  TSelection,
-  CliArgumentError | ConnectionNodeError | Error,
-  CliServices
-> =>
-  selection.connectionId === undefined
-    ? Effect.succeed(selection)
-    : Effect.map(
-        resolveConnectionId(context, selection.connectionId),
-        (connectionId) => ({ ...selection, connectionId }),
-      );
-
-/** A name the Node could not look up is the Node's answer; anything else a usage error or a defect. */
-const reportLookup =
-  (context: CommandContext) =>
-  (error: CliArgumentError | ConnectionNodeError | Error): CommandEffect => {
-    if (error instanceof ConnectionNodeError)
-      return Effect.sync(() => reportError(error.error, context));
-    return error instanceof CliArgumentError
-      ? Effect.fail(error)
-      : Effect.die(error);
-  };
-
-/** Creates Sessions that each run a task, on the exact connection named. */
-const createWithTasks = (
-  request: ReturnType<typeof readSessionTasks>,
-  context: CommandContext,
-): CommandEffect =>
-  exactConnection(context, request.selection).pipe(
-    Effect.flatMap((selection) =>
-      runSessionTasks({ ...request, selection }, context),
-    ),
-    Effect.catch(reportLookup(context)),
-  );
-
 /** `maia session create`. */
 export const runSessionCreate = (
   tokens: readonly string[],
@@ -346,17 +311,14 @@ export const runSessionCreate = (
   );
   const source = taskSource(parsed);
   if (source !== undefined)
-    return createWithTasks(readSessionTasks(parsed, source), context);
-  const input = readSessionCreateOptions(parsed);
-  return exactConnection(context, input).pipe(
-    Effect.flatMap((exact) => context.dependencies.createSession(exact)),
-    Effect.map((result) =>
+    return runSessionTasks(readSessionTasks(parsed, source), context);
+  return Effect.map(
+    context.dependencies.createSession(readSessionCreateOptions(parsed)),
+    (result) =>
       writeSessionResult(result, context, (value) => ({
         command: "session.create",
         result: summarizeSessionCreation(value),
       })),
-    ),
-    Effect.catch(reportLookup(context)),
   );
 };
 

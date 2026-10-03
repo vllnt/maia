@@ -1,3 +1,4 @@
+export { type CliNodeCall, makeCallClient } from "./call.js";
 export {
   type CliMutationRecovery,
   type CliNodeBinding,
