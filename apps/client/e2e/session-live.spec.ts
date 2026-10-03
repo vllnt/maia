@@ -9,6 +9,7 @@ import {
 } from "./cockpit-fixture";
 
 const SCREENSHOTS = "../../.artifacts/session-live-screenshots";
+const SLICE_SCREENSHOTS = "../../.artifacts/client-unassigned";
 const STREAMING = "session_4_0";
 
 /** Console errors and uncaught exceptions fail every journey. */
@@ -26,6 +27,7 @@ const watchErrors = (page: Page) => {
 const calls = (page: Page) => Effect.runPromise(recordedCalls(page));
 
 type StreamControl = {
+  readonly fail: (sessionId: string) => void;
   readonly push: (
     sessionId: string,
     turnId: string,
@@ -59,6 +61,16 @@ const resyncStream = (page: Page) =>
       "stream",
     ) as StreamControl;
     control.resync(sessionId);
+  }, STREAMING);
+
+/** Ends the attachment with an error frame, as a restarting Node would. */
+const failStream = (page: Page) =>
+  page.evaluate((sessionId) => {
+    const control = Reflect.get(
+      Reflect.get(globalThis, "__COCKPIT__") as object,
+      "stream",
+    ) as StreamControl;
+    control.fail(sessionId);
   }, STREAMING);
 
 /** Every attach request the relay received, in order. */
@@ -372,5 +384,49 @@ test("@mobile the Session stacks summary, changes and the live conversation", as
   await page.screenshot({ path: `${SCREENSHOTS}/mobile-session.png` });
   await page.getByRole("button", { exact: true, name: "Back" }).click();
   await expect(detail).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("@desktop @mobile Refresh attaches an ended stream again after its cursor", async ({
+  page,
+}, testInfo) => {
+  await Effect.runPromise(installCockpitFixture(page, SMALL_FIXTURE));
+  const errors = watchErrors(page);
+  await page.goto(`/s/${STREAMING}`);
+  const detail = page.getByRole("region", { name: `Session ${STREAMING}` });
+  const conversation = detail.getByRole("region", { name: "Conversation" });
+  await expect(conversation.getByText("Live", { exact: true })).toBeVisible();
+  await failStream(page);
+  await expect(
+    conversation.getByText("Stream ended: The Node is restarting.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: `${SLICE_SCREENSHOTS}/${testInfo.project.name}-stream-ended.png`,
+  });
+  await detail.getByRole("button", { exact: true, name: "Refresh" }).click();
+  await expect(conversation.getByText("Live", { exact: true })).toBeVisible();
+  const requests = await subscribes(page);
+  expect(requests.map((request) => request.parameters)).toEqual([
+    { sessionId: STREAMING },
+    {
+      after: { epoch: "instance_cockpit", sequence: 18 },
+      sessionId: STREAMING,
+    },
+  ]);
+  await pushRecords(page, [
+    { delta: "Back after the restart.", itemId: "item_17", type: "item.delta" },
+  ]);
+  await expect(
+    conversation.getByText(/Back after the restart\./u),
+  ).toBeVisible();
+  const axe = await new AxeBuilder({ page })
+    .include(`[aria-label="Session ${STREAMING}"]`)
+    .analyze();
+  expect(axe.violations).toEqual([]);
+  await page.screenshot({
+    path: `${SLICE_SCREENSHOTS}/${testInfo.project.name}-stream-refreshed.png`,
+  });
   expect(errors).toEqual([]);
 });

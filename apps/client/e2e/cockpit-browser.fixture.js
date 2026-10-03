@@ -355,6 +355,21 @@
     });
     streams.attachments.delete(sessionId);
   };
+  /** The Node ends the attachment with an error frame. @param {string} sessionId */
+  const fail = (sessionId) => {
+    emit(sessionId, {
+      data: {
+        error: {
+          code: "unavailable",
+          message: "The Node is restarting.",
+          retryable: false,
+        },
+      },
+      kind: "error",
+      terminal: true,
+    });
+    streams.attachments.delete(sessionId);
+  };
   /** @param {string} itemId @param {StreamItem} item */
   const finished = (itemId, item) => [
     { item, itemId, type: "item.started" },
@@ -1090,7 +1105,12 @@
         },
       },
     });
-  Reflect.set(node, "stream", { push, resync, subscribes: streams.subscribes });
+  Reflect.set(node, "stream", {
+    fail,
+    push,
+    resync,
+    subscribes: streams.subscribes,
+  });
   built.set(remote?.name ?? "local", {
     answer,
     attach,
