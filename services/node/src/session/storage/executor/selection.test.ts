@@ -34,10 +34,11 @@ const withUsage = (
   windows: NonNullable<Connection["usage"]>["windows"],
 ): Connection => account(name, { usage: { checkedAt: now, windows } });
 
-const candidate = (connection: Connection, load = 0): ExecutorCandidate => ({
-  connection,
-  load,
-});
+const candidate = (
+  connection: Connection,
+  live = 0,
+  pending = 0,
+): ExecutorCandidate => ({ connection, live, pending });
 
 describe("executor account selection", () => {
   it("measures the fullest live 5-hour or weekly window", () => {
@@ -90,6 +91,29 @@ describe("executor account selection", () => {
         now,
       )?.connection.name,
     ).toBe("codex-b");
+  });
+
+  it("lets unstarted Sessions spread a burst without filling an account", () => {
+    const reserved = withUsage("codex-light", [
+      { id: "secondary", kind: "weekly", usedPercent: 10 },
+    ]);
+    const open = withUsage("codex-busy", [
+      { id: "secondary", kind: "weekly", usedPercent: 80 },
+    ]);
+    expect(executorExclusion(candidate(reserved, 0, 2), now)).toBeUndefined();
+    expect(
+      pickExecutorCandidate(
+        [candidate(reserved, 0, 2), candidate(open, 1)],
+        now,
+      )?.connection.name,
+    ).toBe("codex-busy");
+    expect(
+      pickExecutorCandidate(
+        [candidate(reserved, 0, 2), candidate(open, 1, 1)],
+        now,
+      )?.connection.name,
+    ).toBe("codex-light");
+    expect(executorExclusion(candidate(reserved, 2, 0), now)).toBe("full");
   });
 
   it("skips disabled, limited, signed-out and full accounts", () => {

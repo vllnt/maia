@@ -473,10 +473,16 @@ with `executor`) lets the Node pick one
 (`services/node/src/session/storage/executor/selection.ts`):
 
 1. skips accounts that are disabled, signed out, inside a `limitedUntil`
-   window, used up (a live 5-hour or weekly window at 100%) or full;
-2. picks the least used account by its highest live window, then the one with
-   the most free slots, then by name. A Session created in the last 10 minutes
-   and not yet started holds its slot, so a burst of creates spreads out.
+   window, used up (a live 5-hour or weekly window at 100%) or full. Full
+   means the Sessions holding or acquiring a runtime on the account reach its
+   slot cap; a created Session that never started holds no slot
+   ([decision](../decisions.md#d-097));
+2. picks an account with an unreserved slot first, then the least used
+   account by its highest live window, then the one with the most free slots,
+   then by name. A Session created in the last 10 minutes and not yet started
+   reserves its slot, so a burst of creates spreads out; when reservations
+   cover every slot, the Session still binds and its start waits for a live
+   slot.
 
 The choice happens inside the create command, so a retried command ID replays
 the same account; `session.created` and the result's `executor` record it.

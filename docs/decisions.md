@@ -11,7 +11,7 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025, D-075, D-084, D-090); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
+accounts (D-014–D-025, D-075, D-084, D-090, D-097); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041, D-087); home,
 release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
@@ -404,7 +404,8 @@ release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and vo
 - **Why:** spread load deterministically across accounts.
 - **Rejected:** first account found; the earlier "fewest active Sessions, then
   lowest ID" rule (D-022); polling private usage endpoints.
-- **Links:** [account selection](./maia-swarm/external-executors.md#account-selection).
+- **Links:** [account selection](./maia-swarm/external-executors.md#account-selection);
+  amended by [D-097](#d-097).
 
 <a id="d-022"></a>
 
@@ -2250,3 +2251,27 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Consequences:** an installed `maia` on the Node PATH is required for coding
   workers. The Project's Skill opt-out does not disable MCP. Reading workers
   retain their existing profile. See [launch details](./maia-node/harness-configuration.md#worker-mcp-at-launch).
+
+<a id="d-097"></a>
+
+## D-097 An account's slot cap bounds live runtimes; unstarted Sessions only order the choice (2026-10-03) — status: accepted
+
+- **Decision:** amends D-021. An account is full when the Sessions that hold
+  or are acquiring a runtime on it (queued, launching, recovering or ready)
+  reach its `maxConcurrentSessions`, the same count `session start` and
+  `session resume` enforce. Unstarted Sessions from the last 10 minutes no
+  longer fill an account: an account with an unreserved slot comes first,
+  then the D-021 order. When unstarted Sessions reserve every slot, the new
+  Session still binds to the best account that is not full.
+- **Why:** dogfooding hit `codex: full 4/4` from Sessions that were created
+  and never started, so a person could not create one more Session although
+  no vendor process ran. The cap bounds live vendor capacity.
+- **Rejected:** dropping the reservation (a burst of creates would bind to
+  one account and its starts would fail while another account sits free);
+  counting every non-terminal Session.
+- **Consequences:** admission stays fail-closed at start: a Session bound to
+  a full account fails `session start` as `saturated` until a slot frees or
+  the cap is raised. `session create` refuses only when every account is
+  live-full or otherwise excluded.
+- **Links:** [account selection](./maia-swarm/external-executors.md#account-selection),
+  [D-021](#d-021).

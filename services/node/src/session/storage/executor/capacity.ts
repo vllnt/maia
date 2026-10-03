@@ -10,7 +10,14 @@ import type { SessionExecutor } from "./binding.js";
 const countSchema = Schema.Struct({ value: Schema.Number });
 const decodeCount = Schema.decodeUnknownSync(countSchema);
 
-const activeSessions = (database: DatabaseSync, connectionId: string) =>
+/**
+ * Sessions on an account that hold or are acquiring a runtime: what its slot
+ * cap bounds. A created Session that never started holds none.
+ */
+export const liveExecutorSessions = (
+  database: DatabaseSync,
+  connectionId: string,
+): number =>
   decodeCount(
     database
       .prepare(
@@ -44,7 +51,7 @@ export const requireExecutorCapacity = (
       true,
     );
   if (
-    activeSessions(database, executor.connectionId) >=
+    liveExecutorSessions(database, executor.connectionId) >=
     connection.maxConcurrentSessions
   )
     throw makeNodeRuntimeError(

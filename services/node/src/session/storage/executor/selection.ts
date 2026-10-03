@@ -8,17 +8,20 @@ import { findActiveHold, heldError } from "../../../hold/index.js";
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
 import type { SessionExecutor } from "./binding.js";
+import { liveExecutorSessions } from "./capacity.js";
 
 /**
- * Minutes an unstarted Session keeps its account's slot while the Node picks
- * accounts, so a burst of creates spreads across accounts.
+ * Minutes an unstarted Session reserves its account's slot while the Node
+ * picks accounts, so a burst of creates spreads across accounts.
  */
 export const PENDING_START_MINUTES = 10;
 
 export type ExecutorCandidate = {
   readonly connection: Connection;
-  /** Sessions holding a slot: active runtimes plus recent unstarted Sessions. */
-  readonly load: number;
+  /** Sessions holding or acquiring a runtime: the cap bounds these alone. */
+  readonly live: number;
+  /** Recent unstarted Sessions: they order the choice and never fill an account. */
+  readonly pending: number;
 };
 
 /**
@@ -47,14 +50,14 @@ export const executorExclusion = (
   candidate: ExecutorCandidate,
   now: string,
 ): ExecutorExclusion | undefined => {
-  const { connection, load } = candidate;
+  const { connection, live } = candidate;
   if (connection.state !== "enabled") return "disabled";
   if (connection.usage?.unavailable?.reason === "signed_out")
     return "signed_out";
   if (connection.limitedUntil !== null && connection.limitedUntil > now)
     return "limited";
   if (usagePressure(connection, now) >= 100) return "exhausted";
-  return load < connection.maxConcurrentSessions ? undefined : "full";
+  return live < connection.maxConcurrentSessions ? undefined : "full";
 };
 
 /** Code-unit order, independent of the host locale. */
@@ -63,12 +66,20 @@ const byName = (left: string, right: string): number => {
   return left < right ? -1 : 1;
 };
 
+/** Slots neither a runtime nor a recent unstarted Session holds. */
 const freeSlots = (candidate: ExecutorCandidate): number =>
-  candidate.connection.maxConcurrentSessions - candidate.load;
+  candidate.connection.maxConcurrentSessions -
+  candidate.live -
+  candidate.pending;
+
+const reserved = (candidate: ExecutorCandidate): number =>
+  freeSlots(candidate) > 0 ? 0 : 1;
 
 /**
- * Least used first, then most free slots, then name: the same state always
- * picks the same account.
+ * An account with an unreserved slot first, then least used, then most free
+ * slots, then name: the same state always picks the same account. When
+ * unstarted Sessions reserve every slot, the Session still binds; its start
+ * waits for a live slot.
  */
 export const pickExecutorCandidate = (
   candidates: readonly ExecutorCandidate[],
@@ -78,6 +89,7 @@ export const pickExecutorCandidate = (
     .filter((candidate) => executorExclusion(candidate, now) === undefined)
     .toSorted(
       (left, right) =>
+        reserved(left) - reserved(right) ||
         usagePressure(left.connection, now) -
           usagePressure(right.connection, now) ||
         freeSlots(right) - freeSlots(left) ||
@@ -92,7 +104,7 @@ const pendingSince = (recordedAt: string): string =>
     Date.parse(recordedAt) - PENDING_START_MINUTES * 60_000,
   ).toISOString();
 
-const selectionLoad = (
+const pendingSessions = (
   database: DatabaseSync,
   connectionId: string,
   recordedAt: string,
@@ -104,9 +116,8 @@ const selectionLoad = (
          JOIN sessions USING (session_id)
          LEFT JOIN session_runtime_activations AS activation USING (session_id)
          WHERE binding.connection_id = ?
-           AND (activation.status IN ('queued', 'launching', 'recovering', 'ready')
-             OR (activation.session_id IS NULL AND sessions.state = 'idle'
-               AND binding.created_at >= ?))`,
+           AND activation.session_id IS NULL AND sessions.state = 'idle'
+           AND binding.created_at >= ?`,
       )
       .get(connectionId, pendingSince(recordedAt)),
   ).value;
@@ -144,7 +155,7 @@ const exclusionText = (
   reason: ExecutorExclusion | undefined,
 ): string => {
   if (reason === "full")
-    return `full ${String(candidate.load)}/${String(candidate.connection.maxConcurrentSessions)}`;
+    return `full ${String(candidate.live)}/${String(candidate.connection.maxConcurrentSessions)}`;
   return reason === "signed_out" ? "signed out" : (reason ?? "free");
 };
 
@@ -233,7 +244,8 @@ export const selectExecutorConnection = (
 ): SessionExecutor => {
   const candidates = unheldConnections(database, kind).map((connection) => ({
     connection,
-    load: selectionLoad(database, connection.connectionId, recordedAt),
+    live: liveExecutorSessions(database, connection.connectionId),
+    pending: pendingSessions(database, connection.connectionId, recordedAt),
   }));
   const chosen = pickExecutorCandidate(candidates, recordedAt);
   if (chosen === undefined) throw noCandidate(kind, candidates, recordedAt);

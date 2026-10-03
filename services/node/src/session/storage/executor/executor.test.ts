@@ -172,7 +172,7 @@ const autoCreate = (
 ) => createSession(database, { commandId, executor: "codex-cli", workspaceId });
 
 describe("vendor executor Session bindings", () => {
-  it("binds an executor kind to the least used free account, once", async () => {
+  it("binds an executor kind to the least used free account, once, and counts only live Sessions as full", async () => {
     await withDatabase(async (database) => {
       const workspaceId = await registerWorkspace(database);
       const busy = await createConnection(database, { name: "codex-busy" });
@@ -207,8 +207,19 @@ describe("vendor executor Session bindings", () => {
       expect(replay.session).toEqual(first.session);
       const second = await autoCreate(database, workspaceId, "command_auto_2");
       expect(second.session.executor?.connectionId).toBe(busy.connectionId);
+      const unstarted = await autoCreate(
+        database,
+        workspaceId,
+        "command_auto_3",
+      );
+      expect(unstarted.session.executor?.connectionId).toBe(light.connectionId);
+      await startSession(database, first.session.id, "command_auto_1_start");
+      await startSession(database, second.session.id, "command_auto_2_start");
       await expect(
-        autoCreate(database, workspaceId, "command_auto_3"),
+        startSession(database, unstarted.session.id, "command_auto_3_start"),
+      ).rejects.toMatchObject({ code: "saturated", retryable: true });
+      await expect(
+        autoCreate(database, workspaceId, "command_auto_4"),
       ).rejects.toMatchObject({
         code: "saturated",
         message: expect.stringContaining(
