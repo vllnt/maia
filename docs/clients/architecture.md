@@ -51,7 +51,12 @@ Verified in source; not release-qualified:
 - One Work cockpit above the routes ([decision](../decisions.md#d-079)) loads
   one bounded index of Workspaces, Projects and Sessions, follows one
   `observe.events` feed with targeted `session.show` reads and reads runtime
-  health with one `session.observe` per interval. A page holds the rows that
+  health with one `session.observe` per interval. When a limit cuts the
+  index short, a Session's Project is in no Workspace or the runtime list is
+  capped, every page says in one line that it shows part of the Node. A
+  Session's status reads the same in lists, the launcher, the Session page
+  and Workspace counts: the Node's attention reason first, and a running
+  Session whose turn finished reads Idle. A page holds the rows that
   fit the window; keyboard triage (`j`/`k`, Enter, Escape back, `[`/`]` pages,
   `x` stop with confirmation), the `mod+K` launcher, the command dock (its
   task opens New Session), single and bulk creation and the Session detail
