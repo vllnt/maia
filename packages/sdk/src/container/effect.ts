@@ -5,9 +5,7 @@ import {
   type ContainerCreatePreviewParameters,
   type ContainerCreatePreviewResult,
   containerCreatePreviewResultSchema,
-  type ContainerIndexListParameters,
   containerIndexListResultSchema,
-  containerIndexRows,
   type ContainerListParameters,
   containerListResultSchema,
   type ContainerRenameConfirmParameters,
@@ -98,15 +96,6 @@ const parseList = (value: unknown, parameters: ContainerListParameters) => {
   requireMatch(result.items.length <= parameters.limit);
   return result;
 };
-/** A page holds at most `limit` rows: a Project, or a Workspace with none. */
-const parseIndex = (
-  value: unknown,
-  parameters: ContainerIndexListParameters,
-) => {
-  const result = containerIndexListResultSchema.parse(value);
-  requireMatch(containerIndexRows(result.items) <= parameters.limit);
-  return result;
-};
 const parseShow = (value: unknown, parameters: ContainerShowParameters) => {
   const result = containerShowResultSchema.parse(value);
   requireMatch(
@@ -148,7 +137,7 @@ const makeContainerListClient = <TError>(
     request(
       { method: "container.index.list", parameters },
       {
-        parse: (value) => parseIndex(value, parameters),
+        parse: (value) => containerIndexListResultSchema.parse(value),
       },
       options,
     ),

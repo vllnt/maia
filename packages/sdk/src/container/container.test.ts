@@ -349,16 +349,25 @@ void test("container index SDK forwards one page request and returns the page", 
       assert.deepEqual(result, index);
     }),
   ));
-void test("container index SDK rejects a page with more rows than the limit, or another method", () =>
+/** One more row than the contract allows: 501 Workspaces that group no Project. */
+const oversizedIndex = {
+  items: Array.from({ length: 501 }, (_, position) => ({
+    container: { ...container, id: `container_${String(position)}` },
+    projectCount: 0,
+    projects: [],
+  })),
+  method: "container.index.list",
+};
+void test("container index SDK rejects a page over the protocol's 500 rows, or another method", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       yield* Effect.forEach(
-        [index, { ...index, method: "container.list" }],
+        [oversizedIndex, { ...index, method: "container.list" }],
         (result) =>
           Effect.promise(() =>
             assert.rejects(
               clientFor(result).listContainerIndex(
-                { limit: 1 },
+                { limit: 500 },
                 { messageId: "request_01" },
               ),
               invalidResponse,

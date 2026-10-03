@@ -20,8 +20,6 @@ import {
   containerShowResultEffectSchema,
 } from "./effect-schema.js";
 
-export { containerIndexRows } from "./effect-schema.js";
-
 export const containerSchema = makeEffectRuntimeSchema(containerEffectSchema);
 export type Container = InferRuntimeSchema<typeof containerSchema>;
 export const containerProjectSummarySchema = makeEffectRuntimeSchema(

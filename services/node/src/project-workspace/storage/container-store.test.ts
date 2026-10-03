@@ -1,10 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
-import {
-  containerIndexRows,
-  projectRegisterResultSchema,
-} from "@maiaos/protocol";
+import { projectRegisterResultSchema } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
@@ -498,8 +495,12 @@ it.effect(
     }),
 );
 
+/** A page's rows: a Project, or a Workspace that groups none. */
+const rowsOf = (items: IndexPage["items"]) =>
+  items.reduce((rows, entry) => rows + Math.max(entry.projects.length, 1), 0);
+
 it.effect(
-  "never repeats a Workspace or a Project within a page, or a Project across pages",
+  "never repeats a Workspace or a Project within a page, or a Project across pages, and holds each page to its limit",
   () =>
     withDatabase((db) => {
       const counts = [0, 3, 1, 5, 0, 2, 4];
@@ -519,7 +520,7 @@ it.effect(
           );
           expect(new Set(workspaces).size).toBe(workspaces.length);
           expect(new Set(projects).size).toBe(projects.length);
-          expect(containerIndexRows(page.items)).toBeLessThanOrEqual(limit);
+          expect(rowsOf(page.items)).toBeLessThanOrEqual(limit);
         });
         const all = pages.flatMap((page) =>
           page.items.flatMap((entry) =>

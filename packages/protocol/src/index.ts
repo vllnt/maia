@@ -145,7 +145,6 @@ export {
   type ContainerIndexListResult,
   containerIndexListResultSchema,
   type ContainerIndexProject,
-  containerIndexRows,
   type ContainerListParameters,
   containerListParametersSchema,
   type ContainerListResult,

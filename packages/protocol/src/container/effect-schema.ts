@@ -92,12 +92,8 @@ export const containerIndexListParametersEffectSchema = Schema.Struct({
   afterCursor: Schema.optional(cursor),
   limit: indexLimit,
 });
-/**
- * The rows an index page spends: one per Project, or one for a Workspace that
- * groups none. The protocol owns this count; the SDK holds a page to its limit
- * with it.
- */
-export const containerIndexRows = (
+/** A page row is one Project, or one Workspace that groups none. */
+const indexRows = (
   items: readonly { readonly projects: readonly unknown[] }[],
 ): number =>
   items.reduce((rows, item) => rows + Math.max(item.projects.length, 1), 0);
@@ -108,7 +104,7 @@ export const containerIndexListResultEffectSchema = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (value) =>
-      containerIndexRows(value.items) <= MAX_INDEX_PAGE_ROWS &&
+      indexRows(value.items) <= MAX_INDEX_PAGE_ROWS &&
       new Set(value.items.map((item) => item.container.id)).size ===
         value.items.length,
   ),
