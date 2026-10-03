@@ -21,6 +21,16 @@ void test("composer notices say what happened in a few words", () => {
     "Not sent.",
   );
   assert.equal(
+    noticeText({
+      action: "approve",
+      code: "request_denied",
+      kind: "failed",
+      reason: "denied",
+    }),
+    "Not sent. Try again.",
+  );
+  assert.equal(noticeText({ action: "deny", kind: "accepted" }), "Denied.");
+  assert.equal(
     noticeText({ action: "send", kind: "failed", reason: "outcome_unknown" }),
     "Not sure it went through. Send again to retry safely.",
   );

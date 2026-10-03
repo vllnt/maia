@@ -16,7 +16,9 @@ use std::{
 use crate::node_bridge::{BridgeError, BridgeErrorReason};
 use crate::node_methods::DesktopRisk;
 
-/// Seconds before an unanswered native confirmation declines itself.
+/// Seconds before an unanswered native confirmation declines itself. The
+/// renderer waits longer (`CONFIRMATION_DEADLINE_MILLISECONDS` in client-core);
+/// a client test holds the two apart.
 pub(crate) const CONFIRMATION_WINDOW_SECONDS: u32 = 120;
 /// After a decline, cancel or timeout, new sheets wait so a hostile renderer
 /// cannot re-prompt the instant the user answers.

@@ -16,9 +16,12 @@ export type {
 export {
   COCKPIT_OPERATIONS,
   CockpitError,
+  CONFIRMATION_DEADLINE_MILLISECONDS,
   confirmMutation,
   mutate,
+  PLATFORM_DENIED,
   read,
+  REQUEST_DEADLINE_MILLISECONDS,
 } from "./client.js";
 export type {
   Cockpit,

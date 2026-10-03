@@ -108,12 +108,21 @@ export class CockpitError extends Data.TaggedError("CockpitError")<{
   readonly reason: CockpitErrorReason;
 }> {}
 
-const REQUEST_DEADLINE = "5500 millis";
+/** How long the client waits for an ordinary request. */
+export const REQUEST_DEADLINE_MILLISECONDS = 5500;
 /**
- * A confirmation waits for a person in the native sheet, which declines
- * itself after two minutes; the Node deadline starts after approval.
+ * How long the client waits for a request behind the native confirmation:
+ * the sheet declines itself after two minutes (the Desktop's
+ * `CONFIRMATION_WINDOW_SECONDS`), then the Node deadline starts. A test
+ * holds this above the two together.
  */
-const CONFIRMATION_DEADLINE = "150 seconds";
+export const CONFIRMATION_DEADLINE_MILLISECONDS = 150_000;
+
+/**
+ * The Desktop gate's code for a request it refused to send, such as an
+ * approval answer whose request it no longer remembers.
+ */
+export const PLATFORM_DENIED = "request_denied";
 
 const nativeField = (error: MaiaClientError, field: string): unknown => {
   const cause: unknown = error.cause;
@@ -163,7 +172,10 @@ const failure = (
 ): CockpitError =>
   new CockpitError({
     ...(code === undefined ? {} : { code }),
-    message: message(reason),
+    message:
+      code === PLATFORM_DENIED
+        ? "This app stopped the request before it reached the Node; nothing was sent."
+        : message(reason),
     operation,
     reason,
   });
@@ -261,7 +273,10 @@ export const read = <T>(
   operation: CockpitOperation,
   request: (options: RequestOptions) => Promise<T>,
 ): Effect.Effect<T, CockpitError> =>
-  send(operation, request, { deadline: REQUEST_DEADLINE, mutation: false });
+  send(operation, request, {
+    deadline: REQUEST_DEADLINE_MILLISECONDS,
+    mutation: false,
+  });
 
 const unknownOnTimeout = <T>(
   operation: CockpitOperation,
@@ -285,7 +300,10 @@ export const mutate = <T>(
 ): Effect.Effect<T, CockpitError> =>
   unknownOnTimeout(
     operation,
-    send(operation, request, { deadline: REQUEST_DEADLINE, mutation: true }),
+    send(operation, request, {
+      deadline: REQUEST_DEADLINE_MILLISECONDS,
+      mutation: true,
+    }),
   );
 
 /**
@@ -299,7 +317,7 @@ export const confirmMutation = <T>(
   unknownOnTimeout(
     operation,
     send(operation, request, {
-      deadline: CONFIRMATION_DEADLINE,
+      deadline: CONFIRMATION_DEADLINE_MILLISECONDS,
       mutation: true,
     }),
   );

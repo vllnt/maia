@@ -49,9 +49,14 @@ void test("the native confirmation reasons stay the cockpit's own", () => {
     native("confirmation_unavailable"),
   );
   assert.equal(busy.reason, "sheet_busy");
+  const gate = toCockpitError("approval.respond", native("request_denied"));
+  assert.equal(gate.reason, "denied");
+  // The Desktop gate refused it; the Node never saw it.
+  assert.doesNotMatch(gate.message, /Node denied/u);
+  assert.match(gate.message, /nothing was sent/u);
   assert.equal(
-    toCockpitError("session.list", native("request_denied")).reason,
-    "denied",
+    toCockpitError("session.list", refused("authorization_failed")).message,
+    "The Node denied this request.",
   );
   assert.equal(
     toCockpitError("session.list", new Error("x")).reason,
