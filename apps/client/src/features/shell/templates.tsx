@@ -180,7 +180,10 @@ export function SplitTemplate({
   );
 }
 
-/** The detail template: one resource, its body owning its own columns. */
+/**
+ * The detail template: one resource in the centered detail frame, its body
+ * owning its columns (a summary beside a side panel on wide pages).
+ */
 export function DetailTemplate({
   children,
   scroll = false,
@@ -188,5 +191,19 @@ export function DetailTemplate({
   readonly children: ReactNode;
   readonly scroll?: boolean;
 }) {
-  return <Page scroll={scroll}>{children}</Page>;
+  const wide = useDensity() === "wide";
+  return (
+    <Page scroll={scroll}>
+      <View
+        alignSelf="center"
+        flex={scroll ? undefined : 1}
+        maxWidth={COLUMNS.detail}
+        minHeight={0}
+        paddingTop={wide ? "$space12" : 0}
+        width="100%"
+      >
+        {children}
+      </View>
+    </Page>
+  );
 }

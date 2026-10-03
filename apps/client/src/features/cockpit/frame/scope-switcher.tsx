@@ -185,24 +185,26 @@ function Pill({
       borderWidth={focused ? 2 : 1}
       boxShadow={elevation.d1}
       flexDirection="row"
-      gap="$space3"
+      gap={compact ? "$space1" : "$space3"}
       height="$controlDefault"
       paddingLeft="$space1"
-      paddingRight="$space3"
+      paddingRight={compact ? "$space2" : "$space3"}
     >
       <Avatar
         {...(showAll ? { glyph: "layers" as const } : {})}
         initial={label.charAt(0).toUpperCase()}
       />
-      <Text
-        color="$foreground"
-        fontSize="$body"
-        fontWeight="600"
-        maxWidth={compact ? 120 : 220}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
+      {compact ? undefined : (
+        <Text
+          color="$foreground"
+          fontSize="$body"
+          fontWeight="600"
+          maxWidth={220}
+          numberOfLines={1}
+        >
+          {label}
+        </Text>
+      )}
       <Icon
         color={getVariable(theme.mutedForeground)}
         glyph="chevronDown"

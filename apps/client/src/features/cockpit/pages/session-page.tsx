@@ -36,7 +36,28 @@ function SessionStatus({
   return <Badge tone={status.tone}>{status.label}</Badge>;
 }
 
-/** The header's Session actions: its status and its recorded questions. */
+/** The Session's status beside its title. */
+function TitleStatus({
+  sessionId,
+  state,
+}: {
+  readonly sessionId: string;
+  readonly state?: CockpitState;
+}) {
+  const session = state?.index.sessions.get(sessionId);
+  if (session === undefined) return null;
+  const attention = state?.attention.find(
+    (item) => item.sessionId === sessionId,
+  );
+  return (
+    <SessionStatus
+      {...(attention === undefined ? {} : { reason: attention.reason })}
+      state={session.state}
+    />
+  );
+}
+
+/** The header's Session action: its recorded questions. */
 function HeaderActions({
   sessionId,
   state,
@@ -47,21 +68,12 @@ function HeaderActions({
   const owner = useOwnedInteractions();
   const session = state?.index.sessions.get(sessionId);
   if (session === undefined) return null;
-  const attention = state?.attention.find(
-    (item) => item.sessionId === sessionId,
-  );
   return (
-    <>
-      <SessionStatus
-        {...(attention === undefined ? {} : { reason: attention.reason })}
-        state={session.state}
-      />
-      <InteractionPanel
-        key={sessionId}
-        {...(owner === undefined ? {} : { owner })}
-        target={{ projectId: session.projectId, sessionId }}
-      />
-    </>
+    <InteractionPanel
+      key={sessionId}
+      {...(owner === undefined ? {} : { owner })}
+      target={{ projectId: session.projectId, sessionId }}
+    />
   );
 }
 
@@ -138,10 +150,15 @@ export function SessionPage() {
         />
       }
       dock={null}
-      nav={false}
       route={route}
       title={
         state?.index.projects.get(session?.projectId ?? "")?.name ?? "Session"
+      }
+      titleAccessory={
+        <TitleStatus
+          sessionId={sessionId}
+          {...(state === undefined ? {} : { state })}
+        />
       }
     >
       {gateFor(context) ?? (

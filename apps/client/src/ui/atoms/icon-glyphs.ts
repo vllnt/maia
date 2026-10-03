@@ -118,6 +118,11 @@ export const iconGlyphs = {
     { d: "M21 12h-6", kind: "path" },
   ],
   loaderCircle: [{ d: "M21 12a9 9 0 1 1-6.219-8.56", kind: "path" }],
+  messageCircleQuestion: [
+    { d: "M7.9 20A9 9 0 1 0 4 16.1L2 22Z", kind: "path" },
+    { d: "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", kind: "path" },
+    { d: "M12 17h.01", kind: "path" },
+  ],
   mic: [
     { d: "M12 19v3", kind: "path" },
     { d: "M19 10v2a7 7 0 0 1-14 0v-2", kind: "path" },

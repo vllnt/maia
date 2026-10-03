@@ -26,6 +26,8 @@ type Props = {
   /** Hides the title where the scope switcher already names the page. */
   readonly showTitle?: boolean;
   readonly title: string;
+  /** Beside the title, such as a Session's status. */
+  readonly titleAccessory?: ReactNode;
 };
 
 /** The scope switcher on a top-level page, else the back arrow. */
@@ -128,6 +130,7 @@ export function CockpitPage({
   scope,
   showTitle = true,
   title,
+  titleAccessory,
 }: Props) {
   const { navigation, state } = useCockpitContext();
   return (
@@ -153,6 +156,7 @@ export function CockpitPage({
       }
       showTitle={showTitle}
       title={title}
+      titleAccessory={titleAccessory}
     >
       {children}
     </AppShell>

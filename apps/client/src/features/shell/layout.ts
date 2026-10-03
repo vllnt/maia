@@ -24,6 +24,8 @@ export const gutterFor = (density: Density): "space4" | "space6" =>
 /** The design's content columns: the list and the side panel beside it. */
 export const COLUMNS = {
   aside: 584,
+  /** A detail with its side panel: two side-panel columns and their gap. */
+  detail: 1192,
   main: 944,
   /** The widest a page grows; wider windows center it. */
   page: 1552,

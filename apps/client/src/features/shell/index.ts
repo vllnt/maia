@@ -1,4 +1,5 @@
 export { AppShell, type AppShellProps, useDensity } from "./app-shell";
+export { ShellDock } from "./dock-slot";
 export { type Density, densityFor } from "./layout";
 export { type Navigation, useNavigation } from "./navigation";
 export {

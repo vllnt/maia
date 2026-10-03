@@ -14,6 +14,7 @@ import {
   semanticLabelProps,
 } from "../../../ui/atoms";
 import { ViewHeader } from "../../../ui/molecules";
+import { ShellDock } from "../../shell";
 import { executorName, stateLabel, stateTone } from "../lists";
 import { ConfirmAction } from "../overlays";
 
@@ -237,7 +238,9 @@ export function SessionDetail({
         {...known}
       />
       <Columns actions={actions} open={open} {...known} wide={wide} />
-      <Composer actions={actions} surfaceId={composerSurface} {...known} />
+      <ShellDock>
+        <Composer actions={actions} surfaceId={composerSurface} {...known} />
+      </ShellDock>
       <InterruptConfirm
         onCancel={cancelInterrupt}
         onConfirm={interrupt}

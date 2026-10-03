@@ -55,6 +55,7 @@ void test("icon glyphs stay decorative and draw on the 24-unit grid", () => {
     "listFilter",
     "listPlus",
     "loaderCircle",
+    "messageCircleQuestion",
     "mic",
     "micOff",
     "plus",

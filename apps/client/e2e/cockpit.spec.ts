@@ -250,12 +250,13 @@ test("@desktop the focused Session sends with the keyboard and waits for the fin
   await expect(
     detail.getByText("Codex · 3 messages", { exact: true }),
   ).toBeVisible();
-  const composer = detail.getByRole("textbox", {
-    name: "Message this Session",
-  });
+  // The composer sits in the shell's command dock, under the quick navigation.
+  const composer = page
+    .getByRole("region", { name: "Message composer" })
+    .getByRole("textbox", { name: "Message this Session" });
   await composer.fill("Ship the fix");
   await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(detail.getByText("Sent.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sent.", { exact: true })).toBeVisible();
   await expect(composer).toHaveValue("");
   const sendsSeen = await calls(page);
   const sends = sendsSeen.filter((call) => call.method === "turn.send");
@@ -268,7 +269,7 @@ test("@desktop the focused Session sends with the keyboard and waits for the fin
   await detail
     .getByRole("button", { exact: true, name: "Wait for reply" })
     .click();
-  await expect(detail.getByText("Reply received.")).toBeVisible();
+  await expect(page.getByText("Reply received.")).toBeVisible();
   await expect(detail.getByText("Reply to: Ship the fix")).toBeVisible();
   await expect(
     detail.getByRole("button", { exact: true, name: "Interrupt" }),

@@ -8,7 +8,7 @@ import type {
 } from "@maiaos/client-core/interaction-view";
 import { Text, View } from "@tamagui/core";
 
-import { Button } from "../../ui/atoms";
+import { Button, IconButton } from "../../ui/atoms";
 
 import { InteractionCard } from "./card";
 import { InteractionDialog } from "./dialog";
@@ -158,17 +158,18 @@ export function InteractionPanel({
   const [drafts, setDrafts] = useState<InteractionDrafts>(new Map());
   return (
     <>
-      <Button
-        {...((state?.recovery.length ?? 0) > 0
-          ? { icon: "triangleAlert" as const }
-          : {})}
+      <IconButton
+        glyph={
+          (state?.recovery.length ?? 0) > 0
+            ? "triangleAlert"
+            : "messageCircleQuestion"
+        }
+        label="Questions"
         onPress={() => {
           setVisible(true);
         }}
-        variant="ghost"
-      >
-        Questions
-      </Button>
+        variant="surface"
+      />
       <InteractionDialog
         onClose={() => {
           setVisible(false);
