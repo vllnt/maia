@@ -1,4 +1,4 @@
-import { Deferred, Effect, type Scope } from "effect";
+import { Deferred, Duration, Effect, type Scope } from "effect";
 
 import {
   type ConversationPromptRun,
@@ -18,6 +18,12 @@ export const FAKE_EXECUTOR_RUNTIME_NAME = "maia_test_fake_executor";
 
 /** A prompt that carries this marker runs until someone interrupts its turn. */
 export const FAKE_EXECUTOR_HOLD_MARKER = "[hold until interrupted]";
+
+/**
+ * A prompt that carries this marker settles one second after it starts, the
+ * way a vendor turn ends later from the vendor's own output.
+ */
+export const FAKE_EXECUTOR_SLOW_MARKER = "[settle after a second]";
 
 /** The text a fake executor answers a prompt with. */
 export const fakeExecutorAnswer = (
@@ -39,7 +45,13 @@ const promptRun = (
         requestId: input.requestId,
         settled: Effect.succeed({
           responseText: fakeExecutorAnswer(kind, input.message),
-        }),
+        }).pipe(
+          Effect.delay(
+            input.message.includes(FAKE_EXECUTOR_SLOW_MARKER)
+              ? Duration.seconds(1)
+              : Duration.zero,
+          ),
+        ),
       });
 
 /** One vendor thread per Session, so a resume continues the same thread. */

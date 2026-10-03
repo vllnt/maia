@@ -5,7 +5,7 @@ import {
   turnWaitResultSchema,
   workspaceListResultSchema,
 } from "@maiaos/protocol";
-import { Effect, FileSystem } from "effect";
+import { Clock, Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
 import {
@@ -14,7 +14,10 @@ import {
   runInteractionTestCli,
 } from "./built-interaction.js";
 import { setUpAsPerson, startFakeExecutorNode } from "./fake-executor-node.js";
-import { fakeExecutorAnswer } from "./fake-executors.js";
+import {
+  FAKE_EXECUTOR_SLOW_MARKER,
+  fakeExecutorAnswer,
+} from "./fake-executors.js";
 
 type TaskItem = {
   readonly line: number;
@@ -156,4 +159,48 @@ it.live.skipIf(
       expect(needing.items).toEqual([]);
     }).pipe(Effect.provide(interactionTestPlatform)),
   90_000,
+);
+
+it.live.skipIf(
+  process.platform !== "linux" &&
+    !(process.platform === "darwin" && process.arch === "arm64"),
+)(
+  "a turn wait that is already polling never holds back the turn it waits on",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-wait-",
+      });
+      yield* startFakeExecutorNode(root);
+      yield* setUpAsPerson(root);
+      const { workspaceId } = yield* projectAndWorkspace(root);
+      const slow = tasksOf(
+        yield* cli(root, [
+          "session",
+          "create",
+          workspaceId,
+          "--executor",
+          "codex-cli",
+          "--message",
+          `${FAKE_EXECUTOR_SLOW_MARKER} Review package three.`,
+        ]),
+      );
+      const waitStarted = yield* Clock.currentTimeMillis;
+      const slowWait = turnWaitResultSchema.parse(
+        yield* cli(root, [
+          "turn",
+          "wait",
+          slow[0]?.turnId ?? "",
+          "--timeout",
+          "30",
+        ]),
+      );
+      expect(slowWait.turns.map((turn) => turn.state)).toEqual(["completed"]);
+      expect((yield* Clock.currentTimeMillis) - waitStarted).toBeLessThan(
+        10_000,
+      );
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  60_000,
 );
