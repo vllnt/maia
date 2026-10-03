@@ -212,9 +212,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // 1,312,730 unpacked bytes and 836 more standalone bytes (508 left).
 // References, folder defaults, Session titles and list tables (D-107) give
 // 448,621 packed and 1,346,996 unpacked bytes and 6,252 more standalone
-// bytes.
+// bytes. The Codex worker prompt check in doctor and the detect schema give
+// 448,941 packed and 1,348,083 unpacked bytes and 152 more standalone bytes
+// (1,272 left).
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 434_246;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_346_996;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_348_083;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -260,9 +262,9 @@ const STANDALONE_CEILING_BYTES = 355 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 362_096;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 362_248;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "1f87f31c83110e0e441733e4bc9ffcdad9f505039f7b9c6e5baffd50d3474bdd";
+  "ebf182af72e1b705b2cf31a301fab0af7613042c93cd2e166d65def9cddb3eeb";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
