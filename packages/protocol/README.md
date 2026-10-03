@@ -80,7 +80,10 @@ if (parsed.success) console.log(MAIA_PROTOCOL_VERSION, parsed.data.limit);
 - **Session roles and guards.** `SESSION_ROLE_OPERATIONS` lists what a
   `worker` and an `orchestrator` Session reach with its own credential
   (`Authorization: Maia-Session`, scheme `NODE_API_SESSION_CREDENTIAL_SCHEME`);
-  anything else fails `role_denied`. `project.guard.show` and the human-only
+  both roles admit `session.list`, scoped by the Node to the credential's
+  Project before pagination, and anything else outside the role fails
+  `role_denied`. This adds no request or response fields; older Nodes refuse
+  that Session-authenticated read. `project.guard.show` and the human-only
   `project.guard.preview` and `project.guard.confirm` read and replace a
   Project's four fan-out limits, each
   of which trips with its own code in `SESSION_GUARD_ERROR_CODES`.

@@ -121,7 +121,10 @@ also points at a canary build.
 - **Worker credentials and fan-out guards (S18a, S18b).** Each Codex or
   Claude Code launch gets its own Session credential (`session-credential/`),
   revoked when its runtime ends; `Authorization: Maia-Session` admits that
-  Session's role operations (`application/session-request.ts`). The Linux
+  Session's role operations (`application/session-request.ts`). Both roles
+  list Sessions only in the credential's Project, before pagination; an
+  explicit other Project is refused. Human and external-coordinator lists
+  retain whole-Node visibility ([D-092](../../docs/decisions.md#d-092)). The Linux
   helper denies worker trees reads of the runtime directory and auth file.
   `session-guard/` keeps each Session's role, parent and depth and the
   per-Project depth, live-children, messages-per-minute and

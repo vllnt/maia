@@ -252,6 +252,9 @@ describe("registration", () => {
         expect(LOCAL_NODE_METHOD_EXPOSURE[operation]).not.toBe("human-only");
       });
     });
+    expect(SESSION_ROLE_OPERATIONS.worker).toContain("session.list");
+    expect(SESSION_ROLE_OPERATIONS.orchestrator).toContain("session.list");
+    expect(SESSION_ROLE_OPERATIONS.worker).not.toContain("session.show");
     expect(SESSION_ROLE_OPERATIONS.worker).not.toContain("session.create");
     expect(SESSION_ROLE_OPERATIONS.worker).not.toContain("node.shutdown");
     expect(SESSION_ROLE_OPERATIONS.orchestrator).toEqual(

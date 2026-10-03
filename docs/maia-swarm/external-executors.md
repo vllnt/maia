@@ -187,7 +187,8 @@ reaches the Node only with its own credential, never the operator's bearer.
   `context.show` reports `credential: session`, the role and the actor
   `actor_<session-id>`.
 - The role gate runs before any handler: a `worker` reaches `node.status`,
-  `context.show` and its own `port.lease.*`; an `orchestrator` also reaches
+  `context.show`, `session.list` for its Project and its own `port.lease.*`;
+  an `orchestrator` also reaches
   `project.guard.show` for its own Project and `session.create` of children
   in its own Workspace, within the [fan-out guards](./coordination.md#safety)
   (a child may itself be an orchestrator, so nesting stops at `maxDepth`,
@@ -197,6 +198,13 @@ reaches the Node only with its own credential, never the operator's bearer.
   `actor_<session-id>`. The CLI and `maia mcp` use the credential when
   `MAIA_SESSION_CREDENTIAL` is set and never fall back to the profile
   bearer.
+- `session.list` without `projectId` uses the Project resolved by the Node
+  from the Session's Workspace. The scope is applied before SQLite pagination,
+  including state and attention filters. An explicit different Project fails
+  `role_denied`; an unavailable credential or Project scope never falls back
+  to a whole-Node list. Humans and external coordinators retain their current
+  list behavior; coordinator Project grants are a separate follow-up
+  ([decision](../decisions.md#d-092)).
 - **Linux:** the process host denies worker trees file reads beneath the
   profile runtime directory (connection descriptor, bearer) and
   `$MAIA_HOME/auth.json`, with Landlock. The helper resolves each path,

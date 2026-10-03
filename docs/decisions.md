@@ -2197,3 +2197,27 @@ coordinator`, and the Node admits the coordinator tool operations and
   [Codex executor](./maia-swarm/external-executors.md#codex-executor),
   [CLI reference](./reference/cli.md), [roadmap S3](../ROADMAP.md),
   [D-060](#d-060), [D-084](#d-084).
+
+## D-092 Session lists stay within the worker credential's Project (2026-10-03) — status: accepted
+
+- **Decision:** both S18 Session roles (`worker` and `orchestrator`) may call
+  `session.list`. The Node resolves the Project from the Session credential
+  and supplies that Project to the existing list query before SQL pagination,
+  state filtering and attention projection. An explicit different Project is
+  `role_denied`; an unresolved Project fails closed. Human clients retain
+  whole-Node lists.
+- **Why:** workers need to discover Sessions in their own Project without
+  learning about another Project. The existing credential already binds a
+  Session through its Workspace to one Project; no new grant store is needed.
+- **Compatibility:** the Session role table admits one existing read operation;
+  request and response schemas, SDK methods and CLI grammar are unchanged.
+  Older Nodes continue to refuse Session-authenticated lists. No migration.
+- **Follow-up:** the external coordinator remains unchanged in this slice:
+  its operation allowlist still reaches whole-Node and explicit-Project lists
+  with the operator's bearer. It has no Project grants today. A separate
+  slice must define and bind its Project set when `maia mcp` starts (possibly
+  from the current folder's Project), then enforce filtering before pagination
+  and refuse ungranted explicit Projects. This decision does not grant a
+  Session the coordinator's authority or claim coordinator Project isolation.
+- **Links:** [worker credentials](./maia-swarm/external-executors.md#session-bound-worker-credential),
+  [roadmap S18 and S1](../ROADMAP.md), [D-074](#d-074), [D-086](#d-086).

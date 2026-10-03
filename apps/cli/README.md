@@ -140,11 +140,14 @@ argument names the failing field in the error message.
 A Codex or Claude Code Session that Maia launches gets its own credential in
 `MAIA_SESSION_CREDENTIAL` and the Node's loopback origin in `MAIA_NODE_ORIGIN`,
 never the operator's bearer. With that credential, `maia` and `maia mcp` act
-as the Session within its role: a `worker` reads its context and Node status
-and manages its own port leases; an `orchestrator` may also read its Project's
+as the Session within its role: a `worker` reads its context, Node status and
+its Project's Session list and manages its own port leases; an `orchestrator` may also read its Project's
 guards and create child Sessions. Anything else fails with `role_denied`
 (exit 77). Without a valid `MAIA_NODE_ORIGIN` the command fails closed; it
-never falls back to the operator's profile.
+never falls back to the operator's profile. With a Session credential,
+`maia session list --all` still lists only that Session's Project; naming a
+different Project fails with `role_denied`. Human and external-coordinator
+lists remain unchanged.
 
 ```sh
 maia session create <workspace-id> --role orchestrator

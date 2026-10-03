@@ -109,12 +109,13 @@ const workerOperations = [
   "port.lease.list",
   "port.lease.release",
   "port.lease.renew",
+  "session.list",
 ] as const satisfies readonly LocalNodeRequestMethod[];
 
 /**
  * The operations a Session-bound credential reaches, per role; the Node
  * scopes each to the Session itself (its own leases, its own Project's
- * guards, children in its own Workspace). Everything else is `role_denied`.
+ * guards and Session list, children in its own Workspace). Everything else is `role_denied`.
  */
 export const SESSION_ROLE_OPERATIONS: Readonly<
   Record<SessionRole, readonly LocalNodeRequestMethod[]>

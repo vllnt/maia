@@ -730,6 +730,13 @@ const executeControlRequest = (
     Effect.provideService(RepositoryInspector, resources.inspector),
   );
 
+const sessionListServices = (resources: NodeApiResources) => ({
+  attention: resources.database.runLedger.attention,
+  executors: resources.executors,
+  listSessions: resources.database.listSessions,
+  pi: resources.pi,
+});
+
 /**
  * Requests a Session authenticates with its own credential: the role gate,
  * then the operation scoped to that Session, under the same inspector.
@@ -748,6 +755,7 @@ const makeSessionRequestExecutor = (resources: NodeApiResources) =>
               Effect.provideService(RepositoryInspector, resources.inspector),
             ),
           portLeases: resources.portLeases,
+          sessions: sessionListServices(resources),
           showProjectGuard: resources.database.showProjectGuard,
         },
         principal,

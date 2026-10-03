@@ -4,9 +4,11 @@ export {
   type SessionActivationServices,
 } from "./activation.js";
 export {
+  listSessionsWithAttention,
   observeSessions,
   sessionAttention,
   type SessionAttentionFacts,
+  type SessionListServices,
   type SessionObserveServices,
 } from "./observe.js";
 export {

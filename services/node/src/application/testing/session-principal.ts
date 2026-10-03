@@ -187,6 +187,10 @@ const sessionExecutor = (input: {
               Effect.provideService(RepositoryInspector, inspector),
             ),
           portLeases: input.portLeases,
+          sessions: {
+            attention: input.database.runLedger.attention,
+            listSessions: input.database.listSessions,
+          },
           showProjectGuard: input.database.showProjectGuard,
         },
         principal,

@@ -20,7 +20,11 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import type { SessionControlRequest } from "../runtime/node-api/request/index.js";
-import type { SessionCreator } from "../session/application/index.js";
+import {
+  listSessionsWithAttention,
+  type SessionCreator,
+  type SessionListServices,
+} from "../session/application/index.js";
 import type { SessionPrincipal } from "../session-credential/index.js";
 
 type ChildCreateRequest = Extract<
@@ -35,6 +39,7 @@ export type SessionPrincipalServices = {
     creator: SessionCreator,
   ) => Effect.Effect<SessionCreateResult, NodeRuntimeError>;
   readonly portLeases?: PortLeaseService;
+  readonly sessions: SessionListServices;
   readonly showProjectGuard: (
     projectId: string,
   ) => Effect.Effect<ProjectGuardShowResult, NodeRuntimeError>;
@@ -126,14 +131,28 @@ const createChild = (
 
 /**
  * Runs one operation the role gate admitted, as the Session: its own
- * context, its own leases, its own Project's guards and children in its own
- * Workspace. Precondition: the gate checked the role's operations.
+ * context, its own leases, its own Project's Sessions and guards, and
+ * children in its own Workspace. The gate already checked the role's operations.
  */
 export const executeSessionPrincipalRequest = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
   request: SessionControlRequest,
 ): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
+  if (request.method === "session.list") {
+    const projectId = principal.projectId;
+    if (typeof projectId !== "string" || projectId.length === 0)
+      return roleDenied(principal, "has no resolved Project scope.");
+    if (
+      request.parameters.projectId !== undefined &&
+      request.parameters.projectId !== projectId
+    )
+      return roleDenied(principal, "lists Sessions in its own Project only.");
+    return listSessionsWithAttention(services.sessions, {
+      ...request.parameters,
+      projectId,
+    });
+  }
   if (request.method === "context.show") return showContext(principal);
   if (isPortLeaseRequest(request))
     return executePortLease(services, principal, request);

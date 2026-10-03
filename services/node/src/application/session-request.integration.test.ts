@@ -1,6 +1,10 @@
 import { randomBytes } from "node:crypto";
 
 import { it } from "@effect/vitest";
+import {
+  localNodeResponseEnvelopeSchema,
+  type SessionRole,
+} from "@maiaos/protocol";
 import { MaiaClientError } from "@maiaos/sdk";
 import { connectSessionNodeApiEffect } from "@maiaos/sdk/node/effect";
 import { Crypto, Effect } from "effect";
@@ -8,6 +12,9 @@ import { expect } from "vitest";
 
 import { NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
+import { digestSessionCredential } from "../session-credential/index.js";
+import { insertSessionLineage } from "../session-guard/index.js";
+import { seedSessionTestWorkspace } from "../testing/database.js";
 
 import { sessionPrincipalFixture } from "./testing/session-principal.js";
 
@@ -297,5 +304,247 @@ it.effect(
         401, 401, 401,
       ]);
       expect(reached).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
+/** Fixed IDs and timestamps on real migrated SQLite; without launching a worker. */
+const seedListedSessions = (
+  fixture: Effect.Success<typeof sessionPrincipalFixture>,
+) => {
+  ["alpha", "beta", "alpha_other"].forEach((suffix) => {
+    seedSessionTestWorkspace(fixture.raw, {
+      projectId: suffix === "beta" ? "project_beta" : "project_alpha",
+      revision: 1n,
+      workspaceId: `workspace_${suffix}`,
+    });
+  });
+  (
+    [
+      ["session_beta", "workspace_beta", "idle"],
+      ["session_alpha", "workspace_alpha", "idle"],
+      ["session_beta_second", "workspace_beta", "failed"],
+      ["session_alpha_second", "workspace_alpha_other", "failed"],
+    ] as const
+  ).forEach(([id, workspaceId, state]) => {
+    fixture.raw
+      .prepare(
+        `INSERT INTO sessions(
+      session_id, workspace_id, workspace_revision, runtime, profile, state,
+      revision, created_at, updated_at
+    ) VALUES (?, ?, 1, 'pi', 'pi-rpc', ?, 1, ?, ?)`,
+      )
+      .run(
+        id,
+        workspaceId,
+        state,
+        "2026-10-03T00:00:00.000Z",
+        "2026-10-03T00:00:00.000Z",
+      );
+  });
+};
+
+const listOverHttp = (
+  origin: string,
+  headers: readonly (readonly [string, string])[],
+  projectId?: string,
+) =>
+  Effect.promise(() =>
+    fetch(`${origin}/api/v1/operations`, {
+      body: JSON.stringify({
+        kind: "request",
+        messageId: "request_list_scope",
+        payload: {
+          method: "session.list",
+          parameters: {
+            afterCursor: "0",
+            limit: 10,
+            ...(projectId === undefined ? {} : { projectId }),
+          },
+        },
+        protocolVersion: "maia.protocol/v1alpha1",
+      }),
+      headers: new Headers([
+        ["content-type", "application/json"],
+        ...headers.map(([name, value]): [string, string] => [name, value]),
+      ]),
+      method: "POST",
+    }).then((response) => response.json()),
+  ).pipe(
+    Effect.map(
+      (response) => localNodeResponseEnvelopeSchema.parse(response).payload,
+    ),
+  );
+
+it.effect(
+  "a human lists every Project and may name either Project explicitly",
+  () =>
+    Effect.gen(function* () {
+      const { fixture, origin } = yield* serve;
+      seedListedSessions(fixture);
+      const listed = yield* listOverHttp(origin, [bearer]);
+      if (!listed.ok || listed.result.method !== "session.list")
+        return yield* Effect.die("Expected the human Session list.");
+      expect(listed.result.items.map((session) => session.id)).toEqual([
+        "session_beta",
+        "session_alpha",
+        "session_beta_second",
+        "session_alpha_second",
+      ]);
+      yield* Effect.forEach(["alpha", "beta"], (suffix) =>
+        Effect.gen(function* () {
+          const scoped = yield* listOverHttp(
+            origin,
+            [bearer],
+            `project_${suffix}`,
+          );
+          if (!scoped.ok || scoped.result.method !== "session.list")
+            return yield* Effect.die(
+              "Expected the human Project Session list.",
+            );
+          expect(scoped.result.items.map((session) => session.id)).toEqual([
+            `session_${suffix}`,
+            `session_${suffix}_second`,
+          ]);
+        }),
+      );
+    }).pipe(Effect.scoped),
+);
+
+const scopedSessionClient = (
+  fixture: Effect.Success<typeof sessionPrincipalFixture>,
+  origin: string,
+  role: SessionRole,
+) =>
+  Effect.gen(function* () {
+    seedListedSessions(fixture);
+    insertSessionLineage(fixture.raw, "session_alpha", { depth: 1, role });
+    fixture.run("session_alpha");
+    const credential = new Uint8Array(32).fill(42);
+    yield* fixture.database.issueSessionCredential({
+      credentialDigest: digestSessionCredential(credential),
+      credentialId: `credential_${"a".repeat(32)}`,
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      sessionId: "session_alpha",
+    });
+    return yield* connectSessionNodeApiEffect({
+      credential: Buffer.from(credential).toString("base64url"),
+      origin,
+    }).pipe(Effect.provideService(Crypto.Crypto, fixedCrypto));
+  });
+
+(["worker", "orchestrator"] as const).forEach((role) => {
+  it.effect(
+    `a ${role} lists only its Project before pagination, with state and attention filters`,
+    () =>
+      Effect.gen(function* () {
+        const { fixture, origin } = yield* serve;
+        const { client } = yield* scopedSessionClient(fixture, origin, role);
+        const first = yield* client.listSessions(
+          { afterCursor: "0", limit: 1 },
+          { messageId: "request_first" },
+        );
+        expect(first.items.map((session) => session.id)).toEqual([
+          "session_alpha",
+        ]);
+        expect(first.nextCursor).toBeDefined();
+        const second = yield* client.listSessions(
+          { afterCursor: first.nextCursor ?? "", limit: 1 },
+          { messageId: "request_second" },
+        );
+        expect(second.items.map((session) => session.id)).toEqual([
+          "session_alpha_second",
+        ]);
+        expect(second.nextCursor).toBeUndefined();
+        expect(second.attention?.map((item) => item.sessionId)).toEqual([
+          "session_alpha_second",
+        ]);
+        yield* Effect.forEach(
+          [
+            { states: ["failed"] as const },
+            { attention: true },
+            { projectId: "project_alpha" },
+          ],
+          (filter) =>
+            Effect.gen(function* () {
+              const listed = yield* client.listSessions(
+                { afterCursor: "0", limit: 10, ...filter },
+                { messageId: "request_filter" },
+              );
+              expect(listed.items.map((session) => session.id)).toEqual(
+                "projectId" in filter
+                  ? ["session_alpha", "session_alpha_second"]
+                  : ["session_alpha_second"],
+              );
+            }),
+        );
+        yield* Effect.forEach(
+          ["project_beta", "project_unknown"],
+          (projectId) =>
+            Effect.gen(function* () {
+              const error = yield* Effect.flip(
+                client.listSessions(
+                  { afterCursor: "0", limit: 1, projectId },
+                  { messageId: "request_denied" },
+                ),
+              );
+              expect(error.remoteError?.code).toBe("role_denied");
+            }),
+        );
+        yield* fixture.database.revokeSessionCredential(
+          `credential_${"a".repeat(32)}`,
+        );
+        const error = yield* Effect.flip(
+          client.listSessions(
+            { afterCursor: "0", limit: 1 },
+            { messageId: "request_revoked" },
+          ),
+        );
+        expect(error.remoteError?.code).toBe("authentication_failed");
+      }).pipe(Effect.scoped),
+  );
+});
+
+it.effect(
+  "an external coordinator keeps the human's whole-Node Session visibility",
+  () =>
+    Effect.gen(function* () {
+      const { fixture, origin } = yield* serve;
+      seedListedSessions(fixture);
+      expect(yield* listOverHttp(origin, [bearer, coordinator])).toEqual(
+        yield* listOverHttp(origin, [bearer]),
+      );
+      expect(
+        yield* listOverHttp(origin, [bearer, coordinator], "project_beta"),
+      ).toEqual(yield* listOverHttp(origin, [bearer], "project_beta"));
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a Session with no resolvable Project scope cannot fall back to the whole Node",
+  () =>
+    Effect.gen(function* () {
+      const { fixture, origin } = yield* serve;
+      const { client } = yield* scopedSessionClient(fixture, origin, "worker");
+      // Corrupt this disposable database to model an unavailable scope.
+      fixture.raw.exec("PRAGMA foreign_keys = OFF");
+      fixture.raw
+        .prepare("DELETE FROM workspaces WHERE workspace_id = ?")
+        .run("workspace_alpha");
+      fixture.raw.exec("PRAGMA foreign_keys = ON");
+      const error = yield* Effect.flip(
+        client.listSessions(
+          { afterCursor: "0", limit: 10 },
+          { messageId: "request_missing_scope" },
+        ),
+      );
+      expect(error.remoteError?.code).toBe("authentication_failed");
+      const human = yield* listOverHttp(origin, [bearer]);
+      if (!human.ok || human.result.method !== "session.list")
+        return yield* Effect.die("Expected the remaining human Session list.");
+      expect(human.result.items.map((session) => session.id)).toEqual([
+        "session_beta",
+        "session_beta_second",
+        "session_alpha_second",
+      ]);
     }).pipe(Effect.scoped),
 );
