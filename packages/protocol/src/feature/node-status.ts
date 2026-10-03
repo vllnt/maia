@@ -4,7 +4,11 @@ import {
   type MaiaOperationsFeature,
 } from "./descriptor/index.js";
 
-/** The Node's own readiness, which the Node API answers before dispatch. */
+/**
+ * The Node's own readiness, which the Node API answers before dispatch. It
+ * lives in the feature scope because local-node, which owns the status
+ * schema, composes the registry, so the registry cannot import local-node.
+ */
 export const NODE_STATUS_FEATURE_OPERATIONS = [
   {
     method: "node.status",

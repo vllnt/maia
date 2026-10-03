@@ -22,6 +22,11 @@ export type MaiaFeatureSourceReference = {
 };
 
 export type MaiaFeatureRiskPolicy = {
+  /**
+   * The native confirmation a person's own client (Desktop) shows before it
+   * sends the operation. It does not grant or deny the coordinator principal:
+   * `projections.coordinator` alone decides that.
+   */
   readonly confirmation: "none" | "trusted-client-required";
   readonly effectClass:
     "external-uncertain" | "native-idempotent" | "native-reconcilable" | "none";

@@ -309,9 +309,9 @@ export const executeInteractionControlRequest = (
   context: LocalControlCommandContext,
 ) => executeInteractionRequest(services, request, context.invocationCredential);
 
-/** The Node API answers `node.status` before control dispatch; a composed status serves it here. */
-const executeNodeStatusControlRequest = (services: ControlServices) =>
-  services.status ?? unavailable("The Node API answers node.status itself.");
+/** The Node API answers `node.status` before control dispatch, which never reaches this row. */
+const executeNodeStatusControlRequest = () =>
+  unavailable("The Node API answers node.status itself.");
 
 /**
  * One context-preserving adapter per registered Node handler. Authentication
