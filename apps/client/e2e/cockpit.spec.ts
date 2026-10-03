@@ -441,7 +441,9 @@ test("@desktop @mobile 150 Workspaces read in full from one index page, with no 
     installCockpitFixture(page, {
       ...SMALL_FIXTURE,
       projectsPerWorkspace: 1,
-      sessionsPerProject: 1,
+      // No running Session, so the separate 64-runtime observation cap
+      // cannot raise its own notice.
+      sessionsPerProject: 0,
       workspaces: 150,
     }),
   );
