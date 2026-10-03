@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import type { NodeChange } from "@maiaos/sdk";
 import { Effect, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { makeNodeRegistry } from "../node-registry/index.js";
-import { type NodeChange, NodeChanges } from "../presentation/index.js";
+import { NodeChanges } from "../presentation/index.js";
 import { makeFakeNode } from "../testing/fake-node.js";
 
 import { CockpitError } from "./client.js";

@@ -1,4 +1,4 @@
-import type { SessionStopResult } from "@maiaos/sdk";
+import type { NodeChange, SessionStopResult } from "@maiaos/sdk";
 import {
   Duration,
   Effect,
@@ -11,7 +11,7 @@ import {
 
 import { nextCompactId } from "../id-generator/index.js";
 import type { NodeRegistry } from "../node-registry/index.js";
-import { type NodeChange, NodeChanges } from "../presentation/index.js";
+import { NodeChanges } from "../presentation/index.js";
 
 import {
   type AttentionItem,

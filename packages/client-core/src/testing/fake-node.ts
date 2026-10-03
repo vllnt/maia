@@ -2,12 +2,11 @@ import {
   createLocalNodeClient,
   type LocalNodeClient,
   MAIA_PROTOCOL_VERSION,
+  type NodeChange,
   type Session,
   type SessionObservation,
   type Turn,
 } from "@maiaos/sdk";
-
-import type { NodeChange } from "../presentation/index.js";
 
 export type FakeRuntime = NonNullable<SessionObservation["runtime"]>;
 

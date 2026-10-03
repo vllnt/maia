@@ -1,29 +1,13 @@
-import type { NodeApiObservationFrame } from "@maiaos/sdk";
+import type { NodeChange } from "@maiaos/sdk";
 import { Context, Duration, Effect, Layer, Schedule, Stream } from "effect";
 
 import type { PresentationError } from "./service.js";
 import type { SessionListState, SessionListView } from "./session-view.js";
 
-export type ChangedAggregate = {
-  readonly id: string;
-  readonly revision: string;
-  readonly type: string;
-};
-
-/** A change the Node committed, or a fresh snapshot to reconcile against. */
-export type NodeChange =
-  | {
-      readonly aggregateTypes: readonly string[];
-      /** Each committed record's exact target and revision, in Node order. */
-      readonly changed?: readonly ChangedAggregate[];
-      readonly kind: "records";
-    }
-  | { readonly kind: "resync" };
-
 export type NodeChangesService = {
   /**
-   * Change signals of one Node instance. The stream ends after a terminal
-   * frame; watchers resubscribe and reconcile from the next snapshot.
+   * Change signals of one Node instance, as the SDK's `NodeChange`. When the
+   * stream ends or fails, watchers resubscribe and reconcile.
    */
   readonly watch: (
     instanceId: string,
@@ -39,24 +23,6 @@ export class NodeChanges extends Context.Service<
 export const unavailableNodeChangesLayer = Layer.succeed(NodeChanges, {
   watch: () => Stream.empty,
 });
-
-/** Commits and snapshots are the frames that can leave a view stale. */
-export const changeFromFrame = (
-  frame: NodeApiObservationFrame,
-): NodeChange | undefined => {
-  if (frame.kind === "event")
-    return {
-      aggregateTypes: frame.data.records.map((record) => record.aggregateType),
-      changed: frame.data.records.map((record) => ({
-        id: record.aggregateId,
-        revision: record.aggregateRevision,
-        type: record.aggregateType,
-      })),
-      kind: "records",
-    };
-  if (frame.kind === "snapshot") return { kind: "resync" };
-  return undefined;
-};
 
 const SESSION_AGGREGATE_TYPE = "session";
 const RESUBSCRIBE_AFTER = Duration.seconds(2);
