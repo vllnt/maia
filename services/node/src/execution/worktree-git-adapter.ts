@@ -21,7 +21,7 @@ import type {
   ExecutionWorktreeRemovePlanResult,
   ExecutionWorktreeStatusResult,
 } from "@maiaos/protocol/execution-candidate";
-import { Context, Effect, Exit, Layer, Option } from "effect";
+import { Context, Effect, Exit, Layer, Option, Semaphore } from "effect";
 
 import {
   type InspectedRepository,
@@ -76,10 +76,15 @@ type WorktreeDatabase = Pick<
   | "showExecutionWorktreeStatus"
 >;
 
-type WorktreeServices = {
+type WorktreeAdapterInput = {
   readonly database: WorktreeDatabase;
   readonly inspector: RepositoryInspector["Service"];
   readonly manager: ProcessResourceManagerService;
+};
+
+type WorktreeServices = WorktreeAdapterInput & {
+  /** One `git worktree` command at a time; see `runWorktreeGit`. */
+  readonly worktreeCommands: Semaphore.Semaphore;
 };
 
 type GitOwner = ProcessResourceOwner & {
@@ -208,6 +213,19 @@ const runGitResult = (
   input: Parameters<typeof runGit>[1],
 ) => Effect.result(runGit(services, input));
 
+/**
+ * Git fails a `git worktree` command that lists the registered worktrees
+ * while another adds one ("failed to read .git/worktrees/<name>/commondir"),
+ * so parallel creates in one repository leave a branch without its
+ * worktree. These commands run one at a time; each holds the slot for one
+ * Git command under its deadline, and the Node's request admission bounds
+ * the waiters.
+ */
+const runWorktreeGit = (
+  services: WorktreeServices,
+  input: Parameters<typeof runGit>[1],
+) => services.worktreeCommands.withPermits(1)(runGit(services, input));
+
 const branchExists = Effect.fn("ExecutionWorktree.branchExists")(function* (
   services: WorktreeServices,
   launch: ExecutionWorktreeLaunch,
@@ -234,7 +252,7 @@ const worktreeListed = Effect.fn("ExecutionWorktree.worktreeListed")(function* (
   launch: ExecutionWorktreeLaunch,
   owner: GitOwner,
 ) {
-  const result = yield* runGit(services, {
+  const result = yield* runWorktreeGit(services, {
     args: ["worktree", "list", "--porcelain", "-z"],
     owner,
     rootPath: launch.repositoryIdentity.rootPath,
@@ -480,19 +498,21 @@ const createWorktree = Effect.fn("ExecutionWorktree.createManaged")(function* (
   );
   const preflight = yield* validateCreatePreflight(services, launch, owner);
   if (preflight !== undefined) return preflight;
-  const mutation = yield* runGitResult(services, {
-    args: [
-      "worktree",
-      "add",
-      "--no-track",
-      "-b",
-      launch.branch,
-      launch.plannedPath,
-      launch.baseRevision,
-    ],
-    owner,
-    rootPath: launch.repositoryIdentity.rootPath,
-  });
+  const mutation = yield* Effect.result(
+    runWorktreeGit(services, {
+      args: [
+        "worktree",
+        "add",
+        "--no-track",
+        "-b",
+        launch.branch,
+        launch.plannedPath,
+        launch.baseRevision,
+      ],
+      owner,
+      rootPath: launch.repositoryIdentity.rootPath,
+    }),
+  );
   if (mutation._tag === "Failure") {
     return unknownSettlement(mutation.failure);
   }
@@ -641,11 +661,13 @@ const removeOwnedWorktree = Effect.fn("ExecutionWorktree.removeOwned")(
     if (repository._tag === "Failure") {
       return failedSettlement("repository_changed");
     }
-    const mutation = yield* runGitResult(input.services, {
-      args: ["worktree", "remove", input.launch.plannedPath],
-      owner: input.owner,
-      rootPath: input.launch.repositoryIdentity.rootPath,
-    });
+    const mutation = yield* Effect.result(
+      runWorktreeGit(input.services, {
+        args: ["worktree", "remove", input.launch.plannedPath],
+        owner: input.owner,
+        rootPath: input.launch.repositoryIdentity.rootPath,
+      }),
+    );
     if (mutation._tag === "Failure") return unknownSettlement(mutation.failure);
     return yield* inspectRemovalOutcome({
       ...input,
@@ -1109,8 +1131,16 @@ const reconcile = Effect.fn("ExecutionWorktree.reconcile")(function* (
   });
 });
 
-export const makeExecutionWorktreeGitAdapter = (services: WorktreeServices) =>
-  ExecutionWorktreeGitAdapter.of({
+const worktreeServices = (input: WorktreeAdapterInput): WorktreeServices => ({
+  ...input,
+  worktreeCommands: Semaphore.makeUnsafe(1),
+});
+
+export const makeExecutionWorktreeGitAdapter = (
+  input: WorktreeAdapterInput,
+) => {
+  const services = worktreeServices(input);
+  return ExecutionWorktreeGitAdapter.of({
     checkpoint: (parameters) => checkpoint(services, parameters),
     create: (parameters) => create(services, parameters),
     import: (parameters) => importExisting(services, parameters),
@@ -1121,6 +1151,7 @@ export const makeExecutionWorktreeGitAdapter = (services: WorktreeServices) =>
       services.database.showExecutionWorktreeCheckpoint(checkpointId),
     status: (workspaceId) => status(services, workspaceId),
   });
+};
 
 export class ExecutionWorktreeGitAdapter extends Context.Service<
   ExecutionWorktreeGitAdapter,
@@ -1154,17 +1185,26 @@ export class ExecutionWorktreeGitAdapter extends Context.Service<
     ) => Effect.Effect<ExecutionWorktreeStatusResult, NodeRuntimeError>;
   }
 >()("@maiaos/node/execution/ExecutionWorktreeGitAdapter") {
-  static readonly layer = (services: WorktreeServices) =>
+  static readonly layer = (input: WorktreeAdapterInput) =>
     Layer.succeed(
       ExecutionWorktreeGitAdapter,
-      makeExecutionWorktreeGitAdapter(services),
+      makeExecutionWorktreeGitAdapter(input),
     );
 }
 
 export const executionWorktreeGitAdapterInternals = {
   branchExists,
   checkpointSettlement,
-  dispatchPrepared,
+  /** Dispatches as the adapter does, with its own worktree command slot. */
+  dispatchPrepared: <
+    TResult extends
+      | ExecutionWorktreeCreateResult
+      | ExecutionWorktreeImportResult
+      | ExecutionWorktreeRemoveApplyResult,
+  >(
+    input: WorktreeAdapterInput,
+    prepared: TResult,
+  ) => dispatchPrepared(worktreeServices(input), prepared),
   inspectCreateOutcome,
   observeStoredWorktree,
   requireManagedRoot,
