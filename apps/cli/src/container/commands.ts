@@ -1,6 +1,7 @@
 import {
   containerCreateConfirmParametersSchema,
   containerCreatePreviewParametersSchema,
+  containerIndexListParametersSchema,
   containerListParametersSchema,
   containerRenameConfirmParametersSchema,
   containerRenamePreviewParametersSchema,
@@ -38,6 +39,22 @@ const readPage = (action: "list" | "show", tokens: readonly string[]) => {
     ...(afterCursor === undefined ? {} : { afterCursor }),
     ...(action === "show" ? { containerId: parsed.positionals[0] } : {}),
     limit: readPageSize(parsed.options.get("--limit")),
+  };
+};
+
+/** An index page counts rows (a Project, or a Workspace with none), up to 500. */
+const readIndexPage = (tokens: readonly string[]) => {
+  const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
+  requirePositionals(parsed.positionals, 0);
+  const afterCursor = parsed.options.get("--after");
+  const limit = parsed.options.get("--limit");
+  if (limit !== undefined && !/^(?:[1-9]\d{0,1}|[1-4]\d{2}|500)$/u.test(limit))
+    throw new CliArgumentError(
+      "Option '--limit' must be an integer from 1 to 500.",
+    );
+  return {
+    ...(afterCursor === undefined ? {} : { afterCursor }),
+    limit: limit === undefined ? readPageSize(limit) : Number(limit),
   };
 };
 
@@ -158,6 +175,18 @@ export const runContainerShow = leaf((tokens, context) =>
       input: Effect.succeed(readPage("show", tokens)),
       operation: context.dependencies.showContainer,
       parameters: containerShowParametersSchema,
+    },
+    context,
+  ),
+);
+
+/** `maia container index list`: every container with its Projects, by pages of rows. */
+export const runContainerIndexList = leaf((tokens, context) =>
+  invoke(
+    {
+      input: Effect.sync(() => readIndexPage(tokens)),
+      operation: context.dependencies.listContainerIndex,
+      parameters: containerIndexListParametersSchema,
     },
     context,
   ),

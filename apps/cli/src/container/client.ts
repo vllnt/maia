@@ -3,6 +3,8 @@ import {
   containerCreateConfirmParametersSchema,
   type ContainerCreatePreviewParameters,
   containerCreatePreviewParametersSchema,
+  type ContainerIndexListParameters,
+  containerIndexListParametersSchema,
   type ContainerListParameters,
   containerListParametersSchema,
   type ContainerRenameConfirmParameters,
@@ -32,6 +34,13 @@ export const makeContainerClient = (node: CliNodeOperations) => ({
       (client, parameters, options) =>
         client.confirmContainerRename(parameters, options),
       { commandId: input.commandId },
+    ),
+  listContainerIndex: (input: ContainerIndexListParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      containerIndexListParametersSchema,
+      (client, parameters, options) =>
+        client.listContainerIndex(parameters, options),
     ),
   listContainers: (input: ContainerListParameters) =>
     node.runValidatedNodeOperation(

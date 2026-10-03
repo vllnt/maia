@@ -4,6 +4,7 @@ export {
 } from "./client.js";
 export {
   runContainerCreate,
+  runContainerIndexList,
   runContainerList,
   runContainerRename,
   runContainerShow,

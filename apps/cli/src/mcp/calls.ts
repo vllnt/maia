@@ -10,6 +10,7 @@ import {
   connectionModelsListParametersSchema,
   connectionShowParametersSchema,
   connectionUsageShowParametersSchema,
+  containerIndexListParametersSchema,
   discoverySessionsListParametersSchema,
   invocationContextShowParametersSchema,
   type LocalNodeRequestMethod,
@@ -138,6 +139,14 @@ export const COORDINATOR_CALLS: ReadonlyMap<
       connectionUsageShowParametersSchema,
       (client, parameters, options) =>
         client.showConnectionUsage(parameters, options),
+    ),
+  ],
+  [
+    "container.index.list",
+    validated(
+      containerIndexListParametersSchema,
+      (client, parameters, options) =>
+        client.listContainerIndex(parameters, options),
     ),
   ],
   [

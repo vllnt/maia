@@ -16,6 +16,7 @@ export const PROJECT_TREE: TreeFragment = {
     ["workspace execution", "A Workspace's execution settings."],
     ["workspace repository", "A Workspace's repositories."],
     ["container", "Workspace containers."],
+    ["container index", "Every container with its Projects."],
   ],
   leaves: [
     [
@@ -171,6 +172,16 @@ export const PROJECT_TREE: TreeFragment = {
       "container.show",
       "Show one container and its Projects.",
       { run: [container, "runContainerShow"] },
+    ],
+    [
+      "container index list [--limit <1..500>] [--after <cursor>]",
+      1,
+      "container.index.list",
+      "List every container with its Projects and their paths.",
+      {
+        example: "maia --json container index list --limit 500",
+        run: [container, "runContainerIndexList"],
+      },
     ],
     [
       "container create (--input-stdin --dry-run | --confirm-stdin)",

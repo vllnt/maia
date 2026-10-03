@@ -500,6 +500,7 @@ const makeDefaultCliDependencies = (
       ...binding,
       names: [
         "listContainers",
+        "listContainerIndex",
         "showContainer",
         "previewContainerCreate",
         "confirmContainerCreate",

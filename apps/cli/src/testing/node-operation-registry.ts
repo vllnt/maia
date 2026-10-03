@@ -67,6 +67,7 @@ const inventoryRows = [
   [1, "presentation.session-list.show", "showSessionList"],
   [1, "container.list", "listContainers"],
   [1, "container.show", "showContainer"],
+  [1, "container.index.list", "listContainerIndex"],
   [1, "container.create.preview", "previewContainerCreate"],
   [1, "container.create.confirm", "confirmContainerCreate"],
   [1, "container.rename.preview", "previewContainerRename"],

@@ -122,6 +122,30 @@ const cases = [
     operation: "confirmContainerRename",
     result: renamed,
   },
+  {
+    action: ["index", "list", "--limit", "500", "--after", "cursor_1_1_a"],
+    input: { afterCursor: "cursor_1_1_a", limit: 500 },
+    operation: "listContainerIndex",
+    result: {
+      items: [
+        {
+          container,
+          projectCount: 1,
+          projects: [
+            { id: "project_01", name: "Notes", path: "/work", revision: "1" },
+          ],
+        },
+      ],
+      method: "container.index.list",
+      nextCursor: "cursor_1_2_a",
+    },
+  },
+  {
+    action: ["index", "list"],
+    input: { limit: 20 },
+    operation: "listContainerIndex",
+    result: { items: [], method: "container.index.list" },
+  },
 ] as const;
 
 const capture = (input: unknown = createInput) => {
@@ -244,6 +268,11 @@ const invalidSyntax = [
   ["list", "--limit", "0"],
   ["list", "--after", "x".repeat(1025)],
   ["list", "--limit", "1", "--limit", "2"],
+  ["index"],
+  ["index", "list", "extra"],
+  ["index", "list", "--limit", "0"],
+  ["index", "list", "--limit", "501"],
+  ["index", "list", "--limit", "050"],
   ["show"],
   ["show", "all"],
   ["show", "container_01", "extra"],

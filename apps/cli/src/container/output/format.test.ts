@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { ContainerListResult } from "@maiaos/sdk";
+import type {
+  ContainerIndexListResult,
+  ContainerListResult,
+} from "@maiaos/sdk";
 
 import { formatContainerResult, isContainerResult } from "./format.js";
 
@@ -27,5 +30,50 @@ void test("container text keeps one line per container and blanks control bytes"
   assert.equal(
     formatContainerResult(output),
     "container_01\tPersonal [2J\t1\n",
+  );
+});
+
+void test("container index text lists each container, its Project count and each Project with its path", () => {
+  const container = {
+    createdAt: at,
+    id: "container_01",
+    name: "Personal",
+    revision: "1",
+    schemaVersion: "maia.container/v1",
+    updatedAt: at,
+  } as const;
+  const result: ContainerIndexListResult = {
+    items: [
+      {
+        container,
+        projectCount: 2,
+        projects: [
+          {
+            id: "project_01",
+            name: "Notes",
+            path: "/work/no\ttes",
+            revision: "1",
+          },
+          { id: "project_02", name: "Draft", revision: "3" },
+        ],
+      },
+      {
+        container: { ...container, id: "container_02", name: "Empty" },
+        projectCount: 1,
+        projects: [],
+      },
+    ],
+    method: "container.index.list",
+  };
+  assert.equal(
+    formatContainerResult({ command: result.method, result }),
+    "container_01\tPersonal\t2 Projects\n\tproject_01\tNotes\t/work/no tes\n\tproject_02\tDraft\ncontainer_02\tEmpty\t1 Project\n",
+  );
+  assert.equal(
+    formatContainerResult({
+      command: result.method,
+      result: { items: [], method: "container.index.list" },
+    }),
+    "No containers.\n",
   );
 });
