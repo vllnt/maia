@@ -223,6 +223,32 @@ describe("Session titles", () => {
     expect(titleOf(database, sessionId)).toBe("First");
   });
 
+  it("refuses to rename a Session that does not exist", () => {
+    expect(() =>
+      rename(database, {
+        commandId: "command_rename_missing",
+        expectedRevision: "1",
+        sessionId: "session_missing",
+        title: "Nothing",
+      }),
+    ).toThrow(/session was not found/u);
+  });
+
+  it("renames a stopped Session too: a title is metadata", () => {
+    const sessionId = create(database);
+    database
+      .prepare("UPDATE sessions SET state = 'stopped' WHERE session_id = ?")
+      .run(sessionId);
+    expect(
+      rename(database, {
+        commandId: "command_rename_stopped",
+        expectedRevision: "1",
+        sessionId,
+        title: "Kept",
+      }).session,
+    ).toMatchObject({ state: "stopped", title: "Kept" });
+  });
+
   it("does not let a default title replace a rename", () => {
     const sessionId = create(database);
     rename(database, {

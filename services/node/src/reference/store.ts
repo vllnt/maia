@@ -262,9 +262,9 @@ const pathRowSchema = Schema.Struct({
 const decodePathRow = Schema.decodeUnknownSync(pathRowSchema);
 
 /**
- * The deepest registered folder containing the path: a Workspace checkout,
- * or a Project's repository root. A checkout wins over its repository root
- * at the same depth.
+ * The deepest registered folder containing the path: a ready Workspace
+ * checkout, or a Project's repository root. A checkout wins over its
+ * repository root at the same depth.
  */
 const containingFolder = (database: DatabaseSync, path: string) => {
   const row = database
@@ -277,6 +277,7 @@ const containingFolder = (database: DatabaseSync, path: string) => {
          workspaces.workspace_id AS workspaceId
        FROM keys
        JOIN workspace_checkouts ON workspace_checkouts.path_key = keys.key
+         AND workspace_checkouts.state = 'ready'
        JOIN workspaces
          ON workspaces.workspace_id = workspace_checkouts.workspace_id
        JOIN projects ON projects.project_id = workspaces.project_id

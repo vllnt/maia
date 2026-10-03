@@ -1,15 +1,4 @@
-import { MAX_SESSION_TITLE_LENGTH } from "@maiaos/protocol";
-
-/** A terminal control character or a line or paragraph separator. */
-const isControl = (character: string): boolean => {
-  const point = character.codePointAt(0) ?? 0;
-  return (
-    point <= 31 ||
-    (point >= 127 && point <= 159) ||
-    point === 8232 ||
-    point === 8233
-  );
-};
+import { isControlCharacter, MAX_SESSION_TITLE_LENGTH } from "@maiaos/protocol";
 
 /** Keeps whole characters while the text fits `limit` UTF-16 code units. */
 const truncate = (text: string, limit: number): string =>
@@ -29,7 +18,7 @@ export const defaultSessionTitle = (text: string): string | undefined => {
     .split(/\r\n|[\n\r\u2028\u2029]/u)
     .map((candidate) =>
       Array.from(candidate, (character) =>
-        isControl(character) ? " " : character,
+        isControlCharacter(character) ? " " : character,
       )
         .join("")
         .replaceAll(/\s+/gu, " ")

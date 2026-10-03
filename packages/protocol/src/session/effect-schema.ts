@@ -9,6 +9,7 @@ import {
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { hasControlCharacter } from "../envelope/index.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
 
@@ -63,17 +64,6 @@ const mailboxBodyEffectSchema = mailboxTextEffectSchema(
 
 const revisionEffectSchema = aggregateRevisionEffectSchema;
 
-/** A terminal control character or a line or paragraph separator. */
-const isTitleControl = (character: string): boolean => {
-  const point = character.codePointAt(0) ?? 0;
-  return (
-    point <= 31 ||
-    (point >= 127 && point <= 159) ||
-    point === 8232 ||
-    point === 8233
-  );
-};
-
 /**
  * A person-readable Session name: one line of 1 to 80 characters without
  * surrounding spaces. Titles need not be unique; a reference to one fails
@@ -82,9 +72,7 @@ const isTitleControl = (character: string): boolean => {
 export const sessionTitleEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, MAX_SESSION_TITLE_LENGTH),
   Schema.makeFilter(
-    (value) =>
-      value.trim() === value &&
-      !Array.from(value, isTitleControl).includes(true),
+    (value) => value.trim() === value && !hasControlCharacter(value),
     {
       expected:
         "a one-line title of 1 to 80 characters without surrounding spaces",

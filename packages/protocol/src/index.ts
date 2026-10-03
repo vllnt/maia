@@ -210,6 +210,8 @@ export {
   createProtocolEnvelopeSchema,
   createRequestEnvelopeSchema,
   createSuccessEnvelopeSchema,
+  hasControlCharacter,
+  isControlCharacter,
   MAIA_PROTOCOL_VERSION,
   type ProtocolEnvelope,
   type ProtocolError,

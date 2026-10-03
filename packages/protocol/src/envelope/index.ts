@@ -17,4 +17,8 @@ export {
   type ProtocolVersion,
   protocolVersionSchema,
 } from "./envelope.js";
-export { MAIA_PROTOCOL_VERSION } from "./policy.js";
+export {
+  hasControlCharacter,
+  isControlCharacter,
+  MAIA_PROTOCOL_VERSION,
+} from "./policy.js";

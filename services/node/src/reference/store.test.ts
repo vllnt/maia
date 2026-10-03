@@ -260,4 +260,94 @@ describe("reference.resolve", () => {
         ]);
       }),
   );
+
+  it.effect(
+    "matches names with SQL metacharacters literally and caps the candidates at eight",
+    () =>
+      Effect.gen(function* () {
+        const database = seed();
+        const addProject = (id: string, name: string) => {
+          seedSessionTestProject(database, id, { name });
+        };
+        addProject(`project_${hex("1")}`, "a%b_c");
+        addProject(`project_${hex("2")}`, "aXbYc");
+        Array.from({ length: 10 }, (_, index) => {
+          addProject(`project_9${String(index)}${hex("0").slice(2)}`, "Same");
+        });
+        const literal = yield* resolve(database, {
+          kind: "project",
+          reference: "a%b_c",
+        });
+        const quote = yield* resolve(database, {
+          kind: "project",
+          reference: "' OR 1=1 --",
+        }).pipe(Effect.flip);
+        const many = yield* resolve(database, {
+          kind: "project",
+          reference: "same",
+        });
+        expect(literal).toMatchObject({ id: `project_${hex("1")}` });
+        expect(quote.code).toBe("resource_not_found");
+        expect(many).toMatchObject({ outcome: "ambiguous" });
+        expect(many.outcome === "ambiguous" ? many.candidates.length : 0).toBe(
+          8,
+        );
+      }),
+  );
+
+  it.effect(
+    "counts a prefix and an exact name together, and tries letter case only when neither matches",
+    () =>
+      Effect.gen(function* () {
+        const database = seed();
+        seedSessionTestProject(database, `project_beef${hex("4").slice(4)}`, {
+          name: "Other",
+        });
+        seedSessionTestProject(database, `project_${hex("5")}`, {
+          name: "beef",
+        });
+        seedSessionTestProject(database, `project_${hex("6")}`, {
+          name: "Notes",
+        });
+        seedSessionTestProject(database, `project_${hex("7")}`, {
+          name: "notes",
+        });
+        const collision = yield* resolve(database, {
+          kind: "project",
+          reference: "beef",
+        });
+        const exactCase = yield* resolve(database, {
+          kind: "project",
+          reference: "notes",
+        });
+        const otherCase = yield* resolve(database, {
+          kind: "project",
+          reference: "NOTES",
+        });
+        expect(collision).toMatchObject({ outcome: "ambiguous" });
+        expect(exactCase).toMatchObject({
+          id: `project_${hex("7")}`,
+          match: "name",
+        });
+        expect(otherCase).toMatchObject({ outcome: "ambiguous" });
+      }),
+  );
+
+  it.effect("ignores a checkout that is not ready", () =>
+    Effect.gen(function* () {
+      const database = seed();
+      run(
+        database,
+        "UPDATE workspace_checkouts SET state = 'removing' WHERE checkout_id = 'checkout_1'",
+      );
+      yield* Effect.promise(() =>
+        mkdir(join(featureCheckout, "lib"), { recursive: true }),
+      );
+      const folder = yield* resolve(database, {
+        kind: "project",
+        path: join(featureCheckout, "lib"),
+      }).pipe(Effect.flip);
+      expect(folder.code).toBe("resource_not_found");
+    }),
+  );
 });

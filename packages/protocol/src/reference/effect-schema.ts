@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
+import { hasControlCharacter } from "../envelope/index.js";
 
 import {
   MAX_REFERENCE_CANDIDATES,
@@ -11,19 +12,12 @@ import {
 } from "./policy.js";
 
 const utf8 = new TextEncoder();
-/** A reference or path is one line without terminal control characters. */
-const hasControl = (value: string): boolean =>
-  Array.from(value, (character) => {
-    const point = character.codePointAt(0) ?? 0;
-    return point <= 31 || point === 127;
-  }).includes(true);
-
 const kindEffectSchema = Schema.Literals(REFERENCE_KINDS);
 
 /** What a person typed: an ID, an ID prefix, a name or a title. */
 const referenceTextEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, MAX_REFERENCE_LENGTH),
-  Schema.makeFilter((value) => !hasControl(value), {
+  Schema.makeFilter((value) => !hasControlCharacter(value), {
     expected: "a one-line reference",
   }),
 );
@@ -33,13 +27,15 @@ const absolutePathEffectSchema = Schema.String.check(
   Schema.makeFilter(
     (value) =>
       value.startsWith("/") &&
-      !hasControl(value) &&
+      !hasControlCharacter(value) &&
       utf8.encode(value).byteLength <= MAX_REFERENCE_PATH_BYTES,
     { expected: "an absolute path of at most 4096 bytes" },
   ),
 );
 
 const defaultKinds: ReadonlySet<string> = new Set(REFERENCE_DEFAULT_KINDS);
+/** The kinds a Project narrows. */
+const scopedKinds: ReadonlySet<string> = new Set(["session", "workspace"]);
 
 /**
  * Resolve `reference` (a full ID, a unique ID prefix or a unique name) to one
@@ -57,10 +53,11 @@ export const referenceResolveParametersEffectSchema = Schema.Struct({
     (value) =>
       value.reference === undefined
         ? defaultKinds.has(value.kind) && value.projectId === undefined
-        : value.path === undefined,
+        : value.path === undefined &&
+          (value.projectId === undefined || scopedKinds.has(value.kind)),
     {
       expected:
-        "a reference, or no reference and an optional path for a project or workspace",
+        "a reference (narrowed to a Project only for a session or workspace), or no reference and an optional path for a project or workspace",
     },
   ),
 );

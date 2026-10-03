@@ -602,12 +602,14 @@ describe("Session titles", () => {
         "bell\u0007",
         "next\u0085line",
         "para\u2029graph",
+        "bidi\u202Eoverride",
+        "zero\u200Bwidth",
         "x".repeat(MAX_SESSION_TITLE_LENGTH + 1),
       ].map(
         (title) =>
           sessionRenameParametersSchema.safeParse({ ...rename, title }).success,
       ),
-    ).toEqual(Array.from({ length: 9 }, () => false));
+    ).toEqual(Array.from({ length: 11 }, () => false));
     expect(
       sessionRenameParametersSchema.safeParse({
         ...rename,
