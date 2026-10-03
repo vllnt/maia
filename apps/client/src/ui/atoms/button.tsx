@@ -39,7 +39,9 @@ const ButtonFrame = styled(View, {
   name: "MaiaButton",
   variants: {
     size: {
+      /** 32 px where a pointer aims; a 44 px touch target on phones and tablets. */
       compact: {
+        $mobile: { minHeight: "$controlDefault" },
         gap: "$space1",
         minHeight: "$controlCompact",
         paddingHorizontal: "$space3",
