@@ -199,8 +199,9 @@ export const workspaceCheckoutEffectSchema = Schema.Struct({
   workspaceId: protocolIdentifierEffectSchema,
 });
 
+/** One page; without `afterCursor` the first. */
 const pageParametersEffectSchema = Schema.Struct({
-  afterCursor: revisionEffectSchema,
+  afterCursor: Schema.optional(revisionEffectSchema),
   limit: Schema.Int.check(
     Schema.isGreaterThanOrEqualTo(1),
     Schema.isLessThanOrEqualTo(MAX_PAGE_SIZE),

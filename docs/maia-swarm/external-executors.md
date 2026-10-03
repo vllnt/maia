@@ -383,7 +383,10 @@ Besides `turn send`, a brain drives each Session with three primitives:
   runtimes never share one Session.
 - `turn wait` waits on 1 to 16 turns (all, or `--any`). Each Node wait lasts at
   most 4 seconds; the CLI repeats it until `--timeout` (1 to 86,400 seconds),
-  and the MCP `turn_wait` tool makes one bounded wait per call. A brain can fan
+  and the MCP `turn_wait` tool makes one bounded wait per call. The bound
+  keeps a wait inside the SDK's 5-second request deadline and limits how long
+  it holds one of the Node's request permits; a longer wait needs a
+  per-operation deadline and a separate admission pool first. A brain can fan
   out turns and join them without polling `turn show`. A wait holds nothing a
   turn needs to settle.
 

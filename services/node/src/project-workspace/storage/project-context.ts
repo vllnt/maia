@@ -281,7 +281,7 @@ export const listProjectContext = (
   )
     .all(
       parameters.projectId,
-      BigInt(parameters.afterCursor),
+      BigInt(parameters.afterCursor ?? "0"),
       parameters.limit + 1,
     )
     .map((row) => toNote(row));

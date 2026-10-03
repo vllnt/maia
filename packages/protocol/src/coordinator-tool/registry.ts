@@ -31,7 +31,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      'List Projects. First page: afterCursor "0"; next page: the result nextCursor.',
+      "List Projects. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.",
     operation: "project.list",
     readOnly: true,
   },
@@ -48,7 +48,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      'List a Project\'s Workspaces; a Session runs in exactly one Workspace. First page: afterCursor "0"; next page: nextCursor.',
+      "List a Project's Workspaces; a Session runs in exactly one Workspace. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.",
     operation: "workspace.list",
     readOnly: true,
   },
@@ -88,7 +88,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      'List Sessions with state, revision and attention: one Project, or the whole Node without projectId; filter by states or attention: true. First page: afterCursor "0"; next page: nextCursor.',
+      "List Sessions with state, revision and attention: one Project, or the whole Node without projectId; filter by states or attention: true. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.",
     operation: "session.list",
     readOnly: true,
   },
@@ -112,7 +112,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      'Create a Session in a Workspace. Set executor ("codex-cli" or "claude-code") to let the Node pick the account with the most usage left, or connectionId to bind one account; a gateway connectionId also needs executor and may take a model; expectedRevision is "0". Without worktree the worker only reads the Workspace; with worktree.baseRef (a branch, tag or commit) it codes in its own new worktree on branch maia/<workspace-id>. Choose a unique commandId and reuse it to retry.',
+      'Create a Session in a Workspace. Set executor ("codex-cli" or "claude-code") to let the Node pick the account with the most usage left, or connectionId to bind one account; a gateway connectionId also needs executor and may take a model; expectedRevision is "0". Without worktree the worker only reads the Workspace; with worktree.baseRef (a branch, tag or commit) it codes in its own new worktree on branch maia/<workspace-id>. Choose a unique commandId and reuse it to retry. The result\'s session.id is the sessionId the other Session tools take.',
     operation: "session.create",
   },
   {
@@ -168,7 +168,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      "Hold up to waitMilliseconds (at most 4000) until all (mode all) or any (mode any) listed turns settle; call again to keep waiting.",
+      "Hold up to waitMilliseconds (at most 4000, so one call stays inside the 5-second request deadline) until all (mode all) or any (mode any) listed turns settle; call again to keep waiting.",
     operation: "turn.wait",
     readOnly: true,
   },

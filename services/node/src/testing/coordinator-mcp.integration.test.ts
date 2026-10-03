@@ -176,16 +176,13 @@ const fanOut = (mcp: Mcp, workspaceId: string) =>
 const discoverWorkspace = (mcp: Mcp) =>
   Effect.gen(function* () {
     const [project] = projectListResultSchema.parse(
-      succeeded(
-        yield* mcp.call("project_list", { afterCursor: "0", limit: 10 }),
-      ),
+      succeeded(yield* mcp.call("project_list", { limit: 10 })),
     ).items;
     if (project === undefined)
       return yield* Effect.fail(new Error("No Project."));
     const [workspace] = workspaceListResultSchema.parse(
       succeeded(
         yield* mcp.call("workspace_list", {
-          afterCursor: "0",
           limit: 10,
           projectId: project.id,
         }),

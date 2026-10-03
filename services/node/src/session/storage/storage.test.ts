@@ -146,6 +146,22 @@ describe("session NodeDatabase operations", () => {
         }),
       ),
     ).resolves.toMatchObject({ items: [session] });
+    await expect(
+      Effect.runPromise(
+        Effect.all([
+          restarted.listSessions({ limit: 10 }),
+          restarted.listProjects({ limit: 10 }),
+          restarted.listWorkspaces({
+            limit: 10,
+            projectId: workspace.projectId,
+          }),
+        ]),
+      ),
+    ).resolves.toMatchObject([
+      { items: [session] },
+      { items: [{ id: workspace.projectId }] },
+      { items: [{ id: workspace.workspaceId }] },
+    ]);
     await release(restarted);
   });
 

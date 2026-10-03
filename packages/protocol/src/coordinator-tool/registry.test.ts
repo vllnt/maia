@@ -76,6 +76,20 @@ describe("coordinator tool registry", () => {
     expect(stop?.destructive).toBe(true);
   });
 
+  it("lets every list read its first page without a cursor", () => {
+    const tools = coordinatorToolDefinitions();
+    [
+      "connection.list",
+      "project.list",
+      "session.list",
+      "workspace.list",
+    ].forEach((operation) => {
+      const tool = tools.find((item) => item.operation === operation);
+      expect(tool?.inputSchema.required).not.toContain("afterCursor");
+      expect(tool?.description).toContain("First page: omit afterCursor");
+    });
+  });
+
   it("offers coding Session review as a read and archive as a destructive tool", () => {
     const tools = coordinatorToolDefinitions();
     const diff = tools.find((tool) => tool.operation === "session.diff");

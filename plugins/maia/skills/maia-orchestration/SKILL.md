@@ -61,7 +61,7 @@ you.
 
 ## 1. Discover
 
-- `project_list` (`afterCursor: "0"`, `limit`) then `workspace_list` with the
+- `project_list` (`limit`) then `workspace_list` with the
   `projectId`: a Session runs in one Workspace. Lists return `nextCursor`
   when more items exist; pass it back as `afterCursor`.
 - Skip `node_status` and `connection_list` up front: any tool fails with

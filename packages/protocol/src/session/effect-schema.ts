@@ -306,11 +306,12 @@ export const sessionSpawnParametersEffectSchema = Schema.Struct({
 
 /**
  * One page of Sessions in creation order: of one Project, or of the whole
- * Node without `projectId`. `states` keeps Sessions in those states;
- * `attention` keeps Sessions the Node reports an attention value for.
+ * Node without `projectId`; without `afterCursor` the first page. `states`
+ * keeps Sessions in those states; `attention` keeps Sessions the Node
+ * reports an attention value for.
  */
 export const sessionListParametersEffectSchema = Schema.Struct({
-  afterCursor: revisionEffectSchema,
+  afterCursor: Schema.optional(revisionEffectSchema),
   attention: Schema.optional(Schema.Boolean),
   limit: pageSizeEffectSchema,
   projectId: Schema.optional(protocolIdentifierEffectSchema),

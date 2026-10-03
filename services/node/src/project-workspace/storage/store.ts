@@ -685,7 +685,7 @@ export const listProjects = (
     database,
     `${projectSelect} WHERE sequence > ? ORDER BY sequence LIMIT ?`,
   )
-    .all(BigInt(parameters.afterCursor), parameters.limit + 1)
+    .all(BigInt(parameters.afterCursor ?? "0"), parameters.limit + 1)
     .map((row) => decodeProjectRow(row));
   const visible = rows.slice(0, parameters.limit);
   const last = visible.at(-1);
@@ -741,7 +741,7 @@ export const listWorkspaces = (
   )
     .all(
       parameters.projectId,
-      BigInt(parameters.afterCursor),
+      BigInt(parameters.afterCursor ?? "0"),
       parameters.limit + 1,
     )
     .map((row) => decodeWorkspaceRow(row));

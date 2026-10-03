@@ -65,7 +65,10 @@ const listClauses = (
   parameters: SessionListParameters,
   context: SessionListAttentionContext | undefined,
 ): readonly Clause[] => [
-  { sql: "sessions.sequence > ?", values: [BigInt(parameters.afterCursor)] },
+  {
+    sql: "sessions.sequence > ?",
+    values: [BigInt(parameters.afterCursor ?? "0")],
+  },
   ...(parameters.projectId === undefined
     ? []
     : [{ sql: "workspaces.project_id = ?", values: [parameters.projectId] }]),
