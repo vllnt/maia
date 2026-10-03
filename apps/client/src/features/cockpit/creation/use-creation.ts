@@ -29,44 +29,36 @@ export type CreationDraftInput = Omit<
   "projectId" | "workspaceId"
 > & { readonly projectId?: string };
 
-/**
- * Reads the Node's accounts and gateways, and what it detects of the
- * executor CLIs, once per sheet. A failed detection reads "status unknown".
- */
+/** Readiness and accounts belong to the same Node. Failed detection is unknown. */
+const readChoices = (client: CockpitClient) =>
+  Effect.all(
+    {
+      connections: listCreationConnections(client),
+      detected: detectExecutors(client).pipe(
+        Effect.option,
+        Effect.map(Option.getOrElse(() => [])),
+      ),
+    },
+    { concurrency: 2 },
+  );
+
+/** The cache belongs to the client whose choices it contains. */
 function useChoices(client: CockpitClient): CreationChoices {
-  const [choices, setChoices] = useState<{
-    readonly client: CockpitClient;
+  const [read, setRead] = useState<{
     readonly choices: CreationChoices;
+    readonly client: CockpitClient;
   }>();
   useEffect(
     () =>
-      launchEffect(
-        Effect.all(
-          [
-            listCreationConnections(client),
-            Effect.option(detectExecutors(client)),
-          ],
-          { concurrency: 2 },
-        ).pipe(Effect.result),
-        {
-          onExit: (exit) => {
-            if (exit._tag !== "Success" || !Result.isSuccess(exit.value))
-              return;
-            const [connections, detected] = exit.value.success;
-            setChoices({
-              client,
-              choices: {
-                connections,
-                // A failed detection names no executor: each reads unknown.
-                detected: Option.getOrElse(detected, () => []),
-              },
-            });
-          },
+      launchEffect(Effect.result(readChoices(client)), {
+        onExit: (exit) => {
+          if (exit._tag === "Success" && Result.isSuccess(exit.value))
+            setRead({ choices: exit.value.success, client });
         },
-      ),
+      }),
     [client],
   );
-  return choices?.client === client ? choices.choices : {};
+  return read?.client === client ? read.choices : {};
 }
 
 type Reporter = (outcomes: readonly CreationOutcome[]) => Effect.Effect<void>;

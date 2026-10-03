@@ -29,7 +29,8 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * scope entry and its contract two more, so the package entry measures 123.
  * The discovery descriptor that exposes onboarding's scan and adoption to
  * Desktop adds one file to the feature registry (29), and the S4b approval
- * descriptor one more (30), and the remote Node descriptor one more (31). Raise a ceiling together with its measured value
+ * descriptor one more (30), and the remote Node descriptor one more (31).
+ * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =

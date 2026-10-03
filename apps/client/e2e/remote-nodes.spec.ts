@@ -97,12 +97,10 @@ test("@desktop one window lists every Node's Sessions, narrows to one Node and s
   await page.keyboard.press("Escape");
   await page.keyboard.press("x");
   await page
-    .getByRole("dialog", { name: "Stop Session" })
-    .getByRole("button", { exact: true, name: "Stop Session" })
+    .getByRole("dialog", { name: "Stop Session?" })
+    .getByRole("button", { exact: true, name: "Stop" })
     .click();
-  await expect(
-    work(page).getByText(/^Stopped session_1000_1 \(receipt /u),
-  ).toBeVisible();
+  await expect(work(page).getByText("Stopped.", { exact: true })).toBeVisible();
   const stopsOn = async (remote?: string) => {
     const recorded = await Effect.runPromise(recordedCalls(page, remote));
     return recorded
@@ -215,4 +213,78 @@ test("@desktop removing a Node after preview never sends its batch to the local 
   );
   const local = await Effect.runPromise(recordedCalls(page));
   expect(local.filter((call) => call.method === "session.create")).toEqual([]);
+});
+
+test("@desktop replacing a Node closes its prepared lifecycle confirmation", async ({
+  page,
+}) => {
+  await install(page);
+  await page.clock.install();
+  await page.goto("/");
+  await expect(
+    nodes(page).getByRole("button", { name: "vps · ready" }),
+  ).toBeVisible();
+  await work(page).getByRole("button", { name: "All Sessions 20" }).click();
+  await work(page)
+    .getByRole("button", {
+      name: /^idle: Project 1000, session_1000_1, on vps$/u,
+    })
+    .click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("x");
+  const dialog = page.getByRole("dialog", { name: "Stop Session?" });
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => {
+    const fixture = Reflect.get(globalThis, "__COCKPIT_FIXTURE__") as {
+      remotes: { host: string; name: string }[];
+    };
+    const remote = fixture.remotes.find(({ name }) => name === "vps");
+    if (remote !== undefined) remote.host = "replacement.example";
+  });
+  await page.clock.fastForward(61_000);
+  await expect(dialog).toHaveCount(0);
+  const local = await Effect.runPromise(recordedCalls(page));
+  const remote = await Effect.runPromise(recordedCalls(page, "vps"));
+  expect(
+    [...local, ...remote].filter(({ method }) => method === "session.stop"),
+  ).toEqual([]);
+});
+
+test("@desktop local Sessions keep their stream while remote Sessions never attach to it", async ({
+  page,
+}) => {
+  await install(page);
+  await page.goto("/");
+  await expect(
+    nodes(page).getByRole("button", { name: "vps · ready" }),
+  ).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page
+    .getByRole("dialog", { name: "Launcher" })
+    .getByRole("textbox")
+    .fill("session_4_0");
+  await page.keyboard.press("Enter");
+  await expect(
+    page
+      .getByRole("region", { name: "Session session_4_0" })
+      .getByText("Live", { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page
+    .getByRole("dialog", { name: "Launcher" })
+    .getByRole("textbox")
+    .fill("session_1000_1");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("region", { name: "Session session_1000_1" }),
+  ).toBeVisible();
+  const attached = await page.evaluate(() => {
+    const node = Reflect.get(globalThis, "__COCKPIT__") as {
+      stream: { subscribes: { parameters: { sessionId: string } }[] };
+    };
+    return node.stream.subscribes.map(({ parameters }) => parameters.sessionId);
+  });
+  expect(attached.length).toBeGreaterThan(0);
+  expect(attached.every((id) => id === "session_4_0")).toBe(true);
 });

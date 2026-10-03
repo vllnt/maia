@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type {
   Cockpit,
@@ -117,6 +117,11 @@ export function LifecycleConfirm({
   readonly sessionId: string;
   readonly target: string;
 }) {
+  const owner = useRef(cockpit);
+  const close = useEffectEvent(onClose);
+  useEffect(() => {
+    if (owner.current !== cockpit) close();
+  }, [cockpit, owner]);
   const [phase, setPhase] = usePrepared({
     action,
     cockpit,
@@ -127,10 +132,10 @@ export function LifecycleConfirm({
     sessionId,
   });
   const confirm = () => {
-    if (phase.kind !== "ready") return;
+    if (phase.kind !== "ready" || cockpit !== owner.current) return;
     const { request } = phase;
     setPhase({ kind: "running", request });
-    launchEffect(Effect.result(cockpit.lifecycle(request)), {
+    launchEffect(Effect.result(owner.current.lifecycle(request)), {
       onExit: (exit) => {
         if (exit._tag !== "Success") return;
         const result = exit.value;

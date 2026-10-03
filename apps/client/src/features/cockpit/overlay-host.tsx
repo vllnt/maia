@@ -125,6 +125,7 @@ export function OverlayHost(props: Props) {
     <LifecycleConfirm
       action={overlay.action}
       cockpit={cockpitFor(overlay.sessionId)}
+      key={`${overlay.action}:${overlay.sessionId}`}
       onClose={close}
       onNotice={onNotice}
       sessionId={overlay.sessionId}

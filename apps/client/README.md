@@ -71,7 +71,9 @@ with `maia node add`, with a Node label and filter. New Session selects its Node
 before its Project and Connection. Remote Nodes refresh every 15 seconds over
 the SSH bridge; a connection failure remains visible with its reason. A creation
 preview stays bound to its original Node and is disabled if that Node disappears
-or its registration changes ([D-088](../../docs/decisions.md#d-088)).
+or its registration changes. A prepared lifecycle confirmation closes when its
+Node changes. Local Sessions keep the live item stream; remote Sessions read
+final turn text because the SSH bridge has no attach stream yet ([D-088](../../docs/decisions.md#d-088)).
 
 The visual language follows the owner's Pencil design: `src/ui/theme`
 holds its light and dark tokens (neutral canvas, white content surfaces, ink,
