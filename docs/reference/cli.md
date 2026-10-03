@@ -527,8 +527,11 @@ set` changes an account's `--max-sessions`.
   sentinel, the Skills instructions and the multi-agent role and the worker
   render exits 0 with none of them; `failed` when the worker render still
   shows one or exits non-zero (a Codex release that renamed or rejects the
-  keys); `inconclusive` when the plain render fails or lacks one, or a
-  render times out ([decision](../decisions.md#d-105)).
+  keys); `inconclusive` when the plain render fails or lacks one, a render
+  times out, or a signal ended the worker render (an exit of 128 or more),
+  which says nothing about the keys ([decision](../decisions.md#d-105)).
+  `connection detect` runs the renders; `setup` does not, since its preview
+  and confirmation never read the result.
 - `setup` uses them as they are: it previews, for each usable CLI, the
   system-default account it creates (`claude` or `codex`, else
   `claude-system` or `codex-system`; `--max-sessions` sets its cap, default 2)

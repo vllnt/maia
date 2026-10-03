@@ -42,7 +42,9 @@ Do not sleep to sequence a test: wait on the event (`Deferred`, `Latch`, a
 stream line, child IPC). Effect code runs under `TestClock`
 (`it.effect`/`it.layer` in Vitest, `TestClock.layer()` with `node:test`) and
 advances it with `TestClock.adjust`. A wall-clock deadline is only a hang
-guard, at least ten times the typical duration, never the assertion.
+guard, at least ten times the typical duration, never the assertion. A speed
+budget counts the CPU time of the work (`process.cpuUsage`, median of warm
+runs), which machine load does not stretch like wall time.
 
 - **lint** `test-sleep`: no `setTimeout`/`setInterval` call (global or
   from `node:timers`) unless its handle or delay is named for a hang guard
@@ -72,7 +74,10 @@ receipts, events, bytes); keep call assertions for "must not happen" guards.
 Third-party fixtures are recorded from the real API, redacted, committed with
 the vendor version and date, and typed or decoded without casts. Avoid
 snapshots; CI never writes them. No global retries: fix a flaky test within a
-working day, or record it with its cause, owner and exit date.
+working day, or record it with its cause, owner and exit date. A fixture that
+needs a kernel condition it cannot force (a loopback socket the peer blocks)
+may detect that the condition was lost and rerun that one scenario on fresh
+fixtures; product assertions never retry.
 
 ## Coverage
 
