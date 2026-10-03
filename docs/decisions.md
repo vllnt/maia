@@ -11,7 +11,7 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
+accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041, D-087); home,
 release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
@@ -1625,7 +1625,8 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   cooperative tier.
 - **Links:** [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
   [isolation and review](./maia-swarm/coordination.md#isolation-and-review),
-  [roadmap S5](../ROADMAP.md#swarm-coordination-slices).
+  [roadmap S5](../ROADMAP.md#swarm-coordination-slices); Codex Git read
+  access amended by [D-101](#d-101).
 
 <a id="d-076"></a>
 
@@ -2108,7 +2109,8 @@ coordinator`, and the Node admits the coordinator tool operations and
   requests; the Node refuses one more with `approval_pending_limit`, which
   denies it. The CLI standalone ceiling rises to 332 KiB.
 - **Links:** [vendor executors](./maia-swarm/external-executors.md#approvals-and-worker-questions),
-  [CLI reference](./reference/cli.md), [roadmap S1 and S4b](../ROADMAP.md).
+  [CLI reference](./reference/cli.md), [roadmap S1 and S4b](../ROADMAP.md);
+  Codex command and patch approvals amended by [D-101](#d-101).
 
 <a id="d-087"></a>
 
@@ -2382,3 +2384,54 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Links:** [Desktop README](../apps/desktop/README.md#key-concepts),
   [client architecture](./clients/architecture.md),
   [roadmap S14](../ROADMAP.md).
+
+<a id="d-101"></a>
+
+## D-101 A Codex coding worker asks only questions, and its sandbox lets node and git work (2026-10-03) — status: accepted
+
+- **Decision:** amends D-086 and D-075 for Codex coding Sessions. The
+  worker launches with `default_mode_request_user_input` on, so its blocking
+  question tool reaches the approvals queue outside Plan mode, and with a
+  granular approval policy (a `-c` override) that refuses escalations,
+  patches outside the worktree, rule prompts, permission requests and MCP
+  elicitations; Maia holds `item/tool/requestUserInput` alone and declines any
+  other request. The `maia-write` profile grants three more paths: macOS's
+  `/System/Library/OpenSSL/openssl.cnf` for reading; a Session-only cache
+  folder (`<node state>/harness/codex/<session-id>/cache`, fresh at each
+  launch, removed when the runtime ends) for writing, holding the Git
+  configuration Maia gives the worker (`GIT_CONFIG_GLOBAL`,
+  `GIT_CONFIG_NOSYSTEM`) and the macOS `xcrun` cache (`xcrun_db`); and the
+  Project's Git common directory for reading, which the Node withholds when
+  the repository's local or worktree configuration (includes resolved) holds
+  a URL with a password or an HTTP user name, an `http.extraHeader` or an
+  inline credential helper, or cannot be read.
+- **Why:** the swarm smoke test found Codex 0.160 workers unable to ask
+  (outside Plan mode they fell back to a non-blocking question nobody saw),
+  unable to start `node` (OpenSSL configuration denied) or run `git status`
+  (owner's `~/.gitconfig`, the shared `xcrun` cache and the Git metadata all
+  denied), and a person's approval of an escalation changed nothing: a real
+  run showed Codex runs an approved escalation with every path the profile
+  denies still denied, reads and writes alike, so an approval record
+  promised what the sandbox never gives.
+- **Rejected:** mapping the non-blocking question (it arrives as an agent
+  message, the turn ends, and the answer would have to start a new turn,
+  changing D-086's wait); keeping escalation approvals (a no-op a person
+  cannot tell from a grant); removing the profile's root denial for
+  escalated commands (Codex offers no per-command override, and it would end
+  the containment D-075 relies on); exposing the owner's `~/.gitconfig`;
+  writing the cache into the worktree (it would reach the branch) or the
+  shared per-user temporary folder; a granular policy on `thread/start`
+  (Codex accepts it there from experimental-API clients alone).
+- **Consequences:** a coding worker can no longer get a command approved; a
+  command its profile denies fails, and Codex tells the worker it cannot
+  escalate. Write access outside the worktree is the cache folder alone, read
+  by the Session's own tools; the Node's Git never reads it. Workers read
+  other workers' branches and indexes in the same Project. The credential
+  check reads the repository's own configuration; files under `.git` it does
+  not read (submodule and sibling worktree configurations) are not checked.
+  Codex keeps a thread's own approval policy when it resumes, so a thread
+  started before this keeps `on-request`, and Maia declines its command and
+  patch requests. Claude Code workers are unchanged.
+- **Links:** [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
+  [approvals and worker questions](./maia-swarm/external-executors.md#approvals-and-worker-questions),
+  [D-075](#d-075), [D-086](#d-086).

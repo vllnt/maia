@@ -90,11 +90,16 @@ no subscription and records no usage or limit window.
   to a Maia-managed account root (unset for the system default), a private
   `TMPDIR`, and only `HOME`, `LANG`, `LC_ALL`, `PATH` and `USER` inherited.
 - Permission profile `maia-read` plus the MCP and feature switches in
-  [containment policy](#containment-policy), with `approvalPolicy: "never"`.
-  A coding Session (`maia-write`) runs with `approvalPolicy: "on-request"`:
-  it asks only for what its profile denies, and a person decides
-  ([approvals](#approvals-and-worker-questions)). Maia declines every other
-  request a worker sends.
+  [containment policy](#containment-policy), with `approval_policy="never"`.
+  A coding Session (`maia-write`) runs a granular approval policy that
+  refuses escalations, patches outside the worktree, rule prompts and
+  permission requests, and turns on `default_mode_request_user_input`, so
+  its questions reach a person
+  ([approvals](#approvals-and-worker-questions)). Both policies are `-c`
+  overrides at launch, not `thread/start` fields: the app-server takes a
+  granular policy there from experimental clients alone. Maia declines every
+  other request a worker sends
+  ([decision](../decisions.md#d-101)).
 - A usage limit (`usageLimitExceeded`) fails the turn as
   `failed/runtime_failed`; Maia then reads `account/rateLimits/read` and marks
   the account `limitedUntil` its reset.
@@ -306,10 +311,33 @@ A coding Session (S5) writes code in a worktree of its own
   folder holding the repository, no network, never unsandboxed; on a gateway
   Connection its commands never see `ANTHROPIC_AUTH_TOKEN`. A guard that
   cannot check a call refuses it. Paths starting with `~` are
-  refused, because Claude expands them itself. Neither worker can read or
-  write the repository's Git metadata, so Git commands that need it fail
-  inside the worker; the Node commits for it. Toolchains outside the minimal
-  system paths (for example under the home folder) are unreadable too.
+  refused, because Claude expands them itself. Neither worker can write the
+  repository's Git metadata, so it cannot commit; the Node commits for it.
+  Toolchains outside the minimal system paths (for example under the home
+  folder) are unreadable too.
+- Beyond its worktree, `maia-write` grants a Codex worker three paths
+  ([decision](../decisions.md#d-101)), each for one need:
+  - `/System/Library/OpenSSL/openssl.cnf`, read, on macOS: Node's OpenSSL
+    reads it at startup, so `node` and `node --test` could not start.
+  - The Project's Git common directory (the repository's `.git`), read:
+    `git status`, `diff` and `log` work in the worktree. Before each launch
+    the Node reads the repository's configuration (local and worktree
+    scopes, includes resolved, through its pinned Git directory) and
+    withholds the grant, logging `maia.node.session_git_read_withheld`, when
+    it finds a URL with a password or an HTTP user name (`token@`), an
+    `http.extraHeader` or an inline (`!`) credential helper, or when Git
+    cannot read it. Other workers' branches and indexes in the same Project
+    become readable. Files under `.git` that this check does not read, such
+    as submodule or sibling worktree configurations, are not checked.
+  - `<node state>/harness/codex/<session-id>/cache`, write: the Node
+    creates it fresh (mode 0700) at each launch and removes it when the
+    Session's runtime ends. It holds the Git configuration Maia gives
+    the worker (`GIT_CONFIG_GLOBAL`, with `GIT_CONFIG_NOSYSTEM=1`: no global
+    ignore or attributes file, so Git never reads the owner's
+    `~/.gitconfig` or `~/.config/git`) and on macOS the `xcrun` cache
+    (`xcrun_db`), without which every Xcode shim (`git`, `make`, `clang`,
+    `python3`) tried the shared per-user temporary folder and fell back to
+    a slow `xcodebuild` lookup.
 - Known limit (cooperative tier): Claude's own file tools run in the Claude
   process, outside its sandbox; the guard decides on the path as it is when
   the call arrives, so a worker that swaps in a link between that check and
@@ -575,10 +603,10 @@ cap); `turn send` refuses a limited account and names its reset time.
 Containment is the vendor sandbox that Maia configures, read-only first
 ([decision](../decisions.md#d-015)).
 
-| Phase                         | Codex                                                                                                                                                                  | Claude                                                                                                                                                                             |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read-only (current)           | Profile `maia-read` (extends `:read-only`): root deny, minimal read, worktree read, network off, passed only as `-c` overrides; approvals off.                         | Read, Grep and Glob only inside the worktree; Bash, writes, web and MCP denied; no interactive approval.                                                                           |
-| Coding (S5, source candidate) | Profile `maia-write` (extends `:read-only`): worktree write, the same denials; qualified on macOS against decoys with `codex sandbox`. Asks a person on request (S4b). | Read, Grep, Glob, Edit, Write, NotebookEdit inside the worktree; Bash only in Claude's sandbox. A read or edit outside the worktree, and AskUserQuestion, wait for a person (S4b). |
+| Phase                         | Codex                                                                                                                                                                                                                                    | Claude                                                                                                                                                                             |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read-only (current)           | Profile `maia-read` (extends `:read-only`): root deny, minimal read, worktree read, network off, passed only as `-c` overrides; approvals off.                                                                                           | Read, Grep and Glob only inside the worktree; Bash, writes, web and MCP denied; no interactive approval.                                                                           |
+| Coding (S5, source candidate) | Profile `maia-write` (extends `:read-only`): worktree write, the same denials plus the [three grants](#coding-sessions); qualified on macOS against decoys with `codex sandbox`. Asks a person its questions (S4b); refuses escalations. | Read, Grep, Glob, Edit, Write, NotebookEdit inside the worktree; Bash only in Claude's sandbox. A read or edit outside the worktree, and AskUserQuestion, wait for a person (S4b). |
 
 `/tmp` stays reachable under the Codex profile, so each Session gets its own
 temporary directory.
@@ -609,11 +637,17 @@ its own worker's request ([approvals](#approvals-and-worker-questions)).
 Status: source candidate (S1, S4b, [decision](../decisions.md#d-086)).
 
 - **Who asks.** A reading Session never asks: its profile denies writes
-  outright. A coding Session asks for what its profile denies. Codex runs
-  `approvalPolicy: "on-request"` and Maia holds its
-  `item/commandExecution/requestApproval`,
-  `item/fileChange/requestApproval` and `item/tool/requestUserInput`
-  requests; Claude Code's PreToolUse guard holds a read or edit whose path
+  outright. A Codex coding Session asks its questions only: Maia holds its
+  `item/tool/requestUserInput` requests. Codex runs an approved escalation
+  with every path the profile denies still denied, reads and writes alike
+  (observed with Codex 0.160), so its granular policy has Codex refuse
+  escalations, patches outside the worktree, rule prompts and permission
+  requests up front and tell the worker why; Maia declines any such request
+  that arrives anyway without asking
+  ([decision](../decisions.md#d-101)). A thread a coding Session started
+  before this keeps its `on-request` policy when it resumes, because Codex
+  keeps a thread's own policy over the launch's; Maia declines its command
+  and patch requests. Claude Code's PreToolUse guard holds a read or edit whose path
   leaves the worktree (never Git metadata, a link, an unavailable tool or a
   call the guard cannot check) and AskUserQuestion. A Project-wide "ask for
   everything" option is not built.
@@ -652,10 +686,7 @@ list`, the MCP tool `approval_list` and Desktop read them.
 - **Known limits.** The coordinator mark is the coordinator's own choice: a
   brain with the operator's shell could run the CLI itself, which refuses to
   run without a terminal but cannot tell a person from a program driving a
-  pseudo-terminal. Under `maia-write` an approved command runs with Codex's
-  escalation, which in the qualifying run wrote outside the worktree but did
-  not resolve DNS: network approvals (`networkApprovalContext`,
-  `applyNetworkPolicyAmendment`) are not mapped. `maia --node <name> mcp`
+  pseudo-terminal. `maia --node <name> mcp`
   does not carry the coordinator mark over the SSH bridge.
 
 ## Linux process host
