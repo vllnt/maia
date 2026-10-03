@@ -75,7 +75,7 @@ test("@desktop @desktop-webkit typed answers are literal, keyboard accessible an
       });
       yield* setup(page);
       yield* browser(() =>
-        expect(page.getByText("Answering approves nothing.")).toHaveCount(1),
+        expect(page.getByText("Answers don’t approve actions.")).toHaveCount(1),
       );
       yield* browser(() =>
         page

@@ -146,13 +146,15 @@ export function PagedSessions(props: Props) {
   });
   return (
     <>
-      <ListHeader
-        count={rows.length}
-        onNew={() => {
-          dispatch({ overlay: { kind: "new" }, type: "overlay" });
-        }}
-        {...(showTitle ? { title } : {})}
-      />
+      {showTitle ? (
+        <ListHeader
+          count={rows.length}
+          onNew={() => {
+            dispatch({ overlay: { kind: "new" }, type: "overlay" });
+          }}
+          title={title}
+        />
+      ) : undefined}
       <SearchField
         filterRef={filterRef}
         onSearch={(q) => {

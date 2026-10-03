@@ -93,7 +93,7 @@ test("@desktop keyboard triage walks attention by exact ID and confirms a stop",
   const confirm = page.getByRole("dialog", { name: "Stop Session?" });
   await expect(
     confirm.getByText(
-      /^Project \d+ · (?:Codex|Claude Code) stops\. Queued messages are dropped; you can resume it later\.$/u,
+      /^Project \d+ · (?:Codex|Claude Code) stops\. Queued messages are dropped\. You can resume it later\.$/u,
     ),
   ).toBeVisible();
   expect(await mutations(page)).toEqual([]);

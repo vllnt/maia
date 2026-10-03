@@ -19,15 +19,14 @@ type Phase =
     }
   | { readonly kind: "running"; readonly request: StopRequest };
 
-const refusal = (error: CockpitError) =>
-  `Couldn’t stop (${error.code ?? error.reason}).`;
+const refusal = (_error: CockpitError) => "Couldn’t stop. Try again.";
 
 const stopDetail = (target: string, phase: Phase): string => {
   if (phase.kind === "preparing") return "Checking…";
   const unknown = phase.kind === "ready" && phase.unknown;
   return unknown
-    ? "Not sure the last stop went through. Stop again to retry safely."
-    : `${target} stops. Queued messages are dropped; you can resume it later.`;
+    ? "Not sure it stopped. Stop again."
+    : `${target} stops. Queued messages are dropped. You can resume it later.`;
 };
 
 /**

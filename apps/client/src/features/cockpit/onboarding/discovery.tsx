@@ -156,7 +156,7 @@ function Summary({ view }: { readonly view: DiscoveryView }) {
   const { total } = view.summary;
   return (
     <View gap="$space1">
-      <Note>{`${String(total)} ${total === 1 ? "session" : "sessions"} found`}</Note>
+      <Note>{`${String(total)} ${total === 1 ? "Session" : "Sessions"} found`}</Note>
       {view.sourceErrors.map((error) => (
         <Text
           color="$statusWarningForeground"
@@ -311,7 +311,7 @@ function Discovered({
   if (discovery.status === "failed")
     return (
       <Text color="$errorForeground" fontSize="$meta" role="status">
-        Couldn’t scan.
+        Couldn’t scan this computer. Scan again.
       </Text>
     );
   const { projects } = discovery.value;
@@ -319,7 +319,7 @@ function Discovered({
     <View gap="$space2">
       <Summary view={discovery.value} />
       {projects.length === 0 ? (
-        <Note>No Claude Code or Codex sessions found in the last 30 days.</Note>
+        <Note>No Claude Code or Codex Sessions found in the last 30 days.</Note>
       ) : undefined}
       {projects.map((project) => (
         <ProjectRow
@@ -346,7 +346,7 @@ export function ImportSection({
   return (
     <Section title="Import Sessions">
       <Note>
-        Claude Code and Codex sessions on this computer. Titles stay hidden
+        Claude Code and Codex Sessions on this computer. Titles stay hidden
         until you show them.
       </Note>
       <ScanControls

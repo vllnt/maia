@@ -11,6 +11,7 @@ import { Badge, Button, Heading } from "../../../ui/atoms";
 
 import { CommandLine } from "./command-line";
 import { signInLabel } from "./labels";
+import { nodeHealth } from "./node-health";
 
 export function Section({
   children,
@@ -54,7 +55,7 @@ export function NodeSection({
   return (
     <Section title="This computer">
       <Note>
-        {`${node?.health === "ready" ? "Connected" : "Connecting…"} · ${String(index.projects.size)} ${index.projects.size === 1 ? "Project" : "Projects"} · ${String(index.sessions.size)} ${index.sessions.size === 1 ? "Session" : "Sessions"}`}
+        {`${nodeHealth(node?.health ?? "unknown").label} · ${String(index.projects.size)} ${index.projects.size === 1 ? "Project" : "Projects"} · ${String(index.sessions.size)} ${index.sessions.size === 1 ? "Session" : "Sessions"}`}
       </Note>
     </Section>
   );

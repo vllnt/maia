@@ -78,7 +78,7 @@ const expectAccounts = async (work: Locator) => {
 /** Metadata by default; titles after the explicit toggle and not before. */
 const expectPrivateScan = async (page: Page, work: Locator) => {
   const bring = section(work, "Import Sessions");
-  await expect(bring.getByText("3 sessions found")).toBeVisible();
+  await expect(bring.getByText("3 Sessions found")).toBeVisible();
   await expect(bring.getByText(/Fix the build/u)).toHaveCount(0);
   const [first] = await callsOf(page, "discovery.sessions.list");
   expect(first?.parameters.includeContentFields).toBeUndefined();

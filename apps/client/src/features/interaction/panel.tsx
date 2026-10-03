@@ -135,7 +135,7 @@ function QuestionRecords(props: RecordsProps) {
       {state?.page?.items.length === 0 ? <Text>No questions.</Text> : undefined}
       {(state?.page?.items.length ?? 0) > 0 ? (
         <Text color="$mutedForeground" fontSize="$meta">
-          Answering approves nothing.
+          Answers don’t approve actions.
         </Text>
       ) : undefined}
       <Cards {...props} />

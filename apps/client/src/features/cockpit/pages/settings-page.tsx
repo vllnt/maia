@@ -10,10 +10,9 @@ import { Button, Heading } from "../../../ui/atoms";
 import { ListRow } from "../../../ui/molecules";
 import { SplitTemplate, useDensity } from "../../shell";
 import { CockpitPage } from "../frame";
+import { nodeHealth } from "../onboarding";
 import { ShortcutList } from "../overlays";
 import { useCockpitContext, usePageKeys } from "../provider";
-
-import { nodeHealth } from "./node-health";
 
 const SETTINGS: AppRoute = { name: "settings" };
 const NO_IDS: readonly string[] = [];
@@ -45,7 +44,7 @@ function NodeSection() {
           }}
           variant="secondary"
         >
-          Get started
+          Accounts and import
         </Button>
       </View>
     </View>

@@ -147,7 +147,7 @@ export function WorkspaceScopeBoundary() {
     return (
       <StatusPanel
         actionLabel="Try again"
-        body={state.detail ?? "Can’t reach Maia."}
+        body={state.detail ?? "Try again, or copy the error to report it."}
         {...(state.code === undefined ? {} : { code: state.code })}
         copyError={browserErrorClipboardLayer}
         kind="error"

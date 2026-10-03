@@ -45,10 +45,6 @@ export const useListQuery = (): ListQuery => {
   );
 };
 
-/** "1 Session", "18 Sessions". */
-const sessionCount = (count: number): string =>
-  `${formatCount(count)} ${count === 1 ? "Session" : "Sessions"}`;
-
 /** A list's title row: its name, its count and the New Session action. */
 export function ListHeader({
   count,
@@ -58,28 +54,21 @@ export function ListHeader({
   /** Absent where the page's statistics already give the total. */
   readonly count?: number;
   readonly onNew?: () => void;
-  /** Absent where it would repeat the page title; the count then leads. */
-  readonly title?: string;
+  readonly title: string;
 }) {
   return (
     <View alignItems="center" flexDirection="row" gap="$space3">
-      {title === undefined ? (
-        <Text color="$mutedForeground" flex={1} fontSize="$meta">
-          {count === undefined ? "" : sessionCount(count)}
-        </Text>
-      ) : (
-        <Heading
-          color="$foreground"
-          flex={1}
-          fontSize="$body"
-          fontWeight="600"
-          level={2}
-          numberOfLines={1}
-        >
-          {title}
-        </Heading>
-      )}
-      {count === undefined || title === undefined ? undefined : (
+      <Heading
+        color="$foreground"
+        flex={1}
+        fontSize="$body"
+        fontWeight="600"
+        level={2}
+        numberOfLines={1}
+      >
+        {title}
+      </Heading>
+      {count === undefined ? undefined : (
         <Text color="$mutedForeground" fontSize="$meta">
           {formatCount(count)}
         </Text>
@@ -211,7 +200,7 @@ export function gateFor({
             if (cockpit !== undefined) launchEffect(cockpit.reload);
           },
         }}
-        text="Couldn’t reach Maia."
+        text="Can’t reach Maia."
       />
     );
   return undefined;

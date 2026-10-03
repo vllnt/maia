@@ -6,9 +6,8 @@ import { View } from "@tamagui/core";
 import { ListRow } from "../../../ui/molecules";
 import { ListTemplate } from "../../shell";
 import { CockpitPage } from "../frame";
+import { nodeHealth } from "../onboarding";
 import { useCockpitContext, usePageKeys } from "../provider";
-
-import { nodeHealth } from "./node-health";
 
 const NODES: AppRoute = { name: "nodes" };
 

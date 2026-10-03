@@ -130,7 +130,7 @@ export function AppShell({
             <Title
               accessory={titleAccessory}
               compact={density === "compact"}
-              {...(showTitle ? { title } : {})}
+              {...(showTitle || density === "compact" ? { title } : {})}
             />
           </HeaderSide>
           <View flex={1} />

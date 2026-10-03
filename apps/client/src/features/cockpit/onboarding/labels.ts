@@ -37,7 +37,7 @@ export const adoptabilityText: Record<DiscoveredRow["adoptability"], string> = {
 
 export const projectCounts = (project: ProposedProject): string =>
   [
-    `${String(project.sessionCount)} ${project.sessionCount === 1 ? "session" : "sessions"}`,
+    `${String(project.sessionCount)} ${project.sessionCount === 1 ? "Session" : "Sessions"}`,
     ...(project.counts.live === 0
       ? []
       : [`${String(project.counts.live)} running`]),
