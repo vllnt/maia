@@ -31,8 +31,8 @@ export type IconButtonProps = {
   pressed?: boolean;
   style?: StyleProp<ViewStyle>;
   /**
-   * Shows the label beside the icon while a pointer rests on it or it has
-   * focus, above or below it; the label stays its accessible name.
+   * Shows the label above or below the icon while a pointer rests on it or
+   * it has keyboard focus, until Escape; the label stays its accessible name.
    */
   tooltip?: "above" | "below";
   variant?: IconButtonVariant;
@@ -161,7 +161,7 @@ export function IconButton({
       {...(pressed === undefined ? {} : { pressed })}
       style={style}
     >
-      {({ focused, hovered, pressed: pressing }) => (
+      {({ dismissed, focused, focusVisible, hovered, pressed: pressing }) => (
         <IconButtonFrame
           variant={variant}
           visualState={controlVisualState({
@@ -177,7 +177,7 @@ export function IconButton({
             <Icon color={color} glyph={glyph} size={icon.default} />
           )}
           {children}
-          {tooltip !== undefined && (hovered || focused) ? (
+          {tooltip !== undefined && (hovered || focusVisible) && !dismissed ? (
             <Tooltip label={label} placement={tooltip} />
           ) : undefined}
         </IconButtonFrame>

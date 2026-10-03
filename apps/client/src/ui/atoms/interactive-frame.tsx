@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, useState } from "react";
+import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import {
   type AccessibilityRole,
@@ -11,7 +11,11 @@ import {
 import { interactiveAccessibilityProps } from "./interactive-frame-accessibility";
 
 export type InteractiveFrameState = {
+  /** Escape closed what the control shows on hover or focus, until the next hover or focus. */
+  dismissed: boolean;
   focused: boolean;
+  /** Focus arrived without a press, as from the keyboard (`:focus-visible`). */
+  focusVisible: boolean;
   /** A pointer rests on the control; touch never sets it. */
   hovered: boolean;
   pressed: boolean;
@@ -36,6 +40,53 @@ export type InteractiveFrameProps = {
     | StyleProp<ViewStyle>;
 };
 
+/** Focus, keyboard focus, hover and Escape, with the handlers that track them. */
+function useFrameState(
+  onFocus?: () => void,
+  onHoverIn?: () => void,
+): {
+  readonly handlers: object;
+  readonly state: Omit<InteractiveFrameState, "pressed">;
+} {
+  const [focused, setFocused] = useState(false);
+  const [focusVisible, setFocusVisible] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  // A press that brings focus with it does not count as keyboard focus.
+  const pointing = useRef(false);
+  return {
+    handlers: {
+      onBlur: () => {
+        pointing.current = false;
+        setFocused(false);
+        setFocusVisible(false);
+      },
+      onFocus: () => {
+        setFocused(true);
+        setFocusVisible(!pointing.current);
+        setDismissed(false);
+        onFocus?.();
+      },
+      onHoverIn: () => {
+        setHovered(true);
+        setDismissed(false);
+        onHoverIn?.();
+      },
+      onHoverOut: () => {
+        setHovered(false);
+      },
+      // React Native Web's Pressable takes key events; the native types omit them.
+      onKeyDown: (event: { readonly key: string }) => {
+        if (event.key === "Escape") setDismissed(true);
+      },
+      onPressIn: () => {
+        pointing.current = true;
+      },
+    },
+    state: { dismissed, focused, focusVisible, hovered },
+  };
+}
+
 export function InteractiveFrame({
   children,
   current = false,
@@ -50,38 +101,24 @@ export function InteractiveFrame({
   selected,
   style,
 }: InteractiveFrameProps) {
-  const [focused, setFocused] = useState(false);
-  const [hovered, setHovered] = useState(false);
+  const { handlers, state } = useFrameState(onFocus, onHoverIn);
   return (
     <Pressable
       {...interactiveAccessibilityProps({ disabled, label, role, selected })}
+      {...handlers}
       aria-current={current ? "page" : undefined}
       aria-pressed={pressed}
       aria-selected={role === "tab" ? selected : undefined}
-      onBlur={() => {
-        setFocused(false);
-      }}
-      onFocus={() => {
-        setFocused(true);
-        onFocus?.();
-      }}
-      onHoverIn={() => {
-        setHovered(true);
-        onHoverIn?.();
-      }}
-      onHoverOut={() => {
-        setHovered(false);
-      }}
       onPress={disabled ? undefined : onPress}
       ref={focusRef}
-      style={({ pressed }) => [
+      style={({ pressed: pressing }) => [
         interactionBoundaryLayout,
         typeof style === "function"
-          ? style({ focused, hovered, pressed })
+          ? style({ ...state, pressed: pressing })
           : style,
       ]}
     >
-      {({ pressed }) => children({ focused, hovered, pressed })}
+      {({ pressed: pressing }) => children({ ...state, pressed: pressing })}
     </Pressable>
   );
 }
