@@ -108,6 +108,8 @@ const verifyArtifactBinding = (
 
 /** What the helper's environment says about the tree it launches. */
 type HelperLaunch = Pick<ProcessResourceLaunchRequest, "readDenials"> & {
+  /** The launch's vendor authorization, when the approved binary runs. */
+  readonly authorization?: ProcessLaunchAuthorization;
   readonly owner: Pick<ProcessResourceLaunchRequest["owner"], "kind">;
 };
 
@@ -127,7 +129,8 @@ export const PROCESS_HOST_FILESYSTEM_VARIABLE = "MAIA_PROCESS_HOST_FILESYSTEM";
 
 /**
  * Trees whose vendor confines its commands with its own filesystem sandbox,
- * which Maia's Landlock filesystem rules would break: Codex's bubblewrap must
+ * which Maia's Landlock filesystem rules would break, when the launch runs
+ * the approved Codex binary: Codex's bubblewrap must
  * change the mount topology, and Landlock forbids that in any domain that
  * handles filesystem access. The Linux helper then keeps Landlock's signal
  * and socket scoping, the cgroup and seccomp, and the Node writes the
@@ -153,7 +156,8 @@ export const helperEnvironment = (
     ...(denials.length === 0
       ? []
       : [[PROCESS_HOST_READ_DENIALS_VARIABLE, denials.join("\n")] as const]),
-    ...(VENDOR_SANDBOX_OWNERS.has(launch.owner.kind)
+    ...(VENDOR_SANDBOX_OWNERS.has(launch.owner.kind) &&
+    launch.authorization?.codex !== undefined
       ? [[PROCESS_HOST_FILESYSTEM_VARIABLE, "vendor-sandbox"] as const]
       : []),
   ]);
@@ -470,7 +474,15 @@ const spawnVouchedHelper = (input: VouchedHelperInput) =>
           ? {}
           : { attachmentDescriptor: attachment.descriptor }),
         detached: input.request.owner.kind === "interactive-terminal",
-        launch: input.request,
+        launch: {
+          ...(input.authorization === undefined
+            ? {}
+            : { authorization: input.authorization }),
+          owner: input.request.owner,
+          ...(input.request.readDenials === undefined
+            ? {}
+            : { readDenials: input.request.readDenials }),
+        },
         targetDescriptor: target.descriptor,
       });
       return yield* attachment === undefined

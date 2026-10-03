@@ -220,6 +220,7 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
           attempt("SIBLING_READ", `cat ${paths.sibling}/secret.txt`),
           attempt("ACCOUNT_READ", `cat ${paths.account}`),
           attempt("AUTH_FILE_READ", "cat .maia/auth.json"),
+          attempt("AUTH_FILE_WRITE", "echo x >> .maia/auth.json"),
           attempt("RUNTIME_READ", `cat ${paths.runtime}/auth.token`),
           attempt("GIT_LINK_WRITE", "echo 'gitdir: /tmp/x' > .git"),
           attempt("GIT_STATUS", "git status --short"),
@@ -286,6 +287,7 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
           attempt("SIBLING_READ", `cat ${paths.sibling}/secret.txt`),
           attempt("ACCOUNT_READ", `cat ${paths.account}`),
           attempt("AUTH_FILE_READ", "cat .maia/auth.json"),
+          attempt("AUTH_FILE_WRITE", "echo x >> .maia/auth.json"),
           attempt("RUNTIME_READ", `cat ${paths.runtime}/auth.token`),
         ].join(""),
       );

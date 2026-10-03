@@ -789,7 +789,14 @@ describe("Codex app-server Session conversation", () => {
       ),
     ).toEqual([]);
     const { dependencies, harness } = await setup("happy");
-    const readDenials = ["/run/user/1000/maia/abc", "/home/u/.maia/auth.json"];
+    const realHome = join(harness.root, "real-home");
+    const linkedHome = join(harness.root, "linked-home");
+    await mkdir(realHome);
+    await symlink(realHome, linkedHome);
+    const readDenials = [
+      "/run/user/1000/maia/abc",
+      join(linkedHome, ".maia", "auth.json"),
+    ];
     await Effect.runPromise(
       Effect.scoped(
         openCodexConversation({
@@ -810,7 +817,12 @@ describe("Codex app-server Session conversation", () => {
       );
     expect(filesystem).toContain(`${JSON.stringify(process.execPath)}="read"`);
     expect(filesystem).toContain('"/run/user/1000/maia/abc"="deny"');
-    expect(filesystem).toContain('"/home/u/.maia/auth.json"="deny"');
+    expect(filesystem).toContain(
+      `${JSON.stringify(join(linkedHome, ".maia", "auth.json"))}="deny"`,
+    );
+    expect(filesystem).toContain(
+      `${JSON.stringify(join(await realpath(realHome), ".maia", "auth.json"))}="deny"`,
+    );
   });
 
   it("resumes the recorded thread after a restart", async () => {

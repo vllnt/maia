@@ -795,6 +795,34 @@ static int scenario_vendor_scoped(driver *state, const char *target,
   return expect_clean(state) != 0 ? 1 : finish(state, 0);
 }
 
+/*
+ * The cost of the vendor-sandbox mode, pinned: Landlock no longer keeps the
+ * target out of /sys, so it can raise its own limits; the once-a-second
+ * containment check must then fail the run and remove the tree.
+ */
+static int scenario_vendor_limits(driver *state, const char *target,
+                                  const char *work) {
+  const char *const arguments[] = {"raise-limits"};
+  if (send_launch(state, target, arguments, 1U, work, &roomy) != 0 ||
+      start(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("vendor-limits run");
+  }
+  unsigned int raised = 0U;
+  const char *found = strstr(state->stdout_text, "raised:");
+  if (found == NULL || sscanf(found, "raised:%u", &raised) != 1 ||
+      raised != 3U) {
+    (void)fprintf(stderr, "raised mask %u (1 memory.max, 2 pids.max)\n",
+                  raised);
+    return fail("the vendor-sandbox target could not write its limits");
+  }
+  if (!state->failed || strcmp(state->failure, "containment_lost") != 0) {
+    (void)fprintf(stderr, "failure=%s\n", state->failure);
+    return fail("a raised limit did not fail the run");
+  }
+  return finish(state, 2);
+}
+
 /* The files a read-denial run guards and the denials the Node would pass. */
 static int prepare_read_denial(const char *work, int variant) {
   char path[4200];
@@ -1113,7 +1141,8 @@ int main(int argument_count, char **arguments) {
   const bool vendor_scoped = strcmp(scenario, "vendor-scoped") == 0;
   const bool vendor_invalid = strcmp(scenario, "vendor-invalid") == 0;
   const bool vendor_denials = strcmp(scenario, "vendor-denials") == 0;
-  if (vendor_sandbox || vendor_scoped || vendor_denials) {
+  const bool vendor_limits = strcmp(scenario, "vendor-limits") == 0;
+  if (vendor_sandbox || vendor_scoped || vendor_denials || vendor_limits) {
     (void)setenv("DRIVER_FILESYSTEM", "vendor-sandbox", 1);
   } else if (vendor_invalid) {
     (void)setenv("DRIVER_FILESYSTEM", "none", 1);
@@ -1159,6 +1188,8 @@ int main(int argument_count, char **arguments) {
                               "read_denial_shared_ancestor");
   } else if (vendor_scoped) {
     result = scenario_vendor_scoped(state, target, work);
+  } else if (vendor_limits) {
+    result = scenario_vendor_limits(state, target, work);
   } else if (vendor_invalid || vendor_denials) {
     result = scenario_refused(state, target, work, "filesystem_mode_invalid");
   } else if (strcmp(scenario, "neighbors") == 0) {

@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 
 import type { Connection, FailureDetail } from "@maiaos/protocol";
 import {
@@ -773,12 +774,10 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
 const workerProfile = (
   input: OpenInput,
   executable: string,
+  denials: readonly string[],
 ): CodexWorkerProfile => {
   const platform = input.dependencies.platform ?? process.platform;
-  const sandbox = {
-    denials: input.dependencies.readDenials ?? [],
-    reads: codexProgramReads(executable, platform),
-  };
+  const sandbox = { denials, reads: codexProgramReads(executable, platform) };
   return input.activation.access === "write"
     ? {
         access: "write",
@@ -858,11 +857,44 @@ const acquireSessionFiles = (
     ? acquireWorkerFiles(fileSystem, profile.grants)
     : Effect.void;
 
+/**
+ * Where a path lies: its deepest existing ancestor with links resolved,
+ * then the part that does not exist yet.
+ */
+const realLocation = (
+  fileSystem: FileSystem.FileSystem,
+  path: string,
+): Effect.Effect<string> =>
+  fileSystem
+    .realPath(path)
+    .pipe(
+      Effect.catch(() =>
+        dirname(path) === path
+          ? Effect.succeed(path)
+          : realLocation(fileSystem, dirname(path)).pipe(
+              Effect.map((parent) => join(parent, basename(path))),
+            ),
+      ),
+    );
+
+/**
+ * The read denials as named and where they lie, so a link in either
+ * path (macOS's `/var`, a linked home folder or auth file) cannot route a
+ * read around Codex's `deny` entry.
+ */
+const profileDenials = (input: OpenInput) =>
+  Effect.forEach(input.dependencies.readDenials ?? [], (path) =>
+    realLocation(input.dependencies.fileSystem, path).pipe(
+      Effect.map((real) => (real === path ? [path] : [path, real])),
+    ),
+  ).pipe(Effect.map((paths) => [...new Set(paths.flat())]));
+
 const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
   input: OpenInput,
 ) {
   const { connection, gateway } = yield* requireCodexConnection(input);
   const resolved = yield* input.dependencies.resolveExecutable();
+  const denials = yield* profileDenials(input);
   const leasedPorts = yield* input.dependencies.leasedPorts?.(
     input.activation.sessionId,
   ) ?? Effect.succeed([]);
@@ -873,7 +905,7 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
     connection,
     ...(gateway === undefined ? {} : { gateway }),
     leasedPorts,
-    profile: workerProfile(input, resolved.executable),
+    profile: workerProfile(input, resolved.executable, denials),
   };
 });
 

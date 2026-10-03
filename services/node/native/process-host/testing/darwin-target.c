@@ -611,6 +611,30 @@ static int breakout(const char *socket_name) {
   return wait_for_stop();
 }
 /*
+ * A target with its own filesystem sandbox can write its limits; the helper
+ * must notice within a second and fail the run. Prints which writes landed.
+ */
+static int raise_limits(void) {
+  char tree[4300];
+  char parent[4300];
+  char path[4500];
+  if (tree_and_parent(tree, parent) != 0) {
+    return 40;
+  }
+  unsigned int raised = 0U;
+  (void)snprintf(path, sizeof(path), "%s/memory.max", tree);
+  raised |= write_quietly(path, "max") == 0 ? 1U : 0U;
+  (void)snprintf(path, sizeof(path), "%s/pids.max", tree);
+  raised |= write_quietly(path, "max") == 0 ? 2U : 0U;
+  char output[64];
+  const int size = snprintf(output, sizeof(output), "raised:%u\n", raised);
+  if (size <= 0 || write(STDOUT_FILENO, output, (size_t)size) != size) {
+    return 42;
+  }
+  return wait_for_stop();
+}
+
+/*
  * The part of the breakout a target with its own filesystem sandbox must
  * still fail: Landlock scoping and seccomp, without the filesystem rules.
  */
@@ -685,6 +709,9 @@ int main(int argument_count, char **arguments) {
   }
   if (strcmp(arguments[1], "scoped") == 0 && argument_count == 3) {
     return scoped(arguments[2]);
+  }
+  if (strcmp(arguments[1], "raise-limits") == 0) {
+    return raise_limits();
   }
   if (strcmp(arguments[1], "read-denial") == 0 && argument_count == 7) {
     return read_denial(arguments[2], arguments[3], arguments[4], arguments[5],

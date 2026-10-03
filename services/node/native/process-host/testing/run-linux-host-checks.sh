@@ -48,7 +48,7 @@ if ((abi >= 6)); then
     malformed helper-death replaced exec-failed breakout read-denial
     read-denial-invalid read-denial-unnormalized read-denial-shared neighbors
     input-closed threads no-delegation bubblewrap-refused vendor-sandbox
-    vendor-scoped vendor-invalid vendor-denials)
+    vendor-scoped vendor-limits vendor-invalid vendor-denials)
 else
   echo "Landlock ABI $abi: checking that the helper refuses to launch (lifecycle scenarios need Linux 6.12 or later)"
   scenarios=(landlock-refused)

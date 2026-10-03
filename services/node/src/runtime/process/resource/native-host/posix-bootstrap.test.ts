@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { ProcessLaunchAuthorization } from "../contract/index.js";
+
 import {
   helperEnvironment,
   PROCESS_HOST_FILESYSTEM_VARIABLE,
@@ -8,7 +10,13 @@ import {
 
 const denials = ["/run/user/1000/maia/abc", "/home/u/.maia/auth.json"];
 const claude = { owner: { kind: "claude-code-session" as const } };
-const codex = { owner: { kind: "codex-session" as const } };
+const codexAuthorization = {
+  codex: {} as NonNullable<ProcessLaunchAuthorization["codex"]>,
+};
+const codex = {
+  authorization: codexAuthorization,
+  owner: { kind: "codex-session" as const },
+};
 
 describe("helper environment", () => {
   it("hands a Linux helper its read denials, one path per line, and nothing else", () => {
@@ -29,7 +37,7 @@ describe("helper environment", () => {
     });
   });
 
-  it("tells a Linux helper that a Codex tree runs its own filesystem sandbox", () => {
+  it("tells a Linux helper that the approved Codex binary's tree runs its own filesystem sandbox", () => {
     expect(PROCESS_HOST_FILESYSTEM_VARIABLE).toBe(
       "MAIA_PROCESS_HOST_FILESYSTEM",
     );
@@ -43,7 +51,13 @@ describe("helper environment", () => {
     expect(
       helperEnvironment(
         { targetTriple: "linux-x64" },
-        { owner: { kind: "codex-probe" } },
+        { authorization: codexAuthorization, owner: { kind: "codex-probe" } },
+      ),
+    ).toEqual({});
+    expect(
+      helperEnvironment(
+        { targetTriple: "linux-x64" },
+        { owner: { kind: "codex-session" } },
       ),
     ).toEqual({});
   });

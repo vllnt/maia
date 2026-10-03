@@ -41,9 +41,9 @@
  * The cgroup files belong to the user the target runs as, so the target is
  * confined before it runs: no new privileges; a Landlock domain that denies
  * every write under /sys (its limits, cgroup.procs, sibling cgroups) and any
- * signal or abstract socket outside its own tree (for a target that runs its
- * own filesystem sandbox, only the signal and socket scoping); and a seccomp
- * filter that
+ * signal or abstract socket outside its own tree, or for a target that runs
+ * its own filesystem sandbox the signal and socket scoping alone; and a
+ * seccomp filter that
  * refuses clone3 (CLONE_INTO_CGROUP would place a child in another cgroup)
  * and resource or scheduling changes to any other process (prlimit would let
  * it kill the helper). The helper is not dumpable, so the target cannot open
@@ -782,8 +782,10 @@ static void maia_kill_tree(maia_host *host) {
 }
 
 /*
- * Confinement keeps the tree from changing its limits or leaving its cgroup;
- * this check proves it still holds. The leader stays a child of the helper
+ * Confinement keeps the tree from changing its limits or leaving its cgroup,
+ * except a tree that runs its own filesystem sandbox, which Landlock does not
+ * keep out of /sys; this check proves the limits and the leader's cgroup
+ * still hold. The leader stays a child of the helper
  * until the helper reaps it, so its /proc entry cannot belong to another
  * process.
  */
@@ -1024,7 +1026,7 @@ static int maia_grant_top_level_writes(int ruleset, __u64 rights) {
 /* --- read denials -------------------------------------------------------- */
 
 /*
- * A Codex or Claude Code worker must not read the Node's runtime directory
+ * A Claude Code worker must not read the Node's runtime directory
  * (its connection descriptor and the operator's bearer) or the Maia auth
  * file. The Node names them, one absolute path per line, in the helper's
  * only environment variable. Landlock grants by inclusion, so the helper
