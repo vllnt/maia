@@ -98,7 +98,11 @@ also points at a canary build.
   Linux 6.12 or later, and it bounds the tree, not the user. Both are source
   candidates. A Windows Job Object helper exists in source but is unqualified:
   Windows is unsupported in v1 and fails with `platform_unsupported`. A host
-  without qualified process authority fails closed.
+  without qualified process authority fails closed. A vendor launch permit
+  records where its host keeps the tree (the macOS process group, the Linux
+  tree cgroups' parent), and after a crash the restarted Node frees the
+  vendor only once that record proves the tree ended
+  ([D-098](../../docs/decisions.md#d-098)).
 - **Mutations.** Every mutation checks a revision or command ID and returns a
   receipt; replaying a command ID returns the first result instead of acting
   twice. Project and container metadata, agent permissions, integration plans

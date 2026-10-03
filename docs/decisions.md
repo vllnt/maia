@@ -11,7 +11,7 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025, D-075, D-084, D-090, D-097); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
+accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041, D-087); home,
 release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
@@ -2197,7 +2197,8 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Links:** [vendor executors](./maia-swarm/external-executors.md#stop-resume-and-wait),
   [Codex executor](./maia-swarm/external-executors.md#codex-executor),
   [CLI reference](./reference/cli.md), [roadmap S3](../ROADMAP.md),
-  [D-060](#d-060), [D-084](#d-084).
+  [D-060](#d-060), [D-084](#d-084); crash recovery amended by
+  [D-098](#d-098).
 
 ## D-092 Session lists stay within the worker credential's Project (2026-10-03) — status: accepted
 
@@ -2275,3 +2276,55 @@ coordinator`, and the Node admits the coordinator tool operations and
   live-full or otherwise excluded.
 - **Links:** [account selection](./maia-swarm/external-executors.md#account-selection),
   [D-021](#d-021).
+
+<a id="d-098"></a>
+
+## D-098 A crash frees a vendor only when the recorded tree is proven gone (2026-10-03) — status: accepted
+
+- **Decision:** amends D-090's crash recovery. A started launch permit
+  records, with `started` and before START, where its process host keeps the
+  tree (migration 57): the macOS host's process group, which the host leads
+  and spawns its target into, or the cgroup parent beside which the Linux
+  host creates its `maia-tree-*` cgroups. The bootstrap of the host in use
+  writes it; a host that can say nothing (Windows, a terminal) records
+  nothing. A restarted Node settles such a permit as failed once the record
+  proves the tree ended: the macOS group is empty (`kill(-group, 0)` returns
+  `ESRCH`), or every Linux tree cgroup under the parent is gone or reports
+  `populated 0`. It checks every 100 ms for up to the host's grace after its
+  own start (5 seconds on macOS, 8 on Linux); a survivor, a check that
+  cannot decide or a missing or malformed record keeps the permit
+  `cleanup_unknown`. The macOS host also notices its Node's death by its
+  parent changing, not only by its control pipe closing; it then ends the
+  tree (SIGTERM, 1 second, then SIGKILL, repeated each second) and exits
+  only once it proves the tree ended, so a host that cannot prove it stays
+  alive, and its group with it.
+- **Why:** after D-090 one SIGKILL of the Node mid-turn left Codex fenced on
+  macOS until a person removed and re-approved it, although the host
+  survives its Node and ends the tree, because the restarted Node kept
+  nothing it could check. Settling by platform also trusted Linux and
+  Windows without evidence from the host actually in use.
+- **Rejected:** recording pids with start times (macOS gives TypeScript no
+  process start time without a new native probe, and a list misses members
+  that appear later, whereas the kernel keeps a group alive while any member
+  lives and never hands its ID to a new process); a kqueue parent watch
+  (a parent change is as decisive and needs no new descriptor; detection
+  takes up to 100 ms); killing a survivor from the restarted Node (it owns
+  no tree from before the crash); a host protocol change (the bootstrap
+  already knows the host and its cgroup).
+- **Consequences:** on macOS a Node killed mid-turn frees Codex at the next
+  start once its host ends the tree, usually at once. A group whose ID came
+  back to a new process, or another Node's live tree under the same Linux
+  cgroup parent, keeps the permit fenced (safe, not free). The proof covers
+  the macOS group: in the cooperative tier a descendant that left the group
+  is ended by a host that tracked it, but if the host and target both die
+  abnormally (for example a person kills both), such a descendant escapes
+  the check, as it escapes the cooperative tier's normal cleanup. A host
+  whose Node died and whose tree it cannot prove ended keeps running until a
+  person ends it; `integration status` then asks for both the vendor process
+  and the Maia process host to be ended before `remove`, `plan` and `apply`.
+  Windows and permits started by an older Node stay fenced after a crash.
+  The Linux check rests on the hosts' source and fixture tests; no run has
+  killed a Linux Node.
+- **Links:** [D-090](#d-090),
+  [vendor executors](./maia-swarm/external-executors.md#stop-resume-and-wait),
+  [roadmap S3](../ROADMAP.md).

@@ -400,30 +400,35 @@ cannot launch, such as a vendor binary nobody approved, with the command that
 fixes it, before it records anything.
 
 After a crash the Node settles what the previous process left
-([decision](../decisions.md#d-090)). One Node runs per profile: it holds the
-profile's instance lock before recovery starts. A running turn becomes
-`outcome-unknown` and its Session recovers. A dispatching launch permit
-never reached START, so its process never ran, and it settles as failed. A
-started permit's tree ended only if something ended it. A process host that
-outlives the Node ends its tree when the Node's control pipe closes, but the
-host may have died too:
+([decision](../decisions.md#d-090), [amended](../decisions.md#d-098)). One
+Node runs per profile: it holds the profile's instance lock before recovery
+starts. A running turn becomes `outcome-unknown` and its Session recovers. A
+dispatching launch permit never reached START, so its process never ran, and
+it settles as failed. A started permit's tree ended only if something ended
+it, so the permit records, before START, where its host keeps the tree, and
+recovery checks that record:
 
-- On Linux the target dies with its host (a parent-death signal), and on
-  Windows the job ends the whole tree. Startup waits up to 8 seconds after
-  it began for the previous host's grace and cleanup, then settles started
-  permits as failed, and the integration authorization stays active. On
-  Linux, processes the target started can outlive a dead host in their
-  cgroup. Both rest on the hosts' source; no run has yet killed a host on
-  Linux or Windows.
-- On macOS nothing ends the tree of a host that died, so startup fences the
-  authorization as `cleanup_unknown`, and Sessions on that vendor fail until
-  a person acts.
+- On macOS the host leads a process group and spawns its target into it. It
+  ends the tree when its Node dies, noticed by its parent changing or its
+  control pipe closing, and exits only once it proves the tree ended; a host
+  that cannot prove it stays. Recovery settles the permit as failed once the
+  group is empty, checking for up to 5 seconds after the Node started.
+- On Linux the host creates each tree's cgroup beside its own, and a reaper
+  kills that cgroup if the host dies. Recovery settles the permit as failed
+  once every such cgroup is gone or unpopulated, for up to 8 seconds. This
+  rests on the host's source and fixture tests; no run has killed a Linux
+  Node.
+- A survivor, a check that cannot decide, or a permit with no record (on
+  Windows, or started by an older Node) fences the authorization as
+  `cleanup_unknown`, and Sessions on that vendor fail until a person acts.
 
-To recover from `cleanup_unknown`, a person checks for a leftover vendor
-process from before the crash (for example with `ps`), ends it, and runs
-`maia integration <codex|claude-code> remove`: the authorization becomes
-revoked, and `plan` and `apply` work again. `remove` ends only trees the
-running Node owns, never one from before the crash. A launch whose START
+A descendant that left the macOS group is ended by a host that tracked it,
+but escapes the check if the host and its target both died abnormally. To
+recover from `cleanup_unknown`, a person checks for a leftover vendor process
+or `maia-process-host` from before the crash (for example with `ps`), ends
+it, and runs `maia integration <codex|claude-code> remove`: the authorization
+becomes revoked, and `plan` and `apply` work again. `remove` ends only trees
+the running Node owns, never one from before the crash. A launch whose START
 arrives after its 15-second permit window fails that launch alone,
 retryably, with a reason that names the cause.
 
