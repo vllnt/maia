@@ -55,10 +55,11 @@ function AnswerControls({ answer, disabled, item, onChange, onSubmit }: Props) {
               onPress={() => {
                 onChange(toggleOption(answer, option.optionId));
               }}
+              pressed={answer.optionIds.includes(option.optionId)}
               variant={
                 answer.optionIds.includes(option.optionId)
-                  ? "secondary"
-                  : "ghost"
+                  ? "primary"
+                  : "secondary"
               }
             >
               {option.label}
@@ -114,9 +115,16 @@ export function InteractionCard(props: Props) {
           {`Your answer: ${recordedAnswer(item)}`}
         </Text>
       )}
-      <Button disabled={disabled} onPress={onRead} variant="ghost">
-        Reload
-      </Button>
+      <View alignItems="flex-start">
+        <Button
+          disabled={disabled}
+          onPress={onRead}
+          size="compact"
+          variant="ghost"
+        >
+          Reload
+        </Button>
+      </View>
     </View>
   );
 }
