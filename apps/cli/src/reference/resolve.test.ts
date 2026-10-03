@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import { Effect } from "effect";
@@ -6,6 +9,8 @@ import { Effect } from "effect";
 import type { CliDependencies, CliIo } from "../index.js";
 import { makeTestCli } from "../testing/cli.js";
 import { type ScriptedAnswer, scriptedCall } from "../testing/scripted-node.js";
+
+import { workingFolder } from "./resolve.js";
 
 type Answer = ScriptedAnswer;
 
@@ -126,7 +131,7 @@ void test("a name or prefix resolves through the Node and the leaf sends the exa
   ]);
 });
 
-void test("a tagged ID skips resolution; a tagged prefix does not", async () => {
+void test("only a full ID skips resolution; a tagged prefix or tagged name goes to the Node", async () => {
   const seen: unknown[] = [];
   const shown: string[] = [];
   const call = callAnswering(() => resolved("session_full"), seen);
@@ -139,11 +144,16 @@ void test("a tagged ID skips resolution; a tagged prefix does not", async () => 
     call,
     ...showing(shown),
   });
+  await run(["--json", "session", "show", "session_notes"], {
+    call,
+    ...showing(shown),
+  });
   assert.equal(exact.code, 0);
   assert.equal(JSON.parse(exact.stdout).resolved, undefined);
-  assert.deepEqual(shown, [full, "session_full"]);
+  assert.deepEqual(shown, [full, "session_full", "session_full"]);
   assert.deepEqual(seen, [
     ["reference.resolve", { kind: "session", reference: "session_3fa9" }],
+    ["reference.resolve", { kind: "session", reference: "session_notes" }],
   ]);
 });
 
@@ -310,4 +320,167 @@ void test("an unknown or repeated option is a usage error before any request", a
     [64, 64],
   );
   assert.deepEqual(seen, []);
+});
+
+const listing = (listed: unknown[]) =>
+  ({
+    listSessions: (input: unknown) => {
+      listed.push(input);
+      return Effect.succeed({
+        ok: true as const,
+        value: { items: [], method: "session.list" as const },
+      });
+    },
+  }) as Partial<CliDependencies>;
+
+void test("an inline --option=value reference is resolved and rewritten in place", async () => {
+  const seen: unknown[] = [];
+  const listed: unknown[] = [];
+  const result = await run(["--json", "session", "list", "--project=maiaos"], {
+    call: callAnswering(() => resolved("project_1", { label: "maiaos" }), seen),
+    ...listing(listed),
+  });
+  assert.equal(result.code, 0);
+  assert.deepEqual(seen, [
+    ["reference.resolve", { kind: "project", reference: "maiaos" }],
+  ]);
+  assert.match(JSON.stringify(listed), /"projectId":"project_1"/u);
+});
+
+void test("a defaulted scope narrows a later name and goes before --", async () => {
+  const seen: unknown[] = [];
+  const listed: unknown[] = [];
+  const result = await run(
+    ["--json", "session", "interaction", "list", "--session", "build"],
+    {
+      call: callAnswering(
+        (parameters) =>
+          parameters.kind === "project"
+            ? resolved("project_1", { match: "path" })
+            : resolved("session_full"),
+        seen,
+      ),
+      listInteractions: (input: unknown) => {
+        listed.push(input);
+        return Effect.succeed({
+          ok: true as const,
+          value: {
+            items: [],
+            method: "interaction.list" as const,
+            projectId: "project_1",
+            sessionId: "session_full",
+          },
+        });
+      },
+    },
+    { cwd: "/src/app" },
+  );
+  assert.equal(result.code, 0);
+  assert.deepEqual(seen, [
+    ["reference.resolve", { kind: "project", path: "/src/app" }],
+    [
+      "reference.resolve",
+      { kind: "session", projectId: "project_1", reference: "build" },
+    ],
+  ]);
+});
+
+void test("repeated positionals resolve once each, a repeated reference costs one request", async () => {
+  const seen: unknown[] = [];
+  const observed: unknown[] = [];
+  const result = await run(
+    ["--json", "session", "observe", "build", "docs", "build"],
+    {
+      call: callAnswering(
+        (parameters) =>
+          resolved(
+            parameters.reference === "build" ? "session_1" : "session_2",
+          ),
+        seen,
+      ),
+      observeSessions: (input: unknown) => {
+        observed.push(input);
+        return Effect.die(new Error("stop here"));
+      },
+    },
+  );
+  assert.notEqual(result.code, 0);
+  assert.deepEqual(seen, [
+    ["reference.resolve", { kind: "session", reference: "build" }],
+    ["reference.resolve", { kind: "session", reference: "docs" }],
+  ]);
+  assert.match(
+    JSON.stringify(observed),
+    /"sessionIds":\["session_1","session_2","session_1"\]/u,
+  );
+});
+
+void test("a compare-and-set guard is never resolved and an extra positional is not a reference", async () => {
+  const seen: unknown[] = [];
+  const call = callAnswering(() => resolved("session_full"), seen);
+  await run(
+    [
+      "--json",
+      "workspace",
+      "select",
+      "main",
+      "--project",
+      `project_${"d".repeat(32)}`,
+      "--repository",
+      "repository_1",
+      "--expected-active-workspace-id",
+      "previous",
+      "--expected-active-context-revision",
+      "1",
+      "--expected-workspace-revision",
+      "1",
+      "--expected-context-revision",
+      "1",
+    ],
+    { call, selectWorkspace: () => Effect.die(new Error("stop here")) },
+  );
+  await run(["--json", "session", "show", "a", "b"], { call, ...showing([]) });
+  assert.deepEqual(seen, [
+    [
+      "reference.resolve",
+      {
+        kind: "workspace",
+        projectId: `project_${"d".repeat(32)}`,
+        reference: "main",
+      },
+    ],
+    ["reference.resolve", { kind: "session", reference: "a" }],
+  ]);
+});
+
+void test("an answer of another kind is refused and labels are made terminal-safe", async () => {
+  const foreign = await run(["session", "show", "x"], {
+    call: callAnswering(() => resolved("project_1"), []),
+    ...showing([]),
+  });
+  const shown: string[] = [];
+  const unsafe = await run(["session", "show", "x"], {
+    call: callAnswering(
+      () => resolved("session_full", { label: "evil\u001B]0;title" }),
+      [],
+    ),
+    ...showing(shown),
+  });
+  assert.equal(foreign.code, 70);
+  assert.match(foreign.stderr, /another kind of resource/u);
+  assert.equal(unsafe.code, 0);
+  assert.equal(unsafe.stderr.includes("\u001B"), false);
+});
+
+void test("the working folder is none once it no longer exists", () => {
+  const before = process.cwd();
+  const gone = mkdtempSync(join(tmpdir(), "maia-cwd-"));
+  try {
+    process.chdir(gone);
+    rmSync(gone, { recursive: true });
+    assert.equal(workingFolder(), undefined);
+    assert.equal(workingFolder("/given"), "/given");
+  } finally {
+    process.chdir(before);
+  }
 });

@@ -1,5 +1,6 @@
 export {
   argumentsAreBounded,
+  type ArgumentToken,
   CliArgumentError,
   missingArgument,
   parseArguments,
@@ -14,6 +15,7 @@ export {
   readRevisionOption,
   requireNoArguments,
   requirePositionals,
+  tokenizeArguments,
   unknownCommand,
 } from "./arguments.js";
 export {

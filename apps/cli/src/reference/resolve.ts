@@ -7,12 +7,15 @@ import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 
 import {
+  type ArgumentToken,
+  cell,
   CliArgumentError,
   type CliResolution,
   type CliServices,
   type CommandContext,
   parseOptions,
   reportError,
+  tokenizeArguments,
 } from "../command-line/index.js";
 import { parseUsage, type TreeArgument } from "../command-tree/index.js";
 import type { CliNodeCall } from "../local-node/index.js";
@@ -31,7 +34,7 @@ export type ResolvedArguments =
       readonly tokens: readonly string[];
     };
 
-/** The Node refused a resolution; the CLI already reported its error. */
+/** The Node refused a resolution, or answered another resource; the CLI reports it. */
 class ReferenceRefused extends Data.TaggedError("ReferenceRefused")<{
   readonly error: ProtocolError;
 }> {}
@@ -44,6 +47,14 @@ const NOUNS: Readonly<Record<Kind, string>> = {
   workspace: "Workspace",
 };
 const PLACEHOLDER = /^<(?:[a-z]+-)*?([a-z]+)(?:-id)?>$/u;
+/** The most distinct references one command resolves. */
+const MAX_REFERENCES = 32;
+/** The scope options a command defaults and the flag that widens one. */
+const SCOPE_NAMES: ReadonlySet<string> = new Set([
+  "--all",
+  "--project",
+  "--workspace",
+]);
 
 const isKind = (value: string): value is Kind => Object.hasOwn(NOUNS, value);
 
@@ -53,119 +64,153 @@ const kindOf = (placeholder: string | undefined): Kind | undefined => {
   return isKind(word) ? word : undefined;
 };
 
-/**
- * A value tagged with its kind is an ID the Node checks itself, except a
- * tagged prefix (4 to 31 hexadecimal digits): a full ID needs no
- * resolution and works under a Session credential.
- */
+/** A full ID needs no resolution and works under a Session credential. */
 const isExactId = (kind: Kind, value: string): boolean =>
-  value.startsWith(`${kind}_`) &&
-  !/^[0-9a-f]{4,31}$/u.test(value.slice(kind.length + 1));
+  new RegExp(`^${kind}_[0-9a-f]{32}$`, "u").test(value);
 
 type Target = {
   readonly argument: string;
   readonly index: number;
+  /** Written `--name=value`: the value follows `=` in its token. */
+  readonly inline: boolean;
   readonly kind: Kind;
-};
-
-type Walk = {
-  readonly given: ReadonlySet<string>;
-  readonly pending?: string;
-  readonly position: number;
-  readonly targets: readonly Target[];
+  readonly reference: string;
 };
 
 type Grammar = {
+  /** Every value option; a compare-and-set `--expected-*` guard names no kind. */
   readonly options: ReadonlyMap<string, Kind | undefined>;
   readonly positionals: readonly TreeArgument[];
-};
-
-/** A value option's value: a target when it names a resource kind. */
-const stepValue = (
-  grammar: Grammar,
-  { pending = "", ...walk }: Walk,
-  index: number,
-): Walk => {
-  const kind = grammar.options.get(pending);
-  return kind === undefined
-    ? walk
-    : {
-        ...walk,
-        targets: [...walk.targets, { argument: pending, index, kind }],
-      };
-};
-
-/** A positional: a target when its usage slot names a resource kind. */
-const stepPositional = (grammar: Grammar, walk: Walk, index: number): Walk => {
-  const { positionals } = grammar;
-  const slot = positionals[Math.min(walk.position, positionals.length - 1)];
-  const kind = kindOf(slot?.name);
-  return {
-    ...walk,
-    position: walk.position + 1,
-    targets:
-      slot === undefined || kind === undefined
-        ? walk.targets
-        : [...walk.targets, { argument: slot.name, index, kind }],
-  };
-};
-
-const step = (
-  grammar: Grammar,
-  walk: Walk,
-  [token, index]: readonly [string, number],
-): Walk => {
-  if (walk.pending !== undefined) return stepValue(grammar, walk, index);
-  if (!token.startsWith("--")) return stepPositional(grammar, walk, index);
-  const given = new Set([...walk.given, token.split("=")[0] ?? token]);
-  return grammar.options.has(token)
-    ? { ...walk, given, pending: token }
-    : { ...walk, given };
 };
 
 const grammarOf = (arguments_: readonly TreeArgument[]): Grammar => ({
   options: new Map(
     arguments_.flatMap((argument) =>
       argument.name.startsWith("--") && argument.value !== undefined
-        ? [[argument.name, kindOf(argument.value)] as const]
+        ? [
+            [
+              argument.name,
+              argument.name.startsWith("--expected-")
+                ? undefined
+                : kindOf(argument.value),
+            ] as const,
+          ]
         : [],
     ),
   ),
   positionals: arguments_.filter((argument) => argument.name.startsWith("<")),
 });
 
-/**
- * Where each reference sits among the tokens, and the options present. An
- * unknown, repeated or valueless option is a usage error before any request.
- */
-const locateTargets = (
-  arguments_: readonly TreeArgument[],
-  tokens: readonly string[],
-): Walk => {
-  const grammar = grammarOf(arguments_);
-  const end = tokens.indexOf("--");
-  const head = tokens.slice(0, end === -1 ? tokens.length : end);
-  parseOptions(
-    head,
-    new Set(grammar.options.keys()),
-    new Set(
-      arguments_.flatMap((argument) =>
-        argument.name.startsWith("--") && argument.value === undefined
-          ? [argument.name]
-          : [],
-      ),
-    ),
-  );
-  return head
-    .map((token, index) => [token, index] as const)
-    .reduce<Walk>((walk, entry) => step(grammar, walk, entry), {
-      given: new Set(),
-      position: 0,
-      targets: [],
-    });
+/** The usage slot of the n-th positional; past the last slot, a repeated last slot. */
+const slotOf = (grammar: Grammar, position: number) => {
+  const { positionals } = grammar;
+  const last = positionals.at(-1);
+  return positionals[position] ?? (last?.repeated === true ? last : undefined);
 };
 
-/** A required scope option missing from the command, alone or as one of a group. */
+const valueOf = (token: string, inline: boolean): string =>
+  inline ? token.slice(token.indexOf("=") + 1) : token;
+
+type Placed = Exclude<ArgumentToken, { readonly kind: "flag" }>;
+
+type Located = {
+  readonly argument: string;
+  readonly index: number;
+  readonly inline: boolean;
+  readonly kind?: Kind;
+};
+
+/** Where one non-flag token belongs: a value option, or its positional slot. */
+const placeOf = (grammar: Grammar, role: Placed, position: number): Located => {
+  if (role.kind === "value") {
+    const kind = grammar.options.get(role.name);
+    return {
+      argument: role.name,
+      index: role.index,
+      inline: role.inline,
+      ...(kind === undefined ? {} : { kind }),
+    };
+  }
+  const slot = slotOf(grammar, position);
+  const kind = kindOf(slot?.name);
+  return {
+    argument: slot?.name ?? "",
+    index: role.index,
+    inline: false,
+    ...(kind === undefined ? {} : { kind }),
+  };
+};
+
+/** The resource references among the tokens, each with where it sits. */
+const targetsOf = (
+  grammar: Grammar,
+  tokens: readonly string[],
+  roles: readonly ArgumentToken[],
+): readonly Target[] => {
+  const kept = roles.filter((role): role is Placed => role.kind !== "flag");
+  const positionals: readonly Placed[] = kept.filter(
+    (role) => role.kind === "positional",
+  );
+  return kept.flatMap((role) => {
+    const place = placeOf(grammar, role, positionals.indexOf(role));
+    const { inline, kind } = place;
+    return kind === undefined
+      ? []
+      : [
+          {
+            ...place,
+            kind,
+            reference: valueOf(tokens[role.index] ?? "", inline),
+          },
+        ];
+  });
+};
+
+const flagsOf = (arguments_: readonly TreeArgument[]): ReadonlySet<string> =>
+  new Set(
+    arguments_.flatMap((argument) =>
+      argument.name.startsWith("--") && argument.value === undefined
+        ? [argument.name]
+        : [],
+    ),
+  );
+
+/**
+ * The options present and the references to resolve. An unknown, repeated or
+ * valueless option is a usage error before any request.
+ */
+const locate = (
+  arguments_: readonly TreeArgument[],
+  tokens: readonly string[],
+) =>
+  Effect.try({
+    catch: (error) =>
+      error instanceof CliArgumentError
+        ? error
+        : new CliArgumentError("The command arguments are invalid."),
+    try: () => {
+      const grammar = grammarOf(arguments_);
+      const valueOptions = new Set(grammar.options.keys());
+      const end = tokens.indexOf("--");
+      parseOptions(
+        end === -1 ? tokens : tokens.slice(0, end),
+        valueOptions,
+        flagsOf(arguments_),
+      );
+      const roles = tokenizeArguments(tokens, valueOptions);
+      return {
+        given: new Set(
+          roles.flatMap((role) => ("name" in role ? [role.name] : [])),
+        ),
+        targets: targetsOf(grammar, tokens, roles),
+      };
+    },
+  });
+
+/**
+ * A required scope option missing from the command: its required group
+ * (alternatives that are themselves required) has no member present.
+ */
 const missingScope = (
   arguments_: readonly TreeArgument[],
   given: ReadonlySet<string>,
@@ -179,9 +224,15 @@ const missingScope = (
   const group =
     scope.oneOf === undefined
       ? [scope]
-      : arguments_.filter((argument) => argument.oneOf === scope.oneOf);
+      : arguments_.filter(
+          (argument) =>
+            argument.oneOf === scope.oneOf && argument.required === true,
+        );
   return group.some((argument) => given.has(argument.name)) ? undefined : group;
 };
+
+const labelled = (id: string, label: string | undefined): string =>
+  label === undefined ? id : `${id} (${cell(label)})`;
 
 const ambiguous = (
   argument: string,
@@ -189,25 +240,35 @@ const ambiguous = (
   result: Ambiguous,
 ): CliArgumentError =>
   new CliArgumentError(
-    `${reference === undefined ? `The default ${argument}` : `'${reference}'`} matches ${String(result.candidates.length)} ${NOUNS[result.kind]}s: ${result.candidates
-      .map((candidate) =>
-        candidate.label === undefined
-          ? candidate.id
-          : `${candidate.id} (${candidate.label})`,
-      )
+    `${reference === undefined ? `The default ${argument}` : `'${cell(reference)}'`} matches ${String(result.candidates.length)} ${NOUNS[result.kind]}s: ${result.candidates
+      .map((candidate) => labelled(candidate.id, candidate.label))
       .join(", ")}. Pass ${argument} with a full ID.`,
   );
 
-/** One Node read. */
+const foreignAnswer = () =>
+  new ReferenceRefused({
+    error: {
+      code: "internal_error",
+      message: "The Node resolved a reference to another kind of resource.",
+      retryable: false,
+    },
+  });
+
+/** One Node read; the answer must be of the kind asked for. */
 const ask = (
   call: CliNodeCall,
   parameters: ResolveParameters,
 ): Effect.Effect<ResolveResult, ReferenceRefused, CliServices> =>
-  Effect.flatMap(call("reference.resolve", parameters), (result) =>
-    result.ok
-      ? Effect.succeed(result.value)
-      : Effect.fail(new ReferenceRefused({ error: result.error })),
-  );
+  Effect.flatMap(call("reference.resolve", parameters), (result) => {
+    if (!result.ok)
+      return Effect.fail(new ReferenceRefused({ error: result.error }));
+    const answer = result.value;
+    const matches =
+      answer.kind === parameters.kind &&
+      (answer.outcome === "ambiguous" ||
+        answer.id.startsWith(`${parameters.kind}_`));
+    return matches ? Effect.succeed(answer) : Effect.fail(foreignAnswer());
+  });
 
 const resolution = (
   argument: string,
@@ -223,24 +284,79 @@ const resolution = (
 });
 
 type Resolving = {
+  /** Answers already read, so one reference costs one request. */
+  readonly answers: ReadonlyMap<string, ResolveResult>;
   readonly resolutions: readonly CliResolution[];
+  /** The Project a Session or Workspace reference resolves inside. */
+  readonly scope?: string;
   readonly tokens: readonly string[];
 };
 
-/** The Project a Session or Workspace reference resolves inside, when the command names one. */
-const scopeOf = (
-  state: Resolving,
-  target: Target,
-): Pick<ResolveParameters, "projectId"> => {
-  const projectId = state.resolutions.find(
-    (item) => item.argument === "--project",
-  )?.id;
-  return projectId === undefined || target.kind === "project"
+const scoped = (kind: Kind, scope: string | undefined) =>
+  scope === undefined || (kind !== "session" && kind !== "workspace")
     ? {}
-    : { projectId };
+    : { projectId: scope };
+
+/** The Node's answer for a reference, read once per command. */
+const answerFor = (
+  call: CliNodeCall,
+  state: Resolving,
+  parameters: ResolveParameters,
+): Effect.Effect<
+  { readonly answer: ResolveResult; readonly key: string },
+  CliArgumentError | ReferenceRefused,
+  CliServices
+> => {
+  const key = JSON.stringify(parameters);
+  const known = state.answers.get(key);
+  if (known !== undefined) return Effect.succeed({ answer: known, key });
+  if (state.answers.size >= MAX_REFERENCES)
+    return Effect.fail(
+      new CliArgumentError(
+        `A command resolves at most ${String(MAX_REFERENCES)} references.`,
+      ),
+    );
+  return Effect.map(ask(call, parameters), (answer) => ({ answer, key }));
 };
 
-/** Resolves one typed reference in place. */
+const rewrite = (state: Resolving, target: Target, id: string) =>
+  state.tokens.with(
+    target.index,
+    target.inline ? `${target.argument}=${id}` : id,
+  );
+
+/** A full ID resolves to itself, and a Project's sets the scope. */
+const exact = (state: Resolving, target: Target): Resolving => ({
+  ...state,
+  resolutions: [
+    ...state.resolutions,
+    {
+      argument: target.argument,
+      id: target.reference,
+      kind: target.kind,
+      match: "id",
+    },
+  ],
+  ...(target.kind === "project" ? { scope: target.reference } : {}),
+});
+
+/** Records a resolved reference and writes its exact ID into the tokens. */
+const accept = (
+  state: Resolving,
+  target: Target,
+  found: { readonly answer: Resolved; readonly key: string },
+): Resolving => ({
+  ...state,
+  answers: new Map(state.answers).set(found.key, found.answer),
+  resolutions: [
+    ...state.resolutions,
+    resolution(target.argument, found.answer, target.reference),
+  ],
+  ...(target.kind === "project" ? { scope: found.answer.id } : {}),
+  tokens: rewrite(state, target, found.answer.id),
+});
+
+/** Resolves one typed reference in place; a full ID needs no request. */
 const resolveTarget = (
   call: CliNodeCall,
   state: Resolving,
@@ -250,22 +366,32 @@ const resolveTarget = (
   CliArgumentError | ReferenceRefused,
   CliServices
 > => {
-  const reference = state.tokens[target.index] ?? "";
-  if (isExactId(target.kind, reference)) return Effect.succeed(state);
+  if (isExactId(target.kind, target.reference))
+    return Effect.succeed(exact(state, target));
+  const parameters = {
+    kind: target.kind,
+    reference: target.reference,
+    ...scoped(target.kind, state.scope),
+  };
   return Effect.flatMap(
-    ask(call, { kind: target.kind, reference, ...scopeOf(state, target) }),
-    (result) =>
-      result.outcome === "ambiguous"
-        ? Effect.fail(ambiguous(target.argument, reference, result))
-        : Effect.succeed({
-            resolutions: [
-              ...state.resolutions,
-              resolution(target.argument, result, reference),
-            ],
-            tokens: state.tokens.with(target.index, result.id),
-          }),
+    answerFor(call, state, parameters),
+    ({ answer, key }) =>
+      answer.outcome === "ambiguous"
+        ? Effect.fail(ambiguous(target.argument, target.reference, answer))
+        : Effect.succeed(accept(state, target, { answer, key })),
   );
 };
+
+const resolveEach = (
+  call: CliNodeCall,
+  initial: Resolving,
+  targets: readonly Target[],
+) =>
+  Effect.reduce(
+    targets,
+    () => initial,
+    (state, target) => resolveTarget(call, state, target),
+  );
 
 /** No default exists: the person names the scope; the CLI reports any other Node error. */
 const noDefault =
@@ -279,7 +405,10 @@ const noDefault =
     error.code === "resource_not_found"
       ? Effect.fail(
           new CliArgumentError(
-            `Pass ${group.map((argument) => argument.name).join(" or ")}: ${error.message}`,
+            `Pass ${group
+              .map((argument) => argument.name)
+              .filter((name) => SCOPE_NAMES.has(name))
+              .join(" or ")}: ${error.message}`,
           ),
         )
       : Effect.fail(new ReferenceRefused({ error }));
@@ -294,7 +423,7 @@ const resolveDefault = (
   group: readonly TreeArgument[],
   path: string | undefined,
 ): Effect.Effect<
-  CliResolution,
+  Resolved,
   CliArgumentError | ReferenceRefused,
   CliServices
 > => {
@@ -305,7 +434,7 @@ const resolveDefault = (
     );
   const settle = (kind: "project" | "workspace", result: ResolveResult) =>
     result.outcome === "resolved"
-      ? Effect.succeed(resolution(`--${kind}`, result))
+      ? Effect.succeed(result)
       : Effect.fail(ambiguous(`--${kind}`, undefined, result));
   const project = Effect.flatMap(askDefault("project"), (result) =>
     settle("project", result),
@@ -318,6 +447,31 @@ const resolveDefault = (
   );
 };
 
+/** Inserts the default scope option before `--`, and scopes later references to its Project. */
+const withDefault = (
+  call: CliNodeCall,
+  group: readonly TreeArgument[] | undefined,
+  path: string | undefined,
+) => {
+  return (state: Resolving) => {
+    if (group === undefined) return Effect.succeed(state);
+    return Effect.map(
+      resolveDefault(call, group, path),
+      (fallback): Resolving => {
+        const argument = `--${fallback.kind}`;
+        const end = state.tokens.indexOf("--");
+        const at = end === -1 ? state.tokens.length : end;
+        return {
+          ...state,
+          resolutions: [...state.resolutions, resolution(argument, fallback)],
+          scope: fallback.kind === "project" ? fallback.id : fallback.projectId,
+          tokens: state.tokens.toSpliced(at, 0, argument, fallback.id),
+        };
+      },
+    );
+  };
+};
+
 const SOURCES: Readonly<Record<CliResolution["match"], string>> = {
   id: "its ID",
   name: "its name",
@@ -328,7 +482,7 @@ const SOURCES: Readonly<Record<CliResolution["match"], string>> = {
 
 /** What a person reads on standard error: each resolved argument and why. */
 export const describeResolution = (item: CliResolution): string =>
-  `${item.argument}: ${item.id}${item.label === undefined ? "" : ` (${item.label})`} from ${SOURCES[item.match]}\n`;
+  `${item.argument}: ${labelled(item.id, item.label)} from ${SOURCES[item.match]}\n`;
 
 export type LeafArguments = {
   readonly context: CommandContext;
@@ -338,59 +492,52 @@ export type LeafArguments = {
   readonly usage: string;
 };
 
-/** Every typed reference, Projects first so a Session or Workspace resolves inside one. */
-const resolveTargets = (
+const plan = (
+  group: readonly TreeArgument[] | undefined,
+  path: string | undefined,
+  targets: readonly Target[],
+) => ({
+  ...(group === undefined ? {} : { group }),
+  ...(path === undefined ? {} : { path }),
+  targets,
+});
+
+/** Projects first, then the default scope, then the other references inside that Project. */
+const resolveAll = (
   call: CliNodeCall,
   tokens: readonly string[],
-  targets: readonly Target[],
+  plan: {
+    readonly group?: readonly TreeArgument[];
+    readonly path?: string;
+    readonly targets: readonly Target[];
+  },
 ) => {
-  const initial: Resolving = { resolutions: [], tokens };
-  return Effect.reduce(
-    targets.toSorted(
-      (left, right) =>
-        Number(right.kind === "project") - Number(left.kind === "project"),
+  const initial: Resolving = { answers: new Map(), resolutions: [], tokens };
+  const isProject = (target: Target) => target.kind === "project";
+  return resolveEach(call, initial, plan.targets.filter(isProject)).pipe(
+    Effect.flatMap(withDefault(call, plan.group, plan.path)),
+    Effect.flatMap((state) =>
+      resolveEach(
+        call,
+        state,
+        plan.targets.filter((target) => !isProject(target)),
+      ),
     ),
-    () => initial,
-    (state, target) => resolveTarget(call, state, target),
   );
 };
 
-/** Appends the default scope a required option lacks. */
-const withDefault = (
-  call: CliNodeCall,
-  group: readonly TreeArgument[] | undefined,
-  path: string | undefined,
-) => {
-  return (state: Resolving) =>
-    group === undefined
-      ? Effect.succeed(state)
-      : Effect.map(
-          resolveDefault(call, group, path),
-          (fallback): Resolving => ({
-            resolutions: [...state.resolutions, fallback],
-            tokens: [...state.tokens, fallback.argument, fallback.id],
-          }),
-        );
-};
-
-/** The token walk as an Effect: an option error is the leaf's usage error. */
-const locate = (
-  arguments_: readonly TreeArgument[],
-  tokens: readonly string[],
-) =>
-  Effect.try({
-    catch: (error) =>
-      error instanceof CliArgumentError
-        ? error
-        : new CliArgumentError("The command arguments are invalid."),
-    try: () => locateTargets(arguments_, tokens),
-  });
+const settled = (state: Resolving): ResolvedArguments => ({
+  ok: true,
+  resolutions: state.resolutions,
+  tokens: state.tokens,
+});
 
 /**
  * Turns every reference a leaf takes into the exact ID the Node resolves (a
  * full ID passes unchanged) and fills a missing required scope from the
  * current folder or the selected Workspace, so the command sends exact IDs.
- * A remote Node never receives this machine's folder.
+ * Projects resolve first, then the default scope, then the other references
+ * inside that Project. A remote Node never receives this machine's folder.
  */
 export const resolveLeafArguments = ({
   context,
@@ -409,11 +556,9 @@ export const resolveLeafArguments = ({
   const path = context.node === undefined ? cwd : undefined;
   return locate(args, tokens).pipe(
     Effect.flatMap(({ given, targets }) =>
-      resolveTargets(call, tokens, targets).pipe(
-        Effect.flatMap(withDefault(call, missingScope(args, given), path)),
-      ),
+      resolveAll(call, tokens, plan(missingScope(args, given), path, targets)),
     ),
-    Effect.map((state): ResolvedArguments => ({ ok: true, ...state })),
+    Effect.map(settled),
     Effect.catchTag("ReferenceRefused", ({ error }) =>
       Effect.succeed({
         exitCode: reportError(error, context),
@@ -455,7 +600,7 @@ export const prepareLeaf = (
   });
 
 /** The folder the command runs in: the I/O's, else the process's; none when it no longer exists. */
-export const workingFolder = (cwd: string | undefined): string | undefined => {
+export const workingFolder = (cwd?: string): string | undefined => {
   if (cwd !== undefined) return cwd;
   try {
     return process.cwd();

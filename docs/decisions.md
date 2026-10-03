@@ -2802,12 +2802,19 @@ coordinator`, and the Node admits the coordinator tool operations and
     `--workspace` comes from the current folder (sent only to the local
     Node), then the selected Workspace, else exits 64 naming the flags. JSON
     success gains `resolved` and human output one line per resolution on
-    stderr. `maia reference resolve` shows an answer directly.
-  - Sessions gain an optional title (one line, 1 to 80 characters):
-    `session.create` takes one; otherwise the Node stores the first line of
-    the Session's first turn. `session.rename` (reversible, command ID,
-    revision guard, own receipt, `session.renamed` event, coordinator tool,
-    not Desktop) changes it. Migration 58 adds `sessions.title`.
+    stderr. `maia reference resolve` shows an answer directly. Only a full
+    ID (`<kind>_` and 32 hexadecimal digits) skips the lookup; `--expected-*`
+    guards are never resolved; one command resolves at most 32 distinct
+    references and checks each answer is of the kind asked for.
+  - Sessions gain an optional title (one line, 1 to 80 characters, no
+    control or format characters): `session.create` takes one; otherwise the
+    Node stores the first line of the Session's first turn. `session.rename`
+    (reversible, command ID, revision guard, own receipt, `session.renamed`
+    event, coordinator tool, not Desktop) changes it in any state, an
+    archived or held Session included, since a title is metadata; it
+    advances the Session's revision like any other Session mutation, so a
+    turn sent at the old revision fails its compare-and-set. Migration 58
+    adds `sessions.title`.
   - The SDK's typed `call(method, parameters, options)` serves every
     operation whose descriptor binds `sdk.operation: "call"`: parameters and
     results are typed from the protocol unions, the payload is validated
@@ -2836,7 +2843,12 @@ coordinator`, and the Node admits the coordinator tool operations and
   registry); the coordinator allowlist grows by `reference.resolve` and
   `session.rename` (42 tools); the receipt filter by `session.rename`
   (80 methods, 95 others). Sessions created before migration 58 stay
-  untitled until renamed. A command without its required scope now asks the
+  untitled until renamed. A default title is the first line of the
+  person's or coordinator's first prompt, so the Session's title is visible
+  wherever the Session is (lists, sibling workers in the same Project);
+  this is the same owner's data and accepted. The typed call also checks a
+  command's receipt targets the resource its request named. A command
+  without its required scope now asks the
   Node for a default, so it exits 69 instead of 64 when no Node runs.
   Approval, question, terminal, model and inbox reads keep their text
   formats. A cwd inside a worktree Maia does not know (an external `git

@@ -323,3 +323,62 @@ export const readDuration = (
     );
   return seconds;
 };
+
+/**
+ * One token's role in a leaf's arguments: a positional, a flag, or the value
+ * of a value option at `index` (`inline` when written `--name=value`).
+ */
+export type ArgumentToken =
+  | {
+      readonly index: number;
+      readonly inline: boolean;
+      readonly kind: "value";
+      readonly name: string;
+    }
+  | { readonly index: number; readonly kind: "flag"; readonly name: string }
+  | { readonly index: number; readonly kind: "positional" };
+
+type TokenWalk = {
+  readonly pending?: string;
+  readonly roles: readonly ArgumentToken[];
+};
+
+const tokenRole = (
+  token: string,
+  index: number,
+  valueOptions: ReadonlySet<string>,
+): ArgumentToken | { readonly pending: string } => {
+  if (!token.startsWith("--")) return { index, kind: "positional" };
+  const [name = token, ...value] = splitInlineValue(token, valueOptions);
+  if (value.length > 0) return { index, inline: true, kind: "value", name };
+  return valueOptions.has(name)
+    ? { pending: name }
+    : { index, kind: "flag", name };
+};
+
+/**
+ * Each token's role up to `--`, read the way `parseOptions` reads options:
+ * a value option takes the next token or its inline `=value`.
+ */
+export const tokenizeArguments = (
+  tokens: readonly string[],
+  valueOptions: ReadonlySet<string>,
+): readonly ArgumentToken[] => {
+  const end = tokens.indexOf("--");
+  return tokens.slice(0, end === -1 ? tokens.length : end).reduce<TokenWalk>(
+    ({ pending, roles }, token, index) => {
+      if (pending !== undefined)
+        return {
+          roles: [
+            ...roles,
+            { index, inline: false, kind: "value", name: pending },
+          ],
+        };
+      const role = tokenRole(token, index, valueOptions);
+      return "pending" in role
+        ? { pending: role.pending, roles }
+        : { roles: [...roles, role] };
+    },
+    { roles: [] },
+  ).roles;
+};

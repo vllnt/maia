@@ -8,6 +8,7 @@ import { makeTestCli, unexpected } from "../testing/cli.js";
 import {
   absentNodeConnector,
   answeringTransport,
+  exactReference,
   scriptedCall,
   scriptedConnection,
   scriptedConnector,
@@ -475,6 +476,10 @@ void test("session create --connection takes an account's name and sends its ID"
   const created: unknown[] = [];
   const resolved: unknown[] = [];
   const call = scriptedCall((payload) => {
+    const exact = JSON.stringify(payload).includes('"kind":"workspace"')
+      ? exactReference(payload)
+      : undefined;
+    if (exact !== undefined) return exact;
     resolved.push(payload);
     return JSON.stringify(payload).includes('"vercel"')
       ? {
@@ -1446,11 +1451,10 @@ void test("session list --all filters the whole Node by state and attention and 
       ["session", "list", "--all", "--project", "project_01"],
     ].map((argv) => runList(argv)),
   );
-  // Without a scope the CLI asks the Node for the folder's Project; no Node answers here.
   assert.deepEqual(
     ambiguous.map((result) => [result.code, result.calls.length]),
     [
-      [69, 0],
+      [64, 0],
       [64, 0],
     ],
   );

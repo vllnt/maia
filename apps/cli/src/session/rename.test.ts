@@ -3,7 +3,11 @@ import test from "node:test";
 
 import type { CliDependencies } from "../index.js";
 import { makeTestCli } from "../testing/cli.js";
-import { type ScriptedAnswer, scriptedCall } from "../testing/scripted-node.js";
+import {
+  exactReference,
+  type ScriptedAnswer,
+  scriptedCall,
+} from "../testing/scripted-node.js";
 
 const at = "2026-10-03T12:00:00.000Z";
 const renamed = {
@@ -40,7 +44,12 @@ const run = async (argv: readonly string[], answer: ScriptedAnswer) => {
   const seen: unknown[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
-  const call = scriptedCall(() => answer, seen);
+  const call = scriptedCall((payload) => {
+    const exact = exactReference(payload);
+    if (exact !== undefined) return exact;
+    seen.push(payload);
+    return answer;
+  });
   const code = await makeTestCli({ call } as CliDependencies)(argv, "0.0.0", {
     stderr: (text) => stderr.push(text),
     stdout: (text) => stdout.push(text),

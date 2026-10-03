@@ -6,6 +6,7 @@ export {
 } from "./context.js";
 export {
   argumentsAreBounded,
+  type ArgumentToken,
   CliArgumentError,
   missingArgument,
   parseArguments,
@@ -22,6 +23,7 @@ export {
   recoverStdin,
   requireNoArguments,
   requirePositionals,
+  tokenizeArguments,
   unknownCommand,
 } from "./input/index.js";
 export { decodeJsonText } from "./json.js";

@@ -288,7 +288,8 @@ void test("a Session launch credential reaches the Node as that Session, never a
     ]);
     assert.equal(await cli.run(["--json", "status"]), 0);
     assert.equal(
-      await cli.run(["--json", "project", "show", "project_01"]),
+      // A full ID needs no lookup, which a Session credential could not make.
+      await cli.run(["--json", "project", "show", `project_${"a".repeat(32)}`]),
       77,
     );
     assert.deepEqual(errorCodes(cli.stderr), ["role_denied"]);

@@ -28,6 +28,49 @@ export type ScriptedAnswer =
   | { readonly error: unknown; readonly ok: false }
   | { readonly ok: true; readonly result: unknown };
 
+const field = (value: unknown, name: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Reflect.get(value, name)
+    : undefined;
+
+/**
+ * A scripted Node knows every ID a test types: it resolves a reference to
+ * itself, as the Node resolves an exact ID. Undefined for other requests.
+ */
+export const exactReference = (
+  payload: unknown,
+): ScriptedAnswer | undefined => {
+  const parameters = field(payload, "parameters");
+  const kind = field(parameters, "kind");
+  const reference = field(parameters, "reference");
+  return field(payload, "method") === "reference.resolve" &&
+    typeof kind === "string" &&
+    typeof reference === "string"
+    ? {
+        ok: true,
+        result: {
+          id: reference,
+          kind,
+          match: "id",
+          method: "reference.resolve",
+          outcome: "resolved",
+        },
+      }
+    : undefined;
+};
+
+const respond = (
+  envelope: Parameters<MaiaTransport["request"]>[0],
+  payload: ScriptedAnswer,
+) =>
+  Promise.resolve({
+    correlationId: envelope.messageId,
+    kind: "response",
+    messageId: "response_01",
+    payload,
+    protocolVersion: MAIA_PROTOCOL_VERSION,
+  });
+
 /**
  * A protocol transport that records each request payload in `requests` and
  * answers it with `answer(payload)`, as a Node's response envelope.
@@ -38,13 +81,7 @@ export const scriptedTransport = (
 ): MaiaTransport => ({
   request: (envelope) => {
     requests.push(envelope.payload);
-    return Promise.resolve({
-      correlationId: envelope.messageId,
-      kind: "response",
-      messageId: "response_01",
-      payload: answer(envelope.payload),
-      protocolVersion: MAIA_PROTOCOL_VERSION,
-    });
+    return respond(envelope, answer(envelope.payload));
   },
 });
 
@@ -79,9 +116,22 @@ export const scriptedConnector =
 export const absentNodeConnector: CliNodeConnector = () =>
   Effect.fail(new Error("No Node in this test."));
 
+/** Without a reference, a scripted Node has no registered folder and no selection. */
+const NO_DEFAULT: ScriptedAnswer = {
+  error: {
+    code: "resource_not_found",
+    message:
+      "No registered Project contains this folder and no Workspace is selected.",
+    retryable: false,
+  },
+  ok: false,
+};
+
 /**
  * The CLI's production dependencies over `connector`, with `overrides`
- * replacing single members.
+ * replacing single members. Its typed call resolves each reference a test
+ * types to itself, as the Node resolves an exact ID; a test of resolution
+ * overrides `call`.
  */
 export const scriptedDependencies =
   (
@@ -90,6 +140,7 @@ export const scriptedDependencies =
   ): CliDependencyResolver =>
   (profile, remote) => ({
     ...makeCliDependencies(connector)(profile, remote),
+    call: scriptedCall((payload) => exactReference(payload) ?? NO_DEFAULT),
     ...overrides,
   });
 

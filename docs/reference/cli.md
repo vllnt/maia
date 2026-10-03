@@ -259,9 +259,8 @@ Every positional reference and scope option a command's usage names as a
 Session, Project, Workspace, Connection or Container (`<session-id>`,
 `--project <project-id>`, `<connection>`, ...) takes:
 
-- a full ID (`session_3fa9...`), sent as typed: a value tagged with its kind
-  is an ID the Node checks itself, so a Session's own credential never needs
-  a lookup;
+- a full ID (`session_` and 32 hexadecimal digits), sent as typed with no
+  lookup, so a Session's own credential, which cannot make one, still works;
 - a unique ID prefix of at least 4 hexadecimal digits, with or without the
   tag (`3fa9`, `session_3fa9`);
 - or a unique name: a Project, Workspace, Container or Connection name, or a
@@ -269,12 +268,15 @@ Session, Project, Workspace, Connection or Container (`<session-id>`,
   that differs only in letter case.
 
 Before the command runs, the CLI asks the Node (`reference.resolve`, one read
-each) and sends the exact ID it returns, so a mutation binds the resource the
-person named and a two-phase preview shows that ID. A Project resolves first,
-and a Session or Workspace then resolves inside it. More than one match exits
-64 and lists up to eight candidates with their names; no match exits 66 and
-the message names the kind. The CLI never guesses. Option errors still exit
-64 before any request.
+per distinct reference, at most 32) and sends the exact ID it returns, also
+for `--name=value`, so a mutation binds the resource the person named and a
+two-phase preview shows that ID. A compare-and-set guard (`--expected-*`) is
+never resolved: it takes the ID an earlier read returned. A Project resolves
+first, then a default scope, and a Session or Workspace then resolves inside
+that Project. More than one match exits 64 and lists up to eight candidates
+with their names; no match exits 66 and the message names the kind; an answer
+of another kind exits 70. The CLI never guesses. Option errors still exit 64
+before any request.
 
 A command that requires `--project` or `--workspace` and gets neither uses,
 in order:
@@ -284,6 +286,11 @@ in order:
    symbolic links, and the CLI never reads Git);
 2. the selected Workspace (`maia workspace select`), or its Project;
 3. otherwise it exits 64 and names the flags to pass.
+
+The same order applies to a mutation (`session create` without
+`--workspace` creates in the folder's Workspace); the CLI says which default
+it used on stderr and in `resolved`, so pass the flag to choose another.
+The default option goes before any `--`.
 
 When the folder's Project has several Workspaces and none is selected, a
 command that also takes `--project` (`session create`) falls back to the
