@@ -310,7 +310,18 @@ const linuxContainment = (
         ? undefined
         : { kind: "linux_cgroup_parent" as const, path };
     }),
-    Effect.catch(() => Effect.succeed(void 0)),
+    Effect.tap((containment) =>
+      containment === undefined
+        ? Effect.logWarning(
+            "maia.node.process_host.containment_unrecorded: the cgroup membership has no usable parent",
+          )
+        : Effect.void,
+    ),
+    Effect.catch(() =>
+      Effect.logWarning(
+        "maia.node.process_host.containment_unrecorded: the cgroup membership is unreadable",
+      ).pipe(Effect.as(void 0)),
+    ),
     Effect.provide(NodeFileSystem.layer),
   );
 

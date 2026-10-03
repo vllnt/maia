@@ -404,11 +404,13 @@ const issuedRecoveryReason = (expiresAt: string): "expired" | "failed" =>
  * The longest a previous host takes to end its tree once its Node died, by
  * where it kept it: the macOS host notices within 100 ms (its parent changes
  * or its control pipe closes), gives SIGTERM 1 second and then kills; the
- * Linux host's cleanup and its reaper's drain take at most 8 seconds.
+ * Linux host's cleanup and its reaper's drain take at most 8 seconds; a
+ * Windows host's job ends with its last handle, within its cleanup window.
  */
 const containmentGraceMillis = {
   ["darwin_process_group"]: 5000,
   ["linux_cgroup_parent"]: 8000,
+  ["windows_job"]: 8000,
 } as const satisfies Record<ProcessTreeContainment["kind"], number>;
 
 const CONTAINMENT_POLL_MILLIS = 100;
@@ -482,6 +484,24 @@ const treeEndedWithinGrace = (
   );
 
 /**
+ * Whether a started permit's tree ended, by its record. A Windows job with
+ * kill-on-close and no breakaway ends with its host, whose death the
+ * restarted Node cannot observe, so it counts as ended once the grace passed.
+ */
+const startedTreeEnded = (
+  scope: RecoveryScope,
+  containment: ProcessTreeContainment,
+): Effect.Effect<boolean> => {
+  const deadlineMillis =
+    scope.startedAtMillis + containmentGraceMillis[containment.kind];
+  return containment.kind === "windows_job"
+    ? Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        Effect.sleep(Math.max(0, deadlineMillis - now)),
+      ).pipe(Effect.as(true))
+    : treeEndedWithinGrace(scope.checkContainment(containment), deadlineMillis);
+};
+
+/**
  * Recovery runs once, when the Node starts and owns no process tree yet. A
  * dispatching permit never reached START, so its suspended process never ran
  * and it settles as failed. A started permit settles as failed when the
@@ -511,10 +531,7 @@ const recoverPermit = (
       ? undefined
       : decodeProcessTreeContainment(permit.containmentJson);
   if (containment === undefined) return settle("cleanup_unknown");
-  return treeEndedWithinGrace(
-    scope.checkContainment(containment),
-    scope.startedAtMillis + containmentGraceMillis[containment.kind],
-  ).pipe(
+  return startedTreeEnded(scope, containment).pipe(
     Effect.flatMap((ended) => settle(ended ? "failed" : "cleanup_unknown")),
   );
 };

@@ -74,6 +74,7 @@ const helperTransport = (
   closeInput: Effect.sync(() => {
     if (!child.stdin.destroyed && !child.stdin.writableEnded) child.stdin.end();
   }),
+  containment: Effect.succeed({ kind: "windows_job" }),
   exit: helperExit(child),
   read: Stream.fromAsyncIterable(child.stdout, (error) =>
     asNodeRuntimeError(

@@ -14,21 +14,24 @@ export type ProcessTreeContainmentChecker = (
 
 const LINUX_CGROUP_ROOT = "/sys/fs/cgroup";
 const LINUX_TREE_NAME = /^maia-tree-[0-9a-f]{16}$/u;
-const MAXIMUM_CGROUP_PATH_BYTES = 4096;
+/** systemd's unit and slice name characters, so the stored JSON stays small. */
+const LINUX_CGROUP_PATH = /^(?:\/[\w.@:+=,\\-]+)+$/u;
+/** Even with every backslash escaped, the record fits migration 57's cap. */
+const MAXIMUM_CGROUP_PATH_BYTES = 2048;
 const MAXIMUM_PROCESS_GROUP_ID = 2_147_483_647;
 const MAXIMUM_TREE_ENTRIES = 4096;
 
 /** A cgroupfs path below the root: absolute, no empty, `.` or `..` part. */
 const isLinuxCgroupParentPath = (path: string): boolean =>
-  path.startsWith("/") &&
-  !path.includes("\0") &&
-  Buffer.byteLength(path, "utf8") <= MAXIMUM_CGROUP_PATH_BYTES &&
+  path.length <= MAXIMUM_CGROUP_PATH_BYTES &&
+  LINUX_CGROUP_PATH.test(path) &&
   path
     .slice(1)
     .split("/")
-    .every((part) => part !== "" && part !== "." && part !== "..");
+    .every((part) => part !== "." && part !== "..");
 
 const containmentSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("windows_job") }),
   Schema.Struct({
     kind: Schema.Literal("darwin_process_group"),
     processGroupId: Schema.Int.check(
@@ -116,6 +119,21 @@ const worstCheck = (
   return checks.includes("unknown") ? "unknown" : "ended";
 };
 
+/**
+ * A missing parent shows its trees ended when cgroupfs sits at the root:
+ * the kernel refuses to remove a cgroup that holds a process.
+ */
+const missingParentCheck = (
+  fileSystem: FileSystem.FileSystem,
+  cgroupRoot: string,
+) =>
+  fileSystem.exists(join(cgroupRoot, "cgroup.controllers")).pipe(
+    Effect.map((mounted): ProcessTreeContainmentCheck =>
+      mounted ? "ended" : "unknown",
+    ),
+    Effect.catch(() => Effect.succeed<ProcessTreeContainmentCheck>("unknown")),
+  );
+
 const checkLinuxCgroupParent = (
   cgroupRoot: string,
   path: string,
@@ -123,6 +141,8 @@ const checkLinuxCgroupParent = (
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const parent = join(cgroupRoot, path);
+    if (!(yield* fileSystem.exists(parent)))
+      return yield* missingParentCheck(fileSystem, cgroupRoot);
     const trees = (yield* fileSystem.readDirectory(parent)).filter((entry) =>
       LINUX_TREE_NAME.test(entry),
     );
@@ -143,12 +163,18 @@ export const makeProcessTreeContainmentChecker =
   (
     options: { readonly cgroupRoot?: string } = {},
   ): ProcessTreeContainmentChecker =>
-  (containment) =>
-    containment.kind === "darwin_process_group"
-      ? checkProcessGroup(containment.processGroupId)
-      : checkLinuxCgroupParent(
+  (containment) => {
+    switch (containment.kind) {
+      case "darwin_process_group":
+        return checkProcessGroup(containment.processGroupId);
+      case "linux_cgroup_parent":
+        return checkLinuxCgroupParent(
           options.cgroupRoot ?? LINUX_CGROUP_ROOT,
           containment.path,
         );
+      case "windows_job":
+        return Effect.succeed("unknown");
+    }
+  };
 
 export const checkProcessTreeContainment = makeProcessTreeContainmentChecker();

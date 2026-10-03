@@ -314,12 +314,22 @@ export type ProcessVouchTargetExpectation = {
  * - `darwin_process_group`: the macOS host leads its own process group and
  *   spawns its target into it. The group exists while any member lives, and
  *   the kernel never hands a live group's ID to a new process, so an empty
- *   group proves the host and every member that stayed in it ended.
+ *   group shows the host and every member that stayed in it ended. A host
+ *   whose Node died stays in the group until no member it tracked lives, so
+ *   an empty group also means the host saw no tracked survivor; a
+ *   descendant it never tracked and that left the group is not covered.
  * - `linux_cgroup_parent`: the Linux host creates each tree's cgroup
  *   (`maia-tree-*`) beside its own; a cgroup reports `populated 0` once no
  *   process in it or below it lives, whatever process group it joined.
  */
 export type ProcessTreeContainment =
+  | {
+      /**
+       * The Windows host's job object kills every process in it when its last
+       * handle closes; the host verifies kill-on-close and no breakaway.
+       */
+      readonly kind: "windows_job";
+    }
   | {
       readonly kind: "darwin_process_group";
       readonly processGroupId: number;
@@ -394,7 +404,6 @@ export type PiRpcLaunchAuthorization = {
   /** Durable authorization and the full composite identity revalidate here. */
   readonly onPreparedToStart: (
     processTreeId: string,
-    containment?: ProcessTreeContainment,
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly onTreeSettled: (
     reason: "cleanup_unknown" | "completed" | "failed" | "revoked_after_start",

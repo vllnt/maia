@@ -62,6 +62,18 @@ describe("process tree containment records", () => {
       kind: "linux_cgroup_parent",
       path: "/user.slice/maia.service",
     });
+    expect(decodeProcessTreeContainment('{"kind":"windows_job"}')).toEqual({
+      kind: "windows_job",
+    });
+    const escaped = {
+      kind: "linux_cgroup_parent",
+      path: `/${"\\".repeat(2047)}`,
+    };
+    // Every byte escaped still fits the 4,352-byte column of migration 57.
+    expect(JSON.stringify(escaped).length).toBeLessThanOrEqual(4352);
+    expect(decodeProcessTreeContainment(JSON.stringify(escaped))).toEqual(
+      escaped,
+    );
     const invalid = [
       "",
       "null",
@@ -75,6 +87,9 @@ describe("process tree containment records", () => {
       '{"kind":"linux_cgroup_parent","path":"/user.slice/../escape"}',
       '{"kind":"linux_cgroup_parent","path":"/user.slice//double"}',
       '{"handle":4,"kind":"windows_job"}',
+      '{"kind":"linux_cgroup_parent","path":"/user.slice/a b"}',
+      '{"kind":"linux_cgroup_parent","path":"/user.slice/a\\"b"}',
+      `{"kind":"linux_cgroup_parent","path":"/${"a".repeat(2048)}"}`,
     ];
     expect(invalid.map((json) => decodeProcessTreeContainment(json))).toEqual(
       invalid.map(() => void 0),
@@ -96,9 +111,15 @@ describe("process tree containment records", () => {
 });
 
 describe("Linux tree cgroup checks", () => {
-  it("proves the trees ended when the parent or every tree is gone or unpopulated", async () => {
+  it("reads a missing parent as ended on a mounted cgroupfs alone", async () => {
     const root = await cgroupRoot();
+    await expect(checkLinux(root)).resolves.toBe("unknown");
+    await writeFile(join(root, "cgroup.controllers"), "cpu memory pids\n");
     await expect(checkLinux(root)).resolves.toBe("ended");
+  });
+
+  it("proves the trees ended when every tree is gone or unpopulated", async () => {
+    const root = await cgroupRoot();
     await tree(root, "node");
     await tree(root, "maia-tree-0123456789abcdef", "populated 0\nfrozen 0\n");
     await tree(root, "maia-tree-fedcba9876543210");
