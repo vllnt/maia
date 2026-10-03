@@ -1,14 +1,14 @@
 # Workspace hierarchy delivery
 
-Status: **Source candidate**, verified in code. The six `container.*` operations
+Status: **Source candidate**, verified in code. The seven `container.*` operations
 (storage migration 35, `workspace-containers`) and the four `project.create.*` /
 `project.rename.*` operations (migration 36, `project-metadata-previews`) exist
-in protocol, SDK, Node and CLI. CLI help labels all ten commands
+in protocol, SDK, Node and CLI. CLI help labels all eleven commands
 `source_implemented_candidate`; the registry's agent exposure table
 (`LOCAL_NODE_METHOD_EXPOSURE`) marks every mutation `human-only`. Of these, the
-Desktop renderer allowlist admits only `container.list` and `container.show`
-(the client browses through the `presentation.*` directory, Project-list and
-Session-list reads); there is no create or rename UI. **Planned:** acceptance
+Desktop renderer allowlist admits only `container.list`, `container.show` and
+`container.index.list` (the cockpit loads its Workspace and Project index
+through `container.index.list` pages); there is no create or rename UI. **Planned:** acceptance
 closure (R0), the naming migration (R1b), repository-free execution (R2),
 Workspace-owned Sessions (R3) and client create and rename flows (R9), as
 scheduled in the [roadmap](../../ROADMAP.md).
@@ -34,9 +34,9 @@ Acceptance stories live in [portfolio stories](./portfolio-user-stories.md) and
 
 ## Container operations
 
-`container.list`, `container.show`, `container.create.preview`,
-`container.create.confirm`, `container.rename.preview` and
-`container.rename.confirm`.
+`container.list`, `container.show`, `container.index.list`,
+`container.create.preview`, `container.create.confirm`,
+`container.rename.preview` and `container.rename.confirm`.
 
 - Create and rename need a confirmation bound to actor, normalized input,
   revision, expiry and target. Node owns proofs, validation, compare-and-set,
@@ -44,6 +44,16 @@ Acceptance stories live in [portfolio stories](./portfolio-user-stories.md) and
 - Reads are bounded: `limit` 1–100, optional `afterCursor`, optional
   `nextCursor`. Duplicate names are allowed; names are not identities. Rename
   changes only the container label, never a Project or a filesystem path.
+- `container.index.list` reads every Workspace with its Projects (ID, name,
+  revision and the root path of the Project's first repository, absent for a
+  metadata-only Project) and each Workspace's Project count, in pages of up to
+  500 rows: a row is a Project, or a Workspace with none. A Workspace a page
+  cuts continues first on the next page, so a client merges entries by
+  container ID. One indexed query serves a page (a range scan of `containers`
+  and `projects_container_sequence`, stopped at `limit + 1` rows); the cursor
+  is signed per actor and snapshot of Workspaces, Projects and repositories,
+  so any of them changing between pages fails with `storage_conflict`
+  ([decision](../decisions.md#d-109)).
 - `project.register` and `session.create` stay wire-compatible. Registration
   creates its own container (`container_` plus the Project ID suffix) in the same
   transaction, through the shared Project insertion path.

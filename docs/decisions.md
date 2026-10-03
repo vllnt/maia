@@ -14,7 +14,7 @@ Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041, D-087, D-105); home,
 release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and voice data
-(D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089); packaging and code quality
+(D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089, D-109); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
@@ -2815,3 +2815,40 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Links:** [CLI reference](./reference/cli.md#agent-contract),
   [protocol](../packages/protocol/README.md), [D-097](#d-097),
   [D-106](#d-106).
+
+<a id="d-109"></a>
+
+## D-109 One paged read returns the Workspace to Project index (2026-10-03) — status: accepted
+
+- **Decision:** `container.index.list` returns every organizational Workspace
+  with its Projects and each Workspace's Project count, in pages of up to 500
+  rows (a row is a Project, or a Workspace with none); a Workspace a page cuts
+  continues first on the next page. Each Project carries its ID, name,
+  revision and, when it has one, the root path of its first repository. The
+  Node serves a page with one indexed query and signs the cursor per actor and
+  snapshot of Workspaces, Projects and repositories. The read is exposed to
+  the CLI (`maia container index list`), the reviewed Desktop renderer and the
+  external coordinator as a read-only tool. The Desktop cockpit loads its
+  Workspace and Project index through it instead of `container.list` plus one
+  `container.show` per Workspace, and its limits rise from 100 Workspaces and
+  400 Projects to 1,000 and 2,000.
+- **Why:** migration 35 gives every Project its own Workspace, so a Node with
+  more than 100 Projects showed only part of itself, and 500 Workspaces cost
+  about 505 requests. Counting rows bounds a page even when one Workspace
+  groups thousands of Projects.
+- **Rejected:** raising the per-Workspace read cap (still one request per
+  Workspace); a page bounded by Workspaces only (unbounded Projects per page);
+  cursors that survive changes between pages (a page could skip a Project
+  added to an earlier Workspace).
+- **Consequences:** this is the first read that returns a repository root
+  path; `project.show` still omits it. The coordinator allowlist grows to 41
+  tools and the Desktop allowlist to 73 operations. A change to any
+  Workspace, Project or repository between two pages fails the next page with
+  `storage_conflict`, and the client reloads. `container.list` and
+  `container.show` stay for the CLI, the presentation reads and the
+  client-core portfolio module. A Node with 64 or more running Sessions still
+  shows an unnamed partial notice because of the separate `session.observe`
+  runtime cap.
+- **Links:** [Workspace hierarchy](./clients/workspace-hierarchy-delivery.md),
+  [client architecture](./clients/architecture.md), [D-012](#d-012),
+  [D-102](#d-102), [D-106](#d-106).

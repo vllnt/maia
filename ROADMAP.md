@@ -1264,7 +1264,11 @@ measures it on a synthetic 24/96/1,056 fixture and its 2x case (key-to-paint
 p95 about 31 ms, two frames, in headless Chromium). Since 3 Oct 2026 it serves
 routed pages in one app shell behind a Node boot gate, with search, filter and
 page in the URL ([decision](./docs/decisions.md#d-091)). The index load
-pages one whole-Node `session.list` (S44), the attention list orders the
+reads Workspaces with their Projects from `container.index.list` pages of 500
+rows (since 3 Oct 2026: 1 request instead of 505 for 500 Workspaces, limits
+1,000 Workspaces and 2,000 Projects;
+[decision](./docs/decisions.md#d-109)), pages one whole-Node `session.list`
+(S44), the attention list orders the
 reasons the Node reports, failures are classified by the SDK and Desktop
 changes arrive through the SDK's `watchNodeChanges`. The Session page
 mounts the live Session view with its composer and dictation in the shell's

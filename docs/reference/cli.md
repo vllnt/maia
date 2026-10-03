@@ -794,6 +794,7 @@ Candidates for R0, R1 and R1a.
 ```text
 … container list [--limit <1..100>] [--after <cursor>]
 … container show <container-id> [--limit <1..100>] [--after <cursor>]
+… container index list [--limit <1..500>] [--after <cursor>]
 … container create (--input-stdin --dry-run | --confirm-stdin)
 … container rename (--input-stdin --dry-run | --confirm-stdin)
 … project create (--input-stdin --dry-run | --confirm-stdin)
@@ -822,6 +823,11 @@ Candidates for R0, R1 and R1a.
   Inputs and rules:
   [containers](../clients/workspace-hierarchy-delivery.md),
   [Project metadata](../clients/workspace-hierarchy-delivery.md#project-metadata-protocolsdk-handoff-candidate).
+- `container index list` pages every container with its Projects and each
+  Project's repository path; `--limit` counts rows (a Project, or a container
+  with none) and a container a page cuts continues on the next page. Text
+  prints one line per container with its Project count, then one indented
+  line per Project.
 - `presentation` reads return catalog-bound view specifications
   ([presentation runtime](../clients/presentation-runtime.md)).
 - `session interaction` records an external question and its answer (128 KiB, 32

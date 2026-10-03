@@ -52,10 +52,12 @@ Verified in source; not release-qualified:
   ([decision](../decisions.md#d-079)): the local Node and each registered
   remote Node that is ready, shown combined or narrowed to one Node from
   `/nodes`, with each Session's actions going to its own Node. Each loads one
-  bounded index of Workspaces, Projects and Sessions, follows one
+  bounded index of Workspaces, Projects and Sessions (Workspaces with their
+  Projects from `container.index.list` pages of 500 rows, then whole-Node
+  `session.list` pages), follows one
   `observe.events` feed (a remote Node polls) with targeted `session.show`
   reads and reads runtime health with one `session.observe` per interval. When a read
-  limit (100 Workspaces, 400 Projects or 4,000 Sessions) cuts the index short
+  limit (1,000 Workspaces, 2,000 Projects or 4,000 Sessions) cuts the index short
   or the Node caps its runtime list, every page says in one line that it shows
   part of the Node and names the limit it reached. Every Project belongs to one
   Workspace on the Node ([decision](../decisions.md#d-012); migration 35
