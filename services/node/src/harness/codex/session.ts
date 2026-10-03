@@ -32,10 +32,9 @@ import { resolveGatewayLaunch } from "../gateway/index.js";
 import { prepareWorkerMcp, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
-  codexApprovalAsk,
-  codexApprovalResult,
-  CodexFileChanges,
-  isCodexApprovalMethod,
+  CODEX_QUESTION_METHOD,
+  codexQuestionAsk,
+  codexQuestionResult,
 } from "./approvals/index.js";
 import { CodexItemStream } from "./items.js";
 import {
@@ -188,43 +187,27 @@ const handshake = Effect.fn("CodexSession.handshake")(function* (
   return version;
 });
 
-/**
- * A reading worker never asks: its profile denies writes outright. A coding
- * worker asks a person when it needs something outside its profile; a person
- * must be there to answer, so without a Node to hold the request it never asks.
- */
-export const codexApprovalPolicy = (
-  activation: Pick<ExecutorSessionActivationInput, "access">,
-  approvals: undefined | WorkerApprovals,
-): "never" | "on-request" =>
-  activation.access === "write" && approvals !== undefined
-    ? "on-request"
-    : "never";
-
+/** The thread takes its approval policy from the launch's worker profile. */
 const openThread = (
   channel: CodexSessionChannel,
   activation: ExecutorSessionActivationInput,
-  approvals: undefined | WorkerApprovals,
-) => {
-  const approvalPolicy = codexApprovalPolicy(activation, approvals);
-  return channel
+) =>
+  channel
     .request(
       activation.request.kind === "start"
         ? {
             method: "thread/start",
-            params: { approvalPolicy, cwd: activation.workingDirectory },
+            params: { cwd: activation.workingDirectory },
           }
         : {
             method: "thread/resume",
             params: {
-              approvalPolicy,
               cwd: activation.workingDirectory,
               threadId: activation.request.runtimeThreadId,
             },
           },
     )
     .pipe(Effect.flatMap(codexThreadId));
-};
 
 /**
  * How long Codex may keep retrying its model provider with no progress on
@@ -420,8 +403,6 @@ type PromptContext = {
   readonly dependencies: CodexExecutorDependencies;
   /** The Codex turns this conversation already ended, newest last. */
   readonly endedTurns: Set<string>;
-  /** The patches the running turn announced, for their approvals. */
-  readonly files: CodexFileChanges;
   /** A gateway keeps its own quotas, so its Connection records no limit. */
   readonly gateway: boolean;
   readonly items?: CodexItemStream;
@@ -481,8 +462,6 @@ const observedBy =
   (record: CodexRpcRecord): void => {
     if (isStaleRecord(context, state, record)) return;
     context.items?.observe(record);
-    if (record.kind === "notification")
-      context.files.observe(record.method, record.params);
     handler(record);
   };
 
@@ -494,12 +473,12 @@ const observedBy =
 const holdRequest =
   (context: PromptContext, turnId: string) =>
   ({ id, method, params }: CodexServerRequest): boolean => {
-    const { activation, channel, dependencies, files, requests, sink } =
-      context;
+    const { activation, channel, dependencies, requests, sink } = context;
     // A reading worker never asks: whatever it requests, the channel declines.
     const approvals =
       activation.access === "write" ? dependencies.approvals : undefined;
-    if (approvals === undefined || !isCodexApprovalMethod(method)) return false;
+    if (approvals === undefined || method !== CODEX_QUESTION_METHOD)
+      return false;
     const { sessionId, workspaceId } = activation;
     const base = {
       executor: "codex-cli" as const,
@@ -507,10 +486,10 @@ const holdRequest =
       turnId,
       workspaceId,
     };
-    const ask = codexApprovalAsk(method, params, { base, files });
+    const ask = codexQuestionAsk(params, base);
     const answer = (outcome?: WorkerApprovalOutcome) =>
       Effect.sync(() => {
-        channel.respond(id, codexApprovalResult(method, params, outcome));
+        channel.respond(id, codexQuestionResult(params, outcome));
       });
     requests.run(
       ask === undefined
@@ -584,7 +563,7 @@ const rememberEnded = (context: PromptContext, turnId: string | undefined) => {
     context.endedTurns.delete(oldest);
 };
 
-/** A turn's end denies the requests it left open and forgets its patches. */
+/** A turn's end denies the requests it left open. */
 const endTurn = (
   context: PromptContext,
   turn: { readonly route: { release: () => void }; readonly state: TurnState },
@@ -592,14 +571,7 @@ const endTurn = (
   Effect.sync(() => {
     turn.route.release();
     rememberEnded(context, turn.state.turnId);
-  }).pipe(
-    Effect.andThen(context.requests.clear),
-    Effect.andThen(
-      Effect.sync(() => {
-        context.files.clear();
-      }),
-    ),
-  );
+  }).pipe(Effect.andThen(context.requests.clear));
 
 /**
  * After Maia failed a turn Codex still runs, Codex has the stop window to
@@ -713,12 +685,14 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
 
 /**
  * A coding worker's profile grants its Session's cache folder and, when the
- * preparation allowed it, reading its Project's Git metadata.
+ * preparation allowed it, reading its Project's Git metadata. It asks a
+ * person its questions where the Node holds them; a reading worker never asks.
  */
 const workerProfile = (input: OpenInput): CodexWorkerProfile =>
   input.activation.access === "write"
     ? {
         access: "write",
+        asks: input.dependencies.approvals !== undefined,
         grants: {
           cacheDirectory: codexSessionCacheDirectory(input.activation),
           ...(input.preparation?.gitCommonDirectory === undefined
@@ -862,7 +836,6 @@ const promptContext = ({
   ...input,
   channel,
   endedTurns: new Set(),
-  files: new CodexFileChanges(),
   gateway,
   ...(items === undefined
     ? {}
@@ -901,11 +874,7 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   const { activation, dependencies } = input;
   const { channel, gateway, owned } = yield* launchCodexProcess(input);
   const executableVersion = yield* handshake(channel, dependencies.maiaVersion);
-  const threadId = yield* openThread(
-    channel,
-    activation,
-    dependencies.approvals,
-  );
+  const threadId = yield* openThread(channel, activation);
   channel.startIdle();
   const context = promptContext({
     channel,

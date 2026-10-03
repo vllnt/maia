@@ -16,6 +16,10 @@ import {
   type WorkerMcpLaunch,
 } from "../worker-mcp/index.js";
 
+import {
+  CODEX_CODING_APPROVAL_POLICY,
+  CODEX_NEVER_APPROVAL_POLICY,
+} from "./approvals/index.js";
 import type { CodexSessionLaunch } from "./transport/index.js";
 
 /**
@@ -95,10 +99,17 @@ export const CODEX_WORKER_ENABLED_FEATURES = [
   "default_mode_request_user_input",
 ] as const;
 
-/** A reading worker, or a coding worker with what its profile grants. */
+/**
+ * A reading worker, or a coding worker with what its profile grants and
+ * whether a person can answer its questions.
+ */
 export type CodexWorkerProfile =
   | { readonly access: "read" }
-  | { readonly access: "write"; readonly grants: CodexWriteGrants };
+  | {
+      readonly access: "write";
+      readonly asks: boolean;
+      readonly grants: CodexWriteGrants;
+    };
 
 /**
  * Vendor capabilities a worker never gets: each runs outside the permission
@@ -144,6 +155,10 @@ export const codexWorkerArguments = (
         ...codexWriteProfileArguments(profile.grants),
       ]
     : codexReadOnlyProfileArguments),
+  "-c",
+  profile.access === "write" && profile.asks
+    ? CODEX_CODING_APPROVAL_POLICY
+    : CODEX_NEVER_APPROVAL_POLICY,
   "-c",
   'web_search="disabled"',
   ...disabledMcpServers.flatMap((name) => [

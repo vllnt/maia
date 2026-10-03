@@ -365,10 +365,8 @@ describe("Codex app-server Session conversation", () => {
       "thread/start",
       "turn/start",
     ]);
-    expect(methods[7]?.params).toEqual({
-      approvalPolicy: "never",
-      cwd: directory,
-    });
+    expect(methods[7]?.params).toEqual({ cwd: directory });
+    expect(launch.argv).toContain('approval_policy="never"');
   });
 
   it("disables every configured MCP server by name and the out-of-profile capabilities", async () => {
@@ -1110,18 +1108,38 @@ const replyTo = async (asking: Asking) => {
   );
 };
 
-const respondWith =
-  (asking: Asking, decision: "approve" | "approve_for_session" | "deny") =>
-  (approval: Effect.Success<ReturnType<typeof pendingIn>>) =>
-    asking.approvals.respond("actor_local_user", {
-      approvalId: approval.approvalId,
-      commandId: `command_${decision}`,
-      decision,
-      requestDigest: approval.requestDigest,
-    });
+/** A request Maia never holds: what the worker got back and what a person saw. */
+const declinedRequest = async (mode: string) => {
+  const asking = await askingConversation(mode);
+  const settled = await Effect.runPromise(
+    Effect.scoped(
+      openCodexConversation({
+        activation: asking.activation,
+        dependencies: asking.dependencies,
+      }).pipe(
+        Effect.flatMap((conversation) =>
+          conversation.prompt({
+            message: "do it",
+            requestId: `codex.turn.${mode}`,
+            turnId: `turn_${mode}`,
+          }),
+        ),
+        Effect.flatMap((run) => run.settled),
+      ),
+    ),
+  );
+  const listed = await Effect.runPromise(
+    asking.approvals.list({ limit: 10, pendingOnly: false }),
+  );
+  return {
+    held: listed.items.length,
+    reply: await replyTo(asking),
+    text: settled.responseText,
+  };
+};
 
 describe("Codex worker approvals", () => {
-  it("asks on request only for a coding worker with a person to answer", async () => {
+  it("lets a coding worker ask questions alone, so Codex refuses escalations itself", async () => {
     const asking = await askingConversation("happy");
     await Effect.runPromise(
       Effect.scoped(
@@ -1134,11 +1152,18 @@ describe("Codex worker approvals", () => {
     const sent = await received(asking.harness.log);
     expect(
       sent.find((message) => message.method === "thread/start")?.params,
-    ).toEqual({ approvalPolicy: "on-request", cwd: directory });
+    ).toEqual({ cwd: directory });
+    const launch = JSON.parse(
+      await readFile(`${asking.harness.log}.launch`, "utf8"),
+    ) as { argv: string[] };
+    expect(launch.argv).toContain(
+      "approval_policy={granular={mcp_elicitations=false,request_permissions=false,rules=false,sandbox_approval=false,skill_approval=false}}",
+    );
+    expect(launch.argv).not.toContain('approval_policy="never"');
   });
 
   it("declines every request of a reading worker without asking anyone", async () => {
-    const asking = await askingConversation("ask-command");
+    const asking = await askingConversation("ask-question");
     const settled = await Effect.runPromise(
       Effect.scoped(
         openCodexConversation({
@@ -1167,81 +1192,26 @@ describe("Codex worker approvals", () => {
     expect(listed.items).toEqual([]);
   });
 
-  it("holds a command for a person and resumes the turn with the approval", async () => {
-    const asking = await askingConversation("ask-command");
-    const { approval, settled } = await askedTurn(
-      asking,
-      respondWith(asking, "approve"),
+  it("declines a command or patch request without asking anyone", async () => {
+    const outcomes = await Promise.all(
+      ["ask-command", "ask-patch"].map(declinedRequest),
     );
-    expect(approval).toMatchObject({
-      executor: "codex-cli",
-      forSessionOffered: true,
-      kind: "command",
-      reason: "Writes outside the worktree.",
-      sessionId: "session_codex",
-      summary: "touch /tmp/outside\n(in /work)",
-      turnId: "turn_ask",
-    });
-    expect(settled).toBe("Success");
-    expect(await replyTo(asking)).toEqual({
-      id: "server_1",
-      result: { decision: "accept" },
-    });
-  });
-
-  it("declines a command a person denies", async () => {
-    const asking = await askingConversation("ask-command");
-    await askedTurn(asking, respondWith(asking, "deny"));
-    expect(await replyTo(asking)).toEqual({
-      id: "server_1",
-      result: { decision: "decline" },
-    });
-  });
-
-  it("shows a patch by file and digest, and accepts it for the Session", async () => {
-    const asking = await askingConversation("ask-patch");
-    const { approval } = await askedTurn(
-      asking,
-      respondWith(asking, "approve_for_session"),
-    );
-    expect(approval.kind).toBe("file_change");
-    expect(approval.summary).toMatch(
-      /^add \/work\/notes\.txt \(\+1 -0\)\npatch sha256:[a-f0-9]{64}$/u,
-    );
-    expect(await replyTo(asking)).toEqual({
-      id: "server_1",
-      result: { decision: "acceptForSession" },
-    });
-  });
-
-  it("declines a patch Maia never saw without asking anyone", async () => {
-    const asking = await askingConversation("ask-unseen-patch");
-    const settled = await Effect.runPromise(
-      Effect.scoped(
-        openCodexConversation({
-          activation: asking.activation,
-          dependencies: asking.dependencies,
-        }).pipe(
-          Effect.flatMap((conversation) =>
-            conversation.prompt({
-              message: "do it",
-              requestId: "codex.turn.unseen",
-              turnId: "turn_unseen",
-            }),
-          ),
-          Effect.flatMap((run) => run.settled),
-        ),
-      ),
-    );
-    expect(settled.responseText).toBe("final answer");
-    expect(await replyTo(asking)).toEqual({
-      id: "server_1",
-      result: { decision: "decline" },
-    });
-    const listed = await Effect.runPromise(
-      asking.approvals.list({ limit: 10, pendingOnly: false }),
-    );
-    expect(listed.items).toEqual([]);
+    expect(outcomes).toEqual([
+      expect.objectContaining({
+        held: 0,
+        reply: expect.objectContaining({
+          error: expect.objectContaining({ code: -32_000 }),
+        }),
+        text: "final answer",
+      }),
+      expect.objectContaining({
+        held: 0,
+        reply: expect.objectContaining({
+          error: expect.objectContaining({ code: -32_000 }),
+        }),
+        text: "final answer",
+      }),
+    ]);
   });
 
   it("brings a coding worker's question outside Plan mode to a person and the answer back", async () => {
@@ -1291,7 +1261,7 @@ describe("Codex worker approvals", () => {
   });
 
   it("denies a pending request when its turn is interrupted", async () => {
-    const asking = await askingConversation("ask-command");
+    const asking = await askingConversation("ask-question");
     const { approval, settled } = await askedTurn(asking, () => Effect.void, {
       interrupt: true,
     });
@@ -1306,7 +1276,7 @@ describe("Codex worker approvals", () => {
   });
 
   it("denies a pending request when its Session stops", async () => {
-    const stopped = await askingConversation("ask-command");
+    const stopped = await askingConversation("ask-question");
     const approvalId = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {

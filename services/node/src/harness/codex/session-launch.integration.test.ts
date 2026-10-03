@@ -111,6 +111,7 @@ const profileArguments = (access: Access): readonly string[] =>
       ? { access: "read" }
       : {
           access: "write",
+          asks: true,
           grants: {
             cacheDirectory: layout().cache,
             ...(access === "write-git"

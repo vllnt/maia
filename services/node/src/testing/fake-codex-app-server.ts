@@ -45,11 +45,7 @@ process.stdin.on("data", (chunk) => {
       if (mode === "approval") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: {} });
       const ids = { threadId: "thread_01", turnId: "turn_native" };
       if (mode === "ask-command") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: { ...ids, command: "touch /tmp/outside", cwd: "/work", itemId: "call_1", reason: "Writes outside the worktree.", startedAtMs: 1 } });
-      if (mode === "ask-patch") {
-        send({ method: "item/started", params: { ...ids, item: { changes: [{ diff: "first note\\n", kind: { type: "add" }, path: "/work/notes.txt" }], id: "call_patch", status: "inProgress", type: "fileChange" } } });
-        send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, itemId: "call_patch", startedAtMs: 1 } });
-      }
-      if (mode === "ask-unseen-patch") send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, itemId: "call_unseen", startedAtMs: 1 } });
+      if (mode === "ask-patch") send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, grantRoot: "/outside", itemId: "call_patch", startedAtMs: 1 } });
       const question = { header: "Database", id: "db", options: [{ description: "", label: "Postgres" }, { description: "", label: "SQLite" }], question: "Which one?" };
       if (mode === "ask-question") send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
       // Codex 0.160 outside Plan mode: the blocking tool only with its feature on, else a non-blocking message.
@@ -78,7 +74,7 @@ process.stdin.on("data", (chunk) => {
         complete();
       } else if (mode === "retry-ask") {
         fail(lostRetry, true);
-        send({ id: "server_1", method: "item/commandExecution/requestApproval", params: { ...ids, command: "touch /tmp/outside", cwd: "/work", itemId: "call_1", reason: "Writes outside the worktree.", startedAtMs: 1 } });
+        send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
       } else if (mode === "reconnect") {
         fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, true);
         fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, true);
