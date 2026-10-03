@@ -12,6 +12,7 @@ import { OverlayFrame } from "../overlays";
 
 import { type CreationFields, CreationForm } from "./form";
 import { type CreationPhase, unfinished } from "./phase";
+import { previewHint } from "./preview-hint";
 import { OutcomeList, PreviewList } from "./results";
 import { useCreation } from "./use-creation";
 
@@ -21,11 +22,14 @@ function PhaseActions({
   available,
   canPreview,
   creation,
+  hint,
   onClose,
 }: {
   readonly available: boolean;
   readonly canPreview: boolean;
   readonly creation: Creation;
+  /** What the draft still needs before Preview. */
+  readonly hint?: string;
   readonly onClose: () => void;
 }) {
   const { confirm, phase, preview, reset, retry } = creation;
@@ -64,20 +68,51 @@ function PhaseActions({
         </Button>
       </View>
     );
+  const enabled =
+    canPreview && (phase.kind === "draft" || phase.kind === "failed");
   return (
-    <View flexDirection="row" gap="$space2" justifyContent="flex-end">
-      <Button onPress={onClose} variant="ghost">
-        Cancel
-      </Button>
-      <Button
-        disabled={
-          !canPreview || (phase.kind !== "draft" && phase.kind !== "failed")
-        }
-        onPress={preview}
-        variant="primary"
-      >
-        Preview
-      </Button>
+    <DraftActions
+      enabled={enabled}
+      {...(hint === undefined ? {} : { hint })}
+      onClose={onClose}
+      onPreview={preview}
+    />
+  );
+}
+
+/** Cancel and Preview, with what the draft still needs before Preview. */
+function DraftActions({
+  enabled,
+  hint,
+  onClose,
+  onPreview,
+}: {
+  readonly enabled: boolean;
+  readonly hint?: string;
+  readonly onClose: () => void;
+  readonly onPreview: () => void;
+}) {
+  return (
+    <View gap="$space2">
+      {hint === undefined ? undefined : (
+        <Text
+          aria-live="polite"
+          color="$mutedForeground"
+          fontSize="$meta"
+          role="status"
+          textAlign="right"
+        >
+          {hint}
+        </Text>
+      )}
+      <View flexDirection="row" gap="$space2" justifyContent="flex-end">
+        <Button onPress={onClose} variant="ghost">
+          Cancel
+        </Button>
+        <Button disabled={!enabled} onPress={onPreview} variant="primary">
+          Preview
+        </Button>
+      </View>
     </View>
   );
 }
@@ -259,10 +294,8 @@ export function CreateSheet({
     creation.phase.kind === "draft" || creation.phase.kind === "failed";
   const title =
     mode === "bulk" ? "Create Sessions from task lines" : "New Session";
-  const canPreview =
-    available &&
-    fields.projectId !== undefined &&
-    (mode === "single" || fields.text.trim() !== "");
+  const blocked = previewHint(available, mode, fields);
+  const canPreview = available && blocked === undefined;
   const busy = creation.phase.kind === "running";
   useEffect(() => {
     onBusy(busy);
@@ -297,6 +330,7 @@ export function CreateSheet({
         available={available}
         canPreview={canPreview}
         creation={creation}
+        {...(editing && blocked !== undefined ? { hint: blocked } : {})}
         onClose={close}
       />
     </OverlayFrame>
