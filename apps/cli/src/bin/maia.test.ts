@@ -80,6 +80,9 @@ const SCOPE_ENTRY_DELTA = 64;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
 // S12b: `maia session attach`, its renderer and attach client.
 const S12B_ENTRY_DELTA = 6;
+// S4b: the approval scope (client, commands, index, output format and index),
+// each a module and its declaration.
+const S4B_ENTRY_DELTA = 10;
 // EF2: the process runtime and its deferred Stdio reader (bootstrap/process,
 // bootstrap/stdio), the deferred CLI services (cli/services), the JSON
 // decoder and its deferred Schema half (command-line/json,
@@ -385,7 +388,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       SLICE_ENTRY_DELTA +
       SCOPE_ENTRY_DELTA +
       EFFECT_ENTRY_DELTA +
-      S12B_ENTRY_DELTA -
+      S12B_ENTRY_DELTA +
+      S4B_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });

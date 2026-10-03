@@ -222,6 +222,21 @@ export const SDK_FEATURE_BINDINGS = [
   },
   {
     client: "local-node",
+    method: "approval.list",
+    operation: "listApprovals",
+  },
+  {
+    client: "local-node",
+    method: "approval.show",
+    operation: "showApproval",
+  },
+  {
+    client: "local-node",
+    method: "approval.respond",
+    operation: "respondToApproval",
+  },
+  {
+    client: "local-node",
     method: "run.list",
     operation: "listOrchestrationRuns",
   },
