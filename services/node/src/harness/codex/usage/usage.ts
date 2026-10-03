@@ -139,7 +139,11 @@ const resetCredits = (
   };
 };
 
-/** Maps `account/read` and `account/rateLimits/read` answers to a snapshot. */
+/**
+ * Maps `account/read` and `account/rateLimits/read` answers to a snapshot.
+ * A missing account means signed out when Codex requires OpenAI sign-in; a
+ * Codex on a custom `model_provider` reports no account and needs none.
+ */
 export const codexUsageFromResponses = (
   input: {
     readonly account: unknown;
@@ -147,12 +151,14 @@ export const codexUsageFromResponses = (
   },
   checkedAt: string,
 ): ConnectionUsage => {
-  const account = decodeAccount(input.account).account ?? undefined;
-  if (account === undefined) return unavailableAccount(checkedAt);
+  const answer = decodeAccount(input.account);
+  const account = answer.account ?? undefined;
+  if (account === undefined && answer.requiresOpenaiAuth)
+    return unavailableAccount(checkedAt);
   const limits = decodeRateLimits(input.rateLimits);
   const snapshot = limits.rateLimits ?? undefined;
-  const plan = snapshot?.planType ?? account.planType ?? undefined;
-  const email = account.email ?? undefined;
+  const plan = snapshot?.planType ?? account?.planType ?? undefined;
+  const email = account?.email ?? undefined;
   return connectionUsageSchema.parse({
     account: {
       ...(email === undefined ? {} : { email }),

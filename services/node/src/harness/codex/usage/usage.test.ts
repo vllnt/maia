@@ -110,4 +110,42 @@ describe("codexUsageFromResponses", () => {
       { id: "primary", kind: "other", usedPercent: 100, windowMinutes: 43_200 },
     ]);
   });
+
+  it("keeps a custom-provider Codex that needs no OpenAI sign-in healthy", () => {
+    // The answer a Codex on a custom `model_provider` with an auth helper gives.
+    expect(
+      codexUsageFromResponses(
+        {
+          account: JSON.parse('{"account":null,"requiresOpenaiAuth":false}'),
+          rateLimits: {
+            rateLimits: {
+              planType: "pro",
+              secondary: { usedPercent: 5, windowDurationMins: 10_080 },
+            },
+          },
+        },
+        at,
+      ),
+    ).toEqual({
+      account: { plan: "pro" },
+      checkedAt: at,
+      windows: [
+        {
+          id: "secondary",
+          kind: "weekly",
+          usedPercent: 5,
+          windowMinutes: 10_080,
+        },
+      ],
+    });
+    expect(
+      codexUsageFromResponses(
+        {
+          account: JSON.parse('{"account":null,"requiresOpenaiAuth":false}'),
+          rateLimits: {},
+        },
+        at,
+      ),
+    ).toEqual({ account: {}, checkedAt: at, windows: [] });
+  });
 });
