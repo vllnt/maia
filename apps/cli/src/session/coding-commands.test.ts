@@ -242,6 +242,17 @@ void test("session archive retires a Session without a worktree", async () => {
     retired.output,
     "session_coder\tstopped\t3\tno worktree to keep\n",
   );
+  const json = await runCoding(
+    ["--json", "session", "archive", session.id, "--expected-revision", "2"],
+    retiredResult,
+  );
+  const result = (
+    JSON.parse(json.output) as {
+      result: { result: Record<string, unknown> };
+    }
+  ).result.result;
+  assert.equal("archive" in result, false);
+  assert.equal(result.state, "stopped");
 });
 
 void test("session archive sends the exact compare-and-set input", async () => {

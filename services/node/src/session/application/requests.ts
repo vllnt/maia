@@ -36,7 +36,7 @@ import {
   scheduleNewSessionActivation,
   scheduleResumedSession,
 } from "./activation.js";
-import { archiveSession } from "./archive.js";
+import { archiveSession, codingSessionsUnavailable } from "./archive.js";
 import { listSessionsWithAttention, observeSessions } from "./observe.js";
 
 type SessionRequest = Extract<
@@ -162,12 +162,6 @@ export type SessionCreator = {
 };
 
 const OPERATOR_CREATOR: SessionCreator = { actorId: LOCAL_USER_ACTOR_ID };
-
-const codingSessionsUnavailable = () =>
-  makeNodeRuntimeError(
-    "command_not_implemented",
-    "Coding Sessions are not enabled by this node.",
-  );
 
 const requireWorktrees = (
   services: Pick<SessionRequestServices, "worktrees">,
@@ -549,18 +543,15 @@ const archiveSessionRequest = (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.archive" }>,
 ) =>
-  requireWorktrees(services).pipe(
-    Effect.flatMap((worktrees) =>
-      archiveSession(
-        {
-          database: services.database,
-          endRuntime: (sessionId) =>
-            endStoppedSessionRuntime(services, sessionId),
-          worktrees,
-        },
-        request.parameters,
-      ),
-    ),
+  archiveSession(
+    {
+      database: services.database,
+      endRuntime: (sessionId) => endStoppedSessionRuntime(services, sessionId),
+      ...(services.worktrees === undefined
+        ? {}
+        : { worktrees: services.worktrees }),
+    },
+    request.parameters,
   );
 
 type SessionReadRequest = Extract<

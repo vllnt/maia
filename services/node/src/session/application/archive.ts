@@ -31,7 +31,8 @@ export type SessionArchiveServices = {
   readonly endRuntime: (
     sessionId: string,
   ) => Effect.Effect<boolean, NodeRuntimeError>;
-  readonly worktrees: SessionWorktreeService;
+  /** Absent on a Node without coding Sessions; a Session without a worktree needs none. */
+  readonly worktrees?: SessionWorktreeService;
 };
 
 const STOPPABLE_STATES = new Set<Session["state"]>([
@@ -40,6 +41,12 @@ const STOPPABLE_STATES = new Set<Session["state"]>([
   "running",
   "starting",
 ]);
+
+export const codingSessionsUnavailable = () =>
+  makeNodeRuntimeError(
+    "command_not_implemented",
+    "Coding Sessions are not enabled by this node.",
+  );
 
 const conflict = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("storage_conflict", message, true);
@@ -127,14 +134,17 @@ const commitArchive = Effect.fn("Session.commitArchive")(function* (
   const currentRevision = yield* stopForArchive(services, parameters);
   if (!(yield* services.endRuntime(parameters.sessionId)))
     return yield* Effect.fail(runtimeStillStopping());
+  const { database, worktrees } = services;
+  if (record !== undefined && worktrees === undefined)
+    return yield* Effect.fail(codingSessionsUnavailable());
   const worktree =
-    record === undefined
+    record === undefined || worktrees === undefined
       ? undefined
       : {
-          pruneAfter: yield* services.worktrees.pruneAfter,
-          snapshot: yield* services.worktrees.snapshot(record),
+          pruneAfter: yield* worktrees.pruneAfter,
+          snapshot: yield* worktrees.snapshot(record),
         };
-  return yield* services.database.sessionWorktrees.archive({
+  return yield* database.sessionWorktrees.archive({
     actorId: LOCAL_USER_ACTOR_ID,
     currentRevision,
     parameters,

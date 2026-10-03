@@ -385,6 +385,64 @@ describe("coding Session worktrees", () => {
     expect(replay).toMatchObject({ delivery: "duplicate" });
   });
 
+  it("archives a started Session without a worktree: the durable stop comes first", async () => {
+    const fixture = await fixtureWith();
+    const created = await Effect.runPromise(
+      executeSessionRequest(
+        {
+          database: fixture.database,
+          inspector: fixture.inspector,
+          runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
+          worktrees: fixture.service,
+        },
+        {
+          method: "session.create",
+          parameters: {
+            commandId: "command_create_runner",
+            connectionId: fixture.connectionId,
+            expectedRevision: "0",
+            workspaceId: fixture.workspaceId,
+          },
+        },
+      ),
+    );
+    if (created.method !== "session.create") throw new Error("Not a create.");
+    const start = {
+      commandId: "command_start_runner",
+      expectedRevision: created.session.revision,
+      sessionId: created.session.id,
+    };
+    const started = await Effect.runPromise(
+      fixture.database.startSession({
+        actorId,
+        parameters: start,
+        requestDigest: sessionStartRequestDigest(start),
+      }),
+    );
+    expect(started.session.state).toBe("starting");
+    const archived = await archive(
+      fixture,
+      created.session.id,
+      started.session.revision,
+    );
+    if (archived.method !== "session.archive")
+      throw new Error("Not an archive.");
+    expect(archived.archive).toBeUndefined();
+    expect(archived.session.state).toBe("stopped");
+    const events = await Effect.runPromise(
+      fixture.database.listSessionEvents({
+        afterSessionCursor: "0",
+        limit: 32,
+        sessionId: created.session.id,
+      }),
+    );
+    expect(
+      events.items
+        .map((event) => event.eventType)
+        .filter((type) => type === "session.stopped"),
+    ).toHaveLength(2);
+  });
+
   it("archives: commits the work to the kept branch, refuses a restart and prunes with a proof", async () => {
     const fixture = await fixtureWith();
     const session = await createCoding(fixture);

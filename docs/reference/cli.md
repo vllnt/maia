@@ -610,8 +610,9 @@ list` appends the reason and detail to `session.runtime.failed` and
   (at most 48 KiB) unless `--stat`; `session archive` prints the Session,
   state, revision, branch, snapshot and the time the Node prunes the worktree. A
   Session without a worktree (a read-only or failed one) has nothing to keep:
-  `session archive` stops it and ends its runtime, and prints `no worktree to
-keep`. Archiving does not block `session resume` for it.
+  `session archive` stops it, ends its runtime and prints the line
+  `no worktree to keep`. That archive is not durable: `session resume` still
+  works for it.
 - `session attach` follows one Session's item stream
   ([design](../maia-node/architecture.md#live-session-item-stream)): the
   replay or snapshot, then each message, reasoning summary, command, tool
