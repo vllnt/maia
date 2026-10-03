@@ -13,7 +13,7 @@ decision. "Planned" names the roadmap slice that implements it.
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083, D-107); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041, D-087, D-105); home,
-release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and voice data
+release and compatibility (D-042–D-044, D-072, D-080, D-085, D-112); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089, D-109); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
@@ -3011,3 +3011,44 @@ worktree add`) has no default yet.
   (or a reviewed list entry).
 - **Links:** [contracts](./reference/contracts.md),
   [SDK README](../packages/sdk/README.md), [D-102](#d-102), [D-107](#d-107).
+
+<a id="d-112"></a>
+
+## D-112 A remote release ships the `maia` CLI that its worker MCP launches (2026-10-03) — status: accepted
+
+- **Decision:** amends [D-080](#d-080) and [D-095](#d-095). The remote
+  install stages the `@maiaos/cli` bundle (`maia.mjs`, staged beside
+  `maia-node.mjs`) as `versions/<release>/bin/maia`, mode 0700, in the
+  content-addressed release, so its digest is part of the release ID,
+  `SHA256SUMS` and every re-verification. The unit's PATH lists that `bin/`
+  first, then the pinned executor directories, the runtime and the system
+  directories; rollback rebuilds the PATH for the release it returns to and
+  never carries the other release's `bin/` over. Before the release goes into
+  place, the pinned runtime runs `bin/maia --json version` from `/`, and the
+  install fails unless it reports the release version. The plan names the
+  CLI's path and digest (`cli`), and `maia node install` prints them. Worker
+  MCP is unchanged: it finds that `maia` through its D-104 PATH checks.
+- **Why:** the remote install staged no CLI and the unit's PATH held none, so
+  every remote coding Session failed `Worker MCP found no maia on the Node's
+PATH` until a person installed one by hand. Shipping it in the release
+  pairs the Node with the CLI built from the same source, and upgrade,
+  rollback, pruning and uninstall handle it with no new step.
+- **Rejected:** worker MCP launching a CLI found beside the Node bundle
+  instead of on PATH: a second resolution path in a security-sensitive
+  launch, and local Nodes, installed by npm, have no such neighbour; a
+  `maia-node mcp --worker` command, which would put a client inside the Node;
+  installing the CLI into `~/.local/bin`, which is outside the root Maia owns
+  and lists, survives uninstall and is group-writable on Ubuntu; a link to the
+  `.mjs` file, which every install script would have to special-case. Node.js
+  24 runs the extensionless file as ES module by syntax detection, and the
+  version check fails the install if it ever does not.
+- **Consequences:** a stage without `maia.mjs` fails with
+  `artifacts_invalid` and names the file to stage; the release ID changes
+  when the CLI does, so a CLI-only change is a new release (about 0.35 MiB
+  more to upload). A `maia` the user installed elsewhere on the host no
+  longer matters to the remote Node. Rolling back to a release installed
+  before this change leaves its `bin/` absent, so worker MCP fails as it did
+  then. Local Nodes still use the CLI the person installed on their PATH.
+- **Links:** [remote install](./operations.md#remote-node-install),
+  [launch details](./maia-node/harness-configuration.md#worker-mcp-at-launch),
+  [D-104](#d-104).

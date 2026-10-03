@@ -196,7 +196,9 @@ them.
   directory `versions/<version>-<sha12>/` is content-addressed and holds the
   bundle, the linux-x64 process host, the `@maiaos/agent` managed-worker
   package under `node_modules/` (the Node checks it against its embedded
-  identity at start) and `SHA256SUMS`; the runtime is
+  identity at start), the `maia` CLI that worker MCP launches as `bin/maia`
+  ([D-112](./decisions.md#d-112); the plan shows its path and digest) and
+  `SHA256SUMS`; the runtime is
   `runtime/node-<sha12>/bin/node`. The unit is
   `~/.config/systemd/user/maia-node-<profile>.service` (one root per profile
   name: a unit whose `WorkingDirectory=` names another root stops the plan
@@ -213,7 +215,8 @@ them.
   `versions`, `runtime`, `profiles` or `run` directory stops every step. It
   uploads only what the host lacks; the host checks each file's SHA-256 before moving it into
   place, re-checks the whole directory against the plan's `SHA256SUMS` and
-  runs `node maia-node.mjs --json version`, recording the release in the
+  runs `node maia-node.mjs --json version` and, from `/`, `node bin/maia
+--json version` (both must report the release version), recording the release in the
   manifest before it moves anything into place. It then writes the launcher, unit and
   manifest (which keeps listing what pruning will drop until pruning removes
   it), reloads systemd only when the unit changed, restarts the unit
@@ -237,8 +240,9 @@ them.
   no other `/etc/passwd` entry using it as primary group. A
   script's Node.js interpreter gets the same check. "Pinned" means the
   install records each path and digest (the plan shows them) and puts the
-  directories on the unit's PATH, which holds those directories, the
-  release's runtime and `/usr/local/bin:/usr/bin:/bin`; the Node does not
+  directories on the unit's PATH, which holds the release's `bin/` (its
+  `maia` alone) first, then those directories, the release's runtime and
+  `/usr/local/bin:/usr/bin:/bin`; the Node does not
   re-verify the digests when it launches a worker. An executor that fails a
   check, or whose name an earlier directory shadows, is unavailable with the
   reason, and the install goes on without it.
@@ -254,8 +258,8 @@ MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT` (the bridge launcher and
   `XDG_RUNTIME_DIR=<root>/run` keep the Node's state, runtime files and any
   sign-in on that Node under the root; the Node still listens on `127.0.0.1`
   alone.
-- **Rollback** points the unit back at the previous release, re-verified, and
-  waits for readiness. Across a database migration it fails closed until
+- **Rollback** points the unit back at the previous release, re-verified,
+  with that release's `bin/` on the PATH, and waits for readiness. Across a database migration it fails closed until
   RL4's backup restore.
 - **Uninstall** stops and disables the unit and goes on only when systemd
   reports it inactive or failed (a user manager that does not answer stops
@@ -316,7 +320,8 @@ MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST=<dir>/maia-process-host-linux-x64 \
 ```
 
 Stage `maia-node.mjs`, `maia-node.release.json`,
-`maia-process-host-linux-x64` and `node_modules/@maiaos/agent` (its
+`maia-process-host-linux-x64`, `maia.mjs` (from `apps/cli/dist/bin`, built
+from the same checkout) and `node_modules/@maiaos/agent` (its
 `package.json`, `README.md` and `dist`) in one directory, and pass a
 Node.js 24.19.0 linux-x64 binary as `--node-runtime`. RL0's
 `@maiaos/node-linux-x64` package replaces this step.
