@@ -92,7 +92,15 @@ if (parsed.success) console.log(MAIA_PROTOCOL_VERSION, parsed.data.limit);
   `project.guard.preview` and `project.guard.confirm` read and replace a
   Project's four fan-out limits, each
   of which trips with its own code in `SESSION_GUARD_ERROR_CODES`.
-- **Coordinator tools.** `coordinatorToolDefinitions()` returns the 26 MCP
+- **References and titles.** `reference.resolve` turns an ID, an ID prefix
+  (`MIN_REFERENCE_PREFIX_LENGTH` hexadecimal digits), a name or a Session title
+  into one exact ID or up to `MAX_REFERENCE_CANDIDATES` candidates, or, without
+  a reference, the Project or Workspace whose registered folder contains a
+  path. `Session.title` (at most `MAX_SESSION_TITLE_LENGTH` characters, one
+  line) is an optional field, `session.create` takes one, and
+  `session.rename` with its `session.renamed` event changes it. All are
+  additions to `v1alpha1`: a reader built before them rejects a titled Session.
+- **Coordinator tools.** `coordinatorToolDefinitions()` returns the 42 MCP
   tools that `maia mcp` serves (`session_create`, `turn_send`, `turn_wait`,
   ...), with input schemas generated from the operation schemas.
 

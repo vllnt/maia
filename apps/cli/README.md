@@ -67,6 +67,11 @@ Paths are scope-first: a noun, then a verb (`session turn send`,
 `connection capacity set`). The ID a command is about is positional; the ID of
 a parent or related resource is a flag (`--session`, `--workspace`, `--run`).
 An unknown or retired path prints `Did you mean 'maia ...'?` and runs nothing.
+Any resource argument takes an ID, an ID prefix or a unique name or Session
+title; the CLI asks the Node to resolve it and sends the exact ID. A missing
+required `--project` or `--workspace` comes from the current folder, then the
+selected Workspace ([references and defaults](../../docs/reference/cli.md#references-and-defaults)).
+List commands print plain header tables.
 
 | Family                                     | What it does                                                                                      |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
@@ -74,7 +79,7 @@ An unknown or retired path prints `Did you mean 'maia ...'?` and runs nothing.
 | `setup`, `login`, `connection`             | Use installed vendor CLIs, sign in worker accounts and model providers, usage, capacity           |
 | `integration`, `provider`                  | Approve vendor executables; model-provider pools                                                  |
 | `project`, `workspace`, `container`        | Register repositories, Project guards, Workspaces and containers                                  |
-| `session`                                  | Create, start, observe, stop, resume, diff and archive workers; adopt, message, approve           |
+| `session`                                  | Create, rename, start, observe, stop, resume, diff and archive workers; adopt, message, approve   |
 | `session turn`                             | Send, show, wait for and interrupt turns                                                          |
 | `session approval`, `session interaction`  | What workers wait on a person for; record-only questions to a person                              |
 | `receipt`                                  | Look up the outcome of any mutation by command ID                                                 |
@@ -84,6 +89,7 @@ An unknown or retired path prints `Did you mean 'maia ...'?` and runs nothing.
 | `execution`                                | Execution environments, worktrees, placements and relocation                                      |
 | `import`                                   | Find Claude Code and Codex sessions to adopt                                                      |
 | `presentation`                             | Read-only view specifications                                                                     |
+| `reference`                                | The exact ID of a name, ID prefix or title, or the current folder's Project or Workspace          |
 | `agent`                                    | Maia's interactive coding agent on the official Pi SDK                                            |
 | `mcp`                                      | Coordinator or worker MCP server over stdio                                                       |
 | `node install`, `node list`, `node remove` | Remote Nodes over SSH; `--node <name>` routes any command to one                                  |
@@ -166,9 +172,9 @@ breach provider terms, so prefer an API-key gateway.
 
 ## Coordinator MCP server
 
-`maia mcp` serves 26 coordinator tools over stdio (MCP protocol 2025-06-18),
-such as `session_create`, `turn_send`, `turn_wait`, `port_lease_acquire` and
-`receipt_get`. Their input schemas are generated from `@maiaos/protocol`, so
+`maia mcp` serves 42 coordinator tools over stdio (MCP protocol 2025-06-18),
+such as `session_create`, `turn_send`, `turn_wait`, `port_lease_acquire`,
+`reference_resolve` and `receipt_get`. Their input schemas are generated from `@maiaos/protocol`, so
 they never drift from the JSON commands. Accounts, integrations, confirmations
 and answers are not exposed; the only human-only operation exposed is
 `turn.send`, which the coordinator sends as the operator's client. The

@@ -121,8 +121,8 @@ set`) and, for a remote Node, `--remote-profile` (`node install`). `version`,
 version --json` reports `{command, name, version, protocol, commit?}`, with
   `commit` only in a build made with `MAIA_CLI_BUILD_COMMIT`. `-v` is not an
   option. `maia completion <bash|zsh|fish>` prints a shell completion script.
-- `connection` commands accept the account name wherever they take
-  `<connection-id>`. A list returns 20 items per page unless its usage
+- Every resource argument accepts a name or an ID prefix as well as an ID
+  ([References and defaults](#references-and-defaults)). A list returns 20 items per page unless its usage
   shows another range.
 - Inside a Codex or Claude Code Session the Node launched,
   `MAIA_SESSION_CREDENTIAL` is that Session's own credential and
@@ -166,6 +166,30 @@ turn's `state` and `satisfied`) and exits 70, 74 or 76.
     "retryable": false
   },
   "recovery": { "commandId": "command_01..." }
+}
+```
+
+When the CLI resolved a reference or a default for the command (see
+[References and defaults](#references-and-defaults)), the success line also
+carries `resolved`: one entry per argument with its `argument` (the option or
+positional placeholder), exact `id`, `kind`, `label` when the resource has a
+name or title, `match` (`name`, `prefix`, `path` for the current folder or
+`selection` for the selected Workspace) and the typed `reference`, absent for
+a default.
+
+```json
+{
+  "ok": true,
+  "resolved": [
+    {
+      "argument": "--project",
+      "id": "project_01...",
+      "kind": "project",
+      "label": "maiaos",
+      "match": "path"
+    }
+  ],
+  "result": { "command": "session.list", "result": { "items": [] } }
 }
 ```
 
@@ -225,6 +249,48 @@ every command in `commands`.
 - Lists take `--limit` and `--after <cursor>`; pass `nextCursor` as `--after`.
 - An explicit flag wins over its environment variable (`MAIA_PROFILE`,
   `MAIA_NODE`, `MAIA_NO_INPUT`), which wins over the default.
+- A resource argument takes a full ID, a unique ID prefix or a unique name or
+  Session title; an ambiguous one exits 64 listing the candidates, and
+  `resolved` says what the CLI resolved and how (next section).
+
+### References and defaults
+
+Every positional reference and scope option a command's usage names as a
+Session, Project, Workspace, Connection or Container (`<session-id>`,
+`--project <project-id>`, `<connection>`, ...) takes:
+
+- a full ID (`session_3fa9...`), sent as typed: a value tagged with its kind
+  is an ID the Node checks itself, so a Session's own credential never needs
+  a lookup;
+- a unique ID prefix of at least 4 hexadecimal digits, with or without the
+  tag (`3fa9`, `session_3fa9`);
+- or a unique name: a Project, Workspace, Container or Connection name, or a
+  Session title. A name that matches no resource exactly may still match one
+  that differs only in letter case.
+
+Before the command runs, the CLI asks the Node (`reference.resolve`, one read
+each) and sends the exact ID it returns, so a mutation binds the resource the
+person named and a two-phase preview shows that ID. A Project resolves first,
+and a Session or Workspace then resolves inside it. More than one match exits
+64 and lists up to eight candidates with their names; no match exits 66 and
+the message names the kind. The CLI never guesses. Option errors still exit
+64 before any request.
+
+A command that requires `--project` or `--workspace` and gets neither uses,
+in order:
+
+1. the registered Workspace checkout or Project repository containing the
+   current folder (the CLI sends the folder's path; the Node maps it, through
+   symbolic links, and the CLI never reads Git);
+2. the selected Workspace (`maia workspace select`), or its Project;
+3. otherwise it exits 64 and names the flags to pass.
+
+When the folder's Project has several Workspaces and none is selected, a
+command that also takes `--project` (`session create`) falls back to the
+Project; another lists the candidates. With `--node`, the CLI sends no
+folder: the remote Node uses its selected Workspace. In human output each
+resolution prints one line on stderr, for example
+`--project: project_01... (maiaos) from the current folder`.
 
 ## Commands today
 
@@ -249,7 +315,7 @@ stands for `maia [--json] [--profile <name>]`.
 … workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … workspace show <workspace-id>
 … workspace repository attach <path> --workspace <workspace-id> --expected-revision <revision> [--name <name>] [--command-id <id>]
-… session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>] [--message <text> | --prompt-stdin | --from-file <path>]
+… session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>] [--title <text>] [--message <text> | --prompt-stdin | --from-file <path>]
 … session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]
 … session show <session-id>
 … session events list --session <session-id> [--limit <1..32>] [--after <session-cursor>]
@@ -301,12 +367,17 @@ Plus `help`, `version`, `completion`, `doctor` and the
   instead. Only an SDK caller that keeps the outcomes retries in place.
   `--command-id` names the one Session of `--message` or `--prompt-stdin`
   (its start and first turn take `<id>.start` and `<id>.send`) and is refused
-  with `--from-file`. The Agent definition flags do not apply.
+  with `--from-file`, as is `--title` (each Session of a file takes its
+  task's first line). The Agent definition flags do not apply.
 - `session list --all` lists every Session of the Node in creation order;
   `--state` keeps the named states and `--attention` the Sessions that need a
   person. JSON carries the Node's `attention` value of each listed Session
   that has one; text output and `session observe` print it as a column
-  (`-` when none).
+  (`-` when none), and text output adds the title.
+- A list command's text output is a plain table: a header row, then one row
+  per item with columns aligned by two spaces and no borders, then
+  `next: --after <cursor>` when another page follows. Approval, question,
+  terminal, model and inbox reads keep their own text; scripts use `--json`.
 - `session create` options `--connection`, `--executor` and the Agent
   definition flags are mutually exclusive, except that a gateway
   `--connection` takes `--executor` (required) and `--model` (optional, an id
@@ -459,6 +530,7 @@ Vendor executor Sessions (S3, S4a, S4c, S6), coding Sessions (S5) and the
 live item stream (S12b).
 
 ```text
+… session rename <session-id> --title <text> --expected-revision <revision> [--command-id <id>]
 … session diff <session-id> [--stat]
 … session archive <session-id> --expected-revision <revision> [--command-id <id>]
 … session attach <session-id> [--after <epoch>:<sequence>] [--no-follow]
@@ -473,6 +545,11 @@ live item stream (S12b).
 … mcp [--worker]
 ```
 
+- A Session has a title: `session create --title`, else the first line of
+  its first turn (whitespace collapsed, at most 80 characters with an
+  ellipsis). `session rename` changes it at the Session's revision with a
+  receipt and a `session.renamed` event. Titles need not be unique; a title
+  that names one Session works as a reference, and `session list` shows it.
 - Every Session mutation takes the Session's revision, `session turn
 interrupt` included (as `--expected-session-revision`): `session show`
   returns it, and so does `session turn show` as `sessionRevision` for the
@@ -799,6 +876,7 @@ Candidates for R0, R1 and R1a.
 … container rename (--input-stdin --dry-run | --confirm-stdin)
 … project create (--input-stdin --dry-run | --confirm-stdin)
 … project rename (--input-stdin --dry-run | --confirm-stdin)
+… reference resolve <connection|container|project|session|workspace> [<reference>] [--project <project-id>]
 … workspace context show
 … workspace membership attach <workspace-id> --project <project-id> --repository <repository-id> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]
 … workspace select <workspace-id> --project <project-id> --repository <repository-id> --expected-active-workspace-id <workspace-id> --expected-active-context-revision <revision> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]
@@ -814,6 +892,12 @@ Candidates for R0, R1 and R1a.
 … session interaction cancel --input-stdin
 ```
 
+- `reference resolve <kind> <reference>` prints the exact ID of a name, ID
+  prefix or title, or every candidate when more than one matches (exit 0);
+  without a reference, a `project` or `workspace` kind prints the current
+  folder's default (the selected Workspace's when no registered folder
+  contains it). `--project` narrows a Session or Workspace reference. JSON
+  returns the Node's `reference.resolve` answer.
 - `container` and `project` create and rename are two-phase leaves. They
   take strict JSON on stdin (8 KiB, 32 chunks), so they never prompt:
   `--input-stdin --dry-run` previews and `--confirm-stdin` confirms the

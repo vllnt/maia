@@ -6,7 +6,7 @@ client, or runtime supervisor.
 
 <SiteNotice title="Not a command grammar" tone="note">
   Exact flags, errors, and envelopes belong to installed `maia help --json`
-  (classified index) plus `maia help <family> --json` and
+  (the whole command tree) plus `maia <command> --help --json` and
   the [CLI
   README](https://github.com/maiaos/maiaos/blob/main/apps/cli/README.md).
   Planned families live in the [CLI
@@ -33,12 +33,13 @@ meaning and are not product enablement:
 - `maia receipt show`
 - `maia receipt list` — bounded no-payload index; grammar in
   `maia help receipt --json`
-- `maia runtime probe codex`
+- `maia integration status codex|claude-code`
+- `maia reference resolve` — the exact ID of a name, ID prefix or the
+  current folder
 - `maia session create | list | show | events list`
 
-`maia status` is read/probe-only in desktop-managed mode. `runtime probe
-codex` does not copy credentials or start a model turn. Windows returns
-`platform_unsupported` for that probe until process-tree ownership is proven.
+`maia status` is read/probe-only in desktop-managed mode. `integration
+status` reads an integration's approval and starts no model turn.
 
 ## Source-implemented candidate — blocked
 
@@ -49,8 +50,6 @@ These exist in source and remain blocked. They are not enabled:
 - macOS live-terminal create/list/show/events/read, controller
   request/show/acquire/release, input write, resize/signal/close
 - local-v1 `maia run` orchestration subset
-- `maia runtime list` — blocked closed installed-harness inventory; not
-  enabled; does not launch, select, or authorize a harness
 
 Unavailable or inert terminal surfaces include observer
 attach/check/detach/resync, controller renew, restart, delete, and reconcile.
@@ -75,7 +74,7 @@ Not present as enabled product behavior:
 
 ## Next action
 
-Use `maia help --json` for the classified index, then `maia help <family> --json` for usage rows. Then read the
+Use `maia help --json` for the command tree, then `maia <command> --help --json` for one command's arguments. Then read the
 [CLI README](https://github.com/maiaos/maiaos/blob/main/apps/cli/README.md),
 the [CLI guide](https://github.com/maiaos/maiaos/blob/main/apps/cli/README.md),
 and the [CLI roadmap](https://github.com/maiaos/maiaos/blob/main/ROADMAP.md#2-cli-and-sdk).

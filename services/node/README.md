@@ -163,7 +163,11 @@ Implemented as source candidates, not release-qualified:
 - Projects, execution Workspaces, Workspace containers and confirmed Project
   metadata;
 - Sessions with Codex and Claude Code executors: create, start, stop, resume,
-  observe, events; turns: send, wait, show, interrupt;
+  rename, observe, events, with titles (given at creation or taken from the
+  first turn); turns: send, wait, show, interrupt;
+- reference resolution (`reference.resolve`): an ID, ID prefix, name or
+  Session title, or the registered folder containing a path, to one exact ID
+  or its candidates;
 - Connections, sign-in, usage and integration approval of vendor executables;
 - record-only external questions (`interaction.*`), presentation reads, live
   terminals on macOS, and the release-disabled voice orchestrator;

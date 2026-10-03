@@ -11,7 +11,7 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
+accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083, D-107); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041, D-087, D-105); home,
 release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089, D-109); packaging and code quality
@@ -2772,6 +2772,77 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Links:** [CLI reference](./reference/cli.md#agent-contract),
   [CLI README](../apps/cli/README.md#commands), [D-103](#d-103); the
   `saturated` retry and the model-call count amended by [D-108](#d-108).
+
+<a id="d-107"></a>
+
+## D-107 The Node resolves names, ID prefixes and the current folder; Sessions have titles (2026-10-03) — status: accepted
+
+- **Decision:** owner-approved CLI reorganization, slice 3, built on the
+  feature model (M3).
+  - `reference.resolve` (read, coordinator tool) answers from one Node read:
+    the exact ID wins; otherwise ID prefix matches (at least 4 hexadecimal
+    digits, with or without the kind tag) and exact name or Session title
+    matches count together, then a name that differs in letter case. One
+    match resolves; more answer up to eight candidates; none fails
+    `resource_not_found` naming the kind. Kinds: Session, Project,
+    Workspace, Connection, Container; a Session or Workspace may be narrowed
+    to a Project.
+  - Without a reference it resolves the default Project or Workspace: the
+    deepest registered Workspace checkout or Project repository root that
+    contains the caller's `path` (the Node resolves symbolic links; no Git
+    process runs), else the selected Workspace. A Project found by its
+    repository resolves to its one Workspace, else the selected one if it
+    belongs to it, else the candidates.
+  - The CLI resolves every reference its usage names (positionals and scope
+    options) before the leaf runs, Projects first, and sends exact IDs, so a
+    mutation binds the resource the person named and a preview shows it. A
+    value tagged with its kind is sent as an ID (only a tagged prefix is
+    resolved), so a Session credential never needs the lookup. Ambiguity
+    exits 64 listing the candidates. A missing required `--project` or
+    `--workspace` comes from the current folder (sent only to the local
+    Node), then the selected Workspace, else exits 64 naming the flags. JSON
+    success gains `resolved` and human output one line per resolution on
+    stderr. `maia reference resolve` shows an answer directly.
+  - Sessions gain an optional title (one line, 1 to 80 characters):
+    `session.create` takes one; otherwise the Node stores the first line of
+    the Session's first turn. `session.rename` (reversible, command ID,
+    revision guard, own receipt, `session.renamed` event, coordinator tool,
+    not Desktop) changes it. Migration 58 adds `sessions.title`.
+  - The SDK's typed `call(method, parameters, options)` serves every
+    operation whose descriptor binds `sdk.operation: "call"`: parameters and
+    results are typed from the protocol unions, the payload is validated
+    before sending, the answer must name the method and, for a command,
+    echo the command ID in its receipt (an unconfirmed command reports
+    `outcome_unknown`). The CLI has one `call` dependency and `maia mcp`
+    derives the call-bound coordinator tools, so a call-bound operation
+    needs no SDK method, CLI dependency or MCP entry of its own.
+  - List leaves print plain header tables (a header row, columns aligned by
+    two spaces, no borders, then the next cursor).
+- **Why:** owner decisions of 3 October 2026: Sessions get titles that work
+  as references, and the current folder's repository is the default Project
+  through a Node operation. Proving a name unique needs the whole set, which
+  only the Node holds in one authorized query; the CLI's own connection name
+  search stopped after ten pages.
+- **Rejected:** resolving in the client (a second authority, and bounded
+  pages miss duplicates); running Git on the caller's folder (registered
+  roots are already stored, and external worktrees can wait); deriving a
+  title at read time (no column to match or index); preview and
+  confirmation for a rename (a reversible title change; compare-and-set with
+  a receipt suffices); `--schema` in this slice (the bundled schemas do not
+  fit the size budget; it stays planned for R1); a worker-credential default
+  (workers reach Maia through `maia mcp`).
+- **Consequences:** two operations join the protocol (the reference scope
+  adds four declaration files to the package entry and the feature
+  registry); the coordinator allowlist grows by `reference.resolve` and
+  `session.rename` (42 tools); the receipt filter by `session.rename`
+  (80 methods, 95 others). Sessions created before migration 58 stay
+  untitled until renamed. A command without its required scope now asks the
+  Node for a default, so it exits 69 instead of 64 when no Node runs.
+  Approval, question, terminal, model and inbox reads keep their text
+  formats. A cwd inside a worktree Maia does not know (an external `git
+worktree add`) has no default yet.
+- **Links:** [CLI reference](./reference/cli.md#references-and-defaults),
+  [D-106](#d-106), [D-102](#d-102).
 
 <a id="d-108"></a>
 

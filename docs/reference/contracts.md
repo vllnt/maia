@@ -67,6 +67,13 @@ or deterministic idempotent entropy, matching
 `node_`, `attachment_`, `connection_`, `effect_`, `event_`, `receipt_`,
 `artifact_` and `evaluation_`.
 
+On the CLI, a resource argument may also be a unique ID prefix (at least four
+hexadecimal digits) or a unique name or Session title; the Node's
+`reference.resolve` turns it into the exact ID before any operation, and an
+ambiguous one fails listing the candidates
+([CLI](./cli.md#references-and-defaults)). Operations themselves take exact
+IDs only.
+
 Human definition references are never bare IDs:
 
 ```text

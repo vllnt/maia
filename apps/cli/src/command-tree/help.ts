@@ -15,7 +15,7 @@ export const CLI_CONTRACT = {
   envelope: {
     failure:
       '{"ok":false,"error":{"code","message","retryable"},"usage"?,"hint"?,"recovery"?} on stderr',
-    success: '{"ok":true,"result":{"command","result"}} on stdout',
+    success: '{"ok":true,"resolved"?,"result":{"command","result"}} on stdout',
   },
   exitCodes: [
     [0, "done"],
@@ -38,7 +38,9 @@ export const CLI_CONTRACT = {
     "Lists take --limit and --after <cursor>; pass the result's nextCursor as --after.",
   precedence:
     "A flag wins over its environment variable (MAIA_PROFILE, MAIA_NODE, MAIA_NO_INPUT), which wins over the default.",
-  version: 2,
+  references:
+    "A resource argument takes a full ID, a unique ID prefix of 4+ hex digits or a unique name or Session title; an ambiguous one fails (exit 64) listing candidates. A missing required --project or --workspace comes from the current folder, then the selected Workspace. 'resolved' lists each argument the CLI resolved and how.",
+  version: 3,
 } as const;
 
 const GLOBAL_OPTIONS = [

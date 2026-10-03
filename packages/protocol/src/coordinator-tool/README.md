@@ -10,8 +10,8 @@ Each is a feature descriptor whose `projections.coordinator` names the tool
 `port.lease.acquire`/`renew`/`release`/`list`,
 `run.ledger.create`/`list`/`task.list`/`task.show`/`task.dispatch`/`task.settle`,
 `connection.detect`/`models.list`, `discovery.sessions.list`,
-`session.history.read`/`archive`/`diff`, `approval.list`/`show` and
-`receipt.get`. `COORDINATOR_TOOL_OPERATIONS` is the same list as method IDs and
+`session.history.read`/`archive`/`rename`/`diff`, `approval.list`/`show`,
+`receipt.get` and `reference.resolve`. `COORDINATOR_TOOL_OPERATIONS` is the same list as method IDs and
 the coordinator principal's whole allowlist at the Node.
 
 Each definition carries the tool name (`.` and `-` become `_`, so

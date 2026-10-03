@@ -53,6 +53,14 @@ before it returns the client.
   `previewHoldPlace`, `confirmHoldPlace`, `previewHoldRelease`,
   `confirmHoldRelease` and `listHolds` check that the Node echoes the exact
   binding they sent.
+- **Typed call.** `call(method, parameters, options)` serves every operation
+  whose feature descriptor binds `sdk.operation: "call"` (today
+  `reference.resolve` and `session.rename`; `LOCAL_NODE_CALL_METHODS` lists
+  them): parameters and results are typed from the protocol unions, the
+  payload is validated before sending, and the answer must name the method
+  and, for a command, carry a receipt with the command ID sent. An
+  unconfirmed command fails `outcome_unknown`. Such an operation has no
+  method of its own.
 - **Request options.** Every call takes `{ messageId, signal? }`. The
   `AbortSignal` cancels the request; a mutation cancelled after dispatch
   reports `outcome_unknown` instead of guessing.
