@@ -99,7 +99,7 @@ export type Cockpit = {
 };
 
 /** Observation cap of `session.observe` without IDs (protocol policy). */
-const OBSERVE_CAP = 64;
+export const OBSERVE_CAP = 64;
 /** Most Session IDs one `session.observe` names (protocol policy). */
 const OBSERVE_IDS = 32;
 const BUSY_OBSERVE_EVERY = Duration.seconds(2);

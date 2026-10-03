@@ -1,7 +1,8 @@
-import type {
-  CockpitState,
-  PortfolioCut,
-  PortfolioIndex,
+import {
+  type CockpitState,
+  OBSERVE_CAP,
+  type PortfolioCut,
+  type PortfolioIndex,
 } from "@maiaos/client-core/cockpit";
 import type { AppRoute } from "@maiaos/client-core/navigation";
 
@@ -68,20 +69,27 @@ const CUT_NAMES = {
   workspaces: "Workspaces",
 } as const satisfies Record<PortfolioCut["kind"], string>;
 
+const countLabel = (count: number) => count.toLocaleString("en-US");
+
+const partialNotice = (reason: string) =>
+  `Showing part of this Node: it has more than ${reason}. Some Sessions or states may be missing.`;
+
 /**
  * The line a page shows when the lists hold part of the Node: a read limit
- * cut them short (named when known), a Project arrived during the read, or
- * the Node capped its runtime list. Counts and rows never read as complete
- * then.
+ * cut them short, a Project arrived during the read, or the Node capped its
+ * runtime list. It names the limit when a single one explains the gap. Counts and rows
+ * never read as complete then.
  */
 export const coverageNotice = (
   state: Pick<CockpitState, "index" | "runtimeCoverage">,
 ): string | undefined => {
   const { coverage, cut } = state.index;
   if (cut !== undefined)
-    return `Showing part of this Node: it has more than ${cut.limit.toLocaleString("en-US")} ${CUT_NAMES[cut.kind]}. Some Sessions or states may be missing.`;
-  return coverage === "truncated" || state.runtimeCoverage === "partial"
-    ? "Showing part of this Node. Some Sessions or states may be missing."
+    return partialNotice(`${countLabel(cut.limit)} ${CUT_NAMES[cut.kind]}`);
+  if (coverage === "truncated")
+    return "Showing part of this Node. Some Sessions or states may be missing.";
+  return state.runtimeCoverage === "partial"
+    ? partialNotice(`${countLabel(OBSERVE_CAP)} running Sessions`)
     : undefined;
 };
 

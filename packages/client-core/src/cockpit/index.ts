@@ -31,7 +31,7 @@ export type {
   LifecycleRequest,
   LifecycleResult,
 } from "./cockpit.js";
-export { makeCockpit } from "./cockpit.js";
+export { makeCockpit, OBSERVE_CAP } from "./cockpit.js";
 export type { NodeCockpitState, RemoteNodeSummary } from "./combine.js";
 export { ALL_NODES, combineCockpits, readRemoteNodes } from "./combine.js";
 export type {

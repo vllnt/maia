@@ -493,3 +493,32 @@ test("@desktop @mobile a Node with more Workspaces than the index holds names th
   });
   expect(errors).toEqual([]);
 });
+
+test("@desktop @mobile a Node with more running Sessions than one observation holds names that limit", async ({
+  page,
+}, testInfo) => {
+  await Effect.runPromise(
+    installCockpitFixture(page, {
+      ...SMALL_FIXTURE,
+      // Two of every three Projects keep a running Session: 100, above the
+      // 64 a `session.observe` without IDs returns.
+      projectsPerWorkspace: 1,
+      sessionsPerProject: 1,
+      workspaces: 150,
+    }),
+  );
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await expect(
+    page.getByText(
+      "Showing part of this Node: it has more than 64 running Sessions. Some Sessions or states may be missing.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations).toEqual([]);
+  await page.screenshot({
+    path: `${SCREENSHOTS}/${testInfo.project.name}-runtime-limit.png`,
+  });
+  expect(errors).toEqual([]);
+});
