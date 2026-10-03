@@ -2980,14 +2980,12 @@ worktree add`) has no default yet.
 - **Decision:** amends [D-102](#d-102). The `receipt.list` filter in
   `local-node/receipt-list.ts` is one static, sorted list of the 80 methods
   that record a receipt under their own method, and the SDK typed call keeps
-  its call-bound methods and its call-bound commands as two static lists.
-  Their types are read from the descriptors, so the type checker rejects a
-  list that misses a described method or holds one the descriptors do not
-  grant, in both directions: a described method is in the receipt filter
-  exactly when its `policy.ownReceipt` is true, and the call lists equal the
-  descriptors that bind `sdk.operation: "call"` and, of those, the ones whose
-  idempotency is the command ID. Tests also compare each list with the
-  registry at run time. The receipt filter's complement is derived from the
+  a static table of each call-bound method's idempotency. Their types are
+  read from the descriptors, so the type checker rejects a missing, extra or
+  different entry: a described method is in the receipt filter exactly when
+  its `policy.ownReceipt` is true, and the call table holds exactly the
+  descriptors that bind `sdk.operation: "call"`, each with its descriptor's
+  idempotency. Tests also compare both with the registry at run time. The receipt filter's complement is derived from the
   method catalog. The descriptors stay the one registry list; coordinator
   tools, the coordinator allowlist and Node dispatch still read them.
 - **Why:** importing the registry at run time put every descriptor wherever
@@ -3006,5 +3004,10 @@ worktree add`) has no default yet.
   its 355 KiB ceiling stays (1,588 bytes left); the Node standalone shrinks
   by 452 bytes. A descriptor change that moves a method in or out of these
   lists now fails type checking until the list is edited.
+  `RECEIPT_LIST_FILTER_METHODS` is now a sorted readonly tuple, and
+  `LOCAL_NODE_CALL_METHODS` is sorted instead of in registry order. A new
+  catalog method without a descriptor is not filterable until it is added
+  to the list, so a new operation that records its own receipt needs a
+  descriptor (or a reviewed list entry).
 - **Links:** [contracts](./reference/contracts.md),
   [SDK README](../packages/sdk/README.md), [D-102](#d-102), [D-107](#d-107).
