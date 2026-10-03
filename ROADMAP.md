@@ -289,7 +289,11 @@ receive `maia_worker` in their launch config. The vendor starts
 and no secret in argv. The catalog derives exactly from the worker role,
 including `session.list` scoped to its Project (D-092); missing, expired and revoked credentials fail closed. Real SQLite/loopback
 MCP tests and vendor fakes cover allowed calls, refused operations and launch
-configuration. No real vendor model run has verified S18c yet.
+configuration. No real vendor model run has verified S18c yet. A dogfood
+follow-up keeps the launch working on a stock macOS PATH: missing entries and
+dangling links count as absent unless the worker or another user could create
+them, refusals name the PATH entry, and `session_list` defaults its cursor and
+page size.
 
 **S1 and S4b completion note (source candidate, 3 October 2026,
 [D-086](./docs/decisions.md#d-086)).** `maia mcp` sends the operator's bearer
