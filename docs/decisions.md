@@ -2648,6 +2648,11 @@ coordinator`, and the Node admits the coordinator tool operations and
   The same descriptors carry `policy.ownReceipt`, whether an operation records
   a receipt under its own method; the `receipt.list` filter is derived from it
   plus a residual inventory of undescribed methods, composed in local-node,
-  and equals the reviewed 79-method filter (94 others).
+  and equals the reviewed 79-method filter (94 others). Node dispatch sends a
+  described request through the feature handler table, whose adapters keep
+  the command ID and attached credential, the adopted-Session resume
+  preflight, `terminal.create`'s mode routing and optional-service checks;
+  the SDK checks descriptor bindings instead of copying them. Deriving at
+  runtime puts every descriptor in the CLI bundle (+5,204 standalone bytes).
 - **Links:** [coordinator tools](../packages/protocol/src/coordinator-tool/README.md),
   [D-095](#d-095).
