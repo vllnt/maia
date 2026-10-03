@@ -674,8 +674,8 @@ type NodeApiResources = {
 };
 
 const optionalControlServices = (resources: NodeApiResources) => ({
-  vendorCli: resources.vendorCli,
   approvals: resources.database.approvals,
+  vendorCli: resources.vendorCli,
   ...(resources.discovery === undefined
     ? {}
     : { discovery: resources.discovery }),
