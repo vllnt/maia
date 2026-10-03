@@ -148,9 +148,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // bytes smaller: 399,273 packed and 1,210,145 unpacked bytes.
 // The Desktop Session timeline's Session archive and diff feature
 // descriptors grow it to 1,210,549 unpacked bytes and the standalone by 404
-// bytes (332 KiB ceiling, 2,272 left).
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 399_273;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_210_549;
+// bytes (332 KiB ceiling, 2,272 left). Printing why a Session or turn failed
+// (D-090) adds 252 standalone bytes: 400,498 packed and 1,213,494 unpacked
+// bytes (2,020 left).
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 400_498;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_213_494;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -180,9 +182,9 @@ const STANDALONE_CEILING_BYTES = 332 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 337_696;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 337_948;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "5a9ba78ec6153b22dab81973409a5924e233ecde23fa4e07feba38355e8f39dd";
+  "9ed1bf243716d5070f3cf90fc0fcdff9fa826f45f3c5faaa8a88ea01a0695910";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
