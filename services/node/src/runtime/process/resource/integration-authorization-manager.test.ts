@@ -584,7 +584,7 @@ describe("codex integration authorization manager", () => {
 
     expect(observed.denied).toMatchObject({
       _tag: "Failure",
-      failure: { code: "transport_failed" },
+      failure: { code: "deadline_exceeded", retryable: true },
     });
     expect(observed.permit).toEqual({ state: "dispatching" });
   });
@@ -638,7 +638,7 @@ describe("codex integration authorization manager", () => {
 
     expect(observed.denied).toMatchObject({
       _tag: "Failure",
-      failure: { code: "transport_failed" },
+      failure: { code: "deadline_exceeded" },
     });
     expect(observed.settled).toMatchObject({ _tag: "Success" });
     expect(observed.permit).toEqual({
@@ -648,7 +648,7 @@ describe("codex integration authorization manager", () => {
     expect(observed.authorizationState).toBe("active");
   });
 
-  it("settles cleanup_unknown after denied START without triggering a local storage fence", async () => {
+  it("settles a late START as expired and keeps the authorization usable", async () => {
     const databasePath = await createDatabasePath();
     seedAuthorization(databasePath);
     const observed = await Effect.runPromise(
@@ -704,24 +704,15 @@ describe("codex integration authorization manager", () => {
 
     expect(observed.denied).toMatchObject({
       _tag: "Failure",
-      failure: { code: "transport_failed" },
+      failure: { code: "deadline_exceeded" },
     });
     expect(observed.settled).toMatchObject({ _tag: "Success" });
-    expect(observed.permit).toEqual({
-      reason: "cleanup_unknown",
-      state: "terminal",
-    });
-    expect(observed.authorizationState).toBe("cleanup_unknown");
-    expect(observed.nextLaunch).toMatchObject({
-      _tag: "Failure",
-      failure: {
-        code: "transport_failed",
-        message: "The process consumer is not source-enabled.",
-      },
-    });
+    expect(observed.permit).toEqual({ reason: "expired", state: "terminal" });
+    expect(observed.authorizationState).toBe("active");
+    expect(observed.nextLaunch).toMatchObject({ _tag: "Success" });
   });
 
-  it("recovery fences denied START permits to cleanup_unknown on restart", async () => {
+  it("recovery settles a denied START permit without fencing on restart", async () => {
     const databasePath = await createDatabasePath();
     seedAuthorization(databasePath);
     const permitId = await Effect.runPromise(
@@ -755,7 +746,7 @@ describe("codex integration authorization manager", () => {
           );
           expect(denied).toMatchObject({
             _tag: "Failure",
-            failure: { code: "transport_failed" },
+            failure: { code: "deadline_exceeded" },
           });
           return authorization.permitId;
         }),
@@ -771,10 +762,10 @@ describe("codex integration authorization manager", () => {
     );
 
     expect(readPermitTerminal(databasePath, permitId)).toEqual({
-      reason: "cleanup_unknown",
+      reason: "failed",
       state: "terminal",
     });
-    expect(readAuthorizationState(databasePath)).toBe("cleanup_unknown");
+    expect(readAuthorizationState(databasePath)).toBe("active");
   });
 
   it("treats repeated cleanup_unknown settlement callbacks as idempotent replay", async () => {
@@ -791,6 +782,7 @@ describe("codex integration authorization manager", () => {
           if (authorization === undefined) {
             throw new Error("expected codex authorization");
           }
+          yield* authorization.onPreparedToStart("process_repeated_unknown");
           const first = yield* Effect.result(
             authorization.onTreeSettled("cleanup_unknown"),
           );
@@ -816,7 +808,7 @@ describe("codex integration authorization manager", () => {
     expect(observed.authorizationState).toBe("cleanup_unknown");
   });
 
-  it("recovers dispatching permits to cleanup_unknown and fences authorization on acquisition", async () => {
+  it("recovers dispatching permits of a previous Node process as failed and keeps the authorization active", async () => {
     const databasePath = await createDatabasePath();
     const { permitId } = seedPermit(databasePath, "dispatching");
     await Effect.runPromise(
@@ -827,13 +819,13 @@ describe("codex integration authorization manager", () => {
       ),
     );
     expect(readPermitTerminal(databasePath, permitId)).toEqual({
-      reason: "cleanup_unknown",
+      reason: "failed",
       state: "terminal",
     });
-    expect(readAuthorizationState(databasePath)).toBe("cleanup_unknown");
+    expect(readAuthorizationState(databasePath)).toBe("active");
   });
 
-  it("recovers started permits to cleanup_unknown and fences authorization on acquisition", async () => {
+  it("recovers started permits of a previous Node process as failed and keeps the authorization active", async () => {
     const databasePath = await createDatabasePath();
     const { permitId } = seedPermit(databasePath, "started");
     await Effect.runPromise(
@@ -844,10 +836,10 @@ describe("codex integration authorization manager", () => {
       ),
     );
     expect(readPermitTerminal(databasePath, permitId)).toEqual({
-      reason: "cleanup_unknown",
+      reason: "failed",
       state: "terminal",
     });
-    expect(readAuthorizationState(databasePath)).toBe("cleanup_unknown");
+    expect(readAuthorizationState(databasePath)).toBe("active");
   });
 
   it("recovers issued permits without enabling stale launch authority", async () => {
@@ -1040,7 +1032,7 @@ describe("codex integration authorization manager", () => {
   it("fails acquisition closed when recovery replay state conflicts", async () => {
     const databasePath = await createDatabasePath();
     const { permitId } = seedPermit(databasePath, "dispatching");
-    insertSettleReplayConflict(databasePath, permitId, "cleanup_unknown");
+    insertSettleReplayConflict(databasePath, permitId, "failed");
 
     const observed = await Effect.runPromise(
       Effect.result(
@@ -1212,7 +1204,7 @@ describe("claude code integration authorization manager", () => {
     expect(codexOnly.plainCalls + mismatched.plainCalls).toBe(0);
   });
 
-  it("recovers a dispatching Claude Code permit to cleanup_unknown on acquisition", async () => {
+  it("recovers a dispatching Claude Code permit as failed on acquisition", async () => {
     const databasePath = await createDatabasePath();
     seedAuthorization(databasePath);
     seedClaudeAuthorization(databasePath);
@@ -1220,10 +1212,10 @@ describe("claude code integration authorization manager", () => {
     await Effect.runPromise(Effect.scoped(createWrappedManager(databasePath)));
 
     expect(readPermitTerminal(databasePath, permitId)).toEqual({
-      reason: "cleanup_unknown",
+      reason: "failed",
       state: "terminal",
     });
-    expect(readAuthorizationState(databasePath)).toBe("cleanup_unknown");
+    expect(readAuthorizationState(databasePath)).toBe("active");
   });
 
   it("forwards per-integration revocation to the base manager", async () => {

@@ -763,6 +763,15 @@ describe("integration authorization storage", () => {
       requestDigest: "digest-dispatch-atomic-cleanup-unknown-01",
       revision: "1",
     });
+    startCodexIntegrationPermit(database, {
+      commandId: "command_start_atomic_cleanup_unknown_01",
+      permitId: issued.permit.id,
+      policy: policyV1,
+      processTreeId: "tree_atomic_cleanup_unknown_01",
+      recordedAt: "2026-08-16T13:20:02.150Z",
+      requestDigest: "digest-start-atomic-cleanup-unknown-01",
+      revision: "1",
+    });
 
     const recordedAt = "2026-08-16T13:20:02.200Z";
     const settled = settleCodexIntegrationPermit(database, {
@@ -808,6 +817,63 @@ describe("integration authorization storage", () => {
     database.close();
   });
 
+  it("settles a permit that never reached START as failed or expired, never cleanup_unknown", () => {
+    const database = createDatabase();
+    createPlan(database, {
+      commandId: "command_plan_never_started_01",
+      planId: "plan_never_started_01",
+      recordedAt: "2026-08-16T13:25:00.000Z",
+      requestDigest: "digest-plan-never-started-01",
+    });
+    applyPlan(database, {
+      commandId: "command_apply_never_started_01",
+      planId: "plan_never_started_01",
+      recordedAt: "2026-08-16T13:25:01.000Z",
+      requestDigest: "digest-apply-never-started-01",
+    });
+    const dispatched = (suffix: string, at: string) => {
+      const issued = issueCodexIntegrationPermit(database, {
+        commandId: `command_issue_never_started_${suffix}`,
+        fenceId: `fence_never_started_${suffix}`,
+        ownerKind: "codex-probe",
+        policy: policyV1,
+        recordedAt: at,
+        requestDigest: `digest-issue-never-started-${suffix}`,
+        scopeCommandId: `scope_never_started_${suffix}`,
+      });
+      dispatchCodexIntegrationPermit(database, {
+        commandId: `command_dispatch_never_started_${suffix}`,
+        permitId: issued.permit.id,
+        policy: policyV1,
+        recordedAt: at,
+        requestDigest: `digest-dispatch-never-started-${suffix}`,
+        revision: "1",
+      });
+      return issued.permit.id;
+    };
+    const settle = (permitId: string, suffix: string, at: string) =>
+      settleCodexIntegrationPermit(database, {
+        commandId: `command_settle_never_started_${suffix}`,
+        permitId,
+        reason: "cleanup_unknown",
+        recordedAt: at,
+        requestDigest: `digest-settle-never-started-${suffix}`,
+      }).permit.terminalReason;
+    const late = dispatched("late", "2026-08-16T13:25:02.000Z");
+    const early = dispatched("early", "2026-08-16T13:25:03.000Z");
+
+    expect(settle(early, "early", "2026-08-16T13:25:03.500Z")).toBe("failed");
+    expect(settle(late, "late", "2026-08-16T13:25:04.500Z")).toBe("expired");
+    expect(
+      database
+        .prepare(
+          "SELECT state FROM integration_authorization_revisions WHERE authorization_revision = 1",
+        )
+        .get(),
+    ).toEqual({ state: "active" });
+    database.close();
+  });
+
   it("fails closed and rolls back permit terminalization when cleanup_unknown fencing is impossible", () => {
     const database = createDatabase();
     createPlan(database, {
@@ -837,6 +903,15 @@ describe("integration authorization storage", () => {
       policy: policyV1,
       recordedAt: "2026-08-16T13:30:02.100Z",
       requestDigest: "digest-dispatch-cleanup-unknown-rollback-01",
+      revision: "1",
+    });
+    startCodexIntegrationPermit(database, {
+      commandId: "command_start_cleanup_unknown_rollback_01",
+      permitId: issued.permit.id,
+      policy: policyV1,
+      processTreeId: "tree_cleanup_unknown_rollback_01",
+      recordedAt: "2026-08-16T13:30:02.120Z",
+      requestDigest: "digest-start-cleanup-unknown-rollback-01",
       revision: "1",
     });
     database
@@ -881,7 +956,7 @@ describe("integration authorization storage", () => {
       terminalReason: permitRowRaw.terminalReason ?? undefined,
     };
     expect(permitRow).toEqual({
-      state: "dispatching",
+      state: "started",
       terminalReason: undefined,
     });
     database.close();

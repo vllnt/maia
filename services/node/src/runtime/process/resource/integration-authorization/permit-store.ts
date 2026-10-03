@@ -836,18 +836,35 @@ export const startCodexIntegrationPermit = (
     integration: CODEX_INTEGRATION,
   });
 
+/**
+ * A permit still dispatching never reached START: the process host keeps the
+ * prepared process suspended until START and kills it otherwise, so the
+ * vendor executable never ran and leaves nothing to clean up.
+ */
+const settledReason = (
+  reason: PermitTerminalReason,
+  context: { readonly permit: PermitRow; readonly recordedAtMs: number },
+): PermitTerminalReason => {
+  if (reason !== "cleanup_unknown" || context.permit.state !== "dispatching")
+    return reason;
+  return context.recordedAtMs >= context.permit.expiresAtMs
+    ? "expired"
+    : "failed";
+};
+
 const runSettleIntegrationPermit = (
   database: DatabaseSync,
   input: PermitSettleInput,
 ): PermitSettleResult => {
   const context = readSettleContext(database, input);
+  const reason = settledReason(input.reason, context);
   const updated = terminalizePermit(database, {
     permit: context.permit,
-    reason: input.reason,
+    reason,
     recordedAt: input.recordedAt,
     recordedAtMs: context.recordedAtMs,
   });
-  if (input.reason === "cleanup_unknown") {
+  if (reason === "cleanup_unknown") {
     fenceAuthorizationCleanupUnknown(database, {
       authorizationRevision: context.permit.authorizationRevision,
       integration: input.integration,

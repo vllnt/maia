@@ -75,6 +75,13 @@ const launchLocallyFenced = (): NodeRuntimeError =>
     "The process consumer is locally fenced after a durable authorization failure.",
   );
 
+const lateLaunch = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "deadline_exceeded",
+    "The vendor process took too long to launch, so Maia did not start it. Try again.",
+    true,
+  );
+
 const managerError = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("transport_failed", message);
 
@@ -329,7 +336,11 @@ const startPermit = Effect.fn("VendorAuth.startPermit")(function* (
     try: () => startIntegrationPermit(database, requestInput),
   });
   if (result.permit.state !== "started") {
-    return yield* Effect.fail(launchDenied());
+    return yield* Effect.fail(
+      Date.parse(requestInput.recordedAt) >= Date.parse(result.permit.expiresAt)
+        ? lateLaunch()
+        : launchDenied(),
+    );
   }
 });
 
@@ -418,6 +429,12 @@ const ensureRecoverySetMatches = (
         ),
       );
 
+/**
+ * Recovery runs once, when the Node starts and owns no process tree yet. A
+ * started permit belongs to the previous Node process, whose process hosts
+ * ended their trees when its control pipes closed; a dispatching permit never
+ * reached START. Both settle as failed, so a crash never fences the vendor.
+ */
 const recoverPermit = (
   scope: RecoveryScope,
   permit: {
@@ -430,7 +447,7 @@ const recoverPermit = (
     ? settlePermit(scope.database, {
         integration: scope.integration,
         permitId: permit.id,
-        reason: "cleanup_unknown",
+        reason: "failed",
       })
     : recoverIssuedPermit(scope, permit);
 
