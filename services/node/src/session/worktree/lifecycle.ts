@@ -126,7 +126,8 @@ const holdsUrlCredential = (text: string): boolean =>
   );
 
 /** A key named for a secret, such as `sendemail.smtppass` or `github.token`. */
-const SECRET_KEY = /(?:pass|passwd|password|token|secret|apikey|api-key)$/iu;
+const SECRET_KEY =
+  /(?:accesskey|api-key|apikey|credentials?|pass|passwd|password|pat|privatekey|pwd|secret|secretkey|token)$/iu;
 
 /**
  * A credential helper Git names by itself (`osxkeychain`, `store`); any
@@ -136,7 +137,7 @@ const NAMED_HELPER = /^[\w.-]*$/u;
 
 /** A URL query parameter that may carry a secret, such as `?private_token=`. */
 const SECRET_QUERY =
-  /:\/\/[^\s]*[?&][\w.-]*(?:auth|key|password|secret|token)[\w.-]*=/iu;
+  /:\/\/[^\s]*[?&][\w.-]*(?:auth|key|pass|pwd|secret|sig|token)[\w.-]*=/iu;
 
 const entryCredential = ({
   key,

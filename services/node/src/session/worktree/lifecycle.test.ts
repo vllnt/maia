@@ -81,6 +81,12 @@ describe("a coding worker's Git read guard", () => {
       ],
       ["sendemail.smtppass", "hunter2", "a setting named for a secret"],
       ["github.token", "hunter2", "a setting named for a secret"],
+      ["deploy.pat", "hunter2", "a setting named for a secret"],
+      [
+        "remote.origin.url",
+        "https://example.com/app.git?passwd=hunter2",
+        "a URL with a user name, password or secret query",
+      ],
     ];
     const found = cases.map(([key, value]) =>
       gitConfigCredential([entry(key, value)]),

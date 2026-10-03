@@ -341,8 +341,9 @@ A coding Session (S5) writes code in a worktree of its own
     the next one.
   - `<node state>/harness/codex/<session-id>/cache`, write: the one
     writable path outside the worktree. The Node empties it at each launch
-    and removes it when the Session's runtime ends, writes nothing in it and
-    never reads it. It holds the macOS `xcrun` cache (`xcrun_db`), without
+    and removes it when the Session's runtime ends (logging
+    `maia.node.codex_session_cache_not_removed` when it cannot), writes
+    nothing in it and never reads it. It holds the macOS `xcrun` cache (`xcrun_db`), without
     which every Xcode shim (`git`, `make`, `clang`, `python3`) tried the
     shared per-user temporary folder and fell back to a slow `xcodebuild`
     lookup. Like the worktree, it can fill the Node's disk.

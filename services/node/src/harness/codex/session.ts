@@ -720,7 +720,10 @@ const removeWorkerWritten = (
     .remove(directory, { force: true, recursive: true })
     .pipe(
       Effect.catch(() =>
-        Effect.logWarning("maia.node.codex_session_cache_not_removed"),
+        Effect.logWarning(
+          "maia.node.codex_session_cache_not_removed",
+          new Map<string, unknown>([["directory", directory]]),
+        ),
       ),
     );
 
