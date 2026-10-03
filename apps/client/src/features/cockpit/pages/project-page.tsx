@@ -55,7 +55,7 @@ function ProjectBody({
       aside={<SessionStatistics overview={groupedRows(state, q, projectId)} />}
     >
       <PagedSessions
-        filterable={false}
+        filterable
         projectId={projectId}
         query={query}
         route={route}
@@ -68,7 +68,8 @@ function ProjectBody({
 
 /**
  * `/p/[projectId]`: the Project's Sessions grouped by attention; with a
- * `state` filter, that group paged.
+ * `state` filter, that group paged under the filter tabs, where All
+ * returns to the groups.
  */
 export function ProjectPage() {
   const context = useCockpitContext();
