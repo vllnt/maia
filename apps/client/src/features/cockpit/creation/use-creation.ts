@@ -34,7 +34,10 @@ export type CreationDraftInput = Omit<
  * executor CLIs, once per sheet. A failed detection reads "status unknown".
  */
 function useChoices(client: CockpitClient): CreationChoices {
-  const [choices, setChoices] = useState<CreationChoices>({});
+  const [choices, setChoices] = useState<{
+    readonly client: CockpitClient;
+    readonly choices: CreationChoices;
+  }>();
   useEffect(
     () =>
       launchEffect(
@@ -51,16 +54,19 @@ function useChoices(client: CockpitClient): CreationChoices {
               return;
             const [connections, detected] = exit.value.success;
             setChoices({
-              connections,
-              // A failed detection names no executor: each reads unknown.
-              detected: Option.getOrElse(detected, () => []),
+              client,
+              choices: {
+                connections,
+                // A failed detection names no executor: each reads unknown.
+                detected: Option.getOrElse(detected, () => []),
+              },
             });
           },
         },
       ),
     [client],
   );
-  return choices;
+  return choices?.client === client ? choices.choices : {};
 }
 
 type Reporter = (outcomes: readonly CreationOutcome[]) => Effect.Effect<void>;

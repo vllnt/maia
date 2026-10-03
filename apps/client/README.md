@@ -66,6 +66,13 @@ registration and adoption with native confirmation, then the New Session
 sheet. Press `?` for every shortcut. The live-terminal client is retained in `src/features/terminal` but
 not mounted.
 
+Desktop also lists Sessions from this computer and the remote Nodes registered
+with `maia node add`, with a Node label and filter. New Session selects its Node
+before its Project and Connection. Remote Nodes refresh every 15 seconds over
+the SSH bridge; a connection failure remains visible with its reason. A creation
+preview stays bound to its original Node and is disabled if that Node disappears
+or its registration changes ([D-088](../../docs/decisions.md#d-088)).
+
 The visual language follows the owner's Pencil design: `src/ui/theme`
 holds its light and dark tokens (neutral canvas, white content surfaces, ink,
 positive, attention and negative signals, 16/24/28 px radii, 44/48/64 px

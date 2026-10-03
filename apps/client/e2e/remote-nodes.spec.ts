@@ -180,3 +180,39 @@ test("@desktop the compact Work sheet wraps the Node filter and names each Node'
   await page.screenshot({ path: `${SCREENSHOTS}/compact-all-nodes.png` });
   expect(errors).toEqual([]);
 });
+
+test("@desktop removing a Node after preview never sends its batch to the local Node", async ({
+  page,
+}) => {
+  await install(page);
+  await page.clock.install();
+  await page.goto("/");
+  await expect(
+    nodes(page).getByRole("button", { name: "vps · ready" }),
+  ).toBeVisible();
+  await page.keyboard.press("n");
+  const sheet = page.getByRole("dialog", { name: "New Session" });
+  await sheet.getByRole("button", { exact: true, name: "vps" }).click();
+  await sheet
+    .getByRole("button", { exact: true, name: "Project 1000" })
+    .click();
+  await sheet.getByRole("button", { exact: true, name: "Preview" }).click();
+  await expect(
+    sheet.getByRole("button", { exact: true, name: "Create 1 Sessions" }),
+  ).toBeVisible();
+  await page.evaluate(() => {
+    Reflect.set(Reflect.get(globalThis, "__COCKPIT_FIXTURE__"), "remotes", []);
+  });
+  await page.clock.fastForward(61_000);
+  await expect(
+    nodes(page).getByRole("button", { name: "vps · ready" }),
+  ).toHaveCount(0);
+  await expect(
+    sheet.getByRole("button", { exact: true, name: "Create 1 Sessions" }),
+  ).toBeDisabled();
+  await expect(sheet.getByRole("alert")).toContainText(
+    "The selected Node is no longer available",
+  );
+  const local = await Effect.runPromise(recordedCalls(page));
+  expect(local.filter((call) => call.method === "session.create")).toEqual([]);
+});

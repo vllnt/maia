@@ -18,10 +18,12 @@ import { useCreation } from "./use-creation";
 type Creation = ReturnType<typeof useCreation>;
 
 function PhaseActions({
+  available,
   canPreview,
   creation,
   onClose,
 }: {
+  readonly available: boolean;
   readonly canPreview: boolean;
   readonly creation: Creation;
   readonly onClose: () => void;
@@ -34,6 +36,7 @@ function PhaseActions({
           Edit
         </Button>
         <Button
+          disabled={!available}
           onPress={() => {
             confirm(phase.preview);
           }}
@@ -48,6 +51,7 @@ function PhaseActions({
       <View flexDirection="row" gap="$space2" justifyContent="flex-end">
         {unfinished(phase.outcomes) ? (
           <Button
+            disabled={!available}
             onPress={() => {
               retry(phase.preview, phase.outcomes);
             }}
@@ -145,15 +149,23 @@ function NodePicker({
   );
 }
 
-/** The Node the draft starts on: the named one, else the first target. */
+/** Keep the selected client when its registration disappears; never retarget a preview. */
 function useCreationTarget(
   targets: readonly [CreationTarget, ...CreationTarget[]],
   initialNodeId?: string,
 ) {
-  const [nodeId, setNodeId] = useState(initialNodeId ?? targets[0].node.nodeId);
-  const target =
-    targets.find((candidate) => candidate.node.nodeId === nodeId) ?? targets[0];
-  return [target, setNodeId] as const;
+  const [selected, setSelected] = useState(
+    targets.find(({ node }) => node.nodeId === initialNodeId) ?? targets[0],
+  );
+  const target = targets.find(
+    ({ client, node }) =>
+      client === selected.client && node.nodeId === selected.node.nodeId,
+  );
+  const pick = (nodeId: string) => {
+    const next = targets.find(({ node }) => node.nodeId === nodeId);
+    if (next !== undefined) setSelected(next);
+  };
+  return [target ?? selected, pick, target !== undefined] as const;
 }
 
 /**
@@ -201,15 +213,16 @@ function Draft({
  * write one task or one task per line, preview the exact list and confirm
  * it once. The Node answers every read and the creation itself.
  */
-export function CreateSheet({
-  initialNodeId,
-  initialProjectId,
-  initialText = "",
-  mode,
-  onBusy,
-  onClose,
-  targets,
-}: {
+function NodeAvailability({ available }: { readonly available: boolean }) {
+  return available ? null : (
+    <Text color="$errorForeground" fontSize="$caption" role="alert">
+      The selected Node is no longer available or its registration changed.
+      Close this sheet and open a new draft to choose a Node.
+    </Text>
+  );
+}
+
+type CreateSheetProps = {
   readonly initialNodeId?: string;
   readonly initialProjectId?: string;
   /** A task typed in the command dock, as the first message. */
@@ -220,8 +233,21 @@ export function CreateSheet({
   readonly onClose: () => void;
   /** The Nodes it can start on; at least one. */
   readonly targets: readonly [CreationTarget, ...CreationTarget[]];
-}) {
-  const [target, setNodeId] = useCreationTarget(targets, initialNodeId);
+};
+
+export function CreateSheet({
+  initialNodeId,
+  initialProjectId,
+  initialText = "",
+  mode,
+  onBusy,
+  onClose,
+  targets,
+}: CreateSheetProps) {
+  const [target, setNodeId, available] = useCreationTarget(
+    targets,
+    initialNodeId,
+  );
   const { client, index, node } = target;
   const [fields, setFields] = useState<CreationFields>({
     executor: "codex-cli",
@@ -234,6 +260,7 @@ export function CreateSheet({
   const title =
     mode === "bulk" ? "Create Sessions from task lines" : "New Session";
   const canPreview =
+    available &&
     fields.projectId !== undefined &&
     (mode === "single" || fields.text.trim() !== "");
   const busy = creation.phase.kind === "running";
@@ -250,6 +277,7 @@ export function CreateSheet({
       </Text>
       <ScrollSurface accessibilityLabel="Session settings">
         <View gap="$space3">
+          <NodeAvailability available={available} />
           {editing ? (
             <Draft
               choices={creation.choices}
@@ -266,6 +294,7 @@ export function CreateSheet({
         </View>
       </ScrollSurface>
       <PhaseActions
+        available={available}
         canPreview={canPreview}
         creation={creation}
         onClose={close}
