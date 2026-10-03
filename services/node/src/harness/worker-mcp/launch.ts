@@ -73,6 +73,20 @@ const launchDirectories = (input: LaunchInput) =>
     return directories;
   });
 
+/** The published CLI's env-node shebang must not select a worker-controlled symlink. */
+const trustedInterpreter = Effect.fn("WorkerMcp.trustedInterpreter")(function* (
+  directory: string,
+  roots: readonly string[],
+) {
+  const files = yield* FileSystem.FileSystem;
+  const entries = yield* files.readDirectory(directory);
+  if (!entries.includes("node")) return;
+  // Directory entries include dangling symlinks; their unresolved targets fail closed.
+  const target = yield* files.realPath(join(directory, "node"));
+  if (roots.some((root) => !outside(root, target)))
+    return yield* Effect.fail(unavailable());
+});
+
 /** Reject worker-writable PATH entries even when they do not yet contain maia or node. */
 const trustedDirectories = Effect.fn("WorkerMcp.trustedDirectories")(function* (
   input: LaunchInput,
@@ -92,6 +106,7 @@ const trustedDirectories = Effect.fn("WorkerMcp.trustedDirectories")(function* (
         )
       )
         return yield* Effect.fail(unavailable());
+      yield* trustedInterpreter(resolved, roots);
     }),
   );
   return { directories, roots };

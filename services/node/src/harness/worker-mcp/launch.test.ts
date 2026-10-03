@@ -48,6 +48,22 @@ it.effect(
       expect(JSON.stringify(launch)).not.toContain(
         credential.MAIA_SESSION_CREDENTIAL,
       );
+      yield* files.writeFileString(join(worktree, "node"), "worker code");
+      yield* files.symlink(join(worktree, "node"), join(bin, "node"));
+      const interpreterLaunch = prepareWorkerMcp({
+        credential,
+        environment: { ["PATH"]: bin },
+        temporaryDirectory,
+        worktree,
+      });
+      expect((yield* interpreterLaunch.pipe(Effect.flip)).code).toBe(
+        "configuration_invalid",
+      );
+      yield* files.remove(join(worktree, "node"));
+      expect((yield* interpreterLaunch.pipe(Effect.flip)).code).toBe(
+        "configuration_invalid",
+      );
+      yield* files.remove(join(bin, "node"));
       yield* Effect.forEach(
         [
           {},

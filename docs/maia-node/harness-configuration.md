@@ -202,7 +202,8 @@ the vendor launches the server outside its tool sandbox, keeping sandbox
 filesystem and network restrictions unchanged.
 
 - The Node resolves `maia` on its absolute PATH and refuses unresolved entries or paths in the
-  worker's checkout or private temp directory. A fixed `/bin/sh` command
+  worker's checkout or private temp directory, including `node` interpreter
+  symlinks. A fixed `/bin/sh` command
   changes to `/` before executing the resolved CLI with `mcp --worker`;
   this prevents the development shim from selecting a worker checkout.
   Arguments are positional data, never shell source.
