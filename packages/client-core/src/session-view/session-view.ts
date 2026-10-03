@@ -21,6 +21,7 @@ import {
   type CockpitClient,
   CockpitError,
   type CockpitErrorReason,
+  confirmMutation,
   mutate,
   read,
 } from "../cockpit/index.js";
@@ -480,7 +481,7 @@ const approvalRequest = (
     );
     if (shown.approval.status !== "pending")
       return yield* new CockpitError({
-        code: "approval_resolved",
+        code: "approval_closed",
         message: "This approval was already answered.",
         operation: "approval.respond",
         reason: "refused",
@@ -493,9 +494,12 @@ const approvalRequest = (
     };
   });
 
-/** Sends one answer; an unknown outcome keeps it for the same retry. */
+/**
+ * Sends one answer behind the native sheet, waiting as long as the sheet
+ * may stay open; an unknown outcome keeps it for the same retry.
+ */
 const sendApproval = (context: Context, request: ApprovalRespondParameters) =>
-  mutate("approval.respond", (options) =>
+  confirmMutation("approval.respond", (options) =>
     context.client.respondToApproval(request, options),
   ).pipe(
     Effect.tapError((error) =>
@@ -508,6 +512,14 @@ const sendApproval = (context: Context, request: ApprovalRespondParameters) =>
     ),
   );
 
+/** Failures that leave an earlier unknown answer unresolved: keep it. */
+const UNRESOLVED: ReadonlySet<CockpitErrorReason> = new Set([
+  "declined",
+  "offline",
+  "outcome_unknown",
+  "sheet_busy",
+]);
+
 const afterApproval =
   (
     decision: "approve" | "deny",
@@ -519,7 +531,7 @@ const afterApproval =
     return {
       ...state,
       notice: failed(decision, outcome.failure),
-      ...(outcome.failure.reason === "outcome_unknown" &&
+      ...(UNRESOLVED.has(outcome.failure.reason) &&
       uncertainApproval !== undefined
         ? { uncertainApproval }
         : {}),

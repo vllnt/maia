@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { SessionAttachFrame } from "@maiaos/sdk";
-import { Effect, Fiber, Stream } from "effect";
+import { Deferred, Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { CockpitError } from "../cockpit/index.js";
@@ -290,6 +290,44 @@ void test("refresh reads the diff of a coding Session and names its account", ()
     }),
   ));
 
+void test("an approval answer waits while the native sheet stays open", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 1,
+        sessionsPerProject: 2,
+        workspaces: 1,
+      });
+      // The sheet holds the answer until the person closes it.
+      const closed = yield* Deferred.make<boolean>();
+      const client: typeof node.client = {
+        ...node.client,
+        respondToApproval: (request, options) =>
+          Effect.runPromise(Deferred.await(closed)).then(() =>
+            node.client.respondToApproval(request, options),
+          ),
+      };
+      const view = yield* makeSessionView({
+        client,
+        sessionId: SESSION,
+        timeline: finalTextTimeline(client),
+      });
+      const answer = yield* Effect.forkChild(
+        view.respondApproval(`approval_${SESSION}`, "approve"),
+      );
+      yield* settle;
+      yield* TestClock.adjust("30 seconds");
+      yield* settle;
+      assert.equal((yield* view.current).notice, undefined);
+      yield* Deferred.succeed(closed, true);
+      yield* Fiber.join(answer);
+      assert.deepEqual((yield* view.current).notice, {
+        action: "approve",
+        kind: "accepted",
+      });
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));
+
 void test("approve reads the request, answers bound to its digest and repeats an unknown answer", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -317,7 +355,7 @@ void test("approve reads the request, answers bound to its digest and repeats an
       const again = yield* view.current;
       assert.deepEqual(
         again.notice?.kind === "failed" ? again.notice.code : undefined,
-        "approval_resolved",
+        "approval_closed",
       );
     }),
   ));

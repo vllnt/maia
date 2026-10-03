@@ -13,7 +13,13 @@ export type {
   CockpitErrorReason,
   CockpitOperation,
 } from "./client.js";
-export { COCKPIT_OPERATIONS, CockpitError, mutate, read } from "./client.js";
+export {
+  COCKPIT_OPERATIONS,
+  CockpitError,
+  confirmMutation,
+  mutate,
+  read,
+} from "./client.js";
 export type {
   Cockpit,
   CockpitDependencies,
