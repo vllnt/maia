@@ -54,20 +54,25 @@ export function ListHeader({
   /** Absent where the page's statistics already give the total. */
   readonly count?: number;
   readonly onNew?: () => void;
-  readonly title: string;
+  /** Absent where it would repeat the page title. */
+  readonly title?: string;
 }) {
   return (
     <View alignItems="center" flexDirection="row" gap="$space3">
-      <Heading
-        color="$foreground"
-        flex={1}
-        fontSize="$body"
-        fontWeight="600"
-        level={2}
-        numberOfLines={1}
-      >
-        {title}
-      </Heading>
+      {title === undefined ? (
+        <View flex={1} />
+      ) : (
+        <Heading
+          color="$foreground"
+          flex={1}
+          fontSize="$body"
+          fontWeight="600"
+          level={2}
+          numberOfLines={1}
+        >
+          {title}
+        </Heading>
+      )}
       {count === undefined ? undefined : (
         <Text color="$mutedForeground" fontSize="$meta">
           {formatCount(count)}

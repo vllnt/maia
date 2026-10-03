@@ -229,7 +229,7 @@ test("@desktop a slow Node shows one starting line, then the routes", async ({
   await expect(page.getByText("Starting Maia…")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { level: 2, name: "Needs attention" }),
+    page.getByRole("heading", { level: 1, name: "Needs attention" }),
   ).toBeVisible({ timeout: 10_000 });
   const lifecycle = await page.evaluate(
     () =>

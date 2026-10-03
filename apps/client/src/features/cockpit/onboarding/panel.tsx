@@ -7,10 +7,12 @@ import {
   MAX_REGISTRATION_BATCH,
 } from "@maiaos/client-core/cockpit";
 import type { NodeView } from "@maiaos/client-core/node-registry";
+import { View } from "@tamagui/core";
 import { Effect } from "effect";
 
 import { Button, ScrollSurface } from "../../../ui/atoms";
 import { space } from "../../../ui/theme";
+import { useDensity } from "../../shell";
 
 import { AccountsSection, NodeSection, Note, Section } from "./accounts";
 import {
@@ -78,6 +80,13 @@ function useImport(run: OnboardingControls["run"]) {
   return { actions, selection };
 }
 
+/** One scrolling column of sections, clear of the dock below. */
+const COLUMN = {
+  gap: space.space6,
+  maxWidth: 640,
+  paddingBottom: space.space12,
+};
+
 function FirstSession({
   cockpit,
   onNewSession,
@@ -89,9 +98,11 @@ function FirstSession({
   return (
     <Section title="First Session">
       {ready ? undefined : <Note>Add a Project first.</Note>}
-      <Button disabled={!ready} onPress={onNewSession} variant="primary">
-        New Session
-      </Button>
+      <View alignItems="flex-start">
+        <Button disabled={!ready} onPress={onNewSession} variant="primary">
+          New Session
+        </Button>
+      </View>
     </Section>
   );
 }
@@ -114,6 +125,7 @@ export function OnboardingPanel({
 }) {
   const { run, state } = controls;
   const picks = useImport(run);
+  const wide = useDensity() === "wide";
   useEffect(() => {
     if (state?.accounts.status === "idle")
       run((onboarding) =>
@@ -121,30 +133,44 @@ export function OnboardingPanel({
       );
   }, [run, state?.accounts.status]);
   if (state === undefined) return null;
-  return (
-    <ScrollSurface
-      contentContainerStyle={{
-        gap: space.space6,
-        maxWidth: 640,
-        paddingBottom: space.space6,
+  const nodeSection = (
+    <NodeSection cockpit={cockpit} {...(node === undefined ? {} : { node })} />
+  );
+  const accounts = (
+    <AccountsSection
+      onRefresh={() => {
+        run((onboarding) => Effect.as(onboarding.refreshAccounts, true));
       }}
-    >
-      <NodeSection
-        cockpit={cockpit}
-        {...(node === undefined ? {} : { node })}
-      />
-      <AccountsSection
-        onRefresh={() => {
-          run((onboarding) => Effect.as(onboarding.refreshAccounts, true));
-        }}
-        state={state}
-      />
-      <ImportSection
-        actions={picks.actions}
-        selection={picks.selection}
-        state={state}
-      />
-      <FirstSession cockpit={cockpit} onNewSession={onNewSession} />
-    </ScrollSurface>
+      state={state}
+    />
+  );
+  const imports = (
+    <ImportSection
+      actions={picks.actions}
+      selection={picks.selection}
+      state={state}
+    />
+  );
+  const first = <FirstSession cockpit={cockpit} onNewSession={onNewSession} />;
+  if (!wide)
+    return (
+      <ScrollSurface contentContainerStyle={COLUMN}>
+        {nodeSection}
+        {accounts}
+        {imports}
+        {first}
+      </ScrollSurface>
+    );
+  return (
+    <View flex={1} flexDirection="row" gap="$space6" minHeight={0}>
+      <ScrollSurface contentContainerStyle={COLUMN} flex={1}>
+        {accounts}
+        {imports}
+      </ScrollSurface>
+      <View flexBasis="38%" flexShrink={1} gap="$space6" minWidth={0}>
+        {nodeSection}
+        {first}
+      </View>
+    </View>
   );
 }

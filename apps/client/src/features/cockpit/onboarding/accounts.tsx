@@ -115,7 +115,7 @@ export function AccountsSection({
           ))
         : undefined}
       <View alignSelf="flex-start">
-        <Button onPress={onRefresh} size="compact" variant="ghost">
+        <Button onPress={onRefresh} variant="secondary">
           Check again
         </Button>
       </View>

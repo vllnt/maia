@@ -1,6 +1,6 @@
 import type { AppRoute } from "@maiaos/client-core/navigation";
 
-import { DetailTemplate } from "../../shell";
+import { ListTemplate } from "../../shell";
 import { CockpitPage } from "../frame";
 import { gateFor } from "../lists";
 import { OnboardingPanel } from "../onboarding";
@@ -16,7 +16,7 @@ export function StartBody({ route = START }: { readonly route?: AppRoute }) {
   if (state === undefined || onboarding === undefined) return null;
   const [node] = nodes;
   return (
-    <DetailTemplate>
+    <ListTemplate>
       <OnboardingPanel
         cockpit={state}
         controls={onboarding}
@@ -25,7 +25,7 @@ export function StartBody({ route = START }: { readonly route?: AppRoute }) {
           dispatch({ overlay: { kind: "new" }, type: "overlay" });
         }}
       />
-    </DetailTemplate>
+    </ListTemplate>
   );
 }
 

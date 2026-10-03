@@ -18,12 +18,14 @@ import { useCockpitContext } from "../provider";
 
 function SessionsBody({
   attentionOnly,
+  pageTitle,
   query,
   route,
   state,
   title,
 }: {
   readonly attentionOnly: boolean;
+  readonly pageTitle: string;
   readonly query: ListQuery;
   readonly route: AppRoute;
   readonly state: CockpitState;
@@ -47,6 +49,7 @@ function SessionsBody({
         query={query}
         route={route}
         rows={rows}
+        showTitle={title !== pageTitle}
         title={title}
       />
     </ListTemplate>
@@ -69,6 +72,7 @@ export function SessionsPage() {
         (context.state === undefined ? undefined : (
           <SessionsBody
             attentionOnly={false}
+            pageTitle="Sessions"
             query={query}
             route={SESSIONS}
             state={context.state}
@@ -94,6 +98,7 @@ export function AttentionPage() {
         (context.state === undefined ? undefined : (
           <SessionsBody
             attentionOnly
+            pageTitle={GROUP_TITLES.attention}
             query={query}
             route={ATTENTION}
             state={context.state}

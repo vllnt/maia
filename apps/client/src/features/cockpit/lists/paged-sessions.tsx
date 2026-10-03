@@ -114,6 +114,8 @@ type Props = {
   readonly route: AppRoute;
   /** Every row the filter and search admit, in display order. */
   readonly rows: readonly OverviewRow[];
+  /** Whether the list shows its title; not where the page title says it. */
+  readonly showTitle?: boolean;
   readonly title: string;
 };
 
@@ -123,6 +125,7 @@ type Props = {
  */
 export function PagedSessions(props: Props) {
   const { filterable, projectId, query, route, rows, title } = props;
+  const showTitle = props.showTitle ?? true;
   const { dispatch, navigation } = useCockpitContext();
   const filterRef = useRef<InputFieldHandle>(null);
   const fit = useFittedRows(1);
@@ -148,7 +151,7 @@ export function PagedSessions(props: Props) {
         onNew={() => {
           dispatch({ overlay: { kind: "new" }, type: "overlay" });
         }}
-        title={title}
+        {...(showTitle ? { title } : {})}
       />
       <SearchField
         filterRef={filterRef}

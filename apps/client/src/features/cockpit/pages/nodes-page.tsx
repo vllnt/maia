@@ -20,7 +20,7 @@ export function NodesPage() {
   return (
     <CockpitPage route={NODES} title="Nodes">
       <ListTemplate>
-        <View gap="$space2" padding="$space1" role="list">
+        <View gap="$space2" paddingHorizontal="$space3" role="list">
           {nodes.map((node) => {
             const health = nodeHealth(node.health);
             const detail =
