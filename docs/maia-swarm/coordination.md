@@ -139,7 +139,7 @@ maia run ledger task settle <task-id> --run <run-id> --session <session-id> --ou
 orchestrator, most urgent first: `failed` (the Session failed),
 `approval_pending` (its worker waits for a person to approve a command,
 patch or tool call), `question` (an unanswered recorded or worker question;
-[approvals](./external-executors.md#approvals-and-worker-questions)), `turn_failed` (a running Session whose latest turn failed or ended with an unknown outcome, until a later turn completes), `stalled` (a running turn past the stall window) and
+[approvals](./external-executors.md#approvals-and-worker-questions)), `turn_failed` (a running Session whose latest turn failed or ended with an unknown outcome, until a later turn is sent or the Session stops; a turn a stop ended raises nothing), `stalled` (a running turn past the stall window) and
 `settled_unreviewed` (a Run ledger dispatch whose turns ended and that nobody
 settled). `session list --all --attention` (`session.list` without a
 Project, with `attention: true`) pages through every Session of the Node that

@@ -2779,17 +2779,21 @@ coordinator`, and the Node admits the coordinator tool operations and
 
 - **Decision:** amends D-106. A `saturated` protocol error may carry
   `saturation`: `admission` when the Node's request, connection or Session
-  request slots were full, or `account` when an account's Session slots or
-  its vendor limit refused it. The CLI retries only `admission`, and a
-  client transport that was full; an `account` refusal, or one that names
-  nothing, exits 75 at once. A completed turn records its token usage with
+  request slots were full, or `account` when an account's Session slots, its
+  vendor limit or the provider pool refused it. Every Node error the API
+  answers with, and a bridge failure frame, keeps it. The CLI retries only
+  `admission`, and a client transport that was full; an `account` refusal,
+  or one that names nothing, exits 75 at once. A completed turn records its token usage with
   an optional `modelCallCount`: Codex counts one call per raised thread token
-  total in its `thread/tokenUsage/updated` notifications, Claude Code reports
-  its result's `num_turns`; the Session's usage item carries the same count.
+  total in its `thread/tokenUsage/updated` notifications from the turn Maia
+  started, Claude Code reports its result's `num_turns` (the SDK's model
+  round-trips in the turn); the Session's usage item carries the same count.
   The setup preview repeats the requested `maxConcurrentSessions` and each
   existing Connection's cap. A running Session whose latest turn failed or
   ended with an unknown outcome reports `turn_failed` attention until a
-  later turn completes.
+  later turn is sent or the Session stops; a turn a stop ended raises
+  nothing, so a resumed Session starts clean. `turn_failed` ranks after
+  `question` and before `stalled` and `settled_unreviewed`.
 - **Why:** the CLI retried an account that stays full for minutes with the
   same backoff as a busy Node; a turn's cost was unknown without its model
   calls (vendor executors also never recorded a turn's tokens); the CLI
@@ -2803,9 +2807,11 @@ coordinator`, and the Node admits the coordinator tool operations and
   preview and attention schemas need the new fields and value, so Node and
   clients update together. The first Codex notification after a Node restart
   cannot be told from a repeat, so a resumed thread may count one call, and
-  that call's tokens, too many on its first turn. Other `saturated` refusals (a runtime still
-  stopping, a hold, a full guard preview store) name nothing and are no
-  longer retried by the CLI.
+  that call's tokens, too many on its first turn. Other `saturated` refusals
+  (a runtime still stopping, a hold, a full guard preview store, a Pi RPC
+  refusal whose cause Maia cannot tell) name nothing and are no longer
+  retried by the CLI; their messages already ask the caller to retry, and
+  the CLI exits 75.
 - **Links:** [CLI reference](./reference/cli.md#agent-contract),
   [protocol](../packages/protocol/README.md), [D-097](#d-097),
   [D-106](#d-106).

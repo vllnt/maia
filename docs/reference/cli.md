@@ -336,7 +336,8 @@ Plus `help`, `version`, `completion`, `doctor` and the
   needs the orchestrator carries one `attention` value, most urgent first:
   `failed`, `approval_pending`, `question` (an unanswered recorded question),
   `turn_failed` (a running Session whose latest turn failed or ended with an
-  unknown outcome, until a later turn completes), `stalled` or
+  unknown outcome, until a later turn is sent or the Session stops; a turn a
+  stop ended raises nothing), `stalled` or
   `settled_unreviewed` (a Run ledger dispatch whose turns ended and nobody
   settled); a requested Session without a live runtime still reports it.
 
@@ -494,7 +495,8 @@ interrupt` included (as `--expected-session-revision`): `session show`
 list` appends the reason and detail to `session.runtime.failed` and
   `turn.failed`. `session turn show` prints a completed turn's tokens, with
   its model calls when the runtime counted them (Codex from its token-usage
-  notifications, Claude Code from its result's `num_turns`).
+  notifications; Claude Code from its result's `num_turns`, the SDK's count
+  of model round-trips in the turn).
 - `session create --base` makes a coding Session: the Node creates its own
   worktree Workspace from that ref on branch `maia/<workspace-id>` and the
   worker may write inside it
