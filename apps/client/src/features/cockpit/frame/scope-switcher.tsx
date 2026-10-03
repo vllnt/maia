@@ -187,6 +187,7 @@ function Pill({
       flexDirection="row"
       gap={compact ? "$space1" : "$space3"}
       height="$controlDefault"
+      minWidth={0}
       paddingLeft="$space1"
       paddingRight={compact ? "$space2" : "$space3"}
     >
@@ -199,7 +200,6 @@ function Pill({
         flexShrink={1}
         fontSize={compact ? "$control" : "$body"}
         fontWeight="600"
-        maxWidth={compact ? 132 : 220}
         numberOfLines={1}
       >
         {label}
@@ -212,9 +212,6 @@ function Pill({
     </View>
   );
 }
-
-// The pill gives way to the page title on a phone, truncating its name.
-const styles = StyleSheet.create({ shrink: { flexShrink: 1, minWidth: 0 } });
 
 /**
  * The scope pill: the current Workspace, or every Workspace, with a menu
@@ -237,23 +234,25 @@ export function ScopeSwitcher({
     choices.find((choice) => choice.key === current)?.label ?? ALL_WORKSPACES;
   return (
     <>
-      <InteractiveFrame
-        label={`Workspace: ${label}. Switch`}
-        onPress={() => {
-          setOpen(true);
-        }}
-        style={styles.shrink}
-      >
-        {({ focused, hovered }) => (
-          <Pill
-            compact={compact}
-            focused={focused}
-            hovered={hovered}
-            label={label}
-            showAll={current === "all"}
-          />
-        )}
-      </InteractiveFrame>
+      {/* The pill gives way to the page title, truncating its name. */}
+      <View flexShrink={1} minWidth={0}>
+        <InteractiveFrame
+          label={`Workspace: ${label}. Switch`}
+          onPress={() => {
+            setOpen(true);
+          }}
+        >
+          {({ focused, hovered }) => (
+            <Pill
+              compact={compact}
+              focused={focused}
+              hovered={hovered}
+              label={label}
+              showAll={current === "all"}
+            />
+          )}
+        </InteractiveFrame>
+      </View>
       {open ? (
         <Menu
           choices={choices}

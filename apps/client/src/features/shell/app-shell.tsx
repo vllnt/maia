@@ -52,13 +52,35 @@ export type AppShellProps = {
   readonly nav?: ReactNode;
   /**
    * Whether the title shows, on every width; it always names the main
-   * region. A page whose scope switcher names it hides it.
+   * region. A page whose scope switcher names it keeps it as a hidden
+   * level-one heading.
    */
   readonly showTitle?: boolean;
   readonly title: string;
   /** Beside the title, such as the Session's status. */
   readonly titleAccessory?: ReactNode;
 };
+
+/**
+ * The page's level-one heading when the scope switcher names the page:
+ * kept for screen readers and heading navigation, drawn nowhere. The 1 px
+ * clipped box is the standard visually hidden pattern; no token expresses it.
+ */
+function HiddenTitle({ title }: { readonly title: string }) {
+  return (
+    <Heading
+      height={1}
+      level={1}
+      opacity={0}
+      overflow="hidden"
+      pointerEvents="none"
+      position="absolute"
+      width={1}
+    >
+      {title}
+    </Heading>
+  );
+}
 
 /** The page title and its accessory; phones stack them. */
 function Title({
@@ -135,6 +157,7 @@ export function AppShell({
               compact={density === "compact"}
               {...(showTitle ? { title } : {})}
             />
+            {showTitle ? undefined : <HiddenTitle title={title} />}
           </HeaderSide>
           <View flex={1} />
           <HeaderSide>{actions}</HeaderSide>
