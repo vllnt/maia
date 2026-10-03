@@ -7,7 +7,8 @@ import {
   emptyPortfolioIndex,
 } from "@maiaos/client-core/cockpit";
 
-import { filteredRows, previewRowsFor } from "./rows.ts";
+import { overviewStatus } from "./row-text.ts";
+import { filteredRows, previewRowsFor, sessionStatusRow } from "./rows.ts";
 
 /** A Session record as the cockpit index holds it. */
 type Session = Parameters<typeof applySessions>[1][number];
@@ -97,4 +98,40 @@ void test("the rows that fit go to the earlier groups first, at least one each",
   assert.deepEqual(previewRowsFor(4, [5, 0, 10]), [1, 0, 1]);
   assert.deepEqual(previewRowsFor(0, [5, 3]), [1, 1]);
   assert.deepEqual(previewRowsFor(10, [0, 0, 0]), [0, 0, 0]);
+});
+
+void test("a Session page reads its status as the lists do: a finished turn is Idle", () => {
+  const rested: CockpitState = {
+    ...state,
+    runtimes: new Map([
+      [
+        "session_1",
+        {
+          activity: { declinedRequests: 0, eventCount: 1, idleMilliseconds: 0 },
+          health: "idle",
+          runtime: "codex-cli",
+          runtimeThreadId: "thread_one",
+          startedAt: "2026-10-02T09:00:00.000Z",
+        },
+      ],
+    ]),
+  };
+  const row = sessionStatusRow(rested, "session_1");
+  assert.equal(row === undefined ? "" : overviewStatus(row).label, "Idle");
+  const failed = sessionStatusRow(
+    {
+      ...state,
+      attention: [
+        {
+          projectId: "project_a",
+          reason: "failed",
+          sessionId: "session_3",
+          updatedAt: "2026-10-02T10:00:00.000Z",
+        },
+      ],
+    },
+    "session_3",
+  );
+  assert.equal(failed?.reason, "failed");
+  assert.equal(sessionStatusRow(state, "missing"), undefined);
 });

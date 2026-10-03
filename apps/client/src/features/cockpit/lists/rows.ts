@@ -4,11 +4,35 @@ import {
   filterPortfolioRows,
   type OverviewRow,
   projectOverview,
+  type SessionStatusInput,
 } from "@maiaos/client-core/cockpit";
 import type { ListQuery } from "@maiaos/client-core/navigation";
 
 const scopeOf = (projectId?: string): CockpitScope =>
   projectId === undefined ? { kind: "all" } : { kind: "project", projectId };
+
+/**
+ * What one Session's status reads from: the Node's attention reason, its
+ * state and its live runtime, as the lists read them.
+ */
+export const sessionStatusRow = (
+  state: CockpitState,
+  sessionId: string,
+): SessionStatusInput | undefined => {
+  const session = state.index.sessions.get(sessionId);
+  if (session === undefined) return undefined;
+  const attention = state.attention.find(
+    (item) => item.sessionId === sessionId,
+  );
+  const runtime = state.runtimes.get(sessionId);
+  return {
+    ...(attention === undefined ? {} : { reason: attention.reason }),
+    ...(runtime === undefined
+      ? {}
+      : { health: runtime.health, turnRunning: runtime.turn !== undefined }),
+    state: session.state,
+  };
+};
 
 /** Every Session grouped by attention, the whole of each group. */
 export const groupedRows = (

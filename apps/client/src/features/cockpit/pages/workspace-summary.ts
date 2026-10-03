@@ -1,4 +1,8 @@
-import type { CockpitState } from "@maiaos/client-core/cockpit";
+import {
+  type CockpitState,
+  filterPortfolioRows,
+  isWorking,
+} from "@maiaos/client-core/cockpit";
 
 import type { BadgeTone } from "../../../ui/atoms";
 
@@ -9,12 +13,6 @@ export type ProjectSummary = {
   readonly running: number;
   readonly sessions: number;
 };
-
-const ACTIVE: ReadonlySet<string> = new Set([
-  "running",
-  "starting",
-  "stopping",
-]);
 
 /** Each Project of a Workspace with its Session counts, by name. */
 const emptySummaries = (state: CockpitState, workspaceId: string) =>
@@ -31,26 +29,30 @@ const emptySummaries = (state: CockpitState, workspaceId: string) =>
     ]),
   );
 
+/**
+ * Each Project's counts, where working means what the Home statistics
+ * count: a finished turn rests.
+ */
 export const summarizeProjects = (
   state: CockpitState,
   workspaceId: string,
 ): readonly ProjectSummary[] => {
   const flagged = new Set(state.attention.map((item) => item.sessionId));
-  const empty = emptySummaries(state, workspaceId);
-  const counted = [...state.index.sessions.values()].reduce(
-    (counts, session) => {
-      const prior = counts.get(session.projectId);
-      return prior === undefined
-        ? counts
-        : new Map(counts).set(session.projectId, {
-            ...prior,
-            attention: prior.attention + (flagged.has(session.id) ? 1 : 0),
-            running: prior.running + (ACTIVE.has(session.state) ? 1 : 0),
-            sessions: prior.sessions + 1,
-          });
-    },
-    empty,
-  );
+  const counted = emptySummaries(state, workspaceId);
+  filterPortfolioRows(state.index, state.runtimes, {
+    scope: { kind: "workspace", workspaceId },
+    states: [],
+    text: "",
+  }).forEach((row) => {
+    const prior = counted.get(row.projectId);
+    if (prior === undefined) return;
+    counted.set(row.projectId, {
+      ...prior,
+      attention: prior.attention + (flagged.has(row.sessionId) ? 1 : 0),
+      running: prior.running + (isWorking(row) ? 1 : 0),
+      sessions: prior.sessions + 1,
+    });
+  });
   return [...counted.values()].toSorted((left, right) =>
     left.name.localeCompare(right.name),
   );

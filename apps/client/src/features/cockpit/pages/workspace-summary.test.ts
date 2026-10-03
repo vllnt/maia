@@ -140,3 +140,26 @@ void test("a Project row says what needs a person first, then what runs", () => 
     tone: "positive",
   });
 });
+
+void test("a running Session whose turn finished rests, as on Home", () => {
+  const rested: CockpitState = {
+    ...state,
+    runtimes: new Map([
+      [
+        "session_1",
+        {
+          activity: { declinedRequests: 0, eventCount: 1, idleMilliseconds: 0 },
+          health: "idle",
+          runtime: "codex-cli",
+          runtimeThreadId: "thread_one",
+          startedAt: "2026-10-02T09:00:00.000Z",
+        },
+      ],
+    ]),
+  };
+  const web = summarizeProjects(rested, "c_1").find(
+    (project) => project.name === "web",
+  );
+  assert.equal(web?.running, 0);
+  assert.equal(web?.sessions, 2);
+});

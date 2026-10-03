@@ -16,5 +16,5 @@ export {
   stateTone,
 } from "./row-text";
 export { ago, executorName } from "./row-title";
-export { filteredRows, groupedRows } from "./rows";
+export { filteredRows, groupedRows, sessionStatusRow } from "./rows";
 export { TaskDock } from "./task-dock";

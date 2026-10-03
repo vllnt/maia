@@ -1,10 +1,9 @@
 import { useCallback, useMemo } from "react";
 
 import type {
-  AttentionReason,
   CockpitClient,
   CockpitState,
-  SessionState,
+  SessionStatusInput,
 } from "@maiaos/client-core/cockpit";
 import type { AppRoute } from "@maiaos/client-core/navigation";
 import { useLocalSearchParams } from "expo-router";
@@ -14,25 +13,16 @@ import { InlineState } from "../../../ui/molecules";
 import { InteractionPanel, useOwnedInteractions } from "../../interaction";
 import { DetailTemplate, useDensity } from "../../shell";
 import { CockpitPage } from "../frame";
-import { gateFor, overviewStatus } from "../lists";
+import { gateFor, overviewStatus, sessionStatusRow } from "../lists";
 import { keyboardSurface, useCockpitContext, usePageKeys } from "../provider";
 import { SessionDetail, type SessionDetailControls } from "../session";
 
 /**
  * The Session's one status, in the lists' words: why it needs a person, or
- * its state. The detail below shows no second one.
+ * its state, where a finished turn reads Idle. The detail shows no second.
  */
-function SessionStatus({
-  reason,
-  state,
-}: {
-  readonly reason?: AttentionReason;
-  readonly state: SessionState;
-}) {
-  const status = overviewStatus({
-    ...(reason === undefined ? {} : { reason }),
-    state,
-  });
+function SessionStatus({ row }: { readonly row: SessionStatusInput }) {
+  const status = overviewStatus(row);
   return <Badge tone={status.tone}>{status.label}</Badge>;
 }
 
@@ -44,17 +34,9 @@ function TitleStatus({
   readonly sessionId: string;
   readonly state?: CockpitState;
 }) {
-  const session = state?.index.sessions.get(sessionId);
-  if (session === undefined) return null;
-  const attention = state?.attention.find(
-    (item) => item.sessionId === sessionId,
-  );
-  return (
-    <SessionStatus
-      {...(attention === undefined ? {} : { reason: attention.reason })}
-      state={session.state}
-    />
-  );
+  const row =
+    state === undefined ? undefined : sessionStatusRow(state, sessionId);
+  return row === undefined ? null : <SessionStatus row={row} />;
 }
 
 /** The header's Session action: its recorded questions. */
