@@ -58,9 +58,22 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // 5,970 packed bytes after D-084; this review approves 6,000 more. Reviewed
 // for the CLI command tree (D-103): its fragments, help and grammar ship as
 // modules and in the standalone, adding 12,219 packed bytes after the gateway
-// hint; this review approves 12,500 more.
+// hint; this review approves 12,500 more. Reviewed for M0 (D-102): the
+// coordinator tools and the receipt-list filter derived from the feature
+// registry bring every feature descriptor into the bundle, 4,152 packed bytes
+// after the command tree; this review approves 4,200 more.
 const APPROVED_PACKED_BYTES =
-  302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000 + 8000 + 5000 + 6000 + 12_500;
+  302_159 +
+  23_784 +
+  6000 +
+  8864 +
+  8650 +
+  16_000 +
+  8000 +
+  5000 +
+  6000 +
+  12_500 +
+  4200;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -167,9 +180,12 @@ const EFFECT_ENTRY_DELTA = 12;
 // (1,396 left). The command tree (D-103) replaces the help rows, the family
 // usage literals and help.ts with feature fragments, summaries, help on every
 // node and the agent contract: 414,014 packed and 1,251,866 unpacked bytes,
-// and 5,552 more standalone bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 414_014;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_251_866;
+// and 5,552 more standalone bytes. M0 (D-102) derives the coordinator tools
+// and the receipt-list filter from the feature registry, so the bundle
+// carries every descriptor: 418,166 packed and 1,256,950 unpacked bytes, and
+// 5,084 more standalone bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 418_166;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_256_950;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -198,14 +214,18 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // loads on demand, but in the one compressed bundle its 166 summaries cost
 // about 2,100 bytes and help, the grammar reader and the contract the rest
 // of its 5,552 bytes, 4,156 above that ceiling after removing the family
-// usage literals; 338 KiB leaves 1,988.
-const STANDALONE_CEILING_BYTES = 338 * 1024;
+// usage literals; 338 KiB leaves 1,988. Raised from 338 KiB for M0 (D-102):
+// deriving the coordinator tools and the receipt-list filter at runtime brings
+// the feature registry's descriptors into the one compressed bundle (not the
+// startup path); its 5,084 bytes are 3,096 above that ceiling; 345 KiB leaves
+// 4,072.
+const STANDALONE_CEILING_BYTES = 345 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 344_124;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 349_208;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "9e2b04f37a24480fe51bf8695e2c974f2fa032bb8bf2b92d88b477d9142154e1";
+  "9bf0da9442391d95f28de8aafa708735da962b78a422a068384fea6701dbe13a";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -433,7 +453,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 98_065);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 105_233);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
