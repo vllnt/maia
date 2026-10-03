@@ -11,6 +11,8 @@ import {
   connectionShowParametersSchema,
   connectionUsageShowParametersSchema,
   discoverySessionsListParametersSchema,
+  invocationContextShowParametersSchema,
+  type LocalNodeRequestMethod,
   portLeaseAcquireParametersSchema,
   portLeaseListParametersSchema,
   portLeaseReleaseParametersSchema,
@@ -40,6 +42,7 @@ import {
   turnSendParametersSchema,
   turnShowParametersSchema,
   turnWaitParametersSchema,
+  workerToolDefinitions,
   workspaceListParametersSchema,
   workspaceShowParametersSchema,
 } from "@maiaos/sdk";
@@ -345,3 +348,29 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     ),
   ],
 ]);
+
+/** The worker surface follows the protocol role table, including its context read. */
+export const WORKER_CALLS: ReadonlyMap<
+  LocalNodeRequestMethod,
+  CoordinatorCall
+> = (() => {
+  const available = new Map<LocalNodeRequestMethod, CoordinatorCall>(
+    COORDINATOR_CALLS,
+  );
+  available.set(
+    "context.show",
+    validated(
+      invocationContextShowParametersSchema,
+      (client, parameters, options) =>
+        client.showCurrentContext(parameters, options),
+    ),
+  );
+  return new Map(
+    workerToolDefinitions().map(({ operation }) => {
+      const call = available.get(operation);
+      if (call === undefined)
+        throw new Error(`No worker SDK call for ${operation}.`);
+      return [operation, call];
+    }),
+  );
+})();

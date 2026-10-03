@@ -134,10 +134,10 @@ coding Session (S5) gets the
 (Maia-managed, system default or gateway); reading Sessions have no shell, so
 they get none. The reviewed copy is
 [`plugins/maia/worker-skills/maia-worker/SKILL.md`](../../plugins/maia/worker-skills/maia-worker/SKILL.md)
-(1,444 bytes), outside the orchestrator plugin's `skills` folder so the
+(at most 1,536 bytes), outside the orchestrator plugin's `skills` folder so the
 user's own harness never loads it. The Node embeds the same bytes, a test
-keeps them equal, and another checks every command and option the Skill
-names against the CLI usage registry.
+keeps them equal, and another checks its MCP tool names against the worker
+role table.
 
 - **Codex:** the Node writes
   `<worktree>/.agents/skills/maia-worker/SKILL.md` (the folder Pi and Cursor
@@ -193,15 +193,41 @@ Why these routes (observed on 3 October 2026, without a model turn):
   `~/.agents/.skill-lock.json` into the home folder, and its Claude target is
   not read by workers. It stays the installer for `config.apply`.
 
-A worker uses the Skill only where its sandbox lets it run `maia` and reach
-the Node origin, and on macOS neither does yet. Maia does not widen the
-sandboxes: workers will reach the Node through `maia mcp` as an MCP server
-carrying their Session credential (S18c, next slice). In a real Codex run
-the worker found the Skill, ran `maia --json context show` as it says, and
-the `maia-write` sandbox refused to run a `maia` installed under the home
-folder; it also refuses loopback connections. Claude's Bash sandbox denies
-reads of the home folder and allows no network domain (configuration, not
-run).
+## Worker MCP at launch
+
+Status: source candidate (S18c, [decision](../decisions.md#d-095)). Coding
+Sessions receive the `maia_worker` stdio server in their vendor launch config,
+independently of the Project's Skill opt-out. The Skill teaches MCP tools;
+the vendor launches the server outside its tool sandbox, keeping sandbox
+filesystem and network restrictions unchanged.
+
+- The Node resolves `maia` on its absolute PATH and refuses paths in the
+  worker's checkout or private temp directory. A fixed `/bin/sh` command
+  changes to `/` before executing the resolved CLI with `mcp --worker`;
+  this prevents the development shim from selecting a worker checkout.
+  Arguments are positional data, never shell source.
+- Codex gets `-c mcp_servers.maia_worker={command=...,args=...,env_vars=...,
+enabled=true,required=true,enabled_tools=[...]}`. Only the two Session
+  variable names appear in that config. Discovery gets no credential or
+  server, all user servers stay disabled, and a pre-existing `maia_worker`
+  entry refuses launch. Startup notifications admit that exact name alone.
+- Claude gets SDK `mcpServers` with `command` and `args`, `strictMcpConfig:
+true`, and exact `mcp__maia_worker__<tool>` names in `allowedTools` and the
+  PreToolUse guard. `settingSources: []` and the Skill plugin's
+  `skipMcpDiscovery` stay unchanged. The spawn guard accepts only the exact
+  generated MCP JSON and refuses changed or duplicate config flags.
+- Both servers inherit the Session credential and loopback origin delivered
+  by S18a. No credential enters config files or argv. `--worker` refuses
+  missing Session variables; Node auth refuses expiry and revocation on
+  every operation. Worker tools derive from the existing role table.
+
+Config formats were checked against Codex's official
+[config schema](https://developers.openai.com/codex/config-schema.json),
+the repository's app-server schema reference, and Claude Agent SDK 0.3.285's
+`McpStdioServerConfig`, `mcpServers` and `strictMcpConfig` declarations and
+serialization. Tests cover the vendor launch boundaries with fakes, and the
+built MCP CLI against real SQLite and loopback. No real vendor model run
+qualifies this slice yet.
 
 ## Ownership rules
 

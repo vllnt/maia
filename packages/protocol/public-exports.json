@@ -1166,6 +1166,8 @@
     "voicePiRelayReconcileResultSchema": "value",
     "VoicePiRelayResult": "type",
     "voicePiRelayResultSchema": "value",
+    "WorkerToolDefinition": "type",
+    "workerToolDefinitions": "value",
     "Workspace": "type",
     "WORKSPACE_CHECKOUT_SCHEMA_VERSION": "value",
     "WORKSPACE_CONTEXT_SCHEMA_VERSION": "value",

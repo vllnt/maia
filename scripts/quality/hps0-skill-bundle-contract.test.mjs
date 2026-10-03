@@ -85,40 +85,26 @@ void test("the maia-worker Skill claims only registered commands", () => {
   assert.deepEqual(result.findings, []);
 });
 
-/** @param {string} line */
-const usageWords = (line) =>
-  line
-    .replace(/^maia \[--json\] \[--profile <name>\] /u, "")
-    .split(/\s+/u)
-    .filter((token) => /^[a-z][a-z0-9-]*$/u.test(token));
-
-void test("every maia-worker command and option exists in the CLI usage", () => {
+void test("every maia-worker MCP tool belongs to the worker role", () => {
   const markdown = readFileSync(
     join(repositoryRoot, WORKER_SKILL, "SKILL.md"),
     "utf8",
   );
-  const usages = [...registrySource.matchAll(/"(maia \[--json\][^"]+)"/gu)].map(
-    (match) => match[1] ?? "",
+  const roleSource = readFileSync(
+    join(repositoryRoot, "packages/protocol/src/session-guard/contract.ts"),
+    "utf8",
   );
-  const commands = [...markdown.matchAll(/`maia --json ([^`]+)`/gu)].map(
-    (match) => (match[1] ?? "").replaceAll(/\s+/gu, " "),
+  const worker =
+    /const workerOperations = \[([\s\S]*?)\] as const/u.exec(roleSource)?.[1] ??
+    "";
+  const allowed = [...worker.matchAll(/"([a-z.]+)"/gu)].map((match) =>
+    match[1]?.replaceAll(".", "_"),
   );
-  assert.ok(commands.length >= 7);
-  commands.forEach((command) => {
-    const words = usageWords(command);
-    const usage = usages.find((line) => {
-      const declared = usageWords(line);
-      return words.every((word, index) => declared[index] === word);
-    });
-    assert.ok(usage, `no CLI usage for: maia ${command}`);
-    const options = command.match(/--[a-z][a-z-]*/gu) ?? [];
-    options.forEach((option) => {
-      assert.ok(
-        usage.includes(option),
-        `${option} is not an option of: ${usage}`,
-      );
-    });
-  });
+  const tools = [...markdown.matchAll(/^- `([a-z_]+)`/gmu)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(tools.toSorted(), allowed.toSorted());
+  assert.deepEqual(extractSkillCommands(markdown), []);
   assert.ok(Buffer.byteLength(markdown) <= 1536, "maia-worker exceeds 1.5 KiB");
 });
 

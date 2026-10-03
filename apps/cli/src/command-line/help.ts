@@ -129,7 +129,9 @@ export const AGENT_HELP_USAGE = [
 export const RECOVERY_HELP_USAGE = ["maia [--json] recovery"] as const;
 
 /** One server that projects the coordinator tool registry, not one Node operation. */
-export const MCP_HELP_USAGE = ["maia [--json] [--profile <name>] mcp"] as const;
+export const MCP_HELP_USAGE = [
+  "maia [--json] [--profile <name>] mcp [--worker]",
+] as const;
 
 /** One sign-in: Node worker accounts through the vendor's own login, and the Maia agent's Pi model providers. */
 export const LOGIN_HELP_USAGE = [

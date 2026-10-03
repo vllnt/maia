@@ -1,4 +1,5 @@
 import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
+import { SESSION_ROLE_OPERATIONS } from "../session-guard/index.js";
 
 import {
   inputSchemaFor,
@@ -290,3 +291,39 @@ export const coordinatorToolDefinitions =
       },
     );
   };
+
+/** A worker's MCP projection of the existing Session role, with no new authority. */
+export type WorkerToolDefinition = Omit<
+  CoordinatorToolDefinition,
+  "operation"
+> & {
+  readonly operation: LocalNodeRequestMethod;
+};
+
+export const workerToolDefinitions = (): readonly WorkerToolDefinition[] => {
+  const definitions: readonly WorkerToolDefinition[] =
+    coordinatorToolDefinitions();
+  const context = requestParametersEffectSchemas().get("context.show");
+  if (context === undefined) throw new Error("No context.show schema.");
+  const tools = new Map(definitions.map((tool) => [tool.operation, tool]));
+  tools.set("context.show", {
+    description:
+      "Show this Session's identity, Workspace and allowed operations. Never returns its credential.",
+    destructive: false,
+    inputSchema: inputSchemaFor(context),
+    name: "context_show",
+    operation: "context.show",
+    readOnly: true,
+  });
+  return SESSION_ROLE_OPERATIONS.worker.map((operation) => {
+    const tool = tools.get(operation);
+    if (tool === undefined) throw new Error(`No worker tool for ${operation}.`);
+    return operation === "session.list"
+      ? {
+          ...tool,
+          description:
+            'List Sessions in this worker\'s Project only. First page: afterCursor "0"; next page: nextCursor.',
+        }
+      : tool;
+  });
+};

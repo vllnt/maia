@@ -26,6 +26,11 @@ import {
   claudeGatewayEnvironment,
   type GatewayLaunch,
 } from "../gateway/index.js";
+import {
+  WORKER_MCP_SERVER,
+  WORKER_MCP_TOOLS,
+  type WorkerMcpLaunch,
+} from "../worker-mcp/index.js";
 
 import { toolsFor } from "./policy.js";
 import { ASK_USER_QUESTION_TOOL } from "./turns.js";
@@ -216,8 +221,36 @@ const workerSkillOptions = (
         skills: [...plugin.skills],
       };
 
+const workerMcpServers = (
+  launch: undefined | WorkerMcpLaunch,
+): NonNullable<Options["mcpServers"]> =>
+  launch === undefined
+    ? {}
+    : {
+        [WORKER_MCP_SERVER]: {
+          args: [...launch.args],
+          command: launch.command,
+        },
+      };
+
+const workerMcpOptions = (input: {
+  readonly activation: Pick<ExecutorSessionActivationInput, "access">;
+  readonly questions?: boolean;
+  readonly workerMcp?: WorkerMcpLaunch;
+  readonly workerPlugin?: ClaudeWorkerPlugin;
+}): Pick<Options, "allowedTools" | "mcpServers" | "strictMcpConfig"> => ({
+  allowedTools: [
+    ...workerTools(input),
+    ...(input.workerMcp === undefined
+      ? []
+      : WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`)),
+  ],
+  mcpServers: workerMcpServers(input.workerMcp),
+  strictMcpConfig: true,
+});
+
 /**
- * Maia's Claude worker profiles: no filesystem settings, hooks or MCP. A
+ * Maia's Claude worker profiles: no filesystem settings or external MCP. A
  * reading worker gets Read, Grep and Glob; a coding worker also gets the
  * editors and Bash in its sandbox, and the Skill tool for the Skills of
  * Maia's worker plugin when it has one. The PreToolUse guard confines each
@@ -232,24 +265,23 @@ export const claudeSessionOptions = (input: {
   readonly questions?: boolean;
   readonly sessionUuid: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
+  readonly workerMcp?: WorkerMcpLaunch;
   /** Maia's worker Skill plugin folder and the Skills it carries. */
   readonly workerPlugin?: ClaudeWorkerPlugin;
 }): Options => ({
-  allowedTools: workerTools(input),
+  ...workerMcpOptions(input),
   cwd: input.activation.workingDirectory,
   env: input.environment,
   hooks: Object.fromEntries([
     ["PreToolUse", [{ hooks: [input.guard], timeout: GUARD_TIMEOUT_SECONDS }]],
   ]),
   includePartialMessages: true,
-  mcpServers: {},
   pathToClaudeCodeExecutable: input.executable,
   permissionMode: "dontAsk",
   ...sandboxFor(input.activation, input.environment),
   settingSources: [],
   ...workerSkillOptions(input.workerPlugin),
   spawnClaudeCodeProcess: input.spawn,
-  strictMcpConfig: true,
   tools: workerTools(input),
   ...(input.activation.request.kind === "resume"
     ? { resume: input.sessionUuid }
@@ -275,6 +307,23 @@ const withoutWorkerPlugin = (
       ),
   );
 
+/** Remove the exact trusted MCP config; unexpected or duplicate flags still fail. */
+const withoutWorkerMcp = (
+  arguments_: readonly string[],
+  launch: undefined | WorkerMcpLaunch,
+): NodeRuntimeError | readonly string[] => {
+  if (launch === undefined) return arguments_;
+  const planned = JSON.stringify({ mcpServers: workerMcpServers(launch) });
+  const at = arguments_.indexOf("--mcp-config");
+  if (
+    at < 0 ||
+    arguments_[at + 1] !== planned ||
+    !arguments_.includes("--strict-mcp-config")
+  )
+    return refused("The Agent SDK changed the worker MCP configuration.");
+  return arguments_.filter((_, index) => index !== at && index !== at + 1);
+};
+
 /** Checks what the SDK asked to launch before the manager starts anything. */
 export const requireExpectedClaudeSpawn = (
   request: SpawnOptions | undefined,
@@ -282,6 +331,7 @@ export const requireExpectedClaudeSpawn = (
     readonly executable: string;
     /** Maia's worker Skill plugin, admitted without MCP discovery. */
     readonly pluginDirectory?: string;
+    readonly workerMcp?: WorkerMcpLaunch;
     readonly workingDirectory: string;
   },
 ): NodeRuntimeError | SpawnOptions => {
@@ -291,8 +341,10 @@ export const requireExpectedClaudeSpawn = (
     return refused("The Agent SDK asked for a different Claude executable.");
   if (request.cwd !== expected.workingDirectory)
     return refused("The Agent SDK asked for a different working directory.");
+  const arguments_ = withoutWorkerMcp(request.args, expected.workerMcp);
+  if (!Array.isArray(arguments_)) return arguments_ as NodeRuntimeError;
   const flags = withoutWorkerPlugin(
-    request.args,
+    arguments_,
     expected.pluginDirectory,
   ).filter((argument) =>
     forbiddenFlags.some((flag) => argument.startsWith(flag)),

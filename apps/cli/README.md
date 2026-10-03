@@ -68,7 +68,7 @@ commands from source candidates; `maia help <family>` shows one family.
 | `run`, `terminal`, `execution`, `context` | Runs and the Run ledger, terminals, execution environments, context                      |
 | `presentation`, `provider`                | Read-only view specifications and model-provider pools                                   |
 | `agent`                                   | Maia's interactive coding agent on the official Pi SDK                                   |
-| `mcp`                                     | Coordinator MCP server over stdio                                                        |
+| `mcp`                                     | Coordinator or worker MCP server over stdio                                              |
 | `node`                                    | Remote Nodes over SSH: add, list, remove; `--node <name>` routes any command to one      |
 | `recovery`, `version`                     | Model-free installation check and version                                                |
 
@@ -148,6 +148,14 @@ never falls back to the operator's profile. With a Session credential,
 `maia session list --all` still lists only that Session's Project; naming a
 different Project fails with `role_denied`. Human and external-coordinator
 lists remain unchanged.
+
+Coding workers receive a launch-configured `maia_worker` MCP server running
+`maia mcp --worker`. The vendor starts it outside its tool sandbox; the
+sandbox keeps its existing filesystem and network limits. `--worker` requires
+the Session environment even when both variables are missing. Plain `maia mcp`
+also selects worker tools when either variable is present. Only `context_show`,
+`node_status` and the four `port_lease_*` tools are exposed. Node authentication
+checks expiry and revocation on every call.
 
 ```sh
 maia session create <workspace-id> --role orchestrator

@@ -6,6 +6,7 @@ import {
   COORDINATOR_TOOL_OPERATIONS,
   MaiaClientError,
   type MaiaTransport,
+  workerToolDefinitions,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -26,7 +27,7 @@ import {
   startSessionNode,
 } from "../testing/session-node.js";
 
-import { COORDINATOR_CALLS } from "./calls.js";
+import { COORDINATOR_CALLS, WORKER_CALLS } from "./calls.js";
 import { toolResult } from "./server.js";
 
 /** Coordinator calls over the real SDK client and `transport`, counting discoveries. */
@@ -181,4 +182,13 @@ void test("a worker's maia mcp acts as its Session: a call outside its role is a
   } finally {
     await node.close();
   }
+});
+
+void test("every worker tool has exactly one SDK call and no coordinator extras", () => {
+  assert.deepEqual(
+    [...WORKER_CALLS.keys()].toSorted(),
+    workerToolDefinitions()
+      .map(({ operation }) => operation)
+      .toSorted(),
+  );
 });

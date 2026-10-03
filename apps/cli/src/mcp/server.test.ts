@@ -198,7 +198,7 @@ void test("closing standard input ends the server with exit code 0", () =>
     Effect.gen(function* () {
       const { layer, wire } = yield* makeWire;
       yield* Queue.end(wire.input);
-      return yield* serveCoordinatorMcp(node, "0.0.0-test", layer);
+      return yield* serveCoordinatorMcp(node, "0.0.0-test", { stdio: layer });
     }).pipe(Effect.timeout("10 seconds")),
   ).then((code) => {
     assert.equal(code, 0);
@@ -224,11 +224,9 @@ void test("a failed call reports the Node error and the command id to reconcile"
 
 void test("a server that cannot start exits with code 1", () =>
   runWithCliServices(
-    serveCoordinatorMcp(
-      node,
-      "0.0.0-test",
-      Layer.effect(Stdio.Stdio, Effect.die(new Error("No stdio."))),
-    ).pipe(Effect.timeout("10 seconds")),
+    serveCoordinatorMcp(node, "0.0.0-test", {
+      stdio: Layer.effect(Stdio.Stdio, Effect.die(new Error("No stdio."))),
+    }).pipe(Effect.timeout("10 seconds")),
   ).then((code) => {
     assert.equal(code, 1);
   }));

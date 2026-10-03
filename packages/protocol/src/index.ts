@@ -167,6 +167,8 @@ export {
   coordinatorToolDefinitions,
   coordinatorToolName,
   type CoordinatorToolOperation,
+  type WorkerToolDefinition,
+  workerToolDefinitions,
 } from "./coordinator-tool/index.js";
 export {
   ADOPTION_REFUSED_ERROR_CODE,

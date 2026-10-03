@@ -6,6 +6,7 @@ import {
   LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
 } from "../local-node/index.js";
+import { SESSION_ROLE_OPERATIONS } from "../session-guard/index.js";
 
 import {
   requestParametersEffectSchemas,
@@ -15,6 +16,7 @@ import {
   COORDINATOR_TOOL_OPERATIONS,
   coordinatorToolDefinitions,
   coordinatorToolName,
+  workerToolDefinitions,
 } from "./registry.js";
 
 const exposure = (operation: string): string | undefined =>
@@ -105,5 +107,23 @@ describe("coordinator tool registry", () => {
     ).toEqual({
       properties: { mode: { anyOf: [{ type: "string" }, { type: "number" }] } },
     });
+  });
+});
+
+describe("worker MCP projection", () => {
+  it("advertises exactly the worker role, with strict generated schemas", () => {
+    const tools = workerToolDefinitions();
+    expect(tools.map(({ operation }) => operation)).toEqual(
+      SESSION_ROLE_OPERATIONS.worker,
+    );
+    expect(tools.map(({ name }) => name)).not.toContain("session_create");
+    expect(tools.map(({ name }) => name)).not.toContain("approval_respond");
+    tools.forEach((tool) => {
+      expect(tool.inputSchema.type).toBe("object");
+      expect(tool.inputSchema.additionalProperties).toBe(false);
+    });
+    expect(
+      tools.find(({ name }) => name === "context_show")?.inputSchema,
+    ).toEqual({ additionalProperties: false, type: "object" });
   });
 });

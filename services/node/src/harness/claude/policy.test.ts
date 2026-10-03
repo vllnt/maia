@@ -224,3 +224,30 @@ describe("Claude coding worker tool policy", () => {
     ]).toEqual([false, false]);
   });
 });
+
+it("admits only explicitly configured worker MCP tool names, never other servers or approvals", () => {
+  const base = {
+    access: "write" as const,
+    mcpTools: ["mcp__maia_worker__context_show"],
+    realpath: (path: string) => path,
+    toolInput: {},
+    worktree: "/worktree",
+  };
+  expect(
+    guardToolUse({ ...base, tool: "mcp__maia_worker__context_show" }).allowed,
+  ).toBe(true);
+  [
+    "mcp__maia_worker__approval_respond",
+    "mcp__other__context_show",
+    "mcp__maia_worker__session_create",
+  ].forEach((tool) => {
+    expect(guardToolUse({ ...base, tool }).allowed).toBe(false);
+  });
+  expect(
+    guardToolUse({
+      ...base,
+      access: "read",
+      tool: "mcp__maia_worker__context_show",
+    }).allowed,
+  ).toBe(false);
+});

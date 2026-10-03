@@ -1,3 +1,4 @@
+import { Config, Option } from "effect";
 import * as Effect from "effect/Effect";
 
 import {
@@ -11,15 +12,30 @@ import type { CliNodeOperations } from "../local-node/index.js";
 export type McpCliDependencies = {
   readonly serveMcp: (
     version: string,
+    worker?: boolean,
   ) => Effect.Effect<number, unknown, CliServices>;
 };
 
 /** The server reaches the Node as a coordinator, never as the person. */
 export const makeMcpClient = (node: CliNodeOperations): McpCliDependencies => ({
-  serveMcp: (version) =>
+  serveMcp: (version, worker = false) =>
     Effect.promise(() => import("./server.js")).pipe(
       Effect.flatMap((module) =>
-        module.serveCoordinatorMcp(node.asCoordinator(), version),
+        Effect.gen(function* () {
+          const credential = yield* Config.option(
+            Config.String("MAIA_SESSION_CREDENTIAL"),
+          );
+          const origin = yield* Config.option(
+            Config.String("MAIA_NODE_ORIGIN"),
+          );
+          const session =
+            worker || Option.isSome(credential) || Option.isSome(origin);
+          return yield* module.serveCoordinatorMcp(
+            session ? node.asSession() : node.asCoordinator(),
+            version,
+            { worker: session },
+          );
+        }),
       ),
     ),
 });
@@ -29,9 +45,10 @@ export const runMcpCommand = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect => {
-  requireNoArguments(tokens, "MCP");
+  const worker = tokens[0] === "--worker";
+  requireNoArguments(worker ? tokens.slice(1) : tokens, "MCP");
   const { serveMcp } = context.dependencies;
   if (serveMcp === undefined)
     return Effect.die(new Error("The MCP server is unavailable."));
-  return Effect.orDie(serveMcp(context.version));
+  return Effect.orDie(serveMcp(context.version, worker));
 };

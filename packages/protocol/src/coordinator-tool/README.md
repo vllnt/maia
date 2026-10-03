@@ -27,3 +27,9 @@ own client, not a worker inside a Session.
 
 Adding an operation means adding one entry to `COORDINATOR_TOOLS`; its schema
 is derived, and the CLI's call map test fails until the SDK binding exists.
+
+`workerToolDefinitions()` projects exactly `SESSION_ROLE_OPERATIONS.worker`,
+using the same schemas and descriptions plus `context_show`. Its CLI call map
+uses SDK operations, and the Node authenticates every call as the worker's
+Session. Changing that role requires matching tool definitions and bindings;
+it never expands to the coordinator catalog.

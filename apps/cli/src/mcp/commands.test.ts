@@ -49,3 +49,9 @@ void test("maia mcp takes no arguments and serves nothing on a bad call", async 
   assert.deepEqual(extra.served, []);
   assert.match(extra.output, /argument/iu);
 });
+
+void test("maia mcp accepts the fail-closed worker surface", async () => {
+  const worker = await runCli(["mcp", "--worker"]);
+  assert.equal(worker.code, 0);
+  assert.deepEqual(worker.served, ["1.2.3"]);
+});

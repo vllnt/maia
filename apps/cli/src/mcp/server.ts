@@ -1,7 +1,8 @@
 import * as NodeStdio from "@effect/platform-node-shared/NodeStdio";
 import {
-  type CoordinatorToolDefinition,
   coordinatorToolDefinitions,
+  type WorkerToolDefinition,
+  workerToolDefinitions,
 } from "@maiaos/sdk";
 import {
   Cause,
@@ -18,7 +19,11 @@ import type { Stdio } from "effect/Stdio";
 
 import type { CliNodeOperations, CliNodeResult } from "../local-node/index.js";
 
-import { COORDINATOR_CALLS, type CoordinatorCall } from "./calls.js";
+import {
+  COORDINATOR_CALLS,
+  type CoordinatorCall,
+  WORKER_CALLS,
+} from "./calls.js";
 
 /** Compact JSON text; a failure carries the Node error and any command id to reconcile. */
 export const toolResult = (
@@ -44,7 +49,7 @@ export const toolResult = (
       });
 
 /** Every tool is idempotent: a mutation repeated with its command id replays the first receipt. */
-const toolFor = (definition: CoordinatorToolDefinition): McpSchema.Tool =>
+const toolFor = (definition: WorkerToolDefinition): McpSchema.Tool =>
   new McpSchema.Tool({
     annotations: {
       destructiveHint: definition.destructive,
@@ -58,20 +63,24 @@ const toolFor = (definition: CoordinatorToolDefinition): McpSchema.Tool =>
   });
 
 const callFor = (
-  definition: CoordinatorToolDefinition,
+  definition: WorkerToolDefinition,
 ): Effect.Effect<CoordinatorCall> => {
-  const call = COORDINATOR_CALLS.get(definition.operation);
+  const call =
+    WORKER_CALLS.get(definition.operation) ??
+    [...COORDINATOR_CALLS].find(
+      ([operation]) => operation === definition.operation,
+    )?.[1];
   return call === undefined
     ? Effect.die(new Error(`No SDK call for ${definition.operation}.`))
     : Effect.succeed(call);
 };
 
-const registerTools = (node: CliNodeOperations) =>
+const registerTools = (node: CliNodeOperations, worker: boolean) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     const crypto = yield* Crypto.Crypto;
     yield* Effect.forEach(
-      coordinatorToolDefinitions(),
+      worker ? workerToolDefinitions() : coordinatorToolDefinitions(),
       (definition) =>
         Effect.flatMap(callFor(definition), (call) =>
           server.addTool({
@@ -92,8 +101,9 @@ const registerTools = (node: CliNodeOperations) =>
 export const coordinatorMcpLayer = (
   node: CliNodeOperations,
   version: string,
+  worker = false,
 ): Layer.Layer<never, Cause.IllegalArgumentError, Crypto.Crypto | Stdio> =>
-  Layer.effectDiscard(registerTools(node)).pipe(
+  Layer.effectDiscard(registerTools(node, worker)).pipe(
     Layer.provide(
       McpServer.layerStdio({
         name: "maia",
@@ -112,10 +122,13 @@ export const coordinatorMcpLayer = (
 export const serveCoordinatorMcp = (
   node: CliNodeOperations,
   version: string,
-  stdio: Layer.Layer<Stdio> = NodeStdio.layer,
+  options: {
+    readonly stdio?: Layer.Layer<Stdio>;
+    readonly worker?: boolean;
+  } = {},
 ): Effect.Effect<number, never, Crypto.Crypto> =>
-  Layer.launch(coordinatorMcpLayer(node, version)).pipe(
-    Effect.provide(stdio),
+  Layer.launch(coordinatorMcpLayer(node, version, options.worker)).pipe(
+    Effect.provide(options.stdio ?? NodeStdio.layer),
     Effect.provideService(Logger.LogToStderr, true),
     Effect.forkChild,
     Effect.flatMap(Fiber.await),

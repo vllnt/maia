@@ -51,6 +51,7 @@ export type Realpath = (path: string) => string | undefined;
 
 type GuardInput = {
   readonly access?: "read" | "write";
+  readonly mcpTools?: readonly string[];
   readonly realpath: Realpath;
   /** The Skills Maia injected; the Skill tool loads these and no other. */
   readonly skills?: readonly string[];
@@ -238,6 +239,8 @@ const guardSkill = (input: GuardInput): ToolDecision => {
  */
 export const guardToolUse = (input: GuardInput): ToolDecision => {
   if (input.tool === "Skill") return guardSkill(input);
+  if (input.access === "write" && (input.mcpTools ?? []).includes(input.tool))
+    return allowed;
   const access = input.access ?? "read";
   if (!(toolsFor(access) as readonly string[]).includes(input.tool))
     return deny(

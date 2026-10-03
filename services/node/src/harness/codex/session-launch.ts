@@ -9,6 +9,12 @@ import {
   codexGatewayEnvironment,
   type GatewayLaunch,
 } from "../gateway/index.js";
+import {
+  WORKER_MCP_ENVIRONMENT,
+  WORKER_MCP_SERVER,
+  WORKER_MCP_TOOLS,
+  type WorkerMcpLaunch,
+} from "../worker-mcp/index.js";
 
 import type { CodexSessionLaunch } from "./transport/index.js";
 
@@ -170,6 +176,7 @@ type LaunchInput = {
   readonly readDenials?: readonly string[];
   /** The Session's own credential and the Node origin; never the operator's bearer. */
   readonly sessionCredential?: Readonly<Record<string, string>>;
+  readonly workerMcp?: WorkerMcpLaunch;
 };
 
 /** The exact launch allow-list plus `MAIA_PORTS` and the Session's own credential. */
@@ -197,6 +204,12 @@ const appServerArguments = (input: LaunchInput): readonly string[] => [
   "--stdio",
   ...codexWorkerArguments(input.disabledMcpServers, input.activation.access),
   ...(input.gateway === undefined ? [] : codexGatewayArguments(input.gateway)),
+  ...(input.workerMcp === undefined
+    ? []
+    : [
+        "-c",
+        `mcp_servers.${WORKER_MCP_SERVER}={command=${JSON.stringify(input.workerMcp.command)},args=${JSON.stringify(input.workerMcp.args)},env_vars=${JSON.stringify(WORKER_MCP_ENVIRONMENT)},enabled=true,required=true,enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)}}`,
+      ]),
 ];
 
 export const codexSessionLaunch = (input: LaunchInput): CodexSessionLaunch => ({

@@ -632,6 +632,7 @@ export type {
 export type {
   CoordinatorToolDefinition,
   CoordinatorToolOperation,
+  WorkerToolDefinition,
 } from "@maiaos/protocol";
 export {
   capabilityDescriptorSchema,
@@ -873,6 +874,7 @@ export {
   voicePiRelayReconcileParametersSchema,
   voicePiRelayReconcileResultSchema,
   voicePiRelayResultSchema,
+  workerToolDefinitions,
   workspaceCheckoutSchema,
   workspaceContextSchema,
   workspaceContextShowParametersSchema,

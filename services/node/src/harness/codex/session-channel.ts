@@ -140,7 +140,10 @@ export class CodexSessionChannel {
   #idle: CodexJsonRouteRegistration | undefined;
   #nextId = 10;
 
-  constructor(private readonly transport: CodexJsonLineTransport) {}
+  constructor(
+    private readonly transport: CodexJsonLineTransport,
+    private readonly admittedMcp?: string,
+  ) {}
 
   activity(): ConversationActivity {
     return this.#activity.snapshot();
@@ -254,7 +257,10 @@ export class CodexSessionChannel {
     const record = classifyCodexRecord(value);
     if (record.kind !== "request")
       this.#activity.record(codexRecordKind(record));
-    if (record.kind === "notification" && isCodexMcpStartup(record))
+    if (
+      record.kind === "notification" &&
+      isCodexMcpStartup(record, this.admittedMcp)
+    )
       Deferred.doneUnsafe(
         this.#breach,
         Effect.fail(

@@ -1124,7 +1124,7 @@ const buildHelpOnlyCase = (help) => ({
 const isHelpOnlyUsage = (usage) =>
   usage === "maia [--json] version" ||
   usage === "maia [--json] recovery" ||
-  usage === "maia [--json] [--profile <name>] mcp" ||
+  usage === "maia [--json] [--profile <name>] mcp [--worker]" ||
   usage.startsWith("maia [--json] [--profile <name>] login") ||
   usage.startsWith("maia agent");
 

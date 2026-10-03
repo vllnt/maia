@@ -7,3 +7,7 @@ export {
   coordinatorToolDefinitions,
   coordinatorToolName,
 } from "./registry.js";
+export {
+  type WorkerToolDefinition,
+  workerToolDefinitions,
+} from "./registry.js";

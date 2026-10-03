@@ -163,11 +163,15 @@ const sessionLaunch: Effect.Effect<
   const credential = yield* Config.option(
     Config.String(SESSION_CREDENTIAL_VARIABLE),
   );
-  if (Option.isNone(credential)) return Option.none();
   const origin = yield* Config.option(
     Config.String(SESSION_NODE_ORIGIN_VARIABLE),
   );
-  if (Option.isNone(origin) || !SESSION_NODE_ORIGIN.test(origin.value))
+  if (Option.isNone(credential) && Option.isNone(origin)) return Option.none();
+  if (
+    Option.isNone(credential) ||
+    Option.isNone(origin) ||
+    !SESSION_NODE_ORIGIN.test(origin.value)
+  )
     return yield* Effect.fail(sessionLaunchInvalid());
   return Option.some({ credential: credential.value, origin: origin.value });
 });
@@ -289,6 +293,8 @@ export type CliNodeOperations = {
    * then admits the coordinator tool operations and no others.
    */
   readonly asCoordinator: () => CliNodeOperations;
+  /** Requires this launch's Session credential, even when both variables are missing. */
+  readonly asSession: () => CliNodeOperations;
   readonly readStatus: Effect.Effect<
     LocalNodeStatusResult,
     unknown,
@@ -327,6 +333,7 @@ export type CliNodeOperationsOptions = {
     | NodeApiEffectDiscoveryOptions;
   /** The connector reaches a remote Node (`--node`), which a Session may not address. */
   readonly remote?: boolean;
+  readonly requireSession?: boolean;
 };
 
 /** How dependencies bound on first use reach a Node: a profile and, for tests, a connector. */
@@ -415,10 +422,14 @@ const asSessionOr = <TValue>(
   session: (
     launch: SessionNodeApiEffectOptions,
   ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
+  required = false,
 ): Effect.Effect<TValue, unknown, Crypto.Crypto> =>
   Effect.flatMap(
     sessionLaunch,
-    Option.match({ onNone: () => operator, onSome: session }),
+    Option.match({
+      onNone: () => (required ? Effect.fail(sessionLaunchInvalid()) : operator),
+      onSome: session,
+    }),
   );
 
 /** The same discovery, marked as an external coordinator's. */
@@ -431,6 +442,11 @@ const coordinatorOptions = (
     (discovered) => ({ ...discovered, principal: "coordinator" as const }),
   ),
 });
+
+const boundSession = (options: CliNodeOperationsOptions) =>
+  options.remote === true
+    ? () => Effect.fail(sessionRemoteDenied())
+    : connectSession;
 
 /**
  * The Node operations of one command, sharing its discovery options and
@@ -445,13 +461,14 @@ export const makeCliNodeOperations = (
   const connect: Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =
     asSessionOr(
       Effect.flatMap(discoveryOptions, connector),
-      options.remote === true
-        ? () => Effect.fail(sessionRemoteDenied())
-        : connectSession,
+      boundSession(options),
+      options.requireSession === true,
     );
   const runNodeClientOperation = nodeClientOperation(connect);
   return {
     asCoordinator: () => makeCliNodeOperations(coordinatorOptions(options)),
+    asSession: () =>
+      makeCliNodeOperations({ ...options, requireSession: true }),
     readStatus: Effect.map(connect, (connection) => connection.status),
     runDiscoveryOperation: (operation, recovery) =>
       completeOperation(

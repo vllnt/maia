@@ -5,20 +5,14 @@
   "compatibility": {
     "cliMin": "0.0.0-unreleased",
     "protocol": "maia.local-node/v1",
-    "generatedFrom": "maia help --json classified index + maia help <family> --json + node-operation-registry"
+    "generatedFrom": "workerToolDefinitions + SESSION_ROLE_OPERATIONS.worker"
   },
   "requestedCapabilities": [],
   "scripts": [],
   "commandClaims": {
-    "implemented": ["session create", "status"],
+    "implemented": [],
     "planned": [],
-    "sourceCandidatesReleaseDisabled": [
-      "context show",
-      "port lease",
-      "port list",
-      "port release",
-      "port renew"
-    ]
+    "sourceCandidatesReleaseDisabled": []
   },
-  "claimsDigest": "415953718a45b3100bc545b0be9baf4b50833a2695c4adf740e57dbbf4ec436c"
+  "claimsDigest": "3f5582f9e47e56a560045fa47956e98299729ff62e1382be2edefbba14fc1a7f"
 }

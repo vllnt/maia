@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 
 import type {
   Query,
@@ -43,6 +44,7 @@ import type {
   ActivationPreparation,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
+import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../worker-mcp/index.js";
 
 import {
   type ClaudeExecutorDependencies,
@@ -50,7 +52,10 @@ import {
   openClaudeConversation,
   unsafeLinkIn,
 } from "./session.js";
-import { claudeSessionLaunchRequest } from "./session-launch.js";
+import {
+  claudeSessionLaunchRequest,
+  requireExpectedClaudeSpawn,
+} from "./session-launch.js";
 import { loadClaudeRecording } from "./testing/agent-sdk.js";
 import { ClaudeTurns } from "./turns.js";
 
@@ -82,11 +87,21 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 });
 `;
 
+let mcpBinDirectory = "";
 let directory = "";
 let driverPath = "";
 let gatewayDriverPath = "";
 
 beforeAll(async () => {
+  mcpBinDirectory = await realpath(
+    await mkdtemp(join(tmpdir(), "maia-mcp-bin-")),
+  );
+  await symlink(
+    fileURLToPath(
+      new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
+    ),
+    join(mcpBinDirectory, "maia"),
+  );
   directory = await realpath(await mkdtemp(join(tmpdir(), "maia-claude-")));
   driverPath = join(directory, "claude-driver.mjs");
   await writeFile(driverPath, DRIVER_SOURCE, { encoding: "utf8", mode: 0o600 });
@@ -98,6 +113,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await rm(mcpBinDirectory, { force: true, recursive: true });
   await rm(directory, { force: true, recursive: true });
 });
 
@@ -190,6 +206,12 @@ const scriptedQuery =
         script.driver ?? driverPath,
         log,
         ...(script.args ?? ["--strict-mcp-config"]),
+        ...(Object.keys(options.mcpServers ?? {}).length === 0
+          ? []
+          : [
+              "--mcp-config",
+              JSON.stringify({ mcpServers: options.mcpServers }),
+            ]),
         ...(options.plugins ?? []).flatMap((plugin) => [
           plugin.skipMcpDiscovery === true
             ? "--plugin-dir-no-mcp"
@@ -268,7 +290,7 @@ const setup = async (script: Script) => {
     environment: Object.fromEntries([
       ["ANTHROPIC_API_KEY", "ambient-key"],
       ["HOME", "/home/maia"],
-      ["PATH", process.env.PATH ?? ""],
+      ["PATH", `${mcpBinDirectory}:/usr/bin:/bin`],
     ]),
     maiaVersion: "0.0.0",
     manager: makeTestProcessResourceManager().manager,
@@ -279,6 +301,11 @@ const setup = async (script: Script) => {
         limits.push({ ...input });
       }),
     resolveExecutable: () => Effect.succeed({ executable: process.execPath }),
+    sessionCredential: () =>
+      Effect.succeed({
+        ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
+        ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+      }),
   };
   return { dependencies, limits, log, root };
 };
@@ -465,7 +492,28 @@ describe("Claude Code Session conversation", () => {
       "NotebookEdit",
       "Write",
     ]);
-    expect(coding?.allowedTools).toEqual(coding?.tools);
+    expect(coding?.allowedTools).toEqual([
+      ...(coding?.tools as string[]),
+      ...WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`),
+    ]);
+    expect(coding?.mcpServers).toEqual({
+      [WORKER_MCP_SERVER]: {
+        args: [
+          "-c",
+          'cd / && exec "$@"',
+          "maia-worker-mcp",
+          fileURLToPath(
+            new URL(
+              "../../../../../apps/cli/dist/bin/maia.mjs",
+              import.meta.url,
+            ),
+          ),
+          "mcp",
+          "--worker",
+        ],
+        command: "/bin/sh",
+      },
+    });
     const temporary = join(
       context.root,
       "state",
@@ -545,7 +593,10 @@ describe("Claude Code Session conversation", () => {
     ]);
     expect(options?.skills).toEqual(["maia:maia-worker"]);
     expect(options?.tools).toContain("Skill");
-    expect(options?.allowedTools).toEqual(options?.tools);
+    expect(options?.allowedTools).toEqual([
+      ...(options?.tools as string[]),
+      ...WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`),
+    ]);
     expect(options?.settingSources).toEqual([]);
     expect(
       await readFile(join(plugin, "skills/maia-worker/SKILL.md"), "utf8"),
@@ -696,6 +747,11 @@ const gatewaySetup = async (
   };
   const usage: unknown[] = [];
   const dependencies: ClaudeExecutorDependencies = {
+    sessionCredential: () =>
+      Effect.succeed({
+        ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
+        ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+      }),
     ...context.dependencies,
     readConnection: () => Effect.succeed(record),
     recordUsage: (...input) =>
@@ -892,6 +948,8 @@ describe("Claude Code Session on a gateway Connection", () => {
         "CLAUDE_CONFIG_DIR",
         "DISABLE_AUTOUPDATER",
         "HOME",
+        "MAIA_NODE_ORIGIN",
+        "MAIA_SESSION_CREDENTIAL",
         "PATH",
         "TMPDIR",
       ].toSorted(),
@@ -1009,5 +1067,47 @@ describe("Claude coding worker guard on disk", () => {
       { signal: new AbortController().signal },
     );
     expect(JSON.stringify(output)).toContain('"deny"');
+  });
+});
+
+describe("Claude worker MCP boundary", () => {
+  it("admits only the exact generated config and refuses changes, duplication and non-strict launches", () => {
+    const workerMcp = {
+      args: ["mcp", "--worker"],
+      command: "/opt/maia/bin/maia",
+    };
+    const config = JSON.stringify({
+      mcpServers: { [WORKER_MCP_SERVER]: workerMcp },
+    });
+    const expected = {
+      executable: "/opt/claude",
+      workerMcp,
+      workingDirectory: "/worktree",
+    };
+    const request = {
+      args: ["--strict-mcp-config", "--mcp-config", config],
+      command: expected.executable,
+      cwd: expected.workingDirectory,
+      env: { ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43) },
+      signal: new AbortController().signal,
+    };
+    expect(requireExpectedClaudeSpawn(request, expected)).toBe(request);
+    expect(request.args.join(" ")).not.toContain(
+      request.env.MAIA_SESSION_CREDENTIAL,
+    );
+    [
+      ["--mcp-config", config],
+      [...request.args, "--mcp-config", config],
+      [
+        "--strict-mcp-config",
+        "--mcp-config",
+        config.replace("--worker", "--other"),
+      ],
+      ["--strict-mcp-config"],
+    ].forEach((arguments_) => {
+      expect(
+        requireExpectedClaudeSpawn({ ...request, args: arguments_ }, expected),
+      ).toMatchObject({ code: "configuration_invalid" });
+    });
   });
 });

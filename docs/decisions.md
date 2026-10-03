@@ -2221,3 +2221,29 @@ coordinator`, and the Node admits the coordinator tool operations and
   Session the coordinator's authority or claim coordinator Project isolation.
 - **Links:** [worker credentials](./maia-swarm/external-executors.md#session-bound-worker-credential),
   [roadmap S18 and S1](../ROADMAP.md), [D-074](#d-074), [D-086](#d-086).
+
+## D-095 Coding workers reach Maia through a Session-authenticated MCP launch (2026-10-03) — status: accepted
+
+- **Decision:** Codex and Claude Code coding Sessions launch `maia mcp
+--worker` as the reserved `maia_worker` stdio server. The vendor starts the
+  server outside its tool sandbox; filesystem and network policy stays
+  unchanged. The worker Skill names MCP tools instead of blocked CLI calls.
+- **Authority:** reuse S18a's Session environment, never the owner's bearer.
+  The worker tool catalog derives exactly from `SESSION_ROLE_OPERATIONS.worker`.
+  Missing launch variables fail closed and the Node checks expiry, revocation
+  and operation authorization on every call. No new operation or migration.
+- **Launch:** resolve the installed CLI from the Node's absolute PATH, refuse
+  worker-writable paths, and use a neutral cwd so development launchers do not
+  select a worker checkout. Codex receives command/args, `env_vars`,
+  `enabled_tools` and `required=true`; a reserved-name collision refuses
+  launch. Claude receives strict SDK MCP configuration and guarded exact
+  tool names. Configurations contain no credential value; secrets remain in
+  the Session launch environment. Discovery gets no credential.
+- **Evidence:** checked the Codex config schema and app-server notification
+  schema, plus pinned Claude Agent SDK 0.3.285 declarations/serialization.
+  Built CLI tests use real SQLite and loopback for allowed, disallowed,
+  missing, expired and revoked cases; vendor fakes inspect launch arguments
+  and guard behavior. Real model turns remain unverified for this slice.
+- **Consequences:** an installed `maia` on the Node PATH is required for coding
+  workers. The Project's Skill opt-out does not disable MCP. Reading workers
+  retain their existing profile. See [launch details](./maia-node/harness-configuration.md#worker-mcp-at-launch).

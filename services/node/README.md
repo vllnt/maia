@@ -153,7 +153,8 @@ Implemented as source candidates, not release-qualified:
   whose dispatches are Codex or Claude Code Session turns, Task state derived
   from dispatches, three failed dispatches stop a Task, and the
   `session.observe` attention value.
-- Session-bound worker credentials with roles and per-Project fan-out guards
+- Session-bound worker credentials, coding-worker MCP launch configuration,
+  roles and per-Project fan-out guards
   (`project.guard.*`, S18a and S18b).
 
 Planned: Pi item adapters and the Desktop timeline

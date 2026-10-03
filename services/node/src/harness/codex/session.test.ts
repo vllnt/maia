@@ -5,10 +5,12 @@ import {
   readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { it as effectIt } from "@effect/vitest";
 import type { Connection, Turn } from "@maiaos/protocol";
@@ -36,6 +38,7 @@ import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
+import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../worker-mcp/index.js";
 
 import {
   type CodexExecutorDependencies,
@@ -74,9 +77,10 @@ process.stdin.on("data", (chunk) => {
     } else if (message.method === "account/read") {
       send({ id: message.id, result: mode === "signed-out" ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", planType: "pro" }, requiresOpenaiAuth: true } });
     } else if (message.method === "mcpServerStatus/list") {
-      send({ id: message.id, result: { data: mode.startsWith("mcp") ? [{ name: "railway" }, { name: "odd.name" }] : [], nextCursor: null } });
+      send({ id: message.id, result: { data: mode === "mcp-collision" ? [{ name: "maia_worker" }] : mode.startsWith("mcp") ? [{ name: "railway" }, { name: "odd.name" }] : [], nextCursor: null } });
     } else if (message.method === "thread/start" || message.method === "thread/resume") {
       send({ id: message.id, result: { thread: { id: message.params.threadId ?? "thread_01" } } });
+      if (mode === "mcp-worker") send({ method: "mcpServer/startupStatus/updated", params: { name: "maia_worker", status: "ready" } });
       if (mode === "mcp-leak") send({ method: "mcpServer/startupStatus/updated", params: { name: "railway", status: "starting" } });
     } else if (message.method === "turn/start") {
       turns += 1;
@@ -172,11 +176,21 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
+let mcpBinDirectory = "";
 let directory = "";
 let driverPath = "";
 let gatewayDriverPath = "";
 
 beforeAll(async () => {
+  mcpBinDirectory = await realpath(
+    await mkdtemp(join(tmpdir(), "maia-mcp-bin-")),
+  );
+  await symlink(
+    fileURLToPath(
+      new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
+    ),
+    join(mcpBinDirectory, "maia"),
+  );
   directory = await realpath(
     await mkdtemp(join(tmpdir(), "maia-codex-session-")),
   );
@@ -190,6 +204,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await rm(mcpBinDirectory, { force: true, recursive: true });
   await rm(directory, { force: true, recursive: true });
 });
 
@@ -276,6 +291,7 @@ const setup = async (mode: string) => {
     environment: Object.fromEntries([
       ...Object.entries(process.env),
       ["CODEX_HOME", "/must/not/leak"],
+      ["PATH", `${mcpBinDirectory}:/usr/bin:/bin`],
     ]),
     maiaVersion: "0.0.0",
     manager: makeTestProcessResourceManager().manager,
@@ -288,6 +304,11 @@ const setup = async (mode: string) => {
       Effect.succeed({
         executable: process.execPath,
         prefixArguments: [driverPath, harness.log, mode],
+      }),
+    sessionCredential: () =>
+      Effect.succeed({
+        ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
+        ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
       }),
   };
   return { dependencies, harness };
@@ -1006,7 +1027,13 @@ describe("Codex Session on a gateway Connection", () => {
       Object.keys(launch.env).filter(
         (name) => !["HOME", "LANG", "LC_ALL", "PATH", "USER"].includes(name),
       ),
-    ).toEqual(["TMPDIR", "CODEX_HOME", "MAIA_GATEWAY_API_KEY"]);
+    ).toEqual([
+      "TMPDIR",
+      "CODEX_HOME",
+      "MAIA_GATEWAY_API_KEY",
+      "MAIA_NODE_ORIGIN",
+      "MAIA_SESSION_CREDENTIAL",
+    ]);
     expect(launch.argv.join(" ")).not.toContain(GATEWAY_KEY);
     expect(await filesContaining(context.harness.root, GATEWAY_KEY)).toEqual([
       join("account", "gateway-key"),
@@ -1296,5 +1323,72 @@ describe("Codex worker approvals", () => {
       resolution: { actorId: "node" },
       status: "cancelled",
     });
+  });
+});
+
+describe("Codex worker MCP launch", () => {
+  it("admits only Maia's server, with environment names and no secret in argv", async () => {
+    const { dependencies, harness } = await setup("mcp-worker");
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const conversation = yield* openCodexConversation({
+            activation: { ...activation(harness.root), access: "write" },
+            dependencies,
+          });
+          const run = yield* conversation.prompt({
+            message: "hi",
+            requestId: "mcp.1",
+            turnId: "turn_mcp",
+          });
+          yield* run.settled;
+          expect(
+            yield* Effect.raceFirst(
+              conversation.failure,
+              Effect.succeed("live"),
+            ),
+          ).toBe("live");
+        }),
+      ),
+    );
+    const launchText = await readFile(`${harness.log}.launches`, "utf8");
+    const launches = launchText
+      .trim()
+      .split("\n")
+      .map(
+        (line) =>
+          JSON.parse(line) as { argv: string[]; credential: null | string },
+      );
+    expect(launches[0]?.credential).toBeNull();
+    expect(launches[0]?.argv.join(" ")).not.toContain(
+      `mcp_servers.${WORKER_MCP_SERVER}=`,
+    );
+    const real = launches.at(-1);
+    const config = real?.argv.find((argument) =>
+      argument.startsWith(`mcp_servers.${WORKER_MCP_SERVER}=`),
+    );
+    expect(config).toContain(',"mcp","--worker"]');
+    expect(config).toContain(
+      'env_vars=["MAIA_SESSION_CREDENTIAL","MAIA_NODE_ORIGIN"]',
+    );
+    expect(config).toContain(
+      `enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)}`,
+    );
+    expect(real?.argv.join(" ")).not.toContain("c".repeat(43));
+  });
+  it("refuses a reserved-name collision before starting a credentialed worker", async () => {
+    const { dependencies, harness } = await setup("mcp-collision");
+    const failure = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: { ...activation(harness.root), access: "write" },
+          dependencies,
+        }).pipe(Effect.flip),
+      ),
+    );
+    expect(failure.code).toBe("configuration_invalid");
+    const launchText = await readFile(`${harness.log}.launches`, "utf8");
+    const launches = launchText.trim().split("\n");
+    expect(launches).toHaveLength(1);
   });
 });

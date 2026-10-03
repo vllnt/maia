@@ -368,7 +368,13 @@ void test("a Session credential never addresses another Node with --node", async
 });
 
 void test("without a Session credential the CLI discovers the operator's Node", async () => {
-  const cli = sessionCli([["MAIA_NODE_ORIGIN", "http://127.0.0.1:4100"]]);
+  const cli = sessionCli([]);
   assert.equal(await cli.run(["--json", "status"]), 0);
   assert.equal(cli.discoveries.length, 1);
+});
+
+void test("an orphaned Session origin never discovers the operator", async () => {
+  const cli = sessionCli([["MAIA_NODE_ORIGIN", "http://127.0.0.1:4100"]]);
+  assert.notEqual(await cli.run(["--json", "status"]), 0);
+  assert.equal(cli.discoveries.length, 0);
 });

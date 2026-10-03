@@ -20,6 +20,7 @@ import {
   type WorkerApprovals,
 } from "../conversation/index.js";
 import { resolveGatewayLaunch } from "../gateway/index.js";
+import { prepareWorkerMcp, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
   codexApprovalAsk,
@@ -675,18 +676,18 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
   };
 });
 
-type LaunchFor = (
-  disabledMcpServers: readonly string[],
-  sessionCredential?: Readonly<Record<string, string>>,
-) => ReturnType<typeof codexSessionLaunch>;
+type PreparedLaunch = Omit<
+  Parameters<typeof codexSessionLaunch>[0],
+  "disabledMcpServers"
+>;
 
 /** A short-lived app-server names the MCP servers; no thread starts them. */
-const discoverMcpServers = (input: OpenInput, launchFor: LaunchFor) =>
+const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
   Effect.scoped(
     Effect.gen(function* () {
       const owned = yield* acquireCodexSessionProcess(
         input.dependencies.manager,
-        launchFor([]),
+        codexSessionLaunch({ ...launch, disabledMcpServers: [] }),
       );
       const channel = new CodexSessionChannel(owned.transport);
       yield* handshake(channel, input.dependencies.maiaVersion);
@@ -694,12 +695,7 @@ const discoverMcpServers = (input: OpenInput, launchFor: LaunchFor) =>
     }),
   );
 
-/** The Session's own credential for its real launch, in the launch's scope. */
-const launchCredential = (input: OpenInput) =>
-  input.dependencies.sessionCredential?.(input.activation.sessionId) ??
-  Effect.succeed({});
-
-const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
+const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
   input: OpenInput,
 ) {
   const { connection, gateway } = yield* requireCodexConnection(input);
@@ -707,26 +703,65 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   const leasedPorts = yield* input.dependencies.leasedPorts?.(
     input.activation.sessionId,
   ) ?? Effect.succeed([]);
-  const launchFor: LaunchFor = (disabledMcpServers, sessionCredential) =>
-    codexSessionLaunch({
-      activation: input.activation,
-      base: input.dependencies.environment,
-      connection,
-      disabledMcpServers,
-      executable: resolved.executable,
-      ...(gateway === undefined ? {} : { gateway }),
-      leasedPorts,
-      prefixArguments: resolved.prefixArguments,
-      readDenials: input.dependencies.readDenials ?? [],
-      sessionCredential: sessionCredential ?? {},
-    });
-  const mcpServers = yield* discoverMcpServers(input, launchFor);
-  // The discovery app-server above starts no thread and gets no credential.
+  return {
+    ...resolved,
+    activation: input.activation,
+    base: input.dependencies.environment,
+    connection,
+    ...(gateway === undefined ? {} : { gateway }),
+    leasedPorts,
+    readDenials: input.dependencies.readDenials ?? [],
+  };
+});
+
+const workerMcpFor = Effect.fn("CodexSession.workerMcp")(function* (
+  input: OpenInput,
+  credential: Readonly<Record<string, string>>,
+  mcpServers: readonly string[],
+) {
+  if (input.activation.access !== "write") return;
+  if (mcpServers.includes(WORKER_MCP_SERVER))
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "The account already declares Maia's reserved worker MCP server.",
+      ),
+    );
+  return yield* prepareWorkerMcp({
+    credential,
+    environment: input.dependencies.environment,
+    temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
+    worktree: input.activation.workingDirectory,
+  });
+});
+
+const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
+  input: OpenInput,
+) {
+  const launch = yield* prepareLaunch(input);
+  const mcpServers = yield* discoverMcpServers(input, launch);
+  // Discovery starts no thread and gets no credential.
+  const credential = yield* input.dependencies.sessionCredential?.(
+    input.activation.sessionId,
+  ) ?? Effect.succeed({});
+  const workerMcp = yield* workerMcpFor(input, credential, mcpServers);
   const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
-    launchFor(mcpServers, yield* launchCredential(input)),
+    codexSessionLaunch({
+      ...launch,
+      disabledMcpServers: mcpServers,
+      sessionCredential: credential,
+      ...(workerMcp === undefined ? {} : { workerMcp }),
+    }),
   );
-  return { gateway: gateway !== undefined, owned };
+  return {
+    channel: new CodexSessionChannel(
+      owned.transport,
+      workerMcp === undefined ? undefined : WORKER_MCP_SERVER,
+    ),
+    gateway: launch.gateway !== undefined,
+    owned,
+  };
 });
 
 const promptContext = ({
@@ -782,8 +817,7 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   input: OpenInput,
 ): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
   const { activation, dependencies } = input;
-  const { gateway, owned } = yield* launchCodexProcess(input);
-  const channel = new CodexSessionChannel(owned.transport);
+  const { channel, gateway, owned } = yield* launchCodexProcess(input);
   const executableVersion = yield* handshake(channel, dependencies.maiaVersion);
   const threadId = yield* openThread(
     channel,

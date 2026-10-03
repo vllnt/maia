@@ -45,7 +45,7 @@ process belongs to Maia's process manager
 - The SDK asks for its process through `spawnClaudeCodeProcess`. Maia returns a
   bridge, checks the requested executable, working directory and flags (it
   refuses `--dangerously-skip-permissions`,
-  `--allow-dangerously-skip-permissions`, `--mcp-config`, `--plugin-dir` and
+  `--allow-dangerously-skip-permissions`, unexpected `--mcp-config`, `--plugin-dir` and
   `--add-dir`), then launches the approved binary with owner kind
   `claude-code-session` in the cooperative tier Codex Sessions use: 4 GiB
   memory, 128 processes, 12 hours of CPU and 24 hours of wall time.
@@ -227,9 +227,10 @@ reaches the Node only with its own credential, never the operator's bearer.
   stops it (Codex `maia-read` denies reads outside the worktree; Claude's
   guard covers Read, Grep and Glob only). Its own credential still bounds
   what it can do through the Node, but the operator's bearer is readable.
-- Today's read-only profiles deny workers the network and shell, so a
-  worker cannot use the credential yet; S5 coding workers and S18c plugins
-  open that path.
+- Coding Sessions reach the Node through the launch-configured
+  `maia_worker` MCP server (S18c). The vendor starts `maia mcp --worker`
+  outside its tool sandbox with the Session environment. Reading Sessions
+  still have no MCP server. See [worker MCP at launch](../maia-node/harness-configuration.md#worker-mcp-at-launch).
 
 ## Coding Sessions
 
@@ -331,7 +332,8 @@ A coding Session (S5) writes code in a worktree of its own
   Skills folder under Maia's worker profile. It never writes `~/.claude`,
   `~/.codex` or an account root
   ([worker Skill at launch](../maia-node/harness-configuration.md#worker-skill-at-launch)).
-  On macOS a worker cannot run `maia` from its sandbox yet (S18c).
+  The Skill uses the worker MCP tools, so it needs no CLI or loopback access
+  from the vendor tool sandbox (S18c).
 
 ## Coordinator plugin and `maia mcp`
 

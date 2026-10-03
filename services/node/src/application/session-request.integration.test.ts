@@ -1,13 +1,21 @@
 import { randomBytes } from "node:crypto";
 
+import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it } from "@effect/vitest";
 import {
   localNodeResponseEnvelopeSchema,
   type SessionRole,
+  workerToolDefinitions,
 } from "@maiaos/protocol";
 import { MaiaClientError } from "@maiaos/sdk";
 import { connectSessionNodeApiEffect } from "@maiaos/sdk/node/effect";
+import { FileSystem } from "effect";
 import { Crypto, Effect } from "effect";
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import type { Scope } from "effect/Scope";
+import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { NodeApiServer } from "../runtime/node-api/index.js";
@@ -15,6 +23,7 @@ import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.
 import { digestSessionCredential } from "../session-credential/index.js";
 import { insertSessionLineage } from "../session-guard/index.js";
 import { seedSessionTestWorkspace } from "../testing/database.js";
+import { startCoordinatorMcp } from "../testing/coordinator-mcp.js";
 
 import { sessionPrincipalFixture } from "./testing/session-principal.js";
 
@@ -547,4 +556,131 @@ it.effect(
         "session_alpha_second",
       ]);
     }).pipe(Effect.scoped),
+);
+
+const workerMcpFixture = Effect.gen(function* () {
+  const { fixture, origin } = yield* serve;
+  const created = yield* fixture.operator({
+    method: "session.create",
+    parameters: {
+      commandId: "command_mcp_worker",
+      expectedRevision: "0",
+      workspaceId: fixture.workspaceId,
+    },
+  });
+  if (created.method !== "session.create")
+    return yield* Effect.die("Expected Session.");
+  const sessionId = created.session.id;
+  fixture.run(sessionId);
+  const launch = yield* fixture.launch(sessionId);
+  yield* Effect.addFinalizer(() => launch.end);
+  const files = yield* FileSystem.FileSystem;
+  const home = yield* files.makeTempDirectoryScoped({
+    prefix: "maia-worker-mcp-",
+  });
+  const environment = {
+    ["MAIA_HOME"]: home,
+    ["MAIA_NODE_ORIGIN"]: origin,
+    ["MAIA_SESSION_CREDENTIAL"]: launch.credential.toString("base64url"),
+  };
+  const start = (
+    environment_: Readonly<Record<string, string>>,
+    worker = true,
+  ) =>
+    startCoordinatorMcp({
+      cwd: home,
+      environment: environment_,
+      profile: "test",
+      worker,
+    });
+  return { environment, fixture, launch, sessionId, start };
+});
+
+const workerMcpTest = <TValue, TError>(
+  program: Effect.Effect<
+    TValue,
+    TError,
+    ChildProcessSpawner | FileSystem.FileSystem | Scope
+  >,
+) =>
+  program.pipe(
+    Effect.scoped,
+    Effect.provide(NodeChildProcessSpawner.layer),
+    Effect.provide(NodeFileSystem.layer),
+    Effect.provide(NodePath.layer),
+  );
+
+it.effect(
+  "the built worker MCP uses its own Session through SQLite and loopback, then refuses a revoked credential",
+  () =>
+    workerMcpTest(
+      Effect.gen(function* () {
+        const { environment, launch, sessionId, start } =
+          yield* workerMcpFixture;
+        const mcp = yield* start(environment);
+        const listed = yield* mcp.listTools;
+        const names = (listed.tools as readonly { name: string }[]).map(
+          ({ name }) => name,
+        );
+        expect(names.sort()).toEqual(
+          workerToolDefinitions()
+            .map(({ name }) => name)
+            .sort(),
+        );
+        const context = yield* mcp.call("context_show");
+        expect(context).toMatchObject({
+          isError: false,
+          value: {
+            principal: { id: sessionId, kind: "session" },
+            role: "worker",
+          },
+        });
+        const denied = yield* mcp.call("session_create", {
+          commandId: "command_mcp_denied",
+          expectedRevision: "0",
+          workspaceId: "workspace_other",
+        });
+        expect(denied.isError).toBe(true);
+        yield* launch.end;
+        const revoked = yield* mcp.call("node_status");
+        expect(revoked.isError).toBe(true);
+        expect(
+          JSON.stringify([listed, context, denied, revoked]),
+        ).not.toContain(environment.MAIA_SESSION_CREDENTIAL);
+        expect(yield* mcp.close).toBe(0);
+      }),
+    ),
+);
+
+it.effect(
+  "worker MCP refuses missing or expired credentials without operator discovery",
+  () =>
+    workerMcpTest(
+      Effect.gen(function* () {
+        const { environment, start } = yield* workerMcpFixture;
+        const missingEnvironments: readonly Readonly<Record<string, string>>[] =
+          [
+            { ["MAIA_HOME"]: environment.MAIA_HOME },
+            {
+              ["MAIA_HOME"]: environment.MAIA_HOME,
+              ["MAIA_NODE_ORIGIN"]: environment.MAIA_NODE_ORIGIN,
+            },
+          ];
+        yield* Effect.forEach(missingEnvironments, (environment_) =>
+          Effect.gen(function* () {
+            const missing = yield* start(environment_);
+            expect(yield* missing.call("node_status")).toMatchObject({
+              isError: true,
+              value: { error: { code: "configuration_invalid" } },
+            });
+            expect(yield* missing.close).toBe(0);
+          }),
+        );
+        yield* TestClock.adjust("25 hours");
+        // Even plain maia mcp selects worker tools when its Session environment is present.
+        const expired = yield* start(environment, false);
+        expect((yield* expired.call("node_status")).isError).toBe(true);
+        expect(yield* expired.close).toBe(0);
+      }),
+    ),
 );

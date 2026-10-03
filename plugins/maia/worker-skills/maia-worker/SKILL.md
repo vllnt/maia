@@ -1,28 +1,28 @@
 ---
 name: maia-worker
-description: Use inside a Maia Session to reach the Maia Node with the maia CLI, such as checking what you may do, leasing a port or creating a child Session.
+description: Use inside a Maia coding Session to check your permissions and lease ports through Maia MCP tools.
 ---
 
 # Maia worker
 
-`maia` acts as this Session with the credential in `MAIA_SESSION_CREDENTIAL`.
-Always pass `--json`; never pass `--profile` or `--node`.
+Use the `maia_worker` MCP server. The harness starts it outside your tool
+sandbox with this Session's credential. Tool names may have the prefix
+`mcp__maia_worker__`. Do not run the CLI from the sandbox or seek the owner's
+credential. Never print credentials or change the server configuration.
 
-- `maia --json context show`: your `actorId`, `related.sessionId`,
-  `related.workspaceId` and `allowedActions`, the operations you may call.
-- `maia --json status`: the Node is up.
-- `maia --json port lease --purpose <label>` returns a port; bind only leased
-  ports. Also `maia --json port list`, `maia --json port renew <lease-id>
---expected-revision <revision>` and `maia --json port release <lease-id>`.
-- If `allowedActions` has `session.create`: `maia --json session create
-<workspace-id> --executor <codex-cli|claude-code> --command-id <id>` creates
-  a reading child in your own Workspace; retry with the same command id. A
-  person starts it, sends its turns and reads its results; skip `--message`
-  and `--from-file`, which also start and send.
+- `context_show`: call with `{}` first. Read `actorId`, `related.sessionId`,
+  `related.workspaceId` and `allowedActions`.
+- `node_status`: call with `{}` to check the Node.
+- `port_lease_acquire`: pass a unique `commandId`, a `purpose` and `count: 1`.
+  The Node binds the lease to this Session. Bind only leased ports.
+- `port_lease_list`: list your leases and their revisions.
+- `port_lease_renew`: pass `commandId`, `leaseId` and `expectedRevision`.
+- `port_lease_release`: pass `commandId` and `leaseId` when finished.
 
-The Project's limits (defaults: depth 1, so no children; 8 live children and 8
-port leases per Session) fail with a `guard_` error code that names the limit
-(exit 75, depth 70): report it, do not retry.
+Use each tool's input schema. Retry a mutation with the same command ID and
+input after an uncertain result. MCP exposes only worker operations; a person
+creates children, starts them, sends turns and answers approvals.
 
-Exit 77: not permitted; stop and report. Exit 69 or "Operation not
-permitted": your sandbox cannot reach the Node; say so and go on without it.
+A `guard_` error names a Project limit: report it, do not retry. Authentication
+or permission errors: stop and report. If the MCP server is unavailable, say
+so and continue work that does not need Maia. Never widen the sandbox.

@@ -370,7 +370,7 @@ live item stream (S12b).
 … session relocate apply <session-id> <plan-id> --plan-digest <digest> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch> [--command-id <id>]
 … session relocate show <relocation-id>
 … session relocate reconcile <relocation-id> --expected-operation-revision <revision> [--command-id <id>]
-… mcp
+… mcp [--worker]
 ```
 
 - Every Session mutation takes the Session's revision, `turn interrupt`
@@ -413,6 +413,11 @@ live item stream (S12b).
   boundaries only.
 - `session agent-permission` previews and confirms a human-only Agent grant
   ([README](../../apps/cli/README.md)); it enables no bound worker.
+- `maia mcp --worker` requires the Session credential and loopback origin,
+  never discovers an operator profile, and exposes exactly the worker role's
+  tools. Either Session variable also selects this surface for plain
+  `maia mcp`; incomplete variables fail closed. Coding vendor workers receive
+  this server in launch configuration outside their tool sandbox.
 - `maia mcp` serves the coordinator tools of the protocol registry over
   stdio for Claude Code or Codex. It exposes no human-only operation except
   `turn.send`, and reaches the Node as the coordinator principal: the Node

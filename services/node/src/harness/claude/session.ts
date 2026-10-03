@@ -36,6 +36,12 @@ import {
   type WorkerApprovals,
 } from "../conversation/index.js";
 import { type GatewayLaunch, resolveGatewayLaunch } from "../gateway/index.js";
+import {
+  prepareWorkerMcp,
+  WORKER_MCP_SERVER,
+  WORKER_MCP_TOOLS,
+  type WorkerMcpLaunch,
+} from "../worker-mcp/index.js";
 
 import { ClaudeItemStream } from "./items.js";
 import { ClaudeProcessBridge } from "./process-bridge.js";
@@ -255,6 +261,7 @@ type QueryLaunch = {
   readonly files: FileSystem.FileSystem;
   readonly sessionUuid: string;
   readonly turns: ClaudeTurns;
+  readonly workerMcp?: WorkerMcpLaunch;
 };
 
 const withPlugin = (workerPlugin: ClaudeWorkerPlugin | undefined) =>
@@ -275,6 +282,12 @@ const queryOptions = (
     guard: turns.guard({
       access: activation.access,
       ...(approvals === undefined ? {} : { approvals }),
+      mcpTools:
+        launch.workerMcp === undefined
+          ? []
+          : WORKER_MCP_TOOLS.map(
+              (name) => `mcp__${WORKER_MCP_SERVER}__${name}`,
+            ),
       realpath,
       skills: workerPlugin?.skills ?? [],
       unsafeLink: unsafeLinkIn(files),
@@ -320,36 +333,52 @@ const turnsFor = (input: OpenInput) =>
     input.items === undefined ? undefined : new ClaudeItemStream(input.items),
   );
 
-/** Creates the SDK query; the SDK asks the bridge for its process at once. */
-const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
+const withMcp = (workerMcp: undefined | WorkerMcpLaunch) =>
+  workerMcp === undefined ? {} : { workerMcp };
+
+const prepareQuery = Effect.fn("ClaudeSession.prepareQuery")(function* (
   input: OpenInput,
 ) {
   const { connection, gateway } = yield* requireClaudeConnection(input);
-  const { executable } = yield* input.dependencies.resolveExecutable();
   const approvals = yield* personApprovals(input);
   const launch = {
     ...(approvals === undefined ? {} : { approvals }),
     bridge: new ClaudeProcessBridge(),
     environment: yield* plannedEnvironment(input, connection, gateway),
-    executable,
+    executable: (yield* input.dependencies.resolveExecutable()).executable,
     files: yield* fileSystem,
     sessionUuid: sessionUuidFor(input.activation),
     turns: turnsFor(input),
   };
+  const workerMcp =
+    input.activation.access === "write"
+      ? yield* prepareWorkerMcp({
+          credential: launch.environment,
+          environment: input.dependencies.environment,
+          temporaryDirectory: claudeSessionTemporaryDirectory(input.activation),
+          worktree: input.activation.workingDirectory,
+        })
+      : undefined;
+  return {
+    ...launch,
+    connection,
+    ...withMcp(workerMcp),
+    ...(gateway === undefined ? {} : { gateway }),
+  };
+});
+
+/** Creates the SDK query; the SDK asks the bridge for its process at once. */
+const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
+  input: OpenInput,
+) {
+  const launch = yield* prepareQuery(input);
   const workerPlugin = yield* workerPluginFor(input, launch.files);
   const options = queryOptions(input, launch, workerPlugin);
   const query = input.dependencies.query({
     options,
     prompt: launch.turns.prompts,
   });
-  return {
-    ...launch,
-    connection,
-    ...(gateway === undefined ? {} : { gateway }),
-    options,
-    query,
-    ...withPlugin(workerPlugin),
-  };
+  return { ...launch, options, query, ...withPlugin(workerPlugin) };
 });
 
 type StartedQuery = Effect.Success<ReturnType<typeof startQuery>>;
@@ -357,6 +386,7 @@ type StartedQuery = Effect.Success<ReturnType<typeof startQuery>>;
 /** The approved executable, the worktree and Maia's own plugin, if any. */
 const expectedSpawn = (input: OpenInput, started: StartedQuery) => ({
   executable: started.executable,
+  ...(started.workerMcp === undefined ? {} : { workerMcp: started.workerMcp }),
   ...(started.workerPlugin === undefined
     ? {}
     : { pluginDirectory: started.workerPlugin.directory }),

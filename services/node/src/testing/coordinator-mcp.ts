@@ -53,7 +53,16 @@ type StartInput = {
   readonly cwd: string;
   readonly environment: Readonly<Record<string, string>>;
   readonly profile: string;
+  readonly worker?: boolean;
 };
+
+const serverArguments = (input: StartInput) => [
+  cliBin,
+  "--profile",
+  input.profile,
+  "mcp",
+  ...(input.worker === true ? ["--worker"] : []),
+];
 
 /** The built CLI's `maia mcp` with standard input fed from a queue. */
 const spawnServer = (input: StartInput) =>
@@ -61,7 +70,7 @@ const spawnServer = (input: StartInput) =>
     const stdin = yield* Queue.unbounded<Uint8Array, Cause.Done>();
     const handle = yield* ChildProcess.make(
       process.execPath,
-      [cliBin, "--profile", input.profile, "mcp"],
+      serverArguments(input),
       {
         cwd: input.cwd,
         env: input.environment,
@@ -98,6 +107,21 @@ const responseTo = (server: Server, id: number): Effect.Effect<string> =>
       : responseTo(server, id),
   );
 
+const responseResult = (line: string): Readonly<Record<string, unknown>> => {
+  const response = recordOf(JSON.parse(line));
+  return response.error === undefined
+    ? recordOf(response.result)
+    : {
+        content: [
+          {
+            text: JSON.stringify({ protocolError: response.error }),
+            type: "text",
+          },
+        ],
+        isError: true,
+      };
+};
+
 /** Sends one JSON-RPC request and records its cost as a step. */
 const makeRequester = (server: Server) =>
   Effect.gen(function* () {
@@ -112,7 +136,7 @@ const makeRequester = (server: Server) =>
           Effect.timeout("10 seconds"),
         );
         const elapsedMs = (yield* Clock.currentTimeMillis) - started;
-        const result = recordOf(recordOf(JSON.parse(line)).result);
+        const result = responseResult(line);
         const step = {
           elapsedMs,
           isError: result.isError === true,
