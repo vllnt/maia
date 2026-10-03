@@ -3,38 +3,16 @@ import test from "node:test";
 
 import type { CreationOutcome } from "@maiaos/client-core/cockpit";
 
-import {
-  outcomeDetail,
-  previewTarget,
-  shownTask,
-  stageTone,
-  unfinished,
-} from "./phase.ts";
+import { previewTarget, shownTask, stageTone, unfinished } from "./phase.ts";
 
 const outcome = (stage: CreationOutcome["stage"]): CreationOutcome => ({
   index: 0,
+  receipts: {},
   sent: {},
   stage,
 });
 
-void test("per-item results show nothing extra or the exact refusal", () => {
-  assert.equal(
-    outcomeDetail({ ...outcome("sent"), sessionId: "session_1" }),
-    "",
-  );
-  assert.equal(
-    outcomeDetail({
-      ...outcome("refused"),
-      error: {
-        _tag: "MaiaError",
-        code: "saturated",
-        kind: "refused",
-        operationId: "session.start",
-        retryable: true,
-      },
-    }),
-    "session.start: saturated",
-  );
+void test("a stage has a tone and unsettled items allow a retry", () => {
   assert.equal(stageTone("unknown"), "warning");
   assert.equal(unfinished([outcome("sent"), outcome("unknown")]), true);
   assert.equal(unfinished([outcome("sent")]), false);

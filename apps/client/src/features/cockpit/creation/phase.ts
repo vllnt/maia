@@ -26,11 +26,6 @@ export const stageTone = (stage: CreationOutcome["stage"]) => {
 export const taskOf = (preview: CreationPreview, index: number): string =>
   preview.items[index]?.task ?? "(no first message)";
 
-export const outcomeDetail = (outcome: CreationOutcome): string =>
-  outcome.error === undefined
-    ? ""
-    : `${outcome.error.operationId}: ${outcome.error.code ?? outcome.error.kind}`;
-
 /** Items a retry repeats with their original commands. */
 export const unfinished = (outcomes: readonly CreationOutcome[]): boolean =>
   outcomes.some(

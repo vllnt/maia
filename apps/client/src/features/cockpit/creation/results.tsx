@@ -1,19 +1,14 @@
-import type {
-  CreationOutcome,
-  CreationPreview,
-  PortfolioIndex,
+import {
+  type CreationOutcome,
+  creationOutcomeDetail,
+  type CreationPreview,
+  type PortfolioIndex,
 } from "@maiaos/client-core/cockpit";
 import { Text, View } from "@tamagui/core";
 
 import { Badge, semanticLabelProps } from "../../../ui/atoms";
 
-import {
-  outcomeDetail,
-  previewTarget,
-  shownTask,
-  stageTone,
-  taskOf,
-} from "./phase";
+import { previewTarget, shownTask, stageTone, taskOf } from "./phase";
 
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
 
@@ -89,24 +84,26 @@ export function OutcomeList({
     <View gap="$space1" role="list" {...semanticLabelProps("Creation results")}>
       {outcomes.map((outcome) => (
         <View
-          alignItems="center"
+          alignItems="flex-start"
           flexDirection="row"
           gap="$space2"
           key={outcome.index}
           role="listitem"
         >
           <Badge tone={stageTone(outcome.stage)}>{outcome.stage}</Badge>
-          <Text
-            color="$foreground"
-            flex={1}
-            fontSize="$caption"
-            numberOfLines={1}
-          >
-            {`${String(outcome.index + 1)}. ${taskOf(preview, outcome.index)}`}
-          </Text>
-          <Text color="$mutedForeground" fontSize="$caption" numberOfLines={1}>
-            {outcomeDetail(outcome)}
-          </Text>
+          <View flex={1} gap="$space1" minWidth={0}>
+            <Text color="$foreground" fontSize="$caption" numberOfLines={1}>
+              {`${String(outcome.index + 1)}. ${taskOf(preview, outcome.index)}`}
+            </Text>
+            {/* The full receipt or command ID wraps: a cut-off ID is no reference. */}
+            <Text
+              color="$mutedForeground"
+              fontSize="$caption"
+              userSelect="text"
+            >
+              {creationOutcomeDetail(outcome)}
+            </Text>
+          </View>
         </View>
       ))}
     </View>

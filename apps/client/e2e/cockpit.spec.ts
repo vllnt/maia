@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { Effect } from "effect";
 
 import {
@@ -158,6 +158,42 @@ test("@desktop the launcher opens Projects and Sessions by route and runs comman
   expect(errors).toEqual([]);
 });
 
+type Recorded = Awaited<ReturnType<typeof calls>>;
+
+/**
+ * Each sent item names the receipt of its first turn; the refused one names
+ * its Session's creation receipt next to the Node's refusal.
+ */
+const expectReceipts = async (results: Locator, recorded: Recorded) => {
+  const commandIds = (method: string) =>
+    recorded
+      .filter((call) => call.method === method)
+      .map((call) => String(call.parameters.commandId));
+  const sends = commandIds("turn.send");
+  expect(sends).toHaveLength(2);
+  // A receipt reference never pushes the task out of its row.
+  await Promise.all(
+    ["1. Fix login", "2. Update docs", "3. Add tests"].map((task) =>
+      expect(results.getByText(task, { exact: true })).toBeVisible(),
+    ),
+  );
+  await Promise.all(
+    sends.map((commandId) =>
+      expect(
+        results.getByText(`3 receipts, last receipt_${commandId}`, {
+          exact: true,
+        }),
+      ).toBeVisible(),
+    ),
+  );
+  const refused = results.getByText(/^session\.start: saturated · receipt /u);
+  await expect(refused).toBeVisible();
+  const created = /receipt receipt_(\S+)$/u.exec(
+    (await refused.textContent()) ?? "",
+  )?.[1];
+  expect(commandIds("session.create")).toContain(created);
+};
+
 test("@desktop bulk create previews the exact list, confirms once and reports each item", async ({
   page,
 }) => {
@@ -221,6 +257,7 @@ test("@desktop bulk create previews the exact list, confirms once and reports ea
     ),
   ).toBe(true);
   expect(JSON.stringify(recorded)).not.toMatch(/"all"/u);
+  await expectReceipts(results, recorded);
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-bulk-results.png` });
   await sheet
     .getByRole("button", { exact: true, name: "Retry the unfinished items" })
@@ -307,6 +344,39 @@ test("@mobile touch opens all Sessions, searches and opens a Session", async ({
   await expect(
     page.getByRole("textbox", { name: "Search Sessions" }),
   ).toHaveValue("session_1_0");
+  expect(errors).toEqual([]);
+});
+
+test("@mobile bulk create reports each item's receipt or refusal at a phone width", async ({
+  page,
+}) => {
+  await run(page);
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await expect(
+    page.getByRole("button", { exact: true, name: "Sessions" }),
+  ).toBeVisible();
+  await page.keyboard.press("b");
+  const sheet = page.getByRole("dialog", {
+    name: "Create Sessions from task lines",
+  });
+  await sheet.getByRole("button", { exact: true, name: "Project 1" }).tap();
+  await sheet.getByRole("button", { exact: true, name: "account-0" }).tap();
+  await sheet
+    .getByRole("textbox", { name: "Tasks, one per line" })
+    .fill("Fix login\nUpdate docs\nAdd tests");
+  await sheet.getByRole("button", { exact: true, name: "Preview" }).tap();
+  await sheet
+    .getByRole("button", { exact: true, name: "Create 3 Sessions" })
+    .tap();
+  const results = sheet.getByRole("list", { name: "Creation results" });
+  await expect(results.getByRole("listitem")).toHaveCount(3);
+  await expectReceipts(results, await calls(page));
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > innerWidth,
+  );
+  expect(overflow).toBe(false);
+  await page.screenshot({ path: `${SCREENSHOTS}/mobile-bulk-results.png` });
   expect(errors).toEqual([]);
 });
 
