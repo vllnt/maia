@@ -33,8 +33,8 @@ const CLI_BIN_PATH = fileURLToPath(
 const PROCESS_MAX_BUFFER_BYTES = 65_536;
 const PROCESS_TIMEOUT_MS = 5000;
 // S11: the import family grows the index to 2,751 bytes; S14's node family
-// to 2,868; setup to 2,991.
-const HELP_INDEX_BUDGET_BYTES = 3008;
+// to 2,868; setup to 2,991; S4b's approvals family to 3,134.
+const HELP_INDEX_BUDGET_BYTES = 3200;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
 // S5: `--base`, `session diff` and `session archive` grow the session page
 // to 3,494 bytes after S18 added `--role`.
@@ -49,7 +49,7 @@ const HELP_RUN_FAMILY_BUDGET_BYTES = 3712;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const HELP_ERROR_BUDGET_BYTES = 768;
 const STABLE_REGISTRY_DIGEST =
-  "sha256:ea1808a5185437600913ae58f24ef008176d62d0785920d10eb26de8ee5bd47e";
+  "sha256:1869e409a158a1f6fa48018e3f678cd791a6f44ce6b3419eebbf2d8243642d03";
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "controller renew",
@@ -85,7 +85,7 @@ const familyBudget = (family: string): number => {
 };
 
 void test("keeps the canonical usage rows in HELP_USAGE order", () => {
-  assert.equal(HELP_USAGE.length, 160);
+  assert.equal(HELP_USAGE.length, 165);
   assert.deepEqual(HELP_USAGE, [
     ...AGENT_HELP_USAGE,
     ...CLI_NODE_OPERATION_USAGE,
@@ -121,7 +121,7 @@ void test("classifies every usage from the executable node-operation registry", 
     ),
   );
 
-  assert.equal(inventoryByUsage.size + streamByUsage.size, 150);
+  assert.equal(inventoryByUsage.size + streamByUsage.size, 155);
   assert.deepEqual(
     HELP_USAGE.map((usage) => helpUsageAvailability(usage)),
     HELP_USAGE.map((usage) => {
@@ -193,7 +193,7 @@ void test("projects a classified JSON index without a usage dump", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    160,
+    165,
   );
   assert.equal(
     result.commands.find((command) => command.name === "agent")

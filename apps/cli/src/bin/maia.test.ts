@@ -59,9 +59,11 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // error classification add 7,669 packed bytes after D-082; this review
 // approves 8,000 more. Reviewed for S45 (D-084): `maia setup`,
 // `maia connection detect` and their schemas add 5,080 packed bytes after
-// D-083; this review approves 5,000 more.
+// D-083; this review approves 5,000 more. Reviewed for S1 and S4b (D-086):
+// the approvals family, the SDK approval binding and the coordinator mark add
+// 5,887 packed bytes after D-084; this review approves 6,000 more.
 const APPROVED_PACKED_BYTES =
-  302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000 + 8000 + 5000;
+  302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000 + 8000 + 5000 + 6000;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -135,9 +137,13 @@ const EFFECT_ENTRY_DELTA = 12;
 // 1,165,782 unpacked bytes and the standalone by 5,104 bytes. S45 (D-084):
 // `maia setup`, `maia connection detect` and the detect and setup schemas
 // grow it to 393,368 packed and 1,188,568 unpacked bytes and the standalone
-// by 3,480 bytes, which stays under the 328 KiB ceiling (2,004 left).
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 393_368;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_188_568;
+// by 3,480 bytes, which stays under the 328 KiB ceiling (2,004 left). S1 and
+// S4b (D-086): the approvals family (`approvals`, `approve`, `deny`,
+// `answer`), its output, the SDK approval binding and the coordinator mark
+// grow it to 399,255 packed and 1,210,153 unpacked bytes and the standalone
+// by 3,432 bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 399_255;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_210_153;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -159,14 +165,17 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // ceiling; 320 KiB leaves 1,148. Raised from 320 KiB for S44 (D-083): the
 // session family already loads on demand, but its task commands and the
 // SDK's Session creation add 5,104 bytes to the one compressed bundle, 2,708
-// above that ceiling; 328 KiB leaves 5,484.
-const STANDALONE_CEILING_BYTES = 328 * 1024;
+// above that ceiling; 328 KiB leaves 5,484. Raised from 328 KiB for S1 and
+// S4b (D-086): the approvals family loads on demand, but its 3,432 bytes land
+// in the one compressed bundle, 1,428 above that ceiling after S45; 332 KiB
+// leaves 2,668.
+const STANDALONE_CEILING_BYTES = 332 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 333_868;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 337_300;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "cef5308ff01bad711b32633c40b933f8d11d98c5f726de950e596ce3e890c047";
+  "12bb027237f9ddea24ee8356d58f6db9a3e04dd6819bb707f727856af6c803ae";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -401,7 +410,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 87_825);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 91_921);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
@@ -435,7 +444,7 @@ void test("keeps Node clients off the startup and help paths", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 160);
+  assert.equal(HELP_USAGE.length, 165);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -451,7 +460,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    160,
+    165,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

@@ -2105,6 +2105,6 @@ coordinator`, and the Node admits the coordinator tool operations and
   approvals are not mapped, so an approved network command can still fail.
   Migration 54 adds `session_approvals`. A Session holds at most 16 waiting
   requests; the Node refuses one more with `approval_pending_limit`, which
-  denies it.
+  denies it. The CLI standalone ceiling rises to 332 KiB.
 - **Links:** [vendor executors](./maia-swarm/external-executors.md#approvals-and-worker-questions),
   [CLI reference](./reference/cli.md), [roadmap S1 and S4b](../ROADMAP.md).
