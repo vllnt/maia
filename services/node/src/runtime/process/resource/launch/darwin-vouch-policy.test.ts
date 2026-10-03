@@ -323,7 +323,9 @@ describe("vouched target ownership", () => {
   });
 
   it("refuses a world-writable file with its path, mode and fix, even in a cut failure detail", async () => {
-    const path = await withMode(0o757, `${"codex-".repeat(6)}codex.js`);
+    const directory = join(tmpdir(), "maia-vouched-target-xxxxxx");
+    const padding = "c".repeat(Math.max(1, 120 - directory.length - 10));
+    const path = await withMode(0o757, `${padding}-codex.js`);
     const { gid } = await stat(path);
     const result = await inspected(path);
     expect(result).toMatchObject({

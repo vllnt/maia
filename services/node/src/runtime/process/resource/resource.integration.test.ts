@@ -1215,6 +1215,7 @@ describeDarwin("darwin-arm64 native process host", () => {
     const link = join(fixture.root, "linked-target");
     await symlink(fixture.target.executablePath, link);
     const cases: readonly {
+      readonly code?: "configuration_invalid";
       readonly request: RegisteredProcessResourceLaunchRequest;
       readonly target: DarwinVouchedTargetExpectation;
     }[] = [
@@ -1236,6 +1237,7 @@ describeDarwin("darwin-arm64 native process host", () => {
         target: fixture.target,
       },
       {
+        code: "configuration_invalid",
         request: request(["descriptors"], { executable: link }),
         target: { ...fixture.target, executablePath: link },
       },
@@ -1274,7 +1276,7 @@ describeDarwin("darwin-arm64 native process host", () => {
           );
           expect(result).toMatchObject({
             _tag: "Failure",
-            failure: { code: "transport_failed" },
+            failure: { code: testCase.code ?? "transport_failed" },
           });
           expect(registered).toBe(false);
         }),
