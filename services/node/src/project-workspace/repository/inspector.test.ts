@@ -16,7 +16,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import * as NodeStream from "@effect/platform-node-shared/NodeStream";
-import { Effect, Fiber, Layer } from "effect";
+import { it as effectIt } from "@effect/vitest";
+import { Deferred, Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -532,5 +534,114 @@ describe("RepositoryInspector", () => {
       // descendant remains briefly visible as an orphaned Linux zombie.
       expect(() => process.kill(processIds[0], 0)).toThrow();
     },
+  );
+});
+
+/** An inspector whose Git launches wait for the gate: inspections hold their slots. */
+const gatedInspector = (gate: Deferred.Deferred<true>) =>
+  RepositoryInspector.pipe(
+    Effect.provide(
+      RepositoryInspector.layer.pipe(
+        Layer.provide(
+          Layer.succeed(
+            ProcessResourceManager,
+            ProcessResourceManager.of({
+              ...testManager,
+              spawn: (request) =>
+                Deferred.await(gate).pipe(
+                  Effect.andThen(spawnTestProcess(request)),
+                ),
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+
+const forkInspections = (
+  inspector: RepositoryInspector["Service"],
+  rootPath: string,
+  count: number,
+) =>
+  Effect.forEach(Array.from({ length: count }), (_, index) =>
+    Effect.forkChild(
+      inspector.inspect({
+        owner: {
+          commandId: `command_inspect_${String(index)}`,
+          kind: "git-inspection",
+        },
+        rootPath,
+      }),
+      { startImmediately: true },
+    ),
+  );
+
+describe("RepositoryInspector admission", () => {
+  effectIt.effect(
+    "lets a burst wait for a free slot instead of failing it",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* Effect.promise(makeRepository);
+        const gate = yield* Deferred.make<true>();
+        const inspector = yield* gatedInspector(gate);
+        const fibers = yield* forkInspections(inspector, root, 5);
+        yield* TestClock.adjust("29 seconds");
+        expect(fibers.every((fiber) => fiber.pollUnsafe() === undefined)).toBe(
+          true,
+        );
+        yield* Deferred.succeed(gate, true);
+        const inspected = yield* Fiber.joinAll(fibers);
+        expect(inspected.map((repository) => repository.dirty)).toEqual(
+          Array.from({ length: 5 }, () => false),
+        );
+      }),
+  );
+
+  effectIt.effect(
+    "fails a waiting inspection at its deadline, before it starts, as retryable",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* Effect.promise(makeRepository);
+        const gate = yield* Deferred.make<true>();
+        const inspector = yield* gatedInspector(gate);
+        const [first, second, third] = yield* forkInspections(
+          inspector,
+          root,
+          3,
+        );
+        if (first === undefined || second === undefined || third === undefined)
+          throw new Error("Three inspections were forked.");
+        yield* TestClock.adjust("29 seconds");
+        expect(third.pollUnsafe()).toBeUndefined();
+        yield* TestClock.adjust("1 second");
+        const expired = yield* Effect.flip(Fiber.join(third));
+        expect(expired).toMatchObject({
+          code: "repository_unavailable",
+          retryable: true,
+        });
+        yield* Deferred.succeed(gate, true);
+        yield* Fiber.joinAll([first, second]);
+      }),
+  );
+
+  effectIt.effect("refuses at once beyond its bounded line", () =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(makeRepository);
+      const gate = yield* Deferred.make<true>();
+      const inspector = yield* gatedInspector(gate);
+      const admitted = yield* forkInspections(inspector, root, 64);
+      const refused = yield* Effect.flip(
+        inspector.inspect({
+          owner: { commandId: "command_inspect_over", kind: "git-inspection" },
+          rootPath: root,
+        }),
+      );
+      expect(refused).toMatchObject({
+        code: "repository_unavailable",
+        message: "Repository inspection is at capacity.",
+        retryable: true,
+      });
+      yield* Fiber.interruptAll(admitted);
+    }),
   );
 });

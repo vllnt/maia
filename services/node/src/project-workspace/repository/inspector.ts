@@ -2,7 +2,7 @@ import type { BigIntStats } from "node:fs";
 import { lstat, realpath, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
-import { Context, Effect, Layer, Option, Semaphore, Stream } from "effect";
+import { Context, Effect, Layer, Option, Ref, Semaphore, Stream } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -698,24 +698,71 @@ const inspectRepository = Effect.fn("RepositoryInspector.inspectUnadmitted")(
   },
 );
 
+/**
+ * Two inspections run at once. A burst (parallel coding Session creates)
+ * waits in a bounded line instead of failing: up to 62 more wait, each at
+ * most 30 seconds.
+ */
+const inspectionAdmission = {
+  running: 2,
+  waiting: 62,
+  waitMilliseconds: 30_000,
+} as const;
+
+const inspectionAtCapacity = (reason: "queue_full" | "wait_expired") =>
+  Effect.logWarning(
+    "maia.node.repository_inspection_saturated",
+    new Map<string, unknown>([["reason", reason]]),
+  ).pipe(
+    Effect.andThen(
+      Effect.fail(
+        makeNodeRuntimeError(
+          "repository_unavailable",
+          "Repository inspection is at capacity.",
+          true,
+        ),
+      ),
+    ),
+  );
+
+/**
+ * Runs the inspection once a slot frees. The deadline bounds the wait, not
+ * the inspection: one that started is never cut short by it.
+ */
+const runWhenFree = <TValue>(
+  running: Semaphore.Semaphore,
+  inspection: Effect.Effect<TValue, NodeRuntimeError>,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  Effect.flatMap(Ref.make(false), (started) =>
+    Effect.raceFirst(
+      running.withPermits(1)(
+        Ref.set(started, true).pipe(Effect.andThen(inspection)),
+      ),
+      Effect.sleep(inspectionAdmission.waitMilliseconds).pipe(
+        Effect.andThen(Ref.get(started)),
+        Effect.flatMap((begun) =>
+          begun ? Effect.never : inspectionAtCapacity("wait_expired"),
+        ),
+      ),
+    ),
+  );
+
 const makeRepositoryInspector = Effect.gen(function* () {
   const manager = yield* ProcessResourceManager;
-  const admission = yield* Semaphore.make(2);
+  const running = yield* Semaphore.make(inspectionAdmission.running);
+  const admitted = yield* Semaphore.make(
+    inspectionAdmission.running + inspectionAdmission.waiting,
+  );
   const inspect = Effect.fn("RepositoryInspector.inspect")(
     (request: RepositoryInspectionRequest) =>
-      admission
-        .withPermitsIfAvailable(1)(inspectRepository(manager, request))
+      admitted
+        .withPermitsIfAvailable(1)(
+          runWhenFree(running, inspectRepository(manager, request)),
+        )
         .pipe(
           Effect.flatMap(
             Option.match({
-              onNone: () =>
-                Effect.fail(
-                  makeNodeRuntimeError(
-                    "repository_unavailable",
-                    "Repository inspection is at capacity.",
-                    true,
-                  ),
-                ),
+              onNone: () => inspectionAtCapacity("queue_full"),
               onSome: Effect.succeed,
             }),
           ),
