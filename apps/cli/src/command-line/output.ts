@@ -58,7 +58,8 @@ export type CliResolution = {
 };
 
 export type CliSuccessOutput = {
-  readonly ok: true;
+  /** `false` when the command ran but some of its work failed; the exit code says which. */
+  readonly ok: boolean;
   /** The references and defaults the CLI resolved, when it resolved any. */
   readonly resolved?: readonly CliResolution[];
   readonly result: CliSuccessResult;
@@ -80,6 +81,8 @@ export type CliErrorOutput = Partial<CliUsageHint> & {
 export type OutputContext = {
   readonly io: CliIo;
   readonly json: boolean;
+  /** `false` for a batch that ran with a failed item; its result still lists every item on stdout. */
+  readonly ok?: boolean;
   readonly resolved?: readonly CliResolution[];
 };
 
@@ -94,12 +97,12 @@ export type CliCommandOutput = CliSuccessResult;
 /** Writes one success: the JSON envelope, or the leaf's own human text. */
 export const writeSuccess = <TResult extends CliCommandOutput>(
   result: TResult,
-  { io, json, resolved = [] }: OutputContext,
+  { io, json, ok = true, resolved = [] }: OutputContext,
   human: (result: TResult) => string,
 ): void => {
   if (json) {
     const output: CliSuccessOutput = {
-      ok: true,
+      ok,
       ...(resolved.length === 0 ? {} : { resolved }),
       result,
     };

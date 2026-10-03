@@ -1,4 +1,5 @@
 import type {
+  FailureDetail,
   Session,
   SessionCreateParameters,
   SessionStartParameters,
@@ -212,6 +213,7 @@ type Outcome = SessionCreationOutcome;
 /** A step's failure, kept with its operation; `state` marks a Session that never ran. */
 class StepFailure extends Data.TaggedError("SessionCreationStepFailure")<{
   readonly cause?: unknown;
+  readonly failure?: FailureDetail;
   readonly operation: SessionCreationOperation;
   readonly state?: Session["state"];
 }> {}
@@ -321,7 +323,13 @@ const runningStep = <TError>(context: ItemContext<TError>, sessionId: string) =>
     Effect.filterOrFail(
       (session) => session.state === "running",
       (session) =>
-        new StepFailure({ operation: "session.show", state: session.state }),
+        new StepFailure({
+          operation: "session.show",
+          state: session.state,
+          ...(session.failure === undefined
+            ? {}
+            : { failure: session.failure }),
+        }),
     ),
     Effect.tap(() =>
       update(context, (outcome) => ({ ...outcome, stage: "running" })),
@@ -397,6 +405,7 @@ const failedOutcome = (outcome: Outcome, failure: StepFailure): Outcome => {
     error: {
       ...error,
       ...(commandId === undefined ? {} : { commandId }),
+      ...(failure.failure === undefined ? {} : { failure: failure.failure }),
       operationId,
     },
     stage: error.kind === "outcome_unknown" ? "unknown" : "refused",

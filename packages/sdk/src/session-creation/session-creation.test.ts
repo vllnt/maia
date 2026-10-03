@@ -105,6 +105,14 @@ const makeNode = (fault?: Fault) => {
   const bump = (session: Session, state: Session["state"]): Session => {
     const next = {
       ...session,
+      ...(state === "failed"
+        ? {
+            failure: {
+              code: "worker_start_failed",
+              message: "The Codex CLI would not start.",
+            },
+          }
+        : {}),
       revision: String(Number(session.revision) + 1),
       state,
     };
@@ -478,6 +486,10 @@ void test("a Session that fails to start is refused with its state, and a task-l
   assert.deepEqual(refused?.error, {
     _tag: "MaiaError",
     code: "session_failed",
+    failure: {
+      code: "worker_start_failed",
+      message: "The Codex CLI would not start.",
+    },
     kind: "refused",
     operationId: "session.show",
     retryable: false,

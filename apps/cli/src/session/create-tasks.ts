@@ -139,6 +139,25 @@ const exitCode = (items: readonly CliSessionTaskItem[]): number => {
     : EXIT_REFUSED;
 };
 
+/** Writes every item; the batch is `ok` when no item failed or is unknown. */
+const writeBatch = (
+  plan: SessionCreationPlan,
+  outcomes: readonly SessionCreationOutcome[],
+  context: CommandContext,
+): number => {
+  const items = outcomes.map((outcome) => reportItem(plan, outcome));
+  const code = exitCode(items);
+  writeSuccess(
+    {
+      command: "session.create.tasks",
+      result: { items, workspaceId: plan.workspaceId },
+    },
+    { ...context, ok: code === 0 },
+    ({ result }) => formatSessionTasks(result),
+  );
+  return code;
+};
+
 /**
  * Creates, starts and sends the first turn of one Session per task through
  * the SDK. A batch with a refused line sends nothing; once it runs, every
@@ -163,14 +182,5 @@ export const runSessionTasks = (
       return yield* new CliArgumentError(refusalMessage(refusal));
     const ran = yield* runSessions(plan);
     if (!ran.ok) return reportError(ran.error, context);
-    const items = ran.value.map((outcome) => reportItem(plan, outcome));
-    writeSuccess(
-      {
-        command: "session.create.tasks",
-        result: { items, workspaceId: plan.workspaceId },
-      },
-      context,
-      ({ result }) => formatSessionTasks(result),
-    );
-    return exitCode(items);
+    return writeBatch(plan, ran.value, context);
   });

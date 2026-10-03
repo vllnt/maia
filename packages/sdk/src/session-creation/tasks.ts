@@ -1,5 +1,6 @@
 import {
   type CommandReceipt,
+  type FailureDetail,
   MAX_TURN_INPUT_BYTES,
   type SessionCreateParameters,
   type SessionStartParameters,
@@ -88,10 +89,12 @@ export type SessionCreationOutcome = {
   /**
    * Why the item stopped; `operationId` names the step that failed and
    * `commandId` its command, when that step is a mutation: the ID to
-   * reconcile with `receipt.get` after an unknown outcome.
+   * reconcile with `receipt.get` after an unknown outcome. `failure` is why
+   * a Session that never ran failed, as `session.show` reports it.
    */
   readonly error?: MaiaError & {
     readonly commandId?: string;
+    readonly failure?: FailureDetail;
     readonly operationId: SessionCreationOperation;
   };
   readonly index: number;

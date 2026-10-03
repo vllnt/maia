@@ -156,6 +156,9 @@ included.) The exit code carries a command's outcome: `maia doctor` with a
 failed check, or `session turn wait` with a turn that failed or did not
 settle, prints `"ok": true` with the result (`result.result.ok`, or each
 turn's `state` and `satisfied`) and exits 70, 74 or 76.
+A `session create` task batch with a refused or unknown item prints
+`"ok": false` with the same `result` (every item, a Session that failed to
+start with its `error.failure` code and message) on stdout and exits 70 or 76.
 
 ```json
 {

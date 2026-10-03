@@ -289,6 +289,7 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
     { outcomes: () => [lost] },
   );
   assert.equal(unknown.code, 76);
+  assert.equal((JSON.parse(unknown.out) as { ok: boolean }).ok, false);
   assert.deepEqual(
     (
       JSON.parse(unknown.out) as {
@@ -349,6 +350,55 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
     refused.out,
     "1\trefused\t-\t-\tsession.create:saturated\t-\t-\n",
   );
+});
+
+void test("a Session that failed to start reports why, and the batch is not ok", async () => {
+  const doomed: SessionCreationOutcome = {
+    error: {
+      _tag: "MaiaError",
+      code: "session_failed",
+      failure: {
+        code: "worker_start_failed",
+        message: "The Codex CLI would not start.",
+      },
+      kind: "refused",
+      operationId: "session.show",
+      retryable: false,
+    },
+    index: 0,
+    receipts: {
+      create: receipt("create", 0, "session.create"),
+      start: receipt("start", 0, "session.start"),
+    },
+    sent: {},
+    sessionId: "session_0",
+    stage: "refused",
+  };
+  const argv = [
+    "session",
+    "create",
+    "--workspace",
+    "workspace_01",
+    "--message",
+    "go",
+  ];
+  const json = await runTasks(["--json", ...argv], {
+    outcomes: () => [doomed],
+  });
+  assert.equal(json.code, 70);
+  const parsed = JSON.parse(json.out) as {
+    ok: boolean;
+    result: { result: { items: { error: unknown }[] } };
+  };
+  assert.equal(parsed.ok, false);
+  assert.deepEqual(parsed.result.result.items[0]?.error, doomed.error);
+  const text = await runTasks(argv, { outcomes: () => [doomed] });
+  assert.equal(
+    text.out,
+    "1\trefused\tsession_0\t-\tsession.show:session_failed (worker_start_failed: The Codex CLI would not start.)\treceipt_create_0,receipt_start_0\t-\n",
+  );
+  const ok = await runTasks(["--json", ...argv]);
+  assert.equal((JSON.parse(ok.out) as { ok: boolean }).ok, true);
 });
 
 void test("task options are exclusive and need a target before any request", async () => {

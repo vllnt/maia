@@ -7,6 +7,8 @@ import {
   withNextPage,
 } from "../../command-line/index.js";
 
+import { formatFailureCell } from "./failure.js";
+
 /**
  * One task's Session as the CLI reports it: the Node's receipt of each step
  * that committed, and in `recovery` the command to reconcile.
@@ -26,10 +28,10 @@ export type CliSessionTasksResult = {
   readonly workspaceId: string;
 };
 
-const failure = (item: CliSessionTaskItem): string =>
-  item.error === undefined
+const failure = ({ error }: CliSessionTaskItem): string =>
+  error === undefined
     ? "-"
-    : `${item.error.operationId}:${item.error.code ?? item.error.kind}`;
+    : `${error.operationId}:${error.code ?? error.kind}${error.failure === undefined ? "" : ` (${formatFailureCell(error.failure)})`}`;
 
 /** The receipt IDs in step order: create, start, then send. */
 const receiptIds = ({ receipts }: CliSessionTaskItem): string => {
