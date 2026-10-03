@@ -85,6 +85,8 @@ const S12B_ENTRY_DELTA = 6;
 // S4b: the approval scope (client, commands, index, output format and index),
 // each a module and its declaration.
 const S4B_ENTRY_DELTA = 10;
+// D-090: the Session and turn failure lines, a module and its declaration.
+const FAILURE_ENTRY_DELTA = 2;
 // EF2: the process runtime and its deferred Stdio reader (bootstrap/process,
 // bootstrap/stdio), the deferred CLI services (cli/services), the JSON
 // decoder and its deferred Schema half (command-line/json,
@@ -403,7 +405,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       SCOPE_ENTRY_DELTA +
       EFFECT_ENTRY_DELTA +
       S12B_ENTRY_DELTA +
-      S4B_ENTRY_DELTA -
+      S4B_ENTRY_DELTA +
+      FAILURE_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });
