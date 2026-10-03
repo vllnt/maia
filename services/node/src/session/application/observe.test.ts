@@ -140,6 +140,7 @@ const facts = (
   state: SessionAttentionFacts["state"],
   patch: Partial<SessionAttentionFacts> = {},
 ): SessionAttentionFacts => ({
+  lastTurnFailed: false,
   openQuestion: false,
   settledUnreviewed: false,
   state,

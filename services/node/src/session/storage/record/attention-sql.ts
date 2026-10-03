@@ -1,3 +1,5 @@
+import { SESSION_AGGREGATE_TYPE } from "./record.js";
+
 /**
  * The durable halves of a Session's attention value as SQL predicates over
  * one Session ID column; every `?` binds the current time.
@@ -25,8 +27,10 @@ export const pendingApprovalSql = (sessionId: string): string =>
   pendingWorkerRequest(sessionId, false);
 
 /**
- * A running Session whose latest turn failed or ended with an unknown outcome:
- * its runtime is up, but its last request did not finish.
+ * A running Session whose latest turn failed or ended with an unknown outcome
+ * and was not stopped since: its runtime is up, but its last request did not
+ * finish. A stop ends its running turn as unknown, and a person who stopped
+ * the Session already knows, so a resumed Session raises nothing for it.
  */
 export const lastTurnFailedSql = (sessionId: string): string => `EXISTS (
     SELECT 1 FROM sessions running
@@ -36,6 +40,13 @@ export const lastTurnFailedSql = (sessionId: string): string => `EXISTS (
       AND t.sequence = (
         SELECT MAX(latest.sequence) FROM session_turns latest
         WHERE latest.session_id = ${sessionId}
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM domain_events stop
+        WHERE stop.aggregate_type = '${SESSION_AGGREGATE_TYPE}'
+          AND stop.aggregate_id = ${sessionId}
+          AND stop.event_type = 'session.stopped'
+          AND stop.aggregate_sequence > t.session_revision
       )
   )`;
 

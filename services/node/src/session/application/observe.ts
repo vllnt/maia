@@ -28,7 +28,7 @@ type ObservedRuntime = RuntimeView["runtime"];
 /** The durable facts behind a Session's attention value. */
 export type SessionAttentionFacts = {
   /** The Session runs, but its latest turn failed or its outcome is unknown. */
-  readonly lastTurnFailed?: boolean;
+  readonly lastTurnFailed: boolean;
   /** A recorded question for the Session, external or from its worker, is still open. */
   readonly openQuestion: boolean;
   /** The worker waits on a person to approve a command, patch or tool call. */

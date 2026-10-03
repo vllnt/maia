@@ -19,6 +19,8 @@ import {
   startSession,
 } from "../../storage/index.js";
 import {
+  lastTurnFailedSql,
+  readSession,
   reportUnreadableFailures,
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
@@ -681,6 +683,74 @@ describe("durable session turns", () => {
       eventType: "turn.failed",
       payload: { failure, reason: "runtime_failed", state: "failed" },
     });
+  });
+
+  it("flags a running Session only while its latest turn failed or is unknown", () => {
+    const flagged = () =>
+      database
+        .prepare(
+          `SELECT ${lastTurnFailedSql("s.session_id")} AS flagged
+           FROM sessions s WHERE s.session_id = ?`,
+        )
+        .get(sessionId)?.flagged === 1;
+    const running = (commandId: string) => {
+      const { turn } = send(database, {
+        commandId,
+        expectedRevision: readSession(database, sessionId).revision,
+        sessionId,
+      });
+      claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+      markTurnRunning(
+        database,
+        { runtimeTurnId: `runtime_${commandId}`, turnId: turn.id },
+        "2026-08-10T08:00:06.000Z",
+      );
+      return turn.id;
+    };
+    const states: [string, boolean][] = [["none", flagged()]];
+    const unknown = running("command_flag_unknown");
+    failTurn(
+      database,
+      { reason: "runtime_exited", state: "outcome-unknown", turnId: unknown },
+      "2026-08-10T08:00:07.000Z",
+    );
+    states.push(["outcome-unknown", flagged()]);
+    const queued = send(database, {
+      commandId: "command_flag_queued",
+      expectedRevision: readSession(database, sessionId).revision,
+      sessionId,
+    }).turn;
+    states.push(["queued", flagged()]);
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_flag_queued", turnId: queued.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    interruptTurn(database, queued.id, "2026-08-10T08:00:07.000Z");
+    states.push(["interrupted", flagged()]);
+    const failed = running("command_flag_failed");
+    failTurn(
+      database,
+      { reason: "runtime_failed", state: "failed", turnId: failed },
+      "2026-08-10T08:00:07.000Z",
+    );
+    states.push(["failed", flagged()]);
+    const completed = running("command_flag_completed");
+    completeTurn(
+      database,
+      { responseText: "Done.", turnId: completed },
+      "2026-08-10T08:00:07.000Z",
+    );
+    states.push(["completed", flagged()]);
+    expect(states).toEqual([
+      ["none", false],
+      ["outcome-unknown", true],
+      ["queued", false],
+      ["interrupted", false],
+      ["failed", true],
+      ["completed", false],
+    ]);
   });
 
   it("shows a turn whose stored failure is malformed without it and reports the turn once", () => {
