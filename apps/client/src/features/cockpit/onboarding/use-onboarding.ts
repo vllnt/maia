@@ -34,35 +34,50 @@ const launch = (
   });
 };
 
-/**
- * One onboarding service for the cockpit's lifetime, mirrored into React.
- * Switching views keeps its state and lets a running step finish.
- */
-export function useOnboarding(client: CockpitClient): OnboardingControls {
-  const onboarding = useMemo(
-    () => runEffectSync(makeOnboarding(client)),
-    [client],
-  );
+/** The service's state, mirrored into React while it lives. */
+const useOnboardingState = (onboarding?: Onboarding) => {
   const [state, setState] = useState<OnboardingState>();
   useEffect(
     () =>
-      launchEffect(
-        Stream.runForEach(onboarding.changes, (next) =>
-          Effect.sync(() => {
-            setState(next);
-          }),
-        ),
-      ),
+      onboarding === undefined
+        ? undefined
+        : launchEffect(
+            Stream.runForEach(onboarding.changes, (next) =>
+              Effect.sync(() => {
+                setState(next);
+              }),
+            ),
+          ),
     [onboarding],
   );
+  return state;
+};
+
+/**
+ * One onboarding service for the cockpit's lifetime, mirrored into React.
+ * Moving between pages keeps its state and lets a running step finish. A
+ * client without a Node transport has none.
+ */
+export function useOnboarding(
+  client?: CockpitClient,
+): OnboardingControls | undefined {
+  const onboarding = useMemo(
+    () =>
+      client === undefined ? undefined : runEffectSync(makeOnboarding(client)),
+    [client],
+  );
+  const state = useOnboardingState(onboarding);
   return useMemo(
-    () => ({
-      onboarding,
-      run: (step, onRan) => {
-        launch(step(onboarding), onRan);
-      },
-      ...(state === undefined ? {} : { state }),
-    }),
+    () =>
+      onboarding === undefined
+        ? undefined
+        : {
+            onboarding,
+            run: (step, onRan) => {
+              launch(step(onboarding), onRan);
+            },
+            ...(state === undefined ? {} : { state }),
+          },
     [onboarding, state],
   );
 }

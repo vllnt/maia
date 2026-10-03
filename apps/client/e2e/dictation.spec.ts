@@ -67,13 +67,7 @@ const installDictationFake = (page: Page) =>
     };
   });
 
-const work = (page: Page) =>
-  page.getByRole("region", { exact: true, name: "Work" });
-
-const open = async (
-  page: Page,
-  options?: { readonly dictation?: boolean; readonly sheet?: boolean },
-) => {
+const open = async (page: Page, options?: { readonly dictation?: boolean }) => {
   await Effect.runPromise(installCockpitFixture(page, SMALL_FIXTURE));
   if (options?.dictation !== false) await installDictationFake(page);
   const errors: string[] = [];
@@ -84,10 +78,9 @@ const open = async (
     errors.push(error.message);
   });
   await page.goto("/");
-  if (options?.sheet !== true)
-    await expect(
-      work(page).getByRole("button", { name: /^Needs attention \d+$/u }),
-    ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { exact: true, level: 1, name: "Home" }),
+  ).toBeVisible();
   return errors;
 };
 
@@ -129,7 +122,7 @@ const nodeMethods = async (page: Page) => {
 };
 
 const taskDock = (scope: Locator | Page) =>
-  scope.getByRole("region", { name: "New Session from a task" });
+  scope.getByRole("region", { exact: true, name: "New Session" });
 
 const mic = (dock: Locator) =>
   dock.getByRole("button", { exact: true, name: "Dictate" });
@@ -138,18 +131,18 @@ test("@desktop the task dock dictates at the caret and sends through New Session
   page,
 }) => {
   const errors = await open(page);
-  const dock = taskDock(work(page));
+  const dock = taskDock(page);
   const field = dock.getByRole("textbox", {
-    name: "Describe a task for a new Session",
+    name: "New Session task",
   });
   const send = dock.getByRole("button", {
-    name: "Start a New Session with this task",
+    name: "Start Session",
   });
   await field.fill("Fix");
   await expect(mic(dock)).toHaveAttribute("aria-pressed", "false");
   await mic(dock).click();
   await expect(
-    work(page).getByText("Listening in system language… Escape cancels."),
+    page.getByText("Listening in system language… Escape cancels."),
   ).toBeVisible();
   await expect(mic(dock)).toHaveAttribute("aria-pressed", "true");
   await expect(field).toHaveAttribute("readonly", "");
@@ -166,17 +159,17 @@ test("@desktop the task dock dictates at the caret and sends through New Session
   await emit(page, { kind: "partial", text: "the login bug" });
   await expect(field).toHaveValue("Fix the login bug");
   const axe = await new AxeBuilder({ page })
-    .include('[aria-label="New Session from a task"]')
+    .include('[aria-label="New Session"]')
     .analyze();
   expect(axe.violations).toEqual([]);
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-task-listening.png` });
   await mic(dock).click();
-  await expect(work(page).getByText("Transcribing…")).toBeVisible();
+  await expect(page.getByText("Transcribing…")).toBeVisible();
   await expect(mic(dock)).toBeDisabled();
   await emit(page, { kind: "final", text: "the login bug." });
   await expect(field).toHaveValue("Fix the login bug.");
   await expect(field).not.toHaveAttribute("readonly", "");
-  await expect(work(page).getByText("Transcribing…")).toHaveCount(0);
+  await expect(page.getByText("Transcribing…")).toHaveCount(0);
   expect(await dictationCalls(page)).toEqual([
     { command: "dictation_start", locale: "auto" },
     { command: "dictation_finish" },
@@ -196,9 +189,9 @@ test("@desktop the shortcut starts dictation, Escape cancels and keeps the draft
   page,
 }) => {
   const errors = await open(page);
-  const dock = taskDock(work(page));
+  const dock = taskDock(page);
   const field = dock.getByRole("textbox", {
-    name: "Describe a task for a new Session",
+    name: "New Session task",
   });
   await field.fill("Keep this");
   await page.keyboard.press("ControlOrMeta+Shift+D");
@@ -227,7 +220,7 @@ test("@desktop the language toggle picks the next session's language", async ({
   page,
 }) => {
   const errors = await open(page);
-  const dock = taskDock(work(page));
+  const dock = taskDock(page);
   await dock
     .getByRole("button", { name: "Dictation language: system language" })
     .click();
@@ -241,7 +234,7 @@ test("@desktop the language toggle picks the next session's language", async ({
   ).toHaveText("FR");
   await mic(dock).click();
   await expect(
-    work(page).getByText("Listening in French… Escape cancels."),
+    page.getByText("Listening in French… Escape cancels."),
   ).toBeVisible();
   await expect(
     dock.getByRole("button", { name: "Dictation language: French" }),
@@ -256,15 +249,15 @@ test("@desktop a denied permission is a muted status and typing goes on", async 
   page,
 }) => {
   const errors = await open(page);
-  const dock = taskDock(work(page));
+  const dock = taskDock(page);
   const field = dock.getByRole("textbox", {
-    name: "Describe a task for a new Session",
+    name: "New Session task",
   });
   await field.fill("Draft");
   await mic(dock).click();
   await emit(page, { kind: "partial", text: "half" });
   await emit(page, { kind: "error", reason: "permission_denied" });
-  const status = work(page).getByText(
+  const status = page.getByText(
     /Dictation needs Speech Recognition and Microphone access for Maia/u,
   );
   await expect(status).toBeVisible();
@@ -284,15 +277,15 @@ test("@desktop without the native recognizer the mic reports it and nothing brea
   // The synthetic Node refuses every command it does not know, as a host
   // without the dictation commands would.
   const errors = await open(page, { dictation: false });
-  const dock = taskDock(work(page));
+  const dock = taskDock(page);
   await mic(dock).click();
   await expect(
-    work(page).getByText(
+    page.getByText(
       "On-device dictation isn’t available here. You can keep typing.",
     ),
   ).toBeVisible();
   await dock
-    .getByRole("textbox", { name: "Describe a task for a new Session" })
+    .getByRole("textbox", { name: "New Session task" })
     .fill("Typed instead");
   expect(errors).toEqual([]);
 });
@@ -309,10 +302,11 @@ test("@desktop the Session composer sends dictated text only after the final tra
   await page.keyboard.press("Enter");
   const detail = page.getByRole("region", { name: "Session session_1_0" });
   await expect(detail.getByText("Seed reply 2")).toBeVisible();
-  const composer = detail.getByRole("textbox", {
+  const composer = page.getByRole("textbox", {
     name: "Message this Session",
   });
-  const dock = detail.getByRole("region", { name: "Message composer" });
+  // The page puts the Session composer in the shell's dock.
+  const dock = page.getByRole("region", { name: "Message composer" });
   await composer.click();
   await mic(dock).click();
   await expect(composer).toHaveAttribute("placeholder", "Listening…");
@@ -322,12 +316,12 @@ test("@desktop the Session composer sends dictated text only after the final tra
   await emit(page, { kind: "partial", text: "Ship the" });
   await page.keyboard.press("ControlOrMeta+Enter");
   await emit(page, { kind: "ended", reason: "silence" });
-  await expect(detail.getByText("Transcribing…")).toBeVisible();
+  await expect(page.getByText("Transcribing…")).toBeVisible();
   await emit(page, { kind: "final", text: "Ship the fix" });
   await expect(composer).toHaveValue("Ship the fix");
   expect(await nodeMethods(page)).not.toContain("turn.send");
   await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(detail.getByText("Sent.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sent.", { exact: true })).toBeVisible();
   const recorded = await nodeCalls(page);
   const sends = recorded.filter((call) => call.method === "turn.send");
   expect(sends).toHaveLength(1);
@@ -340,7 +334,7 @@ test("@desktop under reduced motion the level ring stays still", async ({
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const errors = await open(page);
-  const dock = taskDock(work(page));
+  const dock = taskDock(page);
   await mic(dock).click();
   await emit(page, { kind: "level", level: 1 });
   const ring = dock.getByTestId("dictation-level");
@@ -353,11 +347,11 @@ test("@desktop under reduced motion the level ring stays still", async ({
   expect(["none", "matrix(1, 0, 0, 1, 0, 0)"]).toContain(still.transform);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.reload();
-  await mic(taskDock(work(page))).click();
+  await mic(taskDock(page)).click();
   await emit(page, { kind: "level", level: 1 });
   await expect
     .poll(() =>
-      taskDock(work(page))
+      taskDock(page)
         .getByTestId("dictation-level")
         .evaluate((node) => getComputedStyle(node).transform),
     )
@@ -368,12 +362,10 @@ test("@desktop under reduced motion the level ring stays still", async ({
 test("@mobile the dock dictates by touch at a phone width", async ({
   page,
 }) => {
-  const errors = await open(page, { sheet: true });
-  await page.getByRole("button", { exact: true, name: "Work" }).click();
-  const sheet = page.getByRole("dialog", { name: "Work" });
-  const dock = taskDock(sheet);
+  const errors = await open(page);
+  const dock = taskDock(page);
   const field = dock.getByRole("textbox", {
-    name: "Describe a task for a new Session",
+    name: "New Session task",
   });
   await mic(dock).tap();
   await expect(field).toHaveAttribute("placeholder", "Listening…");

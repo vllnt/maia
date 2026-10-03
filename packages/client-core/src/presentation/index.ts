@@ -1,11 +1,6 @@
 export type { CollectionState, CollectionView } from "./collection-view.js";
-export type {
-  ChangedAggregate,
-  NodeChange,
-  NodeChangesService,
-} from "./live.js";
+export type { NodeChangesService } from "./live.js";
 export {
-  changeFromFrame,
   hasRunningTurn,
   NodeChanges,
   pollingNodeChangesLayer,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import {
   type CockpitState,
@@ -7,9 +7,11 @@ import {
   MAX_REGISTRATION_BATCH,
 } from "@maiaos/client-core/cockpit";
 import type { NodeView } from "@maiaos/client-core/node-registry";
+import { View } from "@tamagui/core";
 import { Effect } from "effect";
 
 import { Button, ScrollSurface } from "../../../ui/atoms";
+import { space } from "../../../ui/theme";
 
 import { AccountsSection, NodeSection, Note, Section } from "./accounts";
 import {
@@ -77,6 +79,13 @@ function useImport(run: OnboardingControls["run"]) {
   return { actions, selection };
 }
 
+/** One scrolling column of sections, clear of the dock below. */
+const COLUMN = {
+  gap: space.space6,
+  maxWidth: 640,
+  paddingBottom: space.space12,
+};
+
 function FirstSession({
   cockpit,
   onNewSession,
@@ -86,37 +95,33 @@ function FirstSession({
 }) {
   const ready = firstSessionReady(cockpit.index);
   return (
-    <Section title="4. Create your first Session">
-      <Note>
-        {ready
-          ? "Pick a Project, an account and a task in the New Session sheet."
-          : "Register or import a Project first; it appears here once the Node reports it."}
-      </Note>
-      <Button
-        disabled={!ready}
-        onPress={onNewSession}
-        size="compact"
-        variant="primary"
-      >
-        New Session
-      </Button>
+    <Section title="First Session">
+      {ready ? undefined : <Note>Add a Project first.</Note>}
+      <View alignItems="flex-start">
+        <Button disabled={!ready} onPress={onNewSession} variant="primary">
+          New Session
+        </Button>
+      </View>
     </Section>
   );
 }
 
 /**
- * First-run onboarding in the work panel: Node, accounts, existing sessions
- * and Projects, then the New Session sheet. It renders the client-core
- * onboarding service and starts its steps; it decides nothing.
+ * First-run onboarding: this computer and the first Session, then accounts
+ * and imports. It renders the client-core onboarding service and starts its
+ * steps; it decides nothing. `layout` places the two parts in a page
+ * template: the steps scroll, the summary and its action stay in view.
  */
 export function OnboardingPanel({
   cockpit,
   controls,
+  layout,
   node,
   onNewSession,
 }: {
   readonly cockpit: CockpitState;
   readonly controls: OnboardingControls;
+  readonly layout: (steps: ReactNode, summary: ReactNode) => ReactNode;
   readonly node?: NodeView;
   readonly onNewSession: () => void;
 }) {
@@ -129,12 +134,8 @@ export function OnboardingPanel({
       );
   }, [run, state?.accounts.status]);
   if (state === undefined) return null;
-  return (
-    <ScrollSurface contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
-      <NodeSection
-        cockpit={cockpit}
-        {...(node === undefined ? {} : { node })}
-      />
+  return layout(
+    <ScrollSurface contentContainerStyle={COLUMN} flex={1}>
       <AccountsSection
         onRefresh={() => {
           run((onboarding) => Effect.as(onboarding.refreshAccounts, true));
@@ -146,7 +147,13 @@ export function OnboardingPanel({
         selection={picks.selection}
         state={state}
       />
+    </ScrollSurface>,
+    <View gap="$space6">
+      <NodeSection
+        cockpit={cockpit}
+        {...(node === undefined ? {} : { node })}
+      />
       <FirstSession cockpit={cockpit} onNewSession={onNewSession} />
-    </ScrollSurface>
+    </View>,
   );
 }

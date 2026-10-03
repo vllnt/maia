@@ -6,6 +6,7 @@ import {
   type LauncherResult,
   type PortfolioIndex,
   searchLauncher,
+  type SessionRuntime,
 } from "@maiaos/client-core/cockpit";
 import { Text, View } from "@tamagui/core";
 
@@ -47,20 +48,52 @@ function ResultRow({
     >
       {() => (
         <View
-          backgroundColor={active ? "$accent" : "$background"}
+          backgroundColor={active ? "$accent" : "transparent"}
           borderRadius="$control"
-          paddingHorizontal="$space2"
+          justifyContent="center"
+          minHeight="$row"
+          paddingHorizontal="$space3"
           paddingVertical="$space1"
         >
-          <Text color="$foreground" fontSize="$bodySmall">
+          <Text
+            color="$foreground"
+            fontSize="$control"
+            fontWeight="600"
+            numberOfLines={1}
+            textAlign="left"
+          >
             {resultTitle(result)}
           </Text>
-          <Text color="$mutedForeground" fontSize="$caption">
+          <Text
+            color="$mutedForeground"
+            fontSize="$meta"
+            numberOfLines={1}
+            textAlign="left"
+          >
             {result.detail}
           </Text>
         </View>
       )}
     </InteractiveFrame>
+  );
+}
+
+function ResultCount({
+  count,
+  query,
+}: {
+  readonly count: number;
+  readonly query: string;
+}) {
+  return (
+    <Text
+      aria-live="polite"
+      color="$mutedForeground"
+      fontSize="$meta"
+      role="status"
+    >
+      {`${String(count)} ${count === 1 ? "result" : "results"}${query === "" ? "" : ` for “${query}”`}`}
+    </Text>
   );
 }
 
@@ -72,20 +105,22 @@ export function Launcher({
   index,
   onChoose,
   onClose,
+  runtimes,
   scope,
 }: {
   readonly available: CommandAvailability;
   readonly index: PortfolioIndex;
   readonly onChoose: (result: LauncherResult) => void;
   readonly onClose: () => void;
+  readonly runtimes: ReadonlyMap<string, SessionRuntime>;
   readonly scope: CockpitScope;
 }) {
   const input = useRef<InputFieldHandle>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const results = useMemo(
-    () => searchLauncher(index, scope, { available, input: query }),
-    [available, index, query, scope],
+    () => searchLauncher(index, scope, { available, input: query, runtimes }),
+    [available, index, query, runtimes, scope],
   );
   useEffect(() => {
     input.current?.focus();
@@ -112,12 +147,10 @@ export function Launcher({
           setActive(0);
         }}
         onKeyPress={handleKey}
-        placeholder="Jump to a Workspace, Project or Session; > for commands"
+        placeholder="Search, or > for commands"
         value={query}
       />
-      <Text color="$mutedForeground" fontSize="$caption" role="status">
-        {`${String(results.length)} results${query === "" ? "" : ` for “${query}”`}. Up and Down move, Enter opens, Esc closes.`}
-      </Text>
+      <ResultCount count={results.length} query={query} />
       <ScrollSurface accessibilityLabel="Launcher results">
         {results.map((result, position) => (
           <ResultRow

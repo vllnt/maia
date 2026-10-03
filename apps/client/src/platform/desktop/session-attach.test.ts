@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { CockpitError } from "@maiaos/client-core/cockpit";
-import type { SessionAttachFrame } from "@maiaos/sdk";
+import type { SessionAttachFrame, StreamRelayEvent } from "@maiaos/sdk";
 import { Cause, Effect, Exit, Option, Queue, Stream } from "effect";
 
-import type { ObservationRelayEvent } from "./observation.ts";
 import { attachRelayToQueue, attachSubscribe } from "./session-attach.ts";
 
 const frame = (patch: Record<string, unknown>) => ({
@@ -31,7 +30,7 @@ const resync = frame({
   terminal: true,
 });
 
-const relay = (events: readonly ObservationRelayEvent[], capacity?: number) =>
+const relay = (events: readonly StreamRelayEvent[], capacity?: number) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const queue = yield* Queue.make<

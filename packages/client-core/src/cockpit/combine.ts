@@ -3,7 +3,11 @@ import { Effect } from "effect";
 
 import type { NodeEntry } from "../node-registry/index.js";
 
-import { deriveAttention, type SessionRuntime } from "./attention.js";
+import {
+  type AttentionReason,
+  deriveAttention,
+  type SessionRuntime,
+} from "./attention.js";
 import { type CockpitClient, type CockpitError, read } from "./client.js";
 import type { CockpitState } from "./cockpit.js";
 import type {
@@ -72,6 +76,27 @@ const combinedStatus = (
   };
 };
 
+/** The Node each Session belongs to; the first Node keeps a shared ID. */
+const nodeOfEachSession = (parts: readonly NodeCockpitState[]) =>
+  firstWins<NodeEntry>(
+    parts.map(({ node, state }) =>
+      [...state.index.sessions.keys()].map((id) => [id, node] as const),
+    ),
+  ).map;
+
+/** Each Node's own attention values, for the Sessions it keeps. */
+const ownAttention = (
+  parts: readonly NodeCockpitState[],
+  sessionNodes: ReadonlyMap<string, NodeEntry>,
+) =>
+  new Map<string, AttentionReason>(
+    parts.flatMap(({ node, state }) =>
+      [...state.index.attention].filter(
+        ([id]) => sessionNodes.get(id) === node,
+      ),
+    ),
+  );
+
 /** Every Node's records side by side, each Session tagged with its Node. */
 const combineIndexes = (parts: readonly NodeCockpitState[]): PortfolioIndex => {
   const sessions = firstWins<Session>(
@@ -85,7 +110,9 @@ const combineIndexes = (parts: readonly NodeCockpitState[]): PortfolioIndex => {
   );
   const collided =
     sessions.collided || projects.collided || workspaces.collided;
+  const sessionNodes = nodeOfEachSession(parts);
   return {
+    attention: ownAttention(parts, sessionNodes),
     coverage:
       collided ||
       parts.some(({ state }) => state.index.coverage === "truncated")
@@ -93,11 +120,7 @@ const combineIndexes = (parts: readonly NodeCockpitState[]): PortfolioIndex => {
         : "complete",
     nodeId: ALL_NODES,
     projects: projects.map,
-    sessionNodes: firstWins<NodeEntry>(
-      parts.map(({ node, state }) =>
-        [...state.index.sessions.keys()].map((id) => [id, node] as const),
-      ),
-    ).map,
+    sessionNodes,
     sessions: sessions.map,
     workspaces: workspaces.map,
   };
@@ -123,7 +146,7 @@ export const combineCockpits = (
   );
   return {
     ...combinedStatus(parts),
-    attention: deriveAttention(index.sessions.values(), runtimes),
+    attention: deriveAttention(index.sessions.values(), index.attention),
     index,
     runtimeCoverage: parts.some(
       ({ state }) => state.runtimeCoverage === "partial",

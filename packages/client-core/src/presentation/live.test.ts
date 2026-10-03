@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  MAIA_PROTOCOL_VERSION,
-  NODE_API_SCHEMA_VERSION,
-  nodeApiObservationFrameSchema,
+  type NodeChange,
   PRESENTATION_CATALOG_DIGEST,
   PRESENTATION_CATALOG_VERSION,
   type PresentationSessionListResult,
@@ -12,65 +10,13 @@ import {
 import { Deferred, Effect, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
-import {
-  changeFromFrame,
-  hasRunningTurn,
-  type NodeChange,
-  NodeChanges,
-  watchSessionList,
-} from "./live.js";
+import { hasRunningTurn, NodeChanges, watchSessionList } from "./live.js";
 import {
   PresentationApi,
   PresentationError,
   type SessionListRequest,
 } from "./service.js";
 import { makeSessionListView, type SessionListState } from "./session-view.js";
-
-const checkpoint = {
-  coverage: "complete",
-  cursor: `scur_${"c".repeat(48)}`,
-  eventCursor: "9",
-  instanceId: "instance_one",
-  policyRevision: "1",
-  principalId: "principal_one",
-  scopeDigest: `sha256:${"a".repeat(64)}`,
-} as const;
-const frameBase = {
-  checkpoint,
-  correlationId: "message_one",
-  operationId: "observe.events",
-  protocolVersion: MAIA_PROTOCOL_VERSION,
-  schemaVersion: NODE_API_SCHEMA_VERSION,
-  sequence: "1",
-  streamId: "stream_one",
-  terminal: false,
-} as const;
-
-void test("only committed events and snapshots become change signals", () => {
-  const record = {
-    aggregateId: "session_one",
-    aggregateRevision: "5",
-    aggregateType: "session",
-    eventCursor: "9",
-    eventType: "turn.completed",
-    recordedAt: "2026-09-30T00:00:00.000Z",
-    schemaVersion: "maia.node-observation/v1",
-  } as const;
-  const frames = [
-    { ...frameBase, data: { records: [record] }, kind: "event" },
-    { ...frameBase, data: { aggregates: [] }, kind: "snapshot", sequence: "0" },
-    { ...frameBase, data: {}, kind: "heartbeat" },
-  ].map((frame) => nodeApiObservationFrameSchema.parse(frame));
-  assert.deepEqual(frames.map(changeFromFrame), [
-    {
-      aggregateTypes: ["session"],
-      changed: [{ id: "session_one", revision: "5", type: "session" }],
-      kind: "records",
-    },
-    { kind: "resync" },
-    undefined,
-  ]);
-});
 
 const target = {
   containerId: "container_one",

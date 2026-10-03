@@ -9,13 +9,12 @@ import {
   NODE_API_SCHEMA_VERSION,
   type SessionAttachFrame,
   sessionAttachFrameSchema,
+  type StreamRelayEvent,
 } from "@maiaos/sdk";
 import { Channel, type invoke } from "@tauri-apps/api/core";
 import { Cause, Effect, Queue, Schema, Stream } from "effect";
 
 import { nextCompactId } from "../runtime/index.ts";
-
-import type { ObservationRelayEvent } from "./observation.ts";
 
 type Invoke = typeof invoke;
 type FrameQueue = Queue.Queue<SessionAttachFrame, Cause.Done | CockpitError>;
@@ -62,7 +61,7 @@ const MAX_BUFFERED_FRAMES = 256;
 export const attachRelayToQueue = (
   queue: FrameQueue,
   messageId: string,
-  event: ObservationRelayEvent,
+  event: StreamRelayEvent,
 ): void => {
   const fail = (error: CockpitError) => {
     Queue.failCauseUnsafe(queue, Cause.fail(error));
@@ -108,7 +107,7 @@ const attachOnce = (
       Effect.tryPromise({
         catch: refused,
         try: () => {
-          const frames = new Channel<ObservationRelayEvent>((event) => {
+          const frames = new Channel<StreamRelayEvent>((event) => {
             attachRelayToQueue(queue, attachId, event);
           });
           return bridge("session_attach", {

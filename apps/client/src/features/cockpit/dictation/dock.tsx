@@ -80,6 +80,8 @@ type Props = {
     "onChangeText" | "readOnly" | "value" | "variant"
   >;
   readonly label: string;
+  /** An action before the field, such as New Session. */
+  readonly leading?: DockAction;
   readonly onText: (text: string) => void;
   readonly primary: DockAction;
   readonly text: string;
@@ -90,7 +92,14 @@ type Props = {
  * the way typing does and leaves through the dock's own primary action.
  * A status line above says what dictation is doing.
  */
-export function DictationDock({ field, label, onText, primary, text }: Props) {
+export function DictationDock({
+  field,
+  label,
+  leading,
+  onText,
+  primary,
+  text,
+}: Props) {
   const { onSubmitEditing, ...shownField } = field;
   const { maxLength } = shownField;
   const dock = useDictationDock({
@@ -100,7 +109,7 @@ export function DictationDock({ field, label, onText, primary, text }: Props) {
   });
   const { dictating, shared, state, status } = dock;
   return (
-    <View gap="$space2">
+    <View gap="$space2" width="100%">
       {/* Mounted while empty, so screen readers announce each change. */}
       <Text
         aria-live="polite"
@@ -127,6 +136,7 @@ export function DictationDock({ field, label, onText, primary, text }: Props) {
             : { onSubmitEditing }),
         }}
         label={label}
+        {...(leading === undefined ? {} : { leading })}
         primary={{
           ...primary,
           disabled: primary.disabled === true || dictating,

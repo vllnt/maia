@@ -1,8 +1,9 @@
 import type { Container, ContainerProjectSummary, Session } from "@maiaos/sdk";
-import { Effect, Ref } from "effect";
+import { Effect } from "effect";
 
 import type { NodeEntry } from "../node-registry/index.js";
 
+import type { AttentionReason } from "./attention.js";
 import { type CockpitClient, type CockpitError, read } from "./client.js";
 
 /** A Workspace (portfolio container) and the Projects it groups. */
@@ -25,6 +26,8 @@ export type IndexedProject = {
  * page short: the views say so and never present the copy as complete.
  */
 export type PortfolioIndex = {
+  /** The Node's attention value of each Session that needs a person. */
+  readonly attention: ReadonlyMap<string, AttentionReason>;
   readonly coverage: "complete" | "truncated";
   readonly nodeId: string;
   readonly projects: ReadonlyMap<string, IndexedProject>;
@@ -51,6 +54,7 @@ const PAGE_SIZE = 100;
 const READ_CONCURRENCY = 6;
 
 export const emptyPortfolioIndex = (nodeId: string): PortfolioIndex => ({
+  attention: new Map(),
   coverage: "complete",
   nodeId,
   projects: new Map(),
@@ -120,21 +124,71 @@ const readMembers = (
       ),
   });
 
-const readSessions = (
+type SessionPage = {
+  readonly attention: ReadonlyMap<string, AttentionReason>;
+  readonly items: readonly Session[];
+  readonly truncated: boolean;
+};
+
+/** Where a whole-Node read starts: no Sessions yet, the first cursor. */
+const FIRST = {
+  collected: { attention: new Map(), items: [], truncated: false },
+  cursor: "0",
+} as const satisfies {
+  readonly collected: SessionPage;
+  readonly cursor: string;
+};
+
+/** One page appended to what earlier pages returned. */
+const appendPage = (
+  collected: SessionPage,
+  page: {
+    readonly attention?: readonly {
+      readonly attention: AttentionReason;
+      readonly sessionId: string;
+    }[];
+    readonly items: readonly Session[];
+  },
+): SessionPage => ({
+  attention: new Map([
+    ...collected.attention,
+    ...(page.attention ?? []).map(
+      (item) => [item.sessionId, item.attention] as const,
+    ),
+  ]),
+  items: [...collected.items, ...page.items],
+  truncated: false,
+});
+
+/**
+ * Every Session of the Node, one whole-Node `session.list` page after
+ * another, with the attention value the Node reports for each page.
+ */
+const readNodeSessions = (
   client: CockpitClient,
-  projectId: string,
   limit: number,
-) =>
-  pages<Session>({
-    limit,
-    readPage: (cursor) =>
-      read("session.list", (options) =>
-        client.listSessions(
-          { afterCursor: cursor ?? "0", limit: PAGE_SIZE, projectId },
-          options,
-        ),
-      ),
-  });
+  from: { readonly collected: SessionPage; readonly cursor: string } = FIRST,
+): Effect.Effect<SessionPage, CockpitError> =>
+  read("session.list", (options) =>
+    client.listSessions(
+      { afterCursor: from.cursor, limit: PAGE_SIZE },
+      options,
+    ),
+  ).pipe(
+    Effect.flatMap((page) => {
+      const next = appendPage(from.collected, page);
+      if (page.nextCursor !== undefined && next.items.length < limit)
+        return readNodeSessions(client, limit, {
+          collected: next,
+          cursor: page.nextCursor,
+        });
+      return Effect.succeed({
+        ...next,
+        items: next.items.slice(0, limit),
+        truncated: page.nextCursor !== undefined || next.items.length > limit,
+      });
+    }),
+  );
 
 type Members = {
   readonly projects: readonly ContainerProjectSummary[];
@@ -204,32 +258,37 @@ type Loaded = {
   readonly grouped: ReadonlyMap<string, IndexedProject>;
   readonly members: readonly Members[];
   readonly projects: ReadonlyMap<string, IndexedProject>;
-  readonly sessionPages: readonly Pages<Session>[];
+  readonly sessions: SessionPage;
   readonly workspaces: Pages<Container>;
 };
 
-const assemble = (
-  nodeId: string,
-  limits: PortfolioLimits,
-  loaded: Loaded,
-): PortfolioIndex => {
-  const sessions = loaded.sessionPages.flatMap((page) => page.items);
+/**
+ * The index of what the Node returned. A Session of a Project outside the
+ * index stays out instead of gaining an invented parent, which marks the
+ * index partial.
+ */
+const assemble = (nodeId: string, loaded: Loaded): PortfolioIndex => {
+  const sessions = loaded.sessions.items.filter((session) =>
+    loaded.projects.has(session.projectId),
+  );
   const truncated = [
     loaded.grouped.size > loaded.projects.size,
     loaded.workspaces.truncated,
+    sessions.length < loaded.sessions.items.length,
     ...loaded.members.map((member) => member.truncated),
-    ...loaded.sessionPages.map((page) => page.truncated),
-    sessions.length > limits.sessions,
+    loaded.sessions.truncated,
   ].includes(true);
   return {
+    attention: new Map(
+      sessions.flatMap((session) => {
+        const reason = loaded.sessions.attention.get(session.id);
+        return reason === undefined ? [] : [[session.id, reason] as const];
+      }),
+    ),
     coverage: truncated ? "truncated" : "complete",
     nodeId,
     projects: loaded.projects,
-    sessions: new Map(
-      sessions
-        .slice(0, limits.sessions)
-        .map((session) => [session.id, session]),
-    ),
+    sessions: new Map(sessions.map((session) => [session.id, session])),
     workspaces: new Map(
       loaded.workspaces.items.map((workspace) => [
         workspace.id,
@@ -239,41 +298,11 @@ const assemble = (
   };
 };
 
-const unreadable: Pages<Session> = { items: [], truncated: true };
-
 /**
- * Reads every Project's Sessions within one shared budget. A Project whose
- * read fails leaves the copy partial instead of failing the whole load.
- */
-const readAllSessions = (
-  client: CockpitClient,
-  projects: ReadonlyMap<string, IndexedProject>,
-  limits: PortfolioLimits,
-) =>
-  Effect.flatMap(Ref.make(limits.sessions), (budget) =>
-    Effect.forEach(
-      [...projects.keys()],
-      (projectId) =>
-        Ref.get(budget).pipe(
-          Effect.flatMap((left) =>
-            left <= 0
-              ? Effect.succeed(unreadable)
-              : readSessions(client, projectId, left),
-          ),
-          Effect.tap((page) =>
-            Ref.update(budget, (left) => left - page.items.length),
-          ),
-          Effect.catch(() => Effect.succeed(unreadable)),
-        ),
-      { concurrency: READ_CONCURRENCY },
-    ),
-  );
-
-/**
- * Loads the bounded portfolio once: Workspaces, their Projects and every
- * Project's Sessions, with a fixed read concurrency. Live updates then
- * arrive through one change feed for the whole Node (see `cockpit.ts`),
- * never a stream or poll per Project.
+ * Loads the bounded portfolio once: Workspaces and their Projects with a
+ * fixed read concurrency, then every Session of the Node through whole-Node
+ * `session.list` pages, never a read per Project. Live updates then arrive
+ * through one change feed for the whole Node (see `cockpit.ts`).
  */
 export const loadPortfolioIndex = (
   client: CockpitClient,
@@ -289,18 +318,38 @@ export const loadPortfolioIndex = (
     );
     const grouped = groupProjects(members);
     const projects = firstProjects(grouped, limits.projects);
-    const sessionPages = yield* readAllSessions(client, projects, limits);
-    return assemble(nodeId, limits, {
+    const sessions = yield* readNodeSessions(client, limits.sessions);
+    return assemble(nodeId, {
       grouped,
       members,
       projects,
-      sessionPages,
+      sessions,
       workspaces,
     });
   });
 
 const isNewer = (next: Session, known: Session | undefined): boolean =>
   known === undefined || BigInt(next.revision) > BigInt(known.revision);
+
+/**
+ * Replaces the attention value of the Sessions an observation covered: a
+ * covered Session without a value needs nothing now.
+ */
+export const applyAttention = (
+  index: PortfolioIndex,
+  observed: readonly {
+    readonly attention?: AttentionReason;
+    readonly sessionId: string;
+  }[],
+): PortfolioIndex => {
+  const attention = new Map(index.attention);
+  observed.forEach((item) => {
+    if (!index.sessions.has(item.sessionId)) return;
+    if (item.attention === undefined) attention.delete(item.sessionId);
+    else attention.set(item.sessionId, item.attention);
+  });
+  return { ...index, attention };
+};
 
 /**
  * Applies Sessions the Node returned. An older or equal revision never

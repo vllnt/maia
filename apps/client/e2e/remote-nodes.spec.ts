@@ -37,11 +37,34 @@ const install = (page: Page) =>
     }),
   );
 
-const work = (page: Page) =>
-  page.getByRole("region", { exact: true, name: "Work" });
+/** The `/nodes` page lists every Node; a ready one narrows the pages. */
+const openNodes = async (page: Page) => {
+  await page.goto("/nodes");
+  await expect(
+    page.getByRole("heading", { exact: true, level: 1, name: "Nodes" }),
+  ).toBeVisible();
+};
 
-const nodes = (page: Page) =>
-  work(page).getByRole("group", { exact: true, name: "Nodes" });
+const nodeRow = (page: Page, name: RegExp | string) =>
+  page.getByRole("button", { name });
+
+const VPS = /^vps, Connected/u;
+
+/** `/sessions` with every row the window fits. */
+const openSessions = async (page: Page) => {
+  await page.goto("/sessions?q=session_1000");
+  await expect(
+    page.getByRole("heading", { exact: true, level: 1, name: "Sessions" }),
+  ).toBeVisible();
+};
+
+const VPS_ROW = /^Idle: Project 1000, session_1000_1, on vps/u;
+
+/** Back from a Session, the list selects its row; x then acts on it. */
+const selectedRow = (page: Page) =>
+  page.getByRole("button", {
+    name: /^Idle: Project 1000, session_1000_1, on vps, selected$/u,
+  });
 
 test("@desktop one window lists every Node's Sessions, narrows to one Node and starts a Session there", async ({
   page,
@@ -54,53 +77,46 @@ test("@desktop one window lists every Node's Sessions, narrows to one Node and s
   page.on("pageerror", (error) => {
     errors.push(error.message);
   });
-  await page.goto("/");
+  await openNodes(page);
+  await expect(nodeRow(page, VPS)).toBeVisible();
+  await expect(nodeRow(page, /^This computer, Connected/u)).toBeVisible();
+  await expect(nodeRow(page, /^lab, Unreachable/u)).toBeVisible();
+  // A Node that is not ready has no cockpit, so nobody can choose it.
+  await expect(nodeRow(page, /^old-box/u)).toHaveCount(0);
   await expect(
-    nodes(page).getByRole("button", { name: "vps · ready" }),
+    page.getByRole("listitem", { name: /^old-box, Unreachable/u }),
   ).toBeVisible();
+  await expect(page.getByText(`lab.example · ${REFUSED}`)).toBeVisible();
   await expect(
-    nodes(page).getByRole("button", { name: "This computer · ready" }),
-  ).toBeVisible();
-  await expect(
-    nodes(page).getByRole("button", { name: "lab · unreachable" }),
-  ).toBeVisible();
-  await expect(
-    nodes(page).getByRole("button", { name: "old-box · unreachable" }),
-  ).toBeDisabled();
-  await expect(
-    work(page).getByText(`lab (lab.example) is unreachable: ${REFUSED}`),
-  ).toBeVisible();
-  await expect(
-    work(page).getByText(
-      "old-box (old.example) is unreachable: It is install_failed, not ready.",
-    ),
+    page.getByText("old.example · It is install_failed, not ready."),
   ).toBeVisible();
 
-  // 18 local Sessions and 2 on vps, in one list, each row naming its Node.
-  await work(page).getByRole("button", { name: "All Sessions 20" }).click();
-  await expect(
-    work(page).getByRole("button", {
-      name: /^idle: Project 1000, session_1000_1, on vps$/u,
-    }),
-  ).toBeVisible();
+  // Local and vps Sessions in one list, each row naming its Node.
+  await page.goto("/sessions");
+  await expect(page.getByText(/^\d+–\d+ of 20$/u)).toBeVisible();
+  await openSessions(page);
+  await expect(page.getByRole("button", { name: VPS_ROW })).toBeVisible();
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-all-nodes.png` });
 
   // In the combined view, a Session's detail and stop go to its own Node.
-  await work(page)
-    .getByRole("button", {
-      name: /^idle: Project 1000, session_1000_1, on vps$/u,
-    })
-    .click();
+  await page.getByRole("button", { name: VPS_ROW }).click();
   await expect(
     page.getByRole("region", { name: "Session session_1000_1" }),
   ).toBeVisible();
+  // Recorded questions come from this computer's Node, never a remote one.
+  await page.getByRole("button", { exact: true, name: "Questions" }).click();
+  await expect(
+    page.getByText("Questions aren’t available for remote Sessions yet."),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Questions" })).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await selectedRow(page).focus();
   await page.keyboard.press("x");
   await page
     .getByRole("dialog", { name: "Stop Session?" })
     .getByRole("button", { exact: true, name: "Stop" })
     .click();
-  await expect(work(page).getByText("Stopped.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Stopped.", { exact: true })).toBeVisible();
   const stopsOn = async (remote?: string) => {
     const recorded = await Effect.runPromise(recordedCalls(page, remote));
     return recorded
@@ -110,11 +126,21 @@ test("@desktop one window lists every Node's Sessions, narrows to one Node and s
   expect(await stopsOn("vps")).toEqual(["session_1000_1"]);
   expect(await stopsOn()).toEqual([]);
 
-  await nodes(page).getByRole("button", { name: "vps · ready" }).click();
-  await work(page).getByRole("button", { name: "All Sessions 2" }).click();
+  await openNodes(page);
+  await nodeRow(page, VPS).click();
+  await expect(nodeRow(page, /^vps, Connected, shown$/u)).toBeVisible();
+  // The filter lives in this window, so move without reloading.
+  await page
+    .getByRole("navigation", { name: "Pages" })
+    .getByRole("button", { exact: true, name: "Sessions" })
+    .click();
+  await expect(page.getByText(/^Showing vps\./u)).toBeVisible();
   await expect(
-    work(page).getByRole("button", { name: /session_1000_0/u }),
+    page.getByRole("button", { name: /session_1000_0/u }),
   ).toBeVisible();
+  await expect(page.getByRole("button", { name: /session_4_0/u })).toHaveCount(
+    0,
+  );
 
   await page.keyboard.press("n");
   const sheet = page.getByRole("dialog", { name: "New Session" });
@@ -140,14 +166,15 @@ test("@desktop one window lists every Node's Sessions, narrows to one Node and s
   expect(local.some((call) => call.method === "node.remote.list")).toBe(true);
   await page.keyboard.press("Escape");
 
-  await work(page).getByRole("button", { name: "Add a Node" }).click();
+  await openNodes(page);
+  await page.getByRole("button", { exact: true, name: "Add a Node" }).click();
   await expect(
-    work(page).getByText(/^Add a Node from a terminal: maia node add /u),
+    page.getByText(/^Add a Node from a terminal: maia node add /u),
   ).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test("@desktop the compact Work sheet wraps the Node filter and names each Node's reason", async ({
+test("@desktop the Nodes page fits a phone width and names each Node's reason", async ({
   page,
 }) => {
   await install(page);
@@ -159,22 +186,16 @@ test("@desktop the compact Work sheet wraps the Node filter and names each Node'
     if (message.type() === "error") errors.push(message.text());
   });
   await page.setViewportSize({ height: 844, width: 390 });
-  await page.goto("/");
-  await page.getByRole("button", { exact: true, name: "Work" }).click();
-  const sheet = page.getByRole("dialog", { name: "Work" });
-  const group = sheet.getByRole("group", { exact: true, name: "Nodes" });
-  const last = group.getByRole("button", { name: "old-box · unreachable" });
+  await openNodes(page);
+  const last = page.getByRole("listitem", { name: /^old-box, Unreachable/u });
   await expect(last).toBeVisible();
-  const [box, bounds] = await Promise.all([
-    last.boundingBox(),
-    sheet.boundingBox(),
-  ]);
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
-    (bounds?.x ?? 0) + (bounds?.width ?? 0),
+  const box = await last.boundingBox();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  await expect(page.getByText(`lab.example · ${REFUSED}`)).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > innerWidth,
   );
-  await expect(
-    sheet.getByText(`lab (lab.example) is unreachable: ${REFUSED}`),
-  ).toBeVisible();
+  expect(overflow).toBe(false);
   await page.screenshot({ path: `${SCREENSHOTS}/compact-all-nodes.png` });
   expect(errors).toEqual([]);
 });
@@ -184,10 +205,8 @@ test("@desktop removing a Node after preview never sends its batch to the local 
 }) => {
   await install(page);
   await page.clock.install();
-  await page.goto("/");
-  await expect(
-    nodes(page).getByRole("button", { name: "vps · ready" }),
-  ).toBeVisible();
+  await openNodes(page);
+  await expect(nodeRow(page, VPS)).toBeVisible();
   await page.keyboard.press("n");
   const sheet = page.getByRole("dialog", { name: "New Session" });
   await sheet.getByRole("button", { exact: true, name: "vps" }).click();
@@ -202,9 +221,7 @@ test("@desktop removing a Node after preview never sends its batch to the local 
     Reflect.set(Reflect.get(globalThis, "__COCKPIT_FIXTURE__"), "remotes", []);
   });
   await page.clock.fastForward(61_000);
-  await expect(
-    nodes(page).getByRole("button", { name: "vps · ready" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^vps,/u })).toHaveCount(0);
   await expect(
     sheet.getByRole("button", { exact: true, name: "Create 1 Sessions" }),
   ).toBeDisabled();
@@ -220,17 +237,10 @@ test("@desktop replacing a Node closes its prepared lifecycle confirmation", asy
 }) => {
   await install(page);
   await page.clock.install();
-  await page.goto("/");
-  await expect(
-    nodes(page).getByRole("button", { name: "vps · ready" }),
-  ).toBeVisible();
-  await work(page).getByRole("button", { name: "All Sessions 20" }).click();
-  await work(page)
-    .getByRole("button", {
-      name: /^idle: Project 1000, session_1000_1, on vps$/u,
-    })
-    .click();
+  await openSessions(page);
+  await page.getByRole("button", { name: VPS_ROW }).click();
   await page.keyboard.press("Escape");
+  await selectedRow(page).focus();
   await page.keyboard.press("x");
   const dialog = page.getByRole("dialog", { name: "Stop Session?" });
   await expect(dialog).toBeVisible();
@@ -254,10 +264,8 @@ test("@desktop local Sessions keep their stream while remote Sessions never atta
   page,
 }) => {
   await install(page);
-  await page.goto("/");
-  await expect(
-    nodes(page).getByRole("button", { name: "vps · ready" }),
-  ).toBeVisible();
+  await openNodes(page);
+  await expect(nodeRow(page, VPS)).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
   await page
     .getByRole("dialog", { name: "Launcher" })

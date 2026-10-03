@@ -7,7 +7,6 @@ import {
   attentionLabel,
   deriveAttention,
   MAX_ATTENTION_ITEMS,
-  type SessionRuntime,
 } from "./attention.js";
 
 const session = (
@@ -26,15 +25,7 @@ const session = (
   workspaceRevision: "1",
 });
 
-const stalled: SessionRuntime = {
-  activity: { declinedRequests: 0, eventCount: 1, idleMilliseconds: 500_000 },
-  health: "stalled",
-  runtime: "claude-code",
-  runtimeThreadId: "thread_one",
-  startedAt: "2026-10-02T09:00:00.000Z",
-};
-
-void test("orders Node-reported reasons by urgency, then newest, and drops settled Sessions", () => {
+void test("orders the Node's attention values by urgency, then newest; the rest are absent", () => {
   const items = deriveAttention(
     [
       session("session_idle", "idle"),
@@ -42,20 +33,27 @@ void test("orders Node-reported reasons by urgency, then newest, and drops settl
       session("session_failed_new", "failed"),
       session("session_running", "running"),
       session("session_approval", "waiting-approval"),
-      session("session_interrupted", "interrupted"),
-      session("session_recovering", "recovering"),
+      session("session_question", "running"),
+      session("session_review", "running"),
     ],
-    new Map([["session_running", stalled]]),
+    new Map([
+      ["session_approval", "approval_pending"],
+      ["session_failed_new", "failed"],
+      ["session_failed_old", "failed"],
+      ["session_question", "question"],
+      ["session_review", "settled_unreviewed"],
+      ["session_running", "stalled"],
+    ]),
   );
   assert.deepEqual(
     items.map((item) => [item.sessionId, attentionLabel(item.reason)]),
     [
       ["session_approval", "Needs approval"],
+      ["session_question", "Question"],
       ["session_failed_new", "Failed"],
       ["session_failed_old", "Failed"],
       ["session_running", "Stalled"],
-      ["session_interrupted", "Interrupted"],
-      ["session_recovering", "Recovering"],
+      ["session_review", "Review"],
     ],
   );
 });
@@ -64,5 +62,11 @@ void test("the list stays bounded", () => {
   const many = Array.from({ length: MAX_ATTENTION_ITEMS + 10 }, (_, index) =>
     session(`session_${String(index)}`, "failed"),
   );
-  assert.equal(deriveAttention(many, new Map()).length, MAX_ATTENTION_ITEMS);
+  assert.equal(
+    deriveAttention(
+      many,
+      new Map(many.map((item) => [item.id, "failed" as const])),
+    ).length,
+    MAX_ATTENTION_ITEMS,
+  );
 });

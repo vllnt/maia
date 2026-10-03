@@ -6,6 +6,7 @@ import {
   type IconGlyph,
   InteractiveFrame,
   type InteractiveFrameProps,
+  semanticLabelProps,
 } from "../atoms";
 import { elevation, icon } from "../theme";
 
@@ -33,7 +34,7 @@ const RowFrame = styled(View, {
       hover: { borderColor: "$mutedForeground" },
       pressed: { borderColor: "$foreground" },
       rest: {},
-      selected: { borderColor: "$foreground", borderWidth: 2 },
+      selected: { borderColor: "$foreground" },
     },
     withFocus: {
       true: { borderColor: "$focusRing", borderWidth: 2 },
@@ -52,7 +53,7 @@ const StatusLabel = styled(Text, {
     tone: {
       danger: { color: "$statusNegativeForeground" },
       neutral: { color: "$mutedForeground" },
-      positive: { color: "$statusPositiveForeground" },
+      positive: { color: "$foreground" },
       warning: { color: "$statusWarningForeground" },
     },
   } as const,
@@ -65,7 +66,8 @@ export type ListRowProps = {
   readonly glyph?: IconGlyph;
   /** The full accessible name; screen readers hear it instead of the parts. */
   readonly label: string;
-  readonly onPress: () => void;
+  /** Absent for a row that shows a status and leads nowhere. */
+  readonly onPress?: () => void;
   readonly selected?: boolean;
   /** The state word on the right; color repeats it, never replaces it. */
   readonly status?: { readonly label: string; readonly tone: BadgeTone };
@@ -82,18 +84,80 @@ const visualStateFor = (state: {
   return state.hovered ? "hover" : "rest";
 };
 
-/** One actionable list row: a raised 48 px surface with title and state. */
+type RowContent = Pick<
+  ListRowProps,
+  "detail" | "glyph" | "status" | "title"
+> & {
+  readonly chevron: boolean;
+};
+
+function RowContentView({ chevron, detail, glyph, status, title }: RowContent) {
+  const theme = useTheme();
+  return (
+    <>
+      {glyph === undefined ? undefined : (
+        <Icon
+          color={getVariable(theme.mutedForeground)}
+          glyph={glyph}
+          size={icon.default}
+        />
+      )}
+      <Text
+        color="$foreground"
+        flexShrink={1}
+        fontFamily="$body"
+        fontSize="$control"
+        fontWeight="600"
+        numberOfLines={1}
+        textAlign="left"
+      >
+        {title}
+      </Text>
+      <Text
+        color="$mutedForeground"
+        flex={1}
+        fontFamily="$body"
+        fontSize="$meta"
+        numberOfLines={1}
+        textAlign="left"
+      >
+        {detail ?? ""}
+      </Text>
+      {status === undefined ? undefined : (
+        <StatusLabel tone={status.tone}>{status.label}</StatusLabel>
+      )}
+      {chevron ? (
+        <Icon
+          color={getVariable(theme.mutedForeground)}
+          glyph="chevronRight"
+          size={icon.compact}
+        />
+      ) : undefined}
+    </>
+  );
+}
+
+/**
+ * One list row: a raised 48 px surface with title and state. With `onPress`
+ * the row is a button with a chevron; without, a static row read as one item.
+ */
 export function ListRow({
-  detail,
   focusRef,
-  glyph,
   label,
   onPress,
   selected = false,
-  status,
-  title,
+  ...content
 }: ListRowProps) {
-  const theme = useTheme();
+  if (onPress === undefined)
+    return (
+      <RowFrame
+        role="listitem"
+        visualState="rest"
+        {...semanticLabelProps(label)}
+      >
+        <RowContentView {...content} chevron={false} />
+      </RowFrame>
+    );
   return (
     <InteractiveFrame
       focusRef={focusRef}
@@ -106,42 +170,7 @@ export function ListRow({
           visualState={visualStateFor({ hovered, pressed, selected })}
           withFocus={focused}
         >
-          {glyph === undefined ? undefined : (
-            <Icon
-              color={getVariable(theme.mutedForeground)}
-              glyph={glyph}
-              size={icon.default}
-            />
-          )}
-          <Text
-            color="$foreground"
-            flexShrink={1}
-            fontFamily="$body"
-            fontSize="$control"
-            fontWeight="600"
-            numberOfLines={1}
-            textAlign="left"
-          >
-            {title}
-          </Text>
-          <Text
-            color="$mutedForeground"
-            flex={1}
-            fontFamily="$mono"
-            fontSize="$meta"
-            numberOfLines={1}
-            textAlign="left"
-          >
-            {detail ?? ""}
-          </Text>
-          {status === undefined ? undefined : (
-            <StatusLabel tone={status.tone}>{status.label}</StatusLabel>
-          )}
-          <Icon
-            color={getVariable(theme.mutedForeground)}
-            glyph="chevronRight"
-            size={icon.compact}
-          />
+          <RowContentView {...content} chevron />
         </RowFrame>
       )}
     </InteractiveFrame>

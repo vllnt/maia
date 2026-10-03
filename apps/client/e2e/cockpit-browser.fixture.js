@@ -672,29 +672,56 @@
     };
   };
 
-  /** One stalled runtime first, then working ones. */
-  const observe = () => ({
-    items: [...node.sessions.values()]
-      .filter((session) => session.state === "running")
-      .slice(0, 64)
-      .map((session, index) => ({
-        runtime: {
-          activity: {
-            declinedRequests: 0,
-            eventCount: 3,
-            idleMilliseconds: index === 0 ? 400_000 : 1000,
-          },
-          health: index === 0 ? "stalled" : "working",
-          runtime: session.executor.kind,
-          runtimeThreadId: `thread_${session.id}`,
-          startedAt: at,
-        },
+  /** The first running Session's runtime stalls; the others work. */
+  const stalledId = () =>
+    [...node.sessions.values()].find((session) => session.state === "running")
+      ?.id;
+  /** The Node's attention rule, as this fixture reports it. */
+  /** @param {CockpitSession} session */
+  const attentionOf = (session) => {
+    if (session.state === "failed") return "failed";
+    if (session.state === "waiting-approval") return "approval_pending";
+    return session.id === stalledId() ? "stalled" : undefined;
+  };
+  /** @param {CockpitSession} session */
+  const withAttention = (session) => {
+    const attention = attentionOf(session);
+    return attention === undefined ? {} : { attention };
+  };
+  /** @param {CockpitSession} session */
+  const runtimeOf = (session) => ({
+    activity: {
+      declinedRequests: 0,
+      eventCount: 3,
+      idleMilliseconds: session.id === stalledId() ? 400_000 : 1000,
+    },
+    health: session.id === stalledId() ? "stalled" : "working",
+    runtime: session.executor.kind,
+    runtimeThreadId: `thread_${session.id}`,
+    startedAt: at,
+  });
+  /** Live runtimes, or the Sessions a request names. @param {CockpitParameters} parameters */
+  const observe = (parameters) => {
+    const named = parameters.sessionIds;
+    const sessions = Array.isArray(named)
+      ? named.flatMap((id) => {
+          const session = node.sessions.get(text(id));
+          return session === undefined ? [] : [session];
+        })
+      : [...node.sessions.values()]
+          .filter((session) => session.state === "running")
+          .slice(0, 64);
+    return {
+      items: sessions.map((session) => ({
+        ...withAttention(session),
+        ...(session.state === "running" ? { runtime: runtimeOf(session) } : {}),
         sessionId: session.id,
       })),
-    method: "session.observe",
-    observedAt: at,
-    stallAfterSeconds: 180,
-  });
+      method: "session.observe",
+      observedAt: at,
+      stallAfterSeconds: 180,
+    };
+  };
 
   /** @param {CockpitParameters} parameters */
   const inputText = (parameters) => {
@@ -852,15 +879,26 @@
       ["session.events.list", listEvents],
       [
         "session.list",
-        (parameters) => ({
-          ...page(
+        (parameters) => {
+          const listed = page(
             [...node.sessions.values()].filter(
-              (session) => session.projectId === parameters.projectId,
+              (session) =>
+                parameters.projectId === undefined ||
+                session.projectId === parameters.projectId,
             ),
             parameters,
-          ),
-          method: "session.list",
-        }),
+          );
+          return {
+            ...listed,
+            attention: listed.items.flatMap((session) => {
+              const attention = attentionOf(session);
+              return attention === undefined
+                ? []
+                : [{ attention, sessionId: session.id }];
+            }),
+            method: "session.list",
+          };
+        },
       ],
       ["session.observe", observe],
       [

@@ -89,7 +89,7 @@ const expectFocusInside = async (dialog: Locator): Promise<void> => {
 test("@desktop system appearance survives responsive resize", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/voice");
   const surface = page.getByRole("heading", { exact: true, name: "Maia" });
   const background = () =>
     surface.evaluate((element) => getComputedStyle(element).color);
@@ -107,7 +107,7 @@ test("@desktop opens the text-first managed request surface", async ({
   page,
 }, testInfo) => {
   const signals = observeBrowser(page);
-  await page.goto("/");
+  await page.goto("/voice");
 
   await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
   await expect(page.getByText(/No microphone needed/u)).toBeVisible();
@@ -118,7 +118,6 @@ test("@desktop opens the text-first managed request surface", async ({
     0,
   );
   await page.getByRole("button", { exact: true, name: "Advanced" }).click();
-  await expect(page.getByText("Node unavailable")).toBeVisible();
   await expect(
     page.getByText(/Authoritative Workspace context is required/u),
   ).toBeVisible();
@@ -151,7 +150,7 @@ test("@desktop text input requires exact confirmation and fails closed", async (
   page,
 }) => {
   const signals = observeBrowser(page);
-  await page.goto("/");
+  await page.goto("/voice");
   await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   const body = "Summarize the current task without changing files.";
 
@@ -185,7 +184,7 @@ test("@mobile preserves voice and no-microphone text operation", async ({
   page,
 }) => {
   const signals = observeBrowser(page);
-  await page.goto("/");
+  await page.goto("/voice");
   await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
   await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   await expect(
@@ -233,7 +232,7 @@ test("@mobile landscape keeps the hands-free dock visible", async ({
 }) => {
   await page.setViewportSize({ height: 390, width: 844 });
   const signals = observeBrowser(page);
-  await page.goto("/");
+  await page.goto("/voice");
   await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   const heading = page.getByRole("heading", { name: "Maia" });
   const composer = page.getByRole("textbox", { name: "Message Pi" });
@@ -289,7 +288,7 @@ test("@desktop text admission remains bounded before confirmation", async ({
   page,
 }) => {
   const signals = observeBrowser(page);
-  await page.goto("/");
+  await page.goto("/voice");
   await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   const input = page.getByRole("textbox", { name: "Message Pi" });
   const body = "Review this exact message. ".repeat(200).slice(0, 4096);
@@ -320,7 +319,7 @@ test("@desktop text confirmation retains raw headless timing samples", async ({
   page,
 }, testInfo) => {
   const signals = observeBrowser(page);
-  await page.goto("/");
+  await page.goto("/voice");
   await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   const samples: number[] = [];
   await runSequentially(
@@ -354,7 +353,7 @@ test("@desktop exported client stays within initial browser budgets", async ({
   page,
 }, testInfo) => {
   const signals = observeBrowser(page);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await page.goto("/voice", { waitUntil: "networkidle" });
   await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
   const largestContentfulPaintMs = await readLargestContentfulPaint(page);
   const metrics = await page.evaluate(() => {
@@ -399,7 +398,7 @@ test("@desktop LCP calibration detects delayed exported JavaScript", async ({
     });
     await route.continue();
   });
-  await page.goto("/", { waitUntil: "networkidle" });
+  await page.goto("/voice", { waitUntil: "networkidle" });
   await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
   expect(await readLargestContentfulPaint(page)).toBeGreaterThan(2500);
 });

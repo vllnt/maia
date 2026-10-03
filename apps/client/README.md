@@ -49,25 +49,35 @@ A running Node is needed for live data; see the
 
 ## Status and direction
 
-Mounted today: a point-in-time Node status, the active Workspace scope, a
-text and voice request surface with explicit confirmation, read-only
-Workspace, Project and Session browsing, record-only question answers, a
-labelled local Automations demo with no Node effect, and the Work cockpit:
-an overview grouping Sessions into Needs attention, Active & queued and Idle &
-stopped with totals and statistics, attention and all-Session lists, a `mod+K`
-launcher, keyboard triage, a command dock that opens New Session with a typed
-task, a focused Session detail with a composer, and single and bulk Session
-creation ([decision](../../docs/decisions.md#d-079)). Both docks offer
-on-device dictation on Desktop (macOS): a microphone, `mod+shift+D` and
-Escape, with partial text shown in place and the final text placed at the
-caret ([decision](../../docs/decisions.md#d-083)). A Node without an
-active Workspace context shows Get started instead of an error, and the Work
-panel opens on first-run onboarding for an empty Node (also a tab, the
-launcher and the `3` key): Node status, accounts with the terminal commands
-to use or sign in an account, a metadata scan of existing sessions, Project
-registration and adoption with native confirmation, then the New Session
-sheet. Press `?` for every shortcut. The live-terminal client is retained in `src/features/terminal` but
-not mounted.
+Mounted today ([decision](../../docs/decisions.md#d-091)): a boot gate that
+waits for the Desktop host to report a ready Node (starting it once, or
+offering "Start Maia"), then file-based routes in one app shell:
+
+| Route                 | Page                                                                        |
+| --------------------- | --------------------------------------------------------------------------- |
+| `/`                   | Home: Sessions grouped by attention with statistics; Get started when empty |
+| `/w/[workspaceId]`    | A Workspace's Projects with their Session counts                            |
+| `/p/[projectId]`      | A Project's Sessions grouped by attention; `?state=` pages one group        |
+| `/s/[sessionId]`      | One Session: its detail, composer and recorded questions                    |
+| `/attention`          | Sessions that need a person, most urgent first                              |
+| `/sessions`           | Every Session, with search, a state filter and pages                        |
+| `/nodes`              | The Nodes this client reaches and their health                              |
+| `/start`              | Get started: Node, accounts, existing sessions, first Session               |
+| `/settings`, `/voice` | This Node, keyboard and voice; the voice conversation                       |
+
+Search, filter and page live in the URL (`?q=&state=&page=`), so back,
+forward (`mod+[`, `mod+]`), the header back arrow and deep links replay a
+place. One Work cockpit above the routes ([decision](../../docs/decisions.md#d-079))
+serves every page: a page holds the rows that fit the window, `mod+K` opens
+the launcher, `j`/`k`/Enter/Escape triage, `[`/`]` turn pages, the command
+dock opens New Session with a typed task, and `?` lists every shortcut.
+Every registered remote Node that is ready gets its own cockpit; pages show
+all Nodes combined or the one chosen in `/nodes`, and each Session's actions
+go to its own Node. The Session page streams the conversation, answers
+approval requests through the native sheet and puts its composer in the
+shell's dock. Both docks offer on-device dictation on Desktop (macOS): a
+microphone, `mod+shift+D` and Escape. The
+live-terminal client is retained in `src/features/terminal` but not mounted.
 
 Desktop also lists Sessions from this computer and the remote Nodes registered
 with `maia node add`, with a Node label and filter. New Session selects its Node
@@ -81,15 +91,15 @@ final turn text because the SSH bridge has no attach stream yet ([D-088](../../d
 The visual language follows the owner's Pencil design: `src/ui/theme`
 holds its light and dark tokens (neutral canvas, white content surfaces, ink,
 positive, attention and negative signals, 16/24/28 px radii, 44/48/64 px
-controls and three depth shadows), and `src/ui/molecules` the shared header,
+controls and three depth shadows), `src/features/shell` the app shell, its
+three page templates and density breakpoints, and `src/ui/molecules` the shared header,
 grouped list section, row, statistic and command dock. Icons are Lucide
 geometry copied under `third-party/lucide`. Inter and IBM Plex Mono are named
 first in the font stacks but not bundled, so a system font renders where they
 are not installed.
 
-The target is the coordinator-first layout in the
-[UI specification](../../docs/clients/ui.md): a scope switcher, one coordinator
-chat per Maia, Workspace or Project scope, and scoped work beside it. A
+The longer-term target in the [UI specification](../../docs/clients/ui.md)
+adds one coordinator chat per Maia, Workspace or Project scope. A
 "Create or Pair Node" journey and a switcher across personal and organization
 Nodes are planned, not implemented; each SDK connection will address one
 explicit existing Node.

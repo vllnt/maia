@@ -8,7 +8,7 @@ import type {
 } from "@maiaos/client-core/interaction-view";
 import { Text, View } from "@tamagui/core";
 
-import { Button } from "../../ui/atoms";
+import { Button, IconButton } from "../../ui/atoms";
 
 import { InteractionCard } from "./card";
 import { InteractionDialog } from "./dialog";
@@ -34,16 +34,12 @@ function Recovery({
     <View gap="$space2">
       {state.recovery.map((entry) => (
         <View gap="$space2" key={entry.interactionId}>
-          <Text userSelect="text">{`Unverified submission: ${entry.interactionId} · ${entry.commandId}`}</Text>
-          <Text>
-            Retry sends the original answer with the same command ID. It does
-            not send a new answer.
-          </Text>
+          <Text>Not sure your answer was saved.</Text>
           <Button
             disabled={view === undefined || state.busy}
             onPress={() => view?.run(view.retry(entry.interactionId))}
           >
-            Retry original answer
+            Send again
           </Button>
         </View>
       ))}
@@ -103,41 +99,31 @@ function QuestionActions({ drafts, onDrafts, state, view }: RecordsProps) {
           disabled={view === undefined || state.busy}
           onPress={() => view?.run(view.refresh(state.page?.nextCursor))}
         >
-          Next question page
+          More
         </Button>
       )}
       {drafts.size === 0 ? undefined : (
-        <>
-          <Text color="$mutedForeground" fontSize="$caption">
-            Up to eight local drafts are kept for this Session view. Drafts are
-            not answers.
-          </Text>
-          <Button
-            onPress={() => {
-              onDrafts(new Map());
-            }}
-            variant="ghost"
-          >
-            Clear local drafts
-          </Button>
-        </>
+        <Button
+          onPress={() => {
+            onDrafts(new Map());
+          }}
+          variant="ghost"
+        >
+          Clear drafts
+        </Button>
       )}
     </View>
   );
 }
 
 function QuestionRecords(props: RecordsProps) {
-  const { state, target, view } = props;
-  const scopeLabel = `Project ${target.projectId} · Session ${target.sessionId}`;
+  const { state, view } = props;
   const error =
     state?.error === undefined
       ? undefined
-      : `Interaction ${state.error.replaceAll("_", " ")}. Refresh to read Node state; unverified submissions keep their original recovery key.`;
+      : `Couldn’t load questions (${state.error.replaceAll("_", " ")}).`;
   return (
     <View gap="$space3" padding="$space4">
-      <Text color="$mutedForeground" fontSize="$caption" userSelect="text">
-        {scopeLabel}
-      </Text>
       {state === undefined || state.busy ? (
         <Text role="status">Loading questions…</Text>
       ) : undefined}
@@ -146,8 +132,11 @@ function QuestionRecords(props: RecordsProps) {
           {error}
         </Text>
       )}
-      {state?.page?.items.length === 0 ? (
-        <Text>No questions on this page.</Text>
+      {state?.page?.items.length === 0 ? <Text>No questions.</Text> : undefined}
+      {(state?.page?.items.length ?? 0) > 0 ? (
+        <Text color="$mutedForeground" fontSize="$meta">
+          Answers don’t approve actions.
+        </Text>
       ) : undefined}
       <Cards {...props} />
       {state === undefined ? undefined : <Recovery state={state} view={view} />}
@@ -169,22 +158,18 @@ export function InteractionPanel({
   const [drafts, setDrafts] = useState<InteractionDrafts>(new Map());
   return (
     <>
-      <View gap="$space2" padding="$space2">
-        <Button
-          onPress={() => {
-            setVisible(true);
-          }}
-          variant="ghost"
-        >
-          Recorded questions
-        </Button>
-        {!visible &&
-          state?.recovery.map((entry) => (
-            <Text key={entry.commandId} role="status" userSelect="text">
-              {`Unverified submission: ${entry.interactionId} · ${entry.commandId}. Open questions to review.`}
-            </Text>
-          ))}
-      </View>
+      <IconButton
+        glyph={
+          (state?.recovery.length ?? 0) > 0
+            ? "triangleAlert"
+            : "messageCircleQuestion"
+        }
+        label="Questions"
+        onPress={() => {
+          setVisible(true);
+        }}
+        variant="surface"
+      />
       <InteractionDialog
         onClose={() => {
           setVisible(false);

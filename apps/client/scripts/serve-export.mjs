@@ -73,11 +73,22 @@ const requestPathname = (request, response) => {
 };
 
 /**
+ * The export file a request path names. A path without an extension is a
+ * client route (`/p/project_1`), so the single-page entry answers it and the
+ * router reads the URL; a missing asset stays missing.
+ * @param {string} pathname
+ */
+export const exportFileFor = (pathname) =>
+  pathname === "/" || extname(pathname) === ""
+    ? "index.html"
+    : pathname.slice(1);
+
+/**
  * @param {string} pathname
  * @param {string} exportRoot
  */
 const readAsset = async (pathname, exportRoot) => {
-  const relativePath = pathname === "/" ? "index.html" : pathname.slice(1);
+  const relativePath = exportFileFor(pathname);
   const candidatePath = resolve(exportRoot, relativePath);
   if (!candidatePath.startsWith(`${exportRoot}${sep}`)) return;
   try {

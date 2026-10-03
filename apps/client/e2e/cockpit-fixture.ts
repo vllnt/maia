@@ -4,6 +4,11 @@ import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { Effect } from "effect";
 
+import {
+  installLifecycleFixture,
+  type LifecycleScript,
+} from "./lifecycle-fixture";
+
 /**
  * A remote Node the local Node registered. A ready one answers as its own
  * synthetic Node; `unreachable` makes the bridge refuse it with that reason.
@@ -96,9 +101,14 @@ const exposedByBridge = browser(() =>
  * Installs the inert synthetic Node before the exported client loads. Like
  * the bridge, it refuses any operation the bridge does not expose.
  */
-export const installCockpitFixture = (page: Page, fixture: CockpitFixture) =>
+export const installCockpitFixture = (
+  page: Page,
+  fixture: CockpitFixture,
+  lifecycle?: LifecycleScript,
+) =>
   Effect.gen(function* () {
     const bridge = yield* exposedByBridge;
+    yield* installLifecycleFixture(page, lifecycle);
     yield* browser(() =>
       page.addInitScript(
         (config) => {

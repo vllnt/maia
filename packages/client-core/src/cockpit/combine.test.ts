@@ -23,6 +23,12 @@ const id = (value: string) => `${value}_vps`;
 const elsewhere = (index: PortfolioIndex): PortfolioIndex => {
   return {
     ...index,
+    attention: new Map(
+      [...index.attention].map(([sessionId, reason]) => [
+        id(sessionId),
+        reason,
+      ]),
+    ),
     nodeId: vps.nodeId,
     projects: new Map(
       [...index.projects.values()].map((project) => [

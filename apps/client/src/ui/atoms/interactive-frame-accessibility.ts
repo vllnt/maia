@@ -38,6 +38,8 @@ export const controlVisualState = (state: {
   readonly toggled?: boolean;
 }): ControlVisualState => {
   if (state.disabled) return state.kind === "quiet" ? "rest" : "disabled";
+  // A toggled control keeps its filled look, so its icon stays readable.
+  if (state.toggled === true && state.kind !== "filled") return "toggled";
   if (state.hovered || state.pressed) {
     if (state.kind === "filled") return "filled";
     return state.pressed ? "pressed" : "hover";

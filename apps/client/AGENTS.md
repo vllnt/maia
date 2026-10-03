@@ -177,10 +177,13 @@ src/
 - Keep navigation, tabs, panes, inspector visibility, and other presentation
   transitions deterministic and unit-testable. Bound pane count, tab count,
   input length, retained events, rendered history, and every client queue.
-- Keep one product cockpit route. Deep links, search, notifications, and voice
-  update exact focus in place; detail opens as bounded overlays rather than a
-  page hierarchy. The Swarm Canvas is a rebuildable projection and never a
-  workflow graph or authority source.
+- The URL is where a person is: each page is an expo-router route
+  (`src/app/**/index.tsx`, which only re-exports a feature page), and search,
+  filter and page live in its query (`?q=&state=&page=`). Pages share the one
+  cockpit above the routes and render inside the one `AppShell`; overlays
+  (launcher, sheets, confirmations) stay bounded overlays, not routes. The
+  Swarm Canvas is a rebuildable projection and never a workflow graph or
+  authority source.
 - Model an interaction lifecycle with meaningful guarded states, such as the
   terminal session's connection and controller lifecycle, as a typed transition
   table in which an unlisted event leaves the state unchanged, and keep its

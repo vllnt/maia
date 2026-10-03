@@ -2664,3 +2664,51 @@ coordinator`, and the Node admits the coordinator tool operations and
   fallback if a client budget needs the bytes back.
 - **Links:** [coordinator tools](../packages/protocol/src/coordinator-tool/README.md),
   [D-095](#d-095).
+
+<a id="d-091"></a>
+
+## D-091 Routed pages in one app shell; the URL records where a person is (2026-10-03) — status: accepted
+
+- **Decision:** owner direction on 3 October 2026 ("start with correct layout
+  foundation / pagination / routing system"), replacing the layout of
+  [D-053](#d-053) and the panel placement of [D-079](#d-079):
+  - the Desktop renderer is file-based expo-router pages: Home `/`, a
+    Workspace `/w/[id]`, a Project `/p/[id]`, a Session `/s/[id]`,
+    `/attention`, `/sessions`, `/nodes`, `/start`, `/settings` and `/voice`.
+    Search, state filter and page are query parameters (`?q=&state=&page=`),
+    so back, forward and deep links replay a place;
+  - one AppShell from the Pencil core frames (scope switcher or back arrow
+    and title, search and settings, quick navigation chips, the command
+    dock) and three templates: grouped list, list-detail and detail;
+  - one cockpit mounts above every route, so moving between pages reloads
+    nothing; overlays (launcher, New Session, stop) and the keyboard stay
+    with it;
+  - a boot gate mounts the routes only after the Desktop host reports a ready
+    Node (`node_lifecycle_status`, one automatic `node_lifecycle_start`, then
+    status reads with a growing pause), and offers one "Start Maia" action
+    when it cannot;
+  - one pagination model: a page holds the rows that fit the window, over the
+    cockpit index the Node's `session.list` cursors load.
+- **Why:** the owner's Pencil design is page-based; a chat column beside a
+  work panel left the cockpit cramped and its state invisible to back,
+  forward and links.
+- **Rejected:** keeping view state in a reducer (no history or deep links);
+  one cockpit per page (reloads the portfolio on every move); per-page
+  pagination components.
+- **Consequences:** the coordinator chat shell, its sidebar, inspector and
+  demo automations are deleted; voice moves to `/voice`; recorded questions
+  open from the Session page header. The client's json-render renderer for
+  the three portfolio lists ([D-052](#d-052)) is removed with the sidebar that
+  mounted it; the Node and SDK presentation catalog stay, and routed pages
+  render the cockpit index directly until a page needs the catalog. The
+  index pages the whole-Node `session.list` ([D-083](#d-083)) and pages
+  slice it in the client; the attention list orders the Node's own reasons.
+  The client-core presentation module (Workspace directory and list views)
+  now has no client consumer apart from its `NodeChanges` service. The
+  Session page mounts the live Session view ([D-077](#d-077)) and puts its
+  composer, with dictation ([D-089](#d-089)), in the shell's dock; `/nodes`
+  lists the remote Nodes ([D-088](#d-088)) and narrows every page to one
+  Node or shows them combined.
+- **Links:** [UI](./clients/ui.md),
+  [client README](../apps/client/README.md),
+  [client-core](../packages/client-core/README.md).

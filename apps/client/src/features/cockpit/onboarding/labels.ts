@@ -15,7 +15,7 @@ export const signInLabel: Record<
   ["none"]: { text: "No account", tone: "neutral" },
   ["signed-in"]: { text: "Signed in", tone: "positive" },
   ["signed-out"]: { text: "Signed out", tone: "danger" },
-  ["unchecked"]: { text: "Not checked yet", tone: "warning" },
+  ["unchecked"]: { text: "Not checked", tone: "neutral" },
 };
 
 export const executorLabel = (executor: DiscoveredRow["executor"]): string =>
@@ -28,32 +28,36 @@ export const livenessTone = (row: DiscoveredRow): Tone => {
 
 /** What a person can do with a discovered session, in words. */
 export const adoptabilityText: Record<DiscoveredRow["adoptability"], string> = {
-  ["adopted"]: "Already a Maia Session",
-  ["attest"]: "Codex keeps no liveness Maia can read",
-  ["live"]: "Running elsewhere; Maia leaves it alone",
-  ["no-project"]: "Register its repository first",
-  ["ready"]: "Ended; ready to adopt",
+  ["adopted"]: "Imported",
+  ["attest"]: "Might still be running",
+  ["live"]: "Running elsewhere",
+  ["no-project"]: "Add its repository first",
+  ["ready"]: "Ready to import",
 };
 
 export const projectCounts = (project: ProposedProject): string =>
   [
-    `${String(project.sessionCount)} sessions`,
-    `${String(project.counts.live)} live`,
-    `${String(project.counts.ended)} ended`,
-    `${String(project.counts.unknown)} unknown`,
-    `${String(project.counts.orphaned)} orphaned`,
+    `${String(project.sessionCount)} ${project.sessionCount === 1 ? "Session" : "Sessions"}`,
+    ...(project.counts.live === 0
+      ? []
+      : [`${String(project.counts.live)} running`]),
   ].join(" · ");
 
+/** A discovered session's liveness, in words; unknown shows nothing. */
+export const livenessText = (row: DiscoveredRow): string | undefined => {
+  if (row.liveness === "live") return "Running";
+  return row.liveness === "ended" ? "Ended" : undefined;
+};
+
 export const adoptionStageText: Record<Adoption["stage"], string> = {
-  ["adopted"]: "Adopted",
-  ["confirming"]: "Waiting for your answer in the confirmation dialog…",
-  ["declined"]: "Declined; nothing was sent",
-  ["expired"]: "The preview expired; choose it again and preview",
-  ["previewed"]: "Previewed; confirm to adopt",
-  ["previewing"]: "Previewing…",
-  ["refused"]: "Refused",
-  ["unknown"]:
-    "Not confirmed, or the answer was lost; confirm again to finish or reconcile",
+  ["adopted"]: "Imported",
+  ["confirming"]: "Confirming…",
+  ["declined"]: "Declined",
+  ["expired"]: "Expired. Select it again.",
+  ["previewed"]: "Ready to import",
+  ["previewing"]: "Checking…",
+  ["refused"]: "Couldn’t import",
+  ["unknown"]: "Not sure it went through; confirm again",
 };
 
 /** A short, stable form of a native ID for a row. */
@@ -76,12 +80,12 @@ export const registrationText = (item: Registration): string => {
   const why = item.error?.detail ?? item.error?.reason ?? "";
   switch (item.stage) {
     case "registered":
-      return `${item.name}: registered as ${item.projectId ?? ""} (receipt ${item.receiptId ?? ""})`;
+      return `${item.name}: added`;
     case "sending":
-      return `${item.name}: registering…`;
+      return `${item.name}: adding…`;
     case "unknown":
-      return `${item.name}: the Node may have registered it; register again to finish (${why})`;
+      return `${item.name}: not sure it was added. Try again.`;
     case "failed":
-      return `${item.name}: not registered (${why})`;
+      return `${item.name}: couldn’t add${why === "" ? "" : ` (${why})`}`;
   }
 };

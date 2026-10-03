@@ -15,7 +15,7 @@ void test("rows name a session by a short stable ID and count each state", () =>
       sessionCount: 7,
       sessions: [],
     }),
-    "7 sessions · 1 live · 2 ended · 3 unknown · 0 orphaned",
+    "7 Sessions · 1 running",
   );
 });
 

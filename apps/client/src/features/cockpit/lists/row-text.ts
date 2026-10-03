@@ -1,9 +1,12 @@
 import {
   type AttentionItem,
-  attentionLabel,
+  finishedTurn,
   type OverviewGroupId,
   type OverviewRow,
   type PortfolioRow,
+  sessionStateLabel,
+  type SessionStatusInput,
+  sessionStatusLabel,
 } from "@maiaos/client-core/cockpit";
 
 import type { BadgeTone, IconGlyph } from "../../../ui/atoms";
@@ -29,24 +32,39 @@ export const codeLabel = (code: string): string =>
 
 /** The Node-reported state as a word; the state code stays the source. */
 export const stateLabel = (state: PortfolioRow["state"]): string =>
-  state === "waiting-approval" ? "Needs approval" : codeLabel(state);
+  sessionStateLabel(state);
 
-/** The row's leading glyph repeats its state's text, never replaces it. */
-export const stateGlyph = (state: PortfolioRow["state"]): IconGlyph => {
-  if (state === "running" || state === "starting" || state === "stopping")
-    return "activity";
-  if (state === "idle") return "clock";
-  if (state === "stopped") return "circleStop";
-  return "circleAlert";
+const ACTIVE_STATES: ReadonlySet<string> = new Set([
+  "running",
+  "starting",
+  "stopping",
+]);
+
+/**
+ * A row's leading glyph, which repeats its status text: alert for what
+ * needs a person, activity for what moves, a clock for what waits and a
+ * check for what stopped.
+ */
+export const rowGlyph = (row: SessionStatusInput): IconGlyph => {
+  if (row.reason !== undefined) return "circleAlert";
+  if (finishedTurn(row)) return "clock";
+  if (ACTIVE_STATES.has(row.state)) return "activity";
+  if (row.state === "idle") return "clock";
+  return row.state === "stopped" ? "circleCheck" : "circleAlert";
 };
 
-/** An overview row's state word and tone: its attention reason, else its state. */
+/**
+ * An overview row's status word, which the launcher shares, and its tone.
+ */
 export const overviewStatus = (
-  row: OverviewRow,
-): { readonly label: string; readonly tone: BadgeTone } =>
-  row.reason === undefined
-    ? { label: stateLabel(row.state), tone: stateTone(row.state) }
-    : { label: attentionLabel(row.reason), tone: attentionTone(row.reason) };
+  row: SessionStatusInput,
+): { readonly label: string; readonly tone: BadgeTone } => {
+  const label = sessionStatusLabel(row);
+  if (row.reason !== undefined)
+    return { label, tone: attentionTone(row.reason) };
+  if (finishedTurn(row)) return { label, tone: "neutral" };
+  return { label, tone: stateTone(row.state) };
+};
 
 /** Names the Session's Node in a view over more than one Node. */
 export const onNode = (node?: string): string =>
@@ -54,20 +72,10 @@ export const onNode = (node?: string): string =>
 
 /** An overview row's accessible name, in the triage lists' wording. */
 export const overviewLabel = (row: OverviewRow, selected: boolean): string =>
-  `${row.reason === undefined ? row.state : attentionLabel(row.reason)}: ${row.projectName}, ${row.sessionId}${onNode(row.node)}${selected ? ", selected" : ""}`;
+  `${overviewStatus(row).label}: ${row.projectName}, ${row.sessionId}${onNode(row.node)}${selected ? ", selected" : ""}`;
 
 export const GROUP_TITLES: Readonly<Record<OverviewGroupId, string>> = {
-  active: "Active & queued",
+  active: "Active",
   attention: "Needs attention",
-  settled: "Idle & stopped",
+  settled: "Idle",
 };
-
-/** The second row line: Node, exact ID, Workspaces, executor and runtime health. */
-export const rowDetail = (row: PortfolioRow): string =>
-  [
-    ...(row.node === undefined ? [] : [row.node]),
-    row.sessionId,
-    ...row.workspaceNames,
-    ...(row.executor === undefined ? [] : [row.executor]),
-    ...(row.health === undefined ? [] : [row.health]),
-  ].join(" · ");

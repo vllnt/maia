@@ -23,9 +23,6 @@ const watchErrors = (page: Page) => {
   return errors;
 };
 
-const work = (page: Page) =>
-  page.getByRole("region", { exact: true, name: "Work" });
-
 const calls = (page: Page) => Effect.runPromise(recordedCalls(page));
 
 type StreamControl = {
@@ -88,17 +85,13 @@ const openSession = async (page: Page, sessionId: string) => {
   return detail;
 };
 
-/** Opens the cockpit; `maximize` gives the Session detail the wide layout. */
-const openCockpit = async (page: Page, maximize = false) => {
+/** Opens the cockpit on Home; the Session page takes the wide layout. */
+const openCockpit = async (page: Page) => {
   await Effect.runPromise(installCockpitFixture(page, SMALL_FIXTURE));
   const errors = watchErrors(page);
   await page.goto("/");
-  if (maximize)
-    await page
-      .getByRole("button", { exact: true, name: "Maximize work" })
-      .click();
   await expect(
-    work(page).getByRole("button", { name: /^Needs attention \d+$/u }),
+    page.getByRole("heading", { exact: true, level: 1, name: "Home" }),
   ).toBeVisible();
   return errors;
 };
@@ -106,7 +99,7 @@ const openCockpit = async (page: Page, maximize = false) => {
 test("@desktop the Session streams every item kind, reattaches after a resync and settles an interrupt", async ({
   page,
 }) => {
-  const errors = await openCockpit(page, true);
+  const errors = await openCockpit(page);
   const detail = await openSession(page, STREAMING);
   const conversation = detail.getByRole("region", { name: "Conversation" });
   await expect(conversation.getByText("Live", { exact: true })).toBeVisible();
@@ -134,7 +127,7 @@ test("@desktop the Session streams every item kind, reattaches after a resync an
   await conversation
     .getByRole("button", { exact: true, name: "Approve" })
     .click();
-  await expect(detail.getByText("Approved.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Approved.", { exact: true })).toBeVisible();
   await expect(
     conversation.getByRole("button", { exact: true, name: "Approve" }),
   ).toHaveCount(0);
@@ -255,7 +248,7 @@ test("@desktop the Session streams every item kind, reattaches after a resync an
 test("@desktop archive keeps the branch, then resume runs the Session again", async ({
   page,
 }) => {
-  const errors = await openCockpit(page, true);
+  const errors = await openCockpit(page);
   const detail = await openSession(page, STREAMING);
   await expect(
     detail
@@ -277,8 +270,9 @@ test("@desktop archive keeps the branch, then resume runs the Session again", as
   ).toBeVisible();
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-archive-confirm.png` });
   await confirm.getByRole("button", { exact: true, name: "Archive" }).click();
-  await expect(work(page).getByText(/^Archived\.$/u)).toBeVisible();
-  await expect(detail.getByText("Stopped", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Archived\.$/u)).toBeVisible();
+  // The page shows the Session's status beside its title.
+  await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
   await expect(
     detail.getByRole("button", { exact: true, name: "Archive" }),
   ).toHaveCount(0);
@@ -287,7 +281,7 @@ test("@desktop archive keeps the branch, then resume runs the Session again", as
     .getByRole("dialog", { name: "Resume Session?" })
     .getByRole("button", { exact: true, name: "Resume" })
     .click();
-  await expect(work(page).getByText("Resumed.")).toBeVisible();
+  await expect(page.getByText("Resumed.")).toBeVisible();
   const afterResume = await calls(page);
   const lifecycle = afterResume
     .filter((call) =>
@@ -366,17 +360,8 @@ test("@mobile the Session stacks summary, changes and the live conversation", as
 }) => {
   await Effect.runPromise(installCockpitFixture(page, SMALL_FIXTURE));
   const errors = watchErrors(page);
-  await page.goto("/");
-  await page.getByRole("button", { exact: true, name: "Work" }).click();
-  const sheet = page.getByRole("dialog", { name: "Work" });
-  await sheet.getByRole("button", { name: /^All Sessions \d+$/u }).click();
-  await sheet.getByRole("textbox", { name: "Filter Sessions" }).fill(STREAMING);
-  await sheet
-    .getByRole("button", {
-      name: new RegExp(`^running: Project 4, ${STREAMING}$`, "u"),
-    })
-    .click();
-  const detail = sheet.getByRole("region", { name: `Session ${STREAMING}` });
+  await page.goto(`/s/${STREAMING}`);
+  const detail = page.getByRole("region", { name: `Session ${STREAMING}` });
   await expect(detail.getByText("Changed files")).toBeVisible();
   await expect(detail.getByText("apps/client/review.ts")).toBeVisible();
   await expect(detail.getByText("Live", { exact: true })).toBeVisible();
@@ -385,7 +370,7 @@ test("@mobile the Session stacks summary, changes and the live conversation", as
   );
   expect(overflow).toBe(false);
   await page.screenshot({ path: `${SCREENSHOTS}/mobile-session.png` });
-  await detail.getByRole("button", { exact: true, name: "Back" }).click();
+  await page.getByRole("button", { exact: true, name: "Back" }).click();
   await expect(detail).toHaveCount(0);
   expect(errors).toEqual([]);
 });

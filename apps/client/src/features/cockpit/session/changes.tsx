@@ -59,7 +59,14 @@ const summary = (diff: SessionDiffResult) =>
  * What a coding Session changed against its base (`session diff --stat`):
  * the branch, totals and one row per file. A reading Session has none.
  */
-export function ChangesPanel({ state }: { readonly state?: SessionViewState }) {
+export function ChangesPanel({
+  level = 3,
+  state,
+}: {
+  /** 2 under a page title, 3 under the detail's own heading. */
+  readonly level?: 2 | 3;
+  readonly state?: SessionViewState;
+}) {
   const worktree = state?.session?.worktree;
   if (worktree === undefined) return null;
   const { diff, diffError } = state ?? {};
@@ -71,7 +78,7 @@ export function ChangesPanel({ state }: { readonly state?: SessionViewState }) {
           flex={1}
           fontSize="$body"
           fontWeight="600"
-          level={3}
+          level={level}
         >
           Changes
         </Heading>

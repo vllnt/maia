@@ -63,7 +63,7 @@ const IconButtonFrame = styled(View, {
       hover: { backgroundColor: "$hover" },
       pressed: { backgroundColor: "$pressed" },
       rest: {},
-      toggled: { backgroundColor: "$accent" },
+      toggled: { backgroundColor: "$primary", borderColor: "$primary" },
     },
     withFocus: {
       true: { borderColor: "$focusRing", borderWidth: 2 },
@@ -90,10 +90,11 @@ export function IconButton({
   variant = "quiet",
 }: IconButtonProps) {
   const theme = useTheme();
+  const onDark = variant === "primary" || toggled === true;
   const color = getVariable(
     disabled
       ? theme.disabledForeground
-      : variant === "primary"
+      : onDark
         ? theme.primaryForeground
         : theme.foreground,
   );

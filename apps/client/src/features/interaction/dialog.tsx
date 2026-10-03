@@ -8,6 +8,7 @@ import {
   semanticLabelProps,
 } from "../../ui/atoms";
 import { ScopedModal as Modal } from "../../ui/molecules";
+import { elevation } from "../../ui/theme";
 
 /** A bounded reading surface, not a new conversation or execution target. */
 export function InteractionDialog({
@@ -21,7 +22,7 @@ export function InteractionDialog({
 }) {
   return (
     <Modal
-      {...semanticLabelProps("Recorded questions")}
+      {...semanticLabelProps("Questions")}
       animationType="none"
       onRequestClose={onClose}
       transparent
@@ -31,31 +32,33 @@ export function InteractionDialog({
         alignItems="center"
         backgroundColor="$overlayScrim"
         flex={1}
-        justifyContent="center"
-        padding="$space3"
+        padding="$space4"
+        paddingTop="$space12"
       >
         <View
           accessibilityViewIsModal
-          backgroundColor="$background"
+          backgroundColor="$card"
           borderColor="$border"
           borderRadius="$panel"
           borderWidth={1}
-          maxHeight="90%"
+          boxShadow={elevation.d3}
+          gap="$space3"
+          maxHeight="85%"
           maxWidth={760}
           minHeight={0}
+          padding="$space4"
           width="100%"
         >
           <View
             alignItems="center"
-            borderBottomColor="$border"
-            borderBottomWidth={1}
             flexDirection="row"
             justifyContent="space-between"
-            padding="$space3"
           >
-            <Heading level={2}>Recorded questions</Heading>
+            <Heading fontSize="$body" fontWeight="600" level={2}>
+              Questions
+            </Heading>
             <Button onPress={onClose} variant="ghost">
-              Close questions
+              Close
             </Button>
           </View>
           <ScrollSurface accessibilityLabel="Question records" flexShrink={1}>

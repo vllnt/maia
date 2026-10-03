@@ -13,57 +13,39 @@ const closeQuestions = (page: Page) =>
   Effect.gen(function* () {
     const close = page.getByRole("button", {
       exact: true,
-      name: "Close questions",
+      name: "Close",
     });
     if (yield* browser(() => close.isVisible())) {
       yield* browser(() => close.click());
       yield* browser(() =>
-        expect(
-          page.getByRole("dialog", { name: "Recorded questions" }),
-        ).toHaveCount(0),
+        expect(page.getByRole("dialog", { name: "Questions" })).toHaveCount(0),
       );
     }
   });
 const selectSession = (page: Page, sessionId = "session_notes") =>
   Effect.gen(function* () {
     yield* closeQuestions(page);
+    // A first visit loads the route; later ones stay in the app, so the
+    // question owner above the routes keeps its recovery records.
+    if (page.url().startsWith("http")) {
+      yield* browser(() => page.keyboard.press("ControlOrMeta+k"));
+      yield* browser(() => page.keyboard.type(sessionId));
+      yield* browser(() => page.keyboard.press("Enter"));
+      yield* browser(() =>
+        expect(page).toHaveURL(new RegExp(`/s/${sessionId}$`, "u")),
+      );
+    } else yield* browser(() => page.goto(`/s/${sessionId}`));
     yield* browser(() =>
-      page
-        .getByRole("button", { exact: true, name: "Browse Workspaces" })
-        .click(),
+      page.getByRole("button", { exact: true, name: "Questions" }).click(),
     );
     yield* browser(() =>
-      page
-        .getByRole("button", {
-          exact: true,
-          name: "Personal · container_personal",
-        })
-        .click(),
-    );
-    yield* browser(() =>
-      page
-        .getByRole("button", { exact: true, name: "Notes · project_notes" })
-        .click(),
-    );
-    yield* browser(() =>
-      page.getByRole("button", { exact: true, name: sessionId }).click(),
-    );
-    yield* browser(() =>
-      page
-        .getByRole("button", { exact: true, name: "Recorded questions" })
-        .click(),
-    );
-    yield* browser(() =>
-      expect(
-        page.getByRole("dialog", { name: "Recorded questions" }),
-      ).toBeVisible(),
+      expect(page.getByRole("dialog", { name: "Questions" })).toBeVisible(),
     );
   });
 const setup = (page: Page, mode: InteractionFixtureMode = "normal") =>
   Effect.gen(function* () {
     yield* installInteractionFixture(page, mode);
     yield* browser(() => page.setViewportSize({ height: 1400, width: 1440 }));
-    yield* browser(() => page.goto("/"));
     yield* selectSession(page);
   });
 const calls = (page: Page) =>
@@ -93,11 +75,7 @@ test("@desktop @desktop-webkit typed answers are literal, keyboard accessible an
       });
       yield* setup(page);
       yield* browser(() =>
-        expect(
-          page.getByText(
-            "Recorded only. This answer does not authorize any operation.",
-          ),
-        ).toHaveCount(2),
+        expect(page.getByText("Answers don’t approve actions.")).toHaveCount(1),
       );
       yield* browser(() =>
         page
@@ -106,13 +84,13 @@ test("@desktop @desktop-webkit typed answers are literal, keyboard accessible an
       );
       yield* browser(() =>
         page
-          .getByRole("button", { exact: true, name: "Record answer" })
+          .getByRole("button", { exact: true, name: "Answer" })
           .first()
           .click(),
       );
       yield* browser(() =>
         expect(
-          page.getByText("Recorded answer: Decisions only", { exact: true }),
+          page.getByText("Your answer: Decisions only", { exact: true }),
         ).toBeVisible(),
       );
       const literal = "<script>window.injected = true</script>\nLiteral answer";
@@ -124,13 +102,13 @@ test("@desktop @desktop-webkit typed answers are literal, keyboard accessible an
       yield* browser(() => field.press("Tab"));
       const record = page.getByRole("button", {
         exact: true,
-        name: "Record answer",
+        name: "Answer",
       });
       yield* browser(() => expect(record).toBeFocused());
       yield* browser(() => record.press("Enter"));
       yield* browser(() =>
         expect(
-          page.getByText(`Recorded answer: ${literal}`, { exact: true }),
+          page.getByText(`Your answer: ${literal}`, { exact: true }),
         ).toBeVisible(),
       );
       expect(
@@ -156,7 +134,7 @@ test("@desktop @desktop-webkit typed answers are literal, keyboard accessible an
       expect(errors).toEqual([]);
     }),
   ));
-test("@desktop @desktop-webkit lost acknowledgement survives target and drawer remount with the same command", ({
+test("@desktop @desktop-webkit lost acknowledgement survives a Session change and resize with the same command", ({
   page,
 }) =>
   Effect.runPromise(
@@ -172,7 +150,7 @@ test("@desktop @desktop-webkit lost acknowledgement survives target and drawer r
       );
       yield* browser(() =>
         page
-          .getByRole("button", { exact: true, name: "Record answer" })
+          .getByRole("button", { exact: true, name: "Answer" })
           .first()
           .click(),
       );
@@ -180,21 +158,19 @@ test("@desktop @desktop-webkit lost acknowledgement survives target and drawer r
         expect(
           page.getByRole("button", {
             exact: true,
-            name: "Retry original answer",
+            name: "Send again",
           }),
         ).toBeVisible(),
       );
       yield* selectSession(page, "session_other");
       yield* browser(() =>
-        expect(
-          page.getByText("No questions on this page.", { exact: true }),
-        ).toBeVisible(),
+        expect(page.getByText("No questions.", { exact: true })).toBeVisible(),
       );
       yield* browser(() =>
         expect(
           page.getByRole("button", {
             exact: true,
-            name: "Retry original answer",
+            name: "Send again",
           }),
         ).toHaveCount(0),
       );
@@ -202,14 +178,14 @@ test("@desktop @desktop-webkit lost acknowledgement survives target and drawer r
       yield* browser(() => page.setViewportSize({ height: 1000, width: 600 }));
       yield* browser(() =>
         expect(
-          page.getByRole("button", { exact: true, name: "Projects" }),
+          page.getByRole("button", { exact: true, name: "Questions" }),
         ).toBeVisible(),
       );
       yield* browser(() => page.setViewportSize({ height: 1400, width: 1440 }));
       yield* selectSession(page);
       const retry = page.getByRole("button", {
         exact: true,
-        name: "Retry original answer",
+        name: "Send again",
       });
       yield* browser(() => expect(retry).toBeVisible());
       expect(
@@ -220,7 +196,7 @@ test("@desktop @desktop-webkit lost acknowledgement survives target and drawer r
       yield* browser(() => retry.click());
       yield* browser(() =>
         expect(
-          page.getByText("Recorded answer: Progress updates", { exact: true }),
+          page.getByText("Your answer: Progress updates", { exact: true }),
         ).toBeVisible(),
       );
       const submitted = (yield* calls(page)).filter(
@@ -271,18 +247,20 @@ test("@desktop @desktop-webkit native deny after preparation releases the failed
       );
       yield* browser(() =>
         page
-          .getByRole("button", { exact: true, name: "Record answer" })
+          .getByRole("button", { exact: true, name: "Answer" })
           .first()
           .click(),
       );
       yield* browser(() =>
-        expect(page.getByText(/Interaction denied/u)).toBeVisible(),
+        expect(
+          page.getByText(/Couldn’t load questions \(denied\)/u),
+        ).toBeVisible(),
       );
       yield* browser(() =>
         expect(
           page.getByRole("button", {
             exact: true,
-            name: "Retry original answer",
+            name: "Send again",
           }),
         ).toHaveCount(0),
       );
@@ -297,13 +275,13 @@ test("@desktop @desktop-webkit native deny after preparation releases the failed
           .click(),
       );
       const record = page
-        .getByRole("button", { exact: true, name: "Record answer" })
+        .getByRole("button", { exact: true, name: "Answer" })
         .first();
       yield* browser(() => expect(record).toBeEnabled());
       yield* browser(() => record.click());
       yield* browser(() =>
         expect(
-          page.getByText("Recorded answer: Decisions only", { exact: true }),
+          page.getByText("Your answer: Decisions only", { exact: true }),
         ).toBeVisible(),
       );
       const submitted = (yield* calls(page)).filter(
@@ -337,20 +315,22 @@ test("@desktop @desktop-webkit native deny after preparation releases the failed
         );
         yield* browser(() =>
           page
-            .getByRole("button", { exact: true, name: "Record answer" })
+            .getByRole("button", { exact: true, name: "Answer" })
             .first()
             .click(),
         );
         yield* browser(() =>
           expect(
-            page.getByText(new RegExp(`Interaction ${error}`, "u")),
+            page.getByText(
+              new RegExp(`Couldn’t load questions \\(${error}\\)`, "u"),
+            ),
           ).toBeVisible(),
         );
         yield* browser(() =>
           expect(
             page.getByRole("button", {
               exact: true,
-              name: "Retry original answer",
+              name: "Send again",
             }),
           ).toHaveCount(0),
         );
@@ -360,9 +340,7 @@ test("@desktop @desktop-webkit native deny after preparation releases the failed
             .click(),
         );
         yield* browser(() =>
-          expect(
-            page.getByText(new RegExp(`Last Node state: ${status}`, "u")),
-          ).toBeVisible(),
+          expect(page.getByText(new RegExp(`^${status}$`, "iu"))).toBeVisible(),
         );
         yield* browser(() =>
           expect(
@@ -393,20 +371,14 @@ test("@desktop @desktop-webkit question dialog preserves local drafts and never 
       });
       yield* browser(() => field.fill("Retained local draft, not an answer."));
       yield* browser(() =>
-        page
-          .getByRole("button", { exact: true, name: "Close questions" })
-          .focus(),
+        page.getByRole("button", { exact: true, name: "Close" }).focus(),
       );
       yield* browser(() => page.keyboard.press("Escape"));
       yield* browser(() =>
-        expect(
-          page.getByRole("dialog", { name: "Recorded questions" }),
-        ).toHaveCount(0),
+        expect(page.getByRole("dialog", { name: "Questions" })).toHaveCount(0),
       );
       yield* browser(() =>
-        page
-          .getByRole("button", { exact: true, name: "Recorded questions" })
-          .click(),
+        page.getByRole("button", { exact: true, name: "Questions" }).click(),
       );
       yield* browser(() =>
         expect(field).toHaveValue("Retained local draft, not an answer."),
@@ -426,11 +398,13 @@ test("@desktop @desktop-webkit denied questions do not fall back to synthetic or
     Effect.gen(function* () {
       yield* setup(page, "denied");
       yield* browser(() =>
-        expect(page.getByText(/Interaction denied/u)).toBeVisible(),
+        expect(
+          page.getByText(/Couldn’t load questions \(denied\)/u),
+        ).toBeVisible(),
       );
       yield* browser(() =>
         expect(
-          page.getByRole("button", { exact: true, name: "Record answer" }),
+          page.getByRole("button", { exact: true, name: "Answer" }),
         ).toHaveCount(0),
       );
       expect(

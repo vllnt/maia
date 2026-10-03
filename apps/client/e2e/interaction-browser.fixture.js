@@ -130,24 +130,6 @@ const interactionFixtureRespond = (input) => {
     : Promise.resolve(response);
 };
 /** @param {string} method @param {FixtureParameters} input */
-const interactionFixturePresentation = (method, input) => {
-  if (!method.startsWith("presentation.")) return;
-  const project =
-    /** @type {import("./presentation-fixture").PresentationFixture} */ (
-      Reflect.get(globalThis, "__PRESENTATION_FIXTURE__")
-    );
-  return project(method, input, {
-    items:
-      method === "presentation.session-list.show"
-        ? [
-            interactionFixtureSession,
-            { ...interactionFixtureSession, id: "session_other" },
-          ]
-        : [interactionFixtureWorkspace],
-    projects: [interactionFixtureProject],
-  });
-};
-/** @param {string} method @param {FixtureParameters} input */
 const interactionFixturePortfolio = (method, input) => {
   switch (method) {
     case "container.list":
@@ -265,7 +247,6 @@ const interactionFixtureInvoke = (command, parameters) => {
     return interactionFixtureMutationReply(request);
   const result =
     interactionFixtureReads(method, input) ??
-    interactionFixturePresentation(method, input) ??
     interactionFixturePortfolio(method, input);
   return result === undefined
     ? interactionFixtureFailure("unavailable")

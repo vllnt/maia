@@ -26,7 +26,7 @@ void test("interaction features consume client-core, never native or execution a
         files.join("\n"),
         /@maiaos\/sdk|@tauri-apps|__TAURI|dangerouslySetInnerHTML|WebView|workspace\.select|session\.(?:start|create)|turn\.send|setTimeout|setInterval/u,
       );
-      assert.match(files[0] ?? "", /does not authorize any operation/u);
+      assert.match(files[1] ?? "", /Answers don’t approve actions/u);
       assert.match(files[4] ?? "", /interruptFiber\(fiber\)/u);
       const adapter = yield* source("../../platform/desktop/interaction.ts");
       assert.match(
@@ -36,22 +36,19 @@ void test("interaction features consume client-core, never native or execution a
       assert.match(adapter, /unavailableInteractionLayer/u);
     }),
   ));
-void test("the route owns recovery above scope reloads and responsive portfolio mounts", () =>
+void test("the layout owns recovery above every route, and the Session page keys its target", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const route = yield* source("../../app/index.tsx");
-      const portfolio = yield* source("../workspace/portfolio/browser.tsx");
+      const layout = yield* source("../../app/_layout.tsx");
+      const page = yield* source("../cockpit/pages/session-page.tsx");
       const owner = yield* source("owner.tsx");
       assert.match(
-        route,
-        /<InteractionOwnerProvider>\s*<WorkspaceScopeBoundary\s*\/>\s*<\/InteractionOwnerProvider>/u,
+        layout,
+        /<InteractionOwnerProvider>\s*<CockpitProvider>\s*<Slot \/>/u,
       );
       assert.match(owner, /useInteractionOwner\(\)/u);
-      assert.match(portfolio, /useOwnedInteractions\(\)/u);
-      assert.doesNotMatch(portfolio, /useInteractionOwner\(\)/u);
-      assert.match(
-        portfolio,
-        /key=\{JSON\.stringify\(visible\.page\.interactionTarget\)\}/u,
-      );
+      assert.match(page, /useOwnedInteractions\(\)/u);
+      assert.doesNotMatch(page, /useInteractionOwner\(\)/u);
+      assert.match(page, /<InteractionPanel\s+key=\{sessionId\}/u);
     }),
   ));

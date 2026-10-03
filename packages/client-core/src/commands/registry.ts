@@ -20,7 +20,11 @@ export type CommandId =
   | "help.toggle"
   | "launcher.open"
   | "list.filter"
+  | "nav.back"
+  | "nav.forward"
   | "overlay.close"
+  | "page.next"
+  | "page.previous"
   | "session.archive"
   | "session.bulkCreate"
   | "session.new"
@@ -28,9 +32,10 @@ export type CommandId =
   | "turn.interrupt"
   | "turn.wait"
   | "view.attention"
+  | "view.home"
+  | "view.nodes"
   | "view.onboarding"
-  | "view.portfolio"
-  | "work.toggleMaximized";
+  | "view.portfolio";
 
 export type CommandSection = "Compose" | "Create" | "Navigate" | "Session";
 
@@ -73,21 +78,21 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["mod+k"],
     id: "launcher.open",
     section: "Navigate",
-    title: "Open the launcher",
+    title: "Search",
   },
   {
     context: "list",
     defaultChords: ["?"],
     id: "help.toggle",
     section: "Navigate",
-    title: "Show keyboard shortcuts",
+    title: "Keyboard shortcuts",
   },
   {
     context: "overlay",
     defaultChords: ["escape"],
     id: "overlay.close",
     section: "Navigate",
-    title: "Close the open overlay",
+    title: "Close",
   },
   {
     context: "list",
@@ -115,42 +120,77 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["enter", "o"],
     id: "attention.open",
     section: "Navigate",
-    title: "Open the selected Session",
+    title: "Open",
   },
   {
     context: "list",
     defaultChords: ["1"],
-    id: "view.attention",
+    id: "view.home",
     section: "Navigate",
-    title: "Show Needs attention",
+    title: "Go to Home",
   },
   {
     context: "list",
     defaultChords: ["2"],
-    id: "view.portfolio",
+    id: "view.attention",
     section: "Navigate",
-    title: "Show all Sessions",
+    title: "Go to Needs attention",
   },
   {
     context: "list",
     defaultChords: ["3"],
+    id: "view.portfolio",
+    section: "Navigate",
+    title: "Go to Sessions",
+  },
+  {
+    context: "list",
+    defaultChords: ["4"],
+    id: "view.nodes",
+    section: "Navigate",
+    title: "Go to Nodes",
+  },
+  {
+    context: "list",
+    defaultChords: [],
     id: "view.onboarding",
     section: "Navigate",
-    title: "Get started: Node, accounts and import",
+    title: "Get started",
   },
   {
     context: "list",
     defaultChords: ["/"],
     id: "list.filter",
     section: "Navigate",
-    title: "Filter Sessions",
+    title: "Search Sessions",
   },
   {
     context: "global",
-    defaultChords: ["mod+\\"],
-    id: "work.toggleMaximized",
+    defaultChords: ["mod+["],
+    id: "nav.back",
     section: "Navigate",
-    title: "Maximize or restore the work panel",
+    title: "Back",
+  },
+  {
+    context: "global",
+    defaultChords: ["mod+]"],
+    id: "nav.forward",
+    section: "Navigate",
+    title: "Forward",
+  },
+  {
+    context: "list",
+    defaultChords: ["]"],
+    id: "page.next",
+    section: "Navigate",
+    title: "Next page",
+  },
+  {
+    context: "list",
+    defaultChords: ["["],
+    id: "page.previous",
+    section: "Navigate",
+    title: "Previous page",
   },
   {
     context: "list",
@@ -158,7 +198,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "session.stop",
     operation: "session.stop",
     section: "Session",
-    title: "Stop the selected Session",
+    title: "Stop Session",
   },
   {
     context: "list",
@@ -166,7 +206,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "session.archive",
     operation: "session.archive",
     section: "Session",
-    title: "Archive the selected Session",
+    title: "Archive Session",
   },
   {
     context: "list",
@@ -174,7 +214,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "turn.wait",
     operation: "turn.wait",
     section: "Session",
-    title: "Wait for the running turn",
+    title: "Wait for reply",
   },
   {
     context: "global",
@@ -182,7 +222,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "turn.interrupt",
     operation: "turn.interrupt",
     section: "Session",
-    title: "Interrupt the running turn",
+    title: "Interrupt reply",
   },
   {
     context: "list",
@@ -198,7 +238,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "session.bulkCreate",
     operation: "session.create",
     section: "Create",
-    title: "Create many Sessions from task lines",
+    title: "New Sessions from a list",
   },
   {
     context: "editor",
@@ -220,7 +260,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "composer.send",
     operation: "turn.send",
     section: "Compose",
-    title: "Send the message",
+    title: "Send",
   },
 ];
 

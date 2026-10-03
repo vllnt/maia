@@ -27,6 +27,7 @@ import {
   semanticLabelProps,
 } from "../../../ui/atoms";
 import { ViewHeader } from "../../../ui/molecules";
+import { ShellDock } from "../../shell";
 import { stateLabel, stateTone } from "../lists";
 import { ConfirmAction } from "../overlays";
 
@@ -55,17 +56,25 @@ function StateBadge({ state }: { readonly state?: SessionViewState }) {
 
 /** Title, Project, agent, model, account, turns, time and tokens. */
 function Summary({
+  level,
   projectName,
   state,
   summary,
 }: {
+  /** 2 under a page title, 3 under the detail's own heading. */
+  readonly level: 2 | 3;
   readonly projectName: string;
   readonly state?: SessionViewState;
   readonly summary: SessionSummary;
 }) {
   return (
     <View gap="$space1" role="group" {...semanticLabelProps("Summary")}>
-      <Heading color="$foreground" fontSize="$body" fontWeight="600" level={3}>
+      <Heading
+        color="$foreground"
+        fontSize="$body"
+        fontWeight="600"
+        level={level}
+      >
         {summary.title}
       </Heading>
       <Text color="$mutedForeground" fontSize="$control">
@@ -217,6 +226,8 @@ export function SessionDetail(props: Props) {
   } = useDetailView(props);
   const { available, conversation, summary } = useProjections(state);
   const known = state === undefined ? {} : { state };
+  // Under a page title the detail's own headings rank second.
+  const level = onBack === undefined ? 2 : 3;
   return (
     <View
       flex={1}
@@ -251,11 +262,19 @@ export function SessionDetail(props: Props) {
         }
         wide={wide}
       >
-        <Summary projectName={projectName} {...known} summary={summary} />
+        <Summary
+          level={level}
+          projectName={projectName}
+          {...known}
+          summary={summary}
+        />
         <SessionActions actions={actions} available={available} {...known} />
-        <ChangesPanel {...known} />
+        <ChangesPanel level={level} {...known} />
       </Body>
-      <Composer actions={actions} surfaceId={composerSurface} {...known} />
+      {/* In the shell's dock under a page frame, else in place. */}
+      <ShellDock>
+        <Composer actions={actions} surfaceId={composerSurface} {...known} />
+      </ShellDock>
       <InterruptConfirm
         onCancel={cancelInterrupt}
         onConfirm={interrupt}

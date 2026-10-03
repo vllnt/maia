@@ -17,9 +17,9 @@ import {
 } from "../../../ui/atoms";
 import { useErrorCopy } from "../../../ui/molecules";
 import type { ColorTokens } from "../../../ui/theme";
-import { WorkspaceFocusSwitcher } from "../../workspace/coordinator";
 import { projectVoiceDockStatus } from "../session";
 
+import { WorkspaceFocusSwitcher } from "./focus-switcher";
 import {
   ManagedSessionSelector,
   type useManagedSessionSelection,

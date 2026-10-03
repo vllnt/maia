@@ -78,8 +78,8 @@ void test("only an explicit unavailable authority degrades to proposal mode", ()
       }),
     ),
     {
-      detail:
-        "The Workspace context request timed out. Check Node availability, then try again. (timed_out; workspace.context.show)",
+      code: "timed_out; workspace.context.show",
+      detail: "Maia took too long to answer.",
       kind: "error",
     },
   );
