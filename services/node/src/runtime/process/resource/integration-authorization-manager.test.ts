@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { Effect, Ref } from "effect";
+import { Effect, Fiber, Ref } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -956,19 +957,22 @@ describe("codex integration authorization manager", () => {
   it("recovers started permits as failed after the host's grace where the kernel ends a crashed tree", async () => {
     const databasePath = await createDatabasePath();
     const { permitId } = seedPermit(databasePath, "started");
-    const started = Date.now();
-    await Effect.runPromise(
+    const observed = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          yield* createWrappedManager(databasePath, { graceMillis: 200 });
+          const recovery = yield* Effect.forkChild(
+            createWrappedManager(databasePath, { graceMillis: 8000 }),
+          );
+          yield* TestClock.adjust("7999 millis");
+          const early = readPermitTerminal(databasePath, permitId);
+          yield* TestClock.adjust("8 seconds");
+          yield* Fiber.join(recovery);
+          return { early, late: readPermitTerminal(databasePath, permitId) };
         }),
-      ),
+      ).pipe(Effect.provide(TestClock.layer())),
     );
-    expect(Date.now() - started).toBeGreaterThanOrEqual(200);
-    expect(readPermitTerminal(databasePath, permitId)).toEqual({
-      reason: "failed",
-      state: "terminal",
-    });
+    expect(observed.early.state).not.toBe("terminal");
+    expect(observed.late).toEqual({ reason: "failed", state: "terminal" });
     expect(readAuthorizationState(databasePath)).toBe("active");
   });
 
