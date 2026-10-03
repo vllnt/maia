@@ -48,8 +48,10 @@ const portLeaseRange = process.env.MAIA_PORT_RANGE;
  */
 const teardown: Runtime.Teardown = (exit, onExit) => {
   if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+    // runMain exits on a signal or a non-zero code; a closed Desktop parent
+    // pipe is neither, so leave the process explicitly.
     onExit(0);
-    return;
+    process.exit(0);
   }
   Runtime.defaultTeardown(exit, onExit);
 };
