@@ -89,6 +89,8 @@ export type CodexExecutorDependencies = {
   ) => Effect.Effect<readonly number[]>;
   readonly maiaVersion: string;
   readonly manager: ProcessResourceManagerService;
+  /** The Node's platform; `process.platform` when omitted. */
+  readonly platform?: NodeJS.Platform;
   readonly readConnection: (
     connectionId: string,
   ) => Effect.Effect<Connection, NodeRuntimeError>;
