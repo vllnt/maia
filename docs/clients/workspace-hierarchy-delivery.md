@@ -50,10 +50,11 @@ Acceptance stories live in [portfolio stories](./portfolio-user-stories.md) and
   500 rows: a row is a Project, or a Workspace with none. A Workspace a page
   cuts continues first on the next page, so a client merges entries by
   container ID. One indexed query serves a page (a range scan of `containers`
-  and `projects_container_sequence`, stopped at `limit + 1` rows); the cursor
-  is signed per actor and snapshot of Workspaces, Projects and repositories,
-  so any of them changing between pages fails with `storage_conflict`
-  ([decision](../decisions.md#d-109)).
+  and `projects_container_sequence`, stopped at `limit + 1` rows), next to
+  aggregate reads for the cursor snapshot; the cursor is signed per actor and
+  snapshot of Workspaces, Projects and repositories, so any of them changing
+  between pages fails with `storage_conflict` and the Desktop cockpit restarts
+  its read up to twice ([decision](../decisions.md#d-109)).
 - `project.register` and `session.create` stay wire-compatible. Registration
   creates its own container (`container_` plus the Project ID suffix) in the same
   transaction, through the shared Project insertion path.

@@ -2824,9 +2824,11 @@ coordinator`, and the Node admits the coordinator tool operations and
   with its Projects and each Workspace's Project count, in pages of up to 500
   rows (a row is a Project, or a Workspace with none); a Workspace a page cuts
   continues first on the next page. Each Project carries its ID, name,
-  revision and, when it has one, the root path of its first repository. The
-  Node serves a page with one indexed query and signs the cursor per actor and
-  snapshot of Workspaces, Projects and repositories. The read is exposed to
+  revision and, when it has one, the root path of its first repository, so a
+  person or a coordinator can tell which checkout a Project is (the CLI prints
+  it; the Desktop index ignores it). The Node serves a page with one indexed
+  query, plus aggregate reads for the cursor snapshot, and signs the cursor
+  per actor and snapshot of Workspaces, Projects and repositories. The read is exposed to
   the CLI (`maia container index list`), the reviewed Desktop renderer and the
   external coordinator as a read-only tool. The Desktop cockpit loads its
   Workspace and Project index through it instead of `container.list` plus one
@@ -2840,11 +2842,13 @@ coordinator`, and the Node admits the coordinator tool operations and
   Workspace); a page bounded by Workspaces only (unbounded Projects per page);
   cursors that survive changes between pages (a page could skip a Project
   added to an earlier Workspace).
-- **Consequences:** this is the first read that returns a repository root
-  path; `project.show` still omits it. The coordinator allowlist grows to 41
+- **Consequences:** this is the first read that returns a registered
+  Project's repository root path (`discovery.sessions.list` already returns
+  discovered ones); `project.show` still omits it. The coordinator allowlist grows to 41
   tools and the Desktop allowlist to 73 operations. A change to any
   Workspace, Project or repository between two pages fails the next page with
-  `storage_conflict`, and the client reloads. `container.list` and
+  `storage_conflict`; the Desktop cockpit restarts the index read up to twice,
+  then reports the error. `container.list` and
   `container.show` stay for the CLI, the presentation reads and the
   client-core portfolio module. A Node with 64 or more running Sessions still
   shows an unnamed partial notice because of the separate `session.observe`
