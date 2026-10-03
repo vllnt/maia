@@ -1,4 +1,5 @@
 import type { SessionCreateParameters } from "@maiaos/protocol";
+import type { ExecutionWorktreeOperation } from "@maiaos/protocol/execution-candidate";
 import { Effect, FileSystem } from "effect";
 
 import {
@@ -58,6 +59,31 @@ const worktreeNotCreated = (failure: string | undefined): NodeRuntimeError =>
         `The coding Session worktree was not created: ${failure}.`,
       );
 
+/**
+ * The worktree owner reconciles an unknown worktree outcome (of an earlier
+ * attempt of this command, or of this one) at once: an exact worktree at the
+ * base commit completes it, an absent one fails it. The command ID fixes the
+ * operation, so the person never reconciles it by hand.
+ */
+const reconcileUnknown = (
+  input: SessionWorktreeServiceInput,
+  operation: ExecutionWorktreeOperation,
+  commandId: string,
+): Effect.Effect<ExecutionWorktreeOperation, NodeRuntimeError> =>
+  operation.state === "outcome_unknown"
+    ? input.worktrees
+        .reconcile({
+          commandId: derivedCommandId(
+            "command_worktree_reconcile",
+            commandId,
+            operation.revision,
+          ),
+          expectedOperationRevision: operation.revision,
+          operationId: operation.id,
+        })
+        .pipe(Effect.map((reconciled) => reconciled.operation))
+    : Effect.succeed(operation);
+
 /** A new worktree Workspace through the existing worktree owner. */
 const createWorktreeWorkspace = Effect.fn("SessionWorktree.createWorkspace")(
   function* (
@@ -73,7 +99,12 @@ const createWorktreeWorkspace = Effect.fn("SessionWorktree.createWorkspace")(
       projectId: source.projectId,
       repositoryId: source.repositoryId,
     });
-    const { operation, workspace } = created;
+    const { workspace } = created;
+    const operation = yield* reconcileUnknown(
+      input,
+      created.operation,
+      request.commandId,
+    );
     if (operation.state === "succeeded") return workspace.id;
     return yield* Effect.fail(
       worktreeNotCreated(

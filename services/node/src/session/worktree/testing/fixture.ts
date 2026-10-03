@@ -10,6 +10,8 @@ import { Effect, FileSystem, Layer } from "effect";
 import { makeExecutionWorktreeGitAdapter } from "../../../execution/index.js";
 import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
 import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/index.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { ProcessResourceLaunchRequest } from "../../../runtime/process/resource/contract/index.js";
 import {
   makeTestProcessResourceManager,
   ProcessResourceManager,
@@ -23,6 +25,10 @@ import { makeSessionWorktreeService } from "../service.js";
 import { makeSessionWorktreeSetupRunner } from "../setup.js";
 
 const execFile = promisify(execFileCallback);
+
+type TestProcessAdmission = (
+  request: ProcessResourceLaunchRequest,
+) => Effect.Effect<ProcessResourceLaunchRequest, NodeRuntimeError>;
 
 export const actorId = "actor_local_user";
 
@@ -216,13 +222,19 @@ const makeService = (input: {
  * unadmitted, as a Node without that authority does.
  */
 export const makeCodingFixture = async (input: {
+  /** Admits, or fails, each process launch: a fault injected at a real boundary. */
+  readonly admitRequest?: TestProcessAdmission;
   readonly committed: RepositoryFiles;
   readonly ignored?: RepositoryFiles;
   readonly root: string;
   readonly setup?: boolean;
 }) => {
   const { head, repository } = await makeRepository(input);
-  const { manager } = makeTestProcessResourceManager();
+  const { manager } = makeTestProcessResourceManager(
+    input.admitRequest === undefined
+      ? undefined
+      : { admitRequest: input.admitRequest },
+  );
   const [inspector, database] = await Promise.all([
     makeInspector(manager),
     acquireDatabase(input.root),
