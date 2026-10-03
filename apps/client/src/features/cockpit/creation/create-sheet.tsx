@@ -270,6 +270,7 @@ type CreateSheetProps = {
   readonly targets: readonly [CreationTarget, ...CreationTarget[]];
 };
 
+/** A rule under the scrolling settings marks where they continue. */
 export function CreateSheet({
   initialNodeId,
   initialProjectId,
@@ -308,7 +309,11 @@ export function CreateSheet({
       <Text color="$foreground" fontSize="$body" fontWeight="600">
         {title}
       </Text>
-      <ScrollSurface accessibilityLabel="Session settings">
+      <ScrollSurface
+        accessibilityLabel="Session settings"
+        borderBottomColor="$border"
+        borderBottomWidth={1}
+      >
         <View gap="$space3">
           <NodeAvailability available={available} />
           {editing ? (

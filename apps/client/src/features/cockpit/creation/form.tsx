@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   acceptsModel,
@@ -12,7 +12,12 @@ import {
 } from "@maiaos/client-core/cockpit";
 import { Text, View } from "@tamagui/core";
 
-import { Button, InputField, semanticLabelProps } from "../../../ui/atoms";
+import {
+  Button,
+  InputField,
+  type InputFieldHandle,
+  semanticLabelProps,
+} from "../../../ui/atoms";
 
 import type { CreationChoices } from "./use-creation";
 
@@ -70,6 +75,12 @@ function ProjectPicker({
   readonly projectId?: string;
 }) {
   const [filter, setFilter] = useState("");
+  const search = useRef<InputFieldHandle>(null);
+  const unchosen = useRef(projectId === undefined);
+  // A sheet without a Project opens on its search, not on its scroll area.
+  useEffect(() => {
+    if (unchosen.current) search.current?.focus();
+  }, []);
   const matches = useMemo(() => {
     const text = filter.trim().toLowerCase();
     return [...index.projects.values()]
@@ -85,6 +96,7 @@ function ProjectPicker({
       <Label>{`Project${chosen === undefined ? "" : `: ${chosen.name}`}`}</Label>
       <InputField
         {...semanticLabelProps("Find a Project")}
+        inputRef={search}
         onChangeText={setFilter}
         placeholder="Find a Project"
         value={filter}
