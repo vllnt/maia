@@ -16,7 +16,10 @@ export {
   CodexSessionChannel,
   codexTurnBudget,
 } from "./session-channel.js";
-export { codexSessionEnvironment } from "./session-launch.js";
+export {
+  CODEX_WORKER_PROMPT_ARGUMENTS,
+  codexSessionEnvironment,
+} from "./session-launch.js";
 export { requireSupportedCodexVersion } from "./session-protocol.js";
 export { runCodexHandshake } from "./transport/index.js";
 export { codexUsageFromResponses } from "./usage/index.js";

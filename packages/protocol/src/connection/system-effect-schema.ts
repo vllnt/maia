@@ -83,11 +83,26 @@ export const detectedExecutorEffectSchema = Schema.Struct({
   endpoint: Schema.optional(endpointEffectSchema),
   executableApproved: Schema.Boolean,
   executor: connectionExecutorEffectSchema,
+  /**
+   * For Codex, from `codex debug prompt-input` in a temporary home: `ok` when
+   * Maia's worker keys drop the Skills list and multi-agent text, `failed`
+   * when they no longer do or Codex rejects them, `inconclusive` when the
+   * control render lacks them.
+   */
+  workerPrompt: Schema.optional(
+    Schema.Literals(["failed", "inconclusive", "ok"]),
+  ),
 }).check(
   Schema.makeFilter(
     (value) =>
       (value.auth === "custom-endpoint") === (value.endpoint !== undefined),
     { expected: "an endpoint exactly for a custom-endpoint CLI" },
+  ),
+  Schema.makeFilter(
+    (value) =>
+      value.workerPrompt === undefined ||
+      (value.executor === "codex-cli" && value.binary.found),
+    { expected: "a worker prompt check for an installed Codex CLI" },
   ),
 );
 

@@ -12,6 +12,7 @@ import {
 import { Effect, Layer } from "effect";
 import { describe, expect } from "vitest";
 
+import { CODEX_WORKER_PROMPT_ARGUMENTS } from "../../harness/codex/index.js";
 import { InstalledHarnessScanner } from "../../harness/installed/index.js";
 import {
   executeIntegrationAuthorizationRequest,
@@ -114,6 +115,7 @@ const openSetup = (
       integration: (request, commandId) =>
         executeIntegrationAuthorizationRequest(application, request, commandId),
       vendorCli: yield* makeVendorCliService({
+        codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
         environment: {
           ["HOME"]: fakes.home,
           ["PATH"]: `${fakes.bin}:/usr/bin:/bin`,

@@ -11,6 +11,13 @@ import { Effect } from "effect";
  */
 export type FakeState = "hang" | "signed-in" | "signed-out";
 
+/**
+ * How a fake `codex debug prompt-input` treats Maia's worker keys: drops the
+ * Skills list and multi-agent text, ignores the keys, rejects them, or
+ * renders nothing either way.
+ */
+export type FakePrompt = "blank" | "honors" | "ignores" | "rejects";
+
 export type VendorFakes = {
   readonly bin: string;
   readonly home: string;
@@ -28,8 +35,41 @@ const codexStatus = (state: FakeState): string =>
     ? "printf 'Logged in using ChatGPT\\n' >&2; exit 0"
     : "printf 'Not logged in\\n' >&2; exit 1";
 
+/** The control render lists the Skills in `$CODEX_HOME/skills`, as Codex does. */
+const FULL_RENDER = [
+  `  printf '%s\\n' '<skills_instructions>' '<multi_agent_role>'`,
+  `  ls "$CODEX_HOME/skills"; exit 0`,
+];
+
+/** Lines run for the worker render alone, the one carrying Maia's keys. */
+const worker = (lines: readonly string[]) => [
+  `  case "$*" in *skills.include_instructions=false*)`,
+  ...lines.map((line) => `  ${line}`),
+  "  esac",
+];
+
+const promptRender = (prompt: FakePrompt, record: string): string[] => {
+  const body: Record<FakePrompt, readonly string[]> = {
+    blank: ["  printf '[]\\n'; exit 0"],
+    honors: [...worker(["printf '[]\\n'; exit 0;;"]), ...FULL_RENDER],
+    ignores: FULL_RENDER,
+    rejects: [
+      ...worker(["printf 'unknown key\\n' >&2; exit 1;;"]),
+      ...FULL_RENDER,
+    ],
+  };
+  return [
+    `if [ "$1 $2" = "debug prompt-input" ]; then`,
+    `  env > '${record}.prompt.'"$(basename "$HOME")"'.env'`,
+    `  printf '%s\\n' "$PWD" > '${record}.prompt.'"$(basename "$HOME")"'.cwd'`,
+    ...body[prompt],
+    "fi",
+  ];
+};
+
 const script = (input: {
   readonly name: "claude" | "codex";
+  readonly prompt: FakePrompt;
   readonly records: string;
   readonly state: FakeState;
   readonly version: string;
@@ -46,6 +86,7 @@ const script = (input: {
     `env > '${record}.'"$1"'.env'`,
     `printf '%s\\n' "$*" >> '${record}.arguments'`,
     `if [ "$1" = "--version" ]; then printf '%s\\n' '${input.version}'; exit 0; fi`,
+    ...(input.name === "codex" ? promptRender(input.prompt, record) : []),
     `if [ "$*" = ${statusArguments} ]; then`,
     input.state === "hang"
       ? `  printf '%s\\n' "$$" > '${record}.pid'; sleep 30; exit 0`
@@ -58,6 +99,8 @@ const script = (input: {
 
 export type FakeOptions = {
   readonly directory?: string;
+  /** For Codex; `honors` when absent. */
+  readonly prompt?: FakePrompt;
   readonly state: FakeState;
   readonly version?: string;
 };
@@ -75,6 +118,7 @@ export const writeFake = (
       path,
       script({
         name,
+        prompt: options.prompt ?? "honors",
         records: fakes.records,
         state: options.state,
         version:

@@ -71,6 +71,7 @@ import {
 } from "../harness/claude/index.js";
 import {
   authorizedCodexExecutable,
+  CODEX_WORKER_PROMPT_ARGUMENTS,
   type CodexRuntimeProbeService,
   makeCodexExecutorRuntime,
   makeCodexRuntimeProbeServiceForManager,
@@ -1358,12 +1359,14 @@ const acquireRemoteNodes = (base: LocalPrerequisites) =>
 
 /**
  * Reads the installed Claude Code and Codex CLIs for `connection.detect` and
- * `maia setup`: their own `--version` and status commands, run with the
+ * `maia setup`: their own `--version` and status commands, and Codex's prompt
+ * render with and without the worker's prompt keys, run with the
  * Node's PATH and a Session's inherited variables, outside the process
  * resource manager like ssh, each bounded by a short timeout.
  */
 const acquireVendorCli = (input: RuntimeInput, base: LocalPrerequisites) =>
   makeVendorCliService({
+    codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
     environment: executorBase(input, base).environment,
   }).pipe(Effect.provide(remotePlatformLayer));
 

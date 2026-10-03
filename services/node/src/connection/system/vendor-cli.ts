@@ -17,6 +17,13 @@ import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { parseHarnessSearchPath } from "../../harness/installed/index.js";
 
 import {
+  judgeWorkerPrompt,
+  PROMPT_INPUT_ARGUMENTS,
+  SENTINEL_SKILL,
+  SENTINEL_SKILL_NAME,
+  type WorkerPromptCheck,
+} from "./codex-prompt.js";
+import {
   type EndpointReading,
   parseClaudeStatus,
   parseCodexStatus,
@@ -29,7 +36,7 @@ import {
 /** What the Node sees of one installed CLI, before Maia's own records join it. */
 export type VendorCliProbe = Pick<
   DetectedExecutor,
-  "accountKind" | "auth" | "binary" | "endpoint"
+  "accountKind" | "auth" | "binary" | "endpoint" | "workerPrompt"
 >;
 
 export type VendorCliService = {
@@ -49,6 +56,8 @@ export type VendorCliService = {
 };
 
 export type VendorCliInput = {
+  /** The `-c` overrides every Codex worker launches with to cut its prompt (D-105). */
+  readonly codexWorkerPromptArguments: readonly string[];
   /** The Node's own environment; the CLI gets `HOME`, `LANG`, `LC_ALL`, `PATH` and `USER` from it. */
   readonly environment: Readonly<Record<string, string | undefined>>;
   /** Per command; the default keeps a whole detect under the Node API deadline. */
@@ -113,6 +122,7 @@ const usualDirectories = (home: string | undefined): readonly string[] => [
 ];
 
 type Context = {
+  readonly codexWorkerPromptArguments: readonly string[];
   readonly environment: Readonly<Record<string, string>>;
   readonly fileSystem: FileSystem.FileSystem;
   readonly home?: string;
@@ -259,16 +269,84 @@ const versionOf = (version: Option.Option<Run>) =>
     { onNone: () => ({}), onSome: (value) => ({ version: value }) },
   );
 
+/**
+ * One render in its own temporary home holding the sentinel Skill and nothing
+ * else: no user configuration, Skills or sign-in, and the home folder of the
+ * person running the Node is never read or written.
+ */
+const renderPrompt = (
+  context: Context,
+  path: string,
+  render: { readonly home: string; readonly overrides: readonly string[] },
+) =>
+  Effect.gen(function* () {
+    const { home, overrides } = render;
+    const codexHome = join(home, ".codex");
+    const skill = join(codexHome, "skills", SENTINEL_SKILL_NAME);
+    yield* context.fileSystem.makeDirectory(skill, { recursive: true });
+    yield* context.fileSystem.writeFileString(
+      join(skill, "SKILL.md"),
+      SENTINEL_SKILL,
+    );
+    const isolated: Context = {
+      ...context,
+      environment: {
+        ...context.environment,
+        ["CODEX_HOME"]: codexHome,
+        ["HOME"]: home,
+      },
+      home,
+    };
+    return yield* run(isolated, path, [
+      ...PROMPT_INPUT_ARGUMENTS,
+      ...overrides,
+    ]);
+  });
+
+/**
+ * Whether Codex still honours the keys that cut a worker's prompt: a control
+ * render without them and a worker render with them, side by side.
+ */
+const checkWorkerPrompt = (
+  context: Context,
+  path: string,
+): Effect.Effect<WorkerPromptCheck> =>
+  Effect.gen(function* () {
+    const root = yield* context.fileSystem.makeTempDirectoryScoped({
+      prefix: "maia-codex-prompt-",
+    });
+    const [control, worker] = yield* Effect.all(
+      [
+        renderPrompt(context, path, {
+          home: join(root, "control"),
+          overrides: [],
+        }),
+        renderPrompt(context, path, {
+          home: join(root, "worker"),
+          overrides: context.codexWorkerPromptArguments,
+        }),
+      ],
+      { concurrency: "unbounded" },
+    );
+    return judgeWorkerPrompt(control, worker);
+  }).pipe(
+    Effect.scoped,
+    Effect.orElseSucceed((): WorkerPromptCheck => "inconclusive"),
+  );
+
 const probeBinary = Effect.fn("VendorCli.probeBinary")(function* (
   context: Context,
   vendor: Vendor,
   found: { readonly onNodePath: boolean; readonly path: string },
 ) {
-  const [version, status, endpoint] = yield* Effect.all(
+  const [version, status, endpoint, workerPrompt] = yield* Effect.all(
     [
       run(context, found.path, ["--version"]),
       run(context, found.path, vendor.status),
       readEndpoint(context, vendor),
+      vendor.command === "codex"
+        ? Effect.map(checkWorkerPrompt(context, found.path), Option.some)
+        : Effect.succeedNone,
     ],
     { concurrency: "unbounded" },
   );
@@ -279,6 +357,10 @@ const probeBinary = Effect.fn("VendorCli.probeBinary")(function* (
   return {
     ...signInWith(signIn, endpoint),
     binary: { found: true, ...found, ...versionOf(version) },
+    ...Option.match(workerPrompt, {
+      onNone: () => ({}),
+      onSome: (value) => ({ workerPrompt: value }),
+    }),
   } satisfies VendorCliProbe;
 });
 
@@ -354,6 +436,7 @@ export const makeVendorCliService = (
   Effect.gen(function* () {
     const home = input.environment.HOME;
     const context: Context = {
+      codexWorkerPromptArguments: input.codexWorkerPromptArguments,
       environment: inheritedEnvironment(input.environment),
       fileSystem: yield* FileSystem.FileSystem,
       ...(home === undefined || home === "" ? {} : { home }),

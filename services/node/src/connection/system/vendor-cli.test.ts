@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { access, readdir, readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -9,7 +9,10 @@ import { it } from "@effect/vitest";
 import { Duration, Effect, Layer, Option, Schedule } from "effect";
 import { describe, expect } from "vitest";
 
+import { CODEX_WORKER_PROMPT_ARGUMENTS } from "../../harness/codex/index.js";
+
 import {
+  type FakePrompt,
   type VendorFakes,
   vendorFakes,
   writeFake,
@@ -48,6 +51,7 @@ const detector = (
   options: { readonly path?: string; readonly timeout?: Duration.Input } = {},
 ) =>
   makeVendorCliService({
+    codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
     environment: nodeEnvironment(fakes, options.path),
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
   }).pipe(Effect.provide(platform));
@@ -283,6 +287,72 @@ describe("installed vendor CLI detection", () => {
       expect(yield* cli.sha256(join(fakes.bin, "absent"))).toEqual(
         Option.none(),
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "renders Codex's prompt in temporary homes with and without the worker keys",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        yield* writeFake(fakes, "codex", { state: "signed-in" });
+        const codex = yield* (yield* detector(fakes)).detect("codex-cli");
+        expect(codex.workerPrompt).toBe("ok");
+        const renders = (yield* recorded(fakes, "codex.arguments"))
+          .trim()
+          .split("\n")
+          .filter((line) => line.startsWith("debug prompt-input"))
+          .toSorted();
+        expect(renders).toEqual([
+          "debug prompt-input",
+          `debug prompt-input ${CODEX_WORKER_PROMPT_ARGUMENTS.join(" ")}`,
+        ]);
+        const homes = yield* Effect.forEach(["control", "worker"], (home) =>
+          Effect.gen(function* () {
+            const text = yield* recorded(fakes, `codex.prompt.${home}.env`);
+            const variables = new Map(
+              text
+                .split("\n")
+                .filter((line) => line.includes("="))
+                .map((line) => [
+                  line.slice(0, line.indexOf("=")),
+                  line.slice(line.indexOf("=") + 1),
+                ]),
+            );
+            const homePath = variables.get("HOME") ?? "";
+            expect(homePath.endsWith(`/${home}`)).toBe(true);
+            expect(homePath.startsWith(fakes.home)).toBe(false);
+            expect(variables.get("CODEX_HOME")).toBe(join(homePath, ".codex"));
+            expect(
+              (yield* recorded(fakes, `codex.prompt.${home}.cwd`)).trim(),
+            ).toMatch(new RegExp(`/${home}$`, "u"));
+            expect(text).not.toMatch(/ambient/u);
+            return homePath;
+          }),
+        );
+        const removed = yield* Effect.promise(() =>
+          access(dirname(homes[0] ?? "")).then(
+            () => false,
+            () => true,
+          ),
+        );
+        expect(removed).toBe(true);
+        expect(
+          (yield* (yield* detector(fakes)).detect("claude-code")).workerPrompt,
+        ).toBeUndefined();
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.each<readonly [FakePrompt, string]>([
+    ["ignores", "failed"],
+    ["rejects", "failed"],
+    ["blank", "inconclusive"],
+  ])("reads a Codex that %s the worker keys as %s", ([prompt, expected]) =>
+    Effect.gen(function* () {
+      const fakes = yield* vendorFakes;
+      yield* writeFake(fakes, "codex", { prompt, state: "signed-in" });
+      const codex = yield* (yield* detector(fakes)).detect("codex-cli");
+      expect(codex.workerPrompt).toBe(expected);
     }).pipe(Effect.scoped),
   );
 });
