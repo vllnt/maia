@@ -46,6 +46,7 @@ function AnswerControls({ answer, disabled, item, onChange, onSubmit }: Props) {
           value={answer.value}
         />
       ) : undefined}
+      {/* A selection takes one to eight options, so each is a toggle. */}
       {item.kind === "selection" && answer.kind === "selection"
         ? item.options.map((option) => (
             <Button
@@ -56,11 +57,7 @@ function AnswerControls({ answer, disabled, item, onChange, onSubmit }: Props) {
                 onChange(toggleOption(answer, option.optionId));
               }}
               pressed={answer.optionIds.includes(option.optionId)}
-              variant={
-                answer.optionIds.includes(option.optionId)
-                  ? "primary"
-                  : "secondary"
-              }
+              variant="secondary"
             >
               {option.label}
             </Button>

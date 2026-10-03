@@ -39,7 +39,13 @@ const ButtonFrame = styled(View, {
   name: "MaiaButton",
   variants: {
     size: {
-      /** 32 px where a pointer aims; a 44 px touch target on phones and tablets. */
+      /**
+       * 32 px on the desktop layout, where a pointer aims. Below the
+       * desktop breakpoint the theme's `mobile` media, the client's one
+       * responsive source (no platform reports touch), grows it to the
+       * 44 px touch target. The media entry comes last so it wins on native,
+       * where styles resolve in order.
+       */
       compact: {
         $mobile: { minHeight: "$controlDefault" },
         gap: "$space1",
@@ -172,6 +178,8 @@ export function Button({
             hovered,
             kind: KINDS[variant],
             pressed,
+            // A filled button already reads as on; quiet and surface ones tint.
+            toggled: toggled === true && KINDS[variant] !== "filled",
           })}
           withFocus={focused}
         >
