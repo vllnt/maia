@@ -982,6 +982,44 @@ describe("Codex turns Maia fails while Codex still runs them", () => {
     30_000,
   );
 
+  effectIt.effect(
+    "lets a person's interrupt during the stop window wait only for its rest",
+    () =>
+      Effect.gen(function* () {
+        const { dependencies, harness } = yield* Effect.promise(() =>
+          setup("deaf-auth"),
+        );
+        const conversation = yield* openCodexConversation({
+          activation: activation(harness.root),
+          dependencies,
+        });
+        const run = yield* conversation.prompt({
+          message: "work",
+          requestId: "codex.turn.deaf-person",
+          turnId: "turn_01",
+        });
+        const declared = yield* Effect.forkChild(failureOf(run));
+        yield* untilReceived(harness.log, "turn/interrupt");
+        yield* TestClock.adjust("5 seconds");
+        const person = yield* Effect.forkChild(
+          (run.interrupt ?? Effect.void).pipe(Effect.andThen(failureOf(run))),
+        );
+        yield* Effect.promise(() =>
+          expect
+            .poll(async () => {
+              const methods = await receivedMethods(harness.log);
+              return methods.filter((method) => method === "turn/interrupt");
+            })
+            .toHaveLength(3),
+        );
+        yield* TestClock.adjust("5 seconds");
+
+        expect((yield* Fiber.join(declared)).code).toBe("deadline_exceeded");
+        expect((yield* Fiber.join(person)).code).toBe("deadline_exceeded");
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
   it("keeps the outcome unknown when Codex dies instead of confirming the stop", async () => {
     const { value } = await withConversation("dying-auth", (conversation) =>
       conversation

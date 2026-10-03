@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 
 import type { Connection } from "@maiaos/protocol";
 import {
+  Clock,
   Deferred,
   Duration,
   Effect,
@@ -244,6 +245,8 @@ type TurnState = {
   retried: boolean;
   /** Done at the first retry after progress: a retry window starts. */
   retrying: Deferred.Deferred<void>;
+  /** When the stop window ends, from the first wait on Codex's stop. */
+  stopUntil?: number;
   turnId?: string;
 };
 
@@ -600,6 +603,16 @@ const endTurn = (
   }).pipe(Effect.andThen(context.requests.clear));
 
 /**
+ * The rest of the one stop window: a person's interrupt while Maia already
+ * waits on Codex's stop never starts a second, full window.
+ */
+const stopWindowLeft = (state: TurnState) =>
+  Effect.map(Clock.currentTimeMillis, (now) => {
+    state.stopUntil ??= now + Duration.toMillis(STOP_WINDOW);
+    return Duration.millis(Math.max(0, state.stopUntil - now));
+  });
+
+/**
  * After Maia failed a turn Codex still runs, Codex has the stop window to
  * confirm it stopped: then the failure is definite, or a turn Codex finished
  * after all completed. Without that, its outcome stays unknown.
@@ -610,9 +623,10 @@ const stopDeclared = (
   failure: FailureDetail,
 ): Effect.Effect<ConversationSettlement, NodeRuntimeError> =>
   interrupt.pipe(
-    Effect.andThen(
+    Effect.andThen(stopWindowLeft(turn.state)),
+    Effect.flatMap((left) =>
       Deferred.await(turn.deferreds.settled).pipe(
-        Effect.timeoutOption(STOP_WINDOW),
+        Effect.timeoutOption(left),
         Effect.result,
       ),
     ),
