@@ -27,5 +27,5 @@ void test("a toggle adds a missing choice and removes a present one", () => {
 });
 
 void test("an account the Node has not read yet says what is unknown", () => {
-  assert.equal(signInLabel.unchecked.text, "Sign-in not checked yet");
+  assert.equal(signInLabel.unchecked.text, "Not checked yet");
 });

@@ -58,7 +58,7 @@ function FilterChips({
               onFilter(option);
             }}
             pressed={on}
-            variant={on ? "primary" : "ghost"}
+            variant={on ? "primary" : "secondary"}
           >
             {option === "all" ? "All" : GROUP_TITLES[option]}
           </Button>
