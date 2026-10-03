@@ -19,7 +19,12 @@ const DEFAULT_METRIC_WINDOW = "5 seconds";
 const DEFAULT_SINK_TIMEOUT = "1 second";
 const MAX_ARRAY_ITEMS = 64;
 const MAX_BUFFER_BYTES = 1024 * 1024;
-const MAX_BUFFER_RECORDS = 256;
+/**
+ * The byte bound caps memory; this caps records per flush window. One coding
+ * Session create emits about 120 spans, and a burst of parallel creates
+ * overflowed 256 records.
+ */
+const MAX_BUFFER_RECORDS = 1024;
 const MAX_OBJECT_ENTRIES = 64;
 const MAX_RECORD_BYTES = 64 * 1024;
 const MAX_STRING_LENGTH = 4096;
