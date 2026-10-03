@@ -186,9 +186,9 @@ test("@desktop the task dock dictates at the caret and sends through New Session
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-task-dictated.png` });
   await send.click();
   const sheet = page.getByRole("dialog", { name: "New Session" });
-  await expect(
-    sheet.getByRole("textbox", { name: "First message (optional)" }),
-  ).toHaveValue("Fix the login bug.");
+  await expect(sheet.getByRole("textbox", { name: "Task" })).toHaveValue(
+    "Fix the login bug.",
+  );
   expect(errors).toEqual([]);
 });
 
@@ -327,9 +327,7 @@ test("@desktop the Session composer sends dictated text only after the final tra
   await expect(composer).toHaveValue("Ship the fix");
   expect(await nodeMethods(page)).not.toContain("turn.send");
   await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(
-    detail.getByText("Sent. The Node queued the turn."),
-  ).toBeVisible();
+  await expect(detail.getByText("Sent.", { exact: true })).toBeVisible();
   const recorded = await nodeCalls(page);
   const sends = recorded.filter((call) => call.method === "turn.send");
   expect(sends).toHaveLength(1);

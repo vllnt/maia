@@ -469,7 +469,7 @@ void test("dictation recognizes on device, keeps no audio and compiles no file i
 
 void test("the dictation adapter fails closed outside the Desktop host", () => {
   const adapter = readRepositorySource(
-    "apps/client/src/platform/desktop/dictation.ts",
+    "apps/client/src/platform/desktop/dictation/dictation.ts",
   );
   assertTauriAdapters([adapter]);
   assert.match(adapter, /: unavailableDictationEngine/u);
