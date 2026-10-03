@@ -107,9 +107,13 @@ const statusOf = (
   });
 };
 
+/** The last characters of a Session ID, enough to tell two Sessions apart. */
+const shortId = (sessionId: string): string => `…${sessionId.slice(-4)}`;
+
 /**
- * A Session reads as its Project; the quiet line names its executor and
- * the status the lists show, and a search still matches its exact ID.
+ * A Session reads as its Project; the quiet line names it by a short ID,
+ * its executor and the status the lists show, so two Sessions of one
+ * Project read apart. A search still matches its exact ID.
  */
 const sessionResults = (
   index: PortfolioIndex,
@@ -123,7 +127,7 @@ const sessionResults = (
     )
     .map((session) => ({
       detail: [
-        "Session",
+        `Session ${shortId(session.id)}`,
         ...(session.executor === undefined
           ? []
           : [

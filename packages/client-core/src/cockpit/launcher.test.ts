@@ -111,6 +111,11 @@ void test("a Session reads the status the lists show: attention first, then a fi
       ).map((result) => result.detail);
       assert.match(details[0] ?? "", / · Stalled$/u);
       assert.doesNotMatch(details[1] ?? "", /Stalled/u);
+      // Two Sessions of one Project read apart by a short ID.
+      assert.deepEqual(
+        details.map((detail) => detail.split(" · ")[0]),
+        ["Session …_1_0", "Session …_1_1"],
+      );
       assert.equal(
         sessionStatusLabel({
           health: "idle",
