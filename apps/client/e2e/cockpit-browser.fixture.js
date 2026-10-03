@@ -8,7 +8,7 @@
 /** @typedef {Record<string, unknown>} CockpitParameters */
 /** @typedef {{ messageId: string, payload: { method: string, parameters: CockpitParameters } }} CockpitEnvelope */
 /** @typedef {{ fixture?: Partial<CockpitConfig>, host: string, name: string, state: string, unreachable?: string }} CockpitRemote */
-/** @typedef {{ connections: number, exposed: string[], failEvery: number, maxConcurrent: number, projectsPerWorkspace: number, prompted: string[], remotes?: CockpitRemote[], sessionsPerProject: number, turnsPerSession: number, workspaces: number }} CockpitConfig */
+/** @typedef {{ connections: number, exposed: string[], failEvery: number, maxConcurrent: number, projectsPerWorkspace: number, prompted: string[], remotes?: CockpitRemote[], restedSessions?: string[], sessionsPerProject: number, turnsPerSession: number, workspaces: number }} CockpitConfig */
 /** @typedef {{ attach: (parameters: never) => void, callbacks: Map<number, (message: unknown) => void>, answer: (envelope: CockpitEnvelope) => unknown, record: { declineNextSheet: boolean, sheets: string[] }, status: (envelope: CockpitEnvelope) => unknown }} CockpitNode */
 /** @typedef {{ baseRef: string, baseRevision: string, branch: string, setup: string, state: string }} CockpitWorktree */
 /** @typedef {{ createdAt: string, executor: { connectionId: string, kind: string }, id: string, projectId: string, revision: string, schemaVersion: number, state: string, updatedAt: string, workspaceId: string, workspaceRevision: string, worktree?: CockpitWorktree }} CockpitSession */
@@ -689,13 +689,20 @@
     return attention === undefined ? {} : { attention };
   };
   /** @param {CockpitSession} session */
+  const healthOf = (session) => {
+    if (session.id === stalledId()) return "stalled";
+    return (config.restedSessions ?? []).includes(session.id)
+      ? "idle"
+      : "working";
+  };
+  /** @param {CockpitSession} session */
   const runtimeOf = (session) => ({
     activity: {
       declinedRequests: 0,
       eventCount: 3,
       idleMilliseconds: session.id === stalledId() ? 400_000 : 1000,
     },
-    health: session.id === stalledId() ? "stalled" : "working",
+    health: healthOf(session),
     runtime: session.executor.kind,
     runtimeThreadId: `thread_${session.id}`,
     startedAt: at,

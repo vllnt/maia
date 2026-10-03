@@ -28,6 +28,8 @@ export type CockpitFixture = {
   readonly maxConcurrent: number;
   readonly projectsPerWorkspace: number;
   readonly remotes?: readonly RemoteFixture[];
+  /** Running Sessions whose turn finished: their live runtime is idle with no turn. */
+  readonly restedSessions?: readonly string[];
   readonly sessionsPerProject: number;
   readonly turnsPerSession: number;
   readonly workspaces: number;
