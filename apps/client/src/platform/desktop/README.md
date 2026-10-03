@@ -31,13 +31,14 @@ case. This transport grants no mutation authority;
 `sessionAvailability` remains `unavailable`, so final relay dispatch stays
 disabled while Maia Node omits its external Pi adapter.
 
-`observation.ts` subscribes to the Node's `observe.events` stream
-through the native `observation_subscribe` relay. The renderer builds the
-subscribe message without a credential, validates every relayed frame with the
-protocol schema and its correlation id, and turns committed events and
-snapshots into `NodeChanges` signals; a terminal frame ends the subscription
-and a relay loss fails it, so watchers resubscribe. Frames are change signals,
-never UI patches or resource data.
+`observation.ts` adapts the native `observation_subscribe` relay to the
+SDK's stream relay, and the SDK's `watchNodeChanges` does the rest: it builds
+the subscribe message without a credential, validates every relayed frame with
+the protocol schema and its correlation id, turns committed events and
+snapshots into `NodeChanges` signals, and resumes from the last cursor after a
+terminal frame or a relay loss. An invalid frame or a refused subscription
+fails the watch, so watchers resubscribe. Frames are change signals, never UI
+patches or resource data.
 
 `interaction.ts` adds the mounted record-only question candidate through
 client-core and the same public SDK transport. Its native projection admits only
