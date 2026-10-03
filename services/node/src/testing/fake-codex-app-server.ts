@@ -1,0 +1,91 @@
+/**
+ * A module that emulates the subset of `codex app-server` Maia drives. Run it
+ * with Node as `driver.mjs <log> <mode>`: it logs each request to `<log>`,
+ * its launch to `<log>.launch` and every launch to `<log>.launches`; `mode`
+ * selects a scenario such as `mcp-worker`.
+ */
+export const FAKE_CODEX_APP_SERVER_SOURCE = `
+import { appendFileSync, writeFileSync } from "node:fs";
+const [log, mode, ...argv] = process.argv.slice(2);
+writeFileSync(log + ".launch", JSON.stringify({ argv, cwd: process.cwd(), env: { CODEX_HOME: process.env.CODEX_HOME ?? null, TMPDIR: process.env.TMPDIR ?? null, ...(process.env.MAIA_PORTS === undefined ? {} : { MAIA_PORTS: process.env.MAIA_PORTS }), ...(process.env.PORT === undefined ? {} : { PORT: process.env.PORT }) } }));
+appendFileSync(log + ".launches", JSON.stringify({ argv, env: Object.keys(process.env).sort(), credential: process.env.MAIA_SESSION_CREDENTIAL ?? null, origin: process.env.MAIA_NODE_ORIGIN ?? null }) + "\\n");
+const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
+let buffer = "";
+let turns = 0;
+const turnId = () => mode === "stale" ? "turn_" + turns : "turn_native";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  const lines = buffer.split("\\n");
+  buffer = lines.pop() ?? "";
+  for (const line of lines) {
+    const message = JSON.parse(line);
+    appendFileSync(log, line + "\\n");
+    const complete = () => {
+      send({ method: "item/agentMessage/delta", params: { delta: "partial" } });
+      send({ method: "item/completed", params: { item: { id: "item_1", text: "final answer", type: "agentMessage" } } });
+      send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "completed" } } });
+    };
+    if (message.id === "server_1") {
+      complete();
+    } else if (message.method === "initialize") {
+      const version = mode === "old" ? "0.147.0" : "0.153.4";
+      send({ id: message.id, result: { codexHome: "/private/codex", platformFamily: "unix", platformOs: "macos", userAgent: "maia_node/" + version + " (test)" } });
+    } else if (message.method === "account/read") {
+      send({ id: message.id, result: mode === "signed-out" ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", planType: "pro" }, requiresOpenaiAuth: true } });
+    } else if (message.method === "mcpServerStatus/list") {
+      send({ id: message.id, result: { data: mode === "mcp-collision" ? [{ name: "maia_worker" }] : mode.startsWith("mcp") ? [{ name: "railway" }, { name: "odd.name" }] : [], nextCursor: null } });
+    } else if (message.method === "thread/start" || message.method === "thread/resume") {
+      send({ id: message.id, result: { thread: { id: message.params.threadId ?? "thread_01" } } });
+      if (mode === "mcp-worker") send({ method: "mcpServer/startupStatus/updated", params: { name: "maia_worker", status: "ready" } });
+      if (mode === "mcp-leak") send({ method: "mcpServer/startupStatus/updated", params: { name: "railway", status: "starting" } });
+    } else if (message.method === "turn/start") {
+      turns += 1;
+      send({ id: message.id, result: { turn: { id: turnId(), status: "inProgress" } } });
+      if (mode === "approval") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: {} });
+      const ids = { threadId: "thread_01", turnId: "turn_native" };
+      if (mode === "ask-command") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: { ...ids, command: "touch /tmp/outside", cwd: "/work", itemId: "call_1", reason: "Writes outside the worktree.", startedAtMs: 1 } });
+      if (mode === "ask-patch") {
+        send({ method: "item/started", params: { ...ids, item: { changes: [{ diff: "first note\\n", kind: { type: "add" }, path: "/work/notes.txt" }], id: "call_patch", status: "inProgress", type: "fileChange" } } });
+        send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, itemId: "call_patch", startedAtMs: 1 } });
+      }
+      if (mode === "ask-unseen-patch") send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, itemId: "call_unseen", startedAtMs: 1 } });
+      if (mode === "ask-question") send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [{ header: "Database", id: "db", options: [{ description: "", label: "Postgres" }, { description: "", label: "SQLite" }], question: "Which one?" }] } });
+      const fail = (error, willRetry, id = turnId()) => send({ method: "error", params: { error, threadId: "thread_01", turnId: id, willRetry } });
+      const refusedRetry = { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } }, message: "Reconnecting... 1/5" };
+      const lostRetry = { codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" };
+      if (mode === "unauthorized") {
+        const refused = { codexErrorInfo: "other", message: "unexpected status 401 Unauthorized: Incorrect API key provided: sk-test-1234" };
+        fail(refused, false);
+        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: refused, id: "turn_native", status: "failed" } } });
+      } else if (mode === "auth-retry" || mode === "deaf-auth" || mode === "dying-auth" || (mode === "stale" && turns === 1)) {
+        fail(refusedRetry, true);
+      } else if (mode === "stale-401-text") {
+        fail({ codexErrorInfo: "other", message: "Reconnecting... request 401 of 500" }, true);
+        complete();
+      } else if (mode === "stale") {
+        fail(refusedRetry, true, "turn_1");
+        send({ method: "item/completed", params: { item: { id: "item_old", text: "stale answer", type: "agentMessage" }, threadId: "thread_01", turnId: "turn_1" } });
+        complete();
+      } else if (mode === "retry-ask") {
+        fail(lostRetry, true);
+        send({ id: "server_1", method: "item/commandExecution/requestApproval", params: { ...ids, command: "touch /tmp/outside", cwd: "/work", itemId: "call_1", reason: "Writes outside the worktree.", startedAtMs: 1 } });
+      } else if (mode === "reconnect") {
+        fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, true);
+        fail({ codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, true);
+      } else if (mode === "limit") {
+        send({ method: "error", params: { error: { codexErrorInfo: "usageLimitExceeded", message: "limit" }, threadId: "thread_01", turnId: "turn_native", willRetry: false } });
+        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "failed" } } });
+      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask") {
+        complete();
+      }
+    } else if (message.method === "turn/interrupt") {
+      if (mode === "dying-auth") process.exit(1);
+      send({ id: message.id, result: {} });
+      if (mode !== "deaf-auth") send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "interrupted" } } });
+    } else if (message.method === "account/rateLimits/read") {
+      send({ id: message.id, result: { rateLimits: { primary: { resetsAt: 1791046697, usedPercent: 100, windowDurationMins: 10080 }, secondary: null } } });
+    }
+  }
+});
+`;

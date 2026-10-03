@@ -1,5 +1,8 @@
+import { join } from "node:path";
+
 import { it } from "@effect/vitest";
 import {
+  type Connection,
   projectListResultSchema,
   sessionListResultSchema,
   turnWaitResultSchema,
@@ -8,15 +11,22 @@ import {
 import { Clock, Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
+import type { MakeExecutorRuntimes } from "../application/index.js";
+import { makeCodexExecutorRuntime } from "../harness/codex/index.js";
+import { WORKER_MCP_SERVER } from "../harness/worker-mcp/index.js";
+import { makeTestProcessResourceManager } from "../runtime/process/resource/index.js";
+
 import {
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
 } from "./built-interaction.js";
+import { FAKE_CODEX_APP_SERVER_SOURCE } from "./fake-codex-app-server.js";
 import { setUpAsPerson, startFakeExecutorNode } from "./fake-executor-node.js";
 import {
   FAKE_EXECUTOR_SLOW_MARKER,
   fakeExecutorAnswer,
+  makeFakeExecutorRuntimes,
 } from "./fake-executors.js";
 
 type TaskItem = {
@@ -203,4 +213,132 @@ it.live.skipIf(
       );
     }).pipe(Effect.provide(interactionTestPlatform)),
   60_000,
+);
+
+const connection = (connectionId: string, root: string): Connection => ({
+  configRoot: { kind: "maia-managed", path: join(root, "account") },
+  connectionId,
+  createdAt: "2026-10-03T00:00:00.000Z",
+  executor: "codex-cli",
+  limitedUntil: JSON.parse("null") as null,
+  maxConcurrentSessions: 2,
+  name: "codex-1",
+  revision: "1",
+  schemaVersion: "maia.connection/v1",
+  state: "enabled",
+  updatedAt: "2026-10-03T00:00:00.000Z",
+});
+
+/**
+ * The Node's Codex runtime over the fake app-server, with `path` as the
+ * PATH the Node inherited; Claude Code stays the fake executor.
+ */
+const codexOnPath =
+  (root: string, path: string): MakeExecutorRuntimes =>
+  (admission) =>
+    Effect.gen(function* () {
+      const codex = yield* makeCodexExecutorRuntime(
+        {
+          environment: { ...process.env, ["PATH"]: path },
+          maiaVersion: "0.0.0",
+          manager: makeTestProcessResourceManager().manager,
+          readConnection: (connectionId) =>
+            Effect.succeed(connection(connectionId, root)),
+          recordLimit: () => Effect.void,
+          resolveExecutable: () =>
+            Effect.succeed({
+              executable: process.execPath,
+              prefixArguments: [
+                join(root, "codex.mjs"),
+                join(root, "codex.log"),
+                "mcp-worker",
+              ],
+            }),
+          sessionCredential: () =>
+            Effect.succeed({
+              ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
+              ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+            }),
+        },
+        { admission },
+      );
+      const fakes = yield* makeFakeExecutorRuntimes(admission);
+      return (kind) => (kind === "codex-cli" ? codex : fakes(kind));
+    });
+
+it.live.skipIf(
+  process.platform !== "linux" &&
+    !(process.platform === "darwin" && process.arch === "arm64"),
+)(
+  "a coding Session starts its worker MCP when the Node PATH names missing directories and a dangling node",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-path-",
+      });
+      yield* fs.writeFileString(
+        join(root, "codex.mjs"),
+        FAKE_CODEX_APP_SERVER_SOURCE,
+      );
+      const bin = join(root, "bin");
+      const owner = join(root, "owner-bin");
+      yield* fs.makeDirectory(bin);
+      yield* fs.makeDirectory(owner);
+      yield* fs.writeFileString(join(bin, "maia"), "#!/bin/sh\nexit 0\n", {
+        mode: 0o700,
+      });
+      // The owner's PATH from the smoke run: a stale node link and macOS
+      // login entries that do not exist on this machine.
+      yield* fs.symlink(join(root, "removed", "node"), join(owner, "node"));
+      const path = [
+        "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin",
+        "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin",
+        "/pkg/env/global/bin",
+        owner,
+        bin,
+        "/usr/bin",
+        "/bin",
+      ].join(":");
+      yield* startFakeExecutorNode(root, codexOnPath(root, path));
+      yield* setUpAsPerson(root);
+      const { workspaceId } = yield* projectAndWorkspace(root);
+      const created = (yield* cli(root, [
+        "session",
+        "create",
+        workspaceId,
+        "--executor",
+        "codex-cli",
+        "--base",
+        "main",
+      ])) as {
+        readonly receipt: { readonly aggregateRevision: string };
+        readonly sessionId: string;
+      };
+      const started = (yield* cli(root, [
+        "session",
+        "start",
+        created.sessionId,
+        "--expected-revision",
+        created.receipt.aggregateRevision,
+        "--wait",
+      ])) as { readonly state: string };
+      expect(started.state).toBe("running");
+      const launches = (yield* fs.readFileString(
+        join(root, "codex.log.launches"),
+      ))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { readonly argv: string[] });
+      const config = launches
+        .at(-1)
+        ?.argv.find((argument) =>
+          argument.startsWith(`mcp_servers.${WORKER_MCP_SERVER}=`),
+        );
+      expect(config).toContain(
+        `${JSON.stringify(join(yield* fs.realPath(bin), "maia"))},"mcp","--worker"]`,
+      );
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  90_000,
 );

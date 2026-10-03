@@ -5,6 +5,7 @@ import { Deferred, Effect, Fiber, FileSystem } from "effect";
 import { constVoid } from "effect/Function";
 
 import {
+  type MakeExecutorRuntimes,
   type RunDesktopNodeOptions,
   runDesktopNodeWithExecutors,
 } from "../application/index.js";
@@ -111,23 +112,24 @@ const readinessIo = (ready: Deferred.Deferred<true>) => {
   };
 };
 
-/** A whole Node in this process whose vendor executors are the fakes. */
-export const startFakeExecutorNode = (root: string) =>
+/** A whole Node in this process whose vendor executors are the fakes, or `executors`. */
+export const startFakeExecutorNode = (
+  root: string,
+  executors: MakeExecutorRuntimes = makeFakeExecutorRuntimes,
+) =>
   Effect.gen(function* () {
     const host = yield* processHostOptions;
     yield* withTestMode(host.environment);
     const ready = yield* Deferred.make<true>();
+    const options = {
+      ...host.options,
+      io: readinessIo(ready),
+      profile: interactionTestProfile,
+      runtimeRootOverride: root,
+      version: "0.0.0-coordinator-test",
+    };
     const node = yield* Effect.acquireRelease(
-      runDesktopNodeWithExecutors(
-        {
-          ...host.options,
-          io: readinessIo(ready),
-          profile: interactionTestProfile,
-          runtimeRootOverride: root,
-          version: "0.0.0-coordinator-test",
-        },
-        makeFakeExecutorRuntimes,
-      ).pipe(Effect.forkChild),
+      Effect.forkChild(runDesktopNodeWithExecutors(options, executors)),
       Fiber.interrupt,
     );
     yield* Deferred.await(ready).pipe(
