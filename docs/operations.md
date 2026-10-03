@@ -196,8 +196,9 @@ them.
   directory `versions/<version>-<sha12>/` is content-addressed and holds the
   bundle, the linux-x64 process host, the `@maiaos/agent` managed-worker
   package under `node_modules/` (the Node checks it against its embedded
-  identity at start), the `maia` CLI that worker MCP launches as `bin/maia`
-  ([D-112](./decisions.md#d-112); the plan shows its path and digest) and
+  identity at start), the `maia` CLI bundle `maia.mjs` with `bin/maia`, the
+  launcher worker MCP finds, which runs it on the release's runtime
+  ([D-112](./decisions.md#d-112); the plan shows its path and digest), and
   `SHA256SUMS`; the runtime is
   `runtime/node-<sha12>/bin/node`. The unit is
   `~/.config/systemd/user/maia-node-<profile>.service` (one root per profile
@@ -215,8 +216,8 @@ them.
   `versions`, `runtime`, `profiles` or `run` directory stops every step. It
   uploads only what the host lacks; the host checks each file's SHA-256 before moving it into
   place, re-checks the whole directory against the plan's `SHA256SUMS` and
-  runs `node maia-node.mjs --json version` and, from `/`, `node bin/maia
---json version` (both must report the release version), recording the release in the
+  runs `node maia-node.mjs --json version` and, from `/`, `bin/maia --json
+version` (both must report the release version), recording the release in the
   manifest before it moves anything into place. It then writes the launcher, unit and
   manifest (which keeps listing what pruning will drop until pruning removes
   it), reloads systemd only when the unit changed, restarts the unit
@@ -241,7 +242,7 @@ them.
   script's Node.js interpreter gets the same check. "Pinned" means the
   install records each path and digest (the plan shows them) and puts the
   directories on the unit's PATH, which holds the release's `bin/` (its
-  `maia` alone) first, then those directories, the release's runtime and
+  `maia` launcher alone) first, then those directories, the release's runtime and
   `/usr/local/bin:/usr/bin:/bin`; the Node does not
   re-verify the digests when it launches a worker. An executor that fails a
   check, or whose name an earlier directory shadows, is unavailable with the

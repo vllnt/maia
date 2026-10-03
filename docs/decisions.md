@@ -3018,37 +3018,45 @@ worktree add`) has no default yet.
 
 - **Decision:** amends [D-080](#d-080) and [D-095](#d-095). The remote
   install stages the `@maiaos/cli` bundle (`maia.mjs`, staged beside
-  `maia-node.mjs`) as `versions/<release>/bin/maia`, mode 0700, in the
-  content-addressed release, so its digest is part of the release ID,
-  `SHA256SUMS` and every re-verification. The unit's PATH lists that `bin/`
-  first, then the pinned executor directories, the runtime and the system
-  directories; rollback rebuilds the PATH for the release it returns to and
-  never carries the other release's `bin/` over. Before the release goes into
-  place, the pinned runtime runs `bin/maia --json version` from `/`, and the
+  `maia-node.mjs`) in the content-addressed release, so its digest is part of
+  the release ID, `SHA256SUMS` and every re-verification, and writes
+  `versions/<release>/bin/maia` (0700), a fixed `/bin/sh` launcher that runs
+  that bundle on the release's runtime by absolute path. The unit's PATH
+  lists that `bin/` first, then the pinned executor directories, the runtime
+  and the system directories; rollback rebuilds the PATH for the release it
+  returns to and never carries the other release's `bin/` over. Before the
+  unit points at the release, `bin/maia --json version` runs from `/`, and the
   install fails unless it reports the release version. The plan names the
-  CLI's path and digest (`cli`), and `maia node install` prints them. Worker
-  MCP is unchanged: it finds that `maia` through its D-104 PATH checks.
+  launcher's path and the bundle's digest (`cli`), and `maia node install`
+  prints them. Worker MCP is unchanged: it finds that `maia` through its D-104
+  PATH checks.
 - **Why:** the remote install staged no CLI and the unit's PATH held none, so
   every remote coding Session failed `Worker MCP found no maia on the Node's
 PATH` until a person installed one by hand. Shipping it in the release
   pairs the Node with the CLI built from the same source, and upgrade,
-  rollback, pruning and uninstall handle it with no new step.
-- **Rejected:** worker MCP launching a CLI found beside the Node bundle
+  rollback, pruning and uninstall handle it with no new step. The CLI accepts
+  only its pinned Node.js version, and a pinned executor's directory ahead of
+  the runtime can hold another `node` (on the dogfood host `~/.local/bin/node`
+  is v26), so the launcher never looks `node` up on PATH.
+- **Rejected:** the bundle itself as `bin/maia`: its `env node` shebang
+  takes the first `node` on PATH; moving the runtime ahead of the executor
+  directories, which would run executors on an interpreter they were not
+  pinned with; worker MCP launching a CLI found beside the Node bundle
   instead of on PATH: a second resolution path in a security-sensitive
   launch, and local Nodes, installed by npm, have no such neighbour; a
   `maia-node mcp --worker` command, which would put a client inside the Node;
   installing the CLI into `~/.local/bin`, which is outside the root Maia owns
-  and lists, survives uninstall and is group-writable on Ubuntu; a link to the
-  `.mjs` file, which every install script would have to special-case. Node.js
-  24 runs the extensionless file as ES module by syntax detection, and the
-  version check fails the install if it ever does not.
+  and lists, survives uninstall and is group-writable on Ubuntu.
 - **Consequences:** a stage without `maia.mjs` fails with
   `artifacts_invalid` and names the file to stage; the release ID changes
   when the CLI does, so a CLI-only change is a new release (about 0.35 MiB
   more to upload). A `maia` the user installed elsewhere on the host no
-  longer matters to the remote Node. Rolling back to a release installed
-  before this change leaves its `bin/` absent, so worker MCP fails as it did
-  then. Local Nodes still use the CLI the person installed on their PATH.
+  longer matters to the remote Node. As for pinned executors, the Node does
+  not re-verify the launcher or bundle digests when a worker starts; the
+  owner-only release directory keeps other users out. Rolling back to a
+  release installed before this change leaves its `bin/` absent, so worker
+  MCP fails as it did then. Local Nodes still use the CLI the person
+  installed on their PATH.
 - **Links:** [remote install](./operations.md#remote-node-install),
   [launch details](./maia-node/harness-configuration.md#worker-mcp-at-launch),
   [D-104](#d-104).
