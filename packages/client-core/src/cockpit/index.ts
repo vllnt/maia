@@ -79,7 +79,11 @@ export type {
   OverviewInput,
   OverviewRow,
 } from "./overview.js";
-export { OVERVIEW_PREVIEW_ROWS, projectOverview } from "./overview.js";
+export {
+  isWorking,
+  OVERVIEW_PREVIEW_ROWS,
+  projectOverview,
+} from "./overview.js";
 export type {
   IndexedProject,
   IndexedWorkspace,
@@ -87,6 +91,7 @@ export type {
   PortfolioLimits,
 } from "./portfolio-index.js";
 export {
+  applyAttention,
   applySessions,
   DEFAULT_PORTFOLIO_LIMITS,
   emptyPortfolioIndex,

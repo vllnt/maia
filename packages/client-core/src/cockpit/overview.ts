@@ -36,17 +36,29 @@ export type CockpitOverview = {
   readonly total: number;
 };
 
+const MOVING: ReadonlySet<SessionState> = new Set([
+  "running",
+  "starting",
+  "stopping",
+]);
+
 /**
- * The Session states each resting group lists. Attention states
- * (`waiting-approval`, `failed`, `interrupted`, `recovering`) and a stalled
- * runtime place a Session in the attention group instead.
+ * Whether a Session is doing work now: starting or stopping, or running
+ * that is not idle. A running Session whose live runtime is idle with no
+ * turn has finished its work and rests, as the Node's runtime says.
  */
-export const OVERVIEW_GROUP_STATES: Readonly<
-  Record<Exclude<OverviewGroupId, "attention">, readonly SessionState[]>
-> = {
-  active: ["starting", "running", "stopping"],
-  settled: ["idle", "stopped"],
-};
+export const isWorking = (row: PortfolioRow): boolean =>
+  MOVING.has(row.state) &&
+  !(row.state === "running" && row.health === "idle" && !row.turnRunning);
+
+/**
+ * Which resting group a Session the Node does not flag belongs to: what is
+ * working, else what rests (idle, stopped, finished or between states).
+ */
+const restingGroup = (
+  row: PortfolioRow,
+): Exclude<OverviewGroupId, "attention"> =>
+  isWorking(row) ? "active" : "settled";
 
 /**
  * Rows each overview group shows before its "All" link; the link lists the
@@ -102,9 +114,7 @@ export const projectOverview = ({
     groupOf(
       id,
       rows.filter(
-        (row) =>
-          !flagged.has(row.sessionId) &&
-          OVERVIEW_GROUP_STATES[id].includes(row.state),
+        (row) => !flagged.has(row.sessionId) && restingGroup(row) === id,
       ),
       previewRows,
     );

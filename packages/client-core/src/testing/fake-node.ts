@@ -413,25 +413,59 @@ const showContainer = (state: State, parameters: Parameters) => {
   };
 };
 
-const listSessions = (state: State, parameters: Parameters) => ({
-  ...page(
+/** The Node's attention rule, as the fake Node reports it. */
+const attentionOf = (state: State, sessionId: string) => {
+  const session = state.sessions.get(sessionId);
+  if (session?.state === "failed") return "failed";
+  if (session?.state === "waiting-approval") return "approval_pending";
+  return state.observe.get(sessionId)?.health === "stalled"
+    ? "stalled"
+    : undefined;
+};
+
+/** `session.list`: one Project's Sessions, or the whole Node's. */
+const listSessions = (state: State, parameters: Parameters) => {
+  const listed = page(
     [...state.sessions.values()].filter(
-      (session) => session.projectId === parameters.projectId,
+      (session) =>
+        parameters.projectId === undefined ||
+        session.projectId === parameters.projectId,
     ),
     parameters,
-  ),
-  method: "session.list",
-});
+  );
+  return {
+    ...listed,
+    attention: listed.items.flatMap((session) => {
+      const attention = attentionOf(state, session.id);
+      return attention === undefined
+        ? []
+        : [{ attention, sessionId: session.id }];
+    }),
+    method: "session.list",
+  };
+};
 
-const observeSessions = (state: State) => ({
-  items: [...state.observe].map(([sessionId, runtime]) => ({
-    runtime,
-    sessionId,
-  })),
-  method: "session.observe",
-  observedAt: at,
-  stallAfterSeconds: 180,
-});
+/** `session.observe`: the live runtimes, or the Sessions it names. */
+const observeSessions = (state: State, parameters: Parameters) => {
+  const named = parameters.sessionIds;
+  const ids = Array.isArray(named)
+    ? named.filter((id): id is string => typeof id === "string")
+    : [...state.observe.keys()];
+  return {
+    items: ids.map((sessionId) => {
+      const runtime = state.observe.get(sessionId);
+      const attention = attentionOf(state, sessionId);
+      return {
+        ...(attention === undefined ? {} : { attention }),
+        ...(runtime === undefined ? {} : { runtime }),
+        sessionId,
+      };
+    }),
+    method: "session.observe",
+    observedAt: at,
+    stallAfterSeconds: 180,
+  };
+};
 
 type Handler = (state: State, parameters: Parameters) => unknown;
 

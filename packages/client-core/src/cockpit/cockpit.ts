@@ -26,6 +26,7 @@ import {
   read,
 } from "./client.js";
 import {
+  applyAttention,
   applySessions,
   DEFAULT_PORTFOLIO_LIMITS,
   emptyPortfolioIndex,
@@ -90,6 +91,8 @@ export type Cockpit = {
 
 /** Observation cap of `session.observe` without IDs (protocol policy). */
 const OBSERVE_CAP = 64;
+/** Most Session IDs one `session.observe` names (protocol policy). */
+const OBSERVE_IDS = 32;
 const BUSY_OBSERVE_EVERY = Duration.seconds(2);
 const IDLE_OBSERVE_EVERY = Duration.seconds(10);
 const COALESCE_WITHIN = Duration.millis(150);
@@ -113,7 +116,10 @@ const publish = (ref: Ref, change: (state: CockpitState) => CockpitState) =>
     const next = change(state);
     return {
       ...next,
-      attention: deriveAttention(next.index.sessions.values(), next.runtimes),
+      attention: deriveAttention(
+        next.index.sessions.values(),
+        next.index.attention,
+      ),
       version: state.version + 1,
     };
   });
@@ -141,6 +147,7 @@ const observeOnce = (deps: CockpitDependencies, ref: Ref) =>
     Effect.flatMap((result) =>
       publish(ref, (state) => ({
         ...state,
+        index: applyAttention(state.index, result.items),
         observedAt: result.observedAt,
         runtimeCoverage:
           result.items.length >= OBSERVE_CAP ? "partial" : "complete",
@@ -211,6 +218,34 @@ const needsReload = (batch: readonly NodeChange[]): boolean =>
       ),
   );
 
+/**
+ * The Node's attention value of the Sessions a change touched; a Session
+ * without a live runtime has no other source until the next index load.
+ */
+const observeAttention = (
+  deps: CockpitDependencies,
+  ref: Ref,
+  ids: readonly string[],
+) =>
+  Effect.forEach(
+    Array.from({ length: Math.ceil(ids.length / OBSERVE_IDS) }, (_, chunk) =>
+      ids.slice(chunk * OBSERVE_IDS, (chunk + 1) * OBSERVE_IDS),
+    ),
+    (sessionIds) =>
+      read("session.observe", (options) =>
+        deps.client.observeSessions({ sessionIds }, options),
+      ).pipe(
+        Effect.flatMap((result) =>
+          publish(ref, (state) => ({
+            ...state,
+            index: applyAttention(state.index, result.items),
+          })),
+        ),
+        Effect.catch(() => Effect.void),
+      ),
+    { concurrency: 2, discard: true },
+  );
+
 const readChanged = (
   deps: CockpitDependencies,
   ref: Ref,
@@ -233,6 +268,7 @@ const readChanged = (
         index: applySessions(state.index, found.flat()),
       })),
     ),
+    Effect.andThen(observeAttention(deps, ref, ids)),
   );
 
 /**

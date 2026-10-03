@@ -73,7 +73,14 @@ const index = applySessions(
   ],
 );
 const runtimes = new Map([["session_stalled", stalled]]);
-const attention = deriveAttention(index.sessions.values(), runtimes);
+const attention = deriveAttention(
+  index.sessions.values(),
+  new Map([
+    ["session_failed", "failed"],
+    ["session_approval", "approval_pending"],
+    ["session_stalled", "stalled"],
+  ] as const),
+);
 
 const input = { attention, index, runtimes };
 
@@ -94,7 +101,7 @@ void test("groups every Session once: attention by urgency, the rest newest firs
   ]);
   assert.deepEqual(
     overview.groups[0]?.rows.map((row) => row.reason),
-    ["waiting-approval", "failed", "stalled"],
+    ["approval_pending", "failed", "stalled"],
   );
 });
 
@@ -145,4 +152,33 @@ void test("an unbounded preview lists exactly the rows each total counts", () =>
     ).size,
     overview.total,
   );
+});
+
+void test("a running Session whose runtime reports no turn rests; one with a turn works", () => {
+  const idleRuntime: SessionRuntime = { ...stalled, health: "idle" };
+  const busyRuntime: SessionRuntime = {
+    ...stalled,
+    health: "working",
+    turn: {
+      elapsedMilliseconds: 1000,
+      runtimeTurnId: "runtime_turn_one",
+      startedAt: "2026-10-02T09:59:00.000Z",
+      turnId: "turn_one",
+    },
+  };
+  const overview = projectOverview({
+    ...input,
+    list: initialPortfolioList,
+    previewRows: Number.POSITIVE_INFINITY,
+    runtimes: new Map([
+      ["session_running", idleRuntime],
+      ["session_stalled", stalled],
+      ["session_starting", busyRuntime],
+    ]),
+  });
+  assert.deepEqual(ids(overview), [
+    ["attention", 3, ["session_approval", "session_failed", "session_stalled"]],
+    ["active", 1, ["session_starting"]],
+    ["settled", 3, ["session_stopped", "session_idle", "session_running"]],
+  ]);
 });

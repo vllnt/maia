@@ -65,7 +65,7 @@ const setup = (limits?: {
     return { cockpit, node, queue, registry };
   });
 
-void test("one bounded load indexes every Workspace, Project and Session and derives attention", () =>
+void test("one bounded load indexes every Workspace, Project and Session with the Node's attention", () =>
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
@@ -83,9 +83,10 @@ void test("one bounded load indexes every Workspace, Project and Session and der
             ["session_5_0", "failed"],
           ],
         );
+        // One whole-Node page, never a read per Project.
         assert.equal(
           node.calls.filter((call) => call === "session.list").length,
-          6,
+          1,
         );
         assert.equal((yield* registry.nodes)[0]?.health, "ready");
       }),
@@ -131,7 +132,7 @@ void test("committed changes trigger targeted reads, never a per-Project reload"
         yield* settle;
         const state = yield* cockpit.current;
         assert.equal(state.attention[0]?.sessionId, "session_1_1");
-        assert.equal(state.attention[0]?.reason, "waiting-approval");
+        assert.equal(state.attention[0]?.reason, "approval_pending");
         assert.equal(
           node.calls.filter((call) => call === "session.show").length,
           1,
@@ -326,17 +327,17 @@ void test("the feed re-reads the Node instance after a failed first status read"
     ).pipe(Effect.provide(TestClock.layer())),
   ));
 
-void test("one unreadable Project leaves a partial copy, not a failed load", () =>
+void test("a failed whole-Node read keeps the last copy and says so", () =>
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
         const { cockpit, node } = yield* setup();
+        yield* ready(cockpit);
         node.failNext("session.list", "authorization_failed");
         yield* cockpit.reload;
         const state = yield* cockpit.current;
-        assert.equal(state.status, "ready");
-        assert.equal(state.index.coverage, "truncated");
-        assert.equal(state.index.projects.size, 6);
+        assert.deepEqual([state.status, state.error], ["error", "denied"]);
+        assert.equal(state.index.sessions.size, 18);
       }),
     ).pipe(Effect.provide(TestClock.layer())),
   ));

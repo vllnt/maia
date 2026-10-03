@@ -5,7 +5,11 @@ import { Effect } from "effect";
 
 import { makeFakeNode } from "../testing/fake-node.js";
 
-import { applySessions, loadPortfolioIndex } from "./portfolio-index.js";
+import {
+  applyAttention,
+  applySessions,
+  loadPortfolioIndex,
+} from "./portfolio-index.js";
 
 const fixture = {
   projectsPerWorkspace: 3,
@@ -20,10 +24,11 @@ void test("pages through every list and keeps exact parents", () =>
       const index = yield* loadPortfolioIndex(node.client, "local");
       assert.equal(index.coverage, "complete");
       assert.equal(index.sessions.size, 900);
-      // 150 Sessions per Project take two pages of 100.
+      // 900 Sessions take nine whole-Node pages of 100, whatever the
+      // number of Projects.
       assert.equal(
         node.calls.filter((call) => call === "session.list").length,
-        12,
+        9,
       );
       assert.deepEqual(index.workspaces.get("container_1")?.projectIds, [
         "project_3",
@@ -77,6 +82,35 @@ void test("a failed read fails the load with a bounded reason", () =>
       assert.deepEqual(
         [error.reason, error.operation],
         ["denied", "container.show"],
+      );
+    }),
+  ));
+
+void test("the Node's attention value rides on the index and observations replace it", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 1,
+        sessionsPerProject: 2,
+        workspaces: 1,
+      });
+      const first = node.sessions.get("session_0_1");
+      assert.ok(first);
+      node.sessions.set(first.id, { ...first, state: "failed" });
+      const index = yield* loadPortfolioIndex(node.client, "local");
+      // The fake Node seeds Project 0's first Session as failed too.
+      assert.deepEqual([...index.attention].toSorted(), [
+        ["session_0_0", "failed"],
+        ["session_0_1", "failed"],
+      ]);
+      const cleared = applyAttention(index, [
+        { sessionId: "session_0_1" },
+        { attention: "settled_unreviewed", sessionId: "session_0_0" },
+        { attention: "failed", sessionId: "session_elsewhere" },
+      ]);
+      assert.deepEqual(
+        [...cleared.attention],
+        [["session_0_0", "settled_unreviewed"]],
       );
     }),
   ));

@@ -3,12 +3,10 @@ import type { Session, SessionObservation } from "@maiaos/sdk";
 export type SessionRuntime = NonNullable<SessionObservation["runtime"]>;
 
 /**
- * Why a Session needs a person, most urgent first. Every reason comes from a
- * Node-reported Session state or runtime observation; the client invents
- * none and drops the item as soon as the Node reports it settled.
+ * Why a Session needs a person, as the Node reports it (`session.list` and
+ * `session.observe` carry it). The client derives none of these values.
  */
-export type AttentionReason =
-  "failed" | "interrupted" | "recovering" | "stalled" | "waiting-approval";
+export type AttentionReason = NonNullable<SessionObservation["attention"]>;
 
 export type AttentionItem = {
   readonly projectId: string;
@@ -17,42 +15,34 @@ export type AttentionItem = {
   readonly updatedAt: string;
 };
 
+/** Most urgent first: a person blocks the work, then failures, then review. */
 const SEVERITY: readonly AttentionReason[] = [
-  "waiting-approval",
+  "approval_pending",
+  "question",
   "failed",
   "stalled",
-  "interrupted",
-  "recovering",
+  "settled_unreviewed",
 ];
 
 /** Bounds the list a person triages; the portfolio list shows the rest. */
 export const MAX_ATTENTION_ITEMS = 500;
-
-const reasonFor = (
-  session: Session,
-  runtime: SessionRuntime | undefined,
-): AttentionReason | undefined => {
-  if (session.state === "waiting-approval") return "waiting-approval";
-  if (session.state === "failed") return "failed";
-  if (runtime?.health === "stalled") return "stalled";
-  if (session.state === "interrupted") return "interrupted";
-  if (session.state === "recovering") return "recovering";
-  return undefined;
-};
 
 const byUrgency = (left: AttentionItem, right: AttentionItem): number =>
   SEVERITY.indexOf(left.reason) - SEVERITY.indexOf(right.reason) ||
   right.updatedAt.localeCompare(left.updatedAt) ||
   left.sessionId.localeCompare(right.sessionId);
 
-/** The ordered, bounded list of Sessions that need a person now. */
+/**
+ * The ordered, bounded list of Sessions the Node says need a person now.
+ * A Session the Node reports nothing for is absent.
+ */
 export const deriveAttention = (
   sessions: Iterable<Session>,
-  runtimes: ReadonlyMap<string, SessionRuntime>,
+  reasons: ReadonlyMap<string, AttentionReason>,
 ): readonly AttentionItem[] =>
   [...sessions]
     .flatMap((session) => {
-      const reason = reasonFor(session, runtimes.get(session.id));
+      const reason = reasons.get(session.id);
       return reason === undefined
         ? []
         : [
@@ -67,18 +57,18 @@ export const deriveAttention = (
     .toSorted(byUrgency)
     .slice(0, MAX_ATTENTION_ITEMS);
 
-/** Short labels for people; the reason code stays the source. */
+/** Short labels for people; the Node's value stays the source. */
 export const attentionLabel = (reason: AttentionReason): string => {
   switch (reason) {
+    case "approval_pending":
+      return "Needs approval";
     case "failed":
       return "Failed";
-    case "interrupted":
-      return "Interrupted";
-    case "recovering":
-      return "Recovering";
+    case "question":
+      return "Question";
+    case "settled_unreviewed":
+      return "Review";
     case "stalled":
       return "Stalled";
-    case "waiting-approval":
-      return "Needs approval";
   }
 };
