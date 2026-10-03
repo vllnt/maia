@@ -115,4 +115,11 @@ void test("back without history leads to the parent the portfolio knows", () => 
     "a Project in two Workspaces has no single parent",
   );
   assert.deepEqual(parentRoute({ name: "nodes" }, context), { name: "home" });
+  assert.deepEqual(
+    parentRoute({ name: "settings", section: "keyboard" }, context),
+    { name: "settings" },
+  );
+  assert.deepEqual(parentRoute({ name: "settings" }, context), {
+    name: "home",
+  });
 });

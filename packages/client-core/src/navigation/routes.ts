@@ -111,7 +111,8 @@ export type RouteContext = {
 
 /**
  * Where the header's back arrow leads when there is no history to return
- * to: a Session's Project, a Project's single Workspace, else Home.
+ * to: a Session's Project, a Project's single Workspace, a Settings
+ * section's list, else Home.
  */
 export const parentRoute = (
   route: AppRoute,
@@ -122,6 +123,8 @@ export const parentRoute = (
       onNone: (): AppRoute => ({ name: "home" }),
       onSome: (projectId): AppRoute => ({ name: "project", projectId }),
     });
+  if (route.name === "settings" && route.section !== undefined)
+    return { name: "settings" };
   if (route.name === "project") {
     const [workspaceId, ...others] = context.workspacesOf(route.projectId);
     return workspaceId === undefined || others.length > 0

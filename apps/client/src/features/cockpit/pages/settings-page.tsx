@@ -82,10 +82,16 @@ export function SettingsPage() {
   const chosen = sectionOf(raw);
   const compact = useDensity() === "compact";
   const section = chosen ?? (compact ? undefined : "node");
-  usePageKeys({ ids: NO_IDS, route: SETTINGS });
   const title = SECTIONS.find((item) => item.id === section)?.title;
+  // A chosen section is a place of its own; back leads to the list.
+  const route = useMemo<AppRoute>(
+    () =>
+      chosen === undefined ? SETTINGS : { name: "settings", section: chosen },
+    [chosen],
+  );
+  usePageKeys({ ids: NO_IDS, route });
   return (
-    <CockpitPage route={SETTINGS} title="Settings">
+    <CockpitPage route={route} title="Settings">
       <SplitTemplate
         detail={
           section === undefined ? null : (
