@@ -269,7 +269,7 @@ const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
 const CURRENT_PRODUCT_STANDALONE_BYTES = 362_656;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "02a38b15dc7da51bd9b0b97405a9f8b9fab29ab67b4967237c9ce072074e6d54";
+  "d753c251c574d908f463b1135a45b2b4f392f18cae4664a58a6f538d112ebd47";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
