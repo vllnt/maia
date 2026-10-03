@@ -1,4 +1,4 @@
-import { type ComponentRef, type ReactNode, useRef } from "react";
+import { type ComponentRef, memo, type ReactNode, useRef } from "react";
 
 import type { SessionViewItem } from "@maiaos/client-core/session-attach";
 import type {
@@ -16,6 +16,7 @@ import {
 import { codeLabel } from "../lists";
 
 import { MessageText, MonoBlock } from "./message-text";
+import { sameTurn } from "./turn-memo";
 
 const tone = (status: string): BadgeTone => {
   if (status === "completed") return "positive";
@@ -190,8 +191,11 @@ function Words({
   );
 }
 
-/** One streamed item, by kind; every field renders as text. */
-function Item({
+/**
+ * One streamed item, by kind; every field renders as text. Memoized: a
+ * frame keeps every item it did not touch, and those skip rendering.
+ */
+const Item = memo(function Item({
   actions,
   agent,
   entry,
@@ -251,56 +255,65 @@ function Item({
     case "usage":
       return null;
   }
-}
+});
 
-/** One turn: its prompt (when no streamed item carries it) and its items. */
-function TurnEntry({
-  actions,
-  agent,
-  turn,
-}: {
-  readonly actions?: ConversationActions;
-  readonly agent: string;
-  readonly turn: ConversationTurn;
-}) {
-  const settled =
-    turn.status !== "running" && turn.status !== "completed"
-      ? turn.status
-      : undefined;
-  return (
-    <View gap="$space3" paddingVertical="$space2">
-      {turn.input === undefined ? undefined : (
-        <Entry author="You">
-          <MessageText text={turn.input} />
-        </Entry>
-      )}
-      {turn.items.map((entry) => (
-        <Item
-          {...(actions === undefined ? {} : { actions })}
-          agent={agent}
-          entry={entry}
-          key={entry.itemId}
-        />
-      ))}
-      {turn.items.length === 0 ? (
-        <Entry
-          author={agent}
-          {...(NOTABLE.has(turn.status) ? { status: turn.status } : {})}
-        >
-          <MessageText
-            muted={turn.responseText === undefined}
-            text={turn.responseText ?? turn.failureReason ?? "No reply yet."}
+/**
+ * One turn: its prompt (when no streamed item carries it) and its items.
+ * Memoized by content: a frame re-renders the turn it changed, not the rest.
+ */
+const TurnEntry = memo(
+  function TurnEntry({
+    actions,
+    agent,
+    turn,
+  }: {
+    readonly actions?: ConversationActions;
+    readonly agent: string;
+    readonly turn: ConversationTurn;
+  }) {
+    const settled =
+      turn.status !== "running" && turn.status !== "completed"
+        ? turn.status
+        : undefined;
+    return (
+      <View gap="$space3" paddingVertical="$space2">
+        {turn.input === undefined ? undefined : (
+          <Entry author="You">
+            <MessageText text={turn.input} />
+          </Entry>
+        )}
+        {turn.items.map((entry) => (
+          <Item
+            {...(actions === undefined ? {} : { actions })}
+            agent={agent}
+            entry={entry}
+            key={entry.itemId}
           />
-        </Entry>
-      ) : undefined}
-      {settled === undefined || turn.items.length === 0 ? undefined : (
-        <Badge tone={tone(settled)}>
-          {`Turn ${settled.replaceAll("-", " ")}`}
-        </Badge>
-      )}
-    </View>
-  );
-}
+        ))}
+        {turn.items.length === 0 ? (
+          <Entry
+            author={agent}
+            {...(NOTABLE.has(turn.status) ? { status: turn.status } : {})}
+          >
+            <MessageText
+              muted={turn.responseText === undefined}
+              text={turn.responseText ?? turn.failureReason ?? "No reply yet."}
+            />
+          </Entry>
+        ) : undefined}
+        {settled === undefined || turn.items.length === 0 ? undefined : (
+          <Badge tone={tone(settled)}>
+            {`Turn ${settled.replaceAll("-", " ")}`}
+          </Badge>
+        )}
+      </View>
+    );
+  },
+  (before, after) =>
+    before.actions === after.actions &&
+    before.agent === after.agent &&
+    sameTurn(before.turn, after.turn),
+);
 
 const LIVE_LINES: Readonly<Record<LiveState["status"], string>> = {
   connecting: "Connecting…",

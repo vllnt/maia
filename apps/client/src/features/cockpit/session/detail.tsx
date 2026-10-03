@@ -225,6 +225,11 @@ export function SessionDetail(props: Props) {
     state,
   } = useDetailView(props);
   const { available, conversation, summary } = useProjections(state);
+  const busy = state?.busy !== undefined;
+  const conversationActions = useMemo(
+    () => ({ busy, onApproval: respondApproval }),
+    [busy, respondApproval],
+  );
   const known = state === undefined ? {} : { state };
   // Under a page title the detail's own headings rank second.
   const level = onBack === undefined ? 2 : 3;
@@ -249,10 +254,7 @@ export function SessionDetail(props: Props) {
       <Body
         conversation={
           <Conversation
-            actions={{
-              busy: state?.busy !== undefined,
-              onApproval: respondApproval,
-            }}
+            actions={conversationActions}
             agent={summary.executor ?? "Session"}
             {...(state?.live === undefined ? {} : { live: state.live })}
             loading={state === undefined}

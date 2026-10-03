@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { CockpitClient } from "@maiaos/client-core/cockpit";
 import {
@@ -67,7 +67,8 @@ const viewActions = (view?: SessionView) => {
  * Opens the focused Session's view while it stays focused: its reads, its
  * live item stream and its composer. Another Session gets a new view with
  * an empty draft; nothing carries across. A newer revision in the cockpit
- * (a stop, resume or archive) rereads the view.
+ * (a stop, resume or archive) rereads the view. Its actions keep their
+ * identity while the view stays open, so a frame changes no binding.
  */
 export function useSessionView(source: Source, revision?: string) {
   const { attach, client, sessionId } = source;
@@ -93,5 +94,6 @@ export function useSessionView(source: Source, revision?: string) {
     if (view !== undefined && revision !== undefined && revision !== shown)
       launchEffect(view.refresh);
   }, [revision, shown, view]);
-  return { ...viewActions(view), state };
+  const actions = useMemo(() => viewActions(view), [view]);
+  return { ...actions, state };
 }
