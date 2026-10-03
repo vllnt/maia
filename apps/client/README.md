@@ -63,7 +63,7 @@ offering "Start Maia"), then file-based routes in one app shell:
 | `/sessions`           | Every Session, with search, a state filter and pages                        |
 | `/nodes`              | The Nodes this client reaches and their health                              |
 | `/start`              | Get started: Node, accounts, existing sessions, first Session               |
-| `/settings`, `/voice` | This Node, keyboard and voice; the voice conversation                       |
+| `/settings`, `/voice` | This Node, keyboard and voice (`?section=`); the voice conversation         |
 
 Search, filter and page live in the URL (`?q=&state=&page=`), so back,
 forward (`mod+[`, `mod+]`), the header back arrow and deep links replay a
