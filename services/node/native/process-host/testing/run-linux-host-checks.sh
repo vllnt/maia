@@ -31,7 +31,19 @@ done
 chmod 0700 "$build"/*
 "$build/sha256-test"
 "$build/private-group-test"
-private_group="$("$build/private-group-test" host)"
+# Whether this user's primary group is private, judged here without the C
+# parser (the probe's awk rule), and the helper must agree.
+user="$(id -un)" gid="$(id -g)"
+if u="$user" g="$gid" awk -F: '$3 ~ /^[0-9]+$/ && $3 == ENVIRON["g"] + 0 { n++; if ($1 != ENVIRON["u"] "" || ($4 != "" && $4 != ENVIRON["u"] "")) bad = 1 } END { exit (n == 1 && !bad) ? 0 : 1 }' /etc/group &&
+  u="$user" g="$gid" awk -F: '$4 ~ /^[0-9]+$/ && $4 == ENVIRON["g"] + 0 && $1 != ENVIRON["u"] "" { bad = 1 } END { exit bad ? 1 : 0 }' /etc/passwd; then
+  private_group=1
+else
+  private_group=0
+fi
+if [[ "$("$build/private-group-test" host)" != "$private_group" ]]; then
+  echo "FAILED private-group: the helper and the shell rule disagree on this host"
+  exit 1
+fi
 ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 "$build/protocol-fuzz" 200000
 
 # A delegated cgroup for each run: a user unit where a user manager runs (a

@@ -32,7 +32,7 @@ const runShell = (script: string) =>
 const PASSWD = "root:x:0:0::/root:/bin/sh\nu:x:1000:1000::/home/u:/bin/bash\n";
 const GROUP = "root:x:0:\nsudo:x:27:u\nu:x:1000:\n";
 
-/** One rule, two implementations: every case runs through both. */
+/** One rule: every case runs through the TypeScript and shell forms (testing/private-group-test.c runs it for the Linux host). */
 const GROUP_CASES: readonly {
   readonly expected?: number;
   readonly gid: number;

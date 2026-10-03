@@ -336,10 +336,15 @@ static maia_private_group maia_private_group_from(maia_text passwd,
   return (maia_private_group){.known = true, .gid = gid};
 }
 
-/* Reads a whole account file of at most MAIA_ACCOUNT_FILE_BYTES. */
+/* Reads a whole regular account file smaller than MAIA_ACCOUNT_FILE_BYTES. */
 static char *maia_read_account_file(const char *path, size_t *length) {
-  const int file = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  const int file = open(path, O_RDONLY | O_CLOEXEC);
+  struct stat metadata;
   if (file < 0) {
+    return NULL;
+  }
+  if (fstat(file, &metadata) != 0 || !S_ISREG(metadata.st_mode)) {
+    (void)close(file);
     return NULL;
   }
   char *bytes = malloc(MAIA_ACCOUNT_FILE_BYTES);
@@ -1701,7 +1706,12 @@ static int maia_spawn_target(maia_host *host) {
   int status_pipe[2] = {-1, -1};
   int null_input = -1;
   int working_directory = -1;
-  host->private_group = maia_read_private_group();
+  /* Only a group-writable target needs the account files. */
+  struct stat target_mode;
+  if (fstat(MAIA_TARGET_ARTIFACT_FD, &target_mode) == 0 &&
+      (target_mode.st_mode & 0020) != 0) {
+    host->private_group = maia_read_private_group();
+  }
   if (maia_validate_target_artifact(&host->launch, &host->private_group) != 0 ||
       fstat(MAIA_TARGET_ARTIFACT_FD, &host->target_identity) != 0) {
     host->prepare_diagnostic = "target_identity_invalid";

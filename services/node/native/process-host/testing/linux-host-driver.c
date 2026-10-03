@@ -1123,7 +1123,8 @@ static int scenario_group_writable(driver *state, const char *target,
       return fail("copy target");
     }
   }
-  if (chmod(copy, world ? 0757 : 0775) != 0) {
+  if (chown(copy, (uid_t)-1, getgid()) != 0 ||
+      chmod(copy, world ? 0757 : 0775) != 0) {
     return fail("chmod target");
   }
   if (spawn_helper(state, getenv("DRIVER_HELPER"), copy) != 0) {

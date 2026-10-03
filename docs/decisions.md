@@ -3145,10 +3145,14 @@ PATH` until a person installed one by hand. Shipping it in the release
   Node vouches for an executable (`integration plan`, `apply` and each
   launch) when its owner is the Node's user or root and nobody else can
   write it, the user's private group aside, with D-085's definition of that
-  group read from `/etc/passwd` and `/etc/group`. One rule serves the Node
-  and the remote probe: `ownershipProblem` and `userPrivateGroupId` in the
-  launch scope, plus shell twins the probe runs, tested against the same
-  cases. A file the policy refuses for its shape, owner, mode, links or
+  group read from `/etc/passwd` and `/etc/group`. One rule serves the Node,
+  the remote probe and the Linux process host: `ownershipProblem` and
+  `userPrivateGroupId` in the launch scope, shell twins the probe runs, and
+  `maia_user_writes_only` in `linux.c`'s target check (the host reads the
+  account files once at prepare, so a script's re-check after Landlock gets
+  the same answer), each tested against the same cases. The macOS host keeps
+  refusing any group write: macOS accounts share `staff` and have no private
+  group. A file the policy refuses for its shape, owner, mode, links or
   size fails with `configuration_invalid` and a message that names the
   path, its mode and the fix (for example `chmod go-w '<path>'`), not
   `transport_failed`. A file that changes under the check still fails with
