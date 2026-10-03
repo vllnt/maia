@@ -198,7 +198,8 @@ them.
   package under `node_modules/` (the Node checks it against its embedded
   identity at start), the `maia` CLI bundle `maia.mjs` with `bin/maia`, the
   launcher worker MCP finds, which runs it on the release's runtime
-  ([D-112](./decisions.md#d-112); the plan shows its path and digest), and
+  ([D-112](./decisions.md#d-112); the plan shows the launcher's path and the
+  bundle's digest), and
   `SHA256SUMS`; the runtime is
   `runtime/node-<sha12>/bin/node`. The unit is
   `~/.config/systemd/user/maia-node-<profile>.service` (one root per profile

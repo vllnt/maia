@@ -215,8 +215,8 @@ filesystem and network restrictions unchanged.
 
 - The Node resolves `maia` on its absolute PATH; a remote Node's unit PATH
   starts with its release's `bin/`, whose `maia` runs the CLI built with that
-  release on the release's runtime ([decision](../decisions.md#d-112)). It walks each entry the way
-  exec would, one link hop at a time, and skips entries that do not exist,
+  release on the release's runtime ([decision](../decisions.md#d-112)). It
+  walks each entry the way exec would, one link hop at a time, and skips entries that do not exist,
   are not directories, cannot be searched or loop. A dangling `maia` link
   counts as absent; a dangling `node` link counts as absent unless the worker
   or another user could create its target. It refuses relative and
