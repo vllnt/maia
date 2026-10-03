@@ -77,6 +77,37 @@ export type CreationStage = SessionCreationStage;
 /** One item's progress, as the SDK's batch reports it. */
 export type CreationOutcome = SessionCreationOutcome;
 
+/**
+ * One item's result line: the Node's refusal, the command to reconcile after
+ * an unknown outcome, and the receipt of its last committed step. Every
+ * committed mutation ends in a receipt; this names it, never invents one.
+ */
+export const creationOutcomeDetail = ({
+  error,
+  receipts,
+  stage,
+}: CreationOutcome): string => {
+  const committed = [receipts.create, receipts.start, receipts.send].filter(
+    (receipt) => receipt !== undefined,
+  );
+  const last = committed.at(-1);
+  const receipt =
+    committed.length > 1
+      ? `${String(committed.length)} receipts, last ${last?.receiptId ?? ""}`
+      : `receipt ${last?.receiptId ?? ""}`;
+  return [
+    error === undefined
+      ? ""
+      : `${error.operationId}: ${error.code ?? error.kind}`,
+    stage === "unknown" && error?.commandId !== undefined
+      ? `check command ${error.commandId}`
+      : "",
+    last === undefined ? "" : receipt,
+  ]
+    .filter((part) => part !== "")
+    .join(" · ");
+};
+
 export type ConnectionSummary = Pick<
   Connection,
   | "connectionId"
