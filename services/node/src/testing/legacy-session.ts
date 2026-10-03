@@ -14,10 +14,21 @@ import {
   sessionExecutorBindingModelSql,
 } from "../storage/migrations/v040-v049/index.js";
 import {
-  dropRuntimeFailureColumnsSql,
   migrationFiftyFiveSql,
   runtimeFailureColumnsSql,
 } from "../storage/migrations/v050-v059/index.js";
+
+/** Removes migration 56's failure columns, for fixtures that restore an older shape. */
+export const dropRuntimeFailureColumnsSql = [
+  "session_runtime_activations",
+  "session_turns",
+]
+  .flatMap((table) =>
+    ["failure_code", "failure_message"].map(
+      (column) => `ALTER TABLE ${table} DROP COLUMN ${column};`,
+    ),
+  )
+  .join("\n");
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(

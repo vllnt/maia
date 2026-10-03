@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
+import type { FailureDetail } from "@maiaos/protocol";
 import {
   MAX_TURN_RESPONSE_BYTES,
   type Turn,
@@ -8,10 +9,7 @@ import {
 } from "@maiaos/protocol";
 import { Predicate } from "effect";
 
-import {
-  type FailureDetail,
-  makeNodeRuntimeError,
-} from "../../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,

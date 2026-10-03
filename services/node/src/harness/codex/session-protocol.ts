@@ -1,7 +1,7 @@
+import type { FailureDetail } from "@maiaos/protocol";
 import { Effect, Schema } from "effect";
 
 import {
-  type FailureDetail,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";

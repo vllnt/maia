@@ -1,10 +1,8 @@
+import type { FailureDetail } from "@maiaos/protocol";
 import type { Turn } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
-import type {
-  FailureDetail,
-  NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { RuntimeSessionObservation } from "../conversation/index.js";
 
 export type PiManagedSessionBinding = {

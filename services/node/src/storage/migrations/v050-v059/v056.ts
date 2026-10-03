@@ -69,18 +69,6 @@ ALTER TABLE ${table} ADD COLUMN failure_message TEXT CHECK (
 export const runtimeFailureColumnsSql = `${failureColumnsSql("session_runtime_activations")}
 ${failureColumnsSql("session_turns")}`;
 
-/** Removes the failure columns again, for fixtures that restore an older shape. */
-export const dropRuntimeFailureColumnsSql = [
-  "session_runtime_activations",
-  "session_turns",
-]
-  .flatMap((table) =>
-    ["failure_code", "failure_message"].map(
-      (column) => `ALTER TABLE ${table} DROP COLUMN ${column};`,
-    ),
-  )
-  .join("\n");
-
 /**
  * Version 56 records why a Session runtime or a turn failed, as a protocol
  * error code and a short message Maia wrote, and widens the integration

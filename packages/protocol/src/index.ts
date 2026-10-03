@@ -204,6 +204,8 @@ export {
   createProtocolEnvelopeSchema,
   createRequestEnvelopeSchema,
   createSuccessEnvelopeSchema,
+  type FailureDetail,
+  failureDetailSchema,
   MAIA_PROTOCOL_VERSION,
   type ProtocolEnvelope,
   type ProtocolError,

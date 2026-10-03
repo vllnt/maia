@@ -1,3 +1,4 @@
+import type { FailureDetail } from "@maiaos/protocol";
 import { HOLD_ADMISSION_ERROR_CODE } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -13,7 +14,6 @@ import type {
 } from "../../harness/pi-managed/index.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
-  type FailureDetail,
   failureDetailOf,
   makeNodeRuntimeError,
   type NodeRuntimeError,

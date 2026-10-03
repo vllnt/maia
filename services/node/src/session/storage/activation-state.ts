@@ -1,11 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import type { FailureDetail } from "@maiaos/protocol";
 import type { Session } from "@maiaos/protocol";
 
-import {
-  type FailureDetail,
-  makeNodeRuntimeError,
-} from "../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,

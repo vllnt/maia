@@ -1,3 +1,4 @@
+import type { FailureDetail } from "@maiaos/protocol";
 import {
   MAX_SESSION_OPEN_ITEMS,
   SESSION_STREAM_SCHEMA_VERSION,
@@ -210,10 +211,7 @@ export class SessionStreamState {
     this.#record(turnId, { type: "turn.started" });
   }
 
-  turnCompleted(
-    status: SessionTurnStatus,
-    failure?: { readonly code: string; readonly message: string },
-  ): void {
+  turnCompleted(status: SessionTurnStatus, failure?: FailureDetail): void {
     const turnId = this.#turnId;
     if (turnId === undefined) return;
     this.#flushDeltas();

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { FailureDetail } from "../../runtime/errors/index.js";
+import type { FailureDetail } from "@maiaos/protocol";
 
 import type { SessionActivationFailureReason } from "./activation-record.js";
 

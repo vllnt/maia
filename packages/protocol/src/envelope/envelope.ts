@@ -7,6 +7,7 @@ import {
 } from "../runtime-schema/index.js";
 
 import {
+  failureDetailEffectSchema,
   protocolEnvelopeEffectSchema,
   protocolErrorCodeEffectSchema,
   protocolErrorEffectSchema,
@@ -129,6 +130,13 @@ export const protocolErrorSchema = makeEffectRuntimeSchema(
 );
 
 export type ProtocolError = InferRuntimeSchema<typeof protocolErrorSchema>;
+
+/** Why a Session or a turn failed: a protocol error code and a message Maia wrote. */
+export const failureDetailSchema = makeEffectRuntimeSchema(
+  failureDetailEffectSchema,
+);
+
+export type FailureDetail = InferRuntimeSchema<typeof failureDetailSchema>;
 
 export const protocolErrorEnvelopeSchema = makeEffectRuntimeSchema(
   protocolErrorEnvelopeEffectSchema,

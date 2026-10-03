@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 
+import type { FailureDetail } from "@maiaos/protocol";
 import type { Connection } from "@maiaos/protocol";
 import {
   Clock,
@@ -12,7 +13,6 @@ import {
 } from "effect";
 
 import {
-  type FailureDetail,
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";

@@ -26,11 +26,11 @@ import {
   sessionExecutorBindingModelSql,
 } from "../../storage/migrations/v040-v049/index.js";
 import {
-  dropRuntimeFailureColumnsSql,
   migrationFiftyFiveSql,
   runtimeFailureColumnsSql,
 } from "../../storage/migrations/v050-v059/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
+import { dropRuntimeFailureColumnsSql } from "../../testing/legacy-session.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,

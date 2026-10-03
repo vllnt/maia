@@ -1,3 +1,4 @@
+import type { FailureDetail } from "@maiaos/protocol";
 import {
   MAX_SESSION_ATTACH_BATCH_RECORDS,
   MAX_SESSION_ATTACH_REPLAY_BYTES,
@@ -41,7 +42,7 @@ export type SessionStreamIngest = {
   readonly items: SessionItemSink;
   readonly turnCompleted: (
     status: SessionTurnStatus,
-    failure?: { readonly code: string; readonly message: string },
+    failure?: FailureDetail,
   ) => void;
   readonly turnStarted: (turnId: string) => void;
 };

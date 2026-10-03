@@ -1,4 +1,5 @@
 import type {
+  FailureDetail,
   SessionAttachFrame,
   SessionItem,
   SessionItemStatus,
@@ -24,7 +25,7 @@ export type SessionViewItem = {
 
 export type SessionViewTurn = {
   /** Why a failed turn failed, when the runtime said. */
-  readonly failure?: { readonly code: string; readonly message: string };
+  readonly failure?: FailureDetail;
   readonly items: readonly SessionViewItem[];
   readonly status: "running" | SessionTurnStatus;
   readonly turnId: string;

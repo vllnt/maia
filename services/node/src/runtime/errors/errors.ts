@@ -1,3 +1,4 @@
+import type { FailureDetail } from "@maiaos/protocol";
 import {
   ADOPTION_REFUSED_ERROR_CODE,
   APPROVAL_ERROR_CODES,
@@ -55,15 +56,6 @@ export const nodeRuntimeErrorSchema = Schema.TaggedStruct("NodeRuntimeError", {
   message: Schema.String,
   retryable: Schema.Boolean,
 });
-
-/**
- * Why a Session runtime or a turn failed, as stored and shown: a protocol
- * error code and a short message Maia wrote, never vendor output.
- */
-export type FailureDetail = {
-  readonly code: string;
-  readonly message: string;
-};
 
 const MAX_FAILURE_MESSAGE_BYTES = 256;
 
