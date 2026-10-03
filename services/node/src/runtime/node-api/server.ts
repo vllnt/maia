@@ -300,6 +300,9 @@ const readBody = (
   );
 
 const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
+  ["approval_closed", 409],
+  ["approval_expired", 409],
+  ["approval_request_changed", 409],
   ["authentication_failed", 401],
   ["command_not_implemented", 404],
   ["deadline_exceeded", 504],

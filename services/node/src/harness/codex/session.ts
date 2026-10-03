@@ -337,17 +337,18 @@ const holdRequest =
   ({ id, method, params }: CodexServerRequest): boolean => {
     const { activation, channel, dependencies, files, requests, sink } =
       context;
-    const { approvals } = dependencies;
+    // A reading worker never asks: whatever it requests, the channel declines.
+    const approvals =
+      activation.access === "write" ? dependencies.approvals : undefined;
     if (approvals === undefined || !isCodexApprovalMethod(method)) return false;
-    const ask = codexApprovalAsk(method, params, {
-      base: {
-        executor: "codex-cli",
-        sessionId: activation.sessionId,
-        turnId,
-        workspaceId: activation.workspaceId,
-      },
-      files,
-    });
+    const { sessionId, workspaceId } = activation;
+    const base = {
+      executor: "codex-cli" as const,
+      sessionId,
+      turnId,
+      workspaceId,
+    };
+    const ask = codexApprovalAsk(method, params, { base, files });
     const answer = (outcome?: WorkerApprovalOutcome) =>
       Effect.sync(() => {
         channel.respond(id, codexApprovalResult(method, params, outcome));

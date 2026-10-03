@@ -876,6 +876,36 @@ describe("Codex worker approvals", () => {
     ).toEqual({ approvalPolicy: "on-request", cwd: directory });
   });
 
+  it("declines every request of a reading worker without asking anyone", async () => {
+    const asking = await askingConversation("ask-command");
+    const settled = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: { ...asking.activation, access: "read" },
+          dependencies: asking.dependencies,
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            conversation.prompt({
+              message: "do it",
+              requestId: "codex.turn.read",
+              turnId: "turn_read",
+            }),
+          ),
+          Effect.flatMap((run) => run.settled),
+        ),
+      ),
+    );
+    expect(settled.responseText).toBe("final answer");
+    expect(await replyTo(asking)).toMatchObject({
+      error: { code: -32_000 },
+      id: "server_1",
+    });
+    const listed = await Effect.runPromise(
+      asking.approvals.list({ limit: 10, pendingOnly: false }),
+    );
+    expect(listed.items).toEqual([]);
+  });
+
   it("holds a command for a person and resumes the turn with the approval", async () => {
     const asking = await askingConversation("ask-command");
     const { approval, settled } = await askedTurn(
