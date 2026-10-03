@@ -100,7 +100,7 @@ const REVIEWED_FAILURE_PRODUCERS = [
   "session/application/activation.ts: failure: {",
   "session/application/activation.ts: failure: {",
   // Not a producer: the turn read rebuilds what storage holds.
-  "session/turn/storage/record.ts: failure: { code: row.failureCode, message: row.failureMessage },",
+  "session/turn/storage/record.ts: return { failure: { code: row.failureCode, message: row.failureMessage } };",
 ];
 
 it("keeps every direct producer of a stored failure message reviewed", async () => {
