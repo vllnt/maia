@@ -27,8 +27,10 @@ type ObservedRuntime = RuntimeView["runtime"];
 
 /** The durable facts behind a Session's attention value. */
 export type SessionAttentionFacts = {
-  /** A recorded external question for the Session is still open. */
+  /** A recorded question for the Session, external or from its worker, is still open. */
   readonly openQuestion: boolean;
+  /** The worker waits on a person to approve a command, patch or tool call. */
+  readonly pendingApproval?: boolean;
   /** A Run ledger dispatch on the Session waits for settlement: its turns ended. */
   readonly settledUnreviewed: boolean;
   readonly state: Session["state"];
@@ -163,7 +165,8 @@ export const sessionAttention = (
   health?: RuntimeView["health"],
 ): SessionAttention | undefined => {
   if (facts?.state === "failed") return "failed";
-  if (facts?.state === "waiting-approval") return "approval_pending";
+  if (facts?.state === "waiting-approval" || facts?.pendingApproval === true)
+    return "approval_pending";
   if (facts?.openQuestion === true) return "question";
   if (health === "stalled") return "stalled";
   if (facts?.settledUnreviewed === true) return "settled_unreviewed";

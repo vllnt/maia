@@ -430,7 +430,11 @@ const interruptedTurn = (failed: boolean) =>
     Effect.promise(async () => {
       const recording = await loadFixture("interrupt");
       const turns = new ClaudeTurns(new ClaudeItemStream(items));
-      turns.start("claude.turn.1", "Write a long answer.");
+      turns.start({
+        requestId: "claude.turn.1",
+        text: "Write a long answer.",
+        turnId: "turn_1",
+      });
       expect(turns.markInterrupted("claude.turn.1")).toBe(true);
       if (failed) turns.interruptFailed("claude.turn.1");
       recording.messages.forEach((message) => {
@@ -460,7 +464,11 @@ describe("Claude turns with the item stream", () => {
     const { viewed } = await streamTurn((items) =>
       Effect.gen(function* () {
         const turns = new ClaudeTurns(new ClaudeItemStream(items));
-        turns.start("claude.turn.1", "Read the other notes.");
+        turns.start({
+          requestId: "claude.turn.1",
+          text: "Read the other notes.",
+          turnId: "turn_1",
+        });
         const guard = turns.guard({
           access: "read",
           realpath: () => void 0,

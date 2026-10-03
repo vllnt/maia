@@ -174,3 +174,128 @@ it.effect(
       ).toBe(200);
     }).pipe(Effect.scoped),
 );
+
+const serveCounting = Effect.gen(function* () {
+  const fixture = yield* sessionPrincipalFixture;
+  const reached: string[] = [];
+  const server = yield* NodeApiServer;
+  const resource = yield* server.acquire({
+    cursorSigningKey: randomBytes(32),
+    database: fixture.database,
+    executeRequest: makeLocalNodeRequestExecutor({
+      executeControlRequest: (request) => {
+        reached.push(request.method);
+        return fixture.operator(request);
+      },
+      localCredential: operatorToken,
+      status: () => Effect.die("The status path is not under test."),
+    }),
+    executeSessionRequest: fixture.sessionExecutor,
+    instanceId: "instance_s1_http",
+    localCredential: operatorToken,
+    requestForce: Effect.void,
+    requestStop: Effect.void,
+  });
+  return { origin: resource.origin, reached };
+}).pipe(Effect.provide(NodeApiServer.layer));
+
+/** The HTTP status and error code the Node answers a raw operation request with. */
+const postFor = (
+  origin: string,
+  headers: readonly (readonly [string, string])[],
+  payload: unknown,
+) =>
+  Effect.promise(() =>
+    fetch(`${origin}/api/v1/operations`, {
+      body: JSON.stringify({
+        kind: "request",
+        messageId: "request_raw",
+        payload,
+        protocolVersion: "maia.protocol/v1alpha1",
+      }),
+      headers: new Headers([
+        ["content-type", "application/json"],
+        ...headers.map(([name, value]): [string, string] => [name, value]),
+      ]),
+      method: "POST",
+    }).then(async (response) => ({
+      code: (
+        (await response.json()) as {
+          readonly payload: { readonly error?: { readonly code: string } };
+        }
+      ).payload.error?.code,
+      status: response.status,
+    })),
+  );
+
+const respond = {
+  method: "approval.respond",
+  parameters: {
+    approvalId: "approval_01",
+    commandId: "command_coordinator",
+    decision: "approve",
+    requestDigest: `sha256:${"a".repeat(64)}`,
+  },
+} as const;
+const bearer = ["authorization", `Bearer ${operatorToken}`] as const;
+const coordinator = ["x-maia-principal", "coordinator"] as const;
+
+it.effect(
+  "a coordinator drives Sessions but never answers an approval, which stays with a person",
+  () =>
+    Effect.gen(function* () {
+      const { origin, reached } = yield* serveCounting;
+      expect(yield* postFor(origin, [bearer, coordinator], respond)).toEqual({
+        code: "role_denied",
+        status: 403,
+      });
+      expect(
+        yield* postFor(origin, [bearer, coordinator], {
+          method: "interaction.respond",
+          parameters: {
+            answer: { kind: "text", value: "yes" },
+            commandId: "command_answer",
+            expectedRevision: "1",
+            interactionId: "interaction_01",
+          },
+        }),
+      ).toMatchObject({ code: "role_denied", status: 403 });
+      expect(reached).toEqual([]);
+      const listed = yield* postFor(origin, [bearer, coordinator], {
+        method: "approval.list",
+        parameters: { limit: 10 },
+      });
+      expect(listed.status).not.toBe(403);
+      expect((yield* postFor(origin, [bearer], respond)).code).not.toBe(
+        "role_denied",
+      );
+      expect(reached).toEqual(["approval.list", "approval.respond"]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "refuses a coordinator mark with another value, twice, or beside a Session credential",
+  () =>
+    Effect.gen(function* () {
+      const { origin, reached } = yield* serveCounting;
+      const list = { method: "approval.list", parameters: { limit: 10 } };
+      const failures = yield* Effect.forEach(
+        [
+          [bearer, ["x-maia-principal", "person"]],
+          [bearer, coordinator, coordinator],
+          [
+            [
+              "authorization",
+              `Maia-Session ${randomBytes(32).toString("base64url")}`,
+            ],
+            coordinator,
+          ],
+        ] as const,
+        (headers) => postFor(origin, headers, list),
+      );
+      expect(failures.map((failure) => failure.status)).toEqual([
+        401, 401, 401,
+      ]);
+      expect(reached).toEqual([]);
+    }).pipe(Effect.scoped),
+);

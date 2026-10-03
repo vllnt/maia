@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 
 import type { Connection } from "@maiaos/protocol";
-import { Deferred, Effect, type Scope } from "effect";
+import { Deferred, Effect, FiberSet, type Scope } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -15,12 +15,21 @@ import {
   type ConversationSettlement,
   type ExecutorSessionActivationInput,
   type SessionConversation,
+  type WorkerApprovalOutcome,
+  type WorkerApprovals,
 } from "../conversation/index.js";
 import { resolveGatewayLaunch } from "../gateway/index.js";
 
+import {
+  codexApprovalAsk,
+  codexApprovalResult,
+  CodexFileChanges,
+  isCodexApprovalMethod,
+} from "./approvals/index.js";
 import { CodexItemStream } from "./items.js";
 import {
   type CodexRpcRecord,
+  type CodexServerRequest,
   CodexSessionChannel,
   codexTurnBudget,
 } from "./session-channel.js";
@@ -43,6 +52,11 @@ import {
 import { acquireCodexSessionProcess } from "./transport/index.js";
 
 export type CodexExecutorDependencies = {
+  /**
+   * Where a coding worker's approval requests and questions wait for a
+   * person; without it, Maia declines every request.
+   */
+  readonly approvals?: WorkerApprovals;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   /** Ports the Session leases at launch; it never fails a launch. */
   readonly leasedPorts?: (
@@ -153,30 +167,43 @@ const handshake = Effect.fn("CodexSession.handshake")(function* (
   return version;
 });
 
+/**
+ * A reading worker never asks: its profile denies writes outright. A coding
+ * worker asks a person when it needs something outside its profile; a person
+ * must be there to answer, so without a Node to hold the request it never asks.
+ */
+export const codexApprovalPolicy = (
+  activation: Pick<ExecutorSessionActivationInput, "access">,
+  approvals: undefined | WorkerApprovals,
+): "never" | "on-request" =>
+  activation.access === "write" && approvals !== undefined
+    ? "on-request"
+    : "never";
+
 const openThread = (
   channel: CodexSessionChannel,
   activation: ExecutorSessionActivationInput,
-) =>
-  channel
+  approvals: undefined | WorkerApprovals,
+) => {
+  const approvalPolicy = codexApprovalPolicy(activation, approvals);
+  return channel
     .request(
       activation.request.kind === "start"
         ? {
             method: "thread/start",
-            params: {
-              approvalPolicy: "never",
-              cwd: activation.workingDirectory,
-            },
+            params: { approvalPolicy, cwd: activation.workingDirectory },
           }
         : {
             method: "thread/resume",
             params: {
-              approvalPolicy: "never",
+              approvalPolicy,
               cwd: activation.workingDirectory,
               threadId: activation.request.runtimeThreadId,
             },
           },
     )
     .pipe(Effect.flatMap(codexThreadId));
+};
 
 type TurnState = {
   lastText: string;
@@ -256,9 +283,18 @@ type PromptContext = {
   readonly activation: ExecutorSessionActivationInput;
   readonly channel: CodexSessionChannel;
   readonly dependencies: CodexExecutorDependencies;
+  /** The patches the running turn announced, for their approvals. */
+  readonly files: CodexFileChanges;
   /** A gateway keeps its own quotas, so its Connection records no limit. */
   readonly gateway: boolean;
   readonly items?: CodexItemStream;
+  /** The waits of the running turn's requests; a turn's end interrupts them. */
+  readonly requests: {
+    readonly clear: Effect.Effect<void>;
+    readonly run: (effect: Effect.Effect<void>) => void;
+  };
+  /** Where the Session's stream shows approval requests, when it streams. */
+  readonly sink?: OpenInput["items"];
   readonly threadId: string;
 };
 
@@ -283,19 +319,54 @@ const recordLimit = (context: PromptContext) =>
 
 /** The item stream reads every turn record before the turn's own handler. */
 const observedBy =
-  (
-    items: CodexItemStream | undefined,
-    handler: (record: CodexRpcRecord) => void,
-  ) =>
+  (context: PromptContext, handler: (record: CodexRpcRecord) => void) =>
   (record: CodexRpcRecord): void => {
-    items?.observe(record);
+    context.items?.observe(record);
+    if (record.kind === "notification")
+      context.files.observe(record.method, record.params);
     handler(record);
   };
 
-const startTurn = (
-  context: PromptContext,
-  input: { readonly message: string; readonly requestId: string },
-) => {
+/**
+ * Holds one approval request or question of the running turn for a person
+ * and answers the app-server with the decision. A request no person can
+ * read, or any failure, declines.
+ */
+const holdRequest =
+  (context: PromptContext, turnId: string) =>
+  ({ id, method, params }: CodexServerRequest): boolean => {
+    const { activation, channel, dependencies, files, requests, sink } =
+      context;
+    const { approvals } = dependencies;
+    if (approvals === undefined || !isCodexApprovalMethod(method)) return false;
+    const ask = codexApprovalAsk(method, params, {
+      base: {
+        executor: "codex-cli",
+        sessionId: activation.sessionId,
+        turnId,
+        workspaceId: activation.workspaceId,
+      },
+      files,
+    });
+    const answer = (outcome?: WorkerApprovalOutcome) =>
+      Effect.sync(() => {
+        channel.respond(id, codexApprovalResult(method, params, outcome));
+      });
+    requests.run(
+      ask === undefined
+        ? answer()
+        : approvals.ask(ask, sink).pipe(Effect.flatMap(answer)),
+    );
+    return true;
+  };
+
+type PromptInput = {
+  readonly message: string;
+  readonly requestId: string;
+  readonly turnId: string;
+};
+
+const startTurn = (context: PromptContext, input: PromptInput) => {
   const state: TurnState = { lastText: "", limited: false };
   const deferreds: TurnDeferreds = {
     accepted: Deferred.makeUnsafe(),
@@ -309,7 +380,8 @@ const startTurn = (
       Deferred.doneUnsafe(deferreds.accepted, failure);
       Deferred.doneUnsafe(deferreds.settled, failure);
     },
-    onRecord: observedBy(context.items, handler),
+    onRecord: observedBy(context, handler),
+    onRequest: holdRequest(context, input.turnId),
   });
   context.channel.send({
     id: startId,
@@ -322,13 +394,24 @@ const startTurn = (
   return { deferreds, route, state };
 };
 
+/** A turn's end denies the requests it left open and forgets its patches. */
+const endTurn = (context: PromptContext, route: { release: () => void }) =>
+  Effect.sync(route.release).pipe(
+    Effect.andThen(context.requests.clear),
+    Effect.andThen(
+      Effect.sync(() => {
+        context.files.clear();
+      }),
+    ),
+  );
+
 const prompt = Effect.fn("CodexSession.prompt")(function* (
   context: PromptContext,
-  input: { readonly message: string; readonly requestId: string },
+  input: PromptInput,
 ): Effect.fn.Return<ConversationPromptRun, NodeRuntimeError> {
   const turn = startTurn(context, input);
   const turnId = yield* Deferred.await(turn.deferreds.accepted).pipe(
-    Effect.onError(() => Effect.sync(turn.route.release)),
+    Effect.onError(() => endTurn(context, turn.route)),
   );
   return {
     interrupt: Effect.sync(() => {
@@ -340,7 +423,7 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
     }),
     requestId: input.requestId,
     settled: Deferred.await(turn.deferreds.settled).pipe(
-      Effect.ensuring(Effect.sync(turn.route.release)),
+      Effect.ensuring(endTurn(context, turn.route)),
       Effect.tapError(() =>
         turn.state.limited ? recordLimit(context) : Effect.void,
       ),
@@ -406,43 +489,75 @@ const promptContext = ({
   channel,
   gateway,
   input: { items, ...input },
+  requests,
   threadId,
 }: {
   readonly channel: CodexSessionChannel;
   readonly gateway: boolean;
   readonly input: OpenInput;
+  readonly requests: PromptContext["requests"];
   readonly threadId: string;
 }): PromptContext => ({
   ...input,
   channel,
+  files: new CodexFileChanges(),
   gateway,
-  ...(items === undefined ? {} : { items: new CodexItemStream(items) }),
+  ...(items === undefined
+    ? {}
+    : { items: new CodexItemStream(items), sink: items }),
+  requests,
   threadId,
 });
+
+/** Request waits live in the conversation's scope, so a stop interrupts them. */
+const requestWaits = Effect.fn("CodexSession.requestWaits")(function* () {
+  const waits = yield* FiberSet.make();
+  const run = yield* FiberSet.runtime(waits)();
+  return {
+    clear: FiberSet.clear(waits),
+    run: (effect: Effect.Effect<void>) => {
+      run(effect);
+    },
+  };
+});
+
+const observeProcess = (
+  channel: CodexSessionChannel,
+  owned: Effect.Success<ReturnType<typeof launchCodexProcess>>["owned"],
+) =>
+  owned.process.latestSnapshot.pipe(
+    Effect.map((snapshot) => ({
+      activity: channel.activity(),
+      process: conversationProcessUsage(snapshot),
+    })),
+  );
 
 /** Opens one Codex app-server thread for a durable Maia Session. */
 export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   input: OpenInput,
 ): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
+  const { activation, dependencies } = input;
   const { gateway, owned } = yield* launchCodexProcess(input);
   const channel = new CodexSessionChannel(owned.transport);
-  const executableVersion = yield* handshake(
+  const executableVersion = yield* handshake(channel, dependencies.maiaVersion);
+  const threadId = yield* openThread(
     channel,
-    input.dependencies.maiaVersion,
+    activation,
+    dependencies.approvals,
   );
-  const threadId = yield* openThread(channel, input.activation);
   channel.startIdle();
-  const context = promptContext({ channel, gateway, input, threadId });
+  const context = promptContext({
+    channel,
+    gateway,
+    input,
+    requests: yield* requestWaits(),
+    threadId,
+  });
   return {
     binding: { runtimeSessionId: threadId, runtimeThreadId: threadId },
     executableVersion,
     failure: channel.failure(),
-    observe: owned.process.latestSnapshot.pipe(
-      Effect.map((snapshot) => ({
-        activity: channel.activity(),
-        process: conversationProcessUsage(snapshot),
-      })),
-    ),
+    observe: observeProcess(channel, owned),
     prompt: (request) => prompt(context, request),
   };
 });

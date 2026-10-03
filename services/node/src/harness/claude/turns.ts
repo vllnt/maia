@@ -1,5 +1,5 @@
 import type { HookCallback, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Predicate, Schema } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -8,6 +8,8 @@ import {
 import {
   ConversationActivityTracker,
   type ConversationSettlement,
+  type WorkerApprovalAsk,
+  type WorkerApprovalOutcome,
 } from "../conversation/index.js";
 
 import type { ClaudeItemStream } from "./items.js";
@@ -20,8 +22,103 @@ import {
 } from "./policy.js";
 import { PromptQueue } from "./prompt-queue.js";
 
+/** Claude's built-in question tool; Maia answers it with a person's reply. */
+export const ASK_USER_QUESTION_TOOL = "AskUserQuestion";
+
+/**
+ * How a coding worker's hook reaches a person: the Session it runs for and
+ * the Node's hold, which the hook's abort signal interrupts.
+ */
+export type ClaudeApprovals = {
+  readonly ask: (
+    request: WorkerApprovalAsk,
+    signal: AbortSignal,
+  ) => Promise<WorkerApprovalOutcome>;
+  readonly sessionId: string;
+  readonly workspaceId: string;
+};
+
+const decodeQuestion = Schema.decodeUnknownOption(
+  Schema.Struct({
+    questions: Schema.Array(
+      Schema.Struct({
+        header: Schema.String,
+        multiSelect: Schema.optional(Schema.Boolean),
+        options: Schema.Array(Schema.Struct({ label: Schema.String })),
+        question: Schema.String,
+      }),
+    ),
+  }),
+);
+
+type Base = Pick<
+  WorkerApprovalAsk,
+  "executor" | "sessionId" | "turnId" | "workspaceId"
+>;
+
+/** One single-choice question; Maia refuses a call that asks two or more. */
+export const claudeQuestionAsk = (
+  toolInput: unknown,
+  base: Base,
+): undefined | { readonly ask: WorkerApprovalAsk; readonly text: string } => {
+  const decoded = decodeQuestion(toolInput);
+  if (decoded._tag === "None") return;
+  const [question, ...rest] = decoded.value.questions;
+  if (
+    question === undefined ||
+    rest.length > 0 ||
+    question.multiSelect === true
+  )
+    return;
+  const options = question.options.map((option, index) => ({
+    label: option.label,
+    optionId: `option_${String(index + 1)}`,
+  }));
+  return {
+    ask: {
+      ...base,
+      forSessionOffered: false,
+      kind: "question",
+      ...(options.length >= 2 && options.length <= 8 ? { options } : {}),
+      summary: `${question.header}\n${question.question}`,
+    },
+    text: question.question,
+  };
+};
+
+/** The exact call a person approves: the tool and its whole input. */
+export const claudeToolAsk = (
+  call: {
+    readonly reason: string;
+    readonly tool: string;
+    readonly toolInput: unknown;
+  },
+  base: Base,
+): WorkerApprovalAsk => ({
+  ...base,
+  forSessionOffered: false,
+  kind: "tool",
+  reason: call.reason,
+  summary: `${call.tool}\n${JSON.stringify(call.toolInput, undefined, 2)}`,
+});
+
+/** Claude's tool input with the person's answer, keyed by the question text. */
+export const answeredQuestionInput = (
+  toolInput: unknown,
+  question: string,
+  outcome: WorkerApprovalOutcome,
+): Readonly<Record<string, unknown>> | undefined =>
+  outcome.decision === "answer" && Predicate.isObject(toolInput)
+    ? { ...toolInput, answers: { [question]: outcome.answer } }
+    : undefined;
+
 export type ClaudeGuardInput = {
   readonly access: "read" | "write";
+  /**
+   * A coding worker asks a person for a call outside its worktree and for
+   * its questions; without this, the guard denies both.
+   */
+  readonly approvals?: ClaudeApprovals;
   readonly realpath: Realpath;
   /**
    * Whether an edit through these paths, outermost first, could land outside
@@ -59,7 +156,61 @@ type ActiveTurn = {
   interrupted: boolean;
   limited: boolean;
   readonly requestId: string;
+  /** The Maia turn, which an approval request names. */
+  readonly turnId: string;
 };
+
+type HookOutput = Awaited<ReturnType<HookCallback>>;
+
+type ToolCall = {
+  readonly signal: AbortSignal;
+  readonly tool: string;
+  readonly toolInput: unknown;
+  readonly toolUseId: string;
+};
+
+/** Why the worker did not get a yes or an answer it can use. */
+const denial = (outcome: WorkerApprovalOutcome): string =>
+  outcome.decision === "deny"
+    ? outcome.reason
+    : "A person did not approve this call.";
+
+/** Maia's worktree guard on one call; a guard that cannot decide refuses. */
+const checkCall = (
+  input: ClaudeGuardInput,
+  call: { readonly tool: string; readonly toolInput: unknown },
+): Promise<ToolDecision> =>
+  Effect.runPromise(
+    input
+      .unsafeLink(editPathChain(input.worktree, call.tool, call.toolInput))
+      .pipe(
+        Effect.map((unsafeLink) =>
+          guardToolUse({ ...input, ...call, unsafeLink }),
+        ),
+        Effect.catchCause(() => Effect.succeed(deniedOnFailure)),
+      ),
+  );
+
+const QUESTION_REFUSED =
+  "Ask one question with choices, or report back instead.";
+
+const denied = (reason: string) => ({
+  hookSpecificOutput: {
+    hookEventName: "PreToolUse" as const,
+    permissionDecision: "deny" as const,
+    permissionDecisionReason: reason,
+  },
+});
+
+const allowedWith = (updatedInput?: Readonly<Record<string, unknown>>) => ({
+  hookSpecificOutput: {
+    hookEventName: "PreToolUse" as const,
+    permissionDecision: "allow" as const,
+    ...(updatedInput === undefined
+      ? {}
+      : { updatedInput: { ...updatedInput } }),
+  },
+});
 
 const turnFailure = (reason: "error" | "interrupted" | "limited") => {
   if (reason === "limited")
@@ -102,45 +253,107 @@ export class ClaudeTurns {
     Deferred.doneUnsafe(this.failure, Effect.fail(error));
   }
 
-  /** The PreToolUse hook that keeps every call inside the worktree. */
+  /**
+   * The PreToolUse hook that keeps every call inside the worktree. A coding
+   * worker's call outside its worktree, and its question, wait for a person;
+   * anything but a person's yes denies.
+   */
   guard(input: ClaudeGuardInput): HookCallback {
-    return (event) => {
+    return (event, _toolUseId, { signal }) => {
       if (event.hook_event_name !== "PreToolUse")
         return Promise.resolve({ continue: true });
-      return Effect.runPromise(
-        input
-          .unsafeLink(
-            editPathChain(input.worktree, event.tool_name, event.tool_input),
-          )
-          .pipe(
-            Effect.map((unsafeLink) =>
-              guardToolUse({
-                ...input,
-                tool: event.tool_name,
-                toolInput: event.tool_input,
-                unsafeLink,
-              }),
-            ),
-            Effect.catchCause(() => Effect.succeed(deniedOnFailure)),
-            Effect.map((decision) =>
-              this.hookOutput(event.tool_name, event.tool_use_id, decision),
-            ),
-          ),
+      const call = {
+        signal,
+        tool: event.tool_name,
+        toolInput: event.tool_input,
+        toolUseId: event.tool_use_id,
+      };
+      if (call.tool === ASK_USER_QUESTION_TOOL)
+        return this.question(input, call);
+      return checkCall(input, call).then((decision) =>
+        this.decide(input, { ...call, decision }),
       );
     };
   }
 
-  private hookOutput(tool: string, toolUseId: string, decision: ToolDecision) {
+  /** The Session's running Maia turn and how to reach a person, if both exist. */
+  private personFor(input: ClaudeGuardInput) {
+    const turnId = this.#active?.turnId;
+    const approvals = input.access === "write" ? input.approvals : undefined;
+    return approvals === undefined || turnId === undefined
+      ? undefined
+      : {
+          approvals,
+          base: {
+            executor: "claude-code" as const,
+            sessionId: approvals.sessionId,
+            turnId,
+            workspaceId: approvals.workspaceId,
+          },
+        };
+  }
+
+  private decide(
+    input: ClaudeGuardInput,
+    call: ToolCall & { readonly decision: ToolDecision },
+  ): HookOutput | Promise<HookOutput> {
+    const { decision, signal, tool, toolUseId } = call;
+    const person = this.personFor(input);
+    if (decision.allowed || decision.askable !== true || person === undefined)
+      return this.hookOutput(tool, toolUseId, decision);
+    const ask = claudeToolAsk(
+      { ...call, reason: decision.reason },
+      person.base,
+    );
+    return person.approvals.ask(ask, signal).then(
+      (outcome) =>
+        outcome.decision === "approve"
+          ? allowedWith()
+          : this.hookOutput(tool, toolUseId, {
+              allowed: false,
+              reason: denial(outcome),
+            }),
+      () => this.hookOutput(tool, toolUseId, deniedOnFailure),
+    );
+  }
+
+  private question(
+    input: ClaudeGuardInput,
+    { signal, toolInput, toolUseId }: ToolCall,
+  ): Promise<HookOutput> {
+    const person = this.personFor(input);
+    const asked =
+      person === undefined
+        ? undefined
+        : claudeQuestionAsk(toolInput, person.base);
+    if (person === undefined || asked === undefined)
+      return Promise.resolve(this.unanswered(toolUseId, QUESTION_REFUSED));
+    return person.approvals.ask(asked.ask, signal).then(
+      (outcome) => {
+        const answered = answeredQuestionInput(toolInput, asked.text, outcome);
+        if (answered !== undefined) return allowedWith(answered);
+        return this.unanswered(toolUseId, denial(outcome));
+      },
+      () => this.hookOutput(ASK_USER_QUESTION_TOOL, toolUseId, deniedOnFailure),
+    );
+  }
+
+  private unanswered(toolUseId: string, reason: string): HookOutput {
+    return this.hookOutput(ASK_USER_QUESTION_TOOL, toolUseId, {
+      allowed: false,
+      reason,
+    });
+  }
+
+  private hookOutput(
+    tool: string,
+    toolUseId: string,
+    decision: ToolDecision,
+  ): HookOutput {
     if (decision.allowed) return allowedHookOutput(decision);
     this.activity.declined(`denied:${tool}`);
     this.items?.declined(toolUseId);
-    return {
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse" as const,
-        permissionDecision: "deny" as const,
-        permissionDecisionReason: decision.reason,
-      },
-    };
+    return denied(decision.reason);
   }
 
   /** Claude did not acknowledge the interrupt; the item stream stops expecting one. */
@@ -170,18 +383,26 @@ export class ClaudeTurns {
   }
 
   /** Queues one prompt; undefined when a turn is already running. */
-  start(
-    requestId: string,
-    text: string,
-  ): Deferred.Deferred<ConversationSettlement, NodeRuntimeError> | undefined {
+  start(input: {
+    readonly requestId: string;
+    readonly text: string;
+    readonly turnId: string;
+  }): Deferred.Deferred<ConversationSettlement, NodeRuntimeError> | undefined {
     if (this.#active !== undefined) return;
     const deferred = Deferred.makeUnsafe<
       ConversationSettlement,
       NodeRuntimeError
     >();
-    this.#active = { deferred, interrupted: false, limited: false, requestId };
-    this.items?.prompted(text);
+    const { requestId, text, turnId } = input;
+    this.#active = {
+      deferred,
+      interrupted: false,
+      limited: false,
+      requestId,
+      turnId,
+    };
     this.prompts.push(text);
+    this.items?.prompted(text);
     return deferred;
   }
 

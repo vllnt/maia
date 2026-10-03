@@ -675,6 +675,7 @@ type NodeApiResources = {
 
 const optionalControlServices = (resources: NodeApiResources) => ({
   vendorCli: resources.vendorCli,
+  approvals: resources.database.approvals,
   ...(resources.discovery === undefined
     ? {}
     : { discovery: resources.discovery }),
@@ -1197,6 +1198,7 @@ const workerReadDenials = (
 const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
   const environment = process.env;
   return {
+    approvals: base.storage.database.approvals,
     environment,
     leasedPorts: base.portLeases.leasedPorts,
     maiaVersion: input.options.version ?? "0.0.0",
@@ -1480,6 +1482,8 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
     yield* failClosedTestReconciliationIfRequested();
     // No runtime survived the previous Node, so neither does its credential.
     yield* resources.sessionCredentials.revokeAtStart;
+    // Nobody waits on a request the previous Node held: deny it.
+    yield* resources.database.approvals.cancelAbandoned;
     yield* reconcileSessionActivations(
       sessionActivationServices(input, resources),
     );

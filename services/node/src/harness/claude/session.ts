@@ -13,6 +13,7 @@ import {
   DateTime,
   Deferred,
   Effect,
+  FiberSet,
   FileSystem,
   Option,
   type Scope,
@@ -30,6 +31,8 @@ import {
   type ConversationPromptRun,
   type ExecutorSessionActivationInput,
   type SessionConversation,
+  type WorkerApprovalOutcome,
+  type WorkerApprovals,
 } from "../conversation/index.js";
 import { type GatewayLaunch, resolveGatewayLaunch } from "../gateway/index.js";
 
@@ -45,7 +48,7 @@ import {
   claudeSessionTemporaryDirectory,
   requireExpectedClaudeSpawn,
 } from "./session-launch.js";
-import { ClaudeTurns } from "./turns.js";
+import { type ClaudeApprovals, ClaudeTurns } from "./turns.js";
 import { claudeUsageFromResponse } from "./usage.js";
 
 /** The Agent SDK's `query`, injectable so tests drive a scripted Claude. */
@@ -55,6 +58,11 @@ export type ClaudeQueryFunction = (input: {
 }) => Query;
 
 export type ClaudeExecutorDependencies = {
+  /**
+   * Where a coding worker's calls outside its worktree and its questions
+   * wait for a person; without it, Maia denies both.
+   */
+  readonly approvals?: WorkerApprovals;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   /** Ports the Session leases at launch; it never fails a launch. */
   readonly leasedPorts?: (
@@ -234,33 +242,57 @@ const plannedEnvironment = Effect.fn("ClaudeSession.plannedEnvironment")(
   },
 );
 
+type QueryLaunch = {
+  readonly approvals?: ClaudeApprovals;
+  readonly bridge: ClaudeProcessBridge;
+  readonly environment: Record<string, string>;
+  readonly executable: string;
+  readonly files: FileSystem.FileSystem;
+  readonly sessionUuid: string;
+  readonly turns: ClaudeTurns;
+};
+
 /** Maia's worker profile around the planned environment and the bridge's spawner. */
 const queryOptions = (
-  input: OpenInput,
-  launch: {
-    readonly bridge: ClaudeProcessBridge;
-    readonly environment: Record<string, string>;
-    readonly executable: string;
-    readonly files: FileSystem.FileSystem;
-    readonly sessionUuid: string;
-    readonly turns: ClaudeTurns;
-  },
-) => {
-  const worktree = realpath(input.activation.workingDirectory);
-  return claudeSessionOptions({
-    activation: input.activation,
-    environment: launch.environment,
-    executable: launch.executable,
-    guard: launch.turns.guard({
-      access: input.activation.access,
+  { activation }: OpenInput,
+  { approvals, bridge, files, turns, ...launch }: QueryLaunch,
+) =>
+  claudeSessionOptions({
+    ...launch,
+    activation,
+    guard: turns.guard({
+      access: activation.access,
+      ...(approvals === undefined ? {} : { approvals }),
       realpath,
-      unsafeLink: unsafeLinkIn(launch.files),
-      worktree: worktree ?? input.activation.workingDirectory,
+      unsafeLink: unsafeLinkIn(files),
+      worktree:
+        realpath(activation.workingDirectory) ?? activation.workingDirectory,
     }),
-    sessionUuid: launch.sessionUuid,
-    spawn: (request) => launch.bridge.capture(request),
+    questions: approvals !== undefined,
+    spawn: (request) => bridge.capture(request),
   });
-};
+
+/**
+ * A coding worker's hold for a person, in the Session's scope: a stop, or
+ * Claude abandoning the call, interrupts the wait, which denies.
+ */
+const personApprovals = Effect.fn("ClaudeSession.personApprovals")(function* (
+  input: OpenInput,
+) {
+  const approvals = input.dependencies.approvals;
+  if (approvals === undefined || input.activation.access !== "write") return;
+  const run = yield* FiberSet.makeRuntimePromise<
+    never,
+    WorkerApprovalOutcome,
+    never
+  >();
+  return {
+    ask: (request, signal) =>
+      run(approvals.ask(request, input.items), { signal }),
+    sessionId: input.activation.sessionId,
+    workspaceId: input.activation.workspaceId,
+  } satisfies ClaudeApprovals;
+});
 
 /** Creates the SDK query; the SDK asks the bridge for its process at once. */
 const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
@@ -268,7 +300,9 @@ const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
 ) {
   const { connection, gateway } = yield* requireClaudeConnection(input);
   const { executable } = yield* input.dependencies.resolveExecutable();
+  const approvals = yield* personApprovals(input);
   const launch = {
+    ...(approvals === undefined ? {} : { approvals }),
     bridge: new ClaudeProcessBridge(),
     environment: yield* plannedEnvironment(input, connection, gateway),
     executable,
@@ -464,12 +498,14 @@ const interruptTurn = (context: PromptContext, requestId: string) =>
 
 const prompt = Effect.fn("ClaudeSession.prompt")(function* (
   context: PromptContext,
-  request: { readonly message: string; readonly requestId: string },
+  request: {
+    readonly message: string;
+    readonly requestId: string;
+    readonly turnId: string;
+  },
 ): Effect.fn.Return<ConversationPromptRun, NodeRuntimeError> {
-  const deferred = context.started.turns.start(
-    request.requestId,
-    request.message,
-  );
+  const { message: text, requestId, turnId } = request;
+  const deferred = context.started.turns.start({ requestId, text, turnId });
   if (deferred === undefined)
     return yield* Effect.fail(
       makeNodeRuntimeError(
@@ -478,8 +514,8 @@ const prompt = Effect.fn("ClaudeSession.prompt")(function* (
       ),
     );
   return {
-    interrupt: interruptTurn(context, request.requestId),
-    requestId: request.requestId,
+    interrupt: interruptTurn(context, requestId),
+    requestId,
     settled: Deferred.await(deferred).pipe(
       Effect.tapError(() => recordRejectedWindow(context)),
       Effect.ensuring(

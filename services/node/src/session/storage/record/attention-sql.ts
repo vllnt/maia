@@ -1,8 +1,16 @@
 /**
  * The durable halves of a Session's attention value as SQL predicates over
- * one Session ID column; the first `?` of each binds the current time.
+ * one Session ID column; every `?` binds the current time.
  */
-export const openQuestionSql = (sessionId: string): string => `EXISTS (
+const pendingWorkerRequest = (sessionId: string, questions: boolean) =>
+  `EXISTS (
+    SELECT 1 FROM session_approvals a
+    WHERE a.session_id = ${sessionId} AND a.status = 'pending'
+      AND a.expires_at > ? AND a.kind ${questions ? "=" : "!="} 'question'
+  )`;
+
+/** An unanswered, unexpired interaction or worker question: two `?`. */
+export const openQuestionSql = (sessionId: string): string => `(EXISTS (
     SELECT 1 FROM interactions i
     WHERE i.session_id = ${sessionId}
       AND (i.expires_at IS NULL OR i.expires_at > ?)
@@ -10,7 +18,11 @@ export const openQuestionSql = (sessionId: string): string => `EXISTS (
         SELECT 1 FROM interaction_resolutions r
         WHERE r.interaction_id = i.interaction_id
       )
-  )`;
+  ) OR ${pendingWorkerRequest(sessionId, true)})`;
+
+/** A worker waits for a person to approve a command, patch or tool call: one `?`. */
+export const pendingApprovalSql = (sessionId: string): string =>
+  pendingWorkerRequest(sessionId, false);
 
 /** An active Run ledger dispatch whose turn settled while no later turn is pending. */
 export const settledUnreviewedSql = (sessionId: string): string => `EXISTS (

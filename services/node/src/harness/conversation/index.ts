@@ -1,4 +1,9 @@
 export type {
+  WorkerApprovalAsk,
+  WorkerApprovalOutcome,
+  WorkerApprovals,
+} from "./approvals.js";
+export type {
   ExecutorKind,
   ExecutorRuntimes,
   ExecutorRuntimeService,

@@ -9,17 +9,20 @@ import type { Duplex } from "node:stream";
 
 import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
 import {
+  COORDINATOR_TOOL_OPERATIONS,
   localNodeRequestChannel,
   MAX_NODE_API_BODY_BYTES,
   MAX_NODE_API_HEADER_BYTES,
   MAX_NODE_API_HEADER_COUNT,
   MAX_NODE_API_OBSERVATION_FRAME_BYTES,
+  NODE_API_COORDINATOR_PRINCIPAL,
   NODE_API_HTTP_METHOD,
   NODE_API_INVOCATION_CREDENTIAL_HEADER,
   NODE_API_JSON_CONTENT_TYPE,
   NODE_API_LOOPBACK_HOST,
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
+  NODE_API_PRINCIPAL_HEADER,
   NODE_API_SESSION_CREDENTIAL_BYTES,
   NODE_API_SESSION_CREDENTIAL_SCHEME,
   NODE_API_WEBSOCKET_CLOSE_CODES,
@@ -480,7 +483,41 @@ type RequestAuthentication =
       readonly credential?: Uint8Array;
       readonly kind: "operator";
       readonly token: string;
-    };
+    }
+  | { readonly kind: "coordinator"; readonly token: string };
+
+const coordinatorAuthenticationFailed = () =>
+  makeNodeRuntimeError(
+    "authentication_failed",
+    "A coordinator request carries the operator's bearer and nothing else.",
+  );
+
+/**
+ * The coordinator mark appears once, with the exact value, and never beside
+ * a Session credential or an Invocation attachment; anything else fails.
+ */
+const coordinatorMarked = (
+  request: IncomingMessage,
+): Effect.Effect<boolean, NodeRuntimeError> => {
+  if (request.headersDistinct[NODE_API_PRINCIPAL_HEADER] === undefined)
+    return Effect.succeed(false);
+  return singleHeader(request, NODE_API_PRINCIPAL_HEADER) ===
+    NODE_API_COORDINATOR_PRINCIPAL &&
+    request.headersDistinct[NODE_API_INVOCATION_CREDENTIAL_HEADER] === undefined
+    ? Effect.succeed(true)
+    : Effect.fail(coordinatorAuthenticationFailed());
+};
+
+/**
+ * An external coordinator (`maia mcp`) reaches the coordinator tool
+ * operations and no other: never an approval, an interaction answer or a
+ * confirmation, which stay with a person.
+ */
+const coordinatorDenied = (method: string) =>
+  makeNodeRuntimeError(
+    SESSION_ROLE_DENIED_ERROR_CODE,
+    `A coordinator cannot call ${method}; only a person can, from the CLI at a terminal or from Desktop.`,
+  );
 
 const sessionAuthenticationFailed = () =>
   makeNodeRuntimeError(
@@ -510,33 +547,47 @@ const sessionCredential = (
   return Effect.fail(sessionAuthenticationFailed());
 };
 
+/** The operator's bearer, as a person's request or, marked, a coordinator's. */
+const authenticateBearer = Effect.fn("NodeApiServer.authenticateBearer")(
+  function* (
+    request: IncomingMessage,
+    input: NodeApiServerInput,
+    coordinator: boolean,
+  ) {
+    const token = yield* requireBearer(request);
+    if (!localNodeCredentialsMatch(input.localCredential, token))
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "authentication_failed",
+          "Node API bearer authentication failed.",
+        ),
+      );
+    if (coordinator)
+      return { kind: "coordinator", token } satisfies RequestAuthentication;
+    const credential = yield* readInvocationCredential(request);
+    return {
+      ...(credential === undefined ? {} : { credential }),
+      kind: "operator",
+      token,
+    } satisfies RequestAuthentication;
+  },
+);
+
 const authenticateRequest = Effect.fn("NodeApiServer.authenticate")(function* (
   request: IncomingMessage,
   input: NodeApiServerInput,
 ) {
   const authorization = singleHeader(request, "authorization");
-  if (authorization?.startsWith(SESSION_PREFIX) === true)
-    return {
-      credential: yield* sessionCredential(
-        request,
-        authorization.slice(SESSION_PREFIX.length),
-      ),
-      kind: "session",
-    } satisfies RequestAuthentication;
-  const token = yield* requireBearer(request);
-  if (!localNodeCredentialsMatch(input.localCredential, token)) {
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "authentication_failed",
-        "Node API bearer authentication failed.",
-      ),
-    );
-  }
-  const credential = yield* readInvocationCredential(request);
+  const coordinator = yield* coordinatorMarked(request);
+  if (authorization?.startsWith(SESSION_PREFIX) !== true)
+    return yield* authenticateBearer(request, input, coordinator);
+  if (coordinator) return yield* Effect.fail(coordinatorAuthenticationFailed());
   return {
-    ...(credential === undefined ? {} : { credential }),
-    kind: "operator",
-    token,
+    credential: yield* sessionCredential(
+      request,
+      authorization.slice(SESSION_PREFIX.length),
+    ),
+    kind: "session",
   } satisfies RequestAuthentication;
 });
 
@@ -551,6 +602,12 @@ const executeAuthenticated = (
       authentication.token,
       authentication.credential,
     );
+  if (authentication.kind === "coordinator")
+    return (COORDINATOR_TOOL_OPERATIONS as readonly string[]).includes(
+      request.payload.method,
+    )
+      ? context.input.executeRequest(request, authentication.token)
+      : Effect.fail(coordinatorDenied(request.payload.method));
   const execute = context.input.executeSessionRequest;
   return execute === undefined
     ? Effect.fail(sessionAuthenticationFailed())
@@ -618,7 +675,8 @@ const executeOperation = Effect.fn("NodeApiServer.executeOperation")(function* (
   }).pipe(
     Effect.ensuring(
       Effect.sync(() => {
-        authentication.credential?.fill(0);
+        if (authentication.kind !== "coordinator")
+          authentication.credential?.fill(0);
       }),
     ),
   );

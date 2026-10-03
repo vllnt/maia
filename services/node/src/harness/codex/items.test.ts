@@ -392,6 +392,7 @@ const throughAppServer = (name: string, interrupt: boolean) =>
       const run = yield* conversation.prompt({
         message: "fixture",
         requestId: `codex.turn.${name}`,
+        turnId: `turn_${name}`,
       });
       if (interrupt) yield* run.interrupt ?? Effect.void;
       const settled = yield* Effect.result(run.settled);

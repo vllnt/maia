@@ -45,6 +45,7 @@ export {
 export {
   listSessions,
   openQuestionSql,
+  pendingApprovalSql,
   readDefinitionSnapshot,
   readSession,
   SESSION_AGGREGATE_TYPE,

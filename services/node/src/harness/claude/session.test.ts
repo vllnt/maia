@@ -296,7 +296,7 @@ const run = <TValue>(input: {
 
 const settle = (conversation: Conversation, message: string) =>
   conversation
-    .prompt({ message, requestId: "claude.turn.1" })
+    .prompt({ message, requestId: "claude.turn.1", turnId: "turn_1" })
     .pipe(Effect.flatMap((prompted) => Effect.result(prompted.settled)));
 
 describe("Claude Code Session conversation", () => {

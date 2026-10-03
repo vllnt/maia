@@ -11,9 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Connection, Turn } from "@maiaos/protocol";
-import { Effect, Redacted } from "effect";
+import { Effect, Redacted, Schedule, Semaphore } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { makeApprovalService } from "../../approval/index.js";
 import { storeGatewayKey } from "../../connection/gateway/index.js";
 import {
   makeNodeRuntimeError,
@@ -24,6 +25,10 @@ import {
   type FakeGateway,
   startFakeGateway,
 } from "../../testing/fake-gateway.js";
+import {
+  insertSession,
+  openPortLeaseDatabase,
+} from "../../testing/port-lease-database.js";
 import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
@@ -71,10 +76,18 @@ process.stdin.on("data", (chunk) => {
     } else if (message.method === "turn/start") {
       send({ id: message.id, result: { turn: { id: "turn_native", status: "inProgress" } } });
       if (mode === "approval") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: {} });
+      const ids = { threadId: "thread_01", turnId: "turn_native" };
+      if (mode === "ask-command") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: { ...ids, command: "touch /tmp/outside", cwd: "/work", itemId: "call_1", reason: "Writes outside the worktree.", startedAtMs: 1 } });
+      if (mode === "ask-patch") {
+        send({ method: "item/started", params: { ...ids, item: { changes: [{ diff: "first note\\n", kind: { type: "add" }, path: "/work/notes.txt" }], id: "call_patch", status: "inProgress", type: "fileChange" } } });
+        send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, itemId: "call_patch", startedAtMs: 1 } });
+      }
+      if (mode === "ask-unseen-patch") send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, itemId: "call_unseen", startedAtMs: 1 } });
+      if (mode === "ask-question") send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [{ header: "Database", id: "db", options: [{ description: "", label: "Postgres" }, { description: "", label: "SQLite" }], question: "Which one?" }] } });
       if (mode === "limit") {
         send({ method: "error", params: { error: { codexErrorInfo: "usageLimitExceeded", message: "limit" }, threadId: "thread_01", turnId: "turn_native", willRetry: false } });
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "failed" } } });
-      } else if (mode !== "interrupt" && mode !== "approval") {
+      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-")) {
         complete();
       }
     } else if (message.method === "turn/interrupt") {
@@ -285,7 +298,11 @@ describe("Codex app-server Session conversation", () => {
   it("launches the account's app-server and settles a turn with the final message", async () => {
     const { harness, value } = await withConversation("happy", (conversation) =>
       conversation
-        .prompt({ message: "summarize", requestId: "codex.turn.1" })
+        .prompt({
+          message: "summarize",
+          requestId: "codex.turn.1",
+          turnId: "turn_1",
+        })
         .pipe(
           Effect.flatMap((run) => run.settled),
           Effect.flatMap((settled) =>
@@ -405,7 +422,11 @@ describe("Codex app-server Session conversation", () => {
   it("records a vendor usage limit on the account and fails the turn", async () => {
     const { harness, value } = await withConversation("limit", (conversation) =>
       conversation
-        .prompt({ message: "work", requestId: "codex.turn.2" })
+        .prompt({
+          message: "work",
+          requestId: "codex.turn.2",
+          turnId: "turn_2",
+        })
         .pipe(Effect.flatMap(settledCode)),
     );
     expect(value).toBe("saturated");
@@ -420,7 +441,11 @@ describe("Codex app-server Session conversation", () => {
   it("interrupts the native turn and declines vendor approval requests", async () => {
     const interrupted = await withConversation("interrupt", (conversation) =>
       conversation
-        .prompt({ message: "long work", requestId: "codex.turn.3" })
+        .prompt({
+          message: "long work",
+          requestId: "codex.turn.3",
+          turnId: "turn_3",
+        })
         .pipe(
           Effect.tap((run) => run.interrupt ?? Effect.void),
           Effect.flatMap(settledCode),
@@ -434,7 +459,11 @@ describe("Codex app-server Session conversation", () => {
     });
     const approval = await withConversation("approval", (conversation) =>
       conversation
-        .prompt({ message: "try something", requestId: "codex.turn.4" })
+        .prompt({
+          message: "try something",
+          requestId: "codex.turn.4",
+          turnId: "turn_4",
+        })
         .pipe(
           Effect.flatMap((run) => run.settled),
           Effect.andThen(observe(conversation)),
@@ -676,7 +705,11 @@ describe("Codex Session on a gateway Connection", () => {
           dependencies: context.dependencies,
         }).pipe(
           Effect.flatMap((conversation) =>
-            conversation.prompt({ message: "hi", requestId: "codex.turn.gw" }),
+            conversation.prompt({
+              message: "hi",
+              requestId: "codex.turn.gw",
+              turnId: "turn_gw",
+            }),
           ),
           Effect.flatMap((run) => run.settled),
         ),
@@ -746,5 +779,242 @@ describe("Codex Session on a gateway Connection", () => {
       ),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
     expect(fake.requests).toHaveLength(before);
+  });
+});
+
+/** A coding Session whose requests wait in the Node's real approval store. */
+const askingConversation = async (mode: string) => {
+  const { dependencies, harness } = await setup(mode);
+  const database = openPortLeaseDatabase();
+  insertSession(database, "session_codex");
+  const approvals = makeApprovalService({
+    database,
+    semaphore: Effect.runSync(Semaphore.make(1)),
+  });
+  return {
+    activation: { ...activation(harness.root), access: "write" as const },
+    approvals,
+    dependencies: { ...dependencies, approvals },
+    harness,
+  };
+};
+
+type Asking = Awaited<ReturnType<typeof askingConversation>>;
+
+const pendingIn = (asking: Asking) =>
+  Effect.gen(function* () {
+    const listed = yield* asking.approvals.list({ limit: 10 });
+    const [first] = listed.items;
+    if (first === undefined) return yield* Effect.fail("none pending");
+    return first;
+  }).pipe(
+    Effect.retry({ schedule: Schedule.spaced("10 millis"), times: 500 }),
+    Effect.orDie,
+  );
+
+/** Prompts once; `decide` answers the request the turn raised, or an interrupt ends the turn. */
+const askedTurn = (
+  asking: Asking,
+  decide: (
+    approval: Effect.Success<ReturnType<typeof pendingIn>>,
+  ) => Effect.Effect<unknown, unknown>,
+  options: { readonly interrupt?: boolean } = {},
+) =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const conversation = yield* openCodexConversation({
+          activation: asking.activation,
+          dependencies: asking.dependencies,
+        });
+        const run = yield* conversation.prompt({
+          message: "do it",
+          requestId: "codex.turn.ask",
+          turnId: "turn_ask",
+        });
+        const approval = yield* pendingIn(asking);
+        yield* Effect.orDie(decide(approval));
+        if (options.interrupt === true)
+          yield* Effect.orDie(run.interrupt ?? Effect.void);
+        const settled = yield* Effect.result(run.settled);
+        return { approval, settled: settled._tag };
+      }),
+    ),
+  );
+
+const replyTo = async (asking: Asking) => {
+  const messages = await received(asking.harness.log);
+  return messages.find(
+    (message) => (message as { id?: unknown }).id === "server_1",
+  );
+};
+
+const respondWith =
+  (asking: Asking, decision: "approve" | "approve_for_session" | "deny") =>
+  (approval: Effect.Success<ReturnType<typeof pendingIn>>) =>
+    asking.approvals.respond("actor_local_user", {
+      approvalId: approval.approvalId,
+      commandId: `command_${decision}`,
+      decision,
+      requestDigest: approval.requestDigest,
+    });
+
+describe("Codex worker approvals", () => {
+  it("asks on request only for a coding worker with a person to answer", async () => {
+    const asking = await askingConversation("happy");
+    await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: asking.activation,
+          dependencies: asking.dependencies,
+        }),
+      ),
+    );
+    const sent = await received(asking.harness.log);
+    expect(
+      sent.find((message) => message.method === "thread/start")?.params,
+    ).toEqual({ approvalPolicy: "on-request", cwd: directory });
+  });
+
+  it("holds a command for a person and resumes the turn with the approval", async () => {
+    const asking = await askingConversation("ask-command");
+    const { approval, settled } = await askedTurn(
+      asking,
+      respondWith(asking, "approve"),
+    );
+    expect(approval).toMatchObject({
+      executor: "codex-cli",
+      forSessionOffered: true,
+      kind: "command",
+      reason: "Writes outside the worktree.",
+      sessionId: "session_codex",
+      summary: "touch /tmp/outside\n(in /work)",
+      turnId: "turn_ask",
+    });
+    expect(settled).toBe("Success");
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { decision: "accept" },
+    });
+  });
+
+  it("declines a command a person denies", async () => {
+    const asking = await askingConversation("ask-command");
+    await askedTurn(asking, respondWith(asking, "deny"));
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { decision: "decline" },
+    });
+  });
+
+  it("shows a patch by file and digest, and accepts it for the Session", async () => {
+    const asking = await askingConversation("ask-patch");
+    const { approval } = await askedTurn(
+      asking,
+      respondWith(asking, "approve_for_session"),
+    );
+    expect(approval.kind).toBe("file_change");
+    expect(approval.summary).toMatch(
+      /^add \/work\/notes\.txt \(\+1 -0\)\npatch sha256:[a-f0-9]{64}$/u,
+    );
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { decision: "acceptForSession" },
+    });
+  });
+
+  it("declines a patch Maia never saw without asking anyone", async () => {
+    const asking = await askingConversation("ask-unseen-patch");
+    const settled = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: asking.activation,
+          dependencies: asking.dependencies,
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            conversation.prompt({
+              message: "do it",
+              requestId: "codex.turn.unseen",
+              turnId: "turn_unseen",
+            }),
+          ),
+          Effect.flatMap((run) => run.settled),
+        ),
+      ),
+    );
+    expect(settled.responseText).toBe("final answer");
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { decision: "decline" },
+    });
+    const listed = await Effect.runPromise(
+      asking.approvals.list({ limit: 10, pendingOnly: false }),
+    );
+    expect(listed.items).toEqual([]);
+  });
+
+  it("answers a worker's question with a person's reply", async () => {
+    const asking = await askingConversation("ask-question");
+    const { approval } = await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        answer: "SQLite",
+        approvalId: pending.approvalId,
+        commandId: "command_answer",
+        decision: "answer",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    expect(approval).toMatchObject({
+      kind: "question",
+      options: [
+        { label: "Postgres", optionId: "option_1" },
+        { label: "SQLite", optionId: "option_2" },
+      ],
+      summary: "Database\nWhich one?",
+    });
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { answers: { db: { answers: ["SQLite"] } } },
+    });
+  });
+
+  it("denies a pending request when its turn is interrupted", async () => {
+    const asking = await askingConversation("ask-command");
+    const { approval, settled } = await askedTurn(asking, () => Effect.void, {
+      interrupt: true,
+    });
+    expect(settled).toBe("Failure");
+    const shown = await Effect.runPromise(
+      asking.approvals.show(approval.approvalId),
+    );
+    expect(shown.approval).toMatchObject({
+      resolution: { actorId: "node" },
+      status: "cancelled",
+    });
+  });
+
+  it("denies a pending request when its Session stops", async () => {
+    const stopped = await askingConversation("ask-command");
+    const approvalId = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const conversation = yield* openCodexConversation({
+            activation: stopped.activation,
+            dependencies: stopped.dependencies,
+          });
+          yield* conversation.prompt({
+            message: "do it",
+            requestId: "codex.turn.stop",
+            turnId: "turn_stop",
+          });
+          return (yield* pendingIn(stopped)).approvalId;
+        }),
+      ),
+    );
+    const shown = await Effect.runPromise(stopped.approvals.show(approvalId));
+    expect(shown.approval).toMatchObject({
+      resolution: { actorId: "node" },
+      status: "cancelled",
+    });
   });
 });

@@ -1,4 +1,8 @@
-export { openQuestionSql, settledUnreviewedSql } from "./attention-sql.js";
+export {
+  openQuestionSql,
+  pendingApprovalSql,
+  settledUnreviewedSql,
+} from "./attention-sql.js";
 export {
   findSessionHold,
   HOLD_FENCED_SESSION_STATES,

@@ -1,0 +1,288 @@
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Effect, Schedule, Semaphore } from "effect";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { makeApprovalService } from "../../approval/index.js";
+import {
+  insertSession,
+  openPortLeaseDatabase,
+} from "../../testing/port-lease-database.js";
+
+import {
+  answeredQuestionInput,
+  type ClaudeApprovals,
+  claudeQuestionAsk,
+  claudeToolAsk,
+  ClaudeTurns,
+} from "./turns.js";
+
+let worktree = "";
+
+beforeAll(async () => {
+  worktree = await realpath(await mkdtemp(join(tmpdir(), "maia-claude-ask-")));
+});
+
+afterAll(async () => {
+  await rm(worktree, { force: true, recursive: true });
+});
+
+/** A coding worker's guard over the Node's real approval store, mid-turn. */
+const setup = (access: "read" | "write" = "write") => {
+  const database = openPortLeaseDatabase();
+  insertSession(database, "session_claude");
+  const approvals = makeApprovalService({
+    database,
+    semaphore: Effect.runSync(Semaphore.make(1)),
+  });
+  const person: ClaudeApprovals = {
+    ask: (request, signal) =>
+      Effect.runPromise(approvals.ask(request), { signal }),
+    sessionId: "session_claude",
+    workspaceId: "workspace_ports",
+  };
+  const turns = new ClaudeTurns();
+  turns.start({ requestId: "claude.turn.1", text: "go", turnId: "turn_1" });
+  const guard = turns.guard({
+    access,
+    approvals: person,
+    realpath: () => void 0,
+    unsafeLink: () => Effect.succeed(false),
+    worktree,
+  });
+  const call = (
+    tool: string,
+    toolInput: Record<string, unknown>,
+    signal = new AbortController().signal,
+  ) =>
+    guard(
+      Object.fromEntries([
+        ["cwd", worktree],
+        ["hook_event_name", "PreToolUse"],
+        ["session_id", "s"],
+        ["tool_input", toolInput],
+        ["tool_name", tool],
+        ["tool_use_id", "t"],
+        ["transcript_path", ""],
+      ]) as Parameters<typeof guard>[0],
+      undefined,
+      { signal },
+    );
+  const pending = () =>
+    Effect.runPromise(
+      approvals.list({ limit: 10 }).pipe(
+        Effect.flatMap(({ items: [first] }) =>
+          first === undefined ? Effect.fail("none") : Effect.succeed(first),
+        ),
+        Effect.retry({ schedule: Schedule.spaced("5 millis"), times: 400 }),
+      ),
+    );
+  return { approvals, call, pending };
+};
+
+const outsideWrite = Object.fromEntries([
+  ["content", "x"],
+  ["file_path", "/tmp/maia-outside/note.txt"],
+]);
+
+describe("Claude coding worker approvals", () => {
+  it("asks a person for a write outside the worktree and allows it once approved", async () => {
+    const { approvals, call, pending } = setup();
+    const decided = call("Write", outsideWrite);
+    const approval = await pending();
+    expect(approval).toMatchObject({
+      executor: "claude-code",
+      forSessionOffered: false,
+      kind: "tool",
+      reason: "The path is outside the Session worktree.",
+      sessionId: "session_claude",
+      turnId: "turn_1",
+    });
+    expect(approval.summary).toBe(
+      `Write\n${JSON.stringify(outsideWrite, undefined, 2)}`,
+    );
+    await Effect.runPromise(
+      approvals.respond("actor_local_user", {
+        approvalId: approval.approvalId,
+        commandId: "command_approve",
+        decision: "approve",
+        requestDigest: approval.requestDigest,
+      }),
+    );
+    expect(await decided).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "allow",
+      },
+    });
+  });
+
+  it("denies with the person's reason", async () => {
+    const { approvals, call, pending } = setup();
+    const decided = call("Write", outsideWrite);
+    const approval = await pending();
+    await Effect.runPromise(
+      approvals.respond("actor_local_user", {
+        approvalId: approval.approvalId,
+        commandId: "command_deny",
+        decision: "deny",
+        reason: "Stay in the worktree.",
+        requestDigest: approval.requestDigest,
+      }),
+    );
+    expect(JSON.stringify(await decided)).toContain("Stay in the worktree.");
+  });
+
+  it("never asks for a reading worker, Git metadata or an unavailable tool", async () => {
+    const reading = setup("read");
+    expect(
+      JSON.stringify(
+        await reading.call(
+          "Read",
+          Object.fromEntries([["file_path", "/etc/hosts"]]),
+        ),
+      ),
+    ).toContain('"deny"');
+    const coding = setup();
+    const decisions = await Promise.all([
+      coding.call(
+        "Write",
+        Object.fromEntries([
+          ["content", "x"],
+          ["file_path", "/tmp/r/.git/config"],
+        ]),
+      ),
+      coding.call("WebFetch", { url: "https://example.com" }),
+    ]);
+    decisions.forEach((decision) => {
+      expect(JSON.stringify(decision)).toContain('"deny"');
+    });
+    const listed = await Effect.runPromise(
+      coding.approvals.list({ limit: 10, pendingOnly: false }),
+    );
+    expect(listed.items).toEqual([]);
+  });
+
+  it("answers AskUserQuestion with a person's reply", async () => {
+    const { approvals, call, pending } = setup();
+    const input = {
+      questions: [
+        {
+          header: "Database",
+          multiSelect: false,
+          options: [
+            { description: "", label: "Postgres" },
+            { description: "", label: "SQLite" },
+          ],
+          question: "Which one?",
+        },
+      ],
+    };
+    const decided = call("AskUserQuestion", input);
+    const approval = await pending();
+    expect(approval).toMatchObject({
+      kind: "question",
+      summary: "Database\nWhich one?",
+    });
+    await Effect.runPromise(
+      approvals.respond("actor_local_user", {
+        answer: "SQLite",
+        approvalId: approval.approvalId,
+        commandId: "command_answer",
+        decision: "answer",
+        requestDigest: approval.requestDigest,
+      }),
+    );
+    expect(await decided).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "allow",
+        updatedInput: {
+          ...input,
+          answers: Object.fromEntries([["Which one?", "SQLite"]]),
+        },
+      },
+    });
+  });
+
+  it("denies and cancels the request when Claude abandons the call", async () => {
+    const { approvals, call, pending } = setup();
+    const aborted = new AbortController();
+    const decided = call("Write", outsideWrite, aborted.signal);
+    const approval = await pending();
+    aborted.abort();
+    expect(JSON.stringify(await decided)).toContain('"deny"');
+    const shown = await Effect.runPromise(approvals.show(approval.approvalId));
+    expect(shown.approval.status).toBe("cancelled");
+  });
+});
+
+const askBase = {
+  executor: "claude-code",
+  sessionId: "session_01",
+  turnId: "turn_01",
+  workspaceId: "workspace_01",
+} as const;
+const question = {
+  header: "Database",
+  multiSelect: false,
+  options: [
+    { description: "", label: "Postgres" },
+    { description: "", label: "SQLite" },
+  ],
+  question: "Which one?",
+};
+
+describe("Claude approval requests", () => {
+  it("asks one single-choice question and refuses batches and multi-select", () => {
+    expect(claudeQuestionAsk({ questions: [question] }, askBase)).toEqual({
+      ask: {
+        ...askBase,
+        forSessionOffered: false,
+        kind: "question",
+        options: [
+          { label: "Postgres", optionId: "option_1" },
+          { label: "SQLite", optionId: "option_2" },
+        ],
+        summary: "Database\nWhich one?",
+      },
+      text: "Which one?",
+    });
+    expect(
+      claudeQuestionAsk({ questions: [question, question] }, askBase),
+    ).toBeUndefined();
+    expect(
+      claudeQuestionAsk(
+        { questions: [{ ...question, multiSelect: true }] },
+        askBase,
+      ),
+    ).toBeUndefined();
+    expect(claudeQuestionAsk("not a question", askBase)).toBeUndefined();
+  });
+
+  it("shows a tool call whole and answers only with a person's answer", () => {
+    expect(
+      claudeToolAsk(
+        { reason: "Outside.", tool: "Write", toolInput: { content: "x" } },
+        askBase,
+      ).summary,
+    ).toBe('Write\n{\n  "content": "x"\n}');
+    expect(
+      answeredQuestionInput({ questions: [] }, "Which one?", {
+        decision: "deny",
+        reason: "No.",
+      }),
+    ).toBeUndefined();
+    expect(
+      answeredQuestionInput({ questions: [] }, "Which one?", {
+        answer: "SQLite",
+        decision: "answer",
+      }),
+    ).toEqual({
+      answers: Object.fromEntries([["Which one?", "SQLite"]]),
+      questions: [],
+    });
+  });
+});

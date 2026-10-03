@@ -5,7 +5,7 @@ import type {
   Options,
   SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { Connection } from "@maiaos/protocol";
+import { APPROVAL_TTL_MILLISECONDS, type Connection } from "@maiaos/protocol";
 
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
 import {
@@ -23,6 +23,7 @@ import {
 } from "../gateway/index.js";
 
 import { toolsFor } from "./policy.js";
+import { ASK_USER_QUESTION_TOOL } from "./turns.js";
 
 const inheritedKeys = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
 
@@ -175,6 +176,23 @@ const sandboxFor = (
 };
 
 /**
+ * The guard waits for a person at most for an approval's lifetime, then
+ * denies; the hook's own deadline stays beyond that, so Claude never treats
+ * a waiting guard as a failed hook.
+ */
+const GUARD_TIMEOUT_SECONDS = APPROVAL_TTL_MILLISECONDS / 1000 + 60;
+
+const workerTools = (input: {
+  readonly activation: Pick<ExecutorSessionActivationInput, "access">;
+  readonly questions?: boolean;
+}): string[] => [
+  ...toolsFor(input.activation.access),
+  ...(input.questions === true && input.activation.access === "write"
+    ? [ASK_USER_QUESTION_TOOL]
+    : []),
+];
+
+/**
  * Maia's Claude worker profiles: no filesystem settings, hooks or MCP. A
  * reading worker gets Read, Grep and Glob; a coding worker also gets the
  * editors and Bash in its sandbox. The PreToolUse guard confines each call
@@ -185,13 +203,17 @@ export const claudeSessionOptions = (input: {
   readonly environment: Record<string, string>;
   readonly executable: string;
   readonly guard: HookCallback;
+  /** A coding worker with a person to answer also gets AskUserQuestion. */
+  readonly questions?: boolean;
   readonly sessionUuid: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
 }): Options => ({
-  allowedTools: [...toolsFor(input.activation.access)],
+  allowedTools: workerTools(input),
   cwd: input.activation.workingDirectory,
   env: input.environment,
-  hooks: Object.fromEntries([["PreToolUse", [{ hooks: [input.guard] }]]]),
+  hooks: Object.fromEntries([
+    ["PreToolUse", [{ hooks: [input.guard], timeout: GUARD_TIMEOUT_SECONDS }]],
+  ]),
   includePartialMessages: true,
   mcpServers: {},
   pathToClaudeCodeExecutable: input.executable,
@@ -200,7 +222,7 @@ export const claudeSessionOptions = (input: {
   settingSources: [],
   spawnClaudeCodeProcess: input.spawn,
   strictMcpConfig: true,
-  tools: [...toolsFor(input.activation.access)],
+  tools: workerTools(input),
   ...(input.activation.request.kind === "resume"
     ? { resume: input.sessionUuid }
     : { sessionId: input.sessionUuid }),

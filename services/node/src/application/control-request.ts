@@ -14,6 +14,12 @@ import { Effect } from "effect";
 import type { AdminMonitorService } from "../admin-monitor/index.js";
 import type { AgentDefinitionResolver } from "../agent/index.js";
 import {
+  type ApprovalRequest,
+  type ApprovalService,
+  executeApprovalRequest,
+  isApprovalRequest,
+} from "../approval/index.js";
+import {
   type ConnectionRequest,
   type ConnectionUsageService,
   executeConnectionRequest,
@@ -229,6 +235,8 @@ type LiveTerminalControlRequest =
   | LiveTerminalCreateControlRequest;
 
 export type ControlServices = {
+  /** Worker approvals a person answers; absent where no worker raises them. */
+  readonly approvals?: ApprovalService;
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
@@ -527,6 +535,7 @@ type RegistryControlRequest = Exclude<
       | "harness.installed.list"
       | "monitor.bootstrap.create"
       | "runtime.probe"
+      | `approval.${string}`
       | `connection.${string}`
       | `integration.${string}`
       | `interaction.${string}`
@@ -956,6 +965,7 @@ type NonContextControlRequest = Exclude<
       | "session.adopt.confirm"
       | "session.adopt.preview"
       | "session.history.read"
+      | `approval.${string}`
       | `connection.${string}`
       | `interaction.${string}`
       | `node.remote.${string}`
@@ -1029,6 +1039,7 @@ const executeDiscoveryControlRequest = (
       );
 
 type OperatorRecordRequest =
+  | ApprovalRequest
   | ConnectionRequest
   | DiscoveryControlRequest
   | InteractionRequest
@@ -1039,6 +1050,7 @@ type OperatorRecordRequest =
 const isOperatorRecordRequest = (
   request: LocalControlRequest,
 ): request is OperatorRecordRequest =>
+  isApprovalRequest(request) ||
   isDiscoveryRequest(request) ||
   isInteractionRequest(request) ||
   isConnectionRequest(request) ||
@@ -1089,23 +1101,26 @@ const executeConnectionControlRequest = (
     request,
     invocationCredential,
   );
+type ControlResult = Effect.Effect<
+  LocalNodeSuccessResult,
+  NodeRuntimeError,
+  RepositoryInspector
+>;
 
 /** Operator record domains share one authentication gate before storage. */
 const executeOperatorRecordRequest = (
   services: ControlServices,
   request: OperatorRecordRequest,
   invocationCredential?: Uint8Array,
-): Effect.Effect<
-  LocalNodeSuccessResult,
-  NodeRuntimeError,
-  RepositoryInspector
-> => {
+): ControlResult => {
   if (isDiscoveryRequest(request))
     return executeDiscoveryControlRequest(
       services,
       request,
       invocationCredential,
     );
+  if (isApprovalRequest(request))
+    return executeApprovalRequest(services, request, invocationCredential);
   if (isPortLeaseRequest(request))
     return executePortLeaseRequest(services, request, invocationCredential);
   if (isRunLedgerRequest(request))

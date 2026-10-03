@@ -12,7 +12,11 @@ import {
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { projectStoredSession } from "../projection/index.js";
 
-import { openQuestionSql, settledUnreviewedSql } from "./attention-sql.js";
+import {
+  openQuestionSql,
+  pendingApprovalSql,
+  settledUnreviewedSql,
+} from "./attention-sql.js";
 import {
   decodeSessionRow,
   readSession,
@@ -46,8 +50,14 @@ const attentionClause = (
     sql: `(sessions.state IN ('failed', 'waiting-approval')
     OR sessions.session_id IN (SELECT value FROM json_each(?))
     OR ${openQuestionSql("sessions.session_id")}
+    OR ${pendingApprovalSql("sessions.session_id")}
     OR ${settledUnreviewedSql("sessions.session_id")})`,
-    values: [JSON.stringify(context.stalledSessionIds), context.now],
+    values: [
+      JSON.stringify(context.stalledSessionIds),
+      context.now,
+      context.now,
+      context.now,
+    ],
   };
 };
 

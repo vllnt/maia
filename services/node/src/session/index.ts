@@ -25,6 +25,7 @@ export {
   makeSessionMailboxDatabaseOperations,
   type NativeSessionClaim,
   openQuestionSql,
+  pendingApprovalSql,
   type PersistedSessionIdentity,
   projectPersistedSession,
   readDefinitionSnapshot,

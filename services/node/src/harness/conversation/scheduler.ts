@@ -77,6 +77,8 @@ export type SessionConversation = {
   readonly prompt: (input: {
     readonly message: string;
     readonly requestId: string;
+    /** The Maia turn, which a worker's approval requests name. */
+    readonly turnId: string;
   }) => Effect.Effect<ConversationPromptRun, NodeRuntimeError>;
 };
 
@@ -327,6 +329,7 @@ const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
     context.conversation.prompt({
       message: turn.input.text,
       requestId: context.requestIdFor(turn.id),
+      turnId: turn.id,
     }),
   );
   if (opened._tag === "Failure") {

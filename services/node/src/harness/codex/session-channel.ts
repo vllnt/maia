@@ -24,7 +24,12 @@ export type CodexRpcRecord =
       readonly kind: "response";
       readonly result?: unknown;
     }
-  | { readonly id: unknown; readonly kind: "request"; readonly method: string }
+  | {
+      readonly id: unknown;
+      readonly kind: "request";
+      readonly method: string;
+      readonly params: unknown;
+    }
   | {
       readonly kind: "notification";
       readonly method: string;
@@ -66,7 +71,7 @@ export const classifyCodexRecord = (value: unknown): CodexRpcRecord => {
   if (typeof method === "string")
     return id === undefined
       ? { kind: "notification", method, params }
-      : { id, kind: "request", method };
+      : { id, kind: "request", method, params };
   if (typeof id === "number") return { error, id, kind: "response", result };
   return { kind: "other" };
 };
@@ -109,10 +114,20 @@ const mapFailure = (
 ): Effect.Effect<never, NodeRuntimeError> =>
   failure.pipe(Effect.mapError(codexTransportError));
 
+export type CodexServerRequest = Extract<
+  CodexRpcRecord,
+  { readonly kind: "request" }
+>;
+
 type RouteInput = {
   readonly budget: CodexRouteBudget;
   readonly onFailure: (failure: Effect.Effect<never, NodeRuntimeError>) => void;
   readonly onRecord: (record: CodexRpcRecord) => void;
+  /**
+   * Takes a server request the route answers itself, later, with `respond`;
+   * `false` leaves it to the channel, which declines it.
+   */
+  readonly onRequest?: (request: CodexServerRequest) => boolean;
 };
 
 /**
@@ -179,8 +194,10 @@ export class CodexSessionChannel {
       },
       onRecord: (value) => {
         const record = this.observe(value);
-        if (record.kind === "request") this.decline(record.id);
-        else input.onRecord(record);
+        if (record.kind !== "request") input.onRecord(record);
+        else if (input.onRequest?.(record) === true)
+          this.#activity.record(codexRecordKind(record));
+        else this.decline(record);
         return "consume";
       },
       outputFailureReason: "output_limit_exceeded",
@@ -210,28 +227,33 @@ export class CodexSessionChannel {
       },
       onRecord: (value) => {
         const record = this.observe(value);
-        if (record.kind === "request") this.decline(record.id);
+        if (record.kind === "request") this.decline(record);
         return "consume";
       },
       outputFailureReason: "output_limit_exceeded",
     });
   }
 
-  private decline(id: unknown): void {
-    // Maia never grants vendor approvals from inside a worker.
+  /** Answers a server request a route took; the id is the vendor's own. */
+  respond(id: unknown, result: unknown): void {
+    this.transport.write(JSON.stringify({ id, result }));
+  }
+
+  /** Refuses a request outside a turn, or one no person can decide. */
+  private decline(request: CodexServerRequest): void {
+    this.#activity.declined(codexRecordKind(request));
     this.transport.write(
       JSON.stringify({
         error: { code: -32_000, message: "Declined by Maia worker policy." },
-        id,
+        id: request.id,
       }),
     );
   }
 
   private observe(value: unknown): CodexRpcRecord {
     const record = classifyCodexRecord(value);
-    const kind = codexRecordKind(record);
-    if (record.kind === "request") this.#activity.declined(kind);
-    else this.#activity.record(kind);
+    if (record.kind !== "request")
+      this.#activity.record(codexRecordKind(record));
     if (record.kind === "notification" && isCodexMcpStartup(record))
       Deferred.doneUnsafe(
         this.#breach,

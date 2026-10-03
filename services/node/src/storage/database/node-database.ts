@@ -73,6 +73,10 @@ import {
   makeAgentPermissionDatabaseOperations,
 } from "../../agent/index.js";
 import {
+  type ApprovalService,
+  makeApprovalService,
+} from "../../approval/index.js";
+import {
   listPersistedReceipts,
   receiptResultFromCommand,
 } from "../../command-receipt/storage/index.js";
@@ -375,6 +379,8 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
       },
       NodeRuntimeError
     >;
+    /** Worker requests a person answers, and the waits of their workers (S4b). */
+    readonly approvals: ApprovalService;
     readonly beginCodexIntegrationRevocation: (input: {
       readonly commandId: string;
       readonly requestDigest: string;
@@ -1914,6 +1920,10 @@ const releaseResource = (
 
 /** Stores that own a domain's tables and serialize writes on the Node semaphore. */
 const resourceStores = (input: ResourceCoreInput) => ({
+  approvals: makeApprovalService({
+    database: input.database,
+    semaphore: input.semaphore,
+  }),
   makePortLeaseStore: (nodeEpoch: string) =>
     makePortLeaseStore({
       database: input.database,
