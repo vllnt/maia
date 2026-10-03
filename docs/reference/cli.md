@@ -343,7 +343,9 @@ catalog itself is planned with R10
 - `integration <codex|claude-code> plan` records the exact executable path,
   identity and SHA-256 that `apply` makes active. A changed binary fails closed
   until planned and applied again. For Claude Code, `plan` approves a
-  Maia-owned copy of the resolved `claude` binary.
+  Maia-owned copy of the resolved `claude` binary. `remove` also retires an
+  authorization fenced as `cleanup_unknown`; `status` then names that step
+  ([after a crash](../maia-swarm/external-executors.md#stop-resume-and-wait)).
 - `provider list` shows configured provider pools without credentials.
 
 #### Sessions, turns and the coordinator MCP server
@@ -384,6 +386,9 @@ live item stream (S12b).
   `session resume` exits 75 while the previous runtime is still stopping;
   `turn wait` defaults to `--timeout 600`, exits 74 when the turns have not
   settled, and never returns turn text (`turn show --include-content` does).
+  `session show`, `turn show` and `turn wait` add a `failed: <code>:
+<message>` line for a failure with a reason, and `session events` appends
+  the reason and detail to `session.runtime.failed` and `turn.failed`.
 - `session create --base` makes a coding Session: the Node creates its own
   worktree Workspace from that ref on branch `maia/<workspace-id>` and the
   worker may write inside it

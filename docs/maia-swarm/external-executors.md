@@ -98,6 +98,19 @@ no subscription and records no usage or limit window.
 - A usage limit (`usageLimitExceeded`) fails the turn as
   `failed/runtime_failed`; Maia then reads `account/rateLimits/read` and marks
   the account `limitedUntil` its reset.
+- A turn Codex reports failed is a definite `failed/runtime_failed`, not an
+  unknown outcome. A refused credential (HTTP 401 or 403) fails the turn at
+  once with `authentication_failed`, even while Codex retries it, and Codex
+  retrying its model provider for 30 seconds with no progress fails the turn
+  with `connection_failed` and interrupts Codex
+  ([decision](../decisions.md#d-090)). The reason names the class of Codex's
+  error and its HTTP status in Maia's words; neither the reason nor the
+  stream's `error` items copy the provider's text, which can echo a key.
+- A Codex on a custom `model_provider` reports no OpenAI account and says it
+  needs no OpenAI sign-in. A usage refresh treats a missing account as signed
+  out only when Codex requires OpenAI sign-in, so such a Connection stays
+  usable, and the next refresh repairs a snapshot an older Node stored as
+  signed out.
 
 - On a [gateway Connection](#gateway-connections), `CODEX_HOME` is an empty
   per-Session root (`<node state>/harness/codex/<session-id>/home`), so no
@@ -351,7 +364,29 @@ Besides `turn send`, a brain drives each Session with three primitives:
 - `turn wait` waits on 1 to 16 turns (all, or `--any`). Each Node wait lasts at
   most 4 seconds; the CLI repeats it until `--timeout` (1 to 86,400 seconds),
   and the MCP `turn_wait` tool makes one bounded wait per call. A brain can fan
-  out turns and join them without polling `turn show`.
+  out turns and join them without polling `turn show`. A wait holds nothing a
+  turn needs to settle.
+
+A failed Session or turn says why: `failure` carries a protocol error code and
+a message of at most 256 bytes that Maia wrote, never vendor output or a
+credential. `session show`, `session.runtime.failed`, `turn show`, `turn wait`,
+`turn.failed` and the stream's failed `turn.completed` record carry it, and
+the CLI prints it as a `failed: <code>: <message>` line. A stop or resume
+clears a Session's failure. `session create` refuses an executor the Node
+cannot launch, such as a vendor binary nobody approved, with the command that
+fixes it, before it records anything.
+
+After a crash the Node settles what the previous process left. The process
+host ends each tree when the Node's control pipe closes, so startup settles
+the previous process's dispatching and started launch permits as failed and
+the integration authorization stays active; a running turn becomes
+`outcome-unknown` and its Session recovers. A launch whose START arrives
+after its 15-second permit window fails that launch alone, retryably, with a
+reason that names the cause. If an authorization still ends
+`cleanup_unknown`, a person runs `maia integration <codex|claude-code>
+remove`: the process manager ends any tree it still owns for that revision,
+the authorization becomes revoked, and `plan` and `apply` work again
+([decision](../decisions.md#d-090)).
 
 ## Accounts (Connections)
 
@@ -374,8 +409,8 @@ both caps only from measurements.
   `maia connection detect` and `maia setup` find the installed CLIs and make
   one system-default account each, with the executable approved
   ([decision](../decisions.md#d-084)). Such a worker runs with the user's own
-  vendor config under Maia's containment and shares its rate limits with T3
-  Code or Claude desktop. A Codex `model_provider` from `config.toml`, such as
+  vendor config under Maia's containment and shares its rate limits with the
+  user's other Codex or Claude clients. A Codex `model_provider` from `config.toml`, such as
   a Tool7 with an auth command, applies: a first Session ran through
   it. A Claude endpoint in `settings.json` does not, because Claude Sessions
   load no user settings, so setup skips such a CLI; neither does a Codex
