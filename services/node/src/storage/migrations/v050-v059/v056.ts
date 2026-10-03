@@ -90,12 +90,12 @@ export const dropRuntimeFailureColumnsSql = [
 export const migrationFiftySixSql = `
 ${runtimeFailureColumnsSql}
 
-CREATE TABLE migration_fifty_four_sequences (
+CREATE TABLE migration_fifty_six_sequences (
   name TEXT PRIMARY KEY NOT NULL,
   sequence INTEGER NOT NULL CHECK (sequence >= 0)
 ) STRICT, WITHOUT ROWID;
 
-INSERT INTO migration_fifty_four_sequences(name, sequence)
+INSERT INTO migration_fifty_six_sequences(name, sequence)
 SELECT name, seq FROM sqlite_sequence WHERE name = '${permits}';
 
 ${rebuiltPermitsSql}
@@ -112,6 +112,6 @@ ${permitTriggersSql}
 
 DELETE FROM sqlite_sequence WHERE name = '${permits}';
 INSERT INTO sqlite_sequence(name, seq)
-SELECT name, sequence FROM migration_fifty_four_sequences;
-DROP TABLE migration_fifty_four_sequences;
+SELECT name, sequence FROM migration_fifty_six_sequences;
+DROP TABLE migration_fifty_six_sequences;
 `;
