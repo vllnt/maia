@@ -1471,6 +1471,12 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
       const telemetry = await readFile(node.observabilityPath, "utf8");
       expect(telemetry).toContain("ready->draining");
       expect(telemetry).not.toContain("draining.forced");
+      const runtime = telemetry
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((record) => record.name === "maia.node.runtime");
+      expect(runtime.map((record) => record.outcome)).toEqual(["interrupted"]);
     },
   );
 

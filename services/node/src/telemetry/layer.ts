@@ -1,4 +1,5 @@
 import {
+  Cause,
   DateTime,
   type Duration,
   Effect,
@@ -455,6 +456,12 @@ type TraceRecordInput = {
   readonly span: RecordingSpan;
 };
 
+/** An interruption alone, such as a graceful shutdown, is not a failure. */
+const spanOutcome = (exit: Exit.Exit<unknown, unknown>) => {
+  if (Exit.isSuccess(exit)) return "success";
+  return Cause.hasInterruptsOnly(exit.cause) ? "interrupted" : "failure";
+};
+
 const traceRecord = (input: TraceRecordInput) =>
   new Map<string, unknown>([
     ["attributes", input.span.attributes],
@@ -476,7 +483,7 @@ const traceRecord = (input: TraceRecordInput) =>
     ],
     ["kind", input.span.kind],
     ["name", input.span.name],
-    ["outcome", Exit.isSuccess(input.exit) ? "success" : "failure"],
+    ["outcome", spanOutcome(input.exit)],
     ["parentSpanId", Option.getOrUndefined(input.span.parent)?.spanId],
     ["recordType", "trace"],
     ["schemaVersion", SCHEMA_VERSION],

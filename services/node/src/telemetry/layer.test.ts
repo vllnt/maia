@@ -103,6 +103,43 @@ it.effect("does not recursively trace the exporter pipeline", () => {
   );
 });
 
+it.effect("records an interrupted span apart from a failed one", () => {
+  const batches: (readonly string[])[] = [];
+  const layer = makeTelemetryLayer({
+    component: "outcome-test",
+    flushWindow: "1 hour",
+    write: (lines) =>
+      Effect.sync(() => {
+        batches.push(lines);
+      }),
+  });
+
+  return Effect.all(
+    [
+      Effect.interrupt.pipe(Effect.withSpan("maia.test.interrupted")),
+      Effect.fail("failed").pipe(Effect.withSpan("maia.test.failed")),
+      Effect.void.pipe(Effect.withSpan("maia.test.succeeded")),
+    ].map((span) => Effect.exit(span)),
+  ).pipe(
+    Effect.provide(layer),
+    Effect.scoped,
+    Effect.tap(() =>
+      Effect.sync(() => {
+        const outcomes = batches
+          .flat()
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+          .filter((record) => record.recordType === "trace")
+          .map((record) => [record.name, record.outcome]);
+        expect(outcomes).toEqual([
+          ["maia.test.interrupted", "interrupted"],
+          ["maia.test.failed", "failure"],
+          ["maia.test.succeeded", "success"],
+        ]);
+      }),
+    ),
+  );
+});
+
 it.effect("routes every signal finalizer through final delivery", () => {
   const finalBatches: (readonly string[])[] = [];
   const normalBatches: (readonly string[])[] = [];

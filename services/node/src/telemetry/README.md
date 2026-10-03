@@ -8,8 +8,9 @@ consumer; it is no longer published.
 `layer.ts` provides one scoped layer that records:
 
 - structured Effect logs;
-- named Effect spans, including outcome, duration, hierarchy, attributes, and
-  bounded events;
+- named Effect spans, including outcome (`success`, `interrupted` when an
+  interruption alone ended the span, such as a graceful shutdown, or
+  `failure`), duration, hierarchy, attributes, and bounded events;
 - periodic and final Effect metric snapshots.
 
 All records are versioned NDJSON, tagged with a component, bounded, and
