@@ -44,10 +44,12 @@ export {
   issueInvocationAttachmentLaunchAuthorization,
   type ManagedPiWorkerReleaseIdentity,
   openInvocationAttachmentNativeLease,
+  PRIVATE_GROUP_SHELL_FUNCTION,
   readEmbeddedManagedPiWorkerReleaseIdentity,
   releaseIdentityOf,
   type ResolvedManagedPiWorkerArtifact,
   retainDarwinVouchedAuthorizationTarget,
+  USER_WRITES_ONLY_SHELL_FUNCTION,
   verifyRetainedDarwinVouchedTargetPath,
 } from "./launch/index.js";
 export {

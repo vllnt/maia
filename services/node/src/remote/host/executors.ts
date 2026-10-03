@@ -1,5 +1,10 @@
 import { REMOTE_NODE_REAL_PATH_PATTERN } from "@maiaos/protocol";
 
+import {
+  PRIVATE_GROUP_SHELL_FUNCTION,
+  USER_WRITES_ONLY_SHELL_FUNCTION,
+} from "../../runtime/process/resource/index.js";
+
 import { isPlainAbsolutePath, shellQuote } from "./quote.js";
 
 /**
@@ -84,26 +89,14 @@ export type PinnedExecutor = {
 };
 
 /**
- * `private_gid <passwd> <group> <user> <gid> <group name>` prints the gid
- * of the user's private group (Ubuntu's default with umask 002): the group
- * carries the user's name, the group file lists it once with no other
- * member, and no other passwd entry has it as its primary group. The user
- * alone can write a directory or file that this group may write, so `w_ok`
- * accepts it; every other group or world write fails.
+ * `w_ok` applies the Node's vouch rule (owner the user or root, no write but
+ * the user's and the user's private group's) through its shell twins.
  */
-export const PRIVATE_GROUP_FUNCTION = [
-  "private_gid() {",
-  '  [ -n "$3" ] && [ -n "$4" ] && [ "$5" = "$3" ] || return 1',
-  `  awk -F: -v g="$4" -v u="$3" '$3 == g { n++; if ($1 != u || ($4 != "" && $4 != u)) bad = 1 } END { exit (n == 1 && !bad) ? 0 : 1 }' "$2" || return 1`,
-  `  awk -F: -v g="$4" -v u="$3" '$4 == g && $1 != u { bad = 1 } END { exit bad ? 1 : 0 }' "$1" || return 1`,
-  "  printf '%s' \"$4\"",
-  "}",
-].join("\n");
-
 const PROBE_FUNCTIONS = [
-  PRIVATE_GROUP_FUNCTION,
-  'upg=$(private_gid /etc/passwd /etc/group "$(id -un)" "$(id -g)" "$(id -gn)" 2>/dev/null || true)',
-  'w_ok() { o=$(stat -c %u -- "$1" 2>/dev/null) && m=$(stat -c %a -- "$1" 2>/dev/null) && g=$(stat -c %g -- "$1" 2>/dev/null) || return 1; { [ "$o" = "$uid" ] || [ "$o" = 0 ]; } && [ $(( 0$m & 002 )) -eq 0 ] && { [ $(( 0$m & 020 )) -eq 0 ] || { [ -n "$upg" ] && [ "$g" = "$upg" ]; }; }; }',
+  PRIVATE_GROUP_SHELL_FUNCTION,
+  USER_WRITES_ONLY_SHELL_FUNCTION,
+  'upg=$(private_gid /etc/passwd /etc/group "$(id -un)" "$(id -g)" 2>/dev/null || true)',
+  'w_ok() { o=$(stat -c %u -- "$1" 2>/dev/null) && m=$(stat -c %a -- "$1" 2>/dev/null) && g=$(stat -c %g -- "$1" 2>/dev/null) || return 1; user_writes_only "$o" "$g" "$m"; }',
   'safe_dir() { [ "$(readlink -f -- "$1" 2>/dev/null)" = "$1" ] || return 1; sd=$1; while :; do w_ok "$sd" || return 1; [ "$sd" = / ] && return 0; sd=$(dirname -- "$sd"); done; }',
   [
     "pin_file() {",

@@ -30,6 +30,10 @@ export {
 export { managedPiAuthorizationForRequest } from "./managed-pi-authority.js";
 export { piRpcAuthorizationForRequest } from "./pi-rpc-authority.js";
 export {
+  PRIVATE_GROUP_SHELL_FUNCTION,
+  USER_WRITES_ONLY_SHELL_FUNCTION,
+} from "./private-group.js";
+export {
   suppliedVendorLaunchAuthorizations,
   vendorIntegrationForOwner,
   vendorLaunchAuthorization,

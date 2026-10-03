@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { chmod, mkdtemp, open, rename, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdtemp,
+  open,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,10 +19,12 @@ import type { RegisteredProcessResourceLaunchRequest } from "../contract/index.j
 
 import {
   type DarwinVouchedTargetExpectation,
+  inspectDarwinVouchedTarget,
   openDarwinVouchedTarget,
   retainDarwinVouchedAuthorizationTarget,
   verifyRetainedDarwinVouchedTargetPath,
 } from "./darwin-vouch-policy.js";
+import { ownershipProblem, readPosixUser } from "./private-group.js";
 
 const describeDarwin = process.platform === "darwin" ? describe : describe.skip;
 const g2ReleaseOnly =
@@ -280,7 +290,75 @@ describeDarwin("darwin vouched target policy", () => {
 
     expect(result).toMatchObject({
       _tag: "Failure",
-      failure: { code: "transport_failed" },
+      failure: {
+        code: "configuration_invalid",
+        message: expect.stringContaining(
+          `${path} is ${String(maximumAdmittedBytes + 1)} bytes, over the 256 MiB vouch limit`,
+        ) as unknown,
+      },
+    });
+  });
+});
+
+const inspected = (path: string) =>
+  Effect.runPromise(Effect.result(inspectDarwinVouchedTarget(path)));
+
+const withMode = async (mode: number): Promise<string> => {
+  const path = await sparseExecutable("codex.js", 4096);
+  await chmod(path, mode);
+  return path;
+};
+
+describe("vouched target ownership", () => {
+  it("admits a file only its owner can write", async () => {
+    const path = await withMode(0o755);
+    expect(await inspected(path)).toMatchObject({
+      _tag: "Success",
+      success: { path, sha256: await digest(path) },
+    });
+  });
+
+  it("refuses a world-writable file with its path, mode and fix", async () => {
+    const path = await withMode(0o757);
+    const { gid } = await stat(path);
+    expect(await inspected(path)).toMatchObject({
+      _tag: "Failure",
+      failure: {
+        code: "configuration_invalid",
+        message: expect.stringContaining(
+          `${path} (mode 0757, gid ${String(gid)}) is writable by others or by a group other than this user's private group; fix: chmod go-w '${path}'.`,
+        ) as unknown,
+      },
+    });
+  });
+
+  it("admits a group-writable file exactly when its group is the user's private group", async () => {
+    const path = await withMode(0o775);
+    const metadata = await stat(path);
+    const user = await Effect.runPromise(readPosixUser);
+    const result = await inspected(path);
+    if (ownershipProblem(metadata, user) === undefined) {
+      expect(result).toMatchObject({ _tag: "Success" });
+      return;
+    }
+    expect(user.privateGroupId).not.toBe(metadata.gid);
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: {
+        code: "configuration_invalid",
+        message: expect.stringContaining(`${path} (mode 0775,`) as unknown,
+      },
+    });
+  });
+
+  it("refuses a file its owner cannot execute and says how to fix it", async () => {
+    const path = await withMode(0o644);
+    expect(await inspected(path)).toMatchObject({
+      _tag: "Failure",
+      failure: {
+        code: "configuration_invalid",
+        message: `The vouch policy refuses ${path} (mode 0644) is not executable by its owner; fix: chmod u+x '${path}'.`,
+      },
     });
   });
 });

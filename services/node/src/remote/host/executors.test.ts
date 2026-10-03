@@ -1,11 +1,5 @@
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -198,52 +192,8 @@ const probeFunctions = (): string =>
     .filter((line) => !/^(?:probe_exe |p system_names |upg=)/u.test(line))
     .join("\n");
 
-const verdict = (
-  etc: string,
-  identity: { gid: string; group: string; user: string },
-) =>
-  runShell(
-    [
-      probeFunctions(),
-      `private_gid '${etc}/passwd' '${etc}/group' '${identity.user}' '${identity.gid}' '${identity.group}'`,
-    ].join("\n"),
-  );
-
-describe("the user's private group", () => {
+describe("the probe's w_ok", () => {
   const root = mkdtempSync(join(tmpdir(), "maia-private-group-"));
-  const files = (passwd: string, group: string) => {
-    const directory = mkdtempSync(join(root, "etc-"));
-    writeFileSync(join(directory, "passwd"), passwd);
-    writeFileSync(join(directory, "group"), group);
-    return directory;
-  };
-  const USER = { gid: "1000", group: "u", user: "u" };
-  const PASSWD =
-    "root:x:0:0::/root:/bin/sh\nu:x:1000:1000::/home/u:/bin/bash\n";
-  const GROUP = "root:x:0:\nsudo:x:27:u\nu:x:1000:\n";
-
-  it("accepts a group named after the user with no other member or primary user", () => {
-    const result = verdict(files(PASSWD, GROUP), USER);
-    expect(result.status).toBe(0);
-    expect(result.stdout).toBe("1000");
-    expect(verdict(files(PASSWD, "u:x:1000:u\n"), USER).stdout).toBe("1000");
-  });
-
-  it("refuses every other group", () => {
-    const refused = [
-      verdict(files(PASSWD, GROUP), { ...USER, group: "staff" }),
-      verdict(files(PASSWD, "u:x:1000:v\n"), USER),
-      verdict(files(PASSWD, "u:x:1000:u,v\n"), USER),
-      verdict(files(PASSWD, "u:x:1000:\nshared:x:1000:\n"), USER),
-      verdict(files(PASSWD, "root:x:0:\n"), USER),
-      verdict(files(`${PASSWD}v:x:1001:1000::/home/v:/bin/sh\n`, GROUP), USER),
-      verdict(files(PASSWD, GROUP), { ...USER, gid: "" }),
-    ];
-    refused.forEach((result) => {
-      expect(result.status).not.toBe(0);
-      expect(result.stdout).toBe("");
-    });
-  });
 
   /** GNU `stat -c` on Linux; the same fields from BSD `stat -f` on macOS. */
   const STAT_SHIM =
