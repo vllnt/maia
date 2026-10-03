@@ -2653,6 +2653,10 @@ coordinator`, and the Node admits the coordinator tool operations and
   the command ID and attached credential, the adopted-Session resume
   preflight, `terminal.create`'s mode routing and optional-service checks;
   the SDK checks descriptor bindings instead of copying them. Deriving at
-  runtime puts every descriptor in the CLI bundle (+5,204 standalone bytes).
+  runtime puts every descriptor wherever the request schema goes: the CLI
+  standalone grows by 5,204 bytes (pack +4,042) and the web renderer by
+  66,556 bytes (11,186 gzip). One derivation is preferred to a second,
+  hand-kept filter list; a test-pinned static list in local-node is the
+  fallback if a client budget needs the bytes back.
 - **Links:** [coordinator tools](../packages/protocol/src/coordinator-tool/README.md),
   [D-095](#d-095).
