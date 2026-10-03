@@ -553,7 +553,7 @@ describe("integration authorization storage", () => {
       commandId: "command_dispatch_expired_boundary",
       permitId: permits[0]?.permit.id ?? "",
       policy: policyV1,
-      recordedAt: "2026-08-16T12:10:04.000Z",
+      recordedAt: "2026-08-16T12:10:17.000Z",
       requestDigest: "digest-dispatch-expired-boundary",
       revision: "2",
     });
@@ -577,7 +577,7 @@ describe("integration authorization storage", () => {
       permitId: permits[1]?.permit.id ?? "",
       policy: policyV1,
       processTreeId: "tree_expired_after_dispatch",
-      recordedAt: "2026-08-16T12:10:04.000Z",
+      recordedAt: "2026-08-16T12:10:17.000Z",
       requestDigest: "digest-start-expired-after-dispatch",
       revision: "2",
     });
@@ -687,7 +687,7 @@ describe("integration authorization storage", () => {
       permitId: issued.permit.id,
       policy: policyV1,
       processTreeId: "tree_start_denied_completion_01",
-      recordedAt: "2026-08-16T13:10:04.000Z",
+      recordedAt: "2026-08-16T13:10:17.000Z",
       requestDigest: "digest-start-start-denied-completion-01",
       revision: "1",
     });
@@ -863,7 +863,7 @@ describe("integration authorization storage", () => {
     const early = dispatched("early", "2026-08-16T13:25:03.000Z");
 
     expect(settle(early, "early", "2026-08-16T13:25:03.500Z")).toBe("failed");
-    expect(settle(late, "late", "2026-08-16T13:25:04.500Z")).toBe("expired");
+    expect(settle(late, "late", "2026-08-16T13:25:17.500Z")).toBe("expired");
     expect(
       database
         .prepare(

@@ -12,7 +12,12 @@ import {
 
 export const PLAN_TTL_MS = 5 * 60 * 1000;
 export const PLAN_MAX_BYTES = 8 * 1024;
-export const PERMIT_EXPIRY_MS = 2 * 1000;
+/**
+ * How long a dispatched permit may wait for its process to reach START.
+ * Hashing the vouched executable for eight parallel launches on a loaded
+ * host takes seconds; a late start fails that one launch.
+ */
+export const PERMIT_EXPIRY_MS = 15 * 1000;
 export const MAX_UNSETTLED_PER_AUTHORIZATION = 8;
 export const MAX_TERMINAL_PERMITS = 10_000;
 export const TERMINAL_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
