@@ -278,6 +278,9 @@ void test("refresh attaches an ended stream again after its cursor", () =>
         "The Node is shutting down.",
       );
       yield* view.refresh;
+      // The first refresh already marked the stream connecting.
+      assert.equal((yield* view.current).live?.status, "connecting");
+      yield* view.refresh;
       yield* settle;
       const state = yield* view.current;
       assert.equal(state.live?.status, "live");

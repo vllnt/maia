@@ -289,19 +289,20 @@ const follow = (context: Context) =>
         ),
         sessionId: context.sessionId,
         update: updateLive(context),
-      }).pipe(
-        Effect.andThen(Queue.take(context.restarts)),
-        Effect.andThen(updateLive(context)(reopened)),
-        Effect.forever,
-      );
+      }).pipe(Effect.andThen(Queue.take(context.restarts)), Effect.forever);
 
-/** Asks an ended live stream to attach again; any other status keeps going. */
+/**
+ * Asks an ended live stream to attach again. It marks the stream
+ * connecting in the same update, so a second refresh asks nothing more.
+ */
 const restartEnded = (context: Context) =>
-  SubscriptionRef.get(context.ref).pipe(
-    Effect.flatMap((state) =>
-      state.live?.status === "ended"
-        ? Queue.offer(context.restarts, true)
-        : Effect.void,
+  SubscriptionRef.modify(context.ref, (state) =>
+    state.live?.status === "ended"
+      ? ([true, { ...state, live: reopened(state.live) }] as const)
+      : ([false, state] as const),
+  ).pipe(
+    Effect.flatMap((ended) =>
+      ended ? Queue.offer(context.restarts, true) : Effect.void,
     ),
     Effect.asVoid,
   );

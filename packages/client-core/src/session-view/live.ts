@@ -158,7 +158,10 @@ const reattaching = (live: LiveState): LiveState => ({
 /**
  * Reattaches after each ending: at once after a resync, and with backoff
  * after a lost relay. `failures` counts the lost attachments in a row that
- * never went live, so a reconnect that went live starts the backoff over.
+ * never went live, so a reconnect that went live starts the backoff over;
+ * a `Schedule` retry keeps its count across attempts, which is why this
+ * recursion owns it. A Node that goes live and drops every time gets a retry
+ * every 250 ms, the same pace as a resync loop.
  */
 const followFrom = (
   follow: Follow,
