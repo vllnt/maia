@@ -1249,25 +1249,31 @@ describe("Codex request waits", () => {
   );
 
   effectIt.effect(
-    "count a request only while its wait runs, even when the wait is cut short",
+    "characterizes the count: it rises with a running wait and falls when the wait is interrupted",
     () =>
       Effect.gen(function* () {
         const state = freshTurnState();
-        const open = yield* FiberSet.make();
-        const runOpen = yield* FiberSet.runtime(open)();
-        runOpen(whileHeld(state, Effect.never));
+        const waits = yield* FiberSet.make();
+        const run = yield* FiberSet.runtime(waits)();
+        run(whileHeld(state, Effect.never));
         expect(state.held).toBe(1);
-        yield* FiberSet.clear(open);
-        expect(state.held).toBe(0);
-
-        // A closed set never starts the wait, so it never counted the request.
-        const scope = yield* Scope.make();
-        const closed = yield* FiberSet.make().pipe(Scope.provide(scope));
-        const runClosed = yield* FiberSet.runtime(closed)();
-        yield* Scope.close(scope, Exit.void);
-        runClosed(whileHeld(state, Effect.never));
+        yield* FiberSet.clear(waits);
         expect(state.held).toBe(0);
       }).pipe(Effect.scoped),
+  );
+
+  effectIt.effect(
+    "never counts a wait whose fiber set closed before it started",
+    () =>
+      Effect.gen(function* () {
+        const state = freshTurnState();
+        const scope = yield* Scope.make();
+        const closed = yield* FiberSet.make().pipe(Scope.provide(scope));
+        const run = yield* FiberSet.runtime(closed)();
+        yield* Scope.close(scope, Exit.void);
+        run(whileHeld(state, Effect.never));
+        expect(state.held).toBe(0);
+      }),
   );
 });
 
