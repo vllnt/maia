@@ -788,17 +788,21 @@ confines each target before it runs:
   `/sys` write denial and the read denials then rest on Codex's own profile
   for every command the model runs; the app-server, the worker MCP server
   and anything Codex runs outside its sandbox are trusted as the approved
-  binary. The mode refuses read denials (`filesystem_mode_invalid`). On
+  binary. Such a process can write under the delegated cgroup parent: its
+  own limits (the containment check fails the run), its descendants'
+  membership, and other trees' limits and `cgroup.kill`. The mode refuses
+  read denials (`filesystem_mode_invalid`). On
   Linux the profile also grants read access to Codex's own program, which
   its sandbox starts again inside bubblewrap.
 
-`services/node/native/process-host/testing/run-linux-host-checks.sh` runs 26
-lifecycle scenarios on the release and AddressSanitizer builds, five of them
+`services/node/native/process-host/testing/run-linux-host-checks.sh` runs 27
+lifecycle scenarios on the release and AddressSanitizer builds, six of them
 for the `vendor-sandbox` mode: bubblewrap (`/usr/bin/bwrap`, skipped where it
 is not installed) fails to start its sandbox by default and runs in that
 mode, a target in it still cannot signal or weaken its helper, open its
-pipes, `clone3` into another cgroup or reach an outside abstract socket, and
-the helper refuses an unknown mode and the mode with read denials. Its hostile
+pipes, `clone3` into another cgroup or reach an outside abstract socket, a
+limit it raises fails the run as `containment_lost`, and the helper refuses
+an unknown mode and the mode with read denials. Its hostile
 `breakout` target tries to raise its limits, create a sibling cgroup, move
 itself out, `clone3` into another cgroup, signal or `prlimit` its helper, open
 the helper's pipes, reach an outside abstract socket and `chmod` its kill

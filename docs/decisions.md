@@ -2981,14 +2981,16 @@ worktree add`) has no default yet.
 - **Decision:** amends D-019 and S18a for Codex Session trees. The Linux
   process host takes a `vendor-sandbox` filesystem mode
   (`MAIA_PROCESS_HOST_FILESYSTEM`), which the process manager selects for
-  the `codex-session` owner: the tree's Landlock domain handles no
+  a `codex-session` launch of the approved Codex binary (its launch carries
+  the Codex authorization): the tree's Landlock domain handles no
   filesystem right and keeps the signal and abstract socket scoping; its
   cgroup, limits, `cgroup.kill`, seccomp filter, `no_new_privs` and the
   once-a-second containment check are unchanged. The mode refuses read
   denials (`filesystem_mode_invalid`). The Node writes the runtime directory
   and the Maia auth file into Codex's `maia-read` and `maia-write` profiles
-  as `deny` entries on every platform, which hold even beneath a granted
-  folder, and on Linux grants the profile read access to Codex's own program
+  as `deny` entries on every platform, each as named and with links resolved
+  (its deepest existing ancestor), which hold even beneath a granted folder,
+  and on Linux grants the profile read access to Codex's own program
   (the `@openai` scope folder of the npm package, or the approved binary).
   Claude Code and other trees keep Maia's Landlock filesystem rules.
 - **Why:** the remote swarm smoke found every Codex Session on a Linux Node
@@ -3012,20 +3014,28 @@ worktree add`) has no default yet.
   write denial or the read denials itself. Codex's sandbox does, for every
   command the model runs (no `/sys`, no network, reads and writes as the
   profile grants), and that is where a model-driven escape would start; the
-  app-server process, the worker MCP server it starts and anything Codex runs
-  outside its sandbox are trusted as the approved vendor binary, as in
-  macOS's cooperative tier. Such a process could raise its own cgroup's
-  limits or move a process out of the tree: the containment check fails the
-  run when the limits or the leader's cgroup change, but a descendant moved
-  to a sibling cgroup escapes `cgroup.kill` unseen. Whether a user's Codex
+  app-server process, the worker MCP server it starts, Codex's built-in tools
+  that run in the app-server rather than in bubblewrap, and anything Codex
+  runs outside its sandbox are trusted as the approved vendor binary, as in
+  macOS's cooperative tier. Such a process can write anything under the
+  delegated cgroup parent its user owns: its own limits (the containment
+  check then fails the run within a second, `containment_lost`, which the
+  `vendor-limits` host check pins), its descendants' membership (a process
+  moved to a sibling cgroup escapes `cgroup.kill` unseen), and other trees'
+  limits, `cgroup.kill` and `cgroup.procs` or the parent's
+  `cgroup.subtree_control`, so it could stop or loosen other Sessions on the
+  same Node. On Linux, Codex 0.157 kept a `deny` entry for a file created
+  after the app-server started unreadable and unwritable to its commands
+  (observed with `command/exec`, no model call). Whether a user's Codex
   `allow` rules run a command outside the sandbox (D-101) now matters on
   Linux too; it is still unverified. Claude Code on Linux uses bubblewrap
   for its Bash sandbox as well and is not covered (no real run, by rule).
   The Linux host checks add bubblewrap runs in both modes (refused by
-  default, running in `vendor-sandbox`), the scoping a `vendor-sandbox` tree
-  keeps, and the refused mode combinations; the macOS decoy qualification
+  default, running in `vendor-sandbox`; skipped where `/usr/bin/bwrap` is
+  missing), the scoping a `vendor-sandbox` tree keeps, a raised limit failing
+  the run, and the refused mode combinations; the macOS decoy qualification
   adds a decoy auth file beneath the worktree that only the `deny` entry
-  keeps unreadable.
+  keeps unreadable and unwritable.
 - **Links:** [Linux process host](./maia-swarm/external-executors.md#linux-process-host),
   [worker credential](./maia-swarm/external-executors.md#session-bound-worker-credential),
   [D-019](#d-019), [D-101](#d-101).
