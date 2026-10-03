@@ -72,7 +72,10 @@ operator without an Invocation attachment may call these operations.
   gateway; the same endpoint is carried by the setup preview. This optional
   field extends `v1alpha1`: older strict readers reject results that include
   it, so update Node and clients together. Credentials and helper commands
-  are never included; unsafe URLs use a `<url>` placeholder.
+  are never included; unsafe URLs use a `<url>` placeholder. An installed
+  Codex also carries an optional `workerPrompt` (`ok`, `failed` or
+  `inconclusive`): whether its prompt render still drops the sections the
+  worker launch keys remove. It extends `v1alpha1` the same way.
 - `connection.system.preview` takes a `commandId` and an optional
   `maxConcurrentSessions` and returns per executor either a skip `reason` or
   the planned `connection` (`create` with name and cap, or `existing` with

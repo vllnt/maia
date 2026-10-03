@@ -353,8 +353,8 @@ Plus `help`, `version`, `completion`, `doctor` and the
   `probe inconclusive`), and that a worker is ready. Each failed check names
   the next command to run (`maia setup`, `maia login codex`,
   `maia integration plan codex`, ...). It reads no Project configuration,
-  loads no extension, calls no model and repairs nothing. A failed check exits 70, and `--json` still writes the
-  checks to stdout.
+  loads no extension, calls no model and repairs nothing. A failed check
+  exits 70, and `--json` still writes the checks to stdout.
 - `completion <bash|zsh|fish>` prints a shell completion script generated from
   the command tree.
 - `version --json` reports `{command, name, version, protocol, commit?}`.
@@ -516,16 +516,16 @@ set` changes an account's `--max-sessions`.
   `custom-endpoint` with the endpoint host and whether a helper or a key
   variable supplies the credential, `none` or `unknown`), the system-default
   account and whether the executable is approved. It reads no credential and
-  shows no account identity ([decision](../decisions.md#d-084)). For Codex it
-  also reports `workerPrompt`: the Node runs `codex debug prompt-input` twice
+  shows no account identity ([decision](../decisions.md#d-084)). For Codex,
+  `--json` (and `maia doctor`) also reports `workerPrompt`: the Node runs `codex debug prompt-input` twice
   (no model call, network or sign-in), each in its own temporary `HOME` and
   `CODEX_HOME` holding one sentinel Skill, once plain and once with the keys
   every Codex worker launches with. `ok` when the plain render shows the
   sentinel, the Skills instructions and the multi-agent role and the worker
   render exits 0 with none of them; `failed` when the worker render still
   shows one or exits non-zero (a Codex release that renamed or rejects the
-  keys); `inconclusive` when the plain render lacks one
-  ([decision](../decisions.md#d-105)).
+  keys); `inconclusive` when the plain render fails or lacks one, or a
+  render times out ([decision](../decisions.md#d-105)).
 - `setup` uses them as they are: it previews, for each usable CLI, the
   system-default account it creates (`claude` or `codex`, else
   `claude-system` or `codex-system`; `--max-sessions` sets its cap, default 2)
