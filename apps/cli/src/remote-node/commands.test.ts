@@ -183,7 +183,7 @@ void test("node add previews until the probe settles, confirms once and waits fo
   );
   assert.match(
     result.stdout,
-    /maia +\/home\/u\/\.maia\/versions\/0\.1\.0-abcdefabcdef\/bin\/maia sha256:dddddddddddd \(worker MCP\)/u,
+    /maia +\/home\/u\/\.maia\/versions\/0\.1\.0-abcdefabcdef\/bin\/maia \(worker MCP; maia\.mjs sha256:dddddddddddd\)/u,
   );
   assert.match(result.stdout, /claude +unavailable: not found/u);
   assert.match(

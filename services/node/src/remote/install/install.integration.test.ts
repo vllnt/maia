@@ -522,7 +522,7 @@ describe("remote install steps on a local host", () => {
     const other = join(home.home, "maia-other");
     await writeFile(
       other,
-      '#!/usr/bin/env node\nconsole.log(JSON.stringify({ ok: true, result: { command: "version", name: "maia", version: "9.9.9" } }));\n',
+      'console.log(JSON.stringify({ ok: true, result: { command: "version", name: "maia", version: "9.9.9" } }));\n',
     );
     const plan = await run(planFor(helperA, other));
     const error = await run(
