@@ -185,6 +185,23 @@ void test("--command-id with --message names the one Session's create, start and
   assert.deepEqual(long.ran, []);
 });
 
+void test("the session create help example runs", async () => {
+  const help = await runTasks(["session", "create", "--help"]);
+  const example = /^Example:\n {2}(.*)$/mu.exec(help.out)?.[1] ?? "";
+  const argv = [...example.matchAll(/'([^']*)'|(\S+)/gu)]
+    .map(([, quoted, word]) => quoted ?? word ?? "")
+    .slice(1);
+  const result = await runTasks([...argv, "--workspace", "workspace_01"]);
+  assert.deepEqual(argv.slice(0, 4), [
+    "--json",
+    "session",
+    "create",
+    "--executor",
+  ]);
+  assert.equal(result.code, 0);
+  assert.equal(result.planned[0]?.text, "Fix the build");
+});
+
 void test("--from-file makes one Session per line in the Project's default Workspace, one compact line each", async () => {
   const directory = await mkdtemp(join(tmpdir(), "maia-tasks-"));
   const path = join(directory, "tasks.txt");
