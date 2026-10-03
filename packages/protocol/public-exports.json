@@ -179,6 +179,7 @@
     "ExecutionProviderDescriptor": "type",
     "executionProviderDescriptorSchema": "value",
     "ExecutionResult": "type",
+    "FailureDetail": "type",
     "Hold": "type",
     "HOLD_ADMISSION_ERROR_CODE": "value",
     "HOLD_SCHEMA_VERSION": "value",

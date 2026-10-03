@@ -11,6 +11,7 @@ export {
   agentPermissionPreviewResultSchema,
 } from "./agent-permission-contract.js";
 export {
+  type FailureDetail,
   type Session,
   type SessionArchiveParameters,
   sessionArchiveParametersSchema,

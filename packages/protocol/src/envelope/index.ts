@@ -2,8 +2,6 @@ export {
   createProtocolEnvelopeSchema,
   createRequestEnvelopeSchema,
   createSuccessEnvelopeSchema,
-  type FailureDetail,
-  failureDetailSchema,
   type ProtocolEnvelope,
   type ProtocolError,
   protocolErrorCodeSchema,

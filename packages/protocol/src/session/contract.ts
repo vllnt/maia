@@ -43,6 +43,12 @@ import {
 export const sessionSchema = makeEffectRuntimeSchema(sessionEffectSchema);
 export type Session = InferRuntimeSchema<typeof sessionSchema>;
 
+/**
+ * Why a Session or a turn failed: a protocol error code and a short message
+ * Maia wrote, never vendor output.
+ */
+export type FailureDetail = NonNullable<Session["failure"]>;
+
 export const sessionEventSchema = makeEffectRuntimeSchema(
   sessionEventEffectSchema,
 );

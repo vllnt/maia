@@ -1,6 +1,6 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
-import { failureDetailSchema } from "@maiaos/protocol";
+import { protocolErrorCodeSchema } from "@maiaos/protocol";
 import {
   agentDefinitionReferenceSchema,
   agentDefinitionSnapshotSchema,
@@ -50,8 +50,11 @@ const definitionProjection = (
 
 export const SESSION_AGGREGATE_TYPE = "session";
 
-const decodeJson = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Unknown),
+/** The stored columns; their checks bound the message to 1..256 bytes. */
+const decodeStoredFailure = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ code: Schema.String, message: Schema.String }),
+  ),
 );
 
 /** Notes a Session whose stored failure the protocol cannot carry. */
@@ -66,12 +69,12 @@ const failureProjection = (
   onUnreadable?: UnreadableFailureSink,
 ): Pick<StoredSession, "failure"> => {
   if (row.failureJson === null) return {};
-  const json = decodeJson(row.failureJson);
-  const failure =
-    json._tag === "Some"
-      ? failureDetailSchema.safeParse(json.value)
-      : undefined;
-  if (failure?.success === true) return { failure: failure.data };
+  const stored = decodeStoredFailure(row.failureJson);
+  if (
+    stored._tag === "Some" &&
+    protocolErrorCodeSchema.safeParse(stored.value.code).success
+  )
+    return { failure: stored.value };
   onUnreadable?.(row.id);
   return {};
 };
