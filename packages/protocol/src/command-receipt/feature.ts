@@ -2,7 +2,7 @@ import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
   type MaiaOperationsFeature,
-} from "../descriptor/index.js";
+} from "../feature/descriptor/index.js";
 
 /** Command receipt reads for reconciling consequential work. */
 export const RECEIPT_FEATURE_OPERATIONS = [

@@ -71,6 +71,7 @@ export {
   type SessionWorktree,
   sessionWorktreeSchema,
 } from "./contract.js";
+export { SESSION_FEATURE } from "./feature.js";
 export {
   type SessionAttention,
   type SessionObservation,

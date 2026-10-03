@@ -27,6 +27,7 @@ export {
   type TerminalShowResult,
   terminalShowResultSchema,
 } from "./contract.js";
+export { TERMINAL_FEATURE } from "./feature.js";
 export {
   LIVE_TERMINAL_CREATE_FAILURE_CLEANUP_POLICY,
   LIVE_TERMINAL_RESTART_POLICY,

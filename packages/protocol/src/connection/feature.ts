@@ -2,7 +2,7 @@ import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
   type MaiaOperationsFeature,
-} from "../descriptor/index.js";
+} from "../feature/descriptor/index.js";
 
 /** Executor Connection reads, account usage limits and system setup. */
 export const CONNECTION_FEATURE_OPERATIONS = [

@@ -66,3 +66,4 @@ export {
   MAX_CONNECTION_USAGE_WINDOWS,
   MAX_GATEWAY_BASE_URL_LENGTH,
 } from "./contract.js";
+export { CONNECTION_FEATURE } from "./feature.js";

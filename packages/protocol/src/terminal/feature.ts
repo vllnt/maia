@@ -2,7 +2,7 @@ import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
   type MaiaOperationsFeature,
-} from "../descriptor/index.js";
+} from "../feature/descriptor/index.js";
 
 /**
  * Workspace terminals. Creating one is consequential: Desktop sends its input

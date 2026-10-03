@@ -85,6 +85,7 @@ export {
   type OrchestrationTaskSummary,
   orchestrationTaskSummarySchema,
 } from "./contract.js";
+export { RUN_FEATURE } from "./feature.js";
 export {
   DEFAULT_ORCHESTRATION_CHECK_PAGE_SIZE,
   DEFAULT_ORCHESTRATION_LIST_PAGE_SIZE,

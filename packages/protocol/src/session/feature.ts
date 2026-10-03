@@ -2,7 +2,7 @@ import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
   type MaiaOperationsFeature,
-} from "../descriptor/index.js";
+} from "../feature/descriptor/index.js";
 
 /** Vendor executor Sessions and their turns, as the Desktop daily driver drives them. */
 export const SESSION_FEATURE_OPERATIONS = [

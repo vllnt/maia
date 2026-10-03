@@ -9,6 +9,10 @@ import {
   VOICE_ORCHESTRATOR_OPERATION_BINDINGS,
 } from "../voice/index.js";
 
+import type {
+  MaiaFeatureDescriptor,
+  MaiaFeatureOperationDescriptor,
+} from "./descriptor/index.js";
 import {
   isMaiaFeatureNodeHandlerMethod,
   MAIA_FEATURE_OPERATIONS,
@@ -17,6 +21,14 @@ import {
   VOICE_FEATURE,
   VOICE_FEATURE_SCHEMA_VERSION,
 } from "./registry.js";
+
+/** The CLI-first Desktop features, without voice, portfolio and remote Nodes. */
+const desktopFeatures: readonly MaiaFeatureDescriptor[] =
+  MAIA_FEATURE_REGISTRY.filter(
+    ({ id }) => id !== "voice" && id !== "portfolio" && id !== "remote-node",
+  );
+const desktopOperations: readonly MaiaFeatureOperationDescriptor[] =
+  desktopFeatures.flatMap((feature) => feature.operations);
 
 const operation = (
   method: (typeof MAIA_FEATURE_OPERATIONS)[number]["method"],
@@ -187,5 +199,91 @@ test("registers only reviewed versioned inputs and no ambient automation", () =>
       schemaVersion,
     })),
     [{ id: "maia-orchestration", schemaVersion: "maia.skill/v1" }],
+  );
+});
+
+test("versions every Desktop feature by its identifier", () => {
+  assert.deepEqual(
+    desktopFeatures.map(({ id, schemaVersion }) => [id, schemaVersion]),
+    desktopFeatures.map(({ id }) => [id, `maia.feature/${id}/v1`]),
+  );
+  assert.equal(
+    desktopFeatures.every(
+      ({ contributions }) => Object.values(contributions).flat().length === 0,
+    ),
+    true,
+  );
+});
+
+test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
+  assert.equal(desktopOperations.length, 60);
+  assert.equal(
+    desktopOperations.every(
+      ({ policy, projections, sdk }) =>
+        projections.desktop === "reviewed-renderer-local-node" &&
+        projections.cli !== false &&
+        projections.cli.startsWith("maia ") &&
+        projections.agent === false &&
+        projections.mobile === false &&
+        projections.voice === false &&
+        sdk.client === "local-node" &&
+        !policy.releaseQualified,
+    ),
+    true,
+  );
+});
+
+test("gates exactly the consequential and destructive catalog operations natively", () => {
+  assert.equal(
+    desktopOperations.every(({ policy }) =>
+      policy.risk === "consequential" || policy.risk === "destructive"
+        ? policy.confirmation === "trusted-client-required" &&
+          policy.receipt === "required"
+        : policy.confirmation === "none",
+    ),
+    true,
+  );
+  assert.deepEqual(
+    desktopOperations.flatMap(({ method, policy }) =>
+      policy.confirmation === "none" ? [] : [[method, policy.risk]],
+    ),
+    [
+      ["turn.send", "consequential"],
+      ["project.create.confirm", "consequential"],
+      ["connection.system.confirm", "consequential"],
+      ["interaction.respond", "consequential"],
+      ["approval.respond", "consequential"],
+      ["terminal.create", "consequential"],
+      ["terminal.input.write", "consequential"],
+      ["terminal.session.signal", "destructive"],
+      ["terminal.session.close", "destructive"],
+      ["session.adopt.confirm", "consequential"],
+    ],
+  );
+  assert.equal(
+    desktopOperations
+      .filter(({ policy }) => policy.risk === "read")
+      .every(
+        ({ policy }) =>
+          policy.effectClass === "none" &&
+          policy.idempotency === "none" &&
+          policy.receipt === "none" &&
+          !policy.revisionGuard,
+      ),
+    true,
+  );
+});
+
+test("omits live terminal methods the Node reports as unavailable", () => {
+  const methods = new Set<string>(
+    desktopOperations.map(({ method }) => method),
+  );
+  assert.deepEqual(
+    [
+      "terminal.controller.renew",
+      "terminal.observer.attach",
+      "terminal.observer.resync",
+    ].filter((method) => methods.has(method)),
+    [],
   );
 });

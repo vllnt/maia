@@ -1,20 +1,18 @@
 import { APPROVAL_FEATURE } from "../approval/index.js";
+import { RECEIPT_FEATURE } from "../command-receipt/index.js";
+import { CONNECTION_FEATURE } from "../connection/index.js";
 import { PORTFOLIO_FEATURE } from "../container/index.js";
+import { DISCOVERY_FEATURE } from "../discovery/index.js";
+import { INTERACTION_FEATURE } from "../interaction/index.js";
 import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
+import { RUN_FEATURE } from "../orchestration/index.js";
+import { PRESENTATION_FEATURE } from "../presentation/index.js";
+import { PROJECT_WORKSPACE_FEATURE } from "../project-workspace/index.js";
+import { REMOTE_NODE_FEATURE } from "../remote-node/index.js";
+import { SESSION_FEATURE } from "../session/index.js";
+import { TERMINAL_FEATURE } from "../terminal/index.js";
 import { VOICE_FEATURE } from "../voice/index.js";
 
-import {
-  CONNECTION_FEATURE,
-  DISCOVERY_FEATURE,
-  INTERACTION_FEATURE,
-  PRESENTATION_FEATURE,
-  PROJECT_WORKSPACE_FEATURE,
-  RECEIPT_FEATURE,
-  REMOTE_NODE_FEATURE,
-  RUN_FEATURE,
-  SESSION_FEATURE,
-  TERMINAL_FEATURE,
-} from "./catalog/index.js";
 import type {
   MaiaFeatureDescriptor,
   MaiaFeatureSdkBinding,
@@ -37,7 +35,11 @@ export {
   type MaiaFeatureVoiceActionBinding,
 } from "./descriptor/index.js";
 
-/** Annotated by reference so declarations name each feature instead of copying it. */
+/**
+ * Every feature, in registration order. Annotated by reference so
+ * declarations name each feature instead of copying it; TypeScript rejects a
+ * value that differs from this list.
+ */
 type RegisteredFeatures = readonly [
   typeof VOICE_FEATURE,
   typeof PORTFOLIO_FEATURE,
@@ -52,21 +54,6 @@ type RegisteredFeatures = readonly [
   typeof TERMINAL_FEATURE,
   typeof DISCOVERY_FEATURE,
   typeof REMOTE_NODE_FEATURE,
-];
-type RegisteredFeatureOperations = readonly [
-  ...(typeof VOICE_FEATURE)["operations"],
-  ...(typeof PORTFOLIO_FEATURE)["operations"],
-  ...(typeof SESSION_FEATURE)["operations"],
-  ...(typeof RECEIPT_FEATURE)["operations"],
-  ...(typeof PROJECT_WORKSPACE_FEATURE)["operations"],
-  ...(typeof CONNECTION_FEATURE)["operations"],
-  ...(typeof INTERACTION_FEATURE)["operations"],
-  ...(typeof APPROVAL_FEATURE)["operations"],
-  ...(typeof RUN_FEATURE)["operations"],
-  ...(typeof PRESENTATION_FEATURE)["operations"],
-  ...(typeof TERMINAL_FEATURE)["operations"],
-  ...(typeof DISCOVERY_FEATURE)["operations"],
-  ...(typeof REMOTE_NODE_FEATURE)["operations"],
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -85,26 +72,17 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   REMOTE_NODE_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
-export const MAIA_FEATURE_OPERATIONS: RegisteredFeatureOperations = [
-  ...VOICE_FEATURE.operations,
-  ...PORTFOLIO_FEATURE.operations,
-  ...SESSION_FEATURE.operations,
-  ...RECEIPT_FEATURE.operations,
-  ...PROJECT_WORKSPACE_FEATURE.operations,
-  ...CONNECTION_FEATURE.operations,
-  ...INTERACTION_FEATURE.operations,
-  ...APPROVAL_FEATURE.operations,
-  ...RUN_FEATURE.operations,
-  ...PRESENTATION_FEATURE.operations,
-  ...TERMINAL_FEATURE.operations,
-  ...DISCOVERY_FEATURE.operations,
-  ...REMOTE_NODE_FEATURE.operations,
-] as const;
-
-export type MaiaRegisteredFeature = (typeof MAIA_FEATURE_REGISTRY)[number];
+export type MaiaRegisteredFeature = RegisteredFeatures[number];
 export type MaiaRegisteredFeatureId = MaiaRegisteredFeature["id"];
 export type MaiaRegisteredFeatureOperation =
-  (typeof MAIA_FEATURE_OPERATIONS)[number];
+  MaiaRegisteredFeature["operations"][number];
+
+/** Every registered operation, in registration order, derived from the features. */
+export const MAIA_FEATURE_OPERATIONS: readonly MaiaRegisteredFeatureOperation[] =
+  MAIA_FEATURE_REGISTRY.flatMap(
+    (feature): readonly MaiaRegisteredFeatureOperation[] => feature.operations,
+  );
+
 export type MaiaFeatureOperationMethod =
   MaiaRegisteredFeatureOperation["method"];
 export type MaiaFeatureNodeHandler =

@@ -2,7 +2,7 @@ import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
   type MaiaOperationsFeature,
-} from "../descriptor/index.js";
+} from "../feature/descriptor/index.js";
 
 /**
  * The remote Nodes this Node registered. Clients list them to address each

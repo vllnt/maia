@@ -28,3 +28,4 @@ export {
   presentationSessionSpecSchema,
   presentationSpecSchema,
 } from "./contract.js";
+export { PRESENTATION_FEATURE } from "./feature.js";

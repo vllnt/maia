@@ -2,7 +2,7 @@ import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
   type MaiaOperationsFeature,
-} from "../descriptor/index.js";
+} from "../feature/descriptor/index.js";
 
 /** Project registration, metadata creation and Workspace context. */
 export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [

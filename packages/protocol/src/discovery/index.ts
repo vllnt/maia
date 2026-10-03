@@ -30,3 +30,4 @@ export {
   type SessionHistoryReadResult,
   sessionHistoryReadResultSchema,
 } from "./contract.js";
+export { DISCOVERY_FEATURE } from "./feature.js";

@@ -13,6 +13,7 @@ export {
   type InteractionShowParameters,
   interactionShowParametersSchema,
 } from "./contract.js";
+export { INTERACTION_FEATURE } from "./feature.js";
 export {
   type Interaction,
   type InteractionCancelResult,

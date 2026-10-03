@@ -2,13 +2,13 @@ import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
   type MaiaOperationsFeature,
-} from "../descriptor/index.js";
+} from "../feature/descriptor/index.js";
 
-/** Bounded portfolio presentation reads. */
-export const PRESENTATION_FEATURE_OPERATIONS = [
+/** Orchestration Run reads. */
+export const RUN_FEATURE_OPERATIONS = [
   {
-    method: "presentation.catalog.show",
-    nodeHandler: "presentation",
+    method: "run.list",
+    nodeHandler: "run",
     policy: {
       confirmation: "none",
       effectClass: "none",
@@ -21,16 +21,16 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       agent: false,
-      cli: "maia [--json] [--profile <name>] presentation catalog",
+      cli: "maia [--json] [--profile <name>] run list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]",
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "showPresentationCatalog" },
+    sdk: { client: "local-node", operation: "listOrchestrationRuns" },
   },
   {
-    method: "presentation.workspace-directory.show",
-    nodeHandler: "presentation",
+    method: "run.show",
+    nodeHandler: "run",
     policy: {
       confirmation: "none",
       effectClass: "none",
@@ -43,16 +43,16 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       agent: false,
-      cli: "maia [--json] [--profile <name>] presentation directory --input-stdin",
+      cli: "maia [--json] [--profile <name>] run show <run-id>",
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "showWorkspaceDirectory" },
+    sdk: { client: "local-node", operation: "showOrchestrationRun" },
   },
   {
-    method: "presentation.project-list.show",
-    nodeHandler: "presentation",
+    method: "run.task.list",
+    nodeHandler: "run",
     policy: {
       confirmation: "none",
       effectClass: "none",
@@ -65,16 +65,16 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       agent: false,
-      cli: "maia [--json] [--profile <name>] presentation projects --input-stdin",
+      cli: "maia [--json] [--profile <name>] run task list <run-id> [--limit <1..32>] [--after <cursor>]",
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "showProjectList" },
+    sdk: { client: "local-node", operation: "listOrchestrationTasks" },
   },
   {
-    method: "presentation.session-list.show",
-    nodeHandler: "presentation",
+    method: "run.task.show",
+    nodeHandler: "run",
     policy: {
       confirmation: "none",
       effectClass: "none",
@@ -87,21 +87,43 @@ export const PRESENTATION_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       agent: false,
-      cli: "maia [--json] [--profile <name>] presentation sessions --input-stdin",
+      cli: "maia [--json] [--profile <name>] run task show <run-id> <task-id>",
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,
     },
-    sdk: { client: "local-node", operation: "showSessionList" },
+    sdk: { client: "local-node", operation: "showOrchestrationTask" },
+  },
+  {
+    method: "run.dispatch.show",
+    nodeHandler: "run",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: false,
+      cli: "maia [--json] [--profile <name>] run dispatch show <run-id>",
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "showOrchestrationDispatch" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
-export const PRESENTATION_FEATURE: MaiaOperationsFeature<
-  "presentation",
-  typeof PRESENTATION_FEATURE_OPERATIONS
+export const RUN_FEATURE: MaiaOperationsFeature<
+  "run",
+  typeof RUN_FEATURE_OPERATIONS
 > = defineMaiaFeature({
   contributions: { routines: [], rules: [], schedules: [], skills: [] },
-  id: "presentation",
-  operations: PRESENTATION_FEATURE_OPERATIONS,
-  schemaVersion: "maia.feature/presentation/v1",
+  id: "run",
+  operations: RUN_FEATURE_OPERATIONS,
+  schemaVersion: "maia.feature/run/v1",
 });

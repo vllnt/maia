@@ -72,17 +72,17 @@ const TREE_SOURCE_DIRECTORY = "apps/cli/src/command-tree/features";
 const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/voice/feature.ts",
   "packages/protocol/src/container/portfolio-feature.ts",
-  "packages/protocol/src/feature/catalog/session.ts",
-  "packages/protocol/src/feature/catalog/receipt.ts",
-  "packages/protocol/src/feature/catalog/project-workspace.ts",
-  "packages/protocol/src/feature/catalog/connection.ts",
-  "packages/protocol/src/feature/catalog/interaction.ts",
+  "packages/protocol/src/session/feature.ts",
+  "packages/protocol/src/command-receipt/feature.ts",
+  "packages/protocol/src/project-workspace/feature.ts",
+  "packages/protocol/src/connection/feature.ts",
+  "packages/protocol/src/interaction/feature.ts",
   "packages/protocol/src/approval/feature.ts",
-  "packages/protocol/src/feature/catalog/run.ts",
-  "packages/protocol/src/feature/catalog/presentation.ts",
-  "packages/protocol/src/feature/catalog/terminal.ts",
-  "packages/protocol/src/feature/catalog/discovery.ts",
-  "packages/protocol/src/feature/catalog/remote-node.ts",
+  "packages/protocol/src/orchestration/feature.ts",
+  "packages/protocol/src/presentation/feature.ts",
+  "packages/protocol/src/terminal/feature.ts",
+  "packages/protocol/src/discovery/feature.ts",
+  "packages/protocol/src/remote-node/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [

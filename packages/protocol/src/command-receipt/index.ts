@@ -14,6 +14,7 @@ export {
   type ReceiptListResult,
   receiptListResultSchema,
 } from "./contract.js";
+export { RECEIPT_FEATURE } from "./feature.js";
 export {
   DEFAULT_RECEIPT_LIST_PAGE_SIZE,
   MAX_RECEIPT_LIST_PAGE_SIZE,

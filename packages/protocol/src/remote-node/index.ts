@@ -47,3 +47,4 @@ export {
   type RemoteNodeRemovePreviewResult,
   remoteNodeRemovePreviewResultSchema,
 } from "./contract.js";
+export { REMOTE_NODE_FEATURE } from "./feature.js";

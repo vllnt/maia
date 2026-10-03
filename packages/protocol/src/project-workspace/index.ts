@@ -84,6 +84,7 @@ export {
   type WorkspaceSystemPromptMember,
   workspaceSystemPromptMemberSchema,
 } from "./contract.js";
+export { PROJECT_WORKSPACE_FEATURE } from "./feature.js";
 export {
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
   MAX_PROJECT_CONTEXT_NOTES_PER_PROJECT,
