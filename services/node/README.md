@@ -38,7 +38,9 @@ For a Desktop-owned child, the native host sets `MAIA_DESKTOP_PARENT_PIPE=1`
 and retains its stdin writer. EOF or a pipe error interrupts the existing
 Node scope, including during startup, to drain and release runtime authority.
 A separate Effect deadline kills this process after 10 seconds if its drain
-stalls. Without that explicit flag, stdin closure does not stop the Node;
+stalls. A drain that finishes after SIGINT, SIGTERM or a closed pipe exits 0,
+so systemd logs no failure for a restart; a failed drain or startup keeps its
+non-zero code. Without that explicit flag, stdin closure does not stop the Node;
 attached local services and remote Nodes keep their own lifetimes. The
 self-kill deadline requires a responsive Node event loop.
 `maia-node remote probe|install|rollback|uninstall <ssh-host>` installs a

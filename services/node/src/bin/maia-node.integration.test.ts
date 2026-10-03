@@ -1411,7 +1411,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
       ]);
 
       child.kill("SIGTERM");
-      expect(await waitForExit(child)).toBe(130);
+      expect(await waitForExit(child)).toBe(0);
       expect(stdout.read()).toBe("");
       await expectMissing(join(runtimeDirectory, "auth.token"));
       await expectMissing(join(runtimeDirectory, "instance.lock"));
@@ -1452,7 +1452,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
       await expectMissing(join(runtimeDirectory, "control.sock"));
 
       child.kill("SIGTERM");
-      expect(await waitForExit(child)).toBe(130);
+      expect(await waitForExit(child)).toBe(0);
       expect(stdout.read()).toBe("");
       await expectMissing(join(runtimeDirectory, "auth.token"));
       await expectMissing(join(runtimeDirectory, "instance.lock"));
@@ -1471,7 +1471,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     async () => {
       const node = await startNode();
       node.child.kill("SIGTERM");
-      expect(await waitForExit(node.child)).toBe(130);
+      expect(await waitForExit(node.child)).toBe(0);
       await expectMissing(join(node.runtimeDirectory, "auth.token"));
       await expectMissing(join(node.runtimeDirectory, "connection.json"));
       await expectMissing(join(node.runtimeDirectory, "instance.lock"));
@@ -1507,7 +1507,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
         const code = yield* Effect.promise(() => waitForExit(node.child)).pipe(
           Effect.timeout("5 seconds"),
         );
-        expect(code).toBe(130);
+        expect(code).toBe(0);
         yield* Effect.promise(() =>
           expectMissing(join(node.runtimeDirectory, "connection.json")),
         );
@@ -1544,7 +1544,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
           yield* Effect.promise(() => waitForExit(child)).pipe(
             Effect.timeout("5 seconds"),
           ),
-        ).toBe(130);
+        ).toBe(0);
         yield* Effect.promise(() =>
           expectMissing(join(runtimeDirectory, "auth.token")),
         );

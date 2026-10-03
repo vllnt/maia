@@ -3,7 +3,7 @@
 import { fileURLToPath } from "node:url";
 
 import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
-import { Effect } from "effect";
+import { Cause, Effect, Exit, Runtime } from "effect";
 
 import { runDesktopNode, runNodeCli } from "../index.js";
 import { withConfiguredDesktopParent } from "../runtime/desktop-parent/index.js";
@@ -41,6 +41,19 @@ const runtimeRootOverride =
 
 const portLeaseRange = process.env.MAIA_PORT_RANGE;
 
+/**
+ * A signal or a closed Desktop parent interrupts the main fiber and the Node
+ * drains. A drain that finished is a clean stop, so it exits 0 (systemd logs
+ * no failure for a restart); any other failure keeps Effect's exit code.
+ */
+const teardown: Runtime.Teardown = (exit, onExit) => {
+  if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+    onExit(0);
+    return;
+  }
+  Runtime.defaultTeardown(exit, onExit);
+};
+
 const runtime = readEmbeddedRuntime();
 if (process.versions.node === runtime.nodeVersion) {
   const nativeProcessHostIdentity =
@@ -68,7 +81,7 @@ if (process.versions.node === runtime.nodeVersion) {
     ),
   );
 
-  NodeRuntime.runMain(main, { disableErrorReporting: true });
+  NodeRuntime.runMain(main, { disableErrorReporting: true, teardown });
 } else {
   io.stderr(
     `Maia Node requires Node ${runtime.nodeVersion}; received ${process.versions.node}.\n`,
