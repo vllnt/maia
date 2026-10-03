@@ -74,6 +74,14 @@ const accessible = async (page: Page, where: string) => {
     await expect(pages.getByText("Sessions", { exact: true })).toBeVisible();
     await shot(page, `nav-tooltip-${size.name}`);
     await accessible(page, `/ at ${size.name}`);
+    const tip = pages.getByText("Sessions", { exact: true });
+    await page.mouse.move(0, 0);
+    await expect(tip).toHaveCount(0);
+    // Keyboard focus shows it too, and Escape dismisses it in place.
+    await sessions.focus();
+    await expect(tip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tip).toHaveCount(0);
     await sessions.click();
     await expect(page).toHaveURL(/\/sessions$/u);
     await expect(
@@ -98,8 +106,15 @@ test("@mobile a phone names the Workspace in its switcher and gives compact choi
   await expect(
     switcher.getByText("Workspace 1", { exact: true }),
   ).toBeVisible();
-  // The switcher names the page; no second title repeats it.
-  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0);
+  // The switcher names the page; its heading stays, hidden, for screen readers.
+  const heading = page.getByRole("heading", {
+    exact: true,
+    level: 1,
+    name: "Workspace 1",
+  });
+  await expect(heading).toHaveCount(1);
+  const drawn = await heading.boundingBox();
+  expect(drawn?.width).toBeLessThanOrEqual(1);
   await shot(page, "workspace-switcher-mobile");
   await accessible(page, "/w/container_1 at mobile");
   await page.goto("/");
