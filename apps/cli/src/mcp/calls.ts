@@ -92,12 +92,6 @@ export const COORDINATOR_CALLS: ReadonlyMap<
   CoordinatorCall
 > = new Map<CoordinatorToolOperation, CoordinatorCall>([
   [
-    "connection.detect",
-    validated(connectionDetectParametersSchema, (client, parameters, options) =>
-      client.detectConnections(parameters, options),
-    ),
-  ],
-  [
     "approval.list",
     validated(approvalListParametersSchema, (client, parameters, options) =>
       client.listApprovals(parameters, options),
@@ -107,6 +101,12 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     "approval.show",
     validated(approvalShowParametersSchema, (client, parameters, options) =>
       client.showApproval(parameters, options),
+    ),
+  ],
+  [
+    "connection.detect",
+    validated(connectionDetectParametersSchema, (client, parameters, options) =>
+      client.detectConnections(parameters, options),
     ),
   ],
   [
