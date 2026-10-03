@@ -1,7 +1,6 @@
 import { styled, Text, View } from "@tamagui/core";
 
 import { semanticLabelProps } from "../atoms";
-import { elevation } from "../theme";
 
 import { formatCount } from "./count-label";
 
@@ -10,7 +9,6 @@ const CardFrame = styled(View, {
   borderColor: "$border",
   borderRadius: "$control",
   borderWidth: 1,
-  boxShadow: elevation.d1,
   flex: 1,
   justifyContent: "space-between",
   minWidth: 0,
@@ -24,7 +22,11 @@ const CardFrame = styled(View, {
   } as const,
 });
 
-/** One raised numeric statistic: a label and its metric, read as one. */
+/**
+ * One numeric statistic: a label and its metric, read as one. It sits flat
+ * on its border, without the raised shadow that marks rows and buttons as
+ * something to press.
+ */
 export function StatCard({
   label,
   size = "default",
