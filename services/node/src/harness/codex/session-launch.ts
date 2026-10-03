@@ -153,8 +153,9 @@ export const CODEX_WORKER_ENABLED_FEATURES = [
 ] as const;
 
 /**
- * A reading worker, or a coding worker with what its profile grants and
- * whether a person can answer its questions.
+ * A reading worker, or a coding worker with what its profile grants,
+ * whether a person can answer its questions and, when its launch injected
+ * the worker Skill, that Skill's instructions.
  */
 export type CodexWorkerProfile =
   | { readonly access: "read" }
@@ -162,6 +163,7 @@ export type CodexWorkerProfile =
       readonly access: "write";
       readonly asks: boolean;
       readonly grants: CodexWriteGrants;
+      readonly instructions?: string;
     };
 
 /**
@@ -183,6 +185,28 @@ export const CODEX_WORKER_DISABLED_FEATURES = [
   "skill_mcp_dependency_install",
   "tool_suggest",
 ] as const;
+
+/**
+ * Prompt sections a worker cannot use, which Codex re-sends on every model
+ * call: the Skills list (the profile denies the home folder holding the
+ * user's Skills; a coding worker gets the worker Skill as developer
+ * instructions instead), the bundled system Skills, and the multi-agent
+ * messages `--disable multi_agent` leaves in.
+ */
+export const CODEX_WORKER_PROMPT_ARGUMENTS = [
+  "-c",
+  "skills.include_instructions=false",
+  "-c",
+  "skills.bundled.enabled=false",
+  "-c",
+  "agents.enabled=false",
+] as const;
+
+/** The worker Skill as developer instructions, replacing the user's own. */
+const instructionArguments = (profile: CodexWorkerProfile) =>
+  profile.access === "write" && profile.instructions !== undefined
+    ? ["-c", `developer_instructions=${JSON.stringify(profile.instructions)}`]
+    : [];
 
 const tomlKey = (name: string): string =>
   /^[\w-]+$/u.test(name) ? name : JSON.stringify(name);
@@ -211,6 +235,8 @@ export const codexWorkerArguments = (
     : CODEX_NEVER_APPROVAL_POLICY,
   "-c",
   'web_search="disabled"',
+  ...CODEX_WORKER_PROMPT_ARGUMENTS,
+  ...instructionArguments(profile),
   ...disabledMcpServers.flatMap((name) => [
     "-c",
     `mcp_servers.${tomlKey(name)}.enabled=false`,

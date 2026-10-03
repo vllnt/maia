@@ -17,7 +17,10 @@ import type {
   ProcessResourceLaunchRequest,
   ProcessResourceOwner,
 } from "../../runtime/process/resource/contract/index.js";
-import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
+import {
+  MAIA_WORKER_SKILL,
+  workerSkillInjected,
+} from "../../worker-skill/index.js";
 import type {
   ActivationPreparation,
   ExecutorSessionActivationInput,
@@ -496,12 +499,7 @@ export const claudeWorkerPlugin = (
   nodePrivateRoot: string,
   preparation?: ActivationPreparation,
 ): Effect.Effect<ClaudeWorkerPlugin | undefined, NodeRuntimeError> => {
-  const injected = (preparation?.skills ?? []).some(
-    (skill) =>
-      skill.name === MAIA_WORKER_SKILL.name &&
-      skill.digest === MAIA_WORKER_SKILL.digest,
-  );
-  if (!injected) return Effect.undefined;
+  if (!workerSkillInjected(preparation?.skills ?? [])) return Effect.undefined;
   const directory = claudeWorkerPluginDirectory(nodePrivateRoot);
   return writePlugin(files, directory).pipe(
     Effect.as({ directory, skills: [CLAUDE_WORKER_SKILL] }),

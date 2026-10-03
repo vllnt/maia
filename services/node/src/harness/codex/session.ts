@@ -18,6 +18,10 @@ import {
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
 import {
+  MAIA_WORKER_SKILL,
+  workerSkillInjected,
+} from "../../worker-skill/index.js";
+import {
   type ActivationPreparation,
   conversationProcessUsage,
   type ConversationPromptRun,
@@ -702,6 +706,9 @@ const workerProfile = (input: OpenInput): CodexWorkerProfile =>
             : { gitRead: input.preparation.gitRead }),
           platform: process.platform,
         },
+        ...(workerSkillInjected(input.preparation?.skills ?? [])
+          ? { instructions: MAIA_WORKER_SKILL.instructions }
+          : {}),
       }
     : { access: "read" };
 

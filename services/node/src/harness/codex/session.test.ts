@@ -44,7 +44,9 @@ import {
   insertSession,
   openPortLeaseDatabase,
 } from "../../testing/port-lease-database.js";
+import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
+  ActivationPreparation,
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
@@ -281,6 +283,7 @@ const withConversation = <TValue>(
 /** The app-server arguments one launch of this access used. */
 const launchArguments = async (
   access: ExecutorSessionActivationInput["access"],
+  preparation?: ActivationPreparation,
 ): Promise<string[]> => {
   const { dependencies, harness } = await setup("mcp");
   await Effect.runPromise(
@@ -288,6 +291,7 @@ const launchArguments = async (
       openCodexConversation({
         activation: { ...activation(harness.root), access },
         dependencies,
+        ...(preparation === undefined ? {} : { preparation }),
       }),
     ),
   );
@@ -404,6 +408,47 @@ describe("Codex app-server Session conversation", () => {
     );
     expect(coding).not.toContain("default_mode_request_user_input");
     expect(coding.join(" ")).not.toContain("maia-read");
+  });
+
+  it("drops the prompt sections a worker cannot use and gives a coding worker the injected Skill as developer instructions", async () => {
+    const injected = {
+      skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
+    };
+    const [reading, coding, optedOut, stale] = await Promise.all([
+      launchArguments("read", injected),
+      launchArguments("write", injected),
+      launchArguments("write", { skills: [] }),
+      launchArguments("write", {
+        skills: [{ digest: "c".repeat(64), name: "maia-worker" }],
+      }),
+    ]);
+    const promptArguments = [
+      "-c",
+      "skills.include_instructions=false",
+      "-c",
+      "skills.bundled.enabled=false",
+      "-c",
+      "agents.enabled=false",
+    ];
+    const instructions = `developer_instructions=${JSON.stringify(MAIA_WORKER_SKILL.instructions)}`;
+    expect(
+      [reading, coding, optedOut, stale].map((argv) => {
+        const start = argv.indexOf("skills.include_instructions=false") - 1;
+        return argv.slice(start, start + promptArguments.length);
+      }),
+    ).toEqual([
+      promptArguments,
+      promptArguments,
+      promptArguments,
+      promptArguments,
+    ]);
+    expect(coding[coding.indexOf(instructions) - 1]).toBe("-c");
+    expect(MAIA_WORKER_SKILL.instructions).toMatch(/^# Maia worker\n/u);
+    expect(
+      [reading, optedOut, stale].flatMap((argv) =>
+        argv.filter((value) => value.startsWith("developer_instructions=")),
+      ),
+    ).toEqual([]);
   });
 
   it("grants a coding worker its cache folder and the Git metadata its preparation allowed", async () => {
