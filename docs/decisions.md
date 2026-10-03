@@ -2011,15 +2011,15 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   `integration.apply.<vendor>`. System default means the worker runs with the
   user's own vendor config: the login and the `~/.codex/config.toml` it
   reads, such as a custom `model_provider` with its auth helper. Such a worker
-  shares the account's (or proxy's) rate limits with Tool3, Claude desktop
-  and the CLI itself. Maia's containment still applies on top: the Codex
+  shares the account's (or proxy's) rate limits with other coding apps,
+  Claude desktop and the CLI itself. Maia's containment still applies on top: the Codex
   permission profile, MCP servers disabled by name and approvals off, and
   for Claude no user settings, hooks, MCP servers or plugins (the SDK runs
   with `settingSources: []`). A custom endpoint means Maia's workers use
   the owner's proxy and its account pool, so Maia's per-Connection usage and
   limit tracking may not reflect the proxy's own quotas.
 - **Why:** owner request (2 Oct 2026): "claude and codex cli are setup
-  locally and on vps master for tool3, maia should directly detect them
+  locally and on vps master for other coding apps, maia should directly detect them
   and be able to use them directly as they are."
 - **Rejected:** reading `auth.json`, `.credentials.json`, the Keychain or any
   other credential to judge a sign-in (Maia parses the vendor's own status
