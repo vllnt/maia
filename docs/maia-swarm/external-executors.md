@@ -486,6 +486,16 @@ clears a Session's failure. `session create` refuses an executor the Node
 cannot launch, such as a vendor binary nobody approved, with the command that
 fixes it, before it records anything.
 
+When Codex answers a request with a JSON-RPC error, such as `thread/start`
+(`bwrap: Failed to make / slave: Operation not permitted`), the failure code
+names the method (`codex_thread_start_rejected`, `codex_thread_resume_rejected`,
+`codex_turn_start_rejected`) and the sentence says the cause class where Maia
+recognises it (the sandbox helper failed on this host) and otherwise points to
+the Node log. The vendor's code and message go to the Node log as
+`maia.node.codex_request_rejected`, with line breaks and control characters
+turned into spaces, secret-looking text replaced and the text cut to 400
+characters. They reach no stored failure, event or API answer.
+
 After a crash the Node settles what the previous process left
 ([decision](../decisions.md#d-090), [amended](../decisions.md#d-098)). One
 Node runs per profile: it holds the profile's instance lock before recovery

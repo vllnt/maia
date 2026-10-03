@@ -22,6 +22,7 @@ import {
   Fiber,
   FiberSet,
   FileSystem,
+  Logger,
   Queue,
   Redacted,
   Schedule,
@@ -35,6 +36,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeApprovalService } from "../../approval/index.js";
 import { storeGatewayKey } from "../../connection/gateway/index.js";
 import {
+  failureDetailOf,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
@@ -1721,5 +1723,98 @@ describe("Codex worker MCP launch", () => {
     const launchText = await readFile(`${harness.log}.launches`, "utf8");
     const launches = launchText.trim().split("\n");
     expect(launches).toHaveLength(1);
+  });
+});
+
+/** Opens a conversation against a fake that rejects, with what the Node logged. */
+const rejectedOpen = async (
+  mode: string,
+  request?: ExecutorSessionActivationInput["request"],
+) => {
+  const { dependencies, harness } = await setup(mode);
+  const logged: unknown[] = [];
+  const logger = Logger.make(({ message }) => {
+    logged.push(message);
+  });
+  const error = await Effect.runPromise(
+    Effect.scoped(
+      openCodexConversation({
+        activation: activation(harness.root, request),
+        dependencies,
+      }),
+    ).pipe(Effect.flip, Effect.provide(Logger.layer([logger]))),
+  );
+  return { error, logged: JSON.stringify(logged, replaceMaps) };
+};
+
+const replaceMaps = (_key: string, value: unknown): unknown =>
+  value instanceof Map ? Object.fromEntries(value) : value;
+
+describe("Codex rejecting a request", () => {
+  it("logs the scrubbed vendor text and stores a Maia-written failure that names the sandbox helper", async () => {
+    const { error, logged } = await rejectedOpen("reject-thread-sandbox");
+    expect(failureDetailOf(error)).toEqual({
+      code: "codex_thread_start_rejected",
+      message:
+        "Codex rejected thread/start. Its sandbox helper failed on this host. See the Node log.",
+    });
+    expect(logged).toContain("maia.node.codex_request_rejected");
+    expect(logged).toContain('"method":"thread/start"');
+    expect(logged).toContain('"vendorCode":"-32603"');
+    expect(logged).toContain(
+      "fs sandbox helper failed: bwrap: Failed to make / slave: Operation not permitted (execvp of codex failed) [redacted] [redacted]",
+    );
+    expect(logged).not.toMatch(/sk-|abcdef0123|abc\.def|\\u001b|\\n/u);
+    expect(JSON.stringify(failureDetailOf(error))).not.toMatch(/bwrap|sk-/u);
+  });
+
+  it("points an unrecognised rejection of a resume to the Node log and bounds what it logs", async () => {
+    const { error, logged } = await rejectedOpen("reject-thread-other", {
+      kind: "resume",
+      runtimeSessionId: "thread_01",
+      runtimeThreadId: "thread_01",
+    });
+    expect(failureDetailOf(error)).toEqual({
+      code: "codex_thread_resume_rejected",
+      message:
+        "Codex rejected thread/resume. See the Node log for Codex's message.",
+    });
+    expect(logged).toContain("unexpected failure with [redacted]");
+    expect(logged).not.toMatch(/sk-test|sk-data|x{40}|\\u0007/u);
+    expect(logged.length).toBeLessThan(700);
+  });
+
+  it("does the same for a turn Codex refuses to start", async () => {
+    const logs: unknown[] = [];
+    const logger = Logger.make(({ message }) => {
+      logs.push(message);
+    });
+    const { dependencies, harness } = await setup("reject-turn");
+    const failure = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: activation(harness.root),
+          dependencies,
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            conversation
+              .prompt({
+                message: "work",
+                requestId: "codex.turn.reject",
+                turnId: "turn_01",
+              })
+              .pipe(Effect.flip),
+          ),
+        ),
+      ).pipe(Effect.provide(Logger.layer([logger]))),
+    );
+    expect(failureDetailOf(failure)).toEqual({
+      code: "codex_turn_start_rejected",
+      message:
+        "Codex rejected turn/start. See the Node log for Codex's message.",
+    });
+    expect(JSON.stringify(logs, replaceMaps)).toContain(
+      "turn refused with [redacted]",
+    );
   });
 });

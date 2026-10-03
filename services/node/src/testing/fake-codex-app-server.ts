@@ -36,10 +36,17 @@ process.stdin.on("data", (chunk) => {
       send({ id: message.id, result: mode === "signed-out" ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", planType: "pro" }, requiresOpenaiAuth: true } });
     } else if (message.method === "mcpServerStatus/list") {
       send({ id: message.id, result: { data: mode === "mcp-collision" ? [{ name: "maia_worker" }] : mode.startsWith("mcp") ? [{ name: "railway" }, { name: "odd.name" }] : [], nextCursor: null } });
+    } else if (mode.startsWith("reject-thread") && (message.method === "thread/start" || message.method === "thread/resume")) {
+      const text = mode === "reject-thread-sandbox"
+        ? "fs sandbox helper failed:\\u001b[31m bwrap: Failed to make / slave: Operation not permitted\\n(execvp of codex failed) api_key=sk-live-abcdef0123456789 Authorization: Bearer abc.def.ghi"
+        : "unexpected failure\\u0007 with sk-test-1234 and " + "x".repeat(3000);
+      send({ id: message.id, error: { code: -32603, message: text, data: { secret: "sk-data-9999" } } });
     } else if (message.method === "thread/start" || message.method === "thread/resume") {
       send({ id: message.id, result: { thread: { id: message.params.threadId ?? "thread_01" } } });
       if (mode === "mcp-worker") send({ method: "mcpServer/startupStatus/updated", params: { name: "maia_worker", status: "ready" } });
       if (mode === "mcp-leak") send({ method: "mcpServer/startupStatus/updated", params: { name: "railway", status: "starting" } });
+    } else if (message.method === "turn/start" && mode === "reject-turn") {
+      send({ id: message.id, error: { code: -32600, message: "turn refused with sk-turn-0000" } });
     } else if (message.method === "turn/start") {
       turns += 1;
       send({ id: message.id, result: { turn: { id: turnId(), status: "inProgress" } } });

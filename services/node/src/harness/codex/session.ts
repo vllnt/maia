@@ -41,6 +41,7 @@ import {
   codexQuestionResult,
 } from "./approvals/index.js";
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
+import { codexRejection } from "./rejection/index.js";
 import {
   type CodexRpcRecord,
   type CodexServerRequest,
@@ -417,9 +418,14 @@ const turnRouteHandler =
       if (record.error !== undefined || accepted === undefined) {
         Deferred.doneUnsafe(
           deferreds.accepted,
-          Effect.fail(
-            makeNodeRuntimeError("frame_invalid", "Codex rejected the turn."),
-          ),
+          record.error === undefined
+            ? Effect.fail(
+                makeNodeRuntimeError(
+                  "frame_invalid",
+                  "Codex rejected the turn.",
+                ),
+              )
+            : codexRejection("turn/start", record.error),
         );
         return;
       }

@@ -9,6 +9,7 @@ import {
   ConversationActivityTracker,
 } from "../conversation/index.js";
 
+import { codexRejection } from "./rejection/index.js";
 import { isCodexMcpStartup } from "./session-mcp.js";
 import type {
   CodexJsonLineTransport,
@@ -285,6 +286,4 @@ const responseEffect = (
 ): Effect.Effect<unknown, NodeRuntimeError> =>
   record.error === undefined
     ? Effect.succeed(record.result)
-    : Effect.fail(
-        makeNodeRuntimeError("frame_invalid", `Codex rejected ${method}.`),
-      );
+    : codexRejection(method, record.error);
