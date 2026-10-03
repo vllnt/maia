@@ -456,18 +456,54 @@ const listWorkspaces = (_state: State, parameters: Parameters) => {
   };
 };
 
-const showContainer = (state: State, parameters: Parameters) => {
-  const index = Number(text(parameters, "containerId").split("_")[1]);
-  const { projectsPerWorkspace } = state.fixture;
-  const projects = Array.from({ length: projectsPerWorkspace }, (_, offset) => {
-    const id = String(index * projectsPerWorkspace + offset);
-    return { id: `project_${id}`, name: `Project ${id}`, revision: "1" };
-  });
-  const paged = page(projects, parameters);
+type IndexRow = {
+  readonly container: ReturnType<typeof containers>[number];
+  readonly project?: { id: string; name: string; revision: string };
+};
+
+/** The Node's index rows: one per Project, one per Workspace without any. */
+const indexRows = (fixture: FakeFixture): IndexRow[] =>
+  containers(fixture).flatMap((container, index) =>
+    fixture.projectsPerWorkspace === 0
+      ? [{ container }]
+      : Array.from({ length: fixture.projectsPerWorkspace }, (_, offset) => {
+          const id = String(index * fixture.projectsPerWorkspace + offset);
+          return {
+            container,
+            project: {
+              id: `project_${id}`,
+              name: `Project ${id}`,
+              revision: "1",
+            },
+          };
+        }),
+  );
+
+const listIndex = (state: State, parameters: Parameters) => {
+  const paged = page(indexRows(state.fixture), parameters);
+  const items = paged.items.reduce<
+    {
+      container: IndexRow["container"];
+      projectCount: number;
+      projects: NonNullable<IndexRow["project"]>[];
+    }[]
+  >((entries, row) => {
+    const last = entries.at(-1);
+    const entry =
+      last?.container.id === row.container.id
+        ? last
+        : {
+            container: row.container,
+            projectCount: state.fixture.projectsPerWorkspace,
+            projects: [],
+          };
+    if (entry !== last) entries.push(entry);
+    if (row.project !== undefined) entry.projects.push(row.project);
+    return entries;
+  }, []);
   return {
-    container: containers(state.fixture)[index],
-    method: "container.show",
-    projects: paged.items,
+    items,
+    method: "container.index.list",
     ...(paged.nextCursor === undefined ? {} : { nextCursor: paged.nextCursor }),
   };
 };
@@ -622,14 +658,7 @@ const handlers = new Map<string, Handler>([
       method: "connection.list",
     }),
   ],
-  [
-    "container.list",
-    (state, parameters) => ({
-      ...page(containers(state.fixture), parameters),
-      method: "container.list",
-    }),
-  ],
-  ["container.show", showContainer],
+  ["container.index.list", listIndex],
   ["session.archive", archive],
   ["session.create", create],
   ["session.diff", diff],

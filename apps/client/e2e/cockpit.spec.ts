@@ -434,7 +434,7 @@ test("@desktop keyboard triage returns focus to the row after a Session", async 
   expect(errors).toEqual([]);
 });
 
-test("@desktop @mobile a Node with more Workspaces than one read holds names that limit", async ({
+test("@desktop @mobile 150 Workspaces read in full from one index page, with no partial notice", async ({
   page,
 }, testInfo) => {
   await Effect.runPromise(
@@ -442,14 +442,45 @@ test("@desktop @mobile a Node with more Workspaces than one read holds names tha
       ...SMALL_FIXTURE,
       projectsPerWorkspace: 1,
       sessionsPerProject: 1,
-      workspaces: 101,
+      workspaces: 150,
+    }),
+  );
+  const errors = watchErrors(page);
+  await page.goto("/w/container_149");
+  await expect(
+    page.getByRole("heading", { exact: true, level: 1, name: "Workspace 149" }),
+  ).toHaveCount(1);
+  await expect(page.getByText("Project 149").first()).toBeVisible();
+  await expect(page.getByText(/^Showing part of this Node/u)).toHaveCount(0);
+  const recorded = await calls(page);
+  const methods = recorded.map((call) => call.method);
+  expect(methods.filter((method) => method.startsWith("container."))).toEqual([
+    "container.index.list",
+  ]);
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations).toEqual([]);
+  await page.screenshot({
+    path: `${SCREENSHOTS}/${testInfo.project.name}-workspace-index.png`,
+  });
+  expect(errors).toEqual([]);
+});
+
+test("@desktop @mobile a Node with more Workspaces than the index holds names that limit", async ({
+  page,
+}, testInfo) => {
+  await Effect.runPromise(
+    installCockpitFixture(page, {
+      ...SMALL_FIXTURE,
+      projectsPerWorkspace: 1,
+      sessionsPerProject: 1,
+      workspaces: 1001,
     }),
   );
   const errors = watchErrors(page);
   await page.goto("/");
   await expect(
     page.getByText(
-      "Showing part of this Node: it has more than 100 Workspaces. Some Sessions or states may be missing.",
+      "Showing part of this Node: it has more than 1,000 Workspaces. Some Sessions or states may be missing.",
       { exact: true },
     ),
   ).toBeVisible();

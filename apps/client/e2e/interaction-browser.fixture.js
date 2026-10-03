@@ -132,13 +132,16 @@ const interactionFixtureRespond = (input) => {
 /** @param {string} method @param {FixtureParameters} input */
 const interactionFixturePortfolio = (method, input) => {
   switch (method) {
-    case "container.list":
-      return { items: [interactionFixtureWorkspace], method };
-    case "container.show":
+    case "container.index.list":
       return {
-        container: interactionFixtureWorkspace,
+        items: [
+          {
+            container: interactionFixtureWorkspace,
+            projectCount: 1,
+            projects: [interactionFixtureProject],
+          },
+        ],
         method,
-        projects: [interactionFixtureProject],
       };
     case "session.list":
       return {

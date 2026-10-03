@@ -19,7 +19,7 @@ export type CockpitClient = Pick<
   | "getReceipt"
   | "interruptTurn"
   | "listConnections"
-  | "listContainers"
+  | "listContainerIndex"
   | "listDiscoveredSessions"
   | "listRemoteNodes"
   | "listSessionEvents"
@@ -32,7 +32,6 @@ export type CockpitClient = Pick<
   | "resumeSession"
   | "sendTurn"
   | "showApproval"
-  | "showContainer"
   | "showSession"
   | "showTurn"
   | "startSession"
@@ -50,8 +49,7 @@ export const COCKPIT_OPERATIONS = [
   "approval.show",
   "connection.detect",
   "connection.list",
-  "container.list",
-  "container.show",
+  "container.index.list",
   "discovery.sessions.list",
   "node.remote.list",
   "project.register",

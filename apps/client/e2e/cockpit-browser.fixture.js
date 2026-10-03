@@ -145,6 +145,8 @@
     }
   }
 
+  /** @typedef {{ createdAt: string, id: string, name: string, revision: string, schemaVersion: string, updatedAt: string }} CockpitContainer */
+  /** @type {CockpitContainer[]} */
   const containers = Array.from({ length: config.workspaces }, (_, index) => ({
     createdAt: at,
     id: `container_${String(base + index)}`,
@@ -805,21 +807,48 @@
     };
   };
 
+  /** @typedef {{ container: CockpitContainer, project?: { id: string, name: string, revision: string } }} CockpitIndexRow */
+  /** One row per Project, one per Workspace without any, in Workspace order. */
+  const indexRows = /** @type {CockpitIndexRow[]} */ (
+    containers.flatMap((container, index) =>
+      config.projectsPerWorkspace === 0
+        ? [{ container }]
+        : Array.from({ length: config.projectsPerWorkspace }, (_, offset) => {
+            const id = String(
+              base + index * config.projectsPerWorkspace + offset,
+            );
+            return {
+              container,
+              project: {
+                id: `project_${id}`,
+                name: `Project ${id}`,
+                revision: "1",
+              },
+            };
+          }),
+    )
+  );
   /** @param {CockpitParameters} parameters */
-  const showContainer = (parameters) => {
-    const index = Number(suffix(field(parameters, "containerId"))) - base;
-    const projects = Array.from(
-      { length: config.projectsPerWorkspace },
-      (_, offset) => {
-        const id = String(base + index * config.projectsPerWorkspace + offset);
-        return { id: `project_${id}`, name: `Project ${id}`, revision: "1" };
-      },
-    );
-    const paged = page(projects, parameters);
+  const listIndex = (parameters) => {
+    const paged = page(indexRows, parameters);
+    /** @type {{ container: CockpitIndexRow["container"], projectCount: number, projects: NonNullable<CockpitIndexRow["project"]>[] }[]} */
+    const items = [];
+    paged.items.forEach((row) => {
+      const last = items.at(-1);
+      const entry =
+        last?.container.id === row.container.id
+          ? last
+          : {
+              container: row.container,
+              projectCount: config.projectsPerWorkspace,
+              projects: [],
+            };
+      if (entry !== last) items.push(entry);
+      if (row.project !== undefined) entry.projects.push(row.project);
+    });
     return {
-      container: containers[index],
-      method: "container.show",
-      projects: paged.items,
+      items,
+      method: "container.index.list",
       ...(paged.nextCursor === undefined
         ? {}
         : { nextCursor: paged.nextCursor }),
@@ -867,14 +896,7 @@
           method: "connection.list",
         }),
       ],
-      [
-        "container.list",
-        (parameters) => ({
-          ...page(containers, parameters),
-          method: "container.list",
-        }),
-      ],
-      ["container.show", showContainer],
+      ["container.index.list", listIndex],
       [
         "node.remote.list",
         () => ({

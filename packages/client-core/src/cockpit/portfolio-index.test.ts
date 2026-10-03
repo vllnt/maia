@@ -38,6 +38,76 @@ void test("pages through every list and keeps exact parents", () =>
       assert.deepEqual(index.projects.get("project_4")?.workspaceIds, [
         "container_1",
       ]);
+      // Workspaces and Projects arrive in one index page, not a read each.
+      assert.deepEqual(
+        node.calls.filter((call) => call.startsWith("container.")),
+        ["container.index.list"],
+      );
+    }),
+  ));
+
+void test("150 Workspaces read in full with one index page", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 1,
+        sessionsPerProject: 1,
+        workspaces: 150,
+      });
+      const index = yield* loadPortfolioIndex(node.client, "local");
+      assert.equal(index.coverage, "complete");
+      assert.equal(index.cut, undefined);
+      assert.equal(index.workspaces.size, 150);
+      assert.equal(index.projects.size, 150);
+      assert.equal(index.sessions.size, 150);
+      assert.deepEqual(
+        node.calls.filter((call) => call.startsWith("container.")),
+        ["container.index.list"],
+      );
+    }),
+  ));
+
+void test("a Workspace a page cut continues on the next page", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 300,
+        sessionsPerProject: 0,
+        workspaces: 3,
+      });
+      const index = yield* loadPortfolioIndex(node.client, "local");
+      assert.equal(index.coverage, "complete");
+      assert.equal(index.projects.size, 900);
+      assert.equal(index.workspaces.get("container_1")?.projectIds.length, 300);
+      assert.equal(
+        node.calls.filter((call) => call === "container.index.list").length,
+        2,
+      );
+    }),
+  ));
+
+void test("Workspaces past the limit stop the index read and name the cut", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 1,
+        sessionsPerProject: 0,
+        workspaces: 1200,
+      });
+      const index = yield* loadPortfolioIndex(node.client, "local");
+      assert.deepEqual(index.cut, { kind: "workspaces", limit: 1000 });
+      assert.equal(index.workspaces.size, 1000);
+      assert.equal(
+        node.calls.filter((call) => call === "container.index.list").length,
+        3,
+      );
+      const byProjects = yield* loadPortfolioIndex(node.client, "local", {
+        projects: 600,
+        sessions: 4000,
+        workspaces: 1000,
+      });
+      assert.deepEqual(byProjects.cut, { kind: "projects", limit: 600 });
+      assert.equal(byProjects.projects.size, 600);
     }),
   ));
 
@@ -75,13 +145,13 @@ void test("a failed read fails the load with a bounded reason", () =>
         sessionsPerProject: 1,
         workspaces: 1,
       });
-      node.failNext("container.show", "authorization_failed");
+      node.failNext("container.index.list", "authorization_failed");
       const error = yield* Effect.flip(
         loadPortfolioIndex(node.client, "local"),
       );
       assert.deepEqual(
         [error.reason, error.operation],
-        ["denied", "container.show"],
+        ["denied", "container.index.list"],
       );
     }),
   ));

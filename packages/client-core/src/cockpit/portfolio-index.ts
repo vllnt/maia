@@ -1,4 +1,9 @@
-import type { Container, ContainerProjectSummary, Session } from "@maiaos/sdk";
+import type {
+  Container,
+  ContainerIndexEntry,
+  ContainerIndexProject,
+  Session,
+} from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import type { NodeEntry } from "../node-registry/index.js";
@@ -55,15 +60,19 @@ export type PortfolioLimits = {
   readonly workspaces: number;
 };
 
-/** Twice the DF-20 scale fixture (48 / 192 / 2,000) fits with headroom. */
+/**
+ * Hundreds of Workspaces read in full: one Workspace per Project
+ * (migration 35) reads 1,000 of them in three index pages at most.
+ */
 export const DEFAULT_PORTFOLIO_LIMITS: PortfolioLimits = {
-  projects: 400,
+  projects: 2000,
   sessions: 4000,
-  workspaces: 100,
+  workspaces: 1000,
 };
 
 const PAGE_SIZE = 100;
-const READ_CONCURRENCY = 6;
+/** Rows per `container.index.list` page: a Project, or a Workspace with none. */
+const INDEX_PAGE_ROWS = 500;
 
 export const emptyPortfolioIndex = (nodeId: string): PortfolioIndex => ({
   attention: new Map(),
@@ -74,67 +83,62 @@ export const emptyPortfolioIndex = (nodeId: string): PortfolioIndex => ({
   workspaces: new Map(),
 });
 
-type Page<T> = { readonly items: readonly T[]; readonly nextCursor?: string };
 type Pages<T> = { readonly items: readonly T[]; readonly truncated: boolean };
-
-type PageRequest<T> = {
-  readonly collected?: readonly T[];
-  readonly cursor?: string;
-  readonly limit: number;
-  readonly readPage: (cursor?: string) => Effect.Effect<Page<T>, CockpitError>;
-};
-
-/** Reads pages until the last one or until `limit` items, reporting a cut. */
-const pages = <T>(
-  request: PageRequest<T>,
-): Effect.Effect<Pages<T>, CockpitError> =>
-  Effect.flatMap(request.readPage(request.cursor), (page) => {
-    const items = [...(request.collected ?? []), ...page.items];
-    if (page.nextCursor !== undefined && items.length < request.limit)
-      return pages({ ...request, collected: items, cursor: page.nextCursor });
-    return Effect.succeed({
-      items: items.slice(0, request.limit),
-      truncated: page.nextCursor !== undefined || items.length > request.limit,
-    });
-  });
 
 const afterCursor = (cursor?: string) =>
   cursor === undefined ? {} : { afterCursor: cursor };
 
-const readWorkspaces = (client: CockpitClient, limit: number) =>
-  pages<Container>({
-    limit,
-    readPage: (cursor) =>
-      read("container.list", (options) =>
-        client.listContainers(
-          { limit: PAGE_SIZE, ...afterCursor(cursor) },
-          options,
-        ),
-      ),
-  });
+type IndexEntries = ReadonlyMap<string, ContainerIndexEntry>;
 
-const readMembers = (
+/** Page rows appended to earlier ones; a Workspace a page cut continues. */
+const appendEntries = (
+  entries: IndexEntries,
+  items: readonly ContainerIndexEntry[],
+): IndexEntries => {
+  const merged = new Map(entries);
+  items.forEach((item) =>
+    merged.set(item.container.id, {
+      ...item,
+      projects: [
+        ...(merged.get(item.container.id)?.projects ?? []),
+        ...item.projects,
+      ],
+    }),
+  );
+  return merged;
+};
+
+const projectTotal = (entries: IndexEntries) =>
+  [...entries.values()].reduce(
+    (total, entry) => total + entry.projects.length,
+    0,
+  );
+
+/**
+ * Every Workspace with its Projects, one `container.index.list` page after
+ * another, until the last page or until the index exceeds a limit.
+ */
+const readIndex = (
   client: CockpitClient,
-  containerId: string,
-  limit: number,
-) =>
-  pages<ContainerProjectSummary>({
-    limit,
-    readPage: (cursor) =>
-      read("container.show", (options) =>
-        client.showContainer(
-          { containerId, limit: PAGE_SIZE, ...afterCursor(cursor) },
-          options,
-        ),
-      ).pipe(
-        Effect.map((result) => ({
-          items: result.projects,
-          ...(result.nextCursor === undefined
-            ? {}
-            : { nextCursor: result.nextCursor }),
-        })),
-      ),
-  });
+  limits: PortfolioLimits,
+  from?: { readonly cursor: string; readonly entries: IndexEntries },
+): Effect.Effect<IndexEntries, CockpitError> =>
+  read("container.index.list", (options) =>
+    client.listContainerIndex(
+      { limit: INDEX_PAGE_ROWS, ...afterCursor(from?.cursor) },
+      options,
+    ),
+  ).pipe(
+    Effect.flatMap((page) => {
+      const entries = appendEntries(from?.entries ?? new Map(), page.items);
+      const cursor = page.nextCursor;
+      return cursor !== undefined &&
+        entries.size <= limits.workspaces &&
+        projectTotal(entries) <= limits.projects
+        ? readIndex(client, limits, { cursor, entries })
+        : Effect.succeed(entries);
+    }),
+  );
 
 type SessionPage = {
   readonly attention: ReadonlyMap<string, AttentionReason>;
@@ -203,7 +207,7 @@ const readNodeSessions = (
   );
 
 type Members = {
-  readonly projects: readonly ContainerProjectSummary[];
+  readonly projects: readonly ContainerIndexProject[];
   readonly truncated: boolean;
   readonly workspaceId: string;
 };
@@ -250,21 +254,13 @@ const workspaceEntry = (
   revision: workspace.revision,
 });
 
-const readAllMembers = (
-  client: CockpitClient,
-  workspaces: readonly Container[],
-  limit: number,
-) =>
-  Effect.forEach(
-    workspaces,
-    (workspace) =>
-      Effect.map(readMembers(client, workspace.id, limit), (page): Members => ({
-        projects: page.items,
-        truncated: page.truncated,
-        workspaceId: workspace.id,
-      })),
-    { concurrency: READ_CONCURRENCY },
-  );
+/** The Workspaces within the limit and the Projects the index read of each. */
+const membersOf = (entries: readonly ContainerIndexEntry[]): Members[] =>
+  entries.map((entry) => ({
+    projects: entry.projects,
+    truncated: entry.projects.length < entry.projectCount,
+    workspaceId: entry.container.id,
+  }));
 
 type Loaded = {
   readonly grouped: ReadonlyMap<string, IndexedProject>;
@@ -325,10 +321,11 @@ const assemble = (nodeId: string, loaded: Loaded): PortfolioIndex => {
 };
 
 /**
- * Loads the bounded portfolio once: Workspaces and their Projects with a
- * fixed read concurrency, then every Session of the Node through whole-Node
- * `session.list` pages, never a read per Project. Live updates then arrive
- * through one change feed for the whole Node (see `cockpit.ts`).
+ * Loads the bounded portfolio once: every Workspace with its Projects through
+ * `container.index.list` pages, then every Session of the Node through
+ * whole-Node `session.list` pages, never a read per Workspace or Project.
+ * Live updates then arrive through one change feed for the whole Node (see
+ * `cockpit.ts`).
  */
 export const loadPortfolioIndex = (
   client: CockpitClient,
@@ -336,12 +333,13 @@ export const loadPortfolioIndex = (
   limits: PortfolioLimits = DEFAULT_PORTFOLIO_LIMITS,
 ): Effect.Effect<PortfolioIndex, CockpitError> =>
   Effect.gen(function* () {
-    const workspaces = yield* readWorkspaces(client, limits.workspaces);
-    const members = yield* readAllMembers(
-      client,
-      workspaces.items,
-      limits.projects,
-    );
+    const index = yield* readIndex(client, limits);
+    const kept = [...index.values()].slice(0, limits.workspaces);
+    const workspaces: Pages<Container> = {
+      items: kept.map((entry) => entry.container),
+      truncated: index.size > limits.workspaces,
+    };
+    const members = membersOf(kept);
     const grouped = groupProjects(members);
     const projects = firstProjects(grouped, limits.projects);
     const sessions = yield* readNodeSessions(client, limits.sessions);
