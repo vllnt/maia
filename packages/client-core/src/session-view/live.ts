@@ -139,16 +139,10 @@ const applyFrame = (follow: Follow, frame: SessionAttachFrame) =>
 
 /** Remembers the clock time of the first frame that leaves the view live. */
 const noteLive = (since: Ref.Ref<Option.Option<number>>, live: LiveState) =>
-  live.status === "live"
-    ? Clock.currentTimeMillis.pipe(
-        Effect.flatMap((now) =>
-          Ref.update(
-            since,
-            Option.orElse(() => Option.some(now)),
-          ),
-        ),
-      )
-    : Effect.void;
+  Effect.gen(function* () {
+    if (live.status !== "live" || Option.isSome(yield* Ref.get(since))) return;
+    yield* Ref.set(since, Option.some(yield* Clock.currentTimeMillis));
+  });
 
 /** A lost attachment is stable when it stayed live for `STABLE_LIVE`. */
 const stayedLive = (since: Ref.Ref<Option.Option<number>>) =>

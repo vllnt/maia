@@ -271,6 +271,9 @@ test("@desktop answering an approval re-renders the approval items, not the othe
   await expect(
     conversation.getByText("Pending", { exact: true }),
   ).toBeVisible();
+  // The counter sees the other items too, so the zero below is not a miss.
+  const seen = await renderCounts(page);
+  expect(seen.otherItems).toBeGreaterThan(0);
   await resetRenderCounts(page);
   // Answering flips the busy flag, which an approval's buttons read.
   await conversation
