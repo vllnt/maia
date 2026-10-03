@@ -34,22 +34,71 @@ export const codexReadOnlyProfileArguments: readonly string[] = [
   "mcp_servers={}",
 ];
 
+/** What a coding worker's profile grants beyond its worktree. */
+export type CodexWriteGrants = {
+  /** The Session's own cache folder: the one writable path outside the worktree. */
+  readonly cacheDirectory: string;
+  /** The Project's Git common directory, readable when its config holds no credential. */
+  readonly gitCommonDirectory?: string;
+  readonly platform: NodeJS.Platform;
+};
+
+/**
+ * Node's OpenSSL reads this file at startup on macOS; without it `node`
+ * cannot start inside the profile.
+ */
+export const MACOS_OPENSSL_CONFIG = "/System/Library/OpenSSL/openssl.cnf";
+
+const tomlPath = (path: string): string => JSON.stringify(path);
+
+const writeFilesystem = (grants: CodexWriteGrants): string =>
+  [
+    '":root"="deny"',
+    '":minimal"="read"',
+    ...(grants.platform === "darwin"
+      ? [`${tomlPath(MACOS_OPENSSL_CONFIG)}="read"`]
+      : []),
+    ...(grants.gitCommonDirectory === undefined
+      ? []
+      : [`${tomlPath(grants.gitCommonDirectory)}="read"`]),
+    `${tomlPath(grants.cacheDirectory)}="write"`,
+    '":workspace_roots"={"."="write"}',
+  ].join(",");
+
 /**
  * Maia's coding worker profile, verified against the same decoys: the
- * reading profile with the worktree writable. Codex still cannot read or
- * write other folders, sibling worktrees, account roots or credentials, and
- * the network stays off.
+ * reading profile with the worktree writable, plus the system file Node
+ * reads at startup and, when the Node allows it, the Project's Git metadata,
+ * both for reading, and the Session's own cache folder for writing. Codex still cannot read or write other
+ * folders, sibling worktrees, account roots or credentials, and the network
+ * stays off.
  */
-export const codexWriteProfileArguments: readonly string[] = [
+export const codexWriteProfileArguments = (
+  grants: CodexWriteGrants,
+): readonly string[] => [
   "-c",
   'permissions.maia-write.extends=":read-only"',
   "-c",
-  'permissions.maia-write.filesystem={":root"="deny",":minimal"="read",":workspace_roots"={"."="write"}}',
+  `permissions.maia-write.filesystem={${writeFilesystem(grants)}}`,
   "-c",
   'default_permissions="maia-write"',
   "-c",
   "mcp_servers={}",
 ];
+
+/**
+ * Codex 0.160 keeps its blocking question tool, which Maia holds for a
+ * person, to Plan mode unless this feature is on; without it a coding
+ * worker falls back to a non-blocking variant that never reaches anyone.
+ */
+export const CODEX_WORKER_ENABLED_FEATURES = [
+  "default_mode_request_user_input",
+] as const;
+
+/** A reading worker, or a coding worker with what its profile grants. */
+export type CodexWorkerProfile =
+  | { readonly access: "read" }
+  | { readonly access: "write"; readonly grants: CodexWriteGrants };
 
 /**
  * Vendor capabilities a worker never gets: each runs outside the permission
@@ -80,14 +129,20 @@ const tomlKey = (name: string): string =>
  */
 export const codexWorkerArguments = (
   disabledMcpServers: readonly string[],
-  access: ExecutorSessionActivationInput["access"] = "read",
+  profile: CodexWorkerProfile,
 ): readonly string[] => [
   ...CODEX_WORKER_DISABLED_FEATURES.flatMap((feature) => [
     "--disable",
     feature,
   ]),
-  ...(access === "write"
-    ? codexWriteProfileArguments
+  ...(profile.access === "write"
+    ? [
+        ...CODEX_WORKER_ENABLED_FEATURES.flatMap((feature) => [
+          "--enable",
+          feature,
+        ]),
+        ...codexWriteProfileArguments(profile.grants),
+      ]
     : codexReadOnlyProfileArguments),
   "-c",
   'web_search="disabled"',
@@ -151,6 +206,43 @@ export const codexSessionTemporaryDirectory = (
     "tmp",
   );
 
+/**
+ * A coding Session's own cache folder, the one path outside its worktree its
+ * worker may write; the Node creates it fresh at launch and removes it when
+ * the Session's runtime ends.
+ */
+export const codexSessionCacheDirectory = (activation: SessionPaths): string =>
+  join(
+    activation.nodePrivateRoot,
+    "harness",
+    "codex",
+    activation.sessionId,
+    "cache",
+  );
+
+/**
+ * The Git configuration a coding worker's commands read instead of the
+ * owner's: no global ignore or attributes file, which the profile denies.
+ * Workers cannot commit, so it names no identity.
+ */
+export const CODEX_WORKER_GIT_CONFIG =
+  "[core]\n\texcludesFile = /dev/null\n\tattributesFile = /dev/null\n";
+
+/**
+ * Where a coding worker's Git and macOS `xcrun` look instead of the owner's
+ * home folder and the shared per-user temporary folder, both denied.
+ */
+export const codexWorkerToolEnvironment = (
+  grants: CodexWriteGrants,
+): Readonly<Record<string, string>> =>
+  Object.fromEntries([
+    ["GIT_CONFIG_GLOBAL", join(grants.cacheDirectory, "gitconfig")],
+    ["GIT_CONFIG_NOSYSTEM", "1"],
+    ...(grants.platform === "darwin"
+      ? [["xcrun_db", join(grants.cacheDirectory, "xcrun_db")] as const]
+      : []),
+  ]);
+
 /** A gateway Session's own `CODEX_HOME`, kept across resumes. */
 export const codexSessionHomeDirectory = (activation: SessionPaths): string =>
   join(
@@ -172,6 +264,8 @@ type LaunchInput = {
   /** Ports the Session already leases, announced as `MAIA_PORTS`. */
   readonly leasedPorts?: readonly number[];
   readonly prefixArguments: readonly string[];
+  /** The Session's permission profile; a coding Session's names its grants. */
+  readonly profile: CodexWorkerProfile;
   /** Paths the Session's tree must not read: the runtime directory and auth file. */
   readonly readDenials?: readonly string[];
   /** The Session's own credential and the Node origin; never the operator's bearer. */
@@ -194,6 +288,9 @@ const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
         }),
     temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
   }),
+  ...(input.profile.access === "write"
+    ? codexWorkerToolEnvironment(input.profile.grants)
+    : {}),
   ...leasedPortsEnvironment(input.leasedPorts ?? []),
   ...input.sessionCredential,
 });
@@ -202,7 +299,7 @@ const appServerArguments = (input: LaunchInput): readonly string[] => [
   ...input.prefixArguments,
   "app-server",
   "--stdio",
-  ...codexWorkerArguments(input.disabledMcpServers, input.activation.access),
+  ...codexWorkerArguments(input.disabledMcpServers, input.profile),
   ...(input.gateway === undefined ? [] : codexGatewayArguments(input.gateway)),
   ...(input.workerMcp === undefined
     ? []

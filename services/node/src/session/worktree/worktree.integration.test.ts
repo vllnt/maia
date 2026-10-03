@@ -113,6 +113,14 @@ const worktreeRoot = async (fixture: Fixture, workspaceId: string) => {
   return identity.rootPath;
 };
 
+/** What a clean repository's coding worker may read: its Git common directory. */
+const readable = async (fixture: Fixture, workspaceId: string) => {
+  const identity = await Effect.runPromise(
+    fixture.database.readExecutionWorktreeIdentity(workspaceId),
+  );
+  return { gitCommonDirectory: identity.gitCommonDirectory };
+};
+
 const archive = (fixture: Fixture, sessionId: string, revision: string) =>
   Effect.runPromise(
     executeSessionRequest(
@@ -501,7 +509,10 @@ describe("coding Session worktrees", () => {
     ];
     expect(
       await Effect.runPromise(fixture.service.prepare(session.id)),
-    ).toEqual({ skills: injected });
+    ).toEqual({
+      ...(await readable(fixture, session.workspaceId)),
+      skills: injected,
+    });
     expect(await readFile(skillPath, "utf8")).toBe(MAIA_WORKER_SKILL.markdown);
     expect(await runGit(root, ["status", "--porcelain"])).toBe("");
     expect(await runGit(fixture.repository, ["status", "--porcelain"])).toBe(
@@ -554,7 +565,10 @@ describe("coding Session worktrees", () => {
     await symlink(elsewhere, join(root, ".agents"));
     expect(
       await Effect.runPromise(fixture.service.prepare(session.id)),
-    ).toEqual({ skills: [] });
+    ).toEqual({
+      ...(await readable(fixture, session.workspaceId)),
+      skills: [],
+    });
     expect(await readdir(elsewhere)).toEqual([]);
 
     const linked = await fixtureWith();
@@ -566,7 +580,10 @@ describe("coding Session worktrees", () => {
     const linkedSession = await createCoding(linked);
     expect(
       await Effect.runPromise(linked.service.prepare(linkedSession.id)),
-    ).toEqual({ skills: [] });
+    ).toEqual({
+      ...(await readable(linked, linkedSession.workspaceId)),
+      skills: [],
+    });
     expect(await readFile(target, "utf8")).toBe("# managed elsewhere\n");
 
     const reincluded = await fixtureWith({
@@ -578,7 +595,10 @@ describe("coding Session worktrees", () => {
     const reincludedSession = await createCoding(reincluded);
     expect(
       await Effect.runPromise(reincluded.service.prepare(reincludedSession.id)),
-    ).toEqual({ skills: [] });
+    ).toEqual({
+      ...(await readable(reincluded, reincludedSession.workspaceId)),
+      skills: [],
+    });
     const reincludedRoot = await worktreeRoot(
       reincluded,
       reincludedSession.workspaceId,
@@ -618,7 +638,10 @@ describe("coding Session worktrees", () => {
     expect(session.worktree).not.toHaveProperty("skills");
     expect(
       await Effect.runPromise(fixture.service.prepare(session.id)),
-    ).toEqual({ skills: [] });
+    ).toEqual({
+      ...(await readable(fixture, session.workspaceId)),
+      skills: [],
+    });
     const root = await worktreeRoot(fixture, session.workspaceId);
     expect(await exists(join(root, ".agents"))).toBe(false);
     const { session: shown } = await Effect.runPromise(
@@ -637,7 +660,10 @@ describe("coding Session worktrees", () => {
     const session = await createCoding(fixture);
     expect(
       await Effect.runPromise(fixture.service.prepare(session.id)),
-    ).toEqual({ skills: [] });
+    ).toEqual({
+      ...(await readable(fixture, session.workspaceId)),
+      skills: [],
+    });
     const root = await worktreeRoot(fixture, session.workspaceId);
     expect(await readFile(join(root, WORKER_SKILL_WORKTREE_PATH), "utf8")).toBe(
       "the repository's own\n",
@@ -772,7 +798,41 @@ describe("coding Session worktrees", () => {
     expect(await readFile(join(root, "setup-ran.txt"), "utf8")).toBe("ready");
     expect(opened.skillOnDisk).toBe(MAIA_WORKER_SKILL.markdown);
     expect(opened.preparation).toEqual({
+      ...(await readable(fixture, session.workspaceId)),
       skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
     });
+  });
+
+  it("lets a coding worker read Git metadata only while the configuration holds no credential", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    const prepare = () =>
+      Effect.runPromise(fixture.service.prepare(session.id));
+    const clean = await readable(fixture, session.workspaceId);
+    const configure = (...arguments_: string[]) =>
+      runGit(fixture.repository, ["config", ...arguments_]);
+    await configure("remote.origin.url", "git@github.com:maia/app.git");
+    expect(await prepare()).toMatchObject(clean);
+    await configure(
+      "remote.origin.url",
+      "https://x-access-token:secret@github.com/maia/app.git",
+    );
+    expect(await prepare()).not.toHaveProperty("gitCommonDirectory");
+    await configure("remote.origin.url", "https://github.com/maia/app.git");
+    expect(await prepare()).toMatchObject(clean);
+    await configure(
+      "http.https://github.com/.extraheader",
+      "AUTHORIZATION: basic c2VjcmV0",
+    );
+    expect(await prepare()).not.toHaveProperty("gitCommonDirectory");
+    await configure("--unset", "http.https://github.com/.extraheader");
+    const included = join(fixture.repository, ".git", "included.config");
+    await writeFile(
+      included,
+      '[url "https://ghp_secret@github.com/"]\n\tinsteadOf = https://github.com/\n',
+      "utf8",
+    );
+    await configure("include.path", "included.config");
+    expect(await prepare()).not.toHaveProperty("gitCommonDirectory");
   });
 });

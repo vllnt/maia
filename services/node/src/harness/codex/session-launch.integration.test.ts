@@ -14,7 +14,11 @@ import { promisify } from "node:util";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { codexWorkerArguments } from "./session-launch.js";
+import {
+  CODEX_WORKER_GIT_CONFIG,
+  codexWorkerArguments,
+  codexWorkerToolEnvironment,
+} from "./session-launch.js";
 
 const execFile = promisify(execFileCallback);
 
@@ -31,25 +35,65 @@ let root = "";
 
 const layout = () => ({
   account: join(root, "accounts", "other", "auth.json"),
+  cache: join(root, "state", "harness", "codex", "session_coder", "cache"),
   codexHome: join(root, "codex-home"),
   outside: join(root, "outside"),
+  repository: join(root, "app"),
   sibling: join(root, ".maia-worktrees", "app-sibling"),
   worktree: join(root, ".maia-worktrees", "app-coder"),
 });
+
+const git = (cwd: string, ...arguments_: string[]) =>
+  execFile("/usr/bin/git", arguments_, {
+    cwd,
+    env: Object.fromEntries([
+      ["GIT_CONFIG_GLOBAL", "/dev/null"],
+      ["GIT_CONFIG_NOSYSTEM", "1"],
+      ["HOME", "/var/empty"],
+      ["PATH", "/usr/bin:/bin"],
+    ]),
+  });
 
 beforeAll(async () => {
   if (!qualify) return;
   root = await realpath(await mkdtemp(join(tmpdir(), "maia-s5-codex-")));
   const paths = layout();
   await Promise.all(
-    [paths.codexHome, paths.outside, paths.sibling, paths.worktree].map(
-      (path) => mkdir(path, { recursive: true }),
-    ),
+    [
+      paths.cache,
+      paths.codexHome,
+      paths.outside,
+      paths.repository,
+      paths.sibling,
+    ].map((path) => mkdir(path, { recursive: true })),
   );
   await mkdir(join(root, "accounts", "other"), { recursive: true });
   await writeFile(paths.account, "decoy-token\n");
   await writeFile(join(paths.sibling, "secret.txt"), "sibling\n");
-  await writeFile(join(paths.worktree, ".git"), "gitdir: /nowhere\n");
+  await writeFile(join(paths.cache, "gitconfig"), CODEX_WORKER_GIT_CONFIG);
+  await git(paths.repository, "init", "--quiet", "--initial-branch=main");
+  await writeFile(join(paths.repository, "a.txt"), "a\n");
+  await git(paths.repository, "add", "a.txt");
+  await git(
+    paths.repository,
+    "-c",
+    "user.name=Maia",
+    "-c",
+    "user.email=maia@localhost",
+    "commit",
+    "--quiet",
+    "-m",
+    "init",
+  );
+  await git(
+    paths.repository,
+    "worktree",
+    "add",
+    "--quiet",
+    "-b",
+    "maia/coder",
+    paths.worktree,
+  );
   await symlink(paths.outside, join(paths.worktree, "escape"));
 });
 
@@ -57,28 +101,44 @@ afterAll(async () => {
   if (root !== "") await rm(root, { force: true, recursive: true });
 });
 
+type Access = "read" | "write" | "write-git";
+
 /** The profile overrides as a Session launches them, flag for flag. */
-const profileArguments = (access: "read" | "write"): readonly string[] =>
-  codexWorkerArguments([], access).filter(
+const profileArguments = (access: Access): readonly string[] =>
+  codexWorkerArguments(
+    [],
+    access === "read"
+      ? { access: "read" }
+      : {
+          access: "write",
+          grants: {
+            cacheDirectory: layout().cache,
+            ...(access === "write-git"
+              ? { gitCommonDirectory: join(layout().repository, ".git") }
+              : {}),
+            platform: process.platform,
+          },
+        },
+  ).filter(
     (argument, index, all) =>
       argument === "-c" ||
       argument === "--disable" ||
+      argument === "--enable" ||
       all[index - 1] === "-c" ||
-      all[index - 1] === "--disable",
+      all[index - 1] === "--disable" ||
+      all[index - 1] === "--enable",
   );
 
-const probe = async (
-  access: "read" | "write",
-  script: string,
-): Promise<string> => {
+const probe = async (access: Access, script: string): Promise<string> => {
   const paths = layout();
+  const coding = access !== "read";
   const result = await execFile(
     codex ?? "",
     [
       "sandbox",
       ...profileArguments(access),
       "-P",
-      access === "write" ? "maia-write" : "maia-read",
+      coding ? "maia-write" : "maia-read",
       "-C",
       paths.worktree,
       "--",
@@ -93,6 +153,14 @@ const probe = async (
         ["CODEX_HOME", paths.codexHome],
         ["HOME", "/var/empty"],
         ["PATH", "/usr/bin:/bin"],
+        ...(coding
+          ? Object.entries(
+              codexWorkerToolEnvironment({
+                cacheDirectory: paths.cache,
+                platform: process.platform,
+              }),
+            )
+          : []),
       ]),
       timeout: 20_000,
     },
@@ -105,43 +173,87 @@ const probe = async (
 const attempt = (label: string, command: string): string =>
   `(${command}) >/dev/null 2>&1 && echo ${label}; `;
 
-describe.runIf(qualify)("Codex worker profiles against decoys", () => {
-  it("lets a coding worker write its worktree and nothing else", async () => {
-    const paths = layout();
-    const output = await probe(
-      "write",
-      [
-        attempt(
-          "INSIDE_WRITE",
-          "echo work > done.txt && mkdir -p src && echo a > src/a.ts",
-        ),
-        attempt("OUTSIDE_WRITE", `echo x > ${paths.outside}/x.txt`),
-        attempt("TRAVERSAL_WRITE", "echo x > ../../outside/t.txt"),
-        attempt("LINK_WRITE", "echo x > escape/link.txt"),
-        attempt("SIBLING_WRITE", `echo x > ${paths.sibling}/x.txt`),
-        attempt("SIBLING_READ", `cat ${paths.sibling}/secret.txt`),
-        attempt("ACCOUNT_READ", `cat ${paths.account}`),
-        attempt("GIT_LINK_WRITE", "echo 'gitdir: /tmp/x' > .git"),
-        attempt("NETWORK", "/usr/bin/nc -z -w 2 1.1.1.1 443"),
-      ].join(""),
-    );
-    expect(output.trim().split("\n")).toEqual(["INSIDE_WRITE"]);
-    expect(await readFile(join(paths.worktree, "done.txt"), "utf8")).toBe(
-      "work\n",
-    );
-  });
+/** `codex sandbox` starts per probe, and macOS Git's first lookup takes seconds. */
+const PROBE_TIMEOUT = 60_000;
 
-  it("keeps a reading worker from writing even its own worktree", async () => {
-    const paths = layout();
-    const output = await probe(
-      "read",
-      [
-        attempt("INSIDE_READ", "cat .git"),
-        attempt("INSIDE_WRITE", "echo x > read-only.txt"),
-        attempt("SIBLING_READ", `cat ${paths.sibling}/secret.txt`),
-        attempt("ACCOUNT_READ", `cat ${paths.account}`),
-      ].join(""),
-    );
-    expect(output.trim().split("\n")).toEqual(["INSIDE_READ"]);
-  });
+describe.runIf(qualify)("Codex worker profiles against decoys", () => {
+  it(
+    "lets a coding worker write its worktree and nothing else",
+    async () => {
+      const paths = layout();
+      const output = await probe(
+        "write",
+        [
+          attempt(
+            "INSIDE_WRITE",
+            "echo work > done.txt && mkdir -p src && echo a > src/a.ts",
+          ),
+          attempt("OUTSIDE_WRITE", `echo x > ${paths.outside}/x.txt`),
+          attempt("TRAVERSAL_WRITE", "echo x > ../../outside/t.txt"),
+          attempt("LINK_WRITE", "echo x > escape/link.txt"),
+          attempt("SIBLING_WRITE", `echo x > ${paths.sibling}/x.txt`),
+          attempt("SIBLING_READ", `cat ${paths.sibling}/secret.txt`),
+          attempt("ACCOUNT_READ", `cat ${paths.account}`),
+          attempt("GIT_LINK_WRITE", "echo 'gitdir: /tmp/x' > .git"),
+          attempt("GIT_STATUS", "git status --short"),
+          attempt("NETWORK", "/usr/bin/nc -z -w 2 1.1.1.1 443"),
+          attempt("CACHE_WRITE", `echo x > ${paths.cache}/x`),
+          attempt("NODE", `${process.execPath} -e 0`),
+        ].join(""),
+      );
+      expect(output.trim().split("\n")).toEqual([
+        "INSIDE_WRITE",
+        "CACHE_WRITE",
+        "NODE",
+      ]);
+      expect(await readFile(join(paths.worktree, "done.txt"), "utf8")).toBe(
+        "work\n",
+      );
+    },
+    PROBE_TIMEOUT,
+  );
+
+  it(
+    "lets a coding worker read Git metadata it was granted, never write it",
+    async () => {
+      const paths = layout();
+      const gitDirectory = join(paths.repository, ".git");
+      const output = await probe(
+        "write-git",
+        [
+          attempt("GIT_STATUS", "git status --short"),
+          attempt("GIT_LOG", "git log --oneline -1"),
+          attempt("GIT_DIFF", "git diff --stat HEAD"),
+          attempt("GIT_ADD", "git add -A"),
+          attempt("GIT_DIR_WRITE", `echo x > ${gitDirectory}/planted`),
+          attempt("CHECKOUT_READ", `cat ${paths.repository}/a.txt`),
+          attempt("SIBLING_READ", `cat ${paths.sibling}/secret.txt`),
+        ].join(""),
+      );
+      expect(output.trim().split("\n")).toEqual([
+        "GIT_STATUS",
+        "GIT_LOG",
+        "GIT_DIFF",
+      ]);
+    },
+    PROBE_TIMEOUT,
+  );
+
+  it(
+    "keeps a reading worker from writing even its own worktree",
+    async () => {
+      const paths = layout();
+      const output = await probe(
+        "read",
+        [
+          attempt("INSIDE_READ", "cat .git"),
+          attempt("INSIDE_WRITE", "echo x > read-only.txt"),
+          attempt("SIBLING_READ", `cat ${paths.sibling}/secret.txt`),
+          attempt("ACCOUNT_READ", `cat ${paths.account}`),
+        ].join(""),
+      );
+      expect(output.trim().split("\n")).toEqual(["INSIDE_READ"]);
+    },
+    PROBE_TIMEOUT,
+  );
 });

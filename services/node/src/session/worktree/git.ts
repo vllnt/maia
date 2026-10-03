@@ -135,6 +135,24 @@ export const isIgnoredPath = (
   );
 
 /**
+ * Every configuration entry Git applies in the worktree, includes resolved,
+ * each preceded by its scope, NUL-separated (`git config --show-scope
+ * --null --list`).
+ */
+export const repositoryConfigList = (
+  context: SessionGit,
+  rootPath: string,
+): Effect.Effect<string, NodeRuntimeError> =>
+  requireGit(
+    context,
+    {
+      args: ["config", "--show-scope", "--includes", "--null", "--list"],
+      rootPath,
+    },
+    "Git could not read the repository configuration.",
+  );
+
+/**
  * The whole worktree except the files the Project copied in, such as `.env`:
  * they never reach the branch or the diff, even where the worktree's own
  * ignore rules miss them.

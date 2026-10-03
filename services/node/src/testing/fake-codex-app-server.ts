@@ -50,7 +50,16 @@ process.stdin.on("data", (chunk) => {
         send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, itemId: "call_patch", startedAtMs: 1 } });
       }
       if (mode === "ask-unseen-patch") send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, itemId: "call_unseen", startedAtMs: 1 } });
-      if (mode === "ask-question") send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [{ header: "Database", id: "db", options: [{ description: "", label: "Postgres" }, { description: "", label: "SQLite" }], question: "Which one?" }] } });
+      const question = { header: "Database", id: "db", options: [{ description: "", label: "Postgres" }, { description: "", label: "SQLite" }], question: "Which one?" };
+      if (mode === "ask-question") send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
+      // Codex 0.160 outside Plan mode: the blocking tool only with its feature on, else a non-blocking message.
+      if (mode === "ask-question-default") {
+        if (argv.includes("default_mode_request_user_input")) send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
+        else {
+          send({ method: "item/completed", params: { ...ids, item: { delivery: "async", id: "item_q", questions: [{ options: ["Postgres", "SQLite"], title: "Which one?" }], text: "Which one?", type: "agentMessage" } } });
+          send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "completed" } } });
+        }
+      }
       const fail = (error, willRetry, id = turnId()) => send({ method: "error", params: { error, threadId: "thread_01", turnId: id, willRetry } });
       const refusedRetry = { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } }, message: "Reconnecting... 1/5" };
       const lostRetry = { codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" };

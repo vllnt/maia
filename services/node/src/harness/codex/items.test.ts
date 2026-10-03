@@ -3,13 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type {
   Connection,
   SessionStreamRecord,
   SessionTurnStatus,
   Turn,
 } from "@maiaos/protocol";
-import { Effect, type Scope, Semaphore } from "effect";
+import { Effect, FileSystem, type Scope, Semaphore } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
@@ -25,6 +26,10 @@ import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import { CodexItemStream } from "./items.js";
 import { openCodexConversation } from "./session.js";
 import { classifyCodexRecord } from "./session-channel.js";
+
+const fileSystem = Effect.runSync(
+  FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
+);
 
 const FIXTURES = fileURLToPath(new URL("testing/app-server/", import.meta.url));
 const SENTINELS = ["RAW-REASONING-SENTINEL", "ENCRYPTED-REASONING-SENTINEL"];
@@ -372,6 +377,7 @@ const throughAppServer = (name: string, interrupt: boolean) =>
         activation: activation(root),
         dependencies: {
           environment: Object.fromEntries([["PATH", process.env.PATH ?? ""]]),
+          fileSystem,
           maiaVersion: "0.0.0",
           manager: makeTestProcessResourceManager().manager,
           readConnection: () =>

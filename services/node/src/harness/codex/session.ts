@@ -1,7 +1,15 @@
 import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 
 import type { Connection } from "@maiaos/protocol";
-import { Deferred, Duration, Effect, FiberSet, type Scope } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  FiberSet,
+  type FileSystem,
+  type Scope,
+} from "effect";
 
 import {
   type FailureDetail,
@@ -11,6 +19,7 @@ import {
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
 import {
+  type ActivationPreparation,
   conversationProcessUsage,
   type ConversationPromptRun,
   type ConversationSettlement,
@@ -36,9 +45,12 @@ import {
   codexTurnBudget,
 } from "./session-channel.js";
 import {
+  CODEX_WORKER_GIT_CONFIG,
+  codexSessionCacheDirectory,
   codexSessionHomeDirectory,
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
+  type CodexWorkerProfile,
 } from "./session-launch.js";
 import { listCodexMcpServerNames } from "./session-mcp.js";
 import {
@@ -63,6 +75,8 @@ export type CodexExecutorDependencies = {
    */
   readonly approvals?: WorkerApprovals;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
+  /** Creates and removes a coding Session's cache folder. */
+  readonly fileSystem: FileSystem.FileSystem;
   /** Ports the Session leases at launch; it never fails a launch. */
   readonly leasedPorts?: (
     sessionId: string,
@@ -102,6 +116,8 @@ type OpenInput = {
   readonly activation: ExecutorSessionActivationInput;
   readonly dependencies: CodexExecutorDependencies;
   readonly items?: SessionItemSink;
+  /** What the activation's preparation gave this launch. */
+  readonly preparation?: ActivationPreparation;
 };
 
 const privateDirectory = (path: string) =>
@@ -695,6 +711,70 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
     }),
   );
 
+/**
+ * A coding worker's profile grants its Session's cache folder and, when the
+ * preparation allowed it, reading its Project's Git metadata.
+ */
+const workerProfile = (input: OpenInput): CodexWorkerProfile =>
+  input.activation.access === "write"
+    ? {
+        access: "write",
+        grants: {
+          cacheDirectory: codexSessionCacheDirectory(input.activation),
+          ...(input.preparation?.gitCommonDirectory === undefined
+            ? {}
+            : { gitCommonDirectory: input.preparation.gitCommonDirectory }),
+          platform: process.platform,
+        },
+      }
+    : { access: "read" };
+
+const cacheFailed = () =>
+  makeNodeRuntimeError(
+    "storage_failed",
+    "The coding Session's cache folder could not be prepared.",
+  );
+
+/**
+ * A coding Session's cache folder: fresh for each launch, so nothing a
+ * worker wrote there before carries over, and removed when the runtime's
+ * scope ends, after its process.
+ */
+const acquireCacheDirectory = (
+  fileSystem: FileSystem.FileSystem,
+  directory: string,
+) =>
+  Effect.acquireRelease(
+    fileSystem
+      .remove(directory, { force: true, recursive: true })
+      .pipe(
+        Effect.andThen(
+          fileSystem.makeDirectory(directory, { mode: 0o700, recursive: true }),
+        ),
+        Effect.andThen(
+          fileSystem.writeFileString(
+            join(directory, "gitconfig"),
+            CODEX_WORKER_GIT_CONFIG,
+            { mode: 0o600 },
+          ),
+        ),
+        Effect.mapError(cacheFailed),
+      ),
+    () =>
+      fileSystem
+        .remove(directory, { force: true, recursive: true })
+        .pipe(Effect.ignore),
+  );
+
+/** A reading worker writes nowhere, so it gets no cache folder. */
+const acquireSessionCache = (
+  fileSystem: FileSystem.FileSystem,
+  profile: CodexWorkerProfile,
+) =>
+  profile.access === "write"
+    ? acquireCacheDirectory(fileSystem, profile.grants.cacheDirectory)
+    : Effect.void;
+
 const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
   input: OpenInput,
 ) {
@@ -710,6 +790,7 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
     connection,
     ...(gateway === undefined ? {} : { gateway }),
     leasedPorts,
+    profile: workerProfile(input),
     readDenials: input.dependencies.readDenials ?? [],
   };
 });
@@ -745,6 +826,7 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
     input.activation.sessionId,
   ) ?? Effect.succeed({});
   const workerMcp = yield* workerMcpFor(input, credential, mcpServers);
+  yield* acquireSessionCache(input.dependencies.fileSystem, launch.profile);
   const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
     codexSessionLaunch({

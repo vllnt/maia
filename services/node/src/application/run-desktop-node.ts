@@ -1227,9 +1227,13 @@ const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
     const database = base.storage.database;
     const options = { admission: base.sessionAdmission };
+    const fileSystem = yield* FileSystem.FileSystem.pipe(
+      Effect.provide(NodeFileSystem.layer),
+    );
     const codex = yield* makeCodexExecutorRuntime(
       {
         ...executorBase(input, base),
+        fileSystem,
         resolveExecutable: authorizedCodexExecutable(() =>
           database.showCodexIntegrationAuthorization(),
         ),

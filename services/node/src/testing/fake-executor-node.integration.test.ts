@@ -234,12 +234,17 @@ const connection = (connectionId: string, root: string): Connection => ({
  * PATH the Node inherited; Claude Code stays the fake executor.
  */
 const codexOnPath =
-  (root: string, path: string): MakeExecutorRuntimes =>
+  (
+    root: string,
+    path: string,
+    fileSystem: FileSystem.FileSystem,
+  ): MakeExecutorRuntimes =>
   (admission) =>
     Effect.gen(function* () {
       const codex = yield* makeCodexExecutorRuntime(
         {
           environment: { ...process.env, ["PATH"]: path },
+          fileSystem,
           maiaVersion: "0.0.0",
           manager: makeTestProcessResourceManager().manager,
           readConnection: (connectionId) =>
@@ -301,7 +306,7 @@ it.live.skipIf(
         "/usr/bin",
         "/bin",
       ].join(":");
-      yield* startFakeExecutorNode(root, codexOnPath(root, path));
+      yield* startFakeExecutorNode(root, codexOnPath(root, path, fs));
       yield* setUpAsPerson(root);
       const { workspaceId } = yield* projectAndWorkspace(root);
       const created = (yield* cli(root, [

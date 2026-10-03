@@ -12,9 +12,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
 import type { Connection, Turn } from "@maiaos/protocol";
-import { Deferred, Effect, Fiber, Redacted, Schedule, Semaphore } from "effect";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Redacted,
+  Schedule,
+  Semaphore,
+} from "effect";
 import { constVoid } from "effect/Function";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -45,7 +54,16 @@ import {
   type CodexExecutorDependencies,
   openCodexConversation,
 } from "./session.js";
-import { codexSessionLaunch } from "./session-launch.js";
+import {
+  CODEX_WORKER_GIT_CONFIG,
+  codexSessionCacheDirectory,
+  codexSessionLaunch,
+  codexWriteProfileArguments,
+} from "./session-launch.js";
+
+const fileSystem = Effect.runSync(
+  FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
+);
 
 // Emulates Codex on a custom model_provider: it reads the -c overrides and
 // sends each turn to base_url/responses with the key from env_key.
@@ -210,6 +228,7 @@ const setup = async (mode: string) => {
       ["CODEX_HOME", "/must/not/leak"],
       ["PATH", `${mcpBinDirectory}:/usr/bin:/bin`],
     ]),
+    fileSystem,
     maiaVersion: "0.0.0",
     manager: makeTestProcessResourceManager().manager,
     readConnection: () => Effect.succeed(connection(root)),
@@ -376,15 +395,61 @@ describe("Codex app-server Session conversation", () => {
     ]);
     expect(reading).toContain('default_permissions="maia-read"');
     expect(reading.join(" ")).not.toContain("maia-write");
+    expect(reading).not.toContain("default_mode_request_user_input");
     expect(coding).toEqual(
       expect.arrayContaining([
         'permissions.maia-write.extends=":read-only"',
-        'permissions.maia-write.filesystem={":root"="deny",":minimal"="read",":workspace_roots"={"."="write"}}',
         'default_permissions="maia-write"',
         'web_search="disabled"',
       ]),
     );
+    expect(coding[coding.indexOf("default_mode_request_user_input") - 1]).toBe(
+      "--enable",
+    );
     expect(coding.join(" ")).not.toContain("maia-read");
+  });
+
+  it("grants a coding worker its cache folder and the Git metadata its preparation allowed", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const coding = { ...activation(harness.root), access: "write" as const };
+    const cache = codexSessionCacheDirectory(coding);
+    const during = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: coding,
+          dependencies,
+          preparation: { gitCommonDirectory: "/repo/.git", skills: [] },
+        }).pipe(
+          Effect.andThen(
+            Effect.promise(() => readFile(join(cache, "gitconfig"), "utf8")),
+          ),
+        ),
+      ),
+    );
+    expect(during).toBe(CODEX_WORKER_GIT_CONFIG);
+    await expect(readdir(cache)).rejects.toMatchObject({ code: "ENOENT" });
+    const launchText = await readFile(`${harness.log}.launches`, "utf8");
+    const real = launchText
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { argv: string[]; env: string[] })
+      .at(-1);
+    expect(real?.argv).toContain(
+      codexWriteProfileArguments({
+        cacheDirectory: cache,
+        gitCommonDirectory: "/repo/.git",
+        platform: process.platform,
+      })[3],
+    );
+    expect(real?.env).toEqual(
+      expect.arrayContaining([
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_NOSYSTEM",
+        ...(process.platform === "darwin" ? ["xcrun_db"] : []),
+      ]),
+    );
+    const reading = await launchArguments("read");
+    expect(reading.join(" ")).not.toContain("cache");
   });
 
   it("ends the Session when Codex starts an MCP server anyway", async () => {
@@ -618,6 +683,7 @@ describe("Codex app-server Session conversation", () => {
       disabledMcpServers: [],
       executable: "/usr/bin/codex",
       prefixArguments: [],
+      profile: { access: "read" },
       readDenials,
     });
     expect(launch.readDenials).toEqual(readDenials);
@@ -629,6 +695,7 @@ describe("Codex app-server Session conversation", () => {
         disabledMcpServers: [],
         executable: "/usr/bin/codex",
         prefixArguments: [],
+        profile: { access: "read" },
         readDenials: [],
       }),
     ).not.toHaveProperty("readDenials");
@@ -1175,6 +1242,27 @@ describe("Codex worker approvals", () => {
       asking.approvals.list({ limit: 10, pendingOnly: false }),
     );
     expect(listed.items).toEqual([]);
+  });
+
+  it("brings a coding worker's question outside Plan mode to a person and the answer back", async () => {
+    const asking = await askingConversation("ask-question-default");
+    const { approval } = await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        answer: "Postgres",
+        approvalId: pending.approvalId,
+        commandId: "command_answer_default",
+        decision: "answer",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    expect(approval).toMatchObject({
+      kind: "question",
+      summary: "Database\nWhich one?",
+    });
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { answers: { db: { answers: ["Postgres"] } } },
+    });
   });
 
   it("answers a worker's question with a person's reply", async () => {
