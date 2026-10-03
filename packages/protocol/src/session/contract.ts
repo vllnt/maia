@@ -20,6 +20,8 @@ import {
   sessionMessageEffectSchema,
   sessionMessageSendParametersEffectSchema,
   sessionMessageSendResultEffectSchema,
+  sessionRenameParametersEffectSchema,
+  sessionRenameResultEffectSchema,
   sessionShowParametersEffectSchema,
   sessionShowResultEffectSchema,
   sessionSpawnParametersEffectSchema,
@@ -205,6 +207,7 @@ export type SessionResult =
   | SessionListResult
   | SessionMessageSendResult
   | SessionObserveResult
+  | SessionRenameResult
   | SessionResumeResult
   | SessionShowResult
   | SessionSpawnResult
@@ -253,4 +256,20 @@ export const sessionArchiveResultSchema = makeEffectRuntimeSchema(
 
 export type SessionArchiveResult = InferRuntimeSchema<
   typeof sessionArchiveResultSchema
+>;
+
+export const sessionRenameParametersSchema = makeEffectRuntimeSchema(
+  sessionRenameParametersEffectSchema,
+);
+
+export type SessionRenameParameters = InferRuntimeSchema<
+  typeof sessionRenameParametersSchema
+>;
+
+export const sessionRenameResultSchema = makeEffectRuntimeSchema(
+  sessionRenameResultEffectSchema,
+);
+
+export type SessionRenameResult = InferRuntimeSchema<
+  typeof sessionRenameResultSchema
 >;

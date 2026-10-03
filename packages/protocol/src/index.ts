@@ -788,6 +788,16 @@ export {
   providerPoolSummarySchema,
 } from "./provider/index.js";
 export {
+  MAX_REFERENCE_CANDIDATES,
+  MIN_REFERENCE_PREFIX_LENGTH,
+  REFERENCE_KINDS,
+  type ReferenceKind,
+  type ReferenceResolveParameters,
+  referenceResolveParametersSchema,
+  type ReferenceResolveResult,
+  referenceResolveResultSchema,
+} from "./reference/index.js";
+export {
   BRIDGE_PROTOCOL,
   type BridgeRequestFrame,
   bridgeRequestFrameSchema,
@@ -925,6 +935,7 @@ export {
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
   MAX_SESSION_OBSERVE_IDS,
   MAX_SESSION_STALL_AFTER_SECONDS,
+  MAX_SESSION_TITLE_LENGTH,
   MIN_SESSION_STALL_AFTER_SECONDS,
   type Session,
   SESSION_ATTENTION_VALUES,
@@ -979,6 +990,10 @@ export {
   sessionObserveParametersSchema,
   type SessionObserveResult,
   sessionObserveResultSchema,
+  type SessionRenameParameters,
+  sessionRenameParametersSchema,
+  type SessionRenameResult,
+  sessionRenameResultSchema,
   type SessionResult,
   type SessionResumeParameters,
   sessionResumeParametersSchema,

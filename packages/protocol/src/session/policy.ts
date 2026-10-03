@@ -16,6 +16,8 @@ export const MAX_SESSION_BASE_REF_BYTES = 255;
 export const MAX_SESSION_DIFF_FILES = 256;
 export const MAX_SESSION_DIFF_PATCH_BYTES = 48 * 1024;
 export const MAX_SESSION_DIFF_PATH_BYTES = 4096;
+/** A Session title's length in UTF-16 code units. */
+export const MAX_SESSION_TITLE_LENGTH = 80;
 
 /**
  * Why an orchestrator should look at a Session now, most urgent first; a

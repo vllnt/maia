@@ -9,9 +9,12 @@ import {
   sessionListParametersSchema,
   sessionListResultSchema,
   sessionMessageSendParametersSchema,
+  sessionRenameParametersSchema,
+  sessionRenameResultSchema,
   sessionSchema,
   sessionStartParametersSchema,
 } from "./contract.js";
+import { MAX_SESSION_TITLE_LENGTH } from "./policy.js";
 
 const session = {
   createdAt: "2026-08-10T08:00:00.000Z",
@@ -530,5 +533,109 @@ describe("session.list protocol", () => {
         sessionListResultSchema.safeParse({ ...page, attention }).success,
       ).toBe(false);
     });
+  });
+});
+
+describe("Session titles", () => {
+  const at = "2026-10-03T12:00:00.000Z";
+  const receipt = {
+    actorId: "actor_local_user",
+    aggregateRevision: "2",
+    commandId: "command_rename",
+    createdAt: at,
+    eventCursor: "7",
+    method: "session.rename",
+    receiptId: "receipt_rename",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: "session_01", type: "session" },
+    updatedAt: at,
+  } as const;
+  const renamed = {
+    delivery: "new",
+    method: "session.rename",
+    receipt,
+    session: { ...session, revision: "2", title: "Fix the build" },
+  } as const;
+
+  it("accepts a one-line title on a Session, at creation and in a rename", () => {
+    expect(sessionSchema.parse({ ...session, title: "Fix the build" })).toEqual(
+      { ...session, title: "Fix the build" },
+    );
+    expect(
+      sessionCreateParametersSchema.safeParse({
+        commandId: "create_titled",
+        executor: "codex-cli",
+        expectedRevision: "0",
+        title: "Héllo wörld ✓",
+        workspaceId: "workspace_01",
+      }).success,
+    ).toBe(true);
+    expect(sessionRenameResultSchema.safeParse(renamed).success).toBe(true);
+    expect(
+      sessionEventSchema.safeParse({
+        commandId: "command_rename",
+        eventType: "session.renamed",
+        globalCursor: "7",
+        payload: { title: "Fix the build" },
+        recordedAt: at,
+        schemaVersion: 4,
+        sessionCursor: "2",
+        sessionId: "session_01",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects empty, padded, multi-line, control and overlong titles", () => {
+    const rename = {
+      commandId: "command_rename",
+      expectedRevision: "1",
+      sessionId: "session_01",
+    };
+    expect(
+      [
+        "",
+        " padded",
+        "padded ",
+        "two\nlines",
+        "tab\there",
+        "bell\u0007",
+        "next\u0085line",
+        "para graph",
+        "x".repeat(MAX_SESSION_TITLE_LENGTH + 1),
+      ].map(
+        (title) =>
+          sessionRenameParametersSchema.safeParse({ ...rename, title }).success,
+      ),
+    ).toEqual(Array.from({ length: 9 }, () => false));
+    expect(
+      sessionRenameParametersSchema.safeParse({
+        ...rename,
+        title: "x".repeat(MAX_SESSION_TITLE_LENGTH),
+      }).success,
+    ).toBe(true);
+    expect(
+      sessionRenameParametersSchema.safeParse({
+        ...rename,
+        extra: true,
+        title: "ok",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects a rename result that does not match its receipt or has no title", () => {
+    expect(
+      [
+        { ...renamed, receipt: { ...receipt, method: "session.stop" } },
+        {
+          ...renamed,
+          receipt: {
+            ...receipt,
+            target: { id: "session_02", type: "session" },
+          },
+        },
+        { ...renamed, session: session },
+      ].map((value) => sessionRenameResultSchema.safeParse(value).success),
+    ).toEqual([false, false, false]);
   });
 });

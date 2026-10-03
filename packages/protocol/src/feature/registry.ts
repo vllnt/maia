@@ -9,6 +9,7 @@ import { RUN_FEATURE } from "../orchestration/index.js";
 import { PORT_LEASE_FEATURE } from "../port-lease/index.js";
 import { PRESENTATION_FEATURE } from "../presentation/index.js";
 import { PROJECT_WORKSPACE_FEATURE } from "../project-workspace/index.js";
+import { REFERENCE_FEATURE } from "../reference/index.js";
 import { REMOTE_NODE_FEATURE } from "../remote-node/index.js";
 import { RUN_LEDGER_FEATURE } from "../run-ledger/index.js";
 import { SESSION_FEATURE } from "../session/index.js";
@@ -63,6 +64,7 @@ type RegisteredFeatures = readonly [
   typeof PROJECT_GUARD_FEATURE,
   typeof PORT_LEASE_FEATURE,
   typeof RUN_LEDGER_FEATURE,
+  typeof REFERENCE_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -83,6 +85,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PROJECT_GUARD_FEATURE,
   PORT_LEASE_FEATURE,
   RUN_LEDGER_FEATURE,
+  REFERENCE_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

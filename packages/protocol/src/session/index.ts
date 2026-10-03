@@ -55,6 +55,10 @@ export {
   sessionMessageSendParametersSchema,
   type SessionMessageSendResult,
   sessionMessageSendResultSchema,
+  type SessionRenameParameters,
+  sessionRenameParametersSchema,
+  type SessionRenameResult,
+  sessionRenameResultSchema,
   type SessionResult,
   sessionSchema,
   type SessionShowParameters,
@@ -97,6 +101,7 @@ export {
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
   MAX_SESSION_OBSERVE_IDS,
   MAX_SESSION_STALL_AFTER_SECONDS,
+  MAX_SESSION_TITLE_LENGTH,
   MIN_SESSION_STALL_AFTER_SECONDS,
   SESSION_ATTENTION_VALUES,
 } from "./policy.js";

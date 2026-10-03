@@ -20,6 +20,7 @@ import {
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
+  MAX_SESSION_TITLE_LENGTH,
   SESSION_ATTENTION_VALUES,
 } from "./policy.js";
 import { sessionTurnEventEffectSchema } from "./turn-event-effect-schema.js";
@@ -61,6 +62,35 @@ const mailboxBodyEffectSchema = mailboxTextEffectSchema(
 );
 
 const revisionEffectSchema = aggregateRevisionEffectSchema;
+
+/** A terminal control character or a line or paragraph separator. */
+const isTitleControl = (character: string): boolean => {
+  const point = character.codePointAt(0) ?? 0;
+  return (
+    point <= 31 ||
+    (point >= 127 && point <= 159) ||
+    point === 8232 ||
+    point === 8233
+  );
+};
+
+/**
+ * A person-readable Session name: one line of 1 to 80 characters without
+ * surrounding spaces. Titles need not be unique; a reference to one fails
+ * when it matches more than one Session.
+ */
+export const sessionTitleEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(1, MAX_SESSION_TITLE_LENGTH),
+  Schema.makeFilter(
+    (value) =>
+      value.trim() === value &&
+      !Array.from(value, isTitleControl).includes(true),
+    {
+      expected:
+        "a one-line title of 1 to 80 characters without surrounding spaces",
+    },
+  ),
+);
 
 /** 1 to 100 items. */
 export const pageSizeEffectSchema = Schema.Int.check(
@@ -113,6 +143,8 @@ export const sessionEffectSchema = Schema.Struct({
   /** Why the runtime of a failed Session failed, when Maia knows. */
   failure: Schema.optional(failureDetailEffectSchema),
   schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
+  /** Set at creation or by a rename; otherwise the first line of the first turn. */
+  title: Schema.optional(sessionTitleEffectSchema),
   /** A coding Session's own worktree; a reading Session has none. */
   worktree: Schema.optional(sessionWorktreeEffectSchema),
 }).check(
@@ -235,6 +267,12 @@ const sessionArchivedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   sessionArchiveEffectSchema,
 );
 
+/** A person or coordinator renamed the Session. */
+const sessionRenamedEventEffectSchema = sessionEventWithPayloadEffectSchema(
+  "session.renamed",
+  Schema.Struct({ title: sessionTitleEffectSchema }),
+);
+
 /** The Node pruned an archived coding Session's worktree with a cleanup proof. */
 const sessionWorktreeRemovedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
@@ -252,6 +290,7 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionStoppedEventEffectSchema,
   sessionResumeRequestedEventEffectSchema,
   sessionArchivedEventEffectSchema,
+  sessionRenamedEventEffectSchema,
   sessionWorktreeRemovedEventEffectSchema,
   sessionTurnEventEffectSchema,
 ]);
@@ -279,6 +318,7 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   executor: Schema.optional(sessionExecutorKindEffectSchema),
   model: Schema.optional(connectionModelIdEffectSchema),
   role: Schema.optional(sessionRoleEffectSchema),
+  title: Schema.optional(sessionTitleEffectSchema),
   worktree: Schema.optional(sessionWorktreeRequestEffectSchema),
 }).check(
   Schema.makeFilter(
@@ -342,6 +382,14 @@ export const sessionStartParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
   expectedRevision: revisionEffectSchema,
   sessionId: protocolIdentifierEffectSchema,
+});
+
+/** A new title at the Session's current revision. */
+export const sessionRenameParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema,
+  expectedRevision: revisionEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+  title: sessionTitleEffectSchema,
 });
 
 /** Stop and resume take the same compare-and-set input as start. */
@@ -614,6 +662,22 @@ export const sessionResumeResultEffectSchema = Schema.Struct({
   session: sessionEffectSchema,
 });
 
+export const sessionRenameResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.rename"),
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.receipt.method === result.method &&
+      result.receipt.target.type === "session" &&
+      result.receipt.target.id === result.session.id &&
+      result.session.title !== undefined,
+    { expected: "a titled Session matching its rename receipt" },
+  ),
+);
+
 export const sessionArchiveResultEffectSchema = Schema.Struct({
   archive: sessionArchiveEffectSchema,
   delivery: Schema.Literals(["new", "duplicate"]),
@@ -690,6 +754,10 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     method: Schema.Literal("session.archive"),
     parameters: sessionArchiveParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("session.rename"),
+    parameters: sessionRenameParametersEffectSchema,
+  }),
 ]);
 
 export const sessionSuccessResultEffectSchema = Schema.Union([
@@ -707,6 +775,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionResumeResultEffectSchema,
   sessionDiffResultEffectSchema,
   sessionArchiveResultEffectSchema,
+  sessionRenameResultEffectSchema,
 ]);
 
 export {

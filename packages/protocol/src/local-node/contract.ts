@@ -201,6 +201,10 @@ import type {
   ProviderPoolListResult,
 } from "../provider/index.js";
 import type {
+  ReferenceResolveParameters,
+  ReferenceResolveResult,
+} from "../reference/index.js";
+import type {
   RemoteNodeInstallConfirmParameters,
   RemoteNodeInstallConfirmResult,
   RemoteNodeInstallPreviewParameters,
@@ -249,6 +253,7 @@ import type {
   SessionListParameters,
   SessionMessageSendParameters,
   SessionObserveParameters,
+  SessionRenameParameters,
   SessionResult,
   SessionResumeParameters,
   SessionShowParameters,
@@ -572,6 +577,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"provider.pool.list", ProviderPoolListParameters>
   | LocalNodeRequest<"receipt.get", ReceiptGetParameters>
   | LocalNodeRequest<"receipt.list", ReceiptListParameters>
+  | LocalNodeRequest<"reference.resolve", ReferenceResolveParameters>
   | LocalNodeRequest<"run.create", OrchestrationRunCreateParameters>
   | LocalNodeRequest<
       "run.dispatch.settle-terminal",
@@ -620,6 +626,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.list", SessionListParameters>
   | LocalNodeRequest<"session.message.send", SessionMessageSendParameters>
   | LocalNodeRequest<"session.observe", SessionObserveParameters>
+  | LocalNodeRequest<"session.rename", SessionRenameParameters>
   | LocalNodeRequest<"session.resume", SessionResumeParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
   | LocalNodeRequest<"session.spawn", SessionSpawnParameters>
@@ -867,6 +874,7 @@ export type LocalNodeSuccessResult =
   | ProviderPoolListResult
   | ReceiptGetResult
   | ReceiptListResult
+  | ReferenceResolveResult
   | RemoteNodeInstallConfirmResult
   | RemoteNodeInstallPreviewResult
   | RemoteNodeListResult

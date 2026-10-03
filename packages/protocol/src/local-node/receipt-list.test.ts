@@ -67,6 +67,7 @@ const REVIEWED_RECEIPT_LIST_FILTER_METHODS = [
   "session.create",
   "session.inbox.ack",
   "session.message.send",
+  "session.rename",
   "session.resume",
   "session.spawn",
   "session.start",
@@ -104,8 +105,8 @@ describe("receipt list method partition", () => {
     expect(RECEIPT_LIST_FILTER_METHODS).toEqual(
       REVIEWED_RECEIPT_LIST_FILTER_METHODS,
     );
-    expect(RECEIPT_LIST_FILTER_METHODS).toHaveLength(79);
-    expect(RECEIPT_LIST_NON_FILTER_METHODS).toHaveLength(95);
+    expect(RECEIPT_LIST_FILTER_METHODS).toHaveLength(80);
+    expect(RECEIPT_LIST_NON_FILTER_METHODS).toHaveLength(96);
     expect(
       [
         ...RECEIPT_LIST_FILTER_METHODS,
