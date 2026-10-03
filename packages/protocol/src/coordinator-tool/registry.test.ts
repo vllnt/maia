@@ -26,33 +26,84 @@ const exposure = (operation: string): string | undefined =>
     ([method]) => method === operation,
   )?.[1];
 
-const byOperation = (
-  tools: readonly {
-    readonly description: string;
-    readonly destructive: boolean;
-    readonly operation: string;
-    readonly readOnly: boolean;
-  }[],
-) =>
-  new Map(
-    tools.map(({ description, destructive, operation, readOnly }) => [
-      operation,
-      { description, destructive, readOnly },
-    ]),
-  );
+/**
+ * The reviewed coordinator allowlist with each tool's readOnly and destructive
+ * hints. Adding or removing a row changes what the coordinator principal may
+ * call: a reviewed authority change.
+ */
+const REVIEWED_COORDINATOR_TOOLS = [
+  ["approval.list", true, false],
+  ["approval.show", true, false],
+  ["connection.detect", true, false],
+  ["connection.list", true, false],
+  ["connection.models.list", true, false],
+  ["connection.show", true, false],
+  ["connection.usage.show", true, false],
+  ["discovery.sessions.list", true, false],
+  ["node.status", true, false],
+  ["port.lease.acquire", false, false],
+  ["port.lease.list", true, false],
+  ["port.lease.release", false, false],
+  ["port.lease.renew", false, false],
+  ["project.guard.show", true, false],
+  ["project.list", true, false],
+  ["project.show", true, false],
+  ["receipt.get", true, false],
+  ["run.ledger.create", false, false],
+  ["run.ledger.list", true, false],
+  ["run.ledger.task.dispatch", false, false],
+  ["run.ledger.task.list", true, false],
+  ["run.ledger.task.settle", false, false],
+  ["run.ledger.task.show", true, false],
+  ["session.archive", false, true],
+  ["session.create", false, false],
+  ["session.diff", true, false],
+  ["session.events.list", true, false],
+  ["session.history.read", true, false],
+  ["session.list", true, false],
+  ["session.observe", true, false],
+  ["session.resume", false, false],
+  ["session.show", true, false],
+  ["session.start", false, false],
+  ["session.stop", false, true],
+  ["turn.interrupt", false, true],
+  ["turn.send", false, false],
+  ["turn.show", true, false],
+  ["turn.wait", true, false],
+  ["workspace.list", true, false],
+  ["workspace.show", true, false],
+] as const;
 
 describe("coordinator tool registry", () => {
-  it("is seeded exactly into the feature descriptors", () => {
-    const described = MAIA_FEATURE_OPERATIONS.flatMap(
-      ({ method, projections }) =>
+  it("derives exactly the reviewed allowlist and hints from the descriptors", () => {
+    const tools = coordinatorToolDefinitions();
+    expect(
+      tools
+        .map(({ destructive, operation, readOnly }) => [
+          operation,
+          readOnly,
+          destructive,
+        ])
+        .toSorted(([left], [right]) =>
+          String(left).localeCompare(String(right)),
+        ),
+    ).toEqual(REVIEWED_COORDINATOR_TOOLS);
+    expect(tools.map(({ operation }) => operation)).toEqual(
+      COORDINATOR_TOOL_OPERATIONS,
+    );
+    expect(
+      MAIA_FEATURE_OPERATIONS.flatMap(({ method, projections }) =>
         projections.coordinator === false
           ? []
-          : [{ ...projections.coordinator, operation: method }],
+          : [[method, projections.coordinator.description]],
+      ),
+    ).toEqual(
+      tools.map(({ description, operation }) => [operation, description]),
     );
-    expect(described).toHaveLength(COORDINATOR_TOOL_OPERATIONS.length);
-    expect(byOperation(described)).toEqual(
-      byOperation(coordinatorToolDefinitions()),
+    expect(COORDINATOR_TOOL_OPERATIONS).toEqual(
+      expect.arrayContaining(["approval.list", "approval.show"]),
     );
+    expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("approval.respond");
   });
 
   it("reads a parameter schema for every request method", () => {

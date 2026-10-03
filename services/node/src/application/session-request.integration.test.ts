@@ -5,6 +5,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it } from "@effect/vitest";
 import {
+  COORDINATOR_TOOL_OPERATIONS,
   localNodeResponseEnvelopeSchema,
   type SessionRole,
   workerToolDefinitions,
@@ -286,6 +287,37 @@ it.effect(
         "role_denied",
       );
       expect(reached).toEqual(["approval.list", "approval.respond"]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "admits a coordinator exactly for the tools its descriptors expose",
+  () =>
+    Effect.gen(function* () {
+      const { origin, reached } = yield* serveCounting;
+      const showConnection = {
+        method: "connection.show",
+        parameters: { connectionId: "connection_01" },
+      };
+      expect(COORDINATOR_TOOL_OPERATIONS).toContain("connection.show");
+      expect(
+        (yield* postFor(origin, [bearer, coordinator], showConnection)).status,
+      ).not.toBe(403);
+      const denied = ["node.remote.list", "presentation.catalog.show"] as const;
+      expect(
+        denied.filter((method) =>
+          (COORDINATOR_TOOL_OPERATIONS as readonly string[]).includes(method),
+        ),
+      ).toEqual([]);
+      expect(
+        yield* Effect.forEach(denied, (method) =>
+          postFor(origin, [bearer, coordinator], { method, parameters: {} }),
+        ),
+      ).toEqual([
+        { code: "role_denied", status: 403 },
+        { code: "role_denied", status: 403 },
+      ]);
+      expect(reached).toEqual(["connection.show"]);
     }).pipe(Effect.scoped),
 );
 

@@ -37,14 +37,17 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * 656 KB instead of 147 KB). Seeding the coordinator tools adds the Project
  * guard, port lease and Run ledger descriptors (package entry 139) and their
  * scope entries and contracts plus the Node status descriptor (feature
- * registry 83 files, about 724 KB).
+ * registry 83 files, about 724 KB). Deriving the coordinator tools from the
+ * descriptors lets the package entry reach the feature registry's entry,
+ * registry and the Node status, voice and portfolio descriptors (142 files,
+ * about 5 KB fewer bytes than before the derivation).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 139,
+      ["."]: 142,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./feature-registry"]: 83,

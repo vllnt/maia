@@ -2639,6 +2639,11 @@ coordinator`, and the Node admits the coordinator tool operations and
   classifies Maia agent requests, not the operator's own coordinator.
 - **Consequences:** `MaiaFeatureExposurePolicy` changes shape and the
   feature-registry entry exports `MaiaFeatureCoordinatorTool`. Registry parity
-  parses the field and fails closed when it is missing.
+  parses the field and fails closed when it is missing. The 40 reviewed tools
+  were seeded into descriptors (15 operations gained a descriptor), and
+  `coordinatorToolDefinitions()` and `COORDINATOR_TOOL_OPERATIONS` are derived
+  from them: the same operations, names, descriptions, input schemas and
+  hints, now in registry order instead of the hand-written order. A test pins
+  the reviewed allowlist with its hints; the worker projection is unchanged.
 - **Links:** [coordinator tools](../packages/protocol/src/coordinator-tool/README.md),
   [D-095](#d-095).
