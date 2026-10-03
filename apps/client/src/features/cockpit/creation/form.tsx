@@ -38,6 +38,7 @@ const READINESS: Readonly<Record<ExecutorReadiness, string>> = {
   ["not-installed"]: "not installed",
   ready: "",
   ["signed-out"]: "signed out",
+  unknown: "status unknown",
 };
 
 /** An executor's readiness and accounts; the Node still decides. */

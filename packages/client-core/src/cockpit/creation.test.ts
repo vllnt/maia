@@ -250,6 +250,19 @@ void test("the sheet reads ready Workspaces and the executor's accounts", () =>
         ),
         ["ready", "not-installed"],
       );
+      // A failed detection, or a sign-in the Node could not read, is unknown.
+      assert.deepEqual(
+        executorStatuses(connections, []).map((status) => status.readiness),
+        ["unknown", "unknown"],
+      );
+      const unread = detected.map((executor) => ({
+        ...executor,
+        auth: "unknown" as const,
+      }));
+      assert.deepEqual(
+        executorStatuses(connections, unread).map((status) => status.readiness),
+        ["unknown", "not-installed"],
+      );
     }),
   ));
 

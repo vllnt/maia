@@ -31,7 +31,7 @@ export type CreationDraftInput = Omit<
 
 /**
  * Reads the Node's accounts and gateways, and what it detects of the
- * executor CLIs, once per sheet. A Node without detection shows counts.
+ * executor CLIs, once per sheet. A failed detection reads "status unknown".
  */
 function useChoices(client: CockpitClient): CreationChoices {
   const [choices, setChoices] = useState<CreationChoices>({});
@@ -52,7 +52,8 @@ function useChoices(client: CockpitClient): CreationChoices {
             const [connections, detected] = exit.value.success;
             setChoices({
               connections,
-              ...(Option.isSome(detected) ? { detected: detected.value } : {}),
+              // A failed detection names no executor: each reads unknown.
+              detected: Option.getOrElse(detected, () => []),
             });
           },
         },

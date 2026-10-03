@@ -200,15 +200,18 @@ export const acceptsModel = (
 
 /**
  * Whether this machine can run an executor, from `connection.detect`:
- * its CLI is missing, signed out, not yet approved, or ready.
+ * its CLI is missing, signed out, not yet approved, or ready. `unknown`
+ * when the Node could not tell its sign-in or did not answer detection.
  */
 export type ExecutorReadiness =
-  "not-approved" | "not-installed" | "ready" | "signed-out";
+  "not-approved" | "not-installed" | "ready" | "signed-out" | "unknown";
 
-const readinessOf = (detected: DetectedExecutor): ExecutorReadiness => {
+const readinessOf = (detected?: DetectedExecutor): ExecutorReadiness => {
+  if (detected === undefined) return "unknown";
   if (!detected.binary.found) return "not-installed";
   if (detected.auth === "none") return "signed-out";
-  return detected.executableApproved ? "ready" : "not-approved";
+  if (!detected.executableApproved) return "not-approved";
+  return detected.auth === "unknown" ? "unknown" : "ready";
 };
 
 /** The enabled accounts and gateways that can run one executor, counted. */
@@ -216,13 +219,14 @@ export type ExecutorStatus = {
   readonly accounts: number;
   readonly gateways: number;
   readonly kind: ExecutorKind;
-  /** Absent when the Node has not answered `connection.detect`. */
+  /** Absent without detection; `unknown` when it did not name this one. */
   readonly readiness?: ExecutorReadiness;
 };
 
 export const executorStatuses = (
   connections: readonly Connection[],
-  detected: readonly DetectedExecutor[] = [],
+  /** Empty when `connection.detect` failed, so every executor is unknown. */
+  detected?: readonly DetectedExecutor[],
 ): readonly ExecutorStatus[] =>
   EXECUTOR_KINDS.map((kind) => {
     const enabled = connectionsFor(connections, kind).filter(
@@ -231,12 +235,12 @@ export const executorStatuses = (
     const gateways = enabled.filter(
       (connection) => connection.executor === "gateway",
     ).length;
-    const found = detected.find((executor) => executor.executor === kind);
+    const found = detected?.find((executor) => executor.executor === kind);
     return {
       accounts: enabled.length - gateways,
       gateways,
       kind,
-      ...(found === undefined ? {} : { readiness: readinessOf(found) }),
+      ...(detected === undefined ? {} : { readiness: readinessOf(found) }),
     };
   });
 
