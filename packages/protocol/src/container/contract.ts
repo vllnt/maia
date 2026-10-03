@@ -7,6 +7,8 @@ import {
   containerCreatePreviewParametersEffectSchema,
   containerCreatePreviewResultEffectSchema,
   containerEffectSchema,
+  containerIndexListParametersEffectSchema,
+  containerIndexListResultEffectSchema,
   containerListParametersEffectSchema,
   containerListResultEffectSchema,
   containerProjectSummaryEffectSchema,
@@ -50,6 +52,21 @@ export const containerShowResultSchema = makeEffectRuntimeSchema(
 export type ContainerShowResult = InferRuntimeSchema<
   typeof containerShowResultSchema
 >;
+export const containerIndexListParametersSchema = makeEffectRuntimeSchema(
+  containerIndexListParametersEffectSchema,
+);
+export type ContainerIndexListParameters = InferRuntimeSchema<
+  typeof containerIndexListParametersSchema
+>;
+export const containerIndexListResultSchema = makeEffectRuntimeSchema(
+  containerIndexListResultEffectSchema,
+);
+export type ContainerIndexListResult = InferRuntimeSchema<
+  typeof containerIndexListResultSchema
+>;
+/** One Workspace of an index page and the Projects of it the page holds. */
+export type ContainerIndexEntry = ContainerIndexListResult["items"][number];
+export type ContainerIndexProject = ContainerIndexEntry["projects"][number];
 export const containerCreatePreviewParametersSchema = makeEffectRuntimeSchema(
   containerCreatePreviewParametersEffectSchema,
 );

@@ -12,6 +12,8 @@ import {
   containerCreateConfirmResultSchema,
   containerCreatePreviewParametersSchema,
   containerCreatePreviewResultSchema,
+  containerIndexListParametersSchema,
+  containerIndexListResultSchema,
   containerListParametersSchema,
   containerListResultSchema,
   containerProjectSummarySchema,
@@ -388,6 +390,113 @@ describe("container contract", () => {
         ...created,
         container: { ...container, revision: "2" },
         receipt: { ...receipt, aggregateRevision: "2" },
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("container index contract", () => {
+  const project = { ...summary, path: "/Users/person/notes" };
+  const entry = { container, projectCount: 2, projects: [project] };
+  const page = {
+    items: [
+      entry,
+      {
+        container: { ...container, id: "container_02" },
+        projectCount: 0,
+        projects: [],
+      },
+    ],
+    method: "container.index.list",
+    nextCursor: "cursor_1_1_a",
+  };
+  it("registers one strict read that records no receipt", () => {
+    const parameters = { afterCursor: "cursor_1_1_a", limit: 500 };
+    expect(containerIndexListParametersSchema.parse(parameters)).toEqual(
+      parameters,
+    );
+    expect(containerIndexListResultSchema.parse(page)).toEqual(page);
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "container.index.list",
+        parameters,
+      }),
+    ).toEqual({ method: "container.index.list", parameters });
+    expect(localNodeSuccessResultSchema.parse(page)).toEqual(page);
+    expect(LOCAL_NODE_METHOD_EXPOSURE["container.index.list"]).toBe(
+      "unsupported",
+    );
+    expect(
+      receiptListParametersSchema.safeParse({
+        limit: 1,
+        method: "container.index.list",
+      }).success,
+    ).toBe(false);
+  });
+  it("keeps a Project without a repository path", () => {
+    const { path: _path, ...bare } = project;
+    expect(
+      containerIndexListResultSchema.parse({
+        ...page,
+        items: [{ ...entry, projects: [bare] }],
+      }).items[0]?.projects[0],
+    ).toEqual(bare);
+  });
+  it("rejects excess fields, bad limits, empty paths and counts below the page", () => {
+    [0, 501, 1.5].forEach((limit) => {
+      expect(
+        containerIndexListParametersSchema.safeParse({ limit }).success,
+      ).toBe(false);
+    });
+    expect(
+      containerIndexListParametersSchema.safeParse({
+        actorId: "forged",
+        limit: 1,
+      }).success,
+    ).toBe(false);
+    [
+      { ...page, authority: true },
+      { ...page, items: [{ ...entry, extra: 1 }] },
+      { ...page, items: [{ ...entry, projects: [{ ...project, path: "" }] }] },
+      {
+        ...page,
+        items: [{ ...entry, projects: [{ ...project, repositoryId: "r" }] }],
+      },
+      { ...page, items: [{ ...entry, projectCount: 0 }] },
+      { ...page, items: [{ ...entry, projectCount: -1 }] },
+      { ...page, items: [entry, entry] },
+      { ...page, items: [{ ...entry, projects: [project, project] }] },
+      { ...page, nextCursor: "not a cursor" },
+    ].forEach((value) => {
+      expect(containerIndexListResultSchema.safeParse(value).success).toBe(
+        false,
+      );
+    });
+  });
+  it("bounds a page to 500 rows, counting a Workspace without Projects as one", () => {
+    const empty = (index: number) => ({
+      container: { ...container, id: `container_e${String(index)}` },
+      projectCount: 0,
+      projects: [],
+    });
+    const full = {
+      container,
+      projectCount: 499,
+      projects: Array.from({ length: 499 }, (_, index) => ({
+        ...summary,
+        id: `project_${String(index)}`,
+      })),
+    };
+    expect(
+      containerIndexListResultSchema.safeParse({
+        items: [full, empty(0)],
+        method: "container.index.list",
+      }).success,
+    ).toBe(true);
+    expect(
+      containerIndexListResultSchema.safeParse({
+        items: [full, empty(0), empty(1)],
+        method: "container.index.list",
       }).success,
     ).toBe(false);
   });

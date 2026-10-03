@@ -53,6 +53,34 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "showContainer" },
   },
   {
+    method: "container.index.list",
+    nodeHandler: "container",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      cli: true,
+      coordinator: {
+        description:
+          "List every Workspace with its Projects (ID, name, repository path) and Project count. limit counts rows: a Project, or a Workspace with none; a Workspace cut by the page continues first on the next. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.",
+        destructive: false,
+        readOnly: true,
+      },
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "listContainerIndex" },
+  },
+  {
     method: "session.list",
     nodeHandler: "session",
     policy: {

@@ -67,6 +67,48 @@ export const containerShowResultEffectSchema = Schema.Struct({
       value.projects.length,
   ),
 );
+/** The row bound of one Workspace → Project index page. */
+const MAX_INDEX_PAGE_ROWS = 500;
+const indexLimit = Schema.Int.check(
+  Schema.isBetween({ maximum: MAX_INDEX_PAGE_ROWS, minimum: 1 }),
+);
+const containerIndexProjectEffectSchema = Schema.Struct({
+  ...containerProjectSummaryEffectSchema.fields,
+  path: Schema.optional(Schema.String.check(Schema.isBetweenLength(1, 4096))),
+});
+const containerIndexEntryEffectSchema = Schema.Struct({
+  container: containerEffectSchema,
+  projectCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  projects: Schema.Array(containerIndexProjectEffectSchema),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.projects.length <= value.projectCount &&
+      new Set(value.projects.map((item) => item.id)).size ===
+        value.projects.length,
+  ),
+);
+export const containerIndexListParametersEffectSchema = Schema.Struct({
+  afterCursor: Schema.optional(cursor),
+  limit: indexLimit,
+});
+/** A page row is one Project, or one Workspace that groups none. */
+const indexRows = (
+  items: readonly { readonly projects: readonly unknown[] }[],
+): number =>
+  items.reduce((rows, item) => rows + Math.max(item.projects.length, 1), 0);
+export const containerIndexListResultEffectSchema = Schema.Struct({
+  items: Schema.Array(containerIndexEntryEffectSchema),
+  method: Schema.Literal("container.index.list"),
+  nextCursor: Schema.optional(cursor),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      indexRows(value.items) <= MAX_INDEX_PAGE_ROWS &&
+      new Set(value.items.map((item) => item.container.id)).size ===
+        value.items.length,
+  ),
+);
 const create = {
   commandId: protocolIdentifierEffectSchema,
   name: displayNameEffectSchema,
@@ -164,6 +206,10 @@ export const containerRequestEffectSchema = Schema.Union([
     parameters: containerShowParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("container.index.list"),
+    parameters: containerIndexListParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("container.create.preview"),
     parameters: containerCreatePreviewParametersEffectSchema,
   }),
@@ -183,6 +229,7 @@ export const containerRequestEffectSchema = Schema.Union([
 export const containerResultEffectSchema = Schema.Union([
   containerListResultEffectSchema,
   containerShowResultEffectSchema,
+  containerIndexListResultEffectSchema,
   containerCreatePreviewResultEffectSchema,
   containerCreateConfirmResultEffectSchema,
   containerRenamePreviewResultEffectSchema,

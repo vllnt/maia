@@ -42,6 +42,8 @@ import type {
   ContainerCreateConfirmResult,
   ContainerCreatePreviewParameters,
   ContainerCreatePreviewResult,
+  ContainerIndexListParameters,
+  ContainerIndexListResult,
   ContainerListParameters,
   ContainerListResult,
   ContainerRenameConfirmParameters,
@@ -392,6 +394,7 @@ export type LocalNodeRequestPayload =
       "container.create.preview",
       ContainerCreatePreviewParameters
     >
+  | LocalNodeRequest<"container.index.list", ContainerIndexListParameters>
   | LocalNodeRequest<"container.list", ContainerListParameters>
   | LocalNodeRequest<
       "container.rename.confirm",
@@ -820,6 +823,7 @@ export type LocalNodeSuccessResult =
   | ConnectionUsageShowResult
   | ContainerCreateConfirmResult
   | ContainerCreatePreviewResult
+  | ContainerIndexListResult
   | ContainerListResult
   | ContainerRenameConfirmResult
   | ContainerRenamePreviewResult

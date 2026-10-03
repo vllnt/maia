@@ -39,6 +39,7 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["connection.models.list", true, false],
   ["connection.show", true, false],
   ["connection.usage.show", true, false],
+  ["container.index.list", true, false],
   ["discovery.sessions.list", true, false],
   ["node.status", true, false],
   ["port.lease.acquire", false, false],
