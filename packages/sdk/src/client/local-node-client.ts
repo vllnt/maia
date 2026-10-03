@@ -152,6 +152,7 @@ import type {
 
 import type { AgentPermissionClient } from "../agent-permission/index.js";
 import type { ApprovalClient } from "../approval/index.js";
+import type { LocalNodeCallClient } from "../call/index.js";
 import type { ConnectionClient } from "../connection/index.js";
 import type { ContainerClient } from "../container/index.js";
 import type { DiscoveryClient } from "../discovery/index.js";
@@ -195,7 +196,8 @@ export type LocalNodeClient = ExecutionRelocationClient &
   ProjectGuardClient &
   SessionMailboxClient &
   VoicePiRelayClient &
-  VoiceManagedTurnClient & {
+  VoiceManagedTurnClient &
+  LocalNodeCallClient & {
     readonly acknowledgeOrchestrationDelivery: (
       parameters: OrchestrationInboxAckParameters,
       options: LocalNodeRequestOptions,
