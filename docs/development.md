@@ -36,8 +36,9 @@ tests or CI needs Docker or starts a container.
 that depend on it, and runs lint, typecheck, build and test for those only.
 Documentation changes run format and policy checks. A change outside the
 packages (root configuration, `scripts/`, workflows, the lockfile) runs
-everything. The growth budget runs last. `--base <ref>` picks another base
-and `--dry-run` prints the plan.
+everything. The growth budget runs last. `--base <ref>` picks another base,
+`--since <ref>` checks only what changed after a later commit (the growth
+budget still measures the whole change), and `--dry-run` prints the plan.
 Package tests get a throwaway `MAIA_HOME`, and Vitest runs a third of the CPU
 cores' worth of workers (at least two, the CI setting).
 
@@ -58,11 +59,11 @@ reports hooks that are off, pinned or foreign, with the fix. A pinned
 directory that predates the hand-over (for example a bare clone's leftover
 `.githooks`) still runs its old shims; copy the current ones into it.
 
-| Hook         | What it checks                                                                                                                                                                    | Measured time                                                                                                                |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the lint policy (English only included), Prettier, and ESLint on the files CI lints. | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                                  |
-| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                              | under 0.1 s                                                                                                                  |
-| `pre-push`   | `pnpm check:changed`: what CI checks for the change, tests included, and the growth budget. A push of deletions or tags skips it.                                                 | 4 s documentation; 2.5 min a CLI change (it runs the Node tests too); 3 min a root or `scripts/` change, on a 12-core laptop |
+| Hook         | What it checks                                                                                                                                                                                                                          | Measured time                                                                                                                |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the lint policy (English only included), Prettier, and ESLint on the files CI lints.                                                       | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                                  |
+| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                                                                                    | under 0.1 s                                                                                                                  |
+| `pre-push`   | `pnpm check:changed`: what CI checks for the change, tests included, and the growth budget. A push that fast-forwards a branch the remote has checks only what changed since the remote's commit. A push of deletions or tags skips it. | 4 s documentation; 2.5 min a CLI change (it runs the Node tests too); 3 min a root or `scripts/` change, on a 12-core laptop |
 
 - **Prettier** checks what is staged and never rewrites files: rewriting and
   re-staging would also stage the hunks you left out with `git add -p`. A
@@ -77,7 +78,13 @@ directory that predates the hand-over (for example a bare clone's leftover
   a note; pre-push and CI lint them.
 - **pre-push** checks the working tree, not only the pushed commits, so
   uncommitted files take part, as in `pnpm check:changed`; the growth budget
-  counts commits only.
+  counts commits only. A follow-up push to a branch the remote already has
+  passes `--since <remote commit>`, trusting that commit passed the gate on
+  its own push, so a documentation commit on a large branch takes seconds.
+  CI catches what a commit pushed with `--no-verify` or from another clone
+  breaks. A new
+  branch, a force push, or a push of two or more branches checks the whole
+  change.
 - **Output** is one line on success, with the time of any step over a second,
   and each problem with its fix on failure.
 
@@ -96,8 +103,10 @@ above +400 it fails unless a commit in the change has a
 `Growth-Accepted: <reason>` trailer. The pre-push gate runs it last, and CI
 runs it on each pull request against its base and on each push to `main`
 against the previous commit (a force push whose previous commit CI cannot see
-skips it). Pull requests merge by squash, so keep the trailer in the
-branch's last commit or the squash message's last paragraph
+skips it). CI checks it in a job of its own, so an overrun never stops the
+tests from reporting. The trailer counts in any paragraph of a commit message
+that holds nothing but `Key: value` lines, so the squash message GitHub writes
+from the branch's commits keeps it
 ([D-130](./decisions.md#d-130), [D-131](./decisions.md#d-131)).
 
 ## From change to main

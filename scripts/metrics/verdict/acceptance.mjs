@@ -1,3 +1,4 @@
+import { trailerValues } from "../../lib/commit-message.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
 
 /**
@@ -35,20 +36,21 @@ export const parseAcceptances = (trailers) =>
   );
 
 /**
- * The acceptances in the commits after `base`, up to HEAD. None when the
- * base is not in the fetched history.
+ * The acceptances in the commits after `base`, up to HEAD, in the last
+ * paragraph of a message or wherever a squash merge put them. None when the base is not in the fetched
+ * history.
  * @param {string} root @param {string} base
  * @returns {ReadonlyMap<string, string>}
  */
 export const readAcceptances = (root, base) => {
   const result = runRepositoryGit({
-    arguments: [
-      "log",
-      `--format=%(trailers:key=${acceptanceTrailer},valueonly,unfold)`,
-      `${base}..HEAD`,
-    ],
+    arguments: ["log", "-z", "--format=%B", `${base}..HEAD`],
     cwd: root,
     maximumBufferBytes: 16 * 1024 * 1024,
   });
-  return result.status === 0 ? parseAcceptances(result.stdout) : new Map();
+  return result.status === 0
+    ? parseAcceptances(
+        trailerValues(result.stdout, acceptanceTrailer).join("\n"),
+      )
+    : new Map();
 };

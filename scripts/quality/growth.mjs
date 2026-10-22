@@ -2,6 +2,7 @@ import console from "node:console";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { trailerValues } from "../lib/commit-message.mjs";
 
 import { runGit } from "./change-scope.mjs";
 
@@ -10,11 +11,11 @@ import { runGit } from "./change-scope.mjs";
  * deleted code. It counts the source lines a change's commits add and delete
  * since their merge base with the base, without tests, fixtures,
  * documentation or generated files, and fails when the net growth passes
- * `failLines` unless one of the commits carries a `Growth-Accepted: <reason>`
- * trailer. Uncommitted work does not count: the trailer that accepts growth
- * lives in a commit, and a push sends commits. The
- * 700 commits before October 2026 added 3.6 source lines for each one they
- * deleted; nine in ten stayed under +272 net lines.
+ * `failLines` unless a commit message has a `Growth-Accepted: <reason>`
+ * trailer, in its last paragraph or wherever a squash merge put it.
+ * Uncommitted work does not count: the line that accepts growth lives in a commit, and a push sends
+ * commits. The 700 commits before October 2026 added 3.6 source lines for
+ * each one they deleted; nine in ten stayed under +272 net lines.
  */
 
 /** @typedef {Readonly<{ added: number; deleted: number; path: string }>} FileChange */
@@ -96,14 +97,10 @@ export const changeGrowth = (root, base) => {
       "HEAD",
     ]),
   );
-  const accepted = gitOutput(root, [
-    "log",
-    `--format=%(trailers:key=${acceptedTrailer},valueonly,separator=%x00)`,
-    `${mergeBase}..HEAD`,
-  ])
-    .split(/[\0\n]/u)
-    .map((reason) => reason.trim())
-    .filter(Boolean);
+  const accepted = trailerValues(
+    gitOutput(root, ["log", "-z", "--format=%B", `${mergeBase}..HEAD`]),
+    acceptedTrailer,
+  );
   return measureGrowth(tracked, accepted);
 };
 

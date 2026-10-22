@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
 
-import { parseGateArguments, planGate } from "./check-changed.mjs";
+import { parseGateArguments, planChange, planGate } from "./check-changed.mjs";
 
 const environment = { ["MAIA_HOME"]: "/tmp/maia-check-home" };
 
@@ -70,13 +70,41 @@ void test("root changes run every check without package filters", () => {
   );
 });
 
-void test("parses the base and dry-run options", () => {
+void test("parses the base, since and dry-run options", () => {
   assert.deepEqual(parseGateArguments([]), { dryRun: false });
   assert.deepEqual(parseGateArguments(["--base", "main", "--dry-run"]), {
     base: "main",
     dryRun: true,
   });
-  [["--base"], ["--fast"], ["--base", "a", "b"]].forEach((arguments_) => {
+  assert.deepEqual(
+    parseGateArguments(["--dry-run", "--since", "abc123", "--base", "main"]),
+    { base: "main", dryRun: true, since: "abc123" },
+  );
+  [
+    ["--base"],
+    ["--fast"],
+    ["--base", "a", "b"],
+    ["--since", "--dry-run"],
+  ].forEach((arguments_) => {
     assert.throws(() => parseGateArguments(arguments_), /Usage/u);
   });
+});
+
+void test("checks what changed since a commit but measures growth from the base", () => {
+  const since = "refs/maia/no-such-commit";
+  const { from, scope, steps } = planChange({
+    base: "origin/main",
+    environment,
+    root: repositoryRoot,
+    since,
+  });
+  assert.equal(from, since);
+  assert.match(
+    scope.reason,
+    /^no merge base between refs\/maia\/no-such-commit /u,
+  );
+  assert.deepEqual(steps.at(-1)?.arguments.slice(-2), [
+    "--base",
+    "origin/main",
+  ]);
 });

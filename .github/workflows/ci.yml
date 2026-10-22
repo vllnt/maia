@@ -18,8 +18,8 @@ env:
   DO_NOT_TRACK: "1"
   TURBO_TELEMETRY_DISABLED: "1"
 
-# Every job runs only the work a change can affect, decided once by
-# scripts/quality/change-scope.mjs in the quality job. A pull request diffs its
+# Every job but the growth budget runs only the work a change can affect,
+# decided once by scripts/quality/change-scope.mjs in the quality job. A pull request diffs its
 # merge commit against the base parent. A push to main diffs against the
 # newest commit whose CI run passed, so a cancelled or failed run's changes
 # stay in scope; without such a commit in the last 100, it runs everything.
@@ -78,18 +78,6 @@ jobs:
         env:
           MAIA_CHANGE_BASE: ${{ steps.base.outputs.base }}
         run: pnpm check:quality
-      - name: Check the growth budget
-        # Each change on its own: a pull request against its merge commit's
-        # base parent, a push against the commit before it. A new branch, or a
-        # force push whose previous commit this checkout lacks, has none.
-        env:
-          GROWTH_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
-        run: |
-          if git cat-file -e "$GROWTH_BASE^{commit}" 2>/dev/null; then
-            node scripts/quality/growth.mjs --base "$GROWTH_BASE"
-          else
-            echo "::notice::No commit $GROWTH_BASE to measure growth against; skipped."
-          fi
       - name: Decide which jobs run
         id: scope
         env:
@@ -99,6 +87,37 @@ jobs:
           node scripts/quality/change-scope.mjs --include @maiaos/node --github-output node plan
           node scripts/quality/change-scope.mjs --include @maiaos/client --github-output client plan
           node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path .github/workflows/ci.yml --github-output native plan
+
+  growth:
+    name: Growth budget
+    # Each change on its own: a pull request against its merge commit's base
+    # parent, a push against the commit before it. A new branch, or a force
+    # push whose previous commit this checkout lacks, has none. Its own job,
+    # so an overrun leaves the tests and the other jobs reporting. The full
+    # history (a few megabytes) keeps a pull request far behind main from
+    # reading old commits' acceptances across a shallow boundary.
+    runs-on: linux-4vcpu
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+      - name: Check the growth budget
+        env:
+          GROWTH_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          if git cat-file -e "$GROWTH_BASE^{commit}" 2>/dev/null; then
+            node scripts/quality/growth.mjs --base "$GROWTH_BASE"
+          else
+            echo "::notice::No commit $GROWTH_BASE to measure growth against; skipped."
+          fi
 
   test:
     name: Package tests (${{ matrix.shard }})

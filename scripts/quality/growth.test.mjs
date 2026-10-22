@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 
 import {
+  commitVerbatim,
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
@@ -104,7 +105,7 @@ const fixtureRepository = (context) => {
   return { git, root };
 };
 
-void test("measures the commits since their merge base, not uncommitted work, and reads their trailers", (context) => {
+void test("measures the commits since their merge base, not uncommitted work, and reads acceptances a squash merge moved", (context) => {
   const { git, root } = fixtureRepository(context);
   writeLines(root, "src/old.ts", 50);
   git(["add", "--all"]);
@@ -118,12 +119,16 @@ void test("measures the commits since their merge base, not uncommitted work, an
     "commit",
     "--quiet",
     "--message",
-    "feat: replace old\n\nGrowth-Accepted: kept small on purpose",
+    "feat(growth): replace old (#1)\n\n* feat: replace old\n\nGrowth-Accepted: kept small on purpose\n\n* docs: a later commit\n\nA wrapped sentence whose next line starts with\nGrowth-Accepted: reads as prose.",
   ]);
+  commitVerbatim(
+    root,
+    "fix: one commit (#2)\n\nGrowth-Accepted: no final newline",
+  );
   writeLines(root, "src/draft.ts", 500);
   writeLines(root, "src/new.ts", 90);
   assert.deepEqual(changeGrowth(root, "base"), {
-    accepted: ["kept small on purpose"],
+    accepted: ["no final newline", "kept small on purpose"],
     added: 30,
     deleted: 50,
     net: -20,

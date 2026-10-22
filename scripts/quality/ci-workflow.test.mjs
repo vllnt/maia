@@ -30,6 +30,7 @@ const pushBase = "${{ needs.quality.outputs.base }}";
 /** Every CI job, in workflow order. */
 const workflowJobs = [
   "quality",
+  "growth",
   "test",
   "test-node",
   "client-e2e",
@@ -210,6 +211,31 @@ void test("every job that runs change-scope fetches history back to the base", (
     rootManifest.scripts["check:quality"] ?? "",
     /^pnpm check:static && node scripts\/quality\/change-scope\.mjs turbo run lint typecheck build /u,
   );
+});
+
+void test("checks the growth budget in a job no other job waits on", () => {
+  const growth = workflowJob("growth");
+  assert.equal(growth.needs, undefined);
+  assert.equal(growth.if, undefined);
+  assert.equal(
+    requireRecord(workflowStep(growth, "Check out source").with)["fetch-depth"],
+    0,
+  );
+  const step = workflowStep(growth, "Check the growth budget");
+  assert.deepEqual(step.env, {
+    ["GROWTH_BASE"]:
+      "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}",
+  });
+  assert.match(
+    String(step.run),
+    /node scripts\/quality\/growth\.mjs --base "\$GROWTH_BASE"/u,
+  );
+  workflowJobs.forEach((name) => {
+    assert.ok(
+      name === "growth" || !jobCommands(name).join("\n").includes("growth.mjs"),
+      name,
+    );
+  });
 });
 
 void test("each gated job starts on exactly the scope output it needs", () => {

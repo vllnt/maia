@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+
+import {
+  initializeFixtureRepository,
+  runIsolatedGit,
+} from "../lib/process.mjs";
 
 import {
   gateNeeded,
   parseRefUpdates,
+  pushedSince,
   pushesCommits,
   unlocatedEnvironment,
 } from "./pre-push.mjs";
@@ -21,6 +30,7 @@ void test("parses the ref updates Git passes on standard input", () => {
         localRef: "refs/heads/main",
         localSha: commit,
         remoteRef: "refs/heads/main",
+        remoteSha: zero,
       },
     ],
   );
@@ -65,5 +75,51 @@ void test("keeps Git's repository locators away from the gate", () => {
       ["PATH"]: "/usr/bin",
     }),
     { ["HOME"]: "/home/user", ["PATH"]: "/usr/bin" },
+  );
+});
+
+/**
+ * A fixture repository with commits `first` and `second` on its branch, and
+ * `other` on a branch from the initial commit.
+ * @param {import("node:test").TestContext} context
+ */
+const pushRepository = (context) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "maia-pre-push-")));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  initializeFixtureRepository(root);
+  const git = (/** @type {ReadonlyArray<string>} */ arguments_) =>
+    runIsolatedGit({ arguments: arguments_, cwd: root }).trim();
+  const commitFile = (/** @type {string} */ name) => {
+    writeFileSync(join(root, name), `${name}\n`);
+    git(["add", name]);
+    git(["commit", "--quiet", "--message", name]);
+    return git(["rev-parse", "HEAD"]);
+  };
+  const initial = commitFile("initial");
+  git(["switch", "--quiet", "--create", "other"]);
+  const other = commitFile("other");
+  git(["switch", "--quiet", "-"]);
+  const first = commitFile("first");
+  return { first, initial, other, root, second: commitFile("second") };
+};
+
+/** One pushed branch, as Git describes it. @param {string} local @param {string} remote */
+const update = (local, remote) => `HEAD ${local} refs/heads/x ${remote}\n`;
+
+void test("narrows the gate to a push that fast-forwards one branch from HEAD", (context) => {
+  const { first, initial, other, root, second } = pushRepository(context);
+  const since = (/** @type {string} */ input) =>
+    pushedSince(parseRefUpdates(input), root);
+  assert.equal(since(update(second, first)), first);
+  assert.equal(since(update(second, zero)), undefined, "a new branch");
+  assert.equal(since(update(second, other)), undefined, "a force push");
+  assert.equal(since(update(first, initial)), undefined, "not HEAD");
+  assert.equal(since(update(second, commit)), undefined, "an unknown commit");
+  assert.equal(
+    since(update(second, first) + `HEAD ${second} refs/heads/y ${first}\n`),
+    undefined,
+    "two branches",
   );
 });

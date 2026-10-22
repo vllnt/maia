@@ -103,6 +103,21 @@ export const initializeFixtureRepository = (root) => {
 };
 
 /**
+ * Commits the index with `message` unchanged, the way GitHub writes a
+ * squash merge: no newline after the last line.
+ * @param {string} root @param {string} message
+ */
+export const commitVerbatim = (root, message) => {
+  const tree = runIsolatedGit({ arguments: ["write-tree"], cwd: root }).trim();
+  const commit = runIsolatedGit({
+    arguments: ["commit-tree", tree, "-p", "HEAD"],
+    cwd: root,
+    input: message,
+  }).trim();
+  runIsolatedGit({ arguments: ["update-ref", "HEAD", commit], cwd: root });
+};
+
+/**
  * Git hooks export repository locators such as GIT_DIR; dropping them makes
  * Git act on the repository at `cwd` while keeping the user's Git
  * configuration.

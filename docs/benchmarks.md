@@ -259,7 +259,10 @@ Metrics-Accepted: cli.standalone.bytes The MCP server loads on demand (S4c)
 Metrics-Accepted: dependencies.production[@maiaos/cli] Approved in the decision log
 ```
 
-A key without `[subject]` accepts every subject of that metric. The next run
+A key without `[subject]` accepts every subject of that metric. The trailer
+counts in any paragraph of a commit message that holds nothing but
+`Key: value` lines, so a squash merge keeps it; a wrapped reason continues on
+an indented line. The next run
 compares with the last passing baseline, sees the trailer in the range and
 passes; the baseline then moves. Accepting a warning is optional. Thresholds
 change only in a reviewed catalog commit.

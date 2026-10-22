@@ -3525,7 +3525,11 @@ PATH` until a person installed one by hand. Shipping it in the release
   a push to main (the failure would land after the merge).
 - **Consequences:** a push that changes the Node runs its tests, about 2
   minutes on a 12-core laptop; `--no-verify` or `MAIA_SKIP_HOOKS=1` skips
-  once. The thresholds change only in a reviewed commit.
+  once. A follow-up push to a branch the remote already has checks only what
+  changed since the remote's commit, trusting that commit passed the gate on
+  its own push; CI still checks the whole change, and catches what a commit
+  pushed with `--no-verify` or from another clone breaks. The thresholds change only in a reviewed
+  commit.
 - **Links:** [development](./development.md#growth-budget), [D-125](#d-125).
 
 <a id="d-131"></a>
@@ -3538,10 +3542,13 @@ PATH` until a person installed one by hand. Shipping it in the release
   which each change reverts in one step.
 - **Rejected:** rebase merges (every branch commit lands on `main`); merge
   commits.
-- **Consequences:** a trailer reaches `main` only in the squash message's last
-  paragraph. GitHub's default squash message lists the branch's commit
-  messages, so a `Growth-Accepted` or `Metrics-Accepted` trailer goes in the
-  branch's last commit, or into the message at merge time. The owner's direct
-  commits to `main` (D-125) are unaffected.
+- **Consequences:** GitHub's default squash message stacks the branch's
+  commit messages, which leaves a trailer of any commit but the last
+  mid-message, where Git's trailer parser misses it. The growth budget and
+  the metrics check read `Growth-Accepted:` and `Metrics-Accepted:` trailers
+  in every paragraph of a commit message that holds nothing but `Key: value`
+  lines and their indented continuations, so the default message keeps them
+  and a key that starts a line of prose counts for nothing. The
+  owner's direct commits to `main` (D-125) are unaffected.
 - **Links:** [development](./development.md#from-change-to-main),
   [D-130](#d-130), [D-125](#d-125).

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
+  commitVerbatim,
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../../lib/process.mjs";
@@ -65,4 +66,32 @@ void test("reads the trailers of the commits after the base", (context) => {
     [["cli.standalone.bytes", "The hold command (S20)"]],
   );
   assert.deepEqual([...readAcceptances(root, "f".repeat(40))], []);
+});
+
+void test("reads the trailer paragraphs a squash merge moved into the message body", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-squash-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  initializeFixtureRepository(root);
+  const base = commit(root, ["chore: base"]);
+  commit(root, [
+    "feat(cli): squashed pull request (#1)",
+    "* feat(cli): grow the bundle",
+    "Metrics-Accepted: cli.standalone.bytes The hold command (S20)\nMetrics-Accepted: client.web.js.bytes A reason that wraps\n  onto a second line",
+    "* docs: a later commit",
+    "Quoting Metrics-Accepted: client.css.bytes mid-line accepts nothing,\nMetrics-Accepted: site.html.bytes nor at the start of a prose line.",
+  ]);
+  commitVerbatim(
+    root,
+    "fix(cli): one commit (#2)\n\nMetrics-Accepted: cli.startup.ms No final newline",
+  );
+  assert.deepEqual(
+    [...readAcceptances(root, base)],
+    [
+      ["cli.startup.ms", "No final newline"],
+      ["cli.standalone.bytes", "The hold command (S20)"],
+      ["client.web.js.bytes", "A reason that wraps onto a second line"],
+    ],
+  );
 });

@@ -40,7 +40,8 @@ import {
 const prettierPattern =
   /\.(?:cjs|cts|js|json|jsonc|md|mjs|mts|ts|tsx|txt|ya?ml)$/u;
 const maximumFormatPaths = 400;
-const usage = "Usage: pnpm check:changed [--base <ref>] [--dry-run]";
+const usage =
+  "Usage: pnpm check:changed [--base <ref>] [--since <ref>] [--dry-run]";
 
 /** @param {string} root @param {string} name */
 const binary = (root, name) => join(root, "node_modules", ".bin", name);
@@ -49,19 +50,33 @@ const binary = (root, name) => join(root, "node_modules", ".bin", name);
 export const isFormatCheckedPath = (path) =>
   path !== "pnpm-lock.yaml" && prettierPattern.test(path);
 
+/** @typedef {Readonly<{ base?: string; dryRun: boolean; since?: string }>} GateOptions */
+
+/** @type {GateOptions} */
+const defaultGateOptions = { dryRun: false };
+
 /**
+ * `--base` is the change's base; `--since` narrows the checks to what
+ * changed after a later commit, while the growth budget still measures the
+ * whole change.
  * @param {ReadonlyArray<string>} arguments_
- * @returns {Readonly<{ base?: string; dryRun: boolean }>}
+ * @param {GateOptions} [parsed]
+ * @returns {GateOptions}
  */
-export const parseGateArguments = (arguments_) => {
-  const dryRun = arguments_.includes("--dry-run");
-  const rest = arguments_.filter((argument) => argument !== "--dry-run");
-  const [option, value, ...extra] = rest;
-  if (option === undefined) return { dryRun };
-  if (option === "--base" && value !== undefined && extra.length === 0) {
-    return { base: value, dryRun };
+export const parseGateArguments = (arguments_, parsed = defaultGateOptions) => {
+  const [option, value, ...rest] = arguments_;
+  if (option === undefined) return parsed;
+  if (option === "--dry-run") {
+    return parseGateArguments(arguments_.slice(1), { ...parsed, dryRun: true });
   }
-  throw new Error(`Unknown arguments: ${rest.join(" ")}\n${usage}`);
+  if (
+    (option === "--base" || option === "--since") &&
+    value !== undefined &&
+    !value.startsWith("-")
+  ) {
+    return parseGateArguments(rest, { ...parsed, [option.slice(2)]: value });
+  }
+  throw new Error(`Unknown arguments: ${arguments_.join(" ")}\n${usage}`);
 };
 
 /** The remote main when this clone has one, else the local main. @param {string} root */
@@ -228,20 +243,36 @@ const runSteps = (steps, root) => {
   return 1;
 };
 
-/** @param {Readonly<{ base: string; dryRun: boolean; root: string }>} input */
-export const runGate = ({ base, dryRun, root }) => {
-  const { paths, scope } = changesSince(root, base);
-  console.info(`Fast gate against ${base}: ${describeScope(scope)}`);
+/** @typedef {Readonly<{ base: string; root: string; since?: string }>} Change */
+
+/**
+ * The checks for what changed since `since`, or since the base without it;
+ * the growth budget measures the whole change from the base either way.
+ * @param {Change & Readonly<{ environment: Readonly<NodeJS.ProcessEnv> }>} input
+ */
+export const planChange = ({ base, environment, root, since }) => {
+  const from = since ?? base;
+  const { paths, scope } = changesSince(root, from);
+  const steps = planGate({
+    base,
+    changedPaths: paths,
+    environment,
+    root,
+    scope,
+  });
+  return { from, scope, steps };
+};
+
+/** @param {Change & Readonly<{ dryRun: boolean }>} input */
+export const runGate = ({ dryRun, ...change }) => {
   const home = mkdtempSync(join(tmpdir(), "maia-check-home-"));
   try {
-    const steps = planGate({
-      base,
-      changedPaths: paths,
+    const { from, scope, steps } = planChange({
+      ...change,
       environment: packageEnvironment(home),
-      root,
-      scope,
     });
-    if (!dryRun) return runSteps(steps, root);
+    console.info(`Fast gate against ${from}: ${describeScope(scope)}`);
+    if (!dryRun) return runSteps(steps, change.root);
     steps.forEach((step) => {
       console.info(`- ${step.name}`);
     });
@@ -258,6 +289,7 @@ if (isDirectRun(import.meta.url)) {
       base: options.base ?? defaultBase(repositoryRoot),
       dryRun: options.dryRun,
       root: repositoryRoot,
+      ...(options.since === undefined ? {} : { since: options.since }),
     });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
