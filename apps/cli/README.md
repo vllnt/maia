@@ -22,9 +22,8 @@ pnpm maia help        # or run this checkout's CLI without installing
 ```
 
 Each call runs the checkout around your working directory, so a dev worktree
-runs its own build against its own Node. `@maiaos/cli@canary` is published on
-npm for installation testing only; npm's automatic `latest` tag also points at
-a canary build.
+runs its own build against its own Node. Pre-release builds:
+`@maiaos/cli@nightly` and `@maiaos/cli@canary`; no stable release exists.
 
 ## Example
 

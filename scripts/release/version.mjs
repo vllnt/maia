@@ -1,18 +1,18 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import process from "node:process";
-import { parseArgs } from "node:util";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runChecked } from "../lib/process.mjs";
 
 /**
  * One version for every public package, and the channel it ships on. The
  * repository holds the base version in `version.txt`; CI derives pre-release
- * versions from it and never commits them. See docs/release.md.
+ * versions from it and never commits them. Maia publishes canary and nightly
+ * builds; stable and next stay blocked until the owner lifts it (D-132), so
+ * nothing here produces their versions. See docs/release.md.
  */
 
 /** @typedef {"canary" | "next" | "nightly" | "stable"} ReleaseChannel */
+/** @typedef {"canary" | "nightly"} PublishedChannel */
 /** @typedef {"major" | "minor" | "none" | "patch"} ReleaseBump */
 /**
  * @typedef {{ major: number; minor: number; patch: number;
@@ -22,14 +22,6 @@ import { runChecked } from "../lib/process.mjs";
 const versionPattern =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u;
 const numericIdentifier = /^(?:0|[1-9]\d*)$/u;
-
-/** @type {Readonly<Record<ReleaseChannel, string>>} */
-const distributionTagByChannel = Object.freeze({
-  canary: "canary",
-  next: "next",
-  nightly: "nightly",
-  stable: "latest",
-});
 
 /** @param {string} text @returns {ParsedVersion} */
 export const parseVersion = (text) => {
@@ -142,8 +134,8 @@ export const applyBump = (base, bump) => {
 /**
  * A pre-release of the upcoming base version, so it sorts after every
  * release before it and before the stable release it leads to.
- * @param {{ base: string; channel: Exclude<ReleaseChannel, "stable">;
- * date: string; sequence: number }} input `date` is YYYYMMDD
+ * @param {{ base: string; channel: PublishedChannel; date: string;
+ * sequence: number }} input `date` is YYYYMMDD
  */
 export const prereleaseVersion = ({ base, channel, date, sequence }) => {
   if (!Number.isSafeInteger(sequence) || sequence < 1) {
@@ -153,11 +145,43 @@ export const prereleaseVersion = ({ base, channel, date, sequence }) => {
     throw new TypeError("The nightly date must be YYYYMMDD.");
   }
   const parsed = parseVersion(base);
+  if (parsed.prerelease.length > 0) {
+    throw new TypeError(`The base version ${base} must not be a pre-release.`);
+  }
   const prerelease =
     channel === "nightly"
       ? ["nightly", String(Number(date)), String(sequence)]
-      : [channel === "next" ? "rc" : "canary", String(sequence)];
+      : ["canary", String(sequence)];
   return formatVersion({ ...parsed, prerelease });
+};
+
+/**
+ * The channel of a version Maia may publish, which is also its npm dist-tag;
+ * any other version throws. This is the stable block every publishing path
+ * shares: a stable or next version, or a pre-release of another shape, never
+ * passes.
+ * @param {string} version
+ * @returns {PublishedChannel}
+ */
+export const publishedChannelOf = (version) => {
+  const channel = channelOf(version);
+  if (channel !== "canary" && channel !== "nightly") {
+    throw new TypeError(
+      `Maia publishes canary and nightly versions only, not ${version}: stable and next stay blocked until the owner lifts it (D-132).`,
+    );
+  }
+  const { major, minor, patch, prerelease } = parseVersion(version);
+  const [, first = "", second = ""] = prerelease;
+  const expected = prereleaseVersion({
+    base: `${String(major)}.${String(minor)}.${String(patch)}`,
+    channel,
+    date: first,
+    sequence: Number(channel === "nightly" ? second : first),
+  });
+  if (expected !== version) {
+    throw new TypeError(`${version} is not a ${channel} version Maia builds.`);
+  }
+  return channel;
 };
 
 /** @param {string} root */
@@ -179,6 +203,13 @@ const isStableTag = (tag) => {
   return tag.startsWith("v") && match !== null && match[4] === undefined;
 };
 
+/** @param {string} root versions of the `v*` tags */
+const taggedVersions = (root) =>
+  git(root, ["tag", "--list", "v*"])
+    .split("\n")
+    .filter((tag) => tag.startsWith("v"))
+    .map((tag) => tag.slice(1));
+
 /**
  * Commit messages since the last stable tag (all history if none).
  * @param {string} root
@@ -196,90 +227,47 @@ const commitsSinceLastStable = (root) => {
 };
 
 /**
- * The next free sequence for a pre-release prefix such as `0.2.0-nightly.20261001`.
- * @param {string} root @param {string} prefix
+ * The next free sequence after a pre-release prefix such as
+ * `0.2.0-nightly.20261001`, counting each version already tagged or
+ * published.
+ * @param {string} prefix @param {ReadonlyArray<string>} versions
  */
-const nextSequence = (root, prefix) =>
-  git(root, ["tag", "--list", `v${prefix}.*`])
-    .split("\n")
-    .map((tag) => Number(tag.slice(prefix.length + 2)))
+const nextSequence = (prefix, versions) =>
+  versions
+    .filter((version) => version.startsWith(`${prefix}.`))
+    .map((version) => Number(version.slice(prefix.length + 1)))
     .filter((sequence) => Number.isSafeInteger(sequence))
     .reduce((highest, sequence) => Math.max(highest, sequence), 0) + 1;
 
 /**
- * @param {{ channel: ReleaseChannel; date: string; root: string;
- * sequence?: number }} input
+ * The version the next build of a channel publishes, after every version of
+ * that prefix already tagged in Git or `published` to npm. Asking for stable
+ * or next throws (D-132).
+ * @param {{ channel: ReleaseChannel; date: string;
+ * published?: ReadonlyArray<string>; root: string }} input
+ * @returns {{ channel: PublishedChannel; version: string }}
  */
-export const resolveRelease = ({ channel, date, root, sequence }) => {
+export const resolveRelease = ({ channel, date, published = [], root }) => {
+  if (channel !== "canary" && channel !== "nightly") {
+    throw new TypeError(
+      `Maia publishes canary and nightly builds only, not ${channel}: stable and next stay blocked until the owner lifts it (D-132).`,
+    );
+  }
   const upcoming = upcomingVersion(
     readBaseVersion(root),
     commitsSinceLastStable(root),
   );
-  if (channel === "stable") {
-    return {
-      channel,
-      distTag: distributionTagByChannel.stable,
-      version: upcoming,
-    };
-  }
-  const kind = channel === "next" ? "rc" : channel;
   const prefix =
     channel === "nightly"
       ? `${upcoming}-nightly.${String(Number(date))}`
-      : `${upcoming}-${kind}`;
+      : `${upcoming}-canary`;
   return {
     channel,
-    distTag: distributionTagByChannel[channel],
     version: prereleaseVersion({
       base: upcoming,
       channel,
       date,
-      sequence: sequence ?? nextSequence(root, prefix),
+      sequence: nextSequence(prefix, [...taggedVersions(root), ...published]),
     }),
   };
 };
-
-/** @param {string} value @returns {ReleaseChannel} */
-const requireChannel = (value) => {
-  if (
-    value !== "canary" &&
-    value !== "next" &&
-    value !== "nightly" &&
-    value !== "stable"
-  ) {
-    throw new TypeError(`Unknown channel: ${value}`);
-  }
-  return value;
-};
-
-const runResolve = () => {
-  const { values } = parseArgs({
-    options: {
-      channel: { type: "string" },
-      date: { type: "string" },
-      root: { type: "string" },
-      sequence: { type: "string" },
-    },
-  });
-  const release = resolveRelease({
-    channel: requireChannel(values.channel ?? "canary"),
-    date:
-      values.date ?? new Date().toISOString().slice(0, 10).replaceAll("-", ""),
-    root: values.root ?? repositoryRoot,
-    ...(values.sequence === undefined
-      ? {}
-      : { sequence: Number(values.sequence) }),
-  });
-  process.stdout.write(`${JSON.stringify(release)}\n`);
-};
-
-if (isDirectRun(import.meta.url)) {
-  try {
-    runResolve();
-  } catch (error) {
-    process.stderr.write(
-      `${error instanceof Error ? error.message : String(error)}\n`,
-    );
-    process.exitCode = 1;
-  }
-}

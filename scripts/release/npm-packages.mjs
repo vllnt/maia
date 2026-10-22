@@ -15,38 +15,43 @@ import { gunzipSync } from "node:zlib";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
+import { publishedChannelOf } from "./version.mjs";
+
 /**
  * @typedef {Record<string, unknown>} JsonObject
  * @typedef {Readonly<{ directory: string; id: string }>} PublicNpmPackage
- * @typedef {Readonly<Record<string, string | undefined>>} CanaryEnvironment
  * @typedef {Readonly<{ body?: import("node:buffer").Buffer; mode: number; path: string; size: number; type: "directory" | "file" }>} TarEntry
  * @typedef {{ entries: TarEntry[]; entryByPath: Map<string, TarEntry>; label: string; nextPath: string | undefined; offset: number; rawEntries: number; tar: import("node:buffer").Buffer; terminated: boolean }} TarState
  * @typedef {Readonly<{ body: import("node:buffer").Buffer; header: import("node:buffer").Buffer; headerPath: string; paddedEnd: number; size: number; type: string }>} RawTarEntry
  */
 
-export const CANARY_BASE_VERSION = "0.1.0";
-export const STABLE_NPM_VERSION = "0.1.0";
 export const REQUIRED_NODE_VERSION = "24.22.1";
 export const REQUIRED_PNPM_VERSION = "11.20.0";
 
-/** @type {ReadonlyArray<PublicNpmPackage>} */
-export const PUBLIC_NPM_PACKAGES = Object.freeze([
-  Object.freeze({ directory: "packages/local-ipc", id: "@maiaos/local-ipc" }),
+/**
+ * The public npm packages at one shared version, in publishing order: each
+ * after the packages it depends on.
+ * @type {ReadonlyArray<PublicNpmPackage>}
+ */
+export const RELEASE_PACKAGES = Object.freeze([
   Object.freeze({ directory: "packages/protocol", id: "@maiaos/protocol" }),
   Object.freeze({ directory: "packages/sdk", id: "@maiaos/sdk" }),
+  Object.freeze({ directory: "packages/agent", id: "@maiaos/agent" }),
   Object.freeze({ directory: "services/node", id: "@maiaos/node" }),
   Object.freeze({ directory: "apps/cli", id: "@maiaos/cli" }),
 ]);
-const agentNpmPackage = Object.freeze({
-  directory: "packages/agent",
-  id: "@maiaos/agent",
-});
-export const CANARY_PACKAGES = Object.freeze(
-  PUBLIC_NPM_PACKAGES.flatMap((entry) => {
-    if (entry.id === "@maiaos/local-ipc") return [];
-    return entry.id === "@maiaos/node" ? [agentNpmPackage, entry] : [entry];
-  }),
-);
+
+const ambientCredential =
+  /^(?:NPM_TOKEN|NODE_AUTH_TOKEN|npm_config_.*(?:auth|authtoken|otp|password|token))$/iu;
+
+/**
+ * Names of environment variables that hand npm a credential: publishing
+ * refuses them so OIDC stays the way in, and an install check drops them so
+ * it installs as a user does.
+ * @param {Readonly<NodeJS.ProcessEnv>} environment
+ */
+export const ambientCredentials = (environment) =>
+  Object.keys(environment).filter((name) => ambientCredential.test(name));
 
 const dependencyFields = Object.freeze([
   "dependencies",
@@ -71,8 +76,6 @@ const lifecycleScripts = new Set([
   "prepare",
   "publish",
 ]);
-const canaryVersionPattern =
-  /^0\.1\.0-canary\.(?:[1-9][0-9]*|[0-9a-f]{7}\.(?:manual|[1-9][0-9]*)\.[1-9][0-9]*)$/u;
 const sourceVersionPattern = /^0\.0\.0$/u;
 const unsafeDependencyPattern = /^(?:file|link|workspace):/u;
 const maximumManifestBytes = 64 * 1024;
@@ -80,9 +83,7 @@ const maximumMarkdownBytes = 256 * 1024;
 const maximumTarballBytes = 256 * 1024 * 1024;
 const maximumTarEntries = 4096;
 const maximumUncompressedTarBytes = 256 * 1024 * 1024;
-const packageIds = new Set(
-  [...PUBLIC_NPM_PACKAGES, ...CANARY_PACKAGES].map(({ id }) => id),
-);
+const packageIds = new Set(RELEASE_PACKAGES.map(({ id }) => id));
 const sensitiveMarkdownPatterns = Object.freeze([
   Object.freeze({
     label: "an absolute user-home path",
@@ -255,25 +256,6 @@ const assertNoLifecycleScripts = (manifest, label) => {
   });
 };
 
-/** @param {CanaryEnvironment} environment */
-export const canaryVersionFromEnvironment = (environment) => {
-  const sha = environment.MAIA_NPM_CANARY_SOURCE_SHA ?? environment.GITHUB_SHA;
-  const runNumber = environment.GITHUB_RUN_NUMBER;
-  const runAttempt = environment.GITHUB_RUN_ATTEMPT;
-  if (typeof sha !== "string" || !/^[0-9a-f]{40}$/u.test(sha)) {
-    throw new TypeError(
-      "The canary source SHA must be a full lowercase Git commit SHA.",
-    );
-  }
-  if (typeof runNumber !== "string" || !/^[1-9][0-9]*$/u.test(runNumber)) {
-    throw new TypeError("GITHUB_RUN_NUMBER must be a positive integer.");
-  }
-  if (typeof runAttempt !== "string" || !/^[1-9][0-9]*$/u.test(runAttempt)) {
-    throw new TypeError("GITHUB_RUN_ATTEMPT must be a positive integer.");
-  }
-  return `${CANARY_BASE_VERSION}-canary.${sha.slice(0, 7)}.${runNumber}.${runAttempt}`;
-};
-
 /** @param {JsonObject} rootManifest */
 const assertRootManifest = (rootManifest) => {
   if (
@@ -298,11 +280,16 @@ const planNpmPackage = ({ entry, root, version }) => {
   return { ...entry, manifest, manifestPath, sourceVersion, version };
 };
 
-/** @param {{ packages: ReadonlyArray<PublicNpmPackage>; root: string; version: string }} input */
-const prepareExactNpmPackages = ({ packages, root, version }) => {
+/**
+ * Sets every public package to the release version and pins its Maia
+ * dependencies to it. A version Maia does not publish throws first (D-132).
+ * @param {{ root: string; version: string }} input
+ */
+export const prepareNpmPackages = ({ root, version }) => {
+  publishedChannelOf(version);
   const absoluteRoot = resolve(root);
   assertRootManifest(readJsonObject(join(absoluteRoot, "package.json")));
-  const planned = packages.map((entry) =>
+  const planned = RELEASE_PACKAGES.map((entry) =>
     planNpmPackage({ entry, root: absoluteRoot, version }),
   );
   if (new Set(planned.map(({ sourceVersion }) => sourceVersion)).size !== 1) {
@@ -316,41 +303,6 @@ const prepareExactNpmPackages = ({ packages, root, version }) => {
       Object.freeze({ directory, id, version }),
     ),
   );
-};
-
-/** @param {{ root: string; version: string }} input */
-export const prepareNpmPackages = ({ root, version }) => {
-  if (!canaryVersionPattern.test(version)) {
-    throw new TypeError(`Invalid Maia npm canary version: ${version}`);
-  }
-  return prepareExactNpmPackages({
-    packages: CANARY_PACKAGES,
-    root,
-    version,
-  });
-};
-
-/** @param {{ root: string; version?: string }} input */
-export const prepareStableNpmPackages = ({
-  root,
-  version = STABLE_NPM_VERSION,
-}) => {
-  if (version !== STABLE_NPM_VERSION) {
-    throw new TypeError(`Invalid Maia stable npm version: ${version}`);
-  }
-  return prepareExactNpmPackages({
-    packages: PUBLIC_NPM_PACKAGES,
-    root,
-    version,
-  });
-};
-
-/** @param {{ root: string; version: string }} input */
-export const prepareCanaryPackages = ({ root, version }) => {
-  if (!canaryVersionPattern.test(version)) {
-    throw new TypeError(`Invalid Maia canary version: ${version}`);
-  }
-  return prepareNpmPackages({ root, version });
 };
 
 /** @param {string} tarballPath */
@@ -998,34 +950,8 @@ const assertPackedTarget = ({ binTargets, byPath, tarballName, target }) => {
   }
 };
 
-/** @param {{ directory: string; packages: ReadonlyArray<PublicNpmPackage>; version: string }} input */
-const verifyExactNpmTarballs = ({ directory, packages, version }) => {
-  const absoluteDirectory = resolve(directory);
-  const observed = readdirSync(absoluteDirectory)
-    .filter((name) => name.endsWith(".tgz"))
-    .toSorted();
-  if (observed.length !== packages.length) {
-    throw new Error(`Expected ${String(packages.length)} npm tarballs.`);
-  }
-  return Object.freeze(
-    packages.map(({ id }) =>
-      verifyExactNpmTarball({
-        absoluteDirectory,
-        id,
-        observed,
-        version,
-      }),
-    ),
-  );
-};
-
 /** @param {{ absoluteDirectory: string; id: string; observed: readonly string[]; version: string }} input */
-const verifyExactNpmTarball = ({
-  absoluteDirectory,
-  id,
-  observed,
-  version,
-}) => {
+const verifyNpmTarball = ({ absoluteDirectory, id, observed, version }) => {
   const file = `${id.slice(1).replace("/", "-")}-${version}.tgz`;
   if (!observed.includes(file)) throw new Error(`Missing npm tarball ${file}.`);
   const inspected = inspectNpmTarball(join(absoluteDirectory, file));
@@ -1040,48 +966,38 @@ const verifyExactNpmTarball = ({
   return Object.freeze({ archive, file, id, version });
 };
 
-/** @param {{ directory: string; version: string }} input */
+/**
+ * Checks the packed tarball of every public package at the release version,
+ * in publishing order. A version Maia does not publish throws first (D-132).
+ * @param {{ directory: string; version: string }} input
+ */
 export const verifyNpmTarballs = ({ directory, version }) => {
-  if (!canaryVersionPattern.test(version)) {
-    throw new TypeError(`Invalid Maia npm canary version: ${version}`);
+  publishedChannelOf(version);
+  const absoluteDirectory = resolve(directory);
+  const observed = readdirSync(absoluteDirectory)
+    .filter((name) => name.endsWith(".tgz"))
+    .toSorted();
+  if (observed.length !== RELEASE_PACKAGES.length) {
+    throw new Error(
+      `Expected ${String(RELEASE_PACKAGES.length)} npm tarballs.`,
+    );
   }
-  return verifyExactNpmTarballs({
-    directory,
-    packages: CANARY_PACKAGES,
-    version,
-  });
+  return Object.freeze(
+    RELEASE_PACKAGES.map(({ id }) =>
+      verifyNpmTarball({ absoluteDirectory, id, observed, version }),
+    ),
+  );
 };
 
-/** @param {{ directory: string; version?: string }} input */
-export const verifyStableNpmTarballs = ({
-  directory,
-  version = STABLE_NPM_VERSION,
-}) => {
-  if (version !== STABLE_NPM_VERSION) {
-    throw new TypeError(`Invalid Maia stable npm version: ${version}`);
-  }
-  return verifyExactNpmTarballs({
-    directory,
-    packages: PUBLIC_NPM_PACKAGES,
-    version,
-  });
-};
-
-/** @param {{ directory: string; version: string }} input */
-export const verifyCanaryTarballs = ({ directory, version }) => {
-  if (!canaryVersionPattern.test(version)) {
-    throw new TypeError(`Invalid Maia canary version: ${version}`);
-  }
-  return verifyNpmTarballs({ directory, version });
-};
-
-/** @param {string | undefined} root */
-const runPrepare = (root) => {
+/** @param {string | undefined} root @param {string | undefined} version */
+const runPrepare = (root, version) => {
   if (process.env.GITHUB_ACTIONS !== "true" || process.env.CI !== "true") {
-    throw new Error("Canary manifest preparation is restricted to CI.");
+    throw new Error(
+      "Rewriting the package manifests for a release runs in CI only.",
+    );
   }
-  const version = canaryVersionFromEnvironment(process.env);
-  const packages = prepareCanaryPackages({
+  if (version === undefined) throw new Error("prepare requires --version.");
+  const packages = prepareNpmPackages({
     root: root ?? repositoryRoot,
     version,
   });
@@ -1093,7 +1009,7 @@ const runVerify = (directory, version) => {
   if (directory === undefined || version === undefined) {
     throw new Error("verify requires --directory and --version.");
   }
-  const packages = verifyCanaryTarballs({ directory, version });
+  const packages = verifyNpmTarballs({ directory, version });
   console.log(JSON.stringify({ packages, version }));
 };
 
@@ -1107,7 +1023,7 @@ const runCli = () => {
     },
   });
   if (positionals[0] === "prepare") {
-    runPrepare(values.root);
+    runPrepare(values.root, values.version);
     return;
   }
   if (positionals[0] === "verify") {

@@ -9,9 +9,8 @@ agents rather than forms.
 
 > **Pre-release.** Most of the vision below is planned. "Source candidate" in
 > the [status](#status) table means built and tested in this repository, not
-> release-qualified. Only canary builds are published to
-> npm, and npm's `latest` tag also points at one. Run Maia from a source
-> checkout.
+> release-qualified. npm holds nightly and canary pre-releases, no stable
+> release ([D-132](./docs/decisions.md#d-132)). Run Maia from a source checkout.
 
 ## Vision
 

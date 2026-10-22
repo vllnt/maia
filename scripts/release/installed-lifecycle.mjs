@@ -1,7 +1,14 @@
 import { Buffer } from "node:buffer";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,14 +17,27 @@ import { parseArgs } from "node:util";
 
 import { isDirectRun } from "../dev/environment.mjs";
 
+import {
+  ambientCredentials,
+  RELEASE_PACKAGES,
+  verifyNpmTarballs,
+} from "./npm-packages.mjs";
+
 const deadlineMilliseconds = 15_000;
+const registry = "https://registry.npmjs.org/";
+const installRetries = 6;
+const installRetryMilliseconds = 20_000;
 const maximumOutputBytes = 64 * 1024;
 const unavailableExitCode = 69;
 
 /**
- * This verifier runs after a tokenless npm install on a checkout without its
- * development dependencies. Node primitives own this external artifact
- * lifecycle instead of introducing a second release dependency.
+ * Installs a release the way a user does, into an empty project with no npm
+ * credential and no install scripts, and checks what got installed: every
+ * public package at the release version, and the `maia` it runs. The
+ * lifecycle check then starts the installed Node, reaches it through the
+ * installed CLI and SDK, and stops it. A checkout without its development
+ * dependencies runs this, so Node primitives own it instead of a second
+ * release dependency.
  *
  * @typedef {Readonly<{ code: number | null; signal: NodeJS.Signals | null }>} ProcessExit
  * @typedef {Readonly<{ status: number | null; stderr: string; stdout: string }>} CommandResult
@@ -51,11 +71,11 @@ export const parseLifecycleJson = (value, label) => {
 };
 
 /** @param {string} root @returns {InstalledPaths} */
-export const installedCanaryPaths = (root) => {
+export const installedReleasePaths = (root) => {
   const absoluteRoot = resolve(root);
   if (!isAbsolute(root) || root !== absoluteRoot) {
     throw new TypeError(
-      "The installed canary root must be absolute and normalized.",
+      "The installed release root must be absolute and normalized.",
     );
   }
   const packageRoot = join(root, "node_modules", "@maiaos");
@@ -63,7 +83,7 @@ export const installedCanaryPaths = (root) => {
     cli: join(packageRoot, "cli", "dist", "bin", "maia.mjs"),
     node: join(packageRoot, "node", "dist", "bin", "maia-node.mjs"),
     root,
-    sdk: join(packageRoot, "sdk", "dist", "node.js"),
+    sdk: join(packageRoot, "sdk", "dist", "node", "index.js"),
   });
 };
 
@@ -95,6 +115,134 @@ const runCli = (cli, arguments_, cwd) => {
       stdout: result.stdout,
     })
   );
+};
+
+/**
+ * Checks that every public package installed at `version` and that the
+ * installed `maia` and `maia-node` report it.
+ * @param {string} root @param {string} version
+ */
+export const assertInstalledVersions = (root, version) => {
+  RELEASE_PACKAGES.forEach(({ id }) => {
+    const path = join(root, "node_modules", id, "package.json");
+    const manifest = parseLifecycleJson(readFileSync(path, "utf8"), id);
+    if (manifest.version !== version) {
+      throw new Error(
+        `${id} installed ${String(manifest.version)}, not ${version}.`,
+      );
+    }
+  });
+  const { cli, node } = installedReleasePaths(root);
+  Object.entries({ maia: cli, ["maia-node"]: node }).forEach(([name, bin]) => {
+    const reported = runCli(bin, ["--version"], root);
+    if (reported.status !== 0 || reported.stdout.trim() !== version) {
+      throw new Error(
+        `The installed ${name} reported ${reported.stdout.trim()}, not ${version}.`,
+      );
+    }
+  });
+};
+
+/**
+ * A home with its own registry configuration and no credential, so the
+ * install reads nothing from the machine it runs on.
+ * @param {string} home
+ */
+const isolateHome = (home) => {
+  const runtime = join(home, "runtime");
+  mkdirSync(runtime, { mode: 0o700 });
+  const npmrc = join(home, ".npmrc");
+  writeFileSync(
+    npmrc,
+    `registry=${registry}\nignore-scripts=true\naudit=false\nfund=false\n`,
+    { mode: 0o600 },
+  );
+  [
+    ...ambientCredentials(process.env),
+    ...Object.keys(process.env).filter((name) => /^p?npm_config_/iu.test(name)),
+  ].forEach((name) => {
+    Reflect.deleteProperty(process.env, name);
+  });
+  Object.assign(process.env, {
+    ["HOME"]: home,
+    ["NPM_CONFIG_USERCONFIG"]: npmrc,
+    ["XDG_CACHE_HOME"]: join(home, ".cache"),
+    ["XDG_CONFIG_HOME"]: join(home, ".config"),
+    ["XDG_DATA_HOME"]: join(home, ".local", "share"),
+    ["XDG_RUNTIME_DIR"]: runtime,
+  });
+};
+
+/**
+ * Every public package at the release version, from its packed tarball in
+ * `directory` when there is one: the install-check project depends on these,
+ * and the same map overrides the packages' dependencies on each other, so a
+ * tarball install never asks npm for a version it does not hold yet.
+ * @param {Readonly<{ directory: string | undefined; version: string }>} input
+ * @returns {Record<string, string>}
+ */
+export const releaseDependencies = ({ directory, version }) =>
+  Object.fromEntries(
+    directory === undefined
+      ? RELEASE_PACKAGES.map(({ id }) => [id, version])
+      : verifyNpmTarballs({ directory, version }).map(({ file, id }) => [
+          id,
+          `file:${join(resolve(directory), file)}`,
+        ]),
+  );
+
+/**
+ * A pnpm project that depends on, and overrides, every release package.
+ * @param {string} root @param {Record<string, string>} dependencies
+ */
+export const writeInstallProject = (root, dependencies) => {
+  mkdirSync(root);
+  writeFileSync(
+    join(root, "package.json"),
+    `${JSON.stringify({ dependencies, name: "maia-install-check", private: true, version: "0.0.0" })}\n`,
+  );
+  const overrides = Object.entries(dependencies).map(
+    ([id, spec]) => `  ${JSON.stringify(id)}: ${JSON.stringify(spec)}\n`,
+  );
+  writeFileSync(
+    join(root, "pnpm-workspace.yaml"),
+    `overrides:\n${overrides.join("")}`,
+  );
+};
+
+/**
+ * Runs `pnpm install`, retrying while a fresh release has not reached every
+ * registry mirror yet.
+ * @param {string} root @param {number} retries
+ * @returns {Promise<void>}
+ */
+const pnpmInstall = async (root, retries) => {
+  const result = spawnSync(
+    "pnpm",
+    ["install", "--ignore-scripts", `--registry=${registry}`],
+    { cwd: root, encoding: "utf8", env: process.env, shell: false },
+  );
+  if (result.error !== undefined) throw result.error;
+  if (result.status === 0) return;
+  const failure = `pnpm install failed: ${result.stderr.trim() || result.stdout.trim()}`;
+  if (retries === 0) throw new Error(failure);
+  process.stderr.write(`${failure}\nRetrying, ${String(retries)} left.\n`);
+  await delay(installRetryMilliseconds);
+  await pnpmInstall(root, retries - 1);
+};
+
+/**
+ * Installs the release with pnpm into a new project, from the packed
+ * tarballs in `directory` or else from npm, and returns the project root.
+ * @param {Readonly<{ directory: string | undefined; version: string }>} input
+ */
+const installRelease = async (input) => {
+  const home = mkdtempSync(join(tmpdir(), "maia-install-"));
+  isolateHome(home);
+  const root = join(home, "project");
+  writeInstallProject(root, releaseDependencies(input));
+  await pnpmInstall(root, input.directory === undefined ? installRetries : 0);
+  return root;
 };
 
 /** @param {Promise<unknown>} operation @param {string} label */
@@ -234,8 +382,8 @@ const cleanupInstalledNode = async (running) => {
 };
 
 /** @param {string} root */
-const verifyInstalledCanaryLifecycle = async (root) => {
-  const paths = installedCanaryPaths(root);
+const verifyInstalledLifecycle = async (root) => {
+  const paths = installedReleasePaths(root);
   assertInstalledPaths(paths);
   const running = startInstalledNode(paths);
   try {
@@ -264,11 +412,22 @@ const verifyInstalledCanaryLifecycle = async (root) => {
 const runCliEntry = async () => {
   const { values } = parseArgs({
     allowPositionals: false,
-    options: { root: { type: "string" } },
+    options: {
+      directory: { type: "string" },
+      lifecycle: { type: "boolean" },
+      version: { type: "string" },
+    },
   });
-  if (values.root === undefined) throw new Error("Expected --root.");
+  if (values.version === undefined) throw new Error("Expected --version.");
+  const root = await installRelease({
+    directory: values.directory,
+    version: values.version,
+  });
+  assertInstalledVersions(root, values.version);
+  process.stdout.write(`Installed ${values.version} in ${root}.\n`);
+  if (values.lifecycle !== true) return;
   process.stdout.write(
-    `${JSON.stringify(await verifyInstalledCanaryLifecycle(values.root))}\n`,
+    `${JSON.stringify(await verifyInstalledLifecycle(root))}\n`,
   );
 };
 

@@ -1,16 +1,32 @@
-# This filename is the npm trusted-publisher identity. Keep publication
-# canary-only until a separate stable-release decision updates this workflow.
+# This filename is the npm trusted-publisher identity of every @maiaos
+# package. It publishes canary and nightly builds only: stable and next stay
+# blocked until the owner lifts D-132, and every script it runs refuses them.
 name: Publish
 
 on:
-  push:
-    tags:
-      - v0.1.0
-      - v0.1.0-canary.*
+  # A nightly follows every green CI run of a push to main.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Channel to publish
+        type: choice
+        options: [canary, nightly]
+        default: canary
+      dry-run:
+        description: Build and test the tarballs without publishing
+        type: boolean
+        default: false
 
+# One publish per channel at a time. A run that publishes nothing (a dry
+# run, or a CI run that is not a green push) gets a group of its own, so it
+# never replaces a queued run that publishes.
 concurrency:
   cancel-in-progress: false
-  group: publish-${{ github.ref }}
+  group: publish-${{ (inputs.dry-run || (github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push'))) && github.run_id || inputs.channel || 'nightly' }}
 
 permissions:
   contents: read
@@ -18,62 +34,37 @@ permissions:
 env:
   CI: true
   DO_NOT_TRACK: "1"
+  RELEASE_CHANNEL: ${{ inputs.channel || 'nightly' }}
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
   TURBO_TELEMETRY_DISABLED: "1"
 
 jobs:
-  preflight:
-    name: Verify tagged main release evidence
-    runs-on: linux-2vcpu
-    timeout-minutes: 3
+  plan:
+    name: Plan the release
+    if: >-
+      (github.event_name == 'workflow_dispatch' &&
+      (inputs.channel == 'canary' || vars.NIGHTLY_ENABLED == 'true')) ||
+      (github.event_name == 'workflow_run' &&
+      vars.NIGHTLY_ENABLED == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: linux-4vcpu
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: read
     outputs:
-      channel: ${{ steps.release.outputs.channel }}
-      publish: ${{ steps.release.outputs.publish }}
-      version: ${{ steps.release.outputs.version }}
+      channel: ${{ steps.plan.outputs.channel }}
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
     steps:
-      - name: Check out exact tagged SHA
+      - name: Check out the release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-          ref: ${{ github.sha }}
-          set-safe-directory: false
-      - id: release
-        name: Validate release tag
-        run: node scripts/release/tagged-release-preflight.mjs classify >> "$GITHUB_OUTPUT"
-      - name: Fetch exact canary refs
-        if: ${{ vars.CANARY_ENABLED == 'true' && steps.release.outputs.publish == 'true' }}
-        env:
-          RELEASE_REF: ${{ github.ref }}
-        run: |
-          git fetch --no-tags origin \
-            "+refs/heads/main:refs/remotes/origin/main" \
-            "+$RELEASE_REF:$RELEASE_REF"
-      - name: Verify trusted main CI and releasable closure
-        if: ${{ vars.CANARY_ENABLED == 'true' && steps.release.outputs.publish == 'true' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/release/tagged-release-preflight.mjs verify
-      - name: Report blocked stable channel
-        if: ${{ steps.release.outputs.channel == 'stable-blocked' }}
-        run: echo "Stable v0.1.0 publication is intentionally blocked; no stable release is implemented."
-
-  canary:
-    name: Build exact tagged canary packages
-    needs: preflight
-    if: ${{ vars.CANARY_ENABLED == 'true' && needs.preflight.outputs.publish == 'true' }}
-    runs-on: macos-15
-    timeout-minutes: 15
-    env:
-      MAIA_NPM_CANARY_SOURCE_SHA: ${{ github.sha }}
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
+          ref: ${{ env.RELEASE_SHA }}
           set-safe-directory: false
       - name: Install pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
@@ -88,216 +79,195 @@ jobs:
           node-version-file: .node-version
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Build public package closure
+      - id: plan
+        name: Require green CI and pick the version
         env:
-          MAIA_NPM_CANARY_VERSION: ${{ needs.preflight.outputs.version }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release/release-plan.mjs --channel "$RELEASE_CHANNEL" --sha "$RELEASE_SHA"
+
+  build:
+    name: Build and test the tarballs
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    # The Node package carries the darwin-arm64 process host built here.
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.RELEASE_SHA }}
+          set-safe-directory: false
+      - name: Install pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          run_install: false
+          version: 11.20.0
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          node-version-file: .node-version
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      # The build runs on the untouched workspace, and the bundles embed the
+      # release version from MAIA_RELEASE_VERSION; only then do the manifests
+      # change, since pnpm refuses to run scripts once they leave the lockfile.
+      - name: Build the public packages
+        env:
+          MAIA_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
         run: pnpm --filter @maiaos/node... --filter @maiaos/cli... build
-      - name: Prepare exact canary manifests
-        env:
-          CANARY_VERSION: ${{ needs.preflight.outputs.version }}
+      - name: Set the release version in every manifest
+        run: node scripts/release/npm-packages.mjs prepare --version "$VERSION"
+      - name: Pack and verify the tarballs
         run: |
-          node scripts/release/canary-packages.mjs prepare --mode=canary > "$RUNNER_TEMP/maia-canary.json"
-          PREPARED_VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).version" "$RUNNER_TEMP/maia-canary.json")
-          test "$PREPARED_VERSION" = "$CANARY_VERSION"
-      - name: Pack exact canary tarballs
-        env:
-          CANARY_VERSION: ${{ needs.preflight.outputs.version }}
-        run: |
-          ARTIFACT_DIRECTORY="$GITHUB_WORKSPACE/.artifacts/npm-canary"
-          mkdir -p "$ARTIFACT_DIRECTORY"
-          for DIRECTORY in \
-            packages/protocol \
-            packages/sdk \
-            packages/agent \
-            services/node \
-            apps/cli
+          mkdir -p "$ARTIFACTS"
+          for DIRECTORY in packages/protocol packages/sdk packages/agent services/node apps/cli
           do
-            pnpm --dir "$DIRECTORY" pack --pack-destination "$ARTIFACT_DIRECTORY"
+            pnpm --dir "$DIRECTORY" pack --pack-destination "$ARTIFACTS"
           done
-          node scripts/release/canary-packages.mjs verify \
-            --mode=canary \
-            --directory "$ARTIFACT_DIRECTORY" \
-            --version "$CANARY_VERSION"
-      - name: Upload exact canary tarballs
+          node scripts/release/npm-packages.mjs verify --directory "$ARTIFACTS" --version "$VERSION"
+          (cd "$ARTIFACTS" && shasum -a 256 -- *.tgz > SHA256SUMS)
+      - name: Install the tarballs and run the Node lifecycle
+        run: node scripts/release/installed-lifecycle.mjs --version "$VERSION" --directory "$ARTIFACTS" --lifecycle
+      - name: Upload the tarballs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           if-no-files-found: error
-          include-hidden-files: false
-          name: npm-canary-${{ github.sha }}-${{ github.run_attempt }}
-          path: .artifacts/npm-canary/*.tgz
+          name: npm-${{ needs.plan.outputs.version }}
+          path: .artifacts/npm/
           retention-days: 14
 
   publish:
-    name: Publish canary dist-tag
-    needs:
-      - preflight
-      - canary
-    if: ${{ vars.CANARY_ENABLED == 'true' }}
-    # npm trusted publishing (OIDC) accepts GitHub-hosted runners only.
+    name: Publish to npm
+    needs: [plan, build]
+    if: inputs.dry-run != true
+    # npm trusted publishing (OIDC) accepts GitHub-hosted runners only. This
+    # job runs no third-party code: the release scripts use Node built-ins.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
       id-token: write
+    env:
+      ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      - name: Check out verification source
+      - name: Check out the release scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.sha }}
+          ref: ${{ env.RELEASE_SHA }}
           set-safe-directory: false
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24.22.1
+          node-version-file: .node-version
           package-manager-cache: false
-          registry-url: https://registry.npmjs.org
-      - name: Download exact canary tarballs
+      - name: Install npm with OIDC dist-tag support
+        run: npm install --global npm@11.21.0
+      - name: Download the tarballs
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: npm-canary-${{ github.sha }}-${{ github.run_attempt }}
-          path: .artifacts/npm-canary
-      - name: Reverify downloaded canary tarballs
+          name: npm-${{ needs.plan.outputs.version }}
+          path: .artifacts/npm
+      - name: Check the tarballs against the build's digests
+        working-directory: .artifacts/npm
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Publish on the channel tag
+        run: node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"
+
+  verify:
+    name: Install the release from npm
+    needs: [plan, publish]
+    # No id-token here: the install runs the packages' third-party code.
+    runs-on: linux-4vcpu
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Check out the release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.RELEASE_SHA }}
+          set-safe-directory: false
+      - name: Install pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          run_install: false
+          version: 11.20.0
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install the release from npm and check its versions
+        run: node scripts/release/installed-lifecycle.mjs --version "$VERSION"
+
+  release:
+    name: Tag and record the release
+    needs: [plan, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Download the tarballs
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: npm-${{ needs.plan.outputs.version }}
+          path: .artifacts/npm
+      - name: Create the tag and the GitHub pre-release
         env:
-          CANARY_VERSION: ${{ needs.preflight.outputs.version }}
-        run: >-
-          node scripts/release/canary-packages.mjs verify
-          --mode=canary
-          --directory "$GITHUB_WORKSPACE/.artifacts/npm-canary"
-          --version "$CANARY_VERSION"
-      - name: Publish and verify private-source OIDC canary
-        env:
-          CANARY_VERSION: ${{ needs.preflight.outputs.version }}
-          MAIA_NPM_CANARY_SOURCE_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$MAIA_NPM_CANARY_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$CANARY_VERSION" =~ ^0\.1\.0-canary\.[1-9][0-9]*$ ]]
-          test "$GITHUB_REF" = "refs/tags/v$CANARY_VERSION"
+          case "$VERSION" in
+            *-canary.* | *-nightly.*) ;;
+            *) echo "Refusing to tag $VERSION: stable and next stay blocked (D-132)." >&2; exit 1 ;;
+          esac
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" "$ARTIFACTS"/*.tgz "$ARTIFACTS/SHA256SUMS" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --draft=false --prerelease
+          else
+            gh release create "v$VERSION" "$ARTIFACTS"/*.tgz "$ARTIFACTS/SHA256SUMS" \
+              --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
+              --prerelease --generate-notes --title "v$VERSION"
+          fi
 
-          node -e 'const forbidden = /^(?:NPM_TOKEN|NODE_AUTH_TOKEN|npm_config_(?:.*(?:_auth|authtoken)|otp|password|token))$/iu; const found = Object.keys(process.env).filter((name) => forbidden.test(name)); if (found.length > 0) { console.error(`Ambient npm authentication is forbidden: ${found.join(", ")}`); process.exit(1); }'
-          unset NODE_AUTH_TOKEN NPM_TOKEN
-          ISOLATED_NPM_CONFIG="$RUNNER_TEMP/maia-publish.npmrc"
-          ISOLATED_GLOBAL_CONFIG="$RUNNER_TEMP/maia-publish-global.npmrc"
-          printf 'registry=https://registry.npmjs.org/\nprovenance=false\n' > "$ISOLATED_NPM_CONFIG"
-          : > "$ISOLATED_GLOBAL_CONFIG"
-          chmod 600 "$ISOLATED_NPM_CONFIG" "$ISOLATED_GLOBAL_CONFIG"
-          export NPM_CONFIG_USERCONFIG="$ISOLATED_NPM_CONFIG"
-          export NPM_CONFIG_GLOBALCONFIG="$ISOLATED_GLOBAL_CONFIG"
-          export NPM_CONFIG_REGISTRY="https://registry.npmjs.org/"
-          cd "$RUNNER_TEMP"
-          npm --version
-          node -e 'const [major, minor, patch] = require("node:child_process").execFileSync("npm", ["--version"], { encoding: "utf8" }).trim().split(".").map(Number); if (major !== 11 || minor < 5 || (minor === 5 && patch < 1)) process.exit(1)'
-
-          ARTIFACT_DIRECTORY="$GITHUB_WORKSPACE/.artifacts/npm-canary"
-          shopt -s nullglob
-          TARBALLS=("$ARTIFACT_DIRECTORY"/*.tgz)
-          test "${#TARBALLS[@]}" -eq 5
-          PACKAGES=(
-            maiaos-protocol
-            maiaos-sdk
-            maiaos-agent
-            maiaos-node
-            maiaos-cli
-          )
-          for PACKAGE in "${PACKAGES[@]}"
-          do
-            ID="@maiaos/${PACKAGE#maiaos-}"
-            TARBALL="$ARTIFACT_DIRECTORY/$PACKAGE-$CANARY_VERSION.tgz"
-            test -f "$TARBALL"
-            EXPECTED=$(node -e 'const { createHash } = require("node:crypto"); const { readFileSync } = require("node:fs"); process.stdout.write(`sha512-${createHash("sha512").update(readFileSync(process.argv[1])).digest("base64")}`)' "$TARBALL")
-            LATEST_BEFORE=$(npm view "$ID" dist-tags.latest --json --registry=https://registry.npmjs.org/)
-            if [ -z "$LATEST_BEFORE" ]; then LATEST_BEFORE="__maia_missing_latest__"; fi
-            npm publish "$TARBALL" \
-              --access public \
-              --ignore-scripts \
-              --provenance=false \
-              --registry=https://registry.npmjs.org/ \
-              --tag canary
-
-            OBSERVED=""
-            for ATTEMPT in $(seq 1 61)
-            do
-              REGISTRY_OUTPUT=$(npm view "$ID@$CANARY_VERSION" dist.integrity --json --registry=https://registry.npmjs.org/ 2>/dev/null || true)
-              OBSERVED=$(printf '%s' "$REGISTRY_OUTPUT" | node -e 'let value = ""; process.stdin.on("data", (chunk) => { value += chunk; }).on("end", () => { try { const parsed = JSON.parse(value); if (typeof parsed === "string") process.stdout.write(parsed); } catch {} });')
-              CANARY=$(npm view "$ID" dist-tags.canary --json --registry=https://registry.npmjs.org/ 2>/dev/null || true)
-              if [ "$OBSERVED" = "$EXPECTED" ] && [ "$CANARY" = "\"$CANARY_VERSION\"" ]; then break; fi
-              if [ -n "$OBSERVED" ] && [ "$OBSERVED" != "$EXPECTED" ]; then
-                echo "$ID published with unexpected registry bytes" >&2
-                exit 1
-              fi
-              if [ "$ATTEMPT" -eq 61 ]; then
-                echo "$ID registry integrity or canary tag remained unavailable" >&2
-                exit 1
-              fi
-              sleep 5
-            done
-            LATEST_AFTER=$(npm view "$ID" dist-tags.latest --json --registry=https://registry.npmjs.org/)
-            if [ -z "$LATEST_AFTER" ]; then LATEST_AFTER="__maia_missing_latest__"; fi
-            test "$LATEST_AFTER" = "$LATEST_BEFORE"
-            echo "$ID@$CANARY_VERSION: exact OIDC canary; latest unchanged"
-          done
-      - name: Install exact published canary closure
-        env:
-          CANARY_VERSION: ${{ needs.preflight.outputs.version }}
-        run: |
-          set -euo pipefail
-          [[ "$CANARY_VERSION" =~ ^0\.1\.0-canary\.[1-9][0-9]*$ ]]
-          test "$GITHUB_REF" = "refs/tags/v$CANARY_VERSION"
-          unset NODE_AUTH_TOKEN NPM_TOKEN
-
-          INSTALL_ROOT=$(mktemp -d "$RUNNER_TEMP/maia-canary-install.XXXXXX")
-          trap 'rm -rf "$INSTALL_ROOT"' EXIT
-          mkdir -p "$INSTALL_ROOT/home" "$INSTALL_ROOT/project"
-          printf '{"name":"maia-canary-install-verification","private":true,"version":"0.0.0"}\n' > "$INSTALL_ROOT/project/package.json"
-          printf 'registry=https://registry.npmjs.org/\nignore-scripts=true\naudit=false\nfund=false\n' > "$INSTALL_ROOT/home/.npmrc"
-          chmod 600 "$INSTALL_ROOT/home/.npmrc"
-          export HOME="$INSTALL_ROOT/home"
-          export NPM_CONFIG_USERCONFIG="$INSTALL_ROOT/home/.npmrc"
-          export NPM_CONFIG_REGISTRY="https://registry.npmjs.org/"
-          cd "$INSTALL_ROOT/project"
-
-          npm install \
-            --ignore-scripts \
-            --no-audit \
-            --no-fund \
-            --package-lock=true \
-            --save-exact \
-            "@maiaos/cli@$CANARY_VERSION" \
-            "@maiaos/node@$CANARY_VERSION"
-
-          test "$(./node_modules/.bin/maia --version)" = "$CANARY_VERSION"
-          test "$(./node_modules/.bin/maia-node --version)" = "$CANARY_VERSION"
-          ./node_modules/.bin/maia help --json > help.json
-          node --input-type=module <<'NODE'
-          import { readFileSync } from "node:fs";
-
-          const expectedVersion = process.env.CANARY_VERSION;
-          const packageNames = [
-            "agent",
-            "cli",
-            "node",
-            "protocol",
-            "sdk",
-          ];
-          for (const name of packageNames) {
-            const manifest = JSON.parse(
-              readFileSync(`node_modules/@maiaos/${name}/package.json`, "utf8"),
-            );
-            if (manifest.version !== expectedVersion) {
-              throw new Error(`@maiaos/${name} resolved to ${manifest.version}.`);
-            }
-          }
-          const help = JSON.parse(readFileSync("help.json", "utf8"));
-          if (help?.result?.version !== expectedVersion) {
-            throw new Error("Installed CLI help did not report the exact canary version.");
-          }
-          NODE
-
-          mkdir -p "$INSTALL_ROOT/runtime"
-          chmod 700 "$INSTALL_ROOT/runtime"
-          export XDG_CACHE_HOME="$HOME/.cache"
-          export XDG_CONFIG_HOME="$HOME/.config"
-          export XDG_DATA_HOME="$HOME/.local/share"
-          export XDG_RUNTIME_DIR="$INSTALL_ROOT/runtime"
-          node "$GITHUB_WORKSPACE/scripts/release/installed-canary-lifecycle.mjs" \
-            --root "$INSTALL_ROOT/project"
+  promote:
+    name: Move latest to the nightly
+    needs: [plan, release]
+    # latest only ever names a nightly that installed from npm and has its tag.
+    if: needs.plan.outputs.channel == 'nightly'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Check out the release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.RELEASE_SHA }}
+          set-safe-directory: false
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install npm with OIDC dist-tag support
+        run: npm install --global npm@11.21.0
+      - name: Move latest
+        run: node scripts/release/publish-npm.mjs promote --version "$VERSION"

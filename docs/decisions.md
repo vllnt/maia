@@ -754,7 +754,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 <a id="d-043"></a>
 
-## D-043 Release channels on the 0.1.0 line; publishing paused (2026-10-01) — status: accepted
+## D-043 Release channels on the 0.1.0 line; publishing paused (2026-10-01) — status: accepted, amended by [D-132](#d-132)
 
 - **Decision:** one lockstep version for every public package and the desktop
   app; `version.txt` holds the last stable release and Conventional Commits
@@ -1713,7 +1713,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
     inventory (`session attach` → `session.attach` → `attachSessionEffect`).
   - The one reducer, `reduceSessionAttach`, lives in `@maiaos/sdk`:
     `@maiaos/cli` is a public package and `@maiaos/client-core` is private,
-    and the canary release check (`scripts/release/canary-packages.mjs`)
+    and the release check (`scripts/release/npm-packages.mjs`)
     rejects any unknown `@maiaos/*` dependency of a public package. The
     client-core `session-attach` entry re-exports it unchanged for Desktop and
     mobile. Making client-core public was rejected for now (owner decision,
@@ -3552,3 +3552,30 @@ PATH` until a person installed one by hand. Shipping it in the release
   owner's direct commits to `main` (D-125) are unaffected.
 - **Links:** [development](./development.md#from-change-to-main),
   [D-130](#d-130), [D-125](#d-125).
+
+<a id="d-132"></a>
+
+## D-132 CI publishes canary and nightly builds; stable and next stay blocked (2026-10-23) — status: accepted
+
+- **Decision (owner):** `.github/workflows/publish.yml` publishes through npm
+  trusted publishing (OIDC, no stored token):
+  - **nightly** `0.1.0-nightly.YYYYMMDD.N` after each green CI run of a push
+    to `main` that changed a public package, while `NIGHTLY_ENABLED` is
+    `true`. `latest` follows nightly until a stable release exists.
+  - **canary** `0.1.0-canary.N` on demand from any green branch; it never
+    moves `latest`.
+  - **Stable and next stay blocked** until the owner lifts this decision:
+    `publishedChannelOf` refuses them in every release script.
+  - The tested tarballs are the published bytes, and a nightly moves `latest`
+    only after it installs from npm and gets its tag.
+  - pnpm does every install and registry read; npm runs only in the two OIDC
+    jobs, because pnpm 11 cannot move a dist-tag through OIDC.
+- **Why:** dogfooding needs each merged change installable within minutes,
+  and no stable release yet. Amends [D-043](#d-043).
+- **Rejected:** publishing from a pushed tag (a tag can name a stable
+  version); pointing stable at the newest canary (branch builds would reach
+  every default install).
+- **Consequences:** a repository writer can still publish a canary from a
+  modified branch; a protected environment on the trusted publishers would
+  close that (planned).
+- **Links:** [release](./release.md#publishing-canary-and-nightly).

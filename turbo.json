@@ -78,17 +78,22 @@
     },
     "@maiaos/cli#build": {
       "dependsOn": ["^build"],
-      "env": ["MAIA_NPM_CANARY_VERSION"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/lib/**"],
+      "env": ["MAIA_RELEASE_VERSION"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/lib/**",
+        "$TURBO_ROOT$/scripts/release/version.mjs"
+      ],
       "outputs": ["dist/**"]
     },
     "@maiaos/node#build": {
       "dependsOn": ["^build"],
-      "env": [
-        "MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST",
-        "MAIA_NPM_CANARY_VERSION"
+      "env": ["MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST", "MAIA_RELEASE_VERSION"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/lib/**",
+        "$TURBO_ROOT$/scripts/release/version.mjs"
       ],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/lib/**"],
       "outputs": ["dist/**"]
     },
     "@maiaos/protocol#build": {

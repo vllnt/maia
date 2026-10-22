@@ -574,7 +574,7 @@ void test("rejects a bundled component that collides with the root identity", as
 void test("binds a canary override without relabeling third-party components", async () => {
   const root = makeProject("1.0.0");
   try {
-    const packageVersionOverride = "0.1.0-canary.61321b2.42.1";
+    const packageVersionOverride = "0.1.0-canary.42";
     await buildProject(root, { packageVersionOverride });
     const sbom =
       /** @type {{ components: Array<{ name: string; version: string }>; metadata: { component: { version: string } } }} */ (
@@ -596,10 +596,10 @@ void test("binds a canary override without relabeling third-party components", a
   }
 });
 
-void test("binds an exact manual canary override", async () => {
+void test("binds an exact release version override", async () => {
   const root = makeProject("1.0.0");
   try {
-    const version = "0.1.0-canary.61321b2.manual.1";
+    const version = "0.1.0-nightly.20261023.1";
     await buildProject(root, { packageVersionOverride: version });
     const sbom =
       /** @type {{ metadata: { component: { version: string } } }} */ (
@@ -618,54 +618,39 @@ void test("rejects an unbounded package-version override", async () => {
   try {
     await assert.rejects(
       buildProject(root, { packageVersionOverride: "0.2.0" }),
-      /invalid npm package version/u,
+      /D-132/u,
     );
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
 });
 
-void test("accepts numbered canary versions and rejects other tag forms", () => {
-  assert.equal(
-    npmPackageVersionOverrideFromEnvironment({
-      ["MAIA_NPM_CANARY_VERSION"]: "0.1.0-canary.192",
-    }),
-    "0.1.0-canary.192",
-  );
-  ["0.1.0", "0.1.0-canary.0", "0.1.0-canary.01", "0.2.0-canary.1"].forEach(
-    (version) => {
-      assert.throws(
-        () =>
-          npmPackageVersionOverrideFromEnvironment({
-            ["MAIA_NPM_CANARY_VERSION"]: version,
-          }),
-        /canary package version override is invalid/u,
-      );
-    },
-  );
-});
-
-void test("selects only a canary package-version environment", () => {
-  assert.equal(
-    npmPackageVersionOverrideFromEnvironment({
-      ["MAIA_NPM_CANARY_VERSION"]: "0.1.0-canary.61321b2.42.1",
-    }),
+void test("embeds a canary or nightly release version and nothing else", () => {
+  ["0.1.0-canary.192", "0.1.0-nightly.20261023.1"].forEach((version) => {
+    assert.equal(
+      npmPackageVersionOverrideFromEnvironment({
+        ["MAIA_RELEASE_VERSION"]: version,
+      }),
+      version,
+    );
+  });
+  [
+    "0.1.0",
+    "0.1.0-rc.1",
+    "0.1.0-canary.0",
+    "0.1.0-canary.01",
     "0.1.0-canary.61321b2.42.1",
-  );
-  assert.throws(
-    () =>
-      npmPackageVersionOverrideFromEnvironment({
-        ["MAIA_NPM_RELEASE_VERSION"]: "0.1.0",
-      }),
-    /Stable npm package version overrides are disabled/u,
-  );
-  assert.throws(
-    () =>
-      npmPackageVersionOverrideFromEnvironment({
-        ["MAIA_NPM_CANARY_VERSION"]: "0.1.0",
-      }),
-    /invalid/u,
-  );
+  ].forEach((version) => {
+    assert.throws(
+      () =>
+        npmPackageVersionOverrideFromEnvironment({
+          ["MAIA_RELEASE_VERSION"]: version,
+        }),
+      TypeError,
+      version,
+    );
+  });
+  assert.equal(npmPackageVersionOverrideFromEnvironment({}), undefined);
 });
 
 void test("requires an exact manifest Node version when embedding its identity", async () => {

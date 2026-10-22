@@ -12,6 +12,8 @@ import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import * as Predicate from "effect/Predicate";
 import { build } from "esbuild";
 
+import { publishedChannelOf } from "../release/version.mjs";
+
 import {
   collectNativeArtifacts,
   makeNativeNoticeLines,
@@ -26,8 +28,6 @@ const maximumManifestBytes = 1024 * 1024;
 const maximumNoticesBytes = 8 * 1024 * 1024;
 const defineIdentifierPattern = /^[A-Z][A-Z0-9_]*$/u;
 const exactNodeVersionPattern = /^\d+\.\d+\.\d+$/u;
-const packageVersionOverridePattern =
-  /^0\.1\.0-canary\.(?:[1-9][0-9]*|[0-9a-f]{7}\.(?:manual|[1-9][0-9]*)\.[1-9][0-9]*)$/u;
 
 /**
  * @typedef {{
@@ -271,15 +271,15 @@ const buildBundle = async (input, manifest, paths) => {
   return finalizeBundle(input, paths, result.metafile);
 };
 
-/** @param {Readonly<Record<string, string | undefined>>} environment */
+/**
+ * The release version a CI build embeds in place of the workspace's, from
+ * `MAIA_RELEASE_VERSION`: the build runs before the release rewrites the
+ * manifests. A stable or next version throws (D-132).
+ * @param {Readonly<Record<string, string | undefined>>} environment
+ */
 export const npmPackageVersionOverrideFromEnvironment = (environment) => {
-  if (environment.MAIA_NPM_RELEASE_VERSION !== undefined) {
-    throw new TypeError("Stable npm package version overrides are disabled.");
-  }
-  const override = environment.MAIA_NPM_CANARY_VERSION;
-  if (override !== undefined && !packageVersionOverridePattern.test(override)) {
-    throw new TypeError("The npm canary package version override is invalid.");
-  }
+  const override = environment.MAIA_RELEASE_VERSION;
+  if (override !== undefined) publishedChannelOf(override);
   return override;
 };
 
@@ -287,11 +287,7 @@ export const npmPackageVersionOverrideFromEnvironment = (environment) => {
 const withPackageVersionOverride = (input, manifest, workspace) => {
   const override = input.packageVersionOverride;
   if (override === undefined) return manifest;
-  if (!packageVersionOverridePattern.test(override)) {
-    throw new TypeError(
-      `${input.displayName} has an invalid npm package version.`,
-    );
-  }
+  publishedChannelOf(override);
   return workspace && manifest.name.startsWith("@maiaos/")
     ? { ...manifest, version: override }
     : manifest;
