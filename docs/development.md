@@ -238,12 +238,14 @@ becomes an annotation):
 - **Evidence.** The pull request template asks for the unit ID, the
   commands run and their results, metric deltas and AI disclosure; a check
   reads the body.
-- **Merging.** One aggregate required check; a red main branch is reverted
-  first, bisected, then re-landed with a regression test.
+- **Merging.** The owner's own sessions commit straight to `main` behind the
+  pre-push gate; worker units land through pull requests with one aggregate
+  required check (D-125). A red main branch is reverted first, bisected, then
+  re-landed with a regression test.
 
-Needing a decision entry first: a workflow linter, a Rust advisory and
-license check, and GitHub's paid code scanning, push protection and
-dependency review for this private repository.
+Approved (D-126): zizmor for workflow files and cargo-deny for the Desktop's
+Rust crates, pinned and CI-only, and GitHub Secret Protection's push
+protection. Code scanning and dependency review are not used.
 
 Prior art: Kubernetes' `make verify` and zero-flake policy, Rust's revert
 and performance triage rules, Node.js's benchmark comparison, Turborepo's

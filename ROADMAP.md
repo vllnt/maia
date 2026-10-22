@@ -206,15 +206,16 @@ Entry conditions hold and no owner decision is pending:
 - **Swarm:** S2 grants (S2a is done); S15 and S17 (wave 3); S13 (wave 4); S16
   `lock` kind; S20 capability enablement registry (Node holds wait for MN0,
   capability holds and `capability.revoke` for that registry); S12r purge on
-  archive (the age limit waits for the retention default) ([v1
+  archive and after 30 days (D-128) ([v1
   table](#v1-external-brain-and-vendor-executors)).
 - **Workflows:** S26, S28, S29 and S30, then S23 Pi on Linux host
   containment (macOS after R2; its OpenShell sandbox with S47c)
   ([harnesses](#executor-harnesses-and-agent-workflow)).
 - **Secrets:** E2a (D-122).
 - **Release:** RL0–RL3 ([distribution](#distribution-channels-cicd-updates-and-compatibility)).
-- **Agent gates:** DX4's Dependabot alert triage, then DX1, DX3 and DX7 with
-  PD0 ([DX](#dx--agent-developer-experience-and-ci-gates)).
+- **Agent gates:** DX4's Dependabot alert triage before new feature slices
+  (D-126), then DX1, DX3 and DX7 with PD0
+  ([DX](#dx--agent-developer-experience-and-ci-gates)).
 - **Parallel delivery and dogfood:** PD0 first, then SH0
   ([self-hosting](#self-hosting--sh0sh3)); FR0, then FR1's critical path
   first ([factory replacement](#replace-the-owners-factory--fr0fr6)).
@@ -223,30 +224,26 @@ Entry conditions hold and no owner decision is pending:
 
 ### Decisions that block work
 
-The critical path's owner decisions are settled (D-118 to D-124, 22 October
-2026); device pairing (D-056) still gates ORG1 and remote clients.
+The critical path's owner decisions are settled (D-056 and D-118 to D-128, 22
+October 2026).
 
-| Decision                                                                                       | Unblocks                            |
-| ---------------------------------------------------------------------------------------------- | ----------------------------------- |
-| Browser client decision entry                                                                  | S52, S64, web views of S56/S59/S67  |
-| Node-sent goal continuations where a harness has no native goal (D-123)                        | S69                                 |
-| One Session spanning harnesses                                                                 | S60 continuity                      |
-| Standing approvals, global owner kind, focus memory, voice rules                               | S67                                 |
-| R10a's exclusion of worker tools                                                               | Agent eval tools in S62             |
-| Provider terms for training, training service, personal data                                   | S68                                 |
-| S8 dependency, Gateway key and paid calls                                                      | S8                                  |
-| LICENSE, support period and release signing; CRA product class (counsel)                       | E1 licensing and signing, E4        |
-| Stream retention default (D-077)                                                               | S12r age limit                      |
-| Organization aggregate, roles and their reach, owner recovery, identity model                  | ORG1–ORG7                           |
-| License and seat model for self-hosted installs                                                | ORG5 seats                          |
-| Device pairing (D-056) and a managed client credential                                         | ORG1, tailnet paths, remote clients |
-| Tool connections: MCP client dependency and admission model                                    | S71                                 |
-| Extension manifest, first-party location and signing (D-114)                                   | S73, S61b                           |
-| Maia Cloud: hosted product approval, regions, pricing (D-115)                                  | MC1–MC3                             |
-| A workflow linter and a Rust advisory and license check (new dependencies)                     | DX4                                 |
-| GitHub's paid code scanning, push protection and dependency review for this private repository | DX4                                 |
-| One egress mechanism for outbound calls (D-071 per connector)                                  | S72, outbound webhooks              |
-| Executor approvals (S31, S33, S34); account pool decisions (S43); M0e                          | Those slices                        |
+| Decision                                                                         | Unblocks                            |
+| -------------------------------------------------------------------------------- | ----------------------------------- |
+| Browser client decision entry, deferred until DP2 ships (owner, 22 October 2026) | S52, S64, web views of S56/S59/S67  |
+| Node-sent goal continuations where a harness has no native goal (D-123)          | S69                                 |
+| One Session spanning harnesses                                                   | S60 continuity                      |
+| Standing approvals, global owner kind, focus memory, voice rules                 | S67                                 |
+| R10a's exclusion of worker tools                                                 | Agent eval tools in S62             |
+| Provider terms for training, training service, personal data                     | S68                                 |
+| S8 dependency, Gateway key and paid calls                                        | S8                                  |
+| LICENSE, support period and release signing; CRA product class (counsel)         | E1 licensing and signing, E4        |
+| Organization aggregate, roles and their reach, owner recovery, identity model    | ORG1–ORG7                           |
+| License and seat model for self-hosted installs                                  | ORG5 seats                          |
+| A managed client credential (pairing is D-056)                                   | ORG1, tailnet paths, remote clients |
+| Extension manifest, first-party location and signing (D-114)                     | S73, S61b                           |
+| Maia Cloud: hosted product approval, regions, pricing (D-115)                    | MC1–MC3                             |
+| One egress mechanism for outbound calls (D-071 per connector)                    | S72, outbound webhooks              |
+| Executor approvals (S31, S33, S34); account pool decisions (S43); M0e            | Those slices                        |
 
 ### Self-hosting — SH0–SH3
 
@@ -352,14 +349,13 @@ at most 20 runs per merge, no quota stop, at equal or lower token spend.
   and rules after R3.
 - **S55** budgets; **S60a** agent reliability after S49 and S65, harness
   switching after S47b and its decision; **S65** run control after S49 and S50;
-  **S61a** GitHub (D-121): its Connection and reads after S47b,
-  Agent-authorized writes after S2 and S49; **S73** extensions in
-  the order its bullet gives, then **S61b** after S73a–S73c; **S74** alerts
-  after T1–T3, S56's run spans, S61a and R8a; **S75** import after S49, S50
-  and S53, its goal import after S48 and S54; **S70** pause and
-  resume after S19, S26 and S29, other targets with their slices; **S71** tool
-  connections after S2, S13, S47b and E5's model, once its decision entry lands
-  ([agent operations](#agent-operations)).
+  **S61a** GitHub (D-121): its Connection and reads after S47b, Agent-authorized
+  writes after S2 and S49; **S73** extensions in the order its bullet gives,
+  then **S61b** after S73a–S73c; **S74** alerts after T1–T3, S56's run spans,
+  S61a and R8a; **S75** import after S49, S50 and S53, its goal import after S48
+  and S54; **S70** pause and resume after S19, S26 and S29, other targets with
+  their slices; **S71** tool connections after S2, S13, S47b and E5's model
+  (D-127) ([agent operations](#agent-operations)).
 - **R8a** the attention inbox after R1 and R3, the rest of **R8** after R4;
   **R5** finish and review work, whose reviewed GitHub capability is S61a.
 
@@ -391,9 +387,10 @@ at most 20 runs per merge, no quota stop, at equal or lower token spend.
 
 Client projections and the personal agent, each after its CLI path:
 
-- **S52** web client after its decision entry, then the web views of S56,
-  S59 and S64 (S64's CLI reads after S53); **S67** personal agent after S49,
-  S50, R3, R10 and ORG1 ([personal agent](#personal-agent)).
+- **S52** web client after its decision entry, deferred until DP2 ships, then
+  the web views of S56, S59 and S64 (S64's CLI reads after S53); **S67**
+  personal agent after S49, S50, R3, R10 and ORG1 ([personal
+  agent](#personal-agent)).
 - **R7** text and voice ([voice](#portfolio-voice-contract)), **R9** and
   **R9a** clients ([R9a](#r9a--full-json-render-ui-and-isolated-client-engines)),
   **R1a** external coordinator
@@ -572,18 +569,18 @@ The slices:
   within the narrower of both grants and never confirms for the delegator.
 
 Order: ORG1 and ORG3 after the first-owner bootstrap, MN0, S2 and the managed
-client credential (D-056 pairing plus a new credential decision), with ORG1's
-inbox and assignment parts after R8 and S53 (per-member budgets are S55's person
-and team scopes, after ORG1); ORG2 after ORG1, MN1 and E2a; ORG4 after ORG1,
-E5, R8 and S50; ORG5 after ORG1, E2's audit log, T1–T3 and S55; ORG6 after ORG1,
-S12r, S49, S50 and S53; ORG7 after ORG1, S47b and S67; client views after their
-CLI. Entry: a decision entry naming the organization aggregate (the specified
-team Workspace), the built-in roles and whether a Workspace role reaches its
-Projects, owner recovery (the specified bootstrap has no replace-owner path),
-the managed client credential that lets an invited person's device sign in
-before ORG2, the deprovisioning bound, and the identity model change: service
-accounts as a principal kind, and organization and Workspace roles in the
-request context beside the target's Project grants.
+client credential (D-056 pairing, accepted, plus a new credential decision),
+with ORG1's inbox and assignment parts after R8 and S53 (per-member budgets are
+S55's person and team scopes, after ORG1); ORG2 after ORG1, MN1 and E2a; ORG4
+after ORG1, E5, R8 and S50; ORG5 after ORG1, E2's audit log, T1–T3 and S55; ORG6
+after ORG1, S12r, S49, S50 and S53; ORG7 after ORG1, S47b and S67; client views
+after their CLI. Entry: a decision entry naming the organization aggregate (the
+specified team Workspace), the built-in roles and whether a Workspace role
+reaches its Projects, owner recovery (the specified bootstrap has no
+replace-owner path), the managed client credential that lets an invited person's
+device sign in before ORG2, the deprovisioning bound, and the identity model
+change: service accounts as a principal kind, and organization and Workspace
+roles in the request context beside the target's Project grants.
 
 **Acceptance** for each slice is in the
 [enterprise readiness plan](./docs/enterprise-readiness.md#acceptance-per-slice).
@@ -893,10 +890,10 @@ slice says otherwise.
 | 4    | S13 configurator, S18c plugins, S22 Skills, S12d Desktop, S5 isolation and review           |
 | 5    | S14 fleet, S21 process registry, S7 scale qualification                                     |
 
-**S12 follow-ups.** S12r: purge a Session's stream records when it is
-archived (S5) and after an age limit, and decide the retention default;
-records keep command output and paths unredacted until then (D-077
-accepted risk). S12c for Pi waits for S23.
+**S12 follow-ups.** S12r: purge a Session's stream records when it is archived
+(S5) and 30 days after its last activity (D-128); records keep command output
+and paths unredacted until then (D-077 accepted risk). S12c for Pi waits for
+S23.
 
 **S16 leases.** Acceptance: no port granted twice under 50 concurrent
 acquirers; a port held by another process on 127.0.0.1, `::1` or a wildcard
@@ -1286,15 +1283,15 @@ with S31 and S32.
   Node's provider pools and credential leasing. Maia workers reach it as an S24
   gateway Connection pointing at the Node; other CLIs use a revocable gateway
   client key. Loopback by default; tailnet exposure only through the
-  device-authorization design for remote client access (pending;
-  [D-056](./docs/decisions.md#d-056) holds the current pairing proposal); never
-  Funnel. SDK; CLI `maia gateway status|accounts|keys`; MCP read; Desktop usage
-  view. **Owner decisions:** (1) it changes the rule that Maia never reads,
-  stores or proxies a vendor credential, because pooled accounts' OAuth tokens
-  would live in the Node secret store; (2) the provider-terms risk of proxying
-  subscriptions, accepted for the owner's current setup, decided again for this
-  slice; (3) the exposure scope; (4) the vendor-compatible HTTP routes are a
-  protocol extension. See also the same rule in [vendor
+  device-authorization design for remote client access (pairing accepted in
+  [D-056](./docs/decisions.md#d-056)); never Funnel. SDK; CLI
+  `maia gateway status|accounts|keys`; MCP read; Desktop usage view. **Owner
+  decisions:** (1) it changes the rule that Maia never reads, stores or proxies
+  a vendor credential, because pooled accounts' OAuth tokens would live in the
+  Node secret store; (2) the provider-terms risk of proxying subscriptions,
+  accepted for the owner's current setup, decided again for this slice; (3) the
+  exposure scope; (4) the vendor-compatible HTTP routes are a protocol
+  extension. See also the same rule in [vendor
   executors](./docs/maia-swarm/external-executors.md) and
   [D-071](./docs/decisions.md#d-071). Status: Later (owner, 3 Oct 2026); blocked
   on owner decisions.
@@ -1511,9 +1508,10 @@ with event sources, never with code in the Node
   D-049) and defines the browser session, Origin and CSRF checks,
   person-bound confirmations and the remote path.
 
-Order: S30 first (cron Routines with an inline Session template), then S49, S50 after S19 (D-119), S51; S69 for Sessions after S26, S29 and S55
-(rubric checks after R10a and S65), then for steps and tasks after S50 and S53;
-S52 after its decision entry and the S49–S51 CLI.
+Order: S30 first (cron Routines with an inline Session template), then S49, S50
+after S19 (D-119), S51; S69 for Sessions after S26, S29 and S55 (rubric checks
+after R10a and S65), then for steps and tasks after S50 and S53; S52 after its
+decision entry, deferred until DP2 ships, and the S49–S51 CLI.
 
 **Acceptance.** A failed step starts none of its dependents and the run settles
 once with evidence; a person step resumes only on that person's answer, fails at
@@ -1656,15 +1654,16 @@ assigns each requested feature to a slice or marks it open or not planned.
   does and runs queued work in order, but a Session with an unknown outcome
   stays fenced. An Execution Node pause is a cordon
   ([design](./docs/operations.md#pause-and-resume-planned)).
-- **S71 Tool connections.** Admit MCP tool servers per Workspace by exact
-  version and digest: a local one runs inside the Session's sandbox, a remote
-  one is an approved endpoint on its own Connection. An Agent gets named
-  tools; harnesses reach them only through Maia's MCP endpoint for the
-  Session, where each tool is allow, ask (a Maia approval) or off, S47
-  providers inject credentials outside the sandbox, a person answers a
-  secret request without the value reaching model context, and every call
-  leaves a receipt. Vendor tool servers stay off in launches until admitted;
-  a tool server never owns Workspace, Project or task truth.
+- **S71 Tool connections.** The Node speaks MCP through the official SDK, pinned
+  behind one Effect adapter (D-127). Admit MCP tool servers per Workspace by
+  exact version and digest: a local one runs inside the Session's sandbox, a
+  remote one is an approved endpoint on its own Connection. An Agent gets named
+  tools; harnesses reach them only through Maia's MCP endpoint for the Session,
+  where each tool is allow, ask (a Maia approval) or off, S47 providers inject
+  credentials outside the sandbox, a person answers a secret request without the
+  value reaching model context, and every call leaves a receipt. Vendor tool
+  servers stay off in launches until admitted; a tool server never owns
+  Workspace, Project or task truth.
 - **S73 Extensions.** Third-party and Maia verified extensions package optional
   Skills, Agent and Routine templates, rules, tool servers, event sources, one
   sandboxed service and eval rubrics; never Node code, protocol operations,
@@ -1701,18 +1700,19 @@ assigns each requested feature to a slice or marks it open or not planned.
   chat to the personal agent arrives as an untrusted S51 event. Each
   connector is a new service needing owner approval.
 
-Order: S53 after S50; S54 after S48 and R3; S57a after S2 and
-S24, S57b after S47b; S60a after S49 and S65, harness switching after S47b and
-its decision; S58 after S47b, MN1 and RL3–RL4; S61a's Connection and reads after S47b, its Agent writes after S2 and
-S49, S61b after S73a–S73c; S74 after T1–T3, S56's run spans, S61a and R8a; S75 after
-S49, S50 and S53, its goal import after S48 and S54; S62, S63 and S65 after S49 and S50; S64's CLI reads after S53, and its web
-view and S59's after S52; S66 after MN4; S68 after S62 and R10a; S70 after S19,
-S26 and S29, each further target with its slice; S71 after S2, S13, S47b, E5's
-model and its decision entry; S72 after R8, S51, ORG1 and the egress decision,
-its chat channel with S67; S55, S56 and S59's CLI in parallel. Later: shared
-browser profiles, more chat connectors, one role model for people and agents,
-and more harnesses. No extension code runs in the Node; extensions (S73) compose
-existing primitives.
+Order: S53 after S50; S54 after S48 and R3; S57a after S2 and S24, S57b after
+S47b; S60a after S49 and S65, harness switching after S47b and its decision; S58
+after S47b, MN1 and RL3–RL4; S61a's Connection and reads after S47b, its Agent
+writes after S2 and S49, S61b after S73a–S73c; S74 after T1–T3, S56's run spans,
+S61a and R8a; S75 after S49, S50 and S53, its goal import after S48 and S54;
+S62, S63 and S65 after S49 and S50; S64's CLI reads after S53, and its web view
+and S59's after S52; S66 after MN4; S68 after S62 and R10a; S70 after S19, S26
+and S29, each further target with its slice; S71 after S2, S13, S47b and E5's
+model (D-127); S72 after R8, S51, ORG1 and the egress decision, its chat channel
+with S67; S55, S56 and S59's CLI in parallel. Later: shared browser profiles,
+more chat connectors, one role model for people and agents, and more harnesses.
+No extension code runs in the Node; extensions (S73) compose existing
+primitives.
 
 **Acceptance** for each slice is in
 [agent operations acceptance](./docs/maia-swarm/agent-operations.md).
@@ -1944,18 +1944,18 @@ service needs its decision entry.
   result, so a skipped job never leaves a check unreported; `merge_group`
   triggers (PD0); heavy jobs after merge; a revert-first rule for a red main
   branch (bisect, revert, re-land with a regression test).
-- **DX4 Security and supply chain.** First, triage the open Dependabot
-  alerts on the default branch (79 on 22 October 2026, 5 critical). Then:
-  the staged secret guard and blob-size cap rerun in CI over each pull
-  request; `pnpm audit` fails on high and critical advisories without a
-  recorded exception; the lint policy keeps workflows at no default token
-  permissions, `persist-credentials: false` and no `pull_request_target`; pnpm's
-  `blockExoticSubdeps`, `strictDepBuilds` and `trustPolicy: no-downgrade`
-  join the 7-day release age; Dependabot security and grouped version
-  updates with a cooldown; npm provenance and GitHub artifact attestations
-  on publish (E1). After their decision entries: a workflow linter and a
-  Rust advisory and license check, and GitHub's paid code scanning, push
-  protection and dependency review for the private repository.
+- **DX4 Security and supply chain.** First, triage the open Dependabot alerts on
+  the default branch (79 on 22 October 2026, 5 critical). Then: the staged
+  secret guard and blob-size cap rerun in CI over each pull request; `pnpm
+audit` fails on high and critical advisories without a recorded exception; the
+  lint policy keeps workflows at no default token permissions,
+  `persist-credentials: false` and no `pull_request_target`; pnpm's
+  `blockExoticSubdeps`, `strictDepBuilds` and `trustPolicy: no-downgrade` join
+  the 7-day release age; Dependabot security and grouped version updates with a
+  cooldown; npm provenance and GitHub artifact attestations on publish (E1).
+  Approved (D-126): zizmor for workflow files and cargo-deny for the Desktop's
+  Rust crates, pinned and CI-only, and GitHub Secret Protection's push
+  protection; paid code scanning and dependency review are not used.
 - **DX5 Tests to trust.** No automatic retries; a quarantine file names each
   flaky test with its issue and expiry, and a check fails on an expired
   entry; a nightly stress run on main finds flakes; every bug fix carries a
@@ -1969,12 +1969,12 @@ service needs its decision entry.
   protected through the owner's policy (D-124) and repository settings
   (rulesets, code owners).
 
-Order: DX4's alert triage now; DX1, DX3 and DX7 with PD0; DX2 and DX6 with M0;
-DX5 with TQ1–TQ2. Acceptance: an agent's change gets its plan, findings and
-verdict from one command with no human-only output; a red main branch is
-reverted within one working day; no pull request merges with a high or
-critical advisory unrecorded; a workflow change adding `pull_request_target`
-or broad token permissions fails CI.
+Order: DX4's alert triage first, before new feature slices (D-126); DX1, DX3 and
+DX7 with PD0; DX2 and DX6 with M0; DX5 with TQ1–TQ2. Acceptance: an agent's
+change gets its plan, findings and verdict from one command with no human-only
+output; a red main branch is reverted within one working day; no pull request
+merges with a high or critical advisory unrecorded; a workflow change adding
+`pull_request_target` or broad token permissions fails CI.
 
 ### M0 — continuous measurement
 

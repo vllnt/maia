@@ -11,17 +11,15 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116,
-D-118, D-122, D-123); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078,
-D-081, D-082, D-083, D-107, D-119, D-120); agent, context
-and retention (D-035–D-038, D-069); configuration, Skills and extensions (D-039–D-041, D-087, D-105, D-114,
-D-121, D-124); home,
-release, compatibility and hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115); telemetry and voice data
-(D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089, D-109); packaging and code quality
-(D-057–D-059, D-061–D-068, D-117); execution authorizations (D-060).
-
-(D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
-(D-057–D-059, D-061–D-068, D-102, D-113); execution authorizations (D-060).
+accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
+D-122, D-123); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
+D-078, D-081, D-082, D-083, D-107, D-119, D-120); agent, context and retention
+(D-035–D-038, D-069, D-128); configuration, Skills and extensions (D-039–D-041,
+D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
+hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115); telemetry and
+voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089, D-109);
+packaging and code quality (D-057–D-059, D-061–D-068, D-102, D-113, D-117,
+D-125, D-126); execution authorizations (D-060).
 
 <a id="d-001"></a>
 
@@ -960,14 +958,14 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 <a id="d-056"></a>
 
-## D-056 Mobile pairing trust model (2026-09-14) — status: pending owner
+## D-056 Mobile pairing trust model (2026-09-14) — status: accepted
 
-- **Proposal:** a manual fingerprint ceremony with no trust on first use or
-  discovery, Node-scoped device keys, mTLS after pairing, and Tailscale as
-  reachability only.
-- **Open:** TLS implementation and key custody, the Keychain adapter, private
-  listener configuration, the ceremony and lockout rules, and the connection
-  limits.
+- **Decision (owner, 22 October 2026):** accept the proposal: a manual
+  fingerprint ceremony with no trust on first use or discovery, Node-scoped
+  device keys, mTLS after pairing, and Tailscale as reachability only.
+- **Settled in the pairing slice:** TLS implementation and key custody (the
+  Keychain adapter is D-122's), private listener configuration, the ceremony and
+  lockout rules, and the connection limits.
 - **Links:** [mobile connection proposal](./clients/mobile-connection-proposal.md).
 
 <a id="d-057"></a>
@@ -3400,3 +3398,73 @@ PATH` until a person installed one by hand. Shipping it in the release
   are repository settings the owner chooses.
 - **Links:** [self-hosting](./self-hosting.md#the-loop),
   [extensions](./maia-swarm/extensions.md#github-extension-s61).
+
+<a id="d-125"></a>
+
+## D-125 The owner's sessions commit straight to main; worker units use pull requests (2026-10-22) — status: accepted
+
+- **Decision (owner, 22 October 2026):** the owner's own sessions, including
+  the coding agents the owner drives, commit directly to `main` behind the
+  pre-push quality gate. Units that Maia's workers build (SH0 onward) still
+  land through fork pull requests and DX3's aggregate check.
+- **Why:** the fastest path for the owner's work until Maia builds itself;
+  workers stay behind the boundary SH0 needs.
+- **Rejected:** a pull request for every owner change; workers committing to
+  `main`.
+- **Consequences:** the repository's "pull request required" ruleset needs a
+  bypass for the owner, a repository setting the owner applies (D-124). CI
+  runs after each push, and a red `main` follows DX3's revert-first rule.
+- **Links:** [development](./development.md#agent-gates-planned),
+  [self-hosting](./self-hosting.md).
+
+<a id="d-126"></a>
+
+## D-126 DX4 security: Secret Protection, zizmor and cargo-deny; alert triage first (2026-10-22) — status: accepted
+
+- **Decision (owner, 22 October 2026):** this private repository uses GitHub
+  Secret Protection (secret scanning and push protection), not the paid code
+  scanning or dependency review. zizmor checks workflow files and cargo-deny
+  checks the Desktop's Rust crates for advisories and licenses; both are
+  pinned, run only in CI and never ship. The open Dependabot alerts are
+  triaged before new feature slices: each critical and high alert is fixed
+  or gets a dated exception.
+- **Why:** push protection stops a secret before it lands, and the two tools
+  cover workflow and Rust gaps the in-repo lint policy cannot, adding nothing
+  to the product.
+- **Rejected:** code scanning and dependency review for now; upgrading every
+  dependency in one batch.
+- **Consequences:** enabling Secret Protection is the owner's billing action.
+  After the triage, CI fails on a new unrecorded high or critical advisory.
+- **Links:** [roadmap](../ROADMAP.md#dx--agent-developer-experience-and-ci-gates),
+  [development](./development.md#agent-gates-planned).
+
+<a id="d-127"></a>
+
+## D-127 Tool connections speak MCP through the official SDK, pinned (2026-10-22) — status: accepted
+
+- **Decision (owner, 22 October 2026):** S71's Node talks to MCP tool
+  servers through the official MCP TypeScript SDK at an exact version,
+  behind one narrow Effect adapter, as D-118 does for OpenShell. Admission
+  stays S71's: per Workspace, by exact version and digest.
+- **Why:** the protocol moves often, and the vendor's package already sits in
+  the lockfile through an existing dependency.
+- **Rejected:** a hand-written MCP client.
+- **Consequences:** S71's entry pins the version. MCP still never owns
+  Workspace, Project or task truth.
+- **Links:** [roadmap](../ROADMAP.md#agent-operations), [D-118](#d-118).
+
+<a id="d-128"></a>
+
+## D-128 Session stream records are kept 30 days by default (2026-10-22) — status: accepted
+
+- **Decision (owner, 22 October 2026):** S12r purges a Session's stream
+  records when it is archived and 30 days after its last activity. A
+  Workspace policy may set a shorter period, or a longer one within the
+  organization's limit (D-124).
+- **Why:** records keep command output and paths unredacted until masking
+  (S65) ships; 30 days keeps recent history for debugging.
+- **Rejected:** 7 days (too little history) and 90 days (more unredacted data
+  at rest).
+- **Consequences:** settles the retention default D-077 left open.
+- **Links:** [roadmap](../ROADMAP.md#v1-external-brain-and-vendor-executors),
+  [D-077](#d-077).

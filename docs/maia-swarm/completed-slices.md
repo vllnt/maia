@@ -94,16 +94,17 @@ proven by recorded fixtures; per-Session ingest with live and durable lanes;
 `session.attach` (subscribe, replay or snapshot, `synchronized`, epoch); SDK
 `attachSession`; one `client-core` reducer; `maia session attach`. Acceptance:
 harness delta to rendered CLI line p95 under 100 ms locally at 1 and 100
-streaming Sessions (synthetic harness); at most 3 durable writes per second
-per streaming Session; attach catch-up of 1,000 records under 150 ms (the test gates median CPU work, with a 2 s wall-clock guard, so machine load cannot flake it); a slow
-subscriber gets `resync` without slowing others. Done 2 October 2026 (source candidate,
-D-077): measured p95 36.0 ms at 1 and 39.3 ms at 100 Sessions, at most 2.78
-durable writes per second per Session, catch-up p95 22.9 ms, and a stalled
-subscriber got `resync` while another viewer kept p95 36.1 ms
+streaming Sessions (synthetic harness); at most 3 durable writes per second per
+streaming Session; attach catch-up of 1,000 records under 150 ms (the test gates
+median CPU work, with a 2 s wall-clock guard, so machine load cannot flake it);
+a slow subscriber gets `resync` without slowing others. Done 2 October 2026
+(source candidate, D-077): measured p95 36.0 ms at 1 and 39.3 ms at 100
+Sessions, at most 2.78 durable writes per second per Session, catch-up p95 22.9
+ms, and a stalled subscriber got `resync` while another viewer kept p95 36.1 ms
 ([measurements](../../services/node/README.md#development)). Follow-up S12r:
-purge a Session's stream records when it is archived (S5) and after an age
-limit, and decide the retention default; records keep command output and
-paths unredacted until then (D-077 accepted risk).
+purge a Session's stream records when it is archived (S5) and 30 days after its
+last activity (D-128); records keep command output and paths unredacted until
+then (D-077 accepted risk).
 
 **S12c adapters.** Claude Code and Pi adapters onto the S12b vocabulary, with
 the same lanes, bounds and ordering check. Acceptance: fixtures prove each
