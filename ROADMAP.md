@@ -72,14 +72,14 @@ runnable tests, commands, fixtures and evidence before claiming completion.
 - For v1, the user approved vendor executors as workers: Codex CLI through
   `codex app-server` and Claude Code through the Agent SDK driving the installed
   `claude`, each bound to a named account and contained by the vendor sandbox
-  that Maia configures ([decision record](./docs/maia-swarm/external-executors.md)).
-  Owner direction (22 October 2026, decision entry pending): OpenShell is to
-  replace that containment as a mandatory dependency of every Node
-  ([S47](#s47-openshell-containment)); the vendor sandbox stays until S47
-  ships. Maia Agent remains the native worker backend for later slices;
-  existing official Pi integration is reused behind its narrow adapter. Other
-  installed harnesses remain separately reviewed adapters, not ambient
-  discovery or implied new dependencies.
+  that Maia configures ([decision
+  record](./docs/maia-swarm/external-executors.md)). Approved (D-116, D-118):
+  OpenShell replaces that containment as a mandatory dependency of every Node
+  ([S47](#s47-openshell-containment)); the vendor sandbox stays until S47 ships.
+  Maia Agent remains the native worker backend for later slices; existing
+  official Pi integration is reused behind its narrow adapter. Other installed
+  harnesses remain separately reviewed adapters, not ambient discovery or
+  implied new dependencies.
 - Maia, Workspace and Project coordinators are separate owners/principals with
   isolated history, memory, grants, credentials and activation resources. Maia
   discovers its authorized Workspaces; a Workspace discovers only its own
@@ -951,14 +951,15 @@ measured, stable level.
 
 ### S47 OpenShell containment
 
-**Planned (owner direction, 22 October 2026; decision entry pending).** The
-owner intends [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) to become
-a mandatory core dependency: every Node supervises its own OpenShell gateway,
-and every agent run (Codex, Claude Code, Pi, Maia agent, S31–S34 harnesses and
-S21 processes) runs in an OpenShell sandbox, with no native fallback and no
-opt-out. A Node without a qualified OpenShell runtime refuses worker launches
-with a typed error. This direction approves no version; nothing is installed or
-implemented yet.
+**Planned; dependency approved ([D-116](./docs/decisions.md#d-116),
+[D-118](./docs/decisions.md#d-118)).** [NVIDIA
+OpenShell](https://github.com/NVIDIA/OpenShell) becomes a mandatory core
+dependency: every Node supervises its own OpenShell gateway, and every agent run
+(Codex, Claude Code, Pi, Maia agent, S31–S34 harnesses and S21 processes) runs
+in an OpenShell sandbox, with no native fallback and no opt-out. A Node without
+a qualified OpenShell runtime refuses worker launches with a typed error. No
+version is pinned yet; S47a pins it, and nothing is installed or implemented
+yet.
 
 **One authored policy: Maia authors, OpenShell enforces.**
 
@@ -1019,16 +1020,17 @@ sandbox profiles, then update the architecture, security and README docs. S47d
 and the mandatory switch wait for the subscription design below, unless the
 owner records that subscription Sessions end at S47d.
 
-**Entry conditions.** A decision entry that supersedes the containment parts of
-D-015, D-018, D-019 and D-110, records the dependency reason and names the new
-capability ID and clean-host evidence that the execution-profile rule
-requires; the OpenShell release, gateway binary and sandbox image pinned by
-digest and past the 7-day minimum age that
-[D-065](./docs/decisions.md#d-065) sets for packages; if the TypeScript SDK is
-chosen, an install path for it, since it is only on GitHub Packages (the npm
-package `openshell` is unrelated and never installed); and a design for
-subscription accounts, whose vendor subscription credential Maia never reads,
-stores or proxies ([custody rule](./docs/maia-swarm/external-executors.md)).
+**Entry conditions.** No owner decision remains (D-116, D-118). S47a's own
+decision entry records the containment parts of D-015, D-018, D-019 and D-110
+that it supersedes, the dependency reason, and the new capability ID and
+clean-host evidence that the execution-profile rule requires; the OpenShell
+release, gateway binary and sandbox image pinned by digest and past the 7-day
+minimum age that [D-065](./docs/decisions.md#d-065) sets for packages; an
+install path for the official TypeScript SDK (D-118), since it is only on GitHub
+Packages (the npm package `openshell` is unrelated and never installed); and a
+design for subscription accounts, whose vendor subscription credential Maia
+never reads, stores or proxies ([custody
+rule](./docs/maia-swarm/external-executors.md)).
 
 **Acceptance.** On Linux first, which unblocks FR1 and SH2 on a Linux Node,
 then on macOS (Docker Desktop and MicroVM), the escape suite denies every filesystem, process, network, secret, resource and escape
