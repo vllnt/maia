@@ -3209,16 +3209,17 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 ## D-115 Maia Cloud runs the released product; its control plane lives in a private repository (2026-10-22) — status: pending owner
 
-- **Decision (owner direction, 22 October 2026):** offer Maia self-hosted
-  and self-managed, self-hosted and managed by Maia, or fully managed.
-  Proposed: every mode runs the released Node, CLI and Desktop with one
-  Control Node per organization; the managed service's control plane,
-  infrastructure as code, runbooks and service compliance evidence live in a
-  dedicated private repository that consumes only released artifacts and
-  public SDK operations, while this repository keeps everything a
-  self-hoster needs ([Maia Cloud](./project4.md)). Open for the owner: approval of the hosted product (AGENTS.md), regions,
-  pricing and seats, and the support model. The repository is decided: the
-  private `vllnt/project4` (owner, 22 October 2026).
+- **Decision (owner direction, 22 October 2026):** offer Maia self-hosted and
+  self-managed, self-hosted and managed by Maia, or fully managed. Proposed:
+  every mode runs the released Node, CLI and Desktop with one Control Node per
+  organization; the managed service's control plane, infrastructure as code,
+  runbooks and service compliance evidence live in a dedicated private
+  repository that consumes only released artifacts and public SDK operations,
+  while this repository keeps everything a self-hoster needs. The repository is
+  decided: the private `vllnt/project4` (owner, 22 October 2026), which also
+  holds the Maia Cloud plan and the owner's factory cutover plan. Open for the
+  owner and tracked there: approval of the hosted product (AGENTS.md), regions,
+  pricing and seats, and the support model.
 - **Why:** one product keeps self-hosters and cloud customers on the same
   code and security fixes; a separate repository keeps staff and
   infrastructure credentials, continuous deploys and commercial code out of
@@ -3227,10 +3228,9 @@ PATH` until a person installed one by hand. Shipping it in the release
   multi-tenant Node, which D-002's single writer and tenant isolation rule
   out.
 - **Consequences:** capabilities the cloud needs (S58, RL4–RL6, MN4, S63,
-  S70, ORG, E2) ship in the open Node first; the GDPR privacy and processor
-  documents become required with MC3.
-- **Links:** [roadmap](../ROADMAP.md#project4--mc0mc3),
-  [Maia Cloud](./project4.md).
+  S70, ORG, E2) ship in the open Node first; the GDPR privacy and processor documents become required with the fully
+  managed mode.
+- **Links:** [roadmap](../ROADMAP.md#project4).
 
 <a id="d-116"></a>
 
@@ -3259,7 +3259,7 @@ PATH` until a person installed one by hand. Shipping it in the release
   each passes the S47 escape suite before admission.
 - **Links:** [roadmap](../ROADMAP.md#s47-openshell-containment),
   [extensions](./maia-swarm/extensions.md),
-  [factory replacement](./factory-replacement.md).
+  [factory cutover](../ROADMAP.md#the-owners-factory-cutover).
 
 <a id="d-117"></a>
 
@@ -3281,7 +3281,8 @@ PATH` until a person installed one by hand. Shipping it in the release
   a repository the owner controls, before the companies' cutover.
 - **Rejected:** dogfooding only on the owner's factories; Maia-wide
   protected paths (D-124).
-- **Consequences:** SH2 gates FR4; FR3's read-only shadow does not wait for it.
+- **Consequences:** SH2 gates the owner's factory cutover; the factory's read-only shadow
+  does not wait for it.
   The CLI bundle gets an explicit budget for the remaining roadmap with a
   recorded reason, or is split. PD0 updates the CLI rules' hard ceiling to that budget.
 - **Links:** [roadmap](../ROADMAP.md#parallel-lanes-and-critical-path),
@@ -3359,7 +3360,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Rejected:** owner-only files on servers indefinitely; an external vault
   or cloud key service as a requirement for self-hosters.
 - **Consequences:** E2a has no pending decision and lands before MN1 and the
-  factory's servers (FR2).
+  factory's new servers.
 - **Links:** [roadmap](../ROADMAP.md#phase-1--enterprise-foundation),
   [D-010](#d-010).
 

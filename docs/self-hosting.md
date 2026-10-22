@@ -6,9 +6,9 @@ conditions.
 
 Maia's own development is its first factory. Agents build the roadmap in
 parallel through Maia, people decide and confirm, and every friction found
-becomes a task with evidence. It runs the same path the owner's factories
-take ([factory replacement](./factory-replacement.md)), one step earlier and
-on this repository, so their cutover meets problems already fixed.
+becomes a task with evidence. It runs the same path the owner's factories take
+([factory cutover](../ROADMAP.md#the-owners-factory-cutover)), one step earlier
+and on this repository, so their cutover meets problems already fixed.
 
 ## The ladder
 
@@ -40,10 +40,10 @@ on this repository, so their cutover meets problems already fixed.
   and reviewers read `session diff`; the coordinator stays the fallback.
 - **SH2, this repository as the first factory (after S61a, S47b, S57a and
   S74).** GitHub through S61a with this repository's App, so agents stop using a
-  person's tools; S47b containment; S57a's required gateway; S74 alerts on
-  the Maia Workspace. Merging follows the owner's Workspace configuration
-  (D-116). The owner's factories run their read-only shadow (FR3) without
-  waiting for SH2; their cutover (FR4) waits for SH2 to hold.
+  person's tools; S47b containment; S57a's required gateway; S74 alerts on the
+  Maia Workspace. Merging follows the owner's Workspace configuration (D-116).
+  The owner's factories run their read-only shadow without waiting for SH2;
+  their cutover waits for SH2 to hold.
 - **SH3, continuous delivery to itself (after RL6).** The dogfood Node
   takes each nightly release that passes its gates and updates itself
   without losing a run.
@@ -130,7 +130,7 @@ qualification.
   combined change, so two green pull requests cannot break the main
   branch together.
 - **Capacity.** A developer machine runs eight worktrees at once
-  (qualified in FR1); Execution Nodes add more (S14). The S65 governor keeps
+  (qualified for the factory cutover); Execution Nodes add more (S14). The S65 governor keeps
   each Connection under its quota, and the review step, not machines, sets
   the pace.
 

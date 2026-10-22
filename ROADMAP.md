@@ -163,31 +163,32 @@ One short serialized window fixes that:
   the owner can turn on a merge queue; a merge queue and a code-owners file stay
   optional repository settings (D-124).
 
-| Lane                        | Slices, in dependency order                                                                                                                                                   | Leads to   |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, S69, S54; S60's harness switching, S21, S42's previews | SH1, FR1   |
-| Containment and harnesses   | S13, S47a, S12c for Pi after S23; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23, S25, S31–S41; S47e, S47f, S47d; R11                                       | SH2, FR1   |
-| Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                | SH2, FR1   |
-| Observability and control   | T0–T3, S56, S15, S20, S70, S12r, S16; S59, R8a; S74; the rest of R8, T4–T7                                                                                                    | SH2, FR1   |
-| Release and fleet           | RL0–RL3; RL2's handshake, RL4, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, MC1–MC3                                                                               | SH3, FR2   |
-| Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                         | Every lane |
-| Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                            | Enterprise |
-| Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                             | Phase 3, 5 |
-| Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                        | Phase 5    |
+| Lane                        | Slices, in dependency order                                                                                                                                                   | Leads to     |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, S69, S54; S60's harness switching, S21, S42's previews | SH1, cutover |
+| Containment and harnesses   | S13, S47a, S12c for Pi after S23; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23, S25, S31–S41; S47e, S47f, S47d; R11                                       | SH2, cutover |
+| Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                | SH2, cutover |
+| Observability and control   | T0–T3, S56, S15, S20, S70, S12r, S16; S59, R8a; S74; the rest of R8, T4–T7                                                                                                    | SH2, cutover |
+| Release and fleet           | RL0–RL3; RL2's handshake, RL4, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                                  | SH3, cutover |
+| Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                         | Every lane   |
+| Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                            | Enterprise   |
+| Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                             | Phase 3, 5   |
+| Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                        | Phase 5      |
 
 A remaining slice missing from this table is a defect the SH1 planner reports.
+"Cutover" is the [owner's factory cutover](#the-owners-factory-cutover).
 
 Critical path (each arrow waits for what precedes it):
 
 - S47a → S47b on Linux → S61a's Connection and reads
 - S30 → S49 → S50 → S53 and S65 → S60a and S75; S2 and S49 → S61a's Agent
   writes
-- R1 → R3 → R8a; S61a, T1–T3, S56's run spans and R8a → S74 → SH2 → FR4
-- E2a → FR2 → FR3 → FR4
+- R1 → R3 → R8a; S61a, T1–T3, S56's run spans and R8a → S74 → SH2 → the factory
+  cutover
 - RL0–RL3 → RL4 → RL6 (with S70) → SH3
 
-Milestones, in order: SH0 now, SH1, SH2 with FR3's read-only shadow, FR4,
-then the breadth of Phases 3–6.
+Milestones, in order: SH0 now, SH1, SH2 (the factory's read-only shadow runs
+beside it), the factory cutover, then the breadth of Phases 3–6.
 
 ### Start now
 
@@ -217,8 +218,8 @@ Entry conditions hold and no owner decision is pending:
   (D-126), then DX1, DX3 and DX7 with PD0
   ([DX](#dx--agent-developer-experience-and-ci-gates)).
 - **Parallel delivery and dogfood:** PD0 first, then SH0
-  ([self-hosting](#self-hosting--sh0sh3)); FR0, then FR1's critical path
-  first ([factory replacement](#replace-the-owners-factory--fr0fr6)).
+  ([self-hosting](#self-hosting--sh0sh3)); then the factory cutover's critical
+  path first ([factory cutover](#the-owners-factory-cutover)).
 - **Observability:** T0–T2 and S56, T3 once S19 and S22 qualify
   ([telemetry](#local-telemetry-t0t7)).
 
@@ -241,7 +242,6 @@ October 2026).
 | License and seat model for self-hosted installs                                  | ORG5 seats                          |
 | A managed client credential (pairing is D-056)                                   | ORG1, tailnet paths, remote clients |
 | Extension manifest, first-party location and signing (D-114)                     | S73, S61b                           |
-| Maia Cloud: hosted product approval, regions, pricing (D-115)                    | MC1–MC3                             |
 | One egress mechanism for outbound calls (D-071 per connector)                    | S72, outbound webhooks              |
 | Executor approvals (S31, S33, S34); account pool decisions (S43); M0e            | Those slices                        |
 
@@ -265,33 +265,15 @@ Maia's own development is its first factory
 - **SH3** after RL6: the dogfood Node takes each nightly that passes its
   gates without losing a run.
 
-### Replace the owner's factory — FR0–FR6
+### The owner's factory cutover
 
-Planned, as soon as possible (owner direction, 22 October 2026): replace the
-owner's two agent factories on another platform, with their servers and
-workers, CLI and SDK first, then Desktop
-([plan](./docs/factory-replacement.md)). Baseline to beat: about 1,100 runs
-a day, 29–33% failed, about 40% lost to restarts and deploys, 37–41 runs per
-merge, and a saturated 2-vCPU control plane. Cutover gates: no run lost to an
-update, wake-to-start p95 at most 2 s, failures under 10% with typed causes,
-at most 20 runs per merge, no quota stop, at equal or lower token spend.
-
-- **FR0** now: the import mapping and the Workspace configuration to carry
-  over (Agents, Skills, tool access, merge grants).
-- **FR1** the CLI and SDK path on OpenShell (D-116): S47a, S47b, S2, S26–S30,
-  S27, S49 with managers, S50, S53, S60a, S65, S55, S61a, S24, S57a, S15, S59,
-  S56's run spans, T1–T3, R8a, S74, S63, S70, S75, S7, RL3, RL4, RL6 and S42's
-  show and handoff; E2a before FR2.
-- **FR2** a Control Node installed from npm on a new host beside the old
-  factory, its workers placed on that host until S58 and MN2–MN3 add remote
-  Execution Nodes; **FR3** after FR1 and FR2, import and a three-day shadow run
-  whose only GitHub credential is a read-only App, plus one read-only pass on
-  the old production host for the runtime numbers the snapshots lack; **FR4**
-  once SH2 holds and S75's open-task round trip passes, cutover routine by
-  routine, each rollback fencing Maia's dispatch and settling unknown outcomes
-  before handing open tasks back, with a 14-day window; **FR5** decommission,
-  rotating every credential the old factory held; **FR6** DP2 pages after each
-  CLI path.
+Planned, as soon as possible (owner direction, 22 October 2026): Maia
+replaces the owner's two agent factories, CLI and SDK first. Its plan,
+baseline, cutover gates and phases (FR0–FR6) live in the private
+`vllnt/project4` repository. Its critical path in this roadmap: S47a, S47b,
+S2, S26–S30, S27, S49 with managers, S50, S53, S60a, S65, S55, S61a, S24,
+S57a, S15, S59, S56's run spans, T1–T3, R8a, S74, S63, S70, S75, S7, RL3, RL4,
+RL6, E2a and S42's show and handoff. The cutover waits for SH2 (D-117).
 
 ### Phase 0 — finish the foundation in flight
 
@@ -323,8 +305,8 @@ at most 20 runs per merge, no quota stop, at equal or lower token spend.
 - **E5** configuration and policy management: its model after S49 and S54,
   then joined to S13, S47, S55 and S57 as each ships.
 - **E2a** managed secret store (D-122: macOS Keychain, systemd credentials on
-  Linux) now, before MN1 and FR2; until then S24 and S61a keep keys in
-  owner-only files in the Node root.
+  Linux) now, before MN1 and the factory's new Control Node; until then S24 and
+  S61a keep keys in owner-only files in the Node root.
 - **S57a** required gateway after S2 and S24, **S57b** its network rule
   after S47b
   ([agent operations](#agent-operations)).
@@ -373,7 +355,7 @@ at most 20 runs per merge, no quota stop, at equal or lower token spend.
 ### Phase 4 — execution at scale and operations
 
 - **RL2** handshake, then **S58** server setup after S47b, MN1 and RL3–RL4;
-  **S7** Session caps after S2, with FR1.
+  **S7** Session caps after S2, for the factory cutover.
 - **MN0–MN5** Execution Nodes and **R6** local plus remote pool
   ([multi-server](#multi-server-worker-execution-within-one-control-domain));
   **S66** Session move and sleep after MN4.
@@ -408,8 +390,8 @@ Client projections and the personal agent, each after its CLI path:
 
 - **RL0–RL3** next, **RL4** after them, **RL5** after the owner's signing
   identities, **RL6** seamless updates after RL4 and S70, **RL7** Windows CLI
-  and SDK after RL3–RL4, Windows Desktop after DP2a and its design, **MC1–MC3**
-  Maia Cloud after D-115 ([Maia Cloud](#project4--mc0mc3)); [release and
+  and SDK after RL3–RL4, Windows Desktop after DP2a and its design, self-managed
+  deployment recipes after S58 and RL4 ([Maia Cloud](#project4)); [release and
   dogfood gates](#release-and-dogfood-gates) apply to every release.
 
 **Later:** S21, S43, agent discovery and messaging between organizations (never
@@ -1029,20 +1011,21 @@ design for subscription accounts, whose vendor subscription credential Maia
 never reads, stores or proxies ([custody
 rule](./docs/maia-swarm/external-executors.md)).
 
-**Acceptance.** On Linux first, which unblocks FR1 and SH2 on a Linux Node,
-then on macOS (Docker Desktop and MicroVM), the escape suite denies every filesystem, process, network, secret, resource and escape
-probe, including the S18a hostile-target probes retargeted to the sandbox's
-mounts. Network is denied by default: one approved host answers, a second is
-refused, and a person's approval reaches a running sandbox without a restart.
-Negative tests prove the advisor cannot approve a rule and a policy changed
-outside the Node stops its Session. No key, token or Session credential is
-readable inside a sandbox. A Node restart reconciles gateway sandbox records
-with Sessions, ends orphan sandboxes with a receipt and leaves no Session
-running without a sandbox. S7 runs at 8, 16 and 50 Sessions report sandbox
-start p95, memory per sandbox and Node CPU; caps rise only to measured levels.
-S47e: a denied command, tool call or host is refused in the sandbox and in
-the harness, an ask creates one approval, a Project rule never loosens a
-locked Workspace rule, and a model reviewer's approval is refused.
+**Acceptance.** On Linux first, which unblocks the factory cutover and SH2 on a
+Linux Node, then on macOS (Docker Desktop and MicroVM), the escape suite denies
+every filesystem, process, network, secret, resource and escape probe, including
+the S18a hostile-target probes retargeted to the sandbox's mounts. Network is
+denied by default: one approved host answers, a second is refused, and a
+person's approval reaches a running sandbox without a restart. Negative tests
+prove the advisor cannot approve a rule and a policy changed outside the Node
+stops its Session. No key, token or Session credential is readable inside a
+sandbox. A Node restart reconciles gateway sandbox records with Sessions, ends
+orphan sandboxes with a receipt and leaves no Session running without a sandbox.
+S7 runs at 8, 16 and 50 Sessions report sandbox start p95, memory per sandbox
+and Node CPU; caps rise only to measured levels. S47e: a denied command, tool
+call or host is refused in the sandbox and in the harness, an ask creates one
+approval, a Project rule never loosens a locked Workspace rule, and a model
+reviewer's approval is refused.
 
 **Known gaps (OpenShell 0.1.5 documentation).** macOS needs Docker Desktop or
 the MicroVM driver; Linux needs Landlock ABI 3 (Linux 6.2) and recent seccomp
@@ -2704,17 +2687,16 @@ tests all channels. Each stage ships on its own.
 | RL6   | Seamless updates: `auto` no longer needs an idle Node; the update pauses work (S70), switches, verifies and resumes it, or rolls back and resumes; maintenance windows; pools one Node at a time from a canary; new harness versions after a person's approval. [Design](./docs/release.md#seamless-updates-planned)                                                                                                                                                                                 | Dependent on RL4 and S70; pools on MN4 and S66                              |
 | RL7   | Windows CLI and SDK, connecting to a Node on macOS, Linux or WSL2; Windows Desktop only after a remote-only bootstrap, transport, credential custody and a reviewed Windows confirmation dialog exist, failing closed until then as Linux does; no native Windows Node host in v1                                                                                                                                                                                                                    | CLI and SDK after RL3–RL4; Desktop after DP2a and that design               |
 
-### Maia Cloud — MC0–MC3
+### Maia Cloud
 
-Proposal, pending the owner's approval (D-115): Maia self-hosted and self-managed,
-self-hosted and managed by Maia, or fully managed, all on the released
-Node, CLI and Desktop with one Control Node per organization and no
-cloud-only operation. The control plane lives in the private `vllnt/project4` repository, which
-consumes only released artifacts and public SDK operations; this repository
-keeps everything a self-hoster needs. MC1 self-managed recipes after S58 and
-RL4; MC2 managed in the customer's cloud after ORG3, RL6 and E2; MC3 fully
-managed after MC2, ORG5 seats, the privacy documents and E4 readiness
-([design](./docs/project4.md)).
+The hosted Maia Cloud is planned in the private `vllnt/project4` repository
+(D-115). This repository keeps what it relies on, with no cloud-only
+operation, build or fork: every mode runs the released Node, CLI and Desktop;
+what the cloud needs (S58, RL4–RL6, MN4, S63, S70, ORG1–ORG7, E2) ships here
+first; each organization gets its own Control Node, never shared (D-002); a
+tenant can export and restore on a self-hosted Node with the same state
+digest (S63). Self-managed deployment recipes live here, after S58 and RL4, so
+self-hosters need nothing else.
 
 ## Release and dogfood gates
 
