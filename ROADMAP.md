@@ -170,7 +170,7 @@ One short serialized window fixes that:
 | Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                | SH2, FR1   |
 | Observability and control   | T0–T3, S56, S15, S20, S70, S12r, S16; S59, R8a; S74; the rest of R8, T4–T7                                                                                                    | SH2, FR1   |
 | Release and fleet           | RL0–RL3; RL2's handshake, RL4, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, MC1–MC3                                                                               | SH3, FR2   |
-| Foundation                  | PD0, R0, SO, DEP, TQ, EF2, M0, R1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                                  | Every lane |
+| Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                         | Every lane |
 | Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                            | Enterprise |
 | Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                             | Phase 3, 5 |
 | Clients                     | S46 and DP1 qualification; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                                                 | Phase 5    |
@@ -213,6 +213,8 @@ Entry conditions hold and no owner decision is pending:
   ([harnesses](#executor-harnesses-and-agent-workflow)).
 - **Secrets:** E2a (D-122).
 - **Release:** RL0–RL3 ([distribution](#distribution-channels-cicd-updates-and-compatibility)).
+- **Agent gates:** DX4's Dependabot alert triage, then DX1, DX3 and DX7 with
+  PD0 ([DX](#dx--agent-developer-experience-and-ci-gates)).
 - **Parallel delivery and dogfood:** PD0 first, then SH0
   ([self-hosting](#self-hosting--sh0sh3)); FR0, then FR1's critical path
   first ([factory replacement](#replace-the-owners-factory--fr0fr6)).
@@ -224,25 +226,27 @@ Entry conditions hold and no owner decision is pending:
 The critical path's owner decisions are settled (D-118 to D-124, 22 October
 2026); device pairing (D-056) still gates ORG1 and remote clients.
 
-| Decision                                                                      | Unblocks                            |
-| ----------------------------------------------------------------------------- | ----------------------------------- |
-| Browser client decision entry                                                 | S52, S64, web views of S56/S59/S67  |
-| Node-sent goal continuations where a harness has no native goal (D-123)       | S69                                 |
-| One Session spanning harnesses                                                | S60 continuity                      |
-| Standing approvals, global owner kind, focus memory, voice rules              | S67                                 |
-| R10a's exclusion of worker tools                                              | Agent eval tools in S62             |
-| Provider terms for training, training service, personal data                  | S68                                 |
-| S8 dependency, Gateway key and paid calls                                     | S8                                  |
-| LICENSE, support period and release signing; CRA product class (counsel)      | E1 licensing and signing, E4        |
-| Stream retention default (D-077)                                              | S12r age limit                      |
-| Organization aggregate, roles and their reach, owner recovery, identity model | ORG1–ORG7                           |
-| License and seat model for self-hosted installs                               | ORG5 seats                          |
-| Device pairing (D-056) and a managed client credential                        | ORG1, tailnet paths, remote clients |
-| Tool connections: MCP client dependency and admission model                   | S71                                 |
-| Extension manifest, first-party location and signing (D-114)                  | S73, S61b                           |
-| Maia Cloud: hosted product approval, regions, pricing (D-115)                 | MC1–MC3                             |
-| One egress mechanism for outbound calls (D-071 per connector)                 | S72, outbound webhooks              |
-| Executor approvals (S31, S33, S34); account pool decisions (S43); M0e         | Those slices                        |
+| Decision                                                                                       | Unblocks                            |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Browser client decision entry                                                                  | S52, S64, web views of S56/S59/S67  |
+| Node-sent goal continuations where a harness has no native goal (D-123)                        | S69                                 |
+| One Session spanning harnesses                                                                 | S60 continuity                      |
+| Standing approvals, global owner kind, focus memory, voice rules                               | S67                                 |
+| R10a's exclusion of worker tools                                                               | Agent eval tools in S62             |
+| Provider terms for training, training service, personal data                                   | S68                                 |
+| S8 dependency, Gateway key and paid calls                                                      | S8                                  |
+| LICENSE, support period and release signing; CRA product class (counsel)                       | E1 licensing and signing, E4        |
+| Stream retention default (D-077)                                                               | S12r age limit                      |
+| Organization aggregate, roles and their reach, owner recovery, identity model                  | ORG1–ORG7                           |
+| License and seat model for self-hosted installs                                                | ORG5 seats                          |
+| Device pairing (D-056) and a managed client credential                                         | ORG1, tailnet paths, remote clients |
+| Tool connections: MCP client dependency and admission model                                    | S71                                 |
+| Extension manifest, first-party location and signing (D-114)                                   | S73, S61b                           |
+| Maia Cloud: hosted product approval, regions, pricing (D-115)                                  | MC1–MC3                             |
+| A workflow linter and a Rust advisory and license check (new dependencies)                     | DX4                                 |
+| GitHub's paid code scanning, push protection and dependency review for this private repository | DX4                                 |
+| One egress mechanism for outbound calls (D-071 per connector)                                  | S72, outbound webhooks              |
+| Executor approvals (S31, S33, S34); account pool decisions (S43); M0e                          | Those slices                        |
 
 ### Self-hosting — SH0–SH3
 
@@ -1909,6 +1913,64 @@ mechanical check, not a document.
 
 EF0 and EF1 are done ([completed phases](./docs/effect.md#completed-phases),
 [progress notes](./docs/effect.md#progress-notes)).
+
+### DX — agent developer experience and CI gates
+
+**Owner direction (22 October 2026).** Give agents and people one fast,
+machine-readable inner loop and CI that enforces quality, performance,
+efficiency and security, with the fewest external packages: Node built-ins,
+Git, GitHub-native features and the tools already in use (TypeScript, ESLint,
+Prettier, Turborepo, pnpm). The repository already has change-scoped CI,
+SHA-pinned actions, hooks with fix hints, shrink-only baselines and M0's
+metric budgets; DX closes the gaps an agent hits
+([details](./docs/development.md#agent-gates-planned)). A new package or paid
+service needs its decision entry.
+
+- **DX1 One verify command.** `pnpm verify` grows from `check:changed`:
+  Turborepo's affected selection, a plan of what runs and why, per-check
+  time limits, and one NDJSON report of findings (gate, rule, file, line,
+  message, fix) built from ESLint's JSON formatter, `tsc`, the lint policy
+  (which gains rule IDs and lines), Prettier and the test runners' own
+  reporters. CI turns the same records into annotations. AGENTS.md names it
+  first.
+- **DX2 Budgets.** The planned `dx.hook.*` metrics and a `dx.verify.s` metric
+  land in M0; each budget is set from M0's first measurements and only
+  tightened, as is the pull request's CI wall time.
+- **DX3 Merge safety.** One aggregate required check that reads every job's
+  result, so a skipped job never leaves a check unreported; `merge_group`
+  triggers (PD0); heavy jobs after merge; a revert-first rule for a red main
+  branch (bisect, revert, re-land with a regression test).
+- **DX4 Security and supply chain.** First, triage the open Dependabot
+  alerts on the default branch (79 on 22 October 2026, 5 critical). Then:
+  the staged secret guard and blob-size cap rerun in CI over each pull
+  request; `pnpm audit` fails on high and critical advisories without a
+  recorded exception; the lint policy keeps workflows at no default token
+  permissions, `persist-credentials: false` and no `pull_request_target`; pnpm's
+  `blockExoticSubdeps`, `strictDepBuilds` and `trustPolicy: no-downgrade`
+  join the 7-day release age; Dependabot security and grouped version
+  updates with a cooldown; npm provenance and GitHub artifact attestations
+  on publish (E1). After their decision entries: a workflow linter and a
+  Rust advisory and license check, and GitHub's paid code scanning, push
+  protection and dependency review for the private repository.
+- **DX5 Tests to trust.** No automatic retries; a quarantine file names each
+  flaky test with its issue and expiry, and a check fails on an expired
+  entry; a nightly stress run on main finds flakes; every bug fix carries a
+  test that fails without it; coverage floors only rise (TQ2).
+- **DX6 Performance on demand.** M0's comparison runs for a pull request on
+  request and after every merge, with Welch's test, a maximum regression and
+  written noise rules for triage; size budgets use `node:zlib`.
+- **DX7 Agent guardrails.** A pull request template with evidence (unit ID,
+  commands run and results, metric deltas, AI disclosure) and a check that
+  the body carries it; a warning past the unit-of-work size; gate files
+  protected through the owner's policy (D-124) and repository settings
+  (rulesets, code owners).
+
+Order: DX4's alert triage now; DX1, DX3 and DX7 with PD0; DX2 and DX6 with M0;
+DX5 with TQ1–TQ2. Acceptance: an agent's change gets its plan, findings and
+verdict from one command with no human-only output; a red main branch is
+reverted within one working day; no pull request merges with a high or
+critical advisory unrecorded; a workflow change adding `pull_request_target`
+or broad token permissions fails CI.
 
 ### M0 — continuous measurement
 

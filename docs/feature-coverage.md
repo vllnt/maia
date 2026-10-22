@@ -86,6 +86,7 @@ owns it, or marks it open or not planned. Status lives in the named
 | GitHub writes, merging included, as Workspace configuration: tools granted to exact Agents and repositories | S61, D-116                                                                |
 | Agents build the product itself in parallel, one step ahead of the factory cutover                          | SH0–SH3, D-117                                                            |
 | Parallel delivery without shared-file conflicts: per-feature registry lists, merge queue                    | PD0                                                                       |
+| Agent developer experience: one verify command, CI security, flake and performance gates                    | DX1–DX7                                                                   |
 | Agents placed on named remote sandboxes from hosted sandbox services                                        | S47f                                                                      |
 | Pause and resume work; seamless updates                                                                     | S70, RL6                                                                  |
 | MCP server                                                                                                  | `maia mcp`                                                                |

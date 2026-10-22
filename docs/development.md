@@ -194,6 +194,60 @@ each push with the last passing push's snapshot and fails on an exact metric
 past its policy ([benchmarks](./benchmarks.md)). Publishing is a separate
 workflow; see [release](./release.md).
 
+## Agent gates (planned)
+
+The [DX track](../ROADMAP.md#dx--agent-developer-experience-and-ci-gates)
+gives an agent the same loop a person uses, with output it can parse. It adds
+no package: Node built-ins, Git, GitHub-native features and the tools above.
+
+```sh
+pnpm verify --plan          # what runs for this change, and why (JSON)
+pnpm verify                 # run it; findings as NDJSON, exit code is the verdict
+pnpm verify --base origin/main --report .artifacts/verify.ndjson
+```
+
+One record per finding, the same in a terminal, a hook and CI (where it
+becomes an annotation):
+
+```json
+{
+  "gate": "lint",
+  "rule": "maia-effect/no-promise",
+  "file": "services/node/src/x.ts",
+  "line": 42,
+  "severity": "error",
+  "message": "…",
+  "fix": "…"
+}
+```
+
+- **Selection.** Turborepo's affected packages plus the existing change
+  scope; a root or `scripts/` change still runs everything.
+- **Time.** Each check has a limit; M0 records `dx.verify.s` and the hook
+  times, and their budgets only tighten.
+- **Tests.** No automatic retries. A flaky test goes into the quarantine
+  file with its issue and an expiry; an expired entry fails the gate. A bug
+  fix carries a test that fails without it.
+- **Security in CI.** The staged secret guard and blob-size cap rerun over
+  the pull request; `pnpm audit` fails on high and critical advisories
+  without a recorded exception; the lint policy keeps workflows at no
+  default token permissions and SHA-pinned actions, with no
+  `pull_request_target`.
+- **Evidence.** The pull request template asks for the unit ID, the
+  commands run and their results, metric deltas and AI disclosure; a check
+  reads the body.
+- **Merging.** One aggregate required check; a red main branch is reverted
+  first, bisected, then re-landed with a regression test.
+
+Needing a decision entry first: a workflow linter, a Rust advisory and
+license check, and GitHub's paid code scanning, push protection and
+dependency review for this private repository.
+
+Prior art: Kubernetes' `make verify` and zero-flake policy, Rust's revert
+and performance triage rules, Node.js's benchmark comparison, Turborepo's
+`--affected` and `--dry=json`, and GitHub's merge queue and Actions
+hardening guide.
+
 ## Troubleshooting
 
 - **`dev:doctor` fails "repository-local hooks path":** run `pnpm dev:setup`.

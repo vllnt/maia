@@ -65,6 +65,7 @@ the human layer, and release.
 | Port leases (S16); `lock` leases, observability (S15), agent messaging (S17) and the harness configurator (S13)                                                         | Port leases done; rest next |
 | Agents, Routines, triggers, nested tasks, goals, budgets, pause and resume, tool connections, notifications, extensions (GitHub first) and the personal agent (S48–S73) | Planned                     |
 | Maia builds Maia: parallel lanes without shared-file conflicts (PD0), self-hosting (SH0–SH3)                                                                            | Planned                     |
+| Agent gates: one machine-readable verify command, CI security, budgets and evidence (DX1–DX7)                                                                           | Planned                     |
 | Full Desktop app: minimal, keyboard-only use, performance gates (DP2)                                                                                                   | Planned                     |
 | Organizations: people, teams, roles, SSO, approvals, audit, data controls (ORG1–ORG7)                                                                                   | Planned                     |
 | Enterprise controls: supply chain, product controls, AI governance, policy, certification (E1–E5)                                                                       | Planned                     |
