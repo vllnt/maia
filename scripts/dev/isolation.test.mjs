@@ -17,6 +17,7 @@ import { pathToFileURL } from "node:url";
 import { repositoryRoot } from "./environment.mjs";
 import {
   assertWorktreeName,
+  checkoutPorts,
   createProfileName,
   developmentProfilePattern,
   ensureMaiaHome,
@@ -29,6 +30,7 @@ import {
   readIsolation,
   writeIsolation,
 } from "./isolation.mjs";
+import { hashedPortSlot, portBlock, portSlotCount } from "./ports.mjs";
 
 const profile = "dev-alpha-0a1b2c";
 
@@ -77,12 +79,39 @@ void test("keeps the isolation beside the worktree's Git metadata", () => {
       statSync(ensureMaiaHome(written).maiaHome).mode & 0o777,
       0o700,
     );
-    const base = { ["PATH"]: "/bin" };
+    const base = { ["MAIA_PORT_RANGE"]: "41000-41999", ["PATH"]: "/bin" };
     assert.deepEqual(isolatedEnvironment(written, base), {
       ...base,
       ["MAIA_HOME"]: isolatedMaiaHome(root),
+      ["MAIA_PORT_RANGE"]: portBlock(written.portSlot).nodeLeaseRange,
     });
     assert.deepEqual(isolatedEnvironment(undefined, base), base);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+void test("records a port slot, and gives older records their hashed one", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const hashed = hashedPortSlot(root);
+    assert.equal(checkoutPorts(root).slot, hashed, "no record yet");
+    const recorded = (hashed + 1) % portSlotCount;
+    const written = writeIsolation(root, {
+      name: "alpha",
+      portSlot: recorded,
+      profile,
+    });
+    assert.equal(written.portSlot, recorded);
+    assert.equal(checkoutPorts(root).slot, recorded);
+    const path = String(isolationPath(root));
+    const { portSlot: _dropped, ...older } = written;
+    writeFileSync(path, JSON.stringify(older));
+    assert.equal(readIsolation(root)?.portSlot, hashed);
+    [portSlotCount, -1, "3"].forEach((portSlot) => {
+      writeFileSync(path, JSON.stringify({ ...written, portSlot }));
+      assert.throws(() => readIsolation(root), /is invalid/u);
+    });
   } finally {
     rmSync(sandbox, { force: true, recursive: true });
   }
@@ -117,6 +146,7 @@ void test("gives the CLI the dev profile as MAIA_PROFILE over any inherited one"
   const isolation = {
     maiaHome: "/tmp/maia-home",
     name: "alpha",
+    portSlot: 3,
     profile,
     schemaVersion: /** @type {const} */ (1),
   };
@@ -124,6 +154,7 @@ void test("gives the CLI the dev profile as MAIA_PROFILE over any inherited one"
   assert.deepEqual(isolatedCliEnvironment(isolation, base), {
     ...base,
     ["MAIA_HOME"]: "/tmp/maia-home",
+    ["MAIA_PORT_RANGE"]: "20310-20399",
     ["MAIA_PROFILE"]: profile,
   });
   assert.deepEqual(

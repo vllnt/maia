@@ -22,8 +22,9 @@ void test("derives one stable bounded development port per worktree", (context) 
   const firstPort = worktreeDesktopDevelopmentPort(first);
   const secondPort = worktreeDesktopDevelopmentPort(second);
   assert.equal(firstPort, worktreeDesktopDevelopmentPort(realpathSync(first)));
-  assert.ok(firstPort >= 20_000 && firstPort <= 49_999);
-  assert.ok(secondPort >= 20_000 && secondPort <= 49_999);
+  [firstPort, secondPort].forEach((port) => {
+    assert.ok(port >= 20_000 && port <= 29_999 && port % 100 === 0);
+  });
 });
 
 void test("accepts only explicit non-privileged TCP ports", () => {

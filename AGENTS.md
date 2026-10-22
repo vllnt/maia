@@ -201,8 +201,13 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
   operation, following the [testing policy](./docs/testing.md).
 - Use deterministic clocks, IDs, transports and worker layers in tests.
 - Before handoff, verify formatting, types, tests, generated contracts and
-  documentation (`pnpm check:quality`, `pnpm test`; see
-  [development](./docs/development.md)).
+  documentation with `pnpm check:changed`, the gate the pre-push hook runs
+  (`pnpm check` for everything; see [development](./docs/development.md)).
+  A change's net source growth stays within the
+  [growth budget](./docs/development.md#growth-budget) or its commit says why.
+- Work in parallel through `pnpm dev:worktree create <name>`: each worktree
+  gets its own branch, Maia profile, `MAIA_HOME` and port block.
+  `pnpm dev:clean` removes the ones whose work landed.
 - Keep docs current when vocabulary, commands, schemas, protocol support or
   roadmap status change. Record decisions in the
   [decision log](./docs/decisions.md), not in other documents.

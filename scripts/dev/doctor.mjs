@@ -1,6 +1,6 @@
 import console from "node:console";
 import { constants, existsSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 
 import { describeHooksPath, inspectHooksPath } from "../hooks/install.mjs";
@@ -20,7 +20,7 @@ import {
   repositoryRoot,
   supportsNodeVersion,
 } from "./environment.mjs";
-import { readIsolation } from "./isolation.mjs";
+import { checkoutPorts, readIsolation } from "./isolation.mjs";
 
 /**
  * @typedef {Readonly<{
@@ -93,6 +93,12 @@ const checkToolchain = (root) => {
       fix: `Install pnpm ${expected} exactly.`,
       name: "pnpm",
       passed: actual === expected,
+    }),
+    check({
+      detail: dirname(process.execPath),
+      fix: "Put an official Node install (nodejs.org, nvm, fnm) first on PATH; pnpm's Node runtime has no npm, and the T0 package-inventory tests use the npm beside Node.",
+      name: "npm beside Node",
+      passed: existsSync(join(dirname(process.execPath), "npm")),
     }),
   ];
 };
@@ -301,11 +307,13 @@ const checkGeneratedPaths = (root) => {
 const checkIsolation = (root) => {
   try {
     const isolation = readIsolation(root);
+    const ports = checkoutPorts(root);
     return check({
-      detail:
+      detail: `${
         isolation === undefined
           ? "none; your real ~/.maia applies"
-          : `profile ${isolation.profile}, MAIA_HOME ${isolation.maiaHome}`,
+          : `profile ${isolation.profile}, MAIA_HOME ${isolation.maiaHome}`
+      }; ports ${String(ports.first)}-${String(ports.last)}`,
       fix: "",
       name: "dev worktree isolation",
       passed: true,

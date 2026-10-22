@@ -1,15 +1,14 @@
-import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { defineConfig, devices } from "@playwright/test";
 
-const minimumDerivedPort = 51_000;
-const derivedPortCount = 10_000;
-const repositoryRoot = realpathSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../.."),
+import { checkoutPorts } from "../../scripts/dev/isolation.mjs";
+
+const repositoryRoot = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../..",
 );
 
 const parsePort = (value: string): number => {
@@ -27,10 +26,11 @@ const parsePort = (value: string): number => {
   return parsed;
 };
 
-const digest = createHash("sha256").update(repositoryRoot).digest();
-const derivedPort =
-  minimumDerivedPort + (digest.readUInt32BE(0) % derivedPortCount);
-const port = parsePort(process.env.MAIA_SITE_E2E_PORT ?? String(derivedPort));
+/** The checkout's port block (scripts/dev/ports.mjs) keeps worktrees apart. */
+const port = parsePort(
+  process.env.MAIA_SITE_E2E_PORT ??
+    String(checkoutPorts(repositoryRoot).siteE2e),
+);
 const previewUrl = process.env.NTK_PREVIEW_URL;
 const baseURL = previewUrl ?? `http://127.0.0.1:${String(port)}`;
 

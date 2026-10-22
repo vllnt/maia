@@ -5,6 +5,7 @@ import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
 import { type CliDependencies, type CliIo, makeCli } from "@maiaos/cli";
 import {
   MAIA_PROTOCOL_VERSION,
+  MAX_SESSION_ITEM_TEXT_BYTES,
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
   NODE_API_SCHEMA_VERSION,
@@ -19,7 +20,16 @@ import {
   type SessionAttachView,
 } from "@maiaos/sdk";
 import { attachSession } from "@maiaos/sdk/node";
-import { Effect, Exit, Fiber, type Scope, Semaphore, Stream } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Metric,
+  type Scope,
+  Semaphore,
+  Stream,
+} from "effect";
 import { describe, expect, it } from "vitest";
 
 import { ClaudeItemStream } from "../../../harness/claude/index.js";
@@ -41,6 +51,12 @@ import { makeLocalNodeRequestExecutor } from "../request/index.js";
 const credential = Buffer.alloc(32, 41).toString("base64url");
 const EPOCH = "instance_attach_benchmark";
 const HANG_GUARD_MS = 120_000;
+/** The fewest deltas the stalled-subscriber flood publishes, as in the other benchmarks. */
+const MIN_FLOOD_DELTAS = 150;
+/** Fails a flood that never stalls the paused subscriber instead of publishing forever. */
+const MAX_FLOOD_DELTAS = 2000;
+/** Near the cap on one item's text: fewer deltas fill the socket buffers. */
+const FLOOD_PADDING = "x".repeat(MAX_SESSION_ITEM_TEXT_BYTES - 1024);
 /** Ten times the 150 ms budget plus a margin: a guard against added waits, never the budget. */
 const CATCH_UP_WALL_GUARD_MS = 2000;
 
@@ -237,6 +253,16 @@ const percentile = (values: readonly number[], fraction: number): number => {
     Number.NaN
   );
 };
+
+/** The count of attachments the hub told to resync because their queue filled. */
+const attachOverflows = Metric.snapshot.pipe(
+  Effect.map((samples) => {
+    const sample = samples.find(
+      ({ id }) => id === "maia_node_session_stream_attach_overflows_total",
+    );
+    return sample?.type === "Counter" ? Number(sample.state.count) : 0;
+  }),
+);
 
 type Emitted = Map<string, number>;
 
@@ -559,106 +585,138 @@ describe("session.attach over the real Node API", () => {
     expect(Exit.isFailure(outcome.forged)).toBe(true);
   });
 
-  it("resyncs a stalled subscriber without slowing another viewer", async () => {
-    const outcome = await withFixture(1, (fixture) =>
-      Effect.gen(function* () {
-        const [sessionId = ""] = sessionIds(1);
-        const slow = yield* Effect.acquireRelease(
-          Effect.callback<NodeWS.WebSocket>((resume) => {
-            const socket = new NodeWS.WebSocket(
-              `${fixture.endpoint.origin.replace("http:", "ws:")}${NODE_API_OBSERVATION_PATH}`,
-              [NODE_API_WEBSOCKET_PROTOCOL],
-            );
-            socket.once("open", () => {
-              socket.send(
-                JSON.stringify({
-                  authentication: {
-                    scheme: "maia.node.bearer/v1",
-                    token: credential,
-                  },
-                  kind: "subscribe",
-                  messageId: "attach_slow",
-                  operationId: "session.attach",
-                  parameters: { sessionId },
-                  protocolVersion: MAIA_PROTOCOL_VERSION,
-                  schemaVersion: NODE_API_SCHEMA_VERSION,
-                }),
+  it(
+    "resyncs a stalled subscriber without slowing another viewer",
+    async () => {
+      const outcome = await withFixture(1, (fixture) =>
+        Effect.gen(function* () {
+          const [sessionId = ""] = sessionIds(1);
+          const slow = yield* Effect.acquireRelease(
+            Effect.callback<NodeWS.WebSocket>((resume) => {
+              const socket = new NodeWS.WebSocket(
+                `${fixture.endpoint.origin.replace("http:", "ws:")}${NODE_API_OBSERVATION_PATH}`,
+                [NODE_API_WEBSOCKET_PROTOCOL],
               );
-              resume(Effect.succeed(socket));
-            });
-          }),
-          (socket) =>
-            Effect.sync(() => {
-              socket.terminate();
-            }),
-        );
-        const slowKinds: string[] = [];
-        const slowClosed = Effect.callback<number>((resume) => {
-          slow.on("message", (data) => {
-            const text = Buffer.isBuffer(data) ? data.toString("utf8") : "";
-            const kind = /"kind":"([a-z]+)"/u.exec(text)?.[1];
-            if (kind !== undefined) slowKinds.push(kind);
-          });
-          slow.once("close", (code) => {
-            resume(Effect.succeed(code));
-          });
-        });
-        const closing = yield* Effect.forkChild(slowClosed);
-        yield* Effect.sleep("200 millis");
-        slow.pause();
-        const emitted: Emitted = new Map();
-        const latencies: number[] = [];
-        const fast = yield* Effect.forkChild(
-          runCliAttach(fixture, sessionId, (text) => {
-            const now = performance.now();
-            [...text.matchAll(MARKER)].forEach((match) => {
-              const sent = emitted.get(`<${match[1] ?? ""}>`);
-              if (sent !== undefined) latencies.push(now - sent);
-            });
-          }),
-        );
-        yield* Effect.sleep("200 millis");
-        const ingest = yield* fixture.hub.openIngest(sessionId);
-        ingest.turnStarted("turn_flood");
-        const padding = "x".repeat(16_000);
-        yield* Effect.forEach(
-          Array.from({ length: 150 }, (_, index) => index),
-          (index) =>
-            Effect.gen(function* () {
-              const key = `flood_${String(index)}`;
-              const marker = `<${sessionId}:${String(index)}>`;
-              ingest.items.itemStarted({
-                item: { kind: "message", role: "assistant", text: "" },
-                key,
+              socket.once("open", () => {
+                socket.send(
+                  JSON.stringify({
+                    authentication: {
+                      scheme: "maia.node.bearer/v1",
+                      token: credential,
+                    },
+                    kind: "subscribe",
+                    messageId: "attach_slow",
+                    operationId: "session.attach",
+                    parameters: { sessionId },
+                    protocolVersion: MAIA_PROTOCOL_VERSION,
+                    schemaVersion: NODE_API_SCHEMA_VERSION,
+                  }),
+                );
+                resume(Effect.succeed(socket));
               });
-              emitted.set(marker, performance.now());
-              ingest.items.itemDelta({ key, text: `${marker}${padding}` });
-              ingest.items.itemCompleted({
-                item: { kind: "message", role: "assistant", text: "done" },
-                key,
-                status: "completed",
-              });
-              yield* Effect.sleep("10 millis");
             }),
-          { discard: true },
-        );
-        yield* Effect.sleep("300 millis");
-        slow.resume();
-        const code = yield* Fiber.join(closing).pipe(
-          Effect.timeout("10 seconds"),
-        );
-        yield* Fiber.interrupt(fast);
-        return { code, latencies, slowKinds };
-      }),
-    );
-    process.stdout.write(
-      `[s12b] beside a stalled subscriber: ${String(outcome.latencies.length)} deltas, p95 ${percentile(outcome.latencies, 0.95).toFixed(1)} ms; stalled close ${String(outcome.code)}, last frame ${outcome.slowKinds.at(-1) ?? "none"}\n`,
-    );
-    expect(outcome.latencies.length).toBe(150);
-    expect(percentile(outcome.latencies, 0.95)).toBeLessThan(100);
-    expect(outcome.slowKinds.at(-1) === "resync" || outcome.code !== 1000).toBe(
-      true,
-    );
-    expect([4429, 1006]).toContain(outcome.code);
-  });
+            (socket) =>
+              Effect.sync(() => {
+                socket.terminate();
+              }),
+          );
+          const slowKinds: string[] = [];
+          const slowClosed = Effect.callback<number>((resume) => {
+            slow.on("message", (data) => {
+              const text = Buffer.isBuffer(data) ? data.toString("utf8") : "";
+              const kind = /"kind":"([a-z]+)"/u.exec(text)?.[1];
+              if (kind !== undefined) slowKinds.push(kind);
+            });
+            slow.once("close", (code) => {
+              resume(Effect.succeed(code));
+            });
+          });
+          const closing = yield* Effect.forkChild(slowClosed);
+          yield* Effect.sleep("200 millis");
+          slow.pause();
+          const emitted: Emitted = new Map();
+          const latencies: number[] = [];
+          const fastAttached = yield* Deferred.make<true>();
+          const fast = yield* Effect.forkChild(
+            runCliAttach(fixture, sessionId, (text) => {
+              Deferred.doneUnsafe(fastAttached, Effect.succeed(true));
+              const now = performance.now();
+              [...text.matchAll(MARKER)].forEach((match) => {
+                const sent = emitted.get(`<${match[1] ?? ""}>`);
+                if (sent !== undefined) latencies.push(now - sent);
+              });
+            }),
+          );
+          const ingest = yield* fixture.hub.openIngest(sessionId);
+          ingest.turnStarted("turn_flood");
+          ingest.items.itemStarted({
+            item: { kind: "message", role: "assistant", text: "" },
+            key: "probe",
+          });
+          yield* Effect.sync(() => {
+            ingest.items.itemDelta({ key: "probe", text: "." });
+          }).pipe(
+            Effect.andThen(Effect.sleep("20 millis")),
+            Effect.repeat({ until: () => Deferred.isDoneUnsafe(fastAttached) }),
+            Effect.timeout("10 seconds"),
+          );
+          ingest.items.itemCompleted({
+            item: { kind: "message", role: "assistant", text: "probe" },
+            key: "probe",
+            status: "completed",
+          });
+          const overflowsBefore = yield* attachOverflows;
+          const overflowed = yield* Effect.gen(function* () {
+            const index = emitted.size;
+            const key = `flood_${String(index)}`;
+            const marker = `<${sessionId}:${String(index)}>`;
+            ingest.items.itemStarted({
+              item: { kind: "message", role: "assistant", text: "" },
+              key,
+            });
+            emitted.set(marker, performance.now());
+            ingest.items.itemDelta({ key, text: `${marker}${FLOOD_PADDING}` });
+            ingest.items.itemCompleted({
+              item: { kind: "message", role: "assistant", text: "done" },
+              key,
+              status: "completed",
+            });
+            yield* Effect.sleep("10 millis");
+            return (
+              emitted.size >= MIN_FLOOD_DELTAS &&
+              (yield* attachOverflows) > overflowsBefore
+            );
+          }).pipe(
+            Effect.repeat({
+              until: (done) => done || emitted.size >= MAX_FLOOD_DELTAS,
+            }),
+          );
+          if (!overflowed)
+            return yield* Effect.fail(
+              new Error(
+                `The paused subscriber did not fill its queue within ${String(MAX_FLOOD_DELTAS)} deltas.`,
+              ),
+            );
+          yield* Effect.sleep("300 millis");
+          slow.resume();
+          const code = yield* Fiber.join(closing).pipe(
+            Effect.timeout("10 seconds"),
+          );
+          yield* Fiber.interrupt(fast);
+          return { code, deltas: emitted.size, latencies, slowKinds };
+        }),
+      );
+      process.stdout.write(
+        `[s12b] beside a stalled subscriber: ${String(outcome.latencies.length)} deltas, p95 ${percentile(outcome.latencies, 0.95).toFixed(1)} ms; stalled close ${String(outcome.code)}, last frame ${outcome.slowKinds.at(-1) ?? "none"}\n`,
+      );
+      expect(outcome.deltas).toBeGreaterThanOrEqual(MIN_FLOOD_DELTAS);
+      expect(outcome.latencies.length).toBe(outcome.deltas);
+      expect(percentile(outcome.latencies, 0.95)).toBeLessThan(100);
+      expect(
+        outcome.slowKinds.at(-1) === "resync" || outcome.code !== 1000,
+      ).toBe(true);
+      expect([4429, 1006]).toContain(outcome.code);
+    },
+    HANG_GUARD_MS,
+  );
 });

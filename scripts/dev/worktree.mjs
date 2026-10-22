@@ -39,12 +39,13 @@ import {
   readIsolation,
   writeIsolation,
 } from "./isolation.mjs";
+import { freePortSlot, hashedPortSlot, portBlock } from "./ports.mjs";
 
 /**
  * `pnpm dev:worktree` creates, lists and removes development worktrees. Each
  * one gets its own branch, its own Maia profile and MAIA_HOME (isolation.mjs),
- * dependencies linked from the shared pnpm store, and a Turborepo cache shared
- * with the other dev worktrees.
+ * its own port block (ports.mjs), dependencies linked from the shared pnpm
+ * store, and a Turborepo cache shared with the other dev worktrees.
  */
 
 /** @typedef {import("./isolation.mjs").Isolation} Isolation */
@@ -229,6 +230,19 @@ const assertIsolationSupport = (location, base) => {
   }
 };
 
+/**
+ * The port slots other checkouts hold: a dev worktree's recorded slot, or the
+ * slot hashed from any other checkout's path.
+ * @param {string} root
+ */
+const takenPortSlots = (root) =>
+  new Set(
+    listWorktrees(root).flatMap(({ isolation, path }) => {
+      if (isolation !== undefined) return [isolation.portSlot];
+      return existsSync(path) ? [hashedPortSlot(path)] : [];
+    }),
+  );
+
 /** @param {CreateOptions} options */
 export const createWorktree = (options) => {
   const {
@@ -239,6 +253,7 @@ export const createWorktree = (options) => {
     root,
   } = options;
   const plan = planCreation(options);
+  const taken = takenPortSlots(root);
   const branchArguments = plan.create
     ? ["-b", plan.target, plan.location, base]
     : [plan.location, plan.target];
@@ -248,6 +263,7 @@ export const createWorktree = (options) => {
     linkTurboCache(plan.location, sharedTurboCacheDirectory(environment));
     const isolation = writeIsolation(plan.location, {
       name,
+      portSlot: freePortSlot(hashedPortSlot(plan.location), taken),
       profile: createProfileName(name),
     });
     install(plan.location);
@@ -289,7 +305,7 @@ const removeProfileState = (directories) =>
     });
 
 /** @param {string} path @param {string} directory */
-const isInside = (path, directory) => {
+export const isInside = (path, directory) => {
   const relation = relative(realpathSync(directory), realpathSync(path));
   return !relation.startsWith("..") && !isAbsolute(relation);
 };
@@ -312,7 +328,11 @@ const assertRemovable = ({ directories, force, isolation, path }) => {
       `The dev Node lock for ${isolation.profile} remains (starting or crashed); stop the Node or pass --force.`,
     );
   }
-  if (gitChecked(path, ["status", "--porcelain"]).length > 0 && !force) {
+  if (
+    gitChecked(path, ["status", "--porcelain", "--untracked-files=normal"])
+      .length > 0 &&
+    !force
+  ) {
     throw new Error(
       `${path} has uncommitted changes; commit them or pass --force to discard them.`,
     );
@@ -419,8 +439,9 @@ const printList = (root) => {
     const node = nodeState(
       profileDirectories(isolation.profile, process.env).runtime,
     );
+    const ports = portBlock(isolation.portSlot);
     console.info(
-      `${isolation.name}\t${branch ?? "(detached)"}\t${isolation.profile}\tnode ${node.state}\t${path}`,
+      `${isolation.name}\t${branch ?? "(detached)"}\t${isolation.profile}\tnode ${node.state}\tports ${String(ports.first)}-${String(ports.last)}\t${path}`,
     );
   });
 };
@@ -446,9 +467,11 @@ const runCreate = (root, name, options) => {
     name,
     root,
   });
+  const ports = portBlock(created.isolation.portSlot);
   console.info(`Created ${created.path} on branch ${created.branch}.
   Maia profile: ${created.isolation.profile}
   MAIA_HOME:    ${created.isolation.maiaHome}
+  Ports:        ${String(ports.first)}-${String(ports.last)} (Desktop dev ${String(ports.desktopDevelopment)}, Node Sessions ${ports.nodeLeaseRange})
 Next:
   cd ${created.path}
   pnpm dev:node            # build and run this worktree's Node

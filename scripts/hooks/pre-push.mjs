@@ -8,10 +8,11 @@ import { gitFixtureLocalEnvironmentVariables } from "../lib/git-fixture-environm
 import { runHook, timeStep } from "./hook.mjs";
 
 /**
- * Before a push, runs the quality gate (`pnpm check:quality`): format, the
- * lint and documentation policies, and lint, typecheck and build through the
- * Turborepo cache, so unchanged packages are cache hits. Tests stay in CI and
- * `pnpm check:changed`. A push of deletions, tags or nothing skips the gate.
+ * Before a push, runs the fast gate (`pnpm check:changed`): format, the lint,
+ * documentation and growth policies, and, for the packages the change can
+ * affect, lint, typecheck, build and test through the Turborepo cache. CI
+ * runs the same checks, so a push it would fail stops here. A push of
+ * deletions, tags or nothing skips the gate.
  */
 
 /**
@@ -77,9 +78,9 @@ export const unlocatedEnvironment = (environment) =>
     ),
   );
 
-const qualityGateStep = () =>
-  timeStep("Quality gate (pnpm check:quality)", () => {
-    const result = spawnSync("pnpm", ["check:quality"], {
+const fastGateStep = () =>
+  timeStep("Fast gate (pnpm check:changed)", () => {
+    const result = spawnSync("pnpm", ["check:changed"], {
       cwd: repositoryRoot,
       env: unlocatedEnvironment(process.env),
       stdio: ["ignore", "inherit", "inherit"],
@@ -89,7 +90,7 @@ const qualityGateStep = () =>
       result.status === 0
         ? { problems: [] }
         : {
-            fix: "fix the failing check above, commit, and push again; pnpm check:quality reruns it",
+            fix: "fix the failing check above, commit, and push again; pnpm check:changed reruns it",
             problems: ["a check failed; its output is above"],
           },
     );
@@ -102,7 +103,7 @@ export const runPrePush = () =>
       return { steps: [], summary: "nothing to check (deletions or tags)" };
     }
     return {
-      steps: [await qualityGateStep()],
-      summary: "quality gate passed",
+      steps: [await fastGateStep()],
+      summary: "fast gate passed",
     };
   });

@@ -18,7 +18,8 @@ import {
 
 /**
  * The fast local gate runs the checks that a change since the base can
- * affect. Changes to documentation run the policy checks. Package changes
+ * affect; the pre-push hook runs it. Every change runs the format, policy
+ * and growth checks. Package changes
  * add the tooling tests and Turborepo lint, typecheck, build and test for the
  * affected packages and their dependents. Root or tooling changes run every
  * check. Package tests get a throwaway MAIA_HOME. `pnpm check` stays the full
@@ -126,6 +127,13 @@ const policySteps = (root, changedPaths, scope) => [
   },
 ];
 
+/** Last, so a budget overrun never hides a failing check. @param {string} root @param {string} base @returns {GateStep} */
+const growthStep = (root, base) => ({
+  arguments: [join(root, "scripts/quality/growth.mjs"), "--base", base],
+  command: process.execPath,
+  name: "growth budget",
+});
+
 /**
  * @param {string} root @param {ChangeScope} scope @param {Readonly<NodeJS.ProcessEnv>} environment
  * @returns {GateStep}
@@ -149,18 +157,20 @@ const packageStep = (root, scope, environment) => ({
 });
 
 /**
- * @param {Readonly<{ changedPaths: ReadonlyArray<string>; environment: Readonly<NodeJS.ProcessEnv>; root: string; scope: ChangeScope }>} input
+ * @param {Readonly<{ base: string; changedPaths: ReadonlyArray<string>; environment: Readonly<NodeJS.ProcessEnv>; root: string; scope: ChangeScope }>} input
  * @returns {ReadonlyArray<GateStep>}
  */
-export const planGate = ({ changedPaths, environment, root, scope }) =>
-  scope.kind === "none"
-    ? policySteps(root, changedPaths, scope)
+export const planGate = ({ base, changedPaths, environment, root, scope }) => [
+  ...policySteps(root, changedPaths, scope),
+  ...(scope.kind === "none"
+    ? []
     : [
-        ...policySteps(root, changedPaths, scope),
         ...(scope.kind === "all" ? toolingSteps(root) : []),
         { arguments: ["test:tooling"], command: "pnpm", name: "tooling tests" },
         packageStep(root, scope, environment),
-      ];
+      ]),
+  growthStep(root, base),
+];
 
 /** @param {GateStep} step @param {string} root */
 const runStep = (step, root) => {
@@ -225,6 +235,7 @@ export const runGate = ({ base, dryRun, root }) => {
   const home = mkdtempSync(join(tmpdir(), "maia-check-home-"));
   try {
     const steps = planGate({
+      base,
       changedPaths: paths,
       environment: packageEnvironment(home),
       root,

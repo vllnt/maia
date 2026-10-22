@@ -3,8 +3,12 @@
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
-    "rootDir": "scripts",
+    "rootDir": "../..",
     "types": ["node"]
   },
-  "include": ["scripts/**/*.mjs"]
+  "include": [
+    "scripts/**/*.mjs",
+    "../../scripts/dev/isolation.mjs",
+    "../../scripts/dev/ports.mjs"
+  ]
 }

@@ -19,7 +19,7 @@ D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115); telemetry and
 voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089, D-109);
 packaging and code quality (D-057–D-059, D-061–D-068, D-102, D-113, D-117,
-D-125, D-126); execution authorizations (D-060, D-129).
+D-125, D-126, D-130, D-131); execution authorizations (D-060, D-129).
 
 <a id="d-001"></a>
 
@@ -3503,3 +3503,45 @@ PATH` until a person installed one by hand. Shipping it in the release
   whose version differs from the pin. The CLI standalone size pins and digest
   were re-measured on Node 24.22.1.
 - **Links:** [D-060](#d-060), [release](./release.md).
+
+<a id="d-130"></a>
+
+## D-130 The pre-push hook runs the change's tests, and each change has a source growth budget (2026-10-22) — status: accepted
+
+- **Decision:** the owner asked on 22 October 2026 for hooks that stop a push
+  CI would fail, and for a check that weighs new code against deleted code.
+  The pre-push hook runs `pnpm check:changed`, which adds the tests of the
+  packages the change can affect to what `pnpm check:quality` ran. Every
+  change has a growth budget: net source lines its commits add, without
+  tests, fixtures, documentation, declarations or generated files, warn above
+  +200 and fail above +400 unless a commit carries `Growth-Accepted: <reason>`.
+  The pre-push gate and CI (per pull request, per push) check it.
+- **Why:** CI took about 8 minutes to report what the machine finds in 4 seconds to 3 minutes. The 700 commits before October 2026 added 3.6 source lines for each one
+  they deleted; nine in ten stayed under +272 net lines, so +400 stops the
+  outliers and leaves the usual change alone.
+- **Rejected:** tests in pre-commit (too slow for every commit); a ratio of
+  added to deleted lines (a small change with no deletion would fail);
+  counting tests (it would discourage them); checking the budget only after
+  a push to main (the failure would land after the merge).
+- **Consequences:** a push that changes the Node runs its tests, about 2
+  minutes on a 12-core laptop; `--no-verify` or `MAIA_SKIP_HOOKS=1` skips
+  once. The thresholds change only in a reviewed commit.
+- **Links:** [development](./development.md#growth-budget), [D-125](#d-125).
+
+<a id="d-131"></a>
+
+## D-131 Pull requests merge by squash only (2026-10-22) — status: accepted
+
+- **Decision (owner, 22 October 2026):** the repository allows squash merges
+  only; merge commits and rebase merges are off.
+- **Why:** one commit per pull request on `main` gives a linear history in
+  which each change reverts in one step.
+- **Rejected:** rebase merges (every branch commit lands on `main`); merge
+  commits.
+- **Consequences:** a trailer reaches `main` only in the squash message's last
+  paragraph. GitHub's default squash message lists the branch's commit
+  messages, so a `Growth-Accepted` or `Metrics-Accepted` trailer goes in the
+  branch's last commit, or into the message at merge time. The owner's direct
+  commits to `main` (D-125) are unaffected.
+- **Links:** [development](./development.md#from-change-to-main),
+  [D-130](#d-130), [D-125](#d-125).

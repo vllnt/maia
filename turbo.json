@@ -157,6 +157,8 @@
         "$TURBO_ROOT$/apps/client/src/platform/desktop/**",
         "$TURBO_ROOT$/packages/protocol/src/**",
         "$TURBO_ROOT$/packages/sdk/src/**",
+        "$TURBO_ROOT$/scripts/dev/isolation.mjs",
+        "$TURBO_ROOT$/scripts/dev/ports.mjs",
         "$TURBO_ROOT$/scripts/lib/git-fixture-environment.mjs",
         "$TURBO_ROOT$/scripts/lib/test-environment.mjs"
       ]
@@ -171,8 +173,29 @@
     "@maiaos/node#typecheck": {
       "dependsOn": ["build", "^typecheck"]
     },
+    "@maiaos/client#typecheck": {
+      "dependsOn": ["^build", "^typecheck"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/dev/isolation.mjs",
+        "$TURBO_ROOT$/scripts/dev/ports.mjs"
+      ]
+    },
+    "@maiaos/desktop#typecheck": {
+      "dependsOn": ["^build", "^typecheck"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/dev/isolation.mjs",
+        "$TURBO_ROOT$/scripts/dev/ports.mjs"
+      ]
+    },
     "@maiaos/site#typecheck": {
-      "dependsOn": ["build", "^typecheck"]
+      "dependsOn": ["build", "^typecheck"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/dev/isolation.mjs",
+        "$TURBO_ROOT$/scripts/dev/ports.mjs"
+      ]
     }
   }
 }

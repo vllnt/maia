@@ -1,15 +1,13 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
-import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { checkoutPorts } from "../../../scripts/dev/isolation.mjs";
+
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = resolve(desktopRoot, "../..");
-const minimumDerivedPort = 20_000;
-const derivedPortCount = 30_000;
 
 /** @param {string} value */
 export const parseDesktopDevelopmentPort = (value) => {
@@ -27,11 +25,9 @@ export const parseDesktopDevelopmentPort = (value) => {
   return port;
 };
 
-/** @param {string} root */
-export const worktreeDesktopDevelopmentPort = (root) => {
-  const digest = createHash("sha256").update(realpathSync(root)).digest();
-  return minimumDerivedPort + (digest.readUInt32BE(0) % derivedPortCount);
-};
+/** The checkout's port block holds its development port. @param {string} root */
+export const worktreeDesktopDevelopmentPort = (root) =>
+  checkoutPorts(root).desktopDevelopment;
 
 /** @param {number} port */
 export const desktopDevelopmentConfiguration = (port) => {

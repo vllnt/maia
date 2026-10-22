@@ -478,6 +478,23 @@ it.effect(
     ),
 );
 
+it.effect(
+  "pins a linked PATH entry as its target and keeps a directory both name, as a merged-usr /bin does",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { bin, files, launch, root } = yield* layout;
+        const alias = join(root, "alias");
+        yield* files.symlink(bin, alias);
+        const resolved = yield* launch(`${alias}:${bin}`);
+        expect(resolved.args.slice(3, 5)).toEqual([
+          `${bin}:${bin}`,
+          join(bin, "maia"),
+        ]);
+      }),
+    ),
+);
+
 it.effect.skipIf(process.platform !== "darwin")(
   "refuses a worktree path spelled in another case on a case-insensitive volume",
   () =>

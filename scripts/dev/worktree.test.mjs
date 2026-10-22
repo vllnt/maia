@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   lstatSync,
@@ -19,6 +20,7 @@ import { gitFixtureInjectedEnvironmentEntries } from "../lib/git-fixture-environ
 import { runIsolatedGit } from "../lib/process.mjs";
 
 import { readIsolation } from "./isolation.mjs";
+import { hashedPortSlot, portSlotCount } from "./ports.mjs";
 import {
   createWorktree,
   listWorktrees,
@@ -140,6 +142,51 @@ void test("creates an isolated worktree with a shared Turborepo cache", () => {
   }
 });
 
+/**
+ * A worktree name whose default path hashes to the given slot, to force a
+ * collision with the main checkout.
+ * @param {string} sandbox @param {number} slot
+ */
+const nameHashingTo = (sandbox, slot) => {
+  const name = Array.from(
+    { length: 10_000 },
+    (_, index) => `w${String(index)}`,
+  ).find(
+    (candidate) =>
+      createHash("sha256")
+        .update(join(sandbox, "repo-worktrees", candidate))
+        .digest()
+        .readUInt32BE(0) %
+        portSlotCount ===
+      slot,
+  );
+  if (name === undefined) throw new Error("No colliding name found.");
+  return name;
+};
+
+void test("gives each dev worktree a port block no other checkout holds", () => {
+  const sandbox = createSandbox();
+  try {
+    const main = hashedPortSlot(sandbox.root);
+    const slots = [nameHashingTo(sandbox.sandbox, main), "beta", "gamma"].map(
+      (name) => sandbox.create(name).isolation.portSlot,
+    );
+    assert.notEqual(slots[0], main, "a hash collision with main moves on");
+    const all = [main, ...slots];
+    assert.equal(new Set(all).size, all.length, all.join(","));
+    assert.deepEqual(
+      listWorktrees(sandbox.root)
+        .flatMap(({ isolation }) =>
+          isolation === undefined ? [] : [isolation.portSlot],
+        )
+        .toSorted((left, right) => left - right),
+      slots.toSorted((left, right) => left - right),
+    );
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
 void test("refuses name, branch and path collisions with a clear fix", () => {
   const sandbox = createSandbox();
   try {
@@ -196,6 +243,7 @@ void test("removes a clean worktree and its dev Node data but nothing shared", (
     [observability, runtime, state].forEach((path) => {
       mkdirSync(path, { recursive: true });
     });
+    git(sandbox.root, ["config", "status.showUntrackedFiles", "no"]);
     writeFileSync(join(created.path, "notes.txt"), "work\n");
     assert.throws(() => removeAlpha(sandbox, false), /uncommitted changes/u);
     rmSync(join(created.path, "notes.txt"));

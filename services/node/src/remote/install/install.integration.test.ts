@@ -98,6 +98,18 @@ const runWith = <TValue, TError>(
 
 const rootPath = () => join(home.home, ".maia");
 
+/**
+ * A PATH as worker MCP pins it: every entry resolved through its links.
+ * macOS reaches /tmp through one, and a merged-usr Linux (Ubuntu) makes /bin a
+ * link to /usr/bin.
+ */
+const canonicalPathList = async (list: string): Promise<string> => {
+  const entries = await Promise.all(
+    list.split(":").map((entry) => realpath(entry)),
+  );
+  return entries.join(":");
+};
+
 const artifactsWith = (helper: string, cli = CLI) =>
   Effect.all({
     agent: readAgentPackage(BUNDLE),
@@ -312,12 +324,9 @@ describe("remote install steps on a local host", () => {
         worktree,
       }),
     );
-    // macOS reaches /tmp through a link; worker MCP pins canonical paths.
-    const canonical = (text: string) => text.replaceAll(home.home, realHome);
-    const realHome = await realpath(home.home);
     expect(launch.args.slice(3)).toEqual([
-      canonical(path),
-      canonical(first.release.cli.path),
+      await canonicalPathList(path),
+      await realpath(first.release.cli.path),
       "mcp",
       "--worker",
     ]);

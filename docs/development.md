@@ -16,15 +16,18 @@ pnpm dev:cli      # optional: installs ~/.local/bin/maia for this checkout
 
 The install pins TypeScript 7.0.2 as every package's `tsc`, and the
 TypeScript 6 API as `typescript` (CLI `tsc6`) for ESLint, Expo, Next.js and
-repository scripts ([D-063](./decisions.md#d-063)).
+repository scripts ([D-063](./decisions.md#d-063)). Nothing in development,
+tests or CI needs Docker or starts a container.
 
 ## Daily loop
 
 | Command                | What it does                                                                                                             |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `pnpm maia <args>`     | Runs this checkout's CLI and rebuilds it when its source is newer.                                                       |
-| `pnpm check:changed`   | Fast gate: only the checks your changes since `origin/main` can affect, tests included.                                  |
-| `pnpm check:quality`   | Format, policy, lint, typecheck, build, through the Turborepo cache. The pre-push hook runs it.                          |
+| `pnpm check:changed`   | Fast gate: only the checks your changes since `origin/main` can affect, tests included. The pre-push hook runs it.       |
+| `pnpm check:quality`   | Format, policy, lint, typecheck, build, through the Turborepo cache.                                                     |
+| `pnpm check:growth`    | The change's net source lines against the [growth budget](#growth-budget).                                               |
+| `pnpm dev:clean`       | Lists finished dev worktrees and build outputs to remove; `--yes` removes them ([clean up](#clean-up)).                  |
 | `pnpm check`           | Full gate: `check:quality` plus `pnpm test`.                                                                             |
 | `pnpm build`           | Builds every package through the Turborepo cache.                                                                        |
 | `pnpm metrics:compare` | Size, health and startup of your change against its base, on this machine ([measure performance](#measure-performance)). |
@@ -33,7 +36,8 @@ repository scripts ([D-063](./decisions.md#d-063)).
 that depend on it, and runs lint, typecheck, build and test for those only.
 Documentation changes run format and policy checks. A change outside the
 packages (root configuration, `scripts/`, workflows, the lockfile) runs
-everything. `--base <ref>` picks another base and `--dry-run` prints the plan.
+everything. The growth budget runs last. `--base <ref>` picks another base
+and `--dry-run` prints the plan.
 Package tests get a throwaway `MAIA_HOME`, and Vitest runs a third of the CPU
 cores' worth of workers (at least two, the CI setting).
 
@@ -54,11 +58,11 @@ reports hooks that are off, pinned or foreign, with the fix. A pinned
 directory that predates the hand-over (for example a bare clone's leftover
 `.githooks`) still runs its old shims; copy the current ones into it.
 
-| Hook         | What it checks                                                                                                                                                                    | Measured time                                                                               |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the lint policy (English only included), Prettier, and ESLint on the files CI lints. | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it |
-| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                              | under 0.1 s                                                                                 |
-| `pre-push`   | `pnpm check:quality`; tests stay in CI and `pnpm check:changed`. A push of deletions or tags skips it.                                                                            | 20 s when the Turborepo cache has every package, 85 s with none                             |
+| Hook         | What it checks                                                                                                                                                                    | Measured time                                                                                                                |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the lint policy (English only included), Prettier, and ESLint on the files CI lints. | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                                  |
+| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                              | under 0.1 s                                                                                                                  |
+| `pre-push`   | `pnpm check:changed`: what CI checks for the change, tests included, and the growth budget. A push of deletions or tags skips it.                                                 | 4 s documentation; 2.5 min a CLI change (it runs the Node tests too); 3 min a root or `scripts/` change, on a 12-core laptop |
 
 - **Prettier** checks what is staged and never rewrites files: rewriting and
   re-staging would also stage the hunks you left out with `git add -p`. A
@@ -72,7 +76,8 @@ directory that predates the hand-over (for example a bare clone's leftover
   imports to be built, so before `pnpm build` the hook skips those files with
   a note; pre-push and CI lint them.
 - **pre-push** checks the working tree, not only the pushed commits, so
-  uncommitted files take part, as in `pnpm check:quality`.
+  uncommitted files take part, as in `pnpm check:changed`; the growth budget
+  counts commits only.
 - **Output** is one line on success, with the time of any step over a second,
   and each problem with its fix on failure.
 
@@ -80,6 +85,36 @@ To skip the hooks once, use `git commit --no-verify` or `git push --no-verify`;
 `MAIA_SKIP_HOOKS=1` skips every hook for one command, for example
 `MAIA_SKIP_HOOKS=1 git rebase main`. CI runs every pre-commit and pre-push
 check again; only the hook checks commit messages.
+
+## Growth budget
+
+Each change pays for new code with deleted code. `pnpm check:growth` counts
+the source lines the change's commits add and delete since their merge base
+with `origin/main`; uncommitted work, tests, fixtures, documentation,
+declaration and generated files are free. Net growth above +200 lines warns;
+above +400 it fails unless a commit in the change has a
+`Growth-Accepted: <reason>` trailer. The pre-push gate runs it last, and CI
+runs it on each pull request against its base and on each push to `main`
+against the previous commit (a force push whose previous commit CI cannot see
+skips it). Pull requests merge by squash, so keep the trailer in the
+branch's last commit or the squash message's last paragraph
+([D-130](./decisions.md#d-130), [D-131](./decisions.md#d-131)).
+
+## From change to main
+
+```text
+ edit ─▶ pre-commit ─▶ pre-push ─────────────▶ CI ──────────────────▶ main ─▶ pnpm dev:clean
+         staged files   pnpm check:changed      the same checks,        the     removes the
+         (seconds)      scoped tests, growth    then Linux and macOS    change  merged worktree
+                        (seconds to minutes)    hosts, E2E, metrics     lands
+```
+
+The pre-push gate runs what CI would fail on for the change, on this
+machine, so a red CI run means a platform difference (Linux, the runners) or
+a check only CI runs (process hosts, E2E, metrics), not a missed step. CI
+runs only the jobs the change can affect ([CI](#ci)). Pull requests merge by
+squash, the only method the repository allows
+([D-131](./decisions.md#d-131)).
 
 ## Parallel worktrees
 
@@ -111,11 +146,30 @@ Each dev worktree has:
   `pnpm maia login` there if the worktree needs accounts. `--base` must
   include this tooling.
 
-The profile gives the Node its own runtime directory and database. Its HTTP
-API listens on an ephemeral loopback port, and the client E2E and Desktop dev
-servers derive their ports from the worktree path, so worktrees do not
-collide. The worktree's `MAIA_HOME` is a disposable development home, like
-the temporary one tests use, not a second user home: yours stays `~/.maia`.
+The profile gives the Node its own runtime directory and database. The
+worktree's `MAIA_HOME` is a disposable development home, like the temporary
+one tests use, not a second user home: yours stays `~/.maia`.
+
+### Ports
+
+Every checkout owns a block of 100 loopback ports in 20000–29999, below the
+ports the OS gives outgoing connections (Linux from 32768, macOS from 49152)
+and Kubernetes' NodePort range (from 30000), so parallel worktrees never share
+a port. The dev Node still probes each port before it leases one, so another
+program's listener only shrinks the Session range. `create` records the first
+free block for the worktree; any other checkout, the main one included,
+derives its block from its path. `pnpm dev:worktree list` and
+`pnpm dev:doctor` show the block.
+
+| Port in the block | Used by                                                              | Override                    |
+| ----------------- | -------------------------------------------------------------------- | --------------------------- |
+| first             | Desktop dev server (`pnpm dev:desktop`)                              | `--port`                    |
+| first + 1         | client E2E server                                                    | `MAIA_CLIENT_E2E_PORT`      |
+| first + 2         | site E2E server                                                      | `MAIA_SITE_E2E_PORT`        |
+| first + 10 – last | ports the worktree's dev Node leases to Sessions (`MAIA_PORT_RANGE`) | none; the block always wins |
+
+The Node's HTTP API listens on an ephemeral port it publishes in its runtime
+directory. `next dev` and Expo pick the next free port themselves.
 
 `remove` refuses while the worktree's Node runs, while its lock remains (pass
 `--force` after a crash), or while it has uncommitted changes (`--force`
@@ -125,6 +179,30 @@ the OS state directory under the profile hash; see
 
 The main checkout keeps its own `.cache/turbo`. To share the cache with your
 dev worktrees, replace that directory with a link to the shared one.
+
+## Clean up
+
+```sh
+pnpm dev:clean            # what it would remove, and how much space
+pnpm dev:clean --yes      # remove it
+pnpm dev:clean --builds   # also this checkout's build outputs (dist, .next, coverage…)
+```
+
+It fetches `origin` and removes each dev worktree whose `wt/<name>` branch
+landed in `origin/main`, merged or squashed (merging the branch would change
+nothing), along with its branch, its dev Node data and its `.cache`
+(the worktree's `MAIA_HOME` included), and Git's records of worktree
+directories deleted by hand. It keeps a worktree on another branch (one
+checked out with `--branch`), with uncommitted changes, with ignored files no
+build restores (such as `.env`), with a running or starting dev Node, with no
+commits yet, or with work not in `origin/main`, and says why;
+`pnpm dev:worktree remove <name>` removes such a worktree by hand. It never
+touches the main checkout's `node_modules` or the Turborepo cache.
+
+Disk stays small without it: worktree dependencies are clones of the shared
+pnpm store (copy-on-write on APFS and Btrfs), and Turborepo prunes its cache
+past 7 days or 2 GB (`turbo.json`). `pnpm store prune` drops packages that no
+project on the machine uses.
 
 Agents building the roadmap in parallel follow the unit-of-work, lane and
 shared-file rules in [Maia builds Maia](./self-hosting.md#working-in-parallel).
@@ -266,6 +344,9 @@ hardening guide.
   Its Node data stays in the OS state directory under the profile hash.
 - **`check:changed` cannot find `origin/main`:** it checks everything; pass
   `--base <ref>` to narrow it.
+- **Tooling tests fail locally with "toolchain npm could not be resolved":**
+  `node` comes from pnpm's runtime, which has no npm; `pnpm dev:doctor`
+  reports it. Put an official Node 24.22.1 install first on `PATH`.
 - **A check you expected did not run in `check:changed`:** run it with
   `--dry-run` to see the scope, add the missing input to `turbo.json`, or run
   `pnpm check`.

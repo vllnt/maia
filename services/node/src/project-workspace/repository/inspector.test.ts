@@ -14,10 +14,12 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 
 import * as NodeStream from "@effect/platform-node-shared/NodeStream";
 import { it as effectIt } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer } from "effect";
+import { constVoid } from "effect/Function";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -168,6 +170,15 @@ const processExit = (
     });
   });
 
+/**
+ * Node drops the output of a child that exits before anything reads it, unless
+ * a `readable` listener holds it. The reader starts after the spawn, and a
+ * fast Git can exit first, which leaves its consumer an empty output.
+ */
+const holdUnreadOutput = (readable: Readable): void => {
+  readable.on("readable", constVoid);
+};
+
 const spawnTestProcess = Effect.fn("RepositoryInspectorTest.spawn")(function* (
   request: ProcessResourceLaunchRequest,
 ) {
@@ -179,6 +190,8 @@ const spawnTestProcess = Effect.fn("RepositoryInspectorTest.spawn")(function* (
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
+  holdUnreadOutput(child.stdout);
+  holdUnreadOutput(child.stderr);
   const termination = new OwnedProcessTreeTermination(child);
   const metric = unavailable<number>("test process metric");
   const terminate = termination
@@ -417,6 +430,40 @@ describe("RepositoryInspector", () => {
         rootPath: canonicalRoot,
       });
       await expect(access(sentinel)).rejects.toMatchObject({ code: "ENOENT" });
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "reads the output of a Git that exited before its reader started",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "maia-git-late-reader-"));
+      roots.push(root);
+      const executable = join(root, "git");
+      await writeFile(executable, "#!/bin/sh\nprintf 'held\\n'\n", {
+        mode: 0o700,
+      });
+      const lateReaderManager: ProcessResourceManagerService = {
+        ...testManager,
+        spawn: (request) =>
+          spawnTestProcess(request).pipe(
+            Effect.tap(() => Effect.sleep("300 millis")),
+          ),
+      };
+
+      await expect(
+        Effect.runPromise(
+          repositoryInspectorInternals.runManagedGitProcess(lateReaderManager, {
+            args: [],
+            executable,
+            owner: {
+              commandId: "command_git_late_reader",
+              kind: "git-inspection",
+            },
+            prefixArguments: [],
+            rootPath: root,
+          }),
+        ),
+      ).resolves.toBe("held\n");
     },
   );
 

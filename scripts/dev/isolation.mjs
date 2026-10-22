@@ -11,15 +11,18 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 
+import { hashedPortSlot, isPortSlot, portBlock } from "./ports.mjs";
+
 /**
  * A development worktree's Maia isolation: its own Node profile and its own
  * MAIA_HOME inside the worktree, so its dev Node, CLI and tests never use the
- * user's ~/.maia or default-profile Node. `pnpm dev:worktree create` writes
- * it; `pnpm maia` and `pnpm dev:node` apply it. Checkouts without a record,
- * including every main checkout, keep the normal behavior.
+ * user's ~/.maia or default-profile Node, and its own port block (ports.mjs).
+ * `pnpm dev:worktree create` writes it; `pnpm maia` and `pnpm dev:node` apply
+ * it. Checkouts without a record, including every main checkout, keep the
+ * normal behavior.
  */
 
-/** @typedef {Readonly<{ maiaHome: string; name: string; profile: string; schemaVersion: 1 }>} Isolation */
+/** @typedef {Readonly<{ maiaHome: string; name: string; portSlot: number; profile: string; schemaVersion: 1 }>} Isolation */
 /** @typedef {Readonly<{ hash: string; observability: string; runtime: string; state: string }>} ProfileDirectories */
 
 const worktreeNamePattern = /^[a-z0-9][a-z0-9-]{0,39}$/u;
@@ -80,15 +83,21 @@ export const createProfileName = (
   suffix = () => randomBytes(3).toString("hex"),
 ) => `dev-${assertWorktreeName(name)}-${suffix()}`;
 
-/** @param {unknown} value @param {string} root @returns {Isolation} */
+/**
+ * A record written before port blocks has no slot and keeps the one hashed
+ * from its path.
+ * @param {unknown} value @param {string} root @returns {Isolation}
+ */
 const validateIsolation = (value, root) => {
   const record =
     typeof value === "object" && value !== null
       ? /** @type {Record<string, unknown>} */ (value)
       : {};
   const { maiaHome, name, profile, schemaVersion } = record;
+  const portSlot = record.portSlot ?? hashedPortSlot(root);
   if (
     schemaVersion !== 1 ||
+    !isPortSlot(portSlot) ||
     typeof name !== "string" ||
     !worktreeNamePattern.test(name) ||
     typeof profile !== "string" ||
@@ -99,7 +108,7 @@ const validateIsolation = (value, root) => {
       `The dev isolation of ${root} is invalid; recreate the worktree with pnpm dev:worktree.`,
     );
   }
-  return { maiaHome, name, profile, schemaVersion };
+  return { maiaHome, name, portSlot, profile, schemaVersion };
 };
 
 /**
@@ -122,15 +131,29 @@ export const readIsolation = (root) => {
   );
 };
 
-/** @param {string} root @param {Readonly<{ name: string; profile: string }>} identity */
-export const writeIsolation = (root, { name, profile }) => {
+/**
+ * The port block of any checkout: a dev worktree's recorded slot, otherwise
+ * the slot hashed from its path.
+ * @param {string} root
+ */
+export const checkoutPorts = (root) =>
+  portBlock(readIsolation(root)?.portSlot ?? hashedPortSlot(root));
+
+/** @param {string} root @param {Readonly<{ name: string; portSlot?: number; profile: string }>} identity */
+export const writeIsolation = (root, { name, portSlot, profile }) => {
   const path = isolationPath(root);
   if (path === undefined) {
     throw new Error(`${root} is not a linked Git worktree.`);
   }
   const isolation = ensureMaiaHome(
     validateIsolation(
-      { maiaHome: isolatedMaiaHome(root), name, profile, schemaVersion: 1 },
+      {
+        maiaHome: isolatedMaiaHome(root),
+        name,
+        portSlot,
+        profile,
+        schemaVersion: 1,
+      },
       root,
     ),
   );
@@ -141,6 +164,9 @@ export const writeIsolation = (root, { name, profile }) => {
 };
 
 /**
+ * A dev worktree's MAIA_HOME and the Session port range of its block. An
+ * inherited MAIA_PORT_RANGE never wins, so two dev Nodes never lease the
+ * same port.
  * @param {Isolation | undefined} isolation
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  * @returns {NodeJS.ProcessEnv}
@@ -148,7 +174,11 @@ export const writeIsolation = (root, { name, profile }) => {
 export const isolatedEnvironment = (isolation, environment) =>
   isolation === undefined
     ? { ...environment }
-    : { ...environment, ["MAIA_HOME"]: isolation.maiaHome };
+    : {
+        ...environment,
+        ["MAIA_HOME"]: isolation.maiaHome,
+        ["MAIA_PORT_RANGE"]: portBlock(isolation.portSlot).nodeLeaseRange,
+      };
 
 /**
  * The CLI's environment in a dev worktree: its MAIA_HOME, and the dev Node

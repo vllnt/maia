@@ -1005,10 +1005,10 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
       "1",
       "--command-id",
       "command_execution_run_01",
+      "--json",
       "--",
       process.execPath,
       driver,
-      "--json",
     ];
     const executed = runCli(node, commandArguments);
     expect(executed.code, executed.stderr).toBe(0);

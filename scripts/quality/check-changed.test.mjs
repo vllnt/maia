@@ -10,6 +10,7 @@ const environment = { ["MAIA_HOME"]: "/tmp/maia-check-home" };
 /** @param {import("./change-scope.mjs").ChangeScope} scope */
 const plan = (scope) =>
   planGate({
+    base: "origin/main",
     changedPaths: ["README.md", "turbo.json", "deleted/file.ts"],
     environment,
     root: repositoryRoot,
@@ -20,9 +21,18 @@ void test("documentation changes run the format and policy checks", () => {
   const steps = plan({ kind: "none", reason: "docs" });
   assert.deepEqual(
     steps.map(({ name }) => name),
-    ["format (2 changed file(s))", "lint policy", "documentation policy"],
+    [
+      "format (2 changed file(s))",
+      "lint policy",
+      "documentation policy",
+      "growth budget",
+    ],
   );
   assert.deepEqual(steps[0]?.arguments.slice(-2), ["README.md", "turbo.json"]);
+  assert.deepEqual(steps.at(-1)?.arguments.slice(-2), [
+    "--base",
+    "origin/main",
+  ]);
 });
 
 void test("package changes add tooling tests and scoped Turborepo tasks", () => {
@@ -31,10 +41,11 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
     names: ["@maiaos/cli", "@maiaos/node"],
     reason: "cli",
   });
-  const packages = steps.at(-1);
+  const packages = steps.at(-2);
   assert.deepEqual(steps.map(({ name }) => name).slice(3), [
     "tooling tests",
     "packages: lint, typecheck, build, test",
+    "growth budget",
   ]);
   assert.deepEqual(packages?.arguments.slice(-2), [
     "--filter=@maiaos/cli",
@@ -51,9 +62,10 @@ void test("root changes run every check without package filters", () => {
     "tooling typecheck",
     "tooling tests",
     "packages: lint, typecheck, build, test",
+    "growth budget",
   ]);
   assert.equal(
-    steps.at(-1)?.arguments.some((argument) => argument.startsWith("--filter")),
+    steps.at(-2)?.arguments.some((argument) => argument.startsWith("--filter")),
     false,
   );
 });

@@ -78,6 +78,18 @@ jobs:
         env:
           MAIA_CHANGE_BASE: ${{ steps.base.outputs.base }}
         run: pnpm check:quality
+      - name: Check the growth budget
+        # Each change on its own: a pull request against its merge commit's
+        # base parent, a push against the commit before it. A new branch, or a
+        # force push whose previous commit this checkout lacks, has none.
+        env:
+          GROWTH_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          if git cat-file -e "$GROWTH_BASE^{commit}" 2>/dev/null; then
+            node scripts/quality/growth.mjs --base "$GROWTH_BASE"
+          else
+            echo "::notice::No commit $GROWTH_BASE to measure growth against; skipped."
+          fi
       - name: Decide which jobs run
         id: scope
         env:
