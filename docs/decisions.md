@@ -11,11 +11,14 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083, D-107); agent, context
-and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041, D-087, D-105); home,
-release and compatibility (D-042–D-044, D-072, D-080, D-085, D-111, D-112); telemetry and voice data
+accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116,
+D-118, D-122, D-123); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078,
+D-081, D-082, D-083, D-107, D-119, D-120); agent, context
+and retention (D-035–D-038, D-069); configuration, Skills and extensions (D-039–D-041, D-087, D-105, D-114,
+D-121, D-124); home,
+release, compatibility and hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089, D-109); packaging and code quality
-(D-057–D-059, D-061–D-068); execution authorizations (D-060).
+(D-057–D-059, D-061–D-068, D-117); execution authorizations (D-060).
 
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
 (D-057–D-059, D-061–D-068, D-102, D-113); execution authorizations (D-060).
@@ -185,7 +188,7 @@ release and compatibility (D-042–D-044, D-072, D-080, D-085, D-111, D-112); te
 
 <a id="d-010"></a>
 
-## D-010 Managed secrets go to an OS secret store (2026-09-02) — status: pending owner
+## D-010 Managed secrets go to an OS secret store (2026-09-02) — status: superseded by D-122
 
 - **Decision (2026-09-02):** one `SecretStore` Effect service with macOS
   Keychain as the only managed v1 backend; locked or unavailable storage is a
@@ -2079,6 +2082,8 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Links:** [remote install](./operations.md#remote-node-install),
   [D-080](#d-080).
 
+<a id="d-086"></a>
+
 ## D-086 A coordinator is a Node principal, and only a person answers a worker's approval or question (2026-10-03) — status: accepted
 
 - **Decision:** `maia mcp` reaches the Node as the external-coordinator
@@ -3174,3 +3179,224 @@ PATH` until a person installed one by hand. Shipping it in the release
   fails closed instead of skipping the owner check.
 - **Links:** [D-085](#d-085), [remote install](./operations.md#remote-node-install),
   [vendor executors](./maia-swarm/external-executors.md#codex-executor).
+
+<a id="d-114"></a>
+
+## D-114 Maia extensions package existing primitives; no extension code runs in the Node (2026-10-22) — status: pending owner
+
+- **Decision (owner direction, 22 October 2026):** support third-party
+  extensions and Maia's own validated ones, starting with a GitHub extension
+  so agents stop using a person's `gh` CLI. Proposed shape: an extension is a
+  digest-pinned package of optional Skills, Agent and Routine templates,
+  rules, tool servers, event sources, one sandboxed service and eval rubrics,
+  under the provenance, compatibility, capability scoping, confirmation,
+  isolation, rollback and audit contracts in
+  [extensions](./maia-swarm/extensions.md). Open for the owner: the manifest format, where Maia's own extensions live in
+  this repository, the signing identity (shared with E1's release signing),
+  the extension kit package (the GitHub tool choice is settled by D-121); the directory's
+  index repository, review staffing, ranking and any paid promotion.
+- **Why:** AGENTS.md defers runtime extension loading until those contracts
+  exist; composing only existing primitives keeps one authority and one
+  operation contract.
+- **Rejected:** in-process Node plugins and extension-defined protocol
+  operations, Connection kinds or client views, which would create another
+  authority; ambient credentials for extension code.
+- **Consequences:** feature coverage no longer lists runtime plugins as
+  extension points beside event sources and MCP tools; S61 becomes the first
+  Maia extension plus a built-in GitHub App Connection kind.
+- **Links:** [roadmap](../ROADMAP.md#agent-operations),
+  [extensions](./maia-swarm/extensions.md).
+
+<a id="d-115"></a>
+
+## D-115 Maia Cloud runs the released product; its control plane lives in a private repository (2026-10-22) — status: pending owner
+
+- **Decision (owner direction, 22 October 2026):** offer Maia self-hosted
+  and self-managed, self-hosted and managed by Maia, or fully managed.
+  Proposed: every mode runs the released Node, CLI and Desktop with one
+  Control Node per organization; the managed service's control plane,
+  infrastructure as code, runbooks and service compliance evidence live in a
+  dedicated private repository that consumes only released artifacts and
+  public SDK operations, while this repository keeps everything a
+  self-hoster needs ([Maia Cloud](./project4.md)). Open for the owner: approval of the hosted product (AGENTS.md), regions,
+  pricing and seats, and the support model. The repository is decided: the
+  private `vllnt/project4` (owner, 22 October 2026).
+- **Why:** one product keeps self-hosters and cloud customers on the same
+  code and security fixes; a separate repository keeps staff and
+  infrastructure credentials, continuous deploys and commercial code out of
+  the open product.
+- **Rejected:** a cloud-only fork or cloud-only operations; one shared
+  multi-tenant Node, which D-002's single writer and tenant isolation rule
+  out.
+- **Consequences:** capabilities the cloud needs (S58, RL4–RL6, MN4, S63,
+  S70, ORG, E2) ship in the open Node first; the GDPR privacy and processor
+  documents become required with MC3.
+- **Links:** [roadmap](../ROADMAP.md#project4--mc0mc3),
+  [Maia Cloud](./project4.md).
+
+<a id="d-116"></a>
+
+## D-116 OpenShell is the default containment; remote sandboxes come as Maia verified extensions (2026-10-22) — status: accepted
+
+- **Decision (owner direction, 22 October 2026):** NVIDIA OpenShell is
+  Maia's default containment, and its dependency is approved (S47). Remote
+  sandbox providers, such as hosted sandbox services, come later as Maia
+  verified extensions implementing a sandbox provider contract (S47f), so an
+  Agent or Routine step can be placed on a named remote sandbox. The owner's
+  factory cutover waits for S47a and S47b rather than running on host
+  containment. Merging pull requests is Workspace configuration: a tool a
+  person grants to exact Agents for exact repositories, with the
+  repository's branch protection enforcing checks and reviews; Maia has no
+  auto-merge logic or standing approval for it. The other GitHub write
+  tools, such as opening a pull request, follow the same grant model.
+- **Why:** owner direction; one containment model for every executor, and
+  merge policy owned with the rest of a Workspace's Skills, Agents and tool
+  access.
+- **Rejected:** a factory cutover on host containment before S47b; an
+  auto-merge feature or standing merge approval in Maia itself.
+- **Consequences:** S47's entry still records the superseded containment
+  parts of D-015, D-018, D-019 and D-110, the pinned release, gateway and
+  image digests and the SDK path at S47a. A sandbox provider adapter holds
+  execution authority, so only Maia verified extensions may provide one, and
+  each passes the S47 escape suite before admission.
+- **Links:** [roadmap](../ROADMAP.md#s47-openshell-containment),
+  [extensions](./maia-swarm/extensions.md),
+  [factory replacement](./factory-replacement.md).
+
+<a id="d-117"></a>
+
+## D-117 Maia's development runs on Maia, in parallel lanes, after PD0 (2026-10-22) — status: accepted
+
+- **Decision (owner direction, 22 October 2026):** maximise parallel agent
+  work, shipping speed and dogfooding. Maia's own development is its first
+  factory (SH0–SH3), one step ahead of the owner's factories. Work runs as
+  one operation per pull request in lanes ordered by the roadmap's
+  dependencies, and PD0 first removes the shared files nearly every
+  operation edits.
+- **Approved with it (owner, 22 October 2026):** PD0's method, which extends
+  the per-feature registry, derives pinned counts and replaces the CLI
+  bundle's exact pins with one budget. Protections are policies (D-124); a
+  merge queue and a code-owners file are optional repository settings.
+- **Why:** the hand-kept operation lists, export barrels, grammar digest and
+  exact CLI bundle pin make almost every pair of operations conflict, so
+  agents serialise. Running Maia's roadmap through Maia finds factory gaps on
+  a repository the owner controls, before the companies' cutover.
+- **Rejected:** dogfooding only on the owner's factories; Maia-wide
+  protected paths (D-124).
+- **Consequences:** SH2 gates FR4; FR3's read-only shadow does not wait for it.
+  The CLI bundle gets an explicit budget for the remaining roadmap with a
+  recorded reason, or is split. PD0 updates the CLI rules' hard ceiling to that budget.
+- **Links:** [roadmap](../ROADMAP.md#parallel-lanes-and-critical-path),
+  [self-hosting](./self-hosting.md).
+
+<a id="d-118"></a>
+
+## D-118 OpenShell through its official SDK, pinned behind one Effect adapter (2026-10-22) — status: accepted
+
+- **Decision (owner, 22 October 2026):** S47a talks to OpenShell through
+  the official OpenShell SDK at an exact version, with the gateway and
+  sandbox image pinned by digest, behind one narrow Effect adapter, as Pi's
+  official packages are.
+- **Why:** the vendor owns its protocol; one pinned dependency costs less
+  upkeep than a hand-written client.
+- **Rejected:** a hand-written client over the gateway protocol.
+- **Consequences:** S47a's entry records the superseded containment parts of
+  D-015, D-018, D-019 and D-110 and the pinned digests; no further owner
+  decision gates S47a.
+- **Links:** [roadmap](../ROADMAP.md#s47-openshell-containment),
+  [D-116](#d-116).
+
+<a id="d-119"></a>
+
+## D-119 The run ledger is the one task primitive, with a per-step retry budget (2026-10-22) — status: accepted
+
+- **Decision (owner, 22 October 2026):** Routine runs, their steps and S53's
+  nested tasks all live in the run ledger. A per-step retry budget replaces
+  S19's fixed three-dispatch stop for Routine runs. Amends D-028 and D-073.
+- **Why:** one implementation and one audit trail for every unit of agent
+  work.
+- **Rejected:** a separate task store beside the ledger.
+- **Consequences:** S50 and S53 no longer wait for a decision entry; S19's
+  local-v1 convergence moves onto the same ledger.
+- **Links:** [roadmap](../ROADMAP.md#agents-routines-and-triggers),
+  [swarm architecture](./maia-swarm/architecture.md).
+
+<a id="d-120"></a>
+
+## D-120 `maia agents` manages Agent definitions; `maia agent` keeps launching Maia agent (2026-10-22) — status: accepted
+
+- **Decision (owner, 22 October 2026):** S49's CLI noun is `maia agents`
+  (`list`, `show`, `create`, `revise`, `disable`); `maia agent` keeps
+  launching Maia agent.
+- **Why:** no breaking change to the existing launcher.
+- **Rejected:** moving the launcher to free `maia agent`; `maia agent-def`.
+- **Consequences:** CLI help and completion say which noun does what.
+- **Links:** [roadmap](../ROADMAP.md#agents-routines-and-triggers).
+
+<a id="d-121"></a>
+
+## D-121 The Node calls GitHub itself through Effect's HTTP client (2026-10-22) — status: accepted
+
+- **Decision (owner, 22 October 2026):** S61a's GitHub operations are Maia's
+  own, on Effect's HTTP client in the Node. This settles that open choice in
+  D-114.
+- **Why:** every write passes the Node's grant and policy check before a
+  credential is attached ([write boundary](./maia-swarm/extensions.md#github-extension-s61));
+  no new dependency.
+- **Rejected:** wrapping the official GitHub MCP server, which holds the
+  token itself; it may still be admitted later for reads through S71.
+- **Links:** [extensions](./maia-swarm/extensions.md), [D-114](#d-114).
+
+<a id="d-122"></a>
+
+## D-122 Managed secrets: macOS Keychain and systemd credentials on Linux (2026-10-22) — status: accepted
+
+- **Decision (owner, 22 October 2026):** E2a builds D-010's one
+  `SecretStore` Effect service with two backends: macOS Keychain, and
+  systemd encrypted credentials (host key or TPM) on Linux servers. Managed
+  mode has no plaintext fallback. Until E2a ships, S24's gateway keys and
+  S61a's GitHub App key stay in owner-only files in the Node root. Supersedes
+  D-010.
+- **Why:** OS custody on both platforms without a new service.
+- **Rejected:** owner-only files on servers indefinitely; an external vault
+  or cloud key service as a requirement for self-hosters.
+- **Consequences:** E2a has no pending decision and lands before MN1 and the
+  factory's servers (FR2).
+- **Links:** [roadmap](../ROADMAP.md#phase-1--enterprise-foundation),
+  [D-010](#d-010).
+
+<a id="d-123"></a>
+
+## D-123 Maia stays the meta harness; a task may use its harness's native goal (2026-10-22) — status: accepted
+
+- **Decision (owner, 22 October 2026):** a Maia task opens a harness
+  Session, and that Session may use the harness's native goal (Claude Code
+  `/goal`, Codex goals) where available. Maia keeps the task, its goal, check
+  and budget; the harness's verdict is advisory and Maia's check settles the
+  task. Worker launches do not disable native goals.
+- **Why:** use each harness's full capability while Maia stays the one
+  owner of task truth.
+- **Rejected:** disabling native goals in worker launches.
+- **Consequences:** S69 still needs a decision entry for Node-sent
+  continuations where a harness has no native goal.
+- **Links:** [roadmap](../ROADMAP.md#agents-routines-and-triggers).
+
+<a id="d-124"></a>
+
+## D-124 Protections are policies the owner chooses; Maia hardcodes none (2026-10-22) — status: accepted
+
+- **Decision (owner, 22 October 2026):** protected paths, merge rights,
+  workflow-file edits and similar protections are policies chosen per
+  organization, Workspace and Project (E5, S47e): an organization may set
+  lockable defaults, a Workspace sets its own, and a Project may narrow but
+  never widen. The Node enforces them at every write, and those that concern
+  the sandbox compile to OpenShell policy. Maia ships none of them built in;
+  without a policy, grants apply and an Agent with no grant is asked.
+- **Why:** each organization decides how much autonomy its agents get; one
+  policy system instead of rules scattered through Maia.
+- **Rejected:** a built-in list of protected paths or merge rules.
+- **Consequences:** the self-hosting doc's list becomes a suggested starting
+  policy for this repository's Workspace; merge queues and code-owners files
+  are repository settings the owner chooses.
+- **Links:** [self-hosting](./self-hosting.md#the-loop),
+  [extensions](./maia-swarm/extensions.md#github-extension-s61).

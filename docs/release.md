@@ -201,8 +201,9 @@ Planned for RL4.
   only. `MAIA_NO_UPDATE_NOTIFIER=1` turns the notice off.
 - **Policy.** Per install: `auto`, `notify` (default) or `off`, plus the
   channel. It lives in Node runtime configuration; changing it goes through
-  preview, confirmation and a receipt. `auto` applies only when no Session is
-  running; stable updates wait 3 days after release.
+  preview, confirmation and a receipt. Until RL6's
+  [seamless updates](#seamless-updates-planned), `auto` applies only when no
+  Session is running; stable updates wait 3 days after release.
 - **Apply** (`maia update [--channel] [--version]`, previewed and explicitly
   confirmed like every consequential mutation):
   1. Install the target side by side in `~/.maia/versions/<version>/` and verify
@@ -220,6 +221,83 @@ Planned for RL4.
 - **Remote Nodes** use the same steps through `maia node update --host <host>`.
 - Updating never happens inside a foreground Node; a declined restart leaves a
   pending-restart marker that `maia status` reports.
+
+## Seamless updates (planned)
+
+RL6 removes RL4's need for an idle Node: an update pauses work, switches
+versions and resumes it, so nothing acknowledged is lost. The single-Node
+path needs RL4 and S70's base slice; pools also need MN4 and S66, and the
+harness handoff needs S60.
+
+- **Policy.** `auto` applies inside a maintenance window set per Node, and
+  outside it only notifies. Setting the policy and window is previewed,
+  confirmed and receipted, and that confirmation covers each update the
+  policy applies; every update still writes its own receipt.
+- **One Node.** After install and preflight (RL4 steps 1 and 2), the Node
+  pauses every running item by exact ID through one S70 pause with the
+  update's deadline. Before the backup it raises a durable mutation fence:
+  until the update commits or rolls back, every new mutation is refused before
+  it is acknowledged, with the retryable error `node_updating`, so nothing
+  accepted after the backup can be lost; reads continue while the old
+  process runs. The fence runs after authentication and the idempotency
+  check: a replay of a committed command returns its original receipt, a
+  reused key with different input gets `idempotency_conflict`, and a
+  `node_updating` refusal consumes neither the key nor a confirmation, so the
+  same command can be retried after the fence lowers, subject to current
+  authorization, expiry and revision checks; a confirmation that expired or
+  went stale meanwhile needs a fresh preview and a person's confirmation. The Node then backs
+  up, switches, restarts and verifies, lowers the fence and releases the
+  pause, so Sessions resume on their native sessions. A failed verify
+  switches back, restores the backup, restarts the old version, lowers the
+  fence and releases the pause there. The receipt names the version, the
+  pause and each item that did not resume.
+- **Emergency stop.** A person's S20 hold, its preview and its confirmation,
+  is the one write path the fence admits. The updater records the preview,
+  the confirmed hold and its receipt in the update's backup directory,
+  outside the database a rollback restores, aborts the update (switching
+  back and restoring if it had switched), applies the hold and its receipt to
+  the running database and only then lowers the fence. The pause stays in place, so held
+  work never resumes on its own; the person releases the hold and the pause.
+- **Clients.** The CLI and the SDK copy it bundles ship in the same version
+  directory and follow `current`; Desktop updates through RL5 after its
+  Node. A client connected across the restart re-runs the handshake (RL2),
+  re-subscribes from its last cursor and retries a refused or in-flight
+  mutation with its idempotency key, so a retry returns the original receipt
+  or is accepted once. An application that pins `@maiaos/sdk` itself updates
+  through its own dependency workflow: the handshake tells it when it falls
+  below the Node's `minPeerMinor`, the
+  [skew policy](#compatibility-handshake) keeps it working until then, and a
+  removed operation keeps a deprecation window of at least two minor
+  versions.
+- **Pools.** After MN4 and S66, a pool updates one Node at a time, starting
+  with a canary Node: cordon it (S70), let its Sessions finish or move (S66),
+  update, verify, then uncordon. The rollout stops at the first failure and
+  rolls that Node back; Nodes stay within one minor version of each other.
+- **Harness executables.** Codex, Claude Code and Pi keep their recorded
+  path and SHA-256. A new version needs a person's approval
+  (`maia integration plan` and `apply`), then rolls out per Node the same
+  way. A Session whose native session the new version cannot resume uses the
+  S60 handoff after S60 ships, unless it has an unresolved `outcome-unknown`
+  effect, which keeps it fenced (D-023).
+- **Schema.** Migrations expand before they contract, so the previous
+  release can still read the database for a rollback. A migration that
+  cannot be undone that way requires the backup restore and says so in the
+  preview.
+
+Acceptance: an `auto` update with running Sessions loses no acknowledged turn
+and repeats no effect; a turn sent after the backup is refused with
+`node_updating` and, after a failed verify, accepted once on the old version
+when retried; during the fence an identical replay returns its original
+receipt and a conflicting one gets `idempotency_conflict`; a hold confirmed
+after the backup, including during a failed verify, aborts the update and
+leaves its targets held and paused, with the hold and its receipt surviving
+the rollback; a confirmation that expires during the update is refused and
+needs a fresh preview; every paused item resumes, or the receipt names why; a failed
+verify leaves the old version running with its work resumed; a Session with
+an unresolved effect is never handed off; a pool rollout never has two Nodes
+updating at once and stops at the first failure; clients within the skew
+policy keep working across the restart; a harness update without a person's
+approval never runs.
 
 ## Compatibility handshake
 

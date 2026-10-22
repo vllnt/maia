@@ -40,11 +40,21 @@ any deployment beyond loopback. Do not expose a Node outside `127.0.0.1`.
   CLI's own config root; Maia never reads them. `maia login` never accepts an
   API key as a command argument.
 - **Workers.** Executor Sessions run only a human-approved executable whose
-  path and SHA-256 were recorded. Codex runs under Maia's read-only permission
-  profile with network, user MCP servers and out-of-profile features disabled;
-  Claude Code runs with Read, Grep and Glob confined to the worktree and no
-  settings, hooks or MCP. Neither gets interactive approvals: Codex approval
-  requests are declined. On Linux, workers run under the cgroup v2 process host
+  path and SHA-256 were recorded. A reading worker reads its worktree: Codex
+  under Maia's read-only permission profile, Claude Code with Read, Grep and
+  Glob. A coding worker also edits files and runs commands: Codex under
+  Maia's write profile, which adds write grants for the worktree and its own
+  cache; Claude Code with Edit, Write, NotebookEdit and Bash. Claude's Bash
+  runs only inside Claude's sandbox (unsandboxed commands refused, home and
+  Node private root unreadable); a guard checks the paths of Claude's file
+  tools, and a path outside the worktree needs a person's yes (Git metadata
+  never). Worker commands get no network. Neither harness loads user MCP
+  servers or, for Claude Code, settings and hooks; a coding worker gets only
+  Maia's worker MCP, which runs outside the tool sandbox with the Session
+  credential. Reading workers never ask for approval. A coding Claude worker
+  asks a person about paths outside its worktree and its questions; a coding
+  Codex worker asks only questions, and Codex refuses escalations itself.
+  On Linux, workers run under the cgroup v2 process host
   with Landlock, and launch fails closed without it; a Codex tree keeps
   Landlock's scoping but not its filesystem rules, which Codex's own
   bubblewrap sandbox replaces for the commands it runs; the app-server, the
@@ -67,11 +77,22 @@ any deployment beyond loopback. Do not expose a Node outside `127.0.0.1`.
   not removed afterwards; `maia agent login` writes `auth.json` without Maia's
   key checks; Desktop voice reads `AI_GATEWAY_API_KEY` from its environment or
   `auth.json` without the Node's file checks.
+- Claude's file tools run in the Claude process, outside its sandbox: a link
+  swapped in between the guard's check and the write can escape the
+  worktree. Claude's Bash reads are a deny list, so `/tmp`, `/opt` and `/srv`
+  stay readable; Codex's reads are an allow list that also covers a few
+  system paths ([vendor executors](./docs/maia-swarm/external-executors.md)).
 - Containment bounds a worker's process tree, not its OS user. Separate
   prompts, Sessions, processes or worktrees are not full isolation between
   coordinator owners ([Node isolation](./docs/maia-node/architecture.md#coordinator-owner-isolation)).
-- Session-bound worker credentials and guards (S18), emergency hold and kill
-  switches (S20), and remote authentication (MN0–MN1) are planned, not built.
+- Session-bound worker credentials and guards (S18) and holds of one exact
+  Project or account (S20) are source candidates, not qualified releases. Node
+  and capability holds, `capability.revoke` and remote authentication
+  (MN0–MN1) are planned, not built.
+- Not yet built for enterprise use: SSO, MFA and multiple users; a
+  tamper-evident audit log; encryption at rest; signed releases and updates;
+  a public reporting channel. The
+  [enterprise readiness plan](./docs/enterprise-readiness.md) lists every gap.
 
 The threat boundaries, secret handling, kill switches, backup and incident
 runbooks are in [operations](./docs/operations.md); credentials and sign-in

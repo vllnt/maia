@@ -126,6 +126,9 @@ the OS state directory under the profile hash; see
 The main checkout keeps its own `.cache/turbo`. To share the cache with your
 dev worktrees, replace that directory with a link to the shared one.
 
+Agents building the roadmap in parallel follow the unit-of-work, lane and
+shared-file rules in [Maia builds Maia](./self-hosting.md#working-in-parallel).
+
 ## Dev deployment
 
 - **Local:** `pnpm dev:node` in a dev worktree builds the Node (cached) and runs

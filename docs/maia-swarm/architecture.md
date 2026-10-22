@@ -439,7 +439,11 @@ Node committed events/outbox
 
 ## Routine model
 
-A Routine is one trigger plus one instruction, not a workflow language.
+A Routine is one trigger plus one or more steps, not a workflow language. One
+step is an Agent, Skills and an instruction, as below; several steps chain with
+`after`. "Workflow" is only a product word for a Routine with several steps,
+never a runtime or CLI root. Steps, owners and event triggers are planned
+([S49–S52](../../ROADMAP.md#agents-routines-and-triggers)).
 
 ```json
 {
@@ -484,6 +488,139 @@ dispatching -> outcome-unknown -> reconciling -> session-linked|blocked|failed
   from the tick digest.
 - Disable stops planning but lets a running tick finish; cancel is separate.
   Retries default to zero, at most five, backoff capped at one hour.
+
+### Steps, owners and triggers (planned)
+
+- **Owner and definitions.** A Routine belongs to one exact Project or, after
+  R3, Workspace. An Agent's Routines are those whose steps target it. There is
+  no global or `all` owner. Agent and Routine definitions are Node-admitted
+  snapshots: created through the CLI, API or web, or proposed by a Project's
+  `.maia` and admitted by digest like the Project inventory. Only a person
+  confirms creating, revising, enabling or disabling an Agent, a Routine or an
+  event source; agents and coordinators get `role_denied` (S1, S18a).
+- **Steps.** A single-step Routine keeps the top-level `target` and
+  `instruction`. A multi-step Routine replaces them with `steps`: a bounded,
+  acyclic list (the protocol entry freezes the bound). Each step has a key, a
+  `start` target for an exact Agent definition (until S49, S30's inline Session
+  template, whose digest the tick snapshot freezes), requested Skills, optional
+  harness, model and effort overrides checked against the Project's grants, an
+  instruction, an optional [goal](#session-goals-planned) (S69) and `after`.
+  Swarm records each run as one Run ledger and starts one Session per ready
+  step; steps never wake a home Session, so they never coalesce. A person
+  step (S50) targets an exact person, or a role after ORG1, instead of an
+  Agent and starts no Session: it records a request in the attention inbox
+  (R8), settles `done` on that person's answer or review, settles `failed`
+  at its expiry unless its escalation person answers first, and never takes
+  an agent's answer. An answer only passes text to later steps; approving a
+  consequential operation stays that operation's own preview and
+  confirmation, bound to its exact target. The Node settles each agent
+  step's task from its Session's terminal turn outcome; a
+  single-step Routine needs no ledger and settles its tick the same way. A
+  step's retries follow the Routine retry rule, a per-step retry budget that replaces S19's three-dispatch stop for
+  Routine runs (D-119); once they are
+  spent, the step fails and starts none of its dependents. The run settles once,
+  with evidence, after its last task settles.
+- **No routing language.** Steps have no conditions, loops, variables or data
+  passing. A step's Agent decides through its Skills and may add follow-up
+  ledger tasks to its run, within a per-run task cap that the protocol entry
+  freezes and that counts every step and follow-up task.
+- **Triggers.** `cron` (above); `manual` from the CLI, API or web; and `event`
+  from an event source, matched on a declared event type and exact field
+  filters. Node-event triggers wait for a causal-depth guard, so a run's own
+  events never retrigger its Routine. An event tick is unique on
+  `(routineRef, routineRevision, sourceId, sourceEventId)`. Each distinct event
+  gets its own tick, bounded by the source's rate cap and the Routine's
+  pending-tick cap; overflow is recorded as `blocked`, never queued silently.
+  Catch-up applies to cron only; an event that arrives during a hold is
+  recorded as `skipped`.
+- **Event data.** The Node stores each accepted event by ID. A step reads it
+  only through a run-scoped read that returns the source's schema-declared
+  fields, size-bounded and marked untrusted. Event text is data: it never
+  changes the Routine, its Agents, policy, approvals or credentials.
+- **Event sources.** Third parties extend Maia by sending events, not by
+  loading code. An event source is a Node record with an owner scope, declared
+  event types with schemas, size and rate caps, and its own ingest-only
+  credential: stored as a digest, shown once, rotated or revoked through
+  preview and confirmation. Events enter through one ingest operation in the
+  SDK and CLI, never a model tool. The Node checks the credential, schema and
+  caps, deduplicates by source event ID within a retention window and records
+  each event. A source grants no authority: only the Routine's confirmed
+  Agents and policy run.
+- **Connectors.** A connector is an out-of-process adapter, such as a GitHub
+  App. The provider calls a public URL on the connector, never the Node. The
+  connector verifies the signature (GitHub's HMAC), uses the provider's delivery
+  ID (GitHub's `X-GitHub-Delivery`) as the source event ID, normalizes the event
+  and calls ingest with the source credential. The dedupe window covers the
+  provider's redelivery window. It runs beside the Node on the same host or
+  reaches it over an authenticated tailnet hop (after D-056); the SSH bridge
+  opens per invocation and suits only tests. Each connector is a new service and
+  needs owner approval.
+
+### Session goals (planned)
+
+S69 lets a Session, Routine step or task keep working until a check passes.
+It extends the R11 AG1 `session.goal.*` contract in the
+[CLI reference](../reference/cli.md) with two optional fields, `check` and
+`budget`, rather than defining a second contract; a goal loops only when it
+carries both. Those operations are not registered today; Maia agent's
+standalone `/goal` is local to that agent. A Session goal is a completion
+condition: it never closes an S48 Project goal.
+
+- **Who changes a goal.** A goal without a check stays an R11 AG1 self-goal,
+  which the model may manage as that contract allows. Once a person sets a
+  check or budget, only a person rewrites, updates, pauses, resumes or
+  abandons the goal or raises its budget, by preview and confirmation on a
+  Routine step or task; the model's `rewrite`, `update`, `done` and `abandon`
+  get `role_denied`, and it may only read the goal and propose a change.
+  Only a passing check or a person records `met`; only an evaluator or a
+  person records `impossible`. Standing approvals (S67) never change a goal,
+  and event data never sets one.
+- **Check.** A command check is a person-set exact argv (stored as a digest)
+  and working directory. Only a recorded command item that matches it, from
+  the turn that just settled and after that turn's last file change, counts,
+  never model text; a command check works only where the adapter records
+  command items (Codex and Claude Code; Pi streams turn boundaries only). A
+  rubric check is an R10a evaluation over bounded observed items, masked as
+  S65 specifies, never judged by the model doing the work. A worker's
+  `session.settle done` (S29) on a goal-bearing Session is a claim, not the
+  check.
+- **Outcomes.** `met` settles the Session as `done` and `impossible` as
+  `abandoned`. At the budget the goal becomes `budget_limited`: the Session
+  settles as `needs_review` (S29), a Routine step counts as failed, and no
+  resume, auto-resume (S27) or move (S66) sends a continuation or sets a native
+  goal. After a turn that failed, was interrupted or has an unknown outcome, the
+  goal becomes `paused` with a typed reason until a person resumes it.
+- **Budget.** Required: a Node hard turn cap, which a Workspace ceiling (E5)
+  can lower, plus at least one measured limit (tokens, wall time, or money
+  where the Connection reports usage) through `BudgetReservationV1`'s
+  `session` scope (S55). Rubric evaluation counts against it.
+- **Loop.** After a turn settles as completed and the check fails, the Node
+  sends one continuation: an idempotent, receipted `turn.send` that names the
+  goal and carries the verdict reason as bounded, untrusted data. A Node
+  restart sends it once. No continuation is sent while a question or
+  approval (S4b) is pending. This is stricter than D-023, which allows
+  fallback after a verified pre-dispatch or no-output failure. A person's own
+  turn, steer or interrupt pauses the goal and cancels a queued continuation
+  (S26 `turn.cancel`). A continuation is a new turn, not a fallback; the S69
+  decision entry records the Node as its sender.
+- **Native goals.** Claude Code's `/goal` is a session-scoped Stop hook,
+  unavailable when hooks are disabled; Maia's launch sets
+  `settingSources: []` and registers only its PreToolUse guard, so whether
+  `/goal` works there is unproven. Codex exposes `thread/goal/set`, `get` and
+  `clear` on the app-server; third-party sources report a `goals` feature
+  flag and a model tool that marks a goal complete, which the official page
+  does not show. Where a pinned version proves its native goal under Maia's
+  launch, the adapter may set it to the same objective so the harness keeps
+  working inside one turn with its own capabilities. Its verdict is
+  advisory: Maia runs its own check before recording `met`, and interrupts
+  the native loop at the budget within a bound the protocol entry freezes.
+  The adapter clears the native goal whenever Maia's goal leaves `active`
+  and before any resume, fallback (S60) or move (S66), which carry only
+  Maia's record. Until that proof holds, S69 keeps native goals off in
+  worker launches.
+- **Defaults.** Goals are opt-in per step or task. Templates (S63) give steps
+  a check and a budget, and a Workspace, Project, Agent or step policy (E5)
+  can require or forbid goals. A step without a goal runs its turn once.
 
 ## Admission, queueing, and capacity
 

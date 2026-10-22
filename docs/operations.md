@@ -129,7 +129,8 @@ scoping (Linux 6.12 or later); without it, worker launch fails closed with the
 tree's resources and cleanup; it does not isolate a hostile worker from the
 files and services of its OS user. Windows is not a supported v1 host: only a
 Job Object source candidate exists for the managed Pi worker, and vendor
-integrations fail with `command_not_implemented`.
+integrations fail with `command_not_implemented`. The Windows CLI and SDK (RL7) are
+planned; they connect to a Node on macOS, Linux or WSL2.
 
 Target shutdown order: stop admission, mark draining, expire or transfer
 assignments, interrupt bounded local workers, flush required events and
@@ -657,6 +658,64 @@ Deferred, each for a stated reason:
   need them gated. A `stop` hold does not settle terminal-backed Run
   dispatches; settle those with `run dispatch settle-terminal`.
 - Hold expiry and Desktop or mobile projections.
+
+### Pause and resume (planned)
+
+S70 adds a planned, reversible pause beside the emergency hold. A hold
+rejects new work with `held`; a pause queues it and resumes smoothly. A hold
+wins: resuming a held target fails `held`.
+
+- **Targets.** One pause names 1 to 64 exact targets. The base slice covers
+  Session, Run ledger run and Project after S19, S26 and S29; each other
+  target arrives with its owning slice: Routine with S30 (and S50 steps),
+  Agent with S49, task tree with S53, Execution Node with MN4. There is no
+  `all`; pausing a whole Control Node is one bounded set that lists every
+  Project by ID, as holds do.
+- **Operations.** `pause.place.preview` and `confirm`, `pause.release.preview`
+  and `confirm`, and `pause.list`, mirroring holds; CLI first as
+  `maia pause <kind> <id>... [--deadline <duration>] [--until <time>]`,
+  `maia resume <pause-id>` and `maia pause list`. A person confirms; an
+  orchestrator may pause and resume only its own children; an update (RL6)
+  pauses and resumes under its own confirmation.
+- **Pausing.** Admission of new runs stops at once for the targets. A running
+  turn continues to its end, up to the preview's deadline; at the deadline it
+  is interrupted and its outcome recorded (`interrupted`, or
+  `outcome-unknown` for reconciliation). Pending questions and approvals stay
+  pending, and answering one starts no turn until resume. The Node then stops
+  each Session's harness process as `session.stop` does, keeping its native
+  session reference, item cursor and worktree, and releases its port and
+  lock leases. Session goals (S69) pause and their wall-time budget stops.
+- **While paused.** New turns for a paused Session queue under S26's bound
+  and error (`turn_queue_full`). A paused Run ledger dispatches no task. A
+  paused Routine records each cron tick as `deferred` and queues event ticks
+  up to its pending-tick cap; overflow is `blocked`, as today. An Execution
+  Node pause is a cordon: nothing new is placed there; its running Sessions
+  finish, or move once S66 ships, as the preview chose.
+- **Resuming.** Release is previewed and confirmed, or happens at the
+  `--until` time chosen at pause, with its own receipt. Each Session resumes
+  as `session.resume` does, on its native session, re-acquires its leases (a
+  lease another owner took fails that Session's resume with
+  `lease_conflict`, reported, never forced) and runs queued turns in order.
+  A Session with an unresolved `outcome-unknown` effect stays fenced: release
+  reports it and neither restarts it nor hands it to another harness until
+  reconciliation settles the effect (D-023). Deferred cron ticks follow the
+  Routine's catch-up rule; event ticks run in arrival order. Starts are
+  staggered under the existing admission caps, and under S15 thresholds and
+  the S65 quota governor once each ships.
+- **Durability.** Pauses survive a Node restart, and recovery keeps paused
+  work paused. Each confirmation writes one receipt and one `pause.placed`
+  or `pause.released` event, plus `session.paused` or `session.resumed` per
+  Session.
+
+Acceptance: after the receipt no new turn, run or tick starts on a paused
+target; no queued turn or tick is lost or run twice, and the ninth queued
+turn gets `turn_queue_full`; a turn past its deadline settles once as
+`interrupted` or `outcome-unknown`; after an external effect succeeds but its
+acknowledgement is lost, neither a manual nor a timed release restarts or
+hands off that Session; resume repeats no effect, and every paused item
+resumes or reports why; a pause survives a restart; a held target never
+resumes; an orchestrator pausing work outside its children gets
+`role_denied`.
 
 ## Live observability contract
 

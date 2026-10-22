@@ -159,7 +159,10 @@ the Project's setup command runs before the first launch where the Node admits
 Project commands. `session diff [--stat]` shows the change against the base;
 `session archive` stops the Session, commits its work to the kept branch, and
 an hour later the Node removes the worktree with a cleanup proof. Integration
-(rebase, test, merge or pull request) always needs a person's confirmation.
+(rebase, test, merge or pull request) needs a person's confirmation; from
+S61a a Workspace may instead grant a GitHub write tool to exact Agents for
+exact repositories, enforced by the Node at the write
+([D-116](../decisions.md#d-116)).
 
 ## Safety
 

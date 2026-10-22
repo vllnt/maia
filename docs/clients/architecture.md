@@ -301,7 +301,9 @@ owns text/voice parity, idempotency and retention. Client rules:
 
 ## Desktop contract
 
-- Desktop is the first graphical delivery target: macOS first, Linux second.
+- Desktop is the first graphical delivery target: macOS first, Linux second,
+  Windows third (RL7), after a remote-only bootstrap and a reviewed Windows
+  confirmation dialog.
 - One local Tauri window loads only repository-built Expo assets.
 - Tauri owns windowing and reviewed native adapters only.
 - The renderer never receives Node bearer credentials, descriptors, filesystem

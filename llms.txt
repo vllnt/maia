@@ -1,8 +1,10 @@
 # Maia OS
 
-> Maia OS is a local-first durable control plane for AI work. The headless
-> Control Node is authoritative; CLI, SDK, MCP, desktop, mobile, voice, A2A
-> peers and Execution Nodes are replaceable clients or capacity.
+> Maia OS is an AI operating system for organizations: a self-hosted,
+> enterprise-first control plane for agents, workflows, configuration and
+> policy. The headless Control Node is authoritative; CLI, SDK, MCP, desktop,
+> mobile, voice, A2A peers and Execution Nodes are replaceable clients or
+> capacity.
 
 Maia is pre-release. Treat an operation as available only when
 `maia help --json` reports it with an implemented status and a matching
@@ -12,7 +14,7 @@ registry digest. Design documents describe contracts, not installed behavior.
 
 - [Repository rules](./AGENTS.md): binding engineering and security rules and
   the documentation map.
-- [Product README](./README.md): current foundation and repository map.
+- [Product README](./README.md): vision, current status and repository map.
 - [Roadmap](./ROADMAP.md): remaining delivery work and its order.
 - [Decision log](./docs/decisions.md): every accepted, pending and superseded
   decision with its reasons.

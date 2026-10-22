@@ -25,6 +25,19 @@ Current source status lives in the component READMEs and the
 - [External brain and vendor executors (v1)](./maia-swarm/external-executors.md)
 - [Codex and Claude Code usability audit](./maia-swarm/usability-audit.md)
 - [Maia Swarm architecture](./maia-swarm/architecture.md)
+- [Completed swarm slices](./maia-swarm/completed-slices.md): completion
+  notes moved out of the roadmap
+- [Maia extensions](./maia-swarm/extensions.md): third-party and Maia
+  verified extensions, authoring, the reviewed directory and the GitHub
+  extension.
+- [Maia Cloud](./project4.md): self-hosted, managed or fully managed
+  (proposal).
+- [Maia builds Maia](./self-hosting.md): self-hosting SH0–SH3, the
+  autonomous development loop and the rules for parallel agents.
+- [Replacing the owner's factory](./factory-replacement.md): the dogfood
+  plan, baseline and cutover gates.
+- [Agent operations acceptance](./maia-swarm/agent-operations.md): acceptance
+  for S53–S73
 - [Coordinator](./coordinator.md)
 
 ## Components
@@ -52,10 +65,14 @@ Current source status lives in the component READMEs and the
 - [Normative contracts](./reference/contracts.md)
 - [CLI reference](./reference/cli.md)
 - [Operations and recovery](./operations.md)
+- [Enterprise readiness plan](./enterprise-readiness.md): standards, gaps and
+  certification order
 
 ## Direction: an organization's agent hub
 
 - [Team Workspaces and Control Nodes](./team-workspaces-and-control-nodes.md)
+- [Feature coverage map](./feature-coverage.md): requested features mapped to
+  Maia slices, or marked open or not planned
 - [Identity, authentication and tenancy](./maia-node/architecture.md#identity-authentication-and-tenancy)
 
 Repository rules and the component map are in [`AGENTS.md`](../AGENTS.md).

@@ -102,7 +102,7 @@ Target definitions live in `.maia/agents/<id>/agent.jsonc` ([layout](../../ARCHI
 - `childCompletionPolicy` is `wait` (default), `request-stop` or `detach-to-project`. A child may only narrow it (`detach-to-project` to `request-stop` to `wait`). On parent completion Node records `session.child.waiting`, `session.child.stop-requested` or `session.child.detached` with both Session revisions and a receipt. Detach clears `parentSessionId` only after Project admission succeeds; on failure the child stays attached and parent completion is blocked.
 - `limits` sets `maxChildDepth`, `maxLiveChildren`, `maxWallTimeMs` and `maxOutputBytes`.
 
-`EVAL.md` (not yet scheduled by a roadmap slice) sits beside an Agent or Routine definition. It is evaluator-only and never enters operational context. Its closed frontmatter declares `schemaVersion`, `subject`, `traceClasses`, `sampling` (`algorithm`, `maxCases`) and `rubric` (`id`, `weight`). Unknown trace classes, unbounded sampling or executable content fail validation. Evaluation runs are owned by [Node](../maia-node/architecture.md#evaluations-and-maintenance-proposals).
+`EVAL.md` (planned; scheduled by roadmap slice S62) sits beside an Agent or Routine definition. It is evaluator-only and never enters operational context. Its closed frontmatter declares `schemaVersion`, `subject`, `traceClasses`, `sampling` (`algorithm`, `maxCases`) and `rubric` (`id`, `weight`). Unknown trace classes, unbounded sampling or executable content fail validation. Evaluation runs are owned by [Node](../maia-node/architecture.md#evaluations-and-maintenance-proposals).
 
 Resolution order is fixed:
 

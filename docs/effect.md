@@ -139,3 +139,94 @@ by a helper, `.then` chains, `Effect.runPromise` islands, `throw` or
 `try`/`catch`. A binding shadows a global name only inside the scopes that
 declare it, and an alias of a global object (`const clock = Date;
 clock.now()`) passes `ambient-reads`. Reviewers still check those.
+
+## Completed phases
+
+Rows moved verbatim from the [roadmap](../ROADMAP.md) R0b table once done.
+
+| Phase                                  | Deliverable                                                                                                                                                                  | Acceptance                                                                                                                                         |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **EF0 — Effect 4.0.0 / Done**          | Move `effect` and `@effect/*` from `4.0.0-beta.106` to `4.0.0` stable after the TypeScript 7 upgrade and SO6g land; the owner approved the release-age exception for Effect. | Every package builds and tests green; registry parity 0 findings; public export snapshots unchanged unless a documented Effect change requires it. |
+| **EF1 — Effect adoption audit / Done** | Per-package inventory of non-Effect orchestration, timers, retries, validation, configuration, logging, HTTP, process and file access outside named boundary adapters.       | Counts per package and an allow-list of boundary adapters, recorded beside the rules.                                                              |
+
+## Progress notes
+
+Moved from the [roadmap](../ROADMAP.md#r0b--effect-everywhere-minimal-dependencies-and-robust-tests) R0b section.
+
+**EF0, done 2 October 2026 ([D-065](./decisions.md#d-065)).** `effect`,
+`@effect/platform-node-shared` and `@effect/vitest` are 4.0.0, with Vitest
+5.0.1. Every package builds and tests green, registry parity has 0 findings
+and the protocol public export snapshot is unchanged. The CLI standalone grows
+from 259,700 to 279,060 bytes under a ceiling raised to 277 KiB, the Node
+executable from 3,006,405 to 3,037,358 bytes, and the client web entry by
+81,447 bytes (62,147 after the Lucide removal below).
+
+**R0b gates, 2 October 2026 ([D-066](./decisions.md#d-066)).** EF1 is
+done and EF2's lint gate is in place: the `maia-effect` rules
+(this document) run at error severity on every
+workspace `src/`, with an allow-list of adapter files per capability. Their
+baseline holds 1,422 occurrences in 303 entries: Node 920, CLI 230, agent 178,
+client 44, client-core 27, SDK 21 and protocol 2 (1,005 Promise orchestration,
+265 ambient reads, 110 restricted imports, 25 error classes, 9 raw globals, 8
+module-level `let`, no console). The `maia-test` rules
+([testing policy](./testing.md)) hold 66 occurrences in 38 entries (59
+owned double casts, 7 test sleeps, no owned module mocks): Node 30, CLI 19,
+client-core 14, client 2 and agent 1. TQ0 coverage, lines and branches of the
+files each suite loads: protocol 97.92/87.80%, client-core 93.71/87.90%,
+client 92.38/88.04%, SDK 91.17/90.30%, Node 87.77/75.43%, agent
+85.83/80.02%, CLI 84.85/86.29%, desktop scripts 66.50/88.24% and site
+100/100% (`pnpm coverage`). TQ0 still names no flaky tests. The startup budget
+measures again (native protocol 3 accepted; Node bundle ceiling 3,264 KiB),
+and a managed Pi worker cold start takes 222-248 ms on a laptop
+(`agent.worker.cold_start.ms`).
+
+**DEP1, first wave (2 October 2026).** Removed `typebox` (agent),
+`@tailwindcss/typography`, `@mdx-js/react`, `postcss` and `autoprefixer`
+(site) and `lucide-react-native` (client), together with Effect 4.0.0's
+runtime dependencies and the Pi 0.87.1 update. Direct external dependencies go
+from 60 to 55, lockfile package versions from 1,478 to 1,472 (package names
+from 1,349 to 1,308; Pi 0.87.1 pins its own esbuild 0.28.2 beside the
+repository's 0.28.1), and a clean install from 1,627 to 1,586 MiB. Next:
+`jsonc-parser` and the unwired Node configuration code, the React Native
+peer-only packages after a native build check, `yaml` and `xstate`.
+
+**EF2 and TQ1 for client-core and the client (2 October 2026).** Both
+packages reach 0 in the `maia-effect` and `maia-test` baselines (client-core
+27 and 14, the client 44 and 2): one `IdGenerator` per package on Effect
+`Random` replaces the module-level ID counters, `Clock` replaces the clock
+read, `Data.TaggedError` replaces nine error classes, the client runs every
+program through one runtime bridge in `src/platform/runtime`, and an Effect
+transition table with a `Ref` replaces the client's XState terminal
+lifecycle, so the client no longer depends on `xstate`. Tests build the real
+SDK client over a scripted transport and use `TestClock` instead of sleeps.
+Coverage: client-core 94.56/89.03% (from 93.71/87.90%); the client
+90.14/88.21% (from 92.38/88.04%), lower in lines only because its tests now
+load the terminal controller, which no test loaded before. The web entry
+grows by 7,203 bytes (0.21%). The protocol's two `process.env`
+reads in `local-node/profile-location.ts` remain: removing them without a
+behavior change needs the SDK and Node callers to pass those values.
+
+**EF2 and TQ1 for the SDK and the CLI (2 October 2026,
+[D-068](./decisions.md#d-068)).** Both packages reach 0 in the
+`maia-effect` and `maia-test` baselines (the SDK 21 and 0, the CLI 230 and
+19). Every SDK operation is an Effect value behind the unchanged Promise API,
+and `@maiaos/sdk/node/effect` is the one public Effect entry. Every CLI command
+runs as an Effect program on one runtime at the process entry, with `Config`,
+`Crypto`, `Stdio`, `FileSystem` and `ChildProcess` services; its tests build
+the real Effect SDK client over a scripted transport instead of 19 owned
+casts. Coverage: SDK 90.49/91.05% (from 91.17/90.30%), CLI 88.55/86.86%
+(from 88.17/86.25%). The CLI standalone grows from 279,060 to 291,324 bytes
+under a ceiling raised to 288 KiB, and the cold start of `help` and
+`--version` from 73 to 84 ms (`pnpm metrics:compare`, load average 29).
+
+**DEP1, Pi 1.0.0 (2 October 2026, [D-067](./decisions.md#d-067)).** Pi
+moves from 0.87.1 to 1.0.0 under a name-level release-age exclusion for
+official `@earendil-works/pi-*` packages and one exact
+`@earendil-works/chord@1.0.0` entry, removed after 8 October 2026, 19:13 UTC.
+Pi's built-in codemode, llama.cpp, MCP and tool-search extensions are proven
+off on every Maia path, and two older ambient reads of the user's Pi profile
+and project prompt files are closed. Lockfile package versions go from 1,480
+to 1,473 and a clean install grows by 117,855 bytes (0.01%). The agent npm
+pack grows by 116,916 bytes (4.25%; the managed worker bundles Pi), the Node
+executable by 91 bytes, and a cold managed worker start is unchanged (261 ms
+before, 264 ms after, p = 0.67).

@@ -404,7 +404,9 @@ even though the model reaches them through Agent tools.
 - **Goals.** A Session has at most one current goal and immutable prior goal
   revisions. Lifecycle is `active <-> paused`, then `done` or `abandoned`.
   `rewrite` creates a goal when none exists or replaces the current one by CAS;
-  a terminal goal needs an explicit rewrite to start a new one.
+  a terminal goal needs an explicit rewrite to start a new one. Planned S69
+  goals add a person-set check and budget
+  ([Session goals](../maia-swarm/architecture.md#session-goals-planned)).
 - **Interactions.** Today (R1a source candidate) `interaction.create`, `list`,
   `show`, `respond` and `cancel` are human-only operations on an exact Project
   and Session, with lifecycle `pending -> answered | cancelled | expired`.
@@ -980,7 +982,7 @@ parity exists.
 
 ## Evaluations and maintenance proposals
 
-Planned; no roadmap slice schedules it yet. The `EVAL.md` format is
+Planned; scheduled by S62 in the roadmap. The `EVAL.md` format is
 owned by [Maia Agent](../maia-agent/architecture.md#agent-definitions).
 
 - Operational Sessions never load `EVAL.md`. An evaluation run freezes the

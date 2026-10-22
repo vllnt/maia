@@ -173,7 +173,8 @@ The target replaces `.maia/maia.json` with the shared scopes above.
   queue, budget, wake-up and placement policy; the Node owns and enforces the
   durable rows, revisions, events, leases and receipts. Factory, Fleet,
   Workflow, Task-graph, Bot and Subagent are not public runtimes or CLI roots;
-  `task` is a Session-local planning tool.
+  `task` is a Session-local planning tool, and durable nested tasks (S53)
+  are run ledger tasks ([D-119](./docs/decisions.md#d-119)).
 - Vendor executors (Codex CLI, Claude Code) are the v1 workers
   ([vendor executors](./docs/maia-swarm/external-executors.md)). An external
   brain drives Maia through the public CLI, MCP and Skills
