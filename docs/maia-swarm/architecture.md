@@ -506,20 +506,19 @@ dispatching -> outcome-unknown -> reconciling -> session-linked|blocked|failed
   harness, model and effort overrides checked against the Project's grants, an
   instruction, an optional [goal](#session-goals-planned) (S69) and `after`.
   Swarm records each run as one Run ledger and starts one Session per ready
-  step; steps never wake a home Session, so they never coalesce. A person
-  step (S50) targets an exact person, or a role after ORG1, instead of an
-  Agent and starts no Session: it records a request in the attention inbox
-  (R8), settles `done` on that person's answer or review, settles `failed`
-  at its expiry unless its escalation person answers first, and never takes
-  an agent's answer. An answer only passes text to later steps; approving a
-  consequential operation stays that operation's own preview and
-  confirmation, bound to its exact target. The Node settles each agent
-  step's task from its Session's terminal turn outcome; a
-  single-step Routine needs no ledger and settles its tick the same way. A
-  step's retries follow the Routine retry rule, a per-step retry budget that replaces S19's three-dispatch stop for
-  Routine runs (D-119); once they are
-  spent, the step fails and starts none of its dependents. The run settles once,
-  with evidence, after its last task settles.
+  step; steps never wake a home Session, so they never coalesce. A person step
+  (S50) targets an exact person, or a role after ORG1, instead of an Agent and
+  starts no Session: it records a request in the attention inbox (R8), settles
+  `done` on that person's answer or review, settles `failed` at its expiry
+  unless its escalation person answers first, and never takes an agent's answer.
+  An answer only passes text to later steps; approving a consequential operation
+  stays that operation's own preview and confirmation, bound to its exact
+  target. The Node settles each agent step's task from its Session's terminal
+  turn outcome; every Routine run, a single-step one included, is a run ledger
+  entry (D-119). A step's retries follow the Routine retry rule, a per-step
+  retry budget that replaces S19's three-dispatch stop for Routine runs (D-119);
+  once they are spent, the step fails and starts none of its dependents. The run
+  settles once, with evidence, after its last task settles.
 - **No routing language.** Steps have no conditions, loops, variables or data
   passing. A step's Agent decides through its Skills and may add follow-up
   ledger tasks to its run, within a per-run task cap that the protocol entry
@@ -604,20 +603,20 @@ condition: it never closes an S48 Project goal.
   (S26 `turn.cancel`). A continuation is a new turn, not a fallback; the S69
   decision entry records the Node as its sender.
 - **Native goals.** Claude Code's `/goal` is a session-scoped Stop hook,
-  unavailable when hooks are disabled; Maia's launch sets
-  `settingSources: []` and registers only its PreToolUse guard, so whether
-  `/goal` works there is unproven. Codex exposes `thread/goal/set`, `get` and
-  `clear` on the app-server; third-party sources report a `goals` feature
-  flag and a model tool that marks a goal complete, which the official page
-  does not show. Where a pinned version proves its native goal under Maia's
-  launch, the adapter may set it to the same objective so the harness keeps
-  working inside one turn with its own capabilities. Its verdict is
-  advisory: Maia runs its own check before recording `met`, and interrupts
-  the native loop at the budget within a bound the protocol entry freezes.
-  The adapter clears the native goal whenever Maia's goal leaves `active`
-  and before any resume, fallback (S60) or move (S66), which carry only
-  Maia's record. Until that proof holds, S69 keeps native goals off in
-  worker launches.
+  unavailable when hooks are disabled; Maia's launch sets `settingSources: []`
+  and registers only its PreToolUse guard, so whether `/goal` works there is
+  unproven. Codex exposes `thread/goal/set`, `get` and `clear` on the
+  app-server; third-party sources report a `goals` feature flag and a model tool
+  that marks a goal complete, which the official page does not show. Where a
+  pinned version proves its native goal under Maia's launch, the adapter may set
+  it to the same objective so the harness keeps working inside one turn with its
+  own capabilities. Its verdict is advisory: Maia runs its own check before
+  recording `met`, and interrupts the native loop at the budget within a bound
+  the protocol entry freezes. The adapter clears the native goal whenever Maia's
+  goal leaves `active` and before any resume, fallback (S60) or move (S66),
+  which carry only Maia's record. Until that proof holds, the adapter does not
+  set a native goal itself; worker launches leave native goals on, and a task's
+  harness may use them (D-123).
 - **Defaults.** Goals are opt-in per step or task. Templates (S63) give steps
   a check and a budget, and a Workspace, Project, Agent or step policy (E5)
   can require or forbid goals. A step without a goal runs its turn once.

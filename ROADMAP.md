@@ -166,14 +166,14 @@ One short serialized window fixes that:
 | Lane                        | Slices, in dependency order                                                                                                                                                   | Leads to   |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, S69, S54; S60's harness switching, S21, S42's previews | SH1, FR1   |
-| Containment and harnesses   | S13, S47a; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23, S25, S31–S41; S47e, S47f, S47d; R11                                                              | SH2, FR1   |
+| Containment and harnesses   | S13, S47a, S12c for Pi after S23; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23, S25, S31–S41; S47e, S47f, S47d; R11                                       | SH2, FR1   |
 | Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                | SH2, FR1   |
 | Observability and control   | T0–T3, S56, S15, S20, S70, S12r, S16; S59, R8a; S74; the rest of R8, T4–T7                                                                                                    | SH2, FR1   |
 | Release and fleet           | RL0–RL3; RL2's handshake, RL4, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, MC1–MC3                                                                               | SH3, FR2   |
 | Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                         | Every lane |
 | Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                            | Enterprise |
 | Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                             | Phase 3, 5 |
-| Clients                     | S46 and DP1 qualification; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                                                 | Phase 5    |
+| Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                        | Phase 5    |
 
 A remaining slice missing from this table is a defect the SH1 planner reports.
 
@@ -256,8 +256,9 @@ Maia's own development is its first factory
 - **SH0** now, on shipped source candidates and with no pending decision. A
   coordinator through `maia mcp` plans units as a run ledger graph; Codex and
   Claude Code worker Sessions edit one unit each in their own worktree; the
-  coordinator pushes each branch without running its code, CI runs the gates on
-  credential-free runners, and a person reviews and merges.
+  coordinator pushes each branch to a fork without running its code, so CI runs
+  it with a read-only token and no secrets; a branch changing `.github/` waits
+  for a person first; a person reviews and merges.
 - **SH1** after S49, S50, S53, S65 and R8a: Maia's planner (on a schedule and on
   demand), builder and review Routines run the roadmap, still pushing through
   SH0's path.
@@ -318,10 +319,10 @@ at most 20 runs per merge, no quota stop, at equal or lower token spend.
 - **E1** disclosure and supply chain: now, except licensing, support period
   and signing, which wait for their decisions.
 - **S2** grants per Workspace and Project: next.
-- **S47a, S47b** OpenShell foundation and vendor executors: after its decision
-  entry ([S47](#s47-openshell-containment)); **R2** usable local execution
-  launches after S47b; each S47c integration ships with its executor slice,
-  **S47e** action policy after S47b, S13 and E5's model, and S47d comes last.
+- **S47a, S47b** OpenShell foundation and vendor executors: next (D-116, D-118;
+  [S47](#s47-openshell-containment)); **R2** usable local execution launches
+  after S47b; each S47c integration ships with its executor slice, **S47e**
+  action policy after S47b, S13 and E5's model, and S47d comes last.
 - **E5** configuration and policy management: its model after S49 and S54,
   then joined to S13, S47, S55 and S57 as each ships.
 - **E2a** managed secret store (D-122: macOS Keychain, systemd credentials on
@@ -446,8 +447,9 @@ order and evidence.
   `.maia` admitted by digest, Workspace configuration through the API (a
   Workspace `.maia` scope needs an ARCHITECTURE.md change). Workspace defaults
   (limits and rules, never grants) apply where a Project sets nothing; a Project
-  may narrow limits (budgets, caps, hosts, tools), add rules and never remove a
-  Workspace rule or required gateway without a person's approval; an Agent never
+  may narrow limits (budgets, caps, hosts, tools), add rules and never remove or
+  weaken a Workspace rule or required gateway, even with a person's approval:
+  that change is made in the owning Workspace policy (D-124); an Agent never
   inherits a person's or a parent scope's grants (D-005). Preview with a diff,
   confirmation, receipt, drift detection and rollback, which follows the same
   rules; every allow or deny names its rule and revision.
@@ -918,15 +920,14 @@ outcome and evidence; a coordinator restarted mid-run rebuilds its state from
 the ledger and the Node's Session list; three failed dispatches stop a task; `attention` values match
 Session states in tests.
 
-**S19 follow-up: one Run storage.** The Run ledger has its own tables beside
-the local-v1 terminal Run ([decision](./docs/decisions.md#d-073)). Converge
-the local-v1 Run onto the ledger or retire it; the owner decides. Its
-consumers today: the CLI `run` commands and compact output
-(`apps/cli/src/orchestration`), the Desktop terminal bridge's reviewed
-`run.*` methods (`apps/desktop/src-tauri/src/terminal_bridge.rs`), the Node
-admin monitor reads (`services/node/src/admin-monitor`), execution attempt
-placements and relocations, and the S17 `run.inbox` and `run.question`
-operations.
+**S19 follow-up: one Run storage.** The Run ledger has its own tables beside the
+local-v1 terminal Run ([decision](./docs/decisions.md#d-073)). Converge the
+local-v1 Run onto the ledger (D-119). Its consumers today: the CLI `run`
+commands and compact output (`apps/cli/src/orchestration`), the Desktop terminal
+bridge's reviewed `run.*` methods
+(`apps/desktop/src-tauri/src/terminal_bridge.rs`), the Node admin monitor reads
+(`services/node/src/admin-monitor`), execution attempt placements and
+relocations, and the S17 `run.inbox` and `run.question` operations.
 
 **S17 messaging.** Acceptance: delivery p95 under 100 ms locally; per-inbox
 order kept over 10,000 messages; idempotent send by command id; the sender is
@@ -991,33 +992,32 @@ implemented yet.
 
 **Sub-slices.** S47a: a pinned gateway and CLI in the Node runtime (S10, RL3),
 loopback only, Node-minted gateway credentials, telemetry off (on by default per
-the OpenShell README), one Effect adapter over the gateway API (official SDK or
-protocol, chosen in the decision entry), the policy compiler with golden tests
-per Execution Profile, and protocol, SDK, CLI and MCP exposure for the network
-approval kind, the receipt's policy digest, the containment error and a
-`maia doctor` runtime check. S47b: Codex and Claude Code in a pinned sandbox
-image, with the Session worktree and the Git directories it needs mounted, a
-Codex policy (OpenShell ships none), API-key and gateway Connections, approvals
-mapped, and today's launch limits (CPU, memory, process count, wall time) and
-cleanup proof carried by the sandbox. S47c: S23 Pi and Maia agent, S31–S34
-harnesses and S21 processes; managed `shell`/`process` opens once the escape
-suite passes ([execution
-profiles](./docs/maia-node/architecture.md#execution-profiles)). R2 and every
-slice waiting for S47 need only S47a and S47b; each S47c integration ships with
-its executor slice. S47e: person-set allow, ask and deny rules on commands,
-tool calls and network hosts per Workspace, Project or Agent (E5), where deny
-beats ask and ask beats allow, lockable at Workspace scope, enforced by the
-sandbox and pushed to each harness's approval hooks (S13); every refusal
+the OpenShell README), one Effect adapter over the official OpenShell SDK at a
+pinned version (D-118), the policy compiler with golden tests per Execution
+Profile, and protocol, SDK, CLI and MCP exposure for the network approval kind,
+the receipt's policy digest, the containment error and a `maia doctor` runtime
+check. S47b: Codex and Claude Code in a pinned sandbox image, with the Session
+worktree and the Git directories it needs mounted, a Codex policy (OpenShell
+ships none), API-key and gateway Connections, approvals mapped, and today's
+launch limits (CPU, memory, process count, wall time) and cleanup proof carried
+by the sandbox. S47c: S23 Pi and Maia agent, S31–S34 harnesses and S21
+processes; managed `shell`/`process` opens once the escape suite passes
+([execution profiles](./docs/maia-node/architecture.md#execution-profiles)). R2
+and every slice waiting for S47 need only S47a and S47b; each S47c integration
+ships with its executor slice. S47e: person-set allow, ask and deny rules on
+commands, tool calls and network hosts per Workspace, Project or Agent (E5),
+where deny beats ask and ask beats allow, lockable at Workspace scope, enforced
+by the sandbox and pushed to each harness's approval hooks (S13); every refusal
 names its rule and revision, and a model reviewer may flag or escalate, never
-approve. S47f, after S47b and S73c: a sandbox provider contract (create,
-exec, stream, file sync, network policy, destroy, usage) that Maia verified
-extensions implement for hosted sandbox services; an Agent or Routine step
-names its placement, the provider runs Maia's compiled policy with its
-Connection's credential, and the S47 escape suite passes on it before
-admission (D-116). S47d: delete the native process hosts, the cooperative tier
-and the vendor sandbox profiles, then update the architecture, security and
-README docs. S47d and the mandatory switch wait for the subscription design
-below, unless the owner records that subscription Sessions end at S47d.
+approve. S47f, after S47b and S73c: a sandbox provider contract (create, exec,
+stream, file sync, network policy, destroy, usage) that Maia verified extensions
+implement for hosted sandbox services; an Agent or Routine step names its
+placement, the provider runs Maia's compiled policy with its Connection's
+credential, and the S47 escape suite passes on it before admission (D-116).
+S47d: delete the native process hosts, the cooperative tier and the vendor
+sandbox profiles, then update the architecture, security and README docs. S47d
+and the mandatory switch wait for the subscription design below, unless the
+owner records that subscription Sessions end at S47d.
 
 **Entry conditions.** A decision entry that supersedes the containment parts of
 D-015, D-018, D-019 and D-110, records the dependency reason and names the new
@@ -1933,9 +1933,11 @@ service needs its decision entry.
   (which gains rule IDs and lines), Prettier and the test runners' own
   reporters. CI turns the same records into annotations. AGENTS.md names it
   first.
-- **DX2 Budgets.** The planned `dx.hook.*` metrics and a `dx.verify.s` metric
-  land in M0; each budget is set from M0's first measurements and only
-  tightened, as is the pull request's CI wall time.
+- **DX2 Budgets.** The planned `dx.hook.*` metrics, a `dx.verify.s` metric and
+  the pull request's CI wall time land in M0 as trends that warn and never fail,
+  as M0's policy holds for shared-runner wall time; every check and CI job keeps
+  a hang timeout that fails. A blocking timing budget needs a reference machine
+  and an M0 policy change.
 - **DX3 Merge safety.** One aggregate required check that reads every job's
   result, so a skipped job never leaves a check unreported; `merge_group`
   triggers (PD0); heavy jobs after merge; a revert-first rule for a red main

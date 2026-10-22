@@ -22,11 +22,15 @@ on this repository, so their cutover meets problems already fixed.
     (S16). This repository is a Maia Project without a setup command: a
     Node refuses Project setup commands today, and worker sandboxes lack
     the repository's toolchain (D-075).
-    - Workers hold no GitHub credential. The coordinator, acting for the
-      person, never checks out or runs worker-authored code on the host: it
-      pushes each archived branch by ref from a trusted checkout with Git hooks
-      off, and opens the pull request. CI runs the gates on GitHub's runners
-      with a read-only token and no secrets, and a person reviews and merges.
+    - Workers hold no GitHub credential. The coordinator, acting for the person,
+      never checks out or runs worker-authored code on the host: it pushes each
+      archived branch by ref, from a trusted checkout with Git hooks off, to a
+      fork of this repository and opens the pull request from there. GitHub runs
+      a fork's pull request with a read-only token and no secrets whatever its
+      workflow files say, given the repository settings that keep write tokens
+      and secrets from fork pull requests (the owner's settings, D-124). A
+      branch that changes `.github/` is published only after a person reviews
+      it. A person reviews and merges.
   - Workers run the gates themselves once S47b's sandbox image carries the
     toolchain, or once the owner admits Project setup commands.
 - **SH1, Maia runs its own roadmap (after S49, S50, S53, S65 and R8a).**
@@ -146,10 +150,12 @@ SH0's first week sets the baseline. Each later step must keep or improve it.
 
 - PD0: two units that each add an operation, opened from the same base,
   merge one after the other with no hand-resolved conflict.
-- SH0: a batch of at least eight units runs from one run ledger graph
-  through parallel worker Sessions to merged pull requests, with no worker
-  code run on the host; a hostile unit that reads the environment, home
-  directory and Node files finds no credential and no dogfood state in CI.
+- SH0: a batch of at least eight units runs from one run ledger graph through
+  parallel worker Sessions to merged pull requests, with no worker code run on
+  the host; a hostile unit that reads the environment, home directory and Node
+  files finds no credential and no dogfood state in CI, and one that edits a
+  workflow to ask for write permissions or secrets waits for a person before
+  publication and still runs with a read-only token.
 - SH1: a ready unit becomes a task without a person, and a pull request
   failing review three times reaches the attention inbox once.
 - SH2: no worker launch carries a person's GitHub credentials, and the FR

@@ -115,11 +115,12 @@ Each item is tested at the lowest useful boundary
 - **E4.** Each SOC 2 control has evidence collected from E1, E2 and E5
   artifacts; a third-party penetration test report exists with every finding
   triaged; the CRA conformity file maps each Annex I requirement to evidence.
-- **E5.** A configuration change shows its diff before confirmation; a
-  Project change that would remove a Workspace rule without a person's approval
-  is refused; drift between `.maia` and admitted state is reported; a rollback
-  is previewed and receipted, and a failed rollback leaves the previous state;
-  every allow or deny names its rule and revision.
+- **E5.** A configuration change shows its diff before confirmation; a Project
+  change that would remove or weaken a Workspace rule is refused even when a
+  person confirms it, and the change succeeds only in the Workspace policy;
+  drift between `.maia` and admitted state is reported; a rollback is previewed
+  and receipted, and a failed rollback leaves the previous state; every allow or
+  deny names its rule and revision.
 - **ORG1.** An invitation works once and never after its expiry; a suspended
   or removed person's next request fails; nobody sees a Workspace or Project
   outside their roles in lists, search, counts or exports; a guest sees only

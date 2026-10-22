@@ -223,8 +223,10 @@ becomes an annotation):
 
 - **Selection.** Turborepo's affected packages plus the existing change
   scope; a root or `scripts/` change still runs everything.
-- **Time.** Each check has a limit; M0 records `dx.verify.s` and the hook
-  times, and their budgets only tighten.
+- **Time.** Each check has a hang timeout that fails. M0 records
+  `dx.verify.s`, the hook times and CI wall time as trends that warn; a
+  blocking timing budget needs a reference machine
+  ([benchmarks](./benchmarks.md)).
 - **Tests.** No automatic retries. A flaky test goes into the quarantine
   file with its issue and an expiry; an expired entry fails the gate. A bug
   fix carries a test that fails without it.
