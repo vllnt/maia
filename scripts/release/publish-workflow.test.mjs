@@ -101,6 +101,7 @@ void test("keeps private-repository OIDC canaries tokenless and provenance-free"
     readWorkflow(".github/workflows/publish.yml"),
     "publish",
   );
+  assert.equal(publish["runs-on"], "ubuntu-latest");
   assert.equal(publish["timeout-minutes"], 45);
   assert.equal(
     typeof workflowStep(publish, "Reverify downloaded canary tarballs").run,
@@ -183,7 +184,7 @@ void test("runs only for numbered 0.1.0 canary tags and the blocked stable tag",
 void test("uses a cheap least-privilege preflight before macOS or OIDC", () => {
   const workflow = readWorkflow(".github/workflows/publish.yml");
   const preflight = workflowJob(workflow, "preflight");
-  assert.equal(preflight["runs-on"], "ubuntu-latest");
+  assert.equal(preflight["runs-on"], "linux-2vcpu");
   assert.equal(preflight["timeout-minutes"], 3);
   assert.deepEqual(preflight.permissions, {
     actions: "read",

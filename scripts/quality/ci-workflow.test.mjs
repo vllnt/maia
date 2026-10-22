@@ -123,10 +123,10 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
       return [job.name, job["runs-on"]];
     }),
     [
-      ["Format, lint, typecheck, build", "ubuntu-latest"],
-      ["Package tests (${{ matrix.shard }})", "ubuntu-latest"],
-      ["Package tests (${{ matrix.shard }})", "ubuntu-latest"],
-      ["Client renderer E2E", "ubuntu-latest"],
+      ["Format, lint, typecheck, build", "linux-4vcpu"],
+      ["Package tests (${{ matrix.shard }})", "linux-4vcpu"],
+      ["Package tests (${{ matrix.shard }})", "linux-4vcpu"],
+      ["Client renderer E2E", "linux-4vcpu"],
     ],
   );
 });
@@ -324,7 +324,7 @@ void test("the native path plan covers the Linux host job's own inputs", () => {
 void test("checks both native process hosts on their own operating systems", () => {
   const linux = workflowJob("native-host-linux");
   const macos = workflowJob("native-host-macos");
-  assert.equal(linux["runs-on"], "ubuntu-latest");
+  assert.equal(linux["runs-on"], "linux-4vcpu");
   assert.equal(macos["runs-on"], "macos-15");
   assert.match(
     /** @type {string} */ (
@@ -354,7 +354,7 @@ void test("measures pushes that change a package against the last baseline", () 
     metrics.if,
     "github.event_name == 'push' && needs.quality.outputs.packages == 'true'",
   );
-  assert.equal(metrics["runs-on"], "ubuntu-latest");
+  assert.equal(metrics["runs-on"], "linux-4vcpu");
   const checkout = requireRecord(
     workflowStep(metrics, "Check out source").with,
   );

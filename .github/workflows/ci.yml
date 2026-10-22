@@ -29,7 +29,7 @@ env:
 jobs:
   quality:
     name: Format, lint, typecheck, build
-    runs-on: ubuntu-latest
+    runs-on: linux-4vcpu
     # A cold Turborepo cache takes about 10 minutes on a hosted runner.
     timeout-minutes: 20
     permissions:
@@ -92,7 +92,7 @@ jobs:
     name: Package tests (${{ matrix.shard }})
     needs: quality
     if: needs.quality.outputs.packages == 'true'
-    runs-on: ubuntu-latest
+    runs-on: linux-4vcpu
     timeout-minutes: 10
     env:
       MAIA_CHANGE_BASE: ${{ needs.quality.outputs.base }}
@@ -137,7 +137,7 @@ jobs:
     name: Package tests (${{ matrix.shard }})
     needs: quality
     if: needs.quality.outputs.node == 'true'
-    runs-on: ubuntu-latest
+    runs-on: linux-4vcpu
     timeout-minutes: 10
     env:
       MAIA_CHANGE_BASE: ${{ needs.quality.outputs.base }}
@@ -184,7 +184,7 @@ jobs:
     name: Client renderer E2E
     needs: quality
     if: needs.quality.outputs.client == 'true'
-    runs-on: ubuntu-latest
+    runs-on: linux-4vcpu
     timeout-minutes: 15
     steps:
       - name: Check out source
@@ -241,7 +241,7 @@ jobs:
     # Its only inputs are the native sources, their test scripts and this file.
     needs: quality
     if: needs.quality.outputs.native == 'true'
-    runs-on: ubuntu-latest
+    runs-on: linux-4vcpu
     timeout-minutes: 15
     steps:
       - name: Check out source
@@ -293,7 +293,7 @@ jobs:
     # Without a baseline the job records a snapshot. About 3 billed minutes.
     needs: quality
     if: github.event_name == 'push' && needs.quality.outputs.packages == 'true'
-    runs-on: ubuntu-latest
+    runs-on: linux-4vcpu
     timeout-minutes: 15
     permissions:
       actions: read

@@ -23,7 +23,7 @@ env:
 jobs:
   preflight:
     name: Verify tagged main release evidence
-    runs-on: ubuntu-latest
+    runs-on: linux-2vcpu
     timeout-minutes: 3
     permissions:
       actions: read
@@ -133,6 +133,7 @@ jobs:
       - preflight
       - canary
     if: ${{ vars.CANARY_ENABLED == 'true' }}
+    # npm trusted publishing (OIDC) accepts GitHub-hosted runners only.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
