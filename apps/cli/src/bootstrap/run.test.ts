@@ -23,8 +23,8 @@ const createIo = () => {
 
 const input = (arguments_: readonly string[], io: CliIo) => ({
   arguments_,
-  currentNodeVersion: "24.19.0",
-  expectedNodeVersion: "24.19.0",
+  currentNodeVersion: "24.22.1",
+  expectedNodeVersion: "24.22.1",
   io,
   version: "0.0.0",
 });

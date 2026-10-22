@@ -60,7 +60,7 @@ const revision = "0123456789abcdef0123456789abcdef01234567";
 void test("quotes the release, revision and directory in the host script", () => {
   const script = remoteScript({
     directory: "~/maia's",
-    nodeVersion: "24.19.0",
+    nodeVersion: "24.22.1",
     pnpmVersion: "11.20.0",
     release: "r1",
     revision,
@@ -102,7 +102,7 @@ const initializeCheckout = (root) => {
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({
-      engines: { node: "24.19.0" },
+      engines: { node: "24.22.1" },
       packageManager: "pnpm@11.20.0",
     }),
   );
@@ -129,7 +129,7 @@ const createFixture = () => {
   initializeCheckout(root);
   mkdirSync(bin);
   const tools = {
-    node: "#!/bin/sh\necho v24.19.0\n",
+    node: "#!/bin/sh\necho v24.22.1\n",
     pnpm: `#!/bin/sh\n[ "$1" = --version ] && { echo 11.20.0; exit 0; }\necho "$*" >> ${JSON.stringify(join(sandbox, "pnpm.log"))}\n`,
     ssh: '#!/bin/sh\n[ "$1" = -- ] || exit 2\nshift 2\nexec sh -c "$*"\n',
   };

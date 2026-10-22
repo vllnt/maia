@@ -86,7 +86,7 @@ const runNode = async (root, isolation) => {
 /** @param {string} root */
 export const runDevelopmentNode = async (root) => {
   if (!supportsNodeVersion(process.versions.node)) {
-    throw new Error("Node 24.19.0 is required.");
+    throw new Error("Node 24.22.1 is required.");
   }
   const isolation = requireIsolation(root);
   const directories = profileDirectories(isolation.profile, process.env);

@@ -10,7 +10,7 @@ import {
 
 import { type Effect, Schema, type Stream } from "effect";
 
-export const PI_RPC_NODE_VERSION = "24.19.0";
+export const PI_RPC_NODE_VERSION = "24.22.1";
 export const PI_RPC_SESSION_PACKAGE_VERSION = "1.0.0";
 
 export const piRpcLimits = {

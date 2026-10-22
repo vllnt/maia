@@ -12,6 +12,10 @@ const OUTCOMES = [
 ] as const;
 type WriteOutcome = Exclude<(typeof OUTCOMES)[number], "interrupted">;
 
+// Node 24.22 closes without finish when the socket write fails.
+const closeOutcome = (socket: ServerResponse["socket"]): WriteOutcome =>
+  socket?.errored ? "transport_failed" : "peer_closed";
+
 // One bounded response uses native finish/close, not a streaming drain loop.
 // Keep error ownership through close, including after interrupted writes.
 const finishResponse = (response: ServerResponse, body: string) =>
@@ -28,7 +32,7 @@ const finishResponse = (response: ServerResponse, body: string) =>
           response.off("finish", onFinish);
           response.off("close", onClose);
           response.off("error", onError);
-          resume(Effect.succeed("peer_closed"));
+          resume(Effect.succeed(closeOutcome(socket)));
         };
         const onError = (): void => {
           resume(Effect.succeed("transport_failed"));

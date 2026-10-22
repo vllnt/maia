@@ -467,7 +467,7 @@ void test("CLI fail-closes on a non-required Node runtime before collection", ()
       runEvidenceManifestCli(["--root", "/tmp/maia-t0-missing-root"], {
         nodeRuntime: "v22.19.0",
       }),
-    /requires Node v24\.19\.0/u,
+    /requires Node v24\.22\.1/u,
   );
 });
 

@@ -73,7 +73,7 @@ the human layer, and release.
 
 ## Quick start
 
-You need Node.js 24.19.0, pnpm 11.20.0, macOS or Linux, and Claude Code or the
+You need Node.js 24.22.1, pnpm 11.20.0, macOS or Linux, and Claude Code or the
 Codex CLI for workers.
 
 ### 1. Set up a checkout

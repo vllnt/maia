@@ -232,7 +232,7 @@ const releaseManifest = (packages, revision) => ({
     ordinaryProductComposition: true,
     registryProvenance: true,
   },
-  nodeVersion: "v24.19.0",
+  nodeVersion: "v24.22.1",
   packages,
   releaseQualified: true,
   revision,

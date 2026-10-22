@@ -165,7 +165,7 @@ const unusedCleanup = /** @type {const} */ ({
 });
 
 const toolchainNpmUnresolved =
-  "The Node 24.19.0 toolchain npm could not be resolved.";
+  "The Node 24.22.1 toolchain npm could not be resolved.";
 const unreadableNpmVersion = "The npm version identity could not be read.";
 const isolatedUserConfigName = "user.npmrc";
 const isolatedGlobalConfigName = "global.npmrc";
@@ -769,7 +769,7 @@ const publishMetadataInvalid = (id, manifest) => {
     manifest.publishAccess !== "public" ||
     !manifest.filesDeclared ||
     unexpectedExports ||
-    manifest.enginesNode !== "24.19.0" ||
+    manifest.enginesNode !== "24.22.1" ||
     manifest.packageManager !== REQUIRED_PACKAGE_MANAGER ||
     unexpectedBin ||
     unexpectedExecutableFiles

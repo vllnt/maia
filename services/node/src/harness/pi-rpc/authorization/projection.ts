@@ -137,7 +137,7 @@ const artifactProjection = (
   ...executableIdentity(identity),
   excludedBinEntryCount: manifest.excludedBinEntryCount,
   fileCount: manifest.fileCount,
-  interpreterVersion: "24.19.0" as const,
+  interpreterVersion: "24.22.1" as const,
   manifestBytes: manifest.manifestBytes,
   packageManifestSha256: manifest.packageManifestSha256,
   packageName: manifest.packageName,

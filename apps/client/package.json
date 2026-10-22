@@ -5,7 +5,7 @@
   "type": "module",
   "main": "expo-router/entry",
   "engines": {
-    "node": "24.19.0"
+    "node": "24.22.1"
   },
   "scripts": {
     "build": "EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1 EXPO_UNSTABLE_TREE_SHAKING=1 expo export --platform web --output-dir dist && node scripts/voice-export-architecture.test.mjs",

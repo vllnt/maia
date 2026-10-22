@@ -1,8 +1,10 @@
 # syntax=docker/dockerfile:1
 # Maia OS marketing/docs site — monorepo build, standalone Next.js runtime.
-# Docker Hub index digest resolved 2026-08-13; tag last updated 2026-08-03
-# (10 days old, satisfying the 7-day supply-chain floor).
-FROM node:24.19.0-alpine@sha256:d32cdf619f63fe0471182d08996dd516c6275bb5fd31ae06e55a570bd9e1ad43 AS build
+# Node 24.22.1 is the October 2026 security release and the exact Node the
+# workspace pins (`.node-version`, `engines.node`). The Docker Hub index digest
+# is the 24.22.1 image of 2026-10-21; it is deliberately newer than the usual
+# 7-day supply-chain floor because it carries the fix.
+FROM node:24.22.1-alpine@sha256:6a1c190e17215d844926b0677f4bf87273ff7d5e54db06d3b5b5863ab0b09a3d AS build
 
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -12,7 +14,7 @@ COPY . .
 RUN pnpm install --frozen-lockfile --ignore-scripts
 RUN pnpm --filter @maiaos/site build
 
-FROM node:24.19.0-alpine@sha256:d32cdf619f63fe0471182d08996dd516c6275bb5fd31ae06e55a570bd9e1ad43 AS runner
+FROM node:24.22.1-alpine@sha256:6a1c190e17215d844926b0677f4bf87273ff7d5e54db06d3b5b5863ab0b09a3d AS runner
 
 WORKDIR /app
 ENV NODE_ENV=production

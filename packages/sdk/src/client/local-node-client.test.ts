@@ -655,7 +655,7 @@ void test("routes and validates all typed Pi RPC integration operations", async 
       sizeBytes: "104857600",
     },
     interpreterSha256: digestFixture("c"),
-    interpreterVersion: "24.19.0",
+    interpreterVersion: "24.22.1",
     ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
     packageClosureBytes: "1048576",
     packageClosureEntries: 128,
@@ -709,7 +709,7 @@ void test("routes and validates all typed Pi RPC integration operations", async 
               identity: authorizationIdentity.interpreterFileIdentity,
               path: "/opt/homebrew/opt/node@24/bin/node",
               sha256: digestFixture("c"),
-              version: "24.19.0",
+              version: "24.22.1",
             },
             ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
             packageClosure: {
@@ -806,7 +806,7 @@ void test("routes and validates all typed Pi RPC integration operations", async 
       "integration.remove.pi-rpc",
     ],
   );
-  assert.equal(plan.plan.target.interpreter.version, "24.19.0");
+  assert.equal(plan.plan.target.interpreter.version, "24.22.1");
   assert.equal(
     plan.plan.target.packageClosure.manifestFormat,
     "maia.pi-package-closure/v1",

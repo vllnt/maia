@@ -59,7 +59,7 @@ export type PiRpcIntegrationPlanTarget = {
     };
     readonly interpreterPath: string;
     readonly interpreterSha256: string;
-    readonly interpreterVersion: "24.19.0";
+    readonly interpreterVersion: "24.22.1";
   };
   readonly conversationPolicyRevision: string;
   readonly ownerKinds: readonly PiRpcOwnerKind[];

@@ -3,7 +3,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 export const SCHEMA_VERSION = "maia.t0/evidence-manifest-v1";
-export const REQUIRED_NODE_VERSION = "v24.19.0";
+export const REQUIRED_NODE_VERSION = "v24.22.1";
 export const REQUIRED_PACKAGE_VERSION = "0.1.0";
 export const COLLECTOR_BUDGET_MS = 5000;
 export const PROCESS_TIMEOUT_MS = 8000;

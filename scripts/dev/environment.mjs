@@ -61,7 +61,7 @@ export const expectedPnpmVersion = (manifest) => {
 
 /** @param {string} version */
 export const supportsNodeVersion = (version) => {
-  return version === "24.19.0";
+  return version === "24.22.1";
 };
 
 /** @param {string} [root] */

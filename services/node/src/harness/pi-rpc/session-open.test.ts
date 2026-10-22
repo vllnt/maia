@@ -172,7 +172,7 @@ describe("bundled Pi RPC session artifact", () => {
     expect(artifact.packageName).toBe("@earendil-works/pi-coding-agent");
     expect(artifact.packageVersion).toBe("1.0.0");
     expect(artifact.entryPath.endsWith("/dist/bundle/cli.js")).toBe(true);
-    expect(artifact.interpreterVersion).toBe("24.19.0");
+    expect(artifact.interpreterVersion).toBe("24.22.1");
   });
 
   it("handshakes official Pi --mode rpc without a model turn", async () => {

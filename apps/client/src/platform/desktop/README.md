@@ -98,7 +98,7 @@ reconcile and device capabilities are unsupported; Node supervision belongs to
 the native `node_lifecycle_*` commands, not to this adapter. Outside the reviewed Desktop host, both
 Realtime token issuance and Workspace scope access fail closed.
 
-Run focused verification with Node 24.19.0:
+Run focused verification with Node 24.22.1:
 
 ```sh
 pnpm --filter @maiaos/client exec node --test "src/platform/desktop/**/*.test.ts"

@@ -182,7 +182,7 @@ const piRpcAuthorizationIdentityFields = {
   interpreterArchitecture: piRpcArchitectureEffectSchema,
   interpreterFileIdentity: piRpcFileIdentityEffectSchema,
   interpreterSha256: sha256EffectSchema,
-  interpreterVersion: Schema.Literal("24.19.0"),
+  interpreterVersion: Schema.Literal("24.22.1"),
   ownerKinds: piRpcOwnerKindsEffectSchema,
   packageClosureBytes: piRpcUnsigned64EffectSchema,
   packageClosureEntries: piRpcPackageClosureEntriesEffectSchema,
@@ -498,7 +498,7 @@ const integrationPlanPiRpcTargetEffectSchema = Schema.Struct({
     identity: piRpcFileIdentityEffectSchema,
     path: piRpcAbsolutePathEffectSchema,
     sha256: sha256EffectSchema,
-    version: Schema.Literal("24.19.0"),
+    version: Schema.Literal("24.22.1"),
   }),
   ownerKinds: piRpcOwnerKindsEffectSchema,
   packageClosure: Schema.Struct({

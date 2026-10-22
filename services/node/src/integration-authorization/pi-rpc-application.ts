@@ -117,7 +117,7 @@ const artifactFromResolved = (
   ),
   interpreterPath: artifact.interpreterPath,
   interpreterSha256: artifact.interpreterSha256,
-  interpreterVersion: "24.19.0",
+  interpreterVersion: "24.22.1",
   manifestBytes: artifact.manifestBytes,
   ...packageIdentity(artifact),
   totalBytes: artifact.totalBytes,

@@ -370,7 +370,7 @@ void test("constructs only the exact public agent package contract", () => {
   });
   assert.deepEqual(manifest.files, ["dist", "README.md"]);
   assert.deepEqual(manifest.publishConfig, { access: "public" });
-  assert.deepEqual(manifest.engines, { node: "24.19.0" });
+  assert.deepEqual(manifest.engines, { node: "24.22.1" });
   assert.equal("scripts" in manifest, false);
   assert.equal("devDependencies" in manifest, false);
 });

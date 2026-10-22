@@ -191,7 +191,7 @@ describe("maia-node CLI", () => {
       expect(result.status).toBe(69);
       expect(result.stdout).toBe("");
       expect(result.stderr).toBe(
-        "Maia Node requires Node 24.19.0; received 24.18.0.\n",
+        "Maia Node requires Node 24.22.1; received 24.18.0.\n",
       );
     } finally {
       await rm(stage, { force: true, recursive: true });

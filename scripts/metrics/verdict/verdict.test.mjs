@@ -23,7 +23,7 @@ const snapshot = (
     cpuModel: "runner",
     loadAverage: [0, 0, 0],
     memoryBytes: 1,
-    node: "v24.19.0",
+    node: "v24.22.1",
     platform,
   },
   measurements,

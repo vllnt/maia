@@ -55,7 +55,7 @@ describe("managed Pi worker artifact authority", () => {
 
     expect(artifact).toMatchObject({
       entryPath: await realpath(entryPath),
-      interpreterVersion: "24.19.0",
+      interpreterVersion: "24.22.1",
       packageName: "@maiaos/agent",
     });
     expect(artifact.closurePhysicalIdentities.length).toBeGreaterThan(

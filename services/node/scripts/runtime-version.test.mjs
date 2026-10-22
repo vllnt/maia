@@ -25,10 +25,10 @@ afterEach(async () => {
 });
 
 test("accepts only the exact pinned Node.js version", async () => {
-  const versionFile = await makeVersionFile("24.19.0\n");
+  const versionFile = await makeVersionFile("24.22.1\n");
   await expect(
     requirePinnedNodeVersion({
-      actualVersion: "v24.19.0",
+      actualVersion: "v24.22.1",
       versionFile,
     }),
   ).resolves.toBeUndefined();
@@ -38,22 +38,22 @@ test("accepts only the exact pinned Node.js version", async () => {
       versionFile,
     }),
   ).rejects.toThrow(
-    "The startup benchmark requires Node.js 24.19.0; received v24.18.0.",
+    "The startup benchmark requires Node.js 24.22.1; received v24.18.0.",
   );
 });
 
 test("rejects malformed and oversized version files", async () => {
-  const malformed = await makeVersionFile("24.19.0\u001B]0;forged\u0007");
+  const malformed = await makeVersionFile("24.22.1\u001B]0;forged\u0007");
   const oversized = await makeVersionFile("2".repeat(33));
   await expect(
     requirePinnedNodeVersion({
-      actualVersion: "v24.19.0",
+      actualVersion: "v24.22.1",
       versionFile: malformed,
     }),
   ).rejects.toThrow("The pinned Node.js version file is invalid.");
   await expect(
     requirePinnedNodeVersion({
-      actualVersion: "v24.19.0",
+      actualVersion: "v24.22.1",
       versionFile: oversized,
     }),
   ).rejects.toThrow("The pinned Node.js version file is invalid.");

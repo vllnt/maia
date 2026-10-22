@@ -6,7 +6,7 @@ repository root.
 
 ## Setup
 
-Install Node 24.19.0 (`.node-version`) and pnpm 11.20.0, then:
+Install Node 24.22.1 (`.node-version`) and pnpm 11.20.0, then:
 
 ```sh
 pnpm dev:setup    # frozen install, Desktop Rust toolchain, Git hooks
@@ -136,7 +136,7 @@ shared-file rules in [Maia builds Maia](./self-hosting.md#working-in-parallel).
   `pnpm dev:node` process, stops it.
 - **Remote:** `pnpm dev:remote <ssh-host> [--dir <path>] [--dry-run]` sends the
   tracked files (`git ls-files`, working-tree content) to
-  `<path>/releases/<time>-<commit>` on the host, checks for Node 24.19.0 and
+  `<path>/releases/<time>-<commit>` on the host, checks for Node 24.22.1 and
   pnpm 11.20.0 there, installs the frozen lockfile, builds the Node and CLI,
   points `<path>/current` at the release and keeps three releases. It never
   starts or stops a Node; it prints the command to run one under a dev profile

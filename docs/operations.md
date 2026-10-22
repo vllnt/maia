@@ -146,7 +146,7 @@ and [D-080](./decisions.md#d-080)), run end to end on the owner's VPS
 Nodes and runs their installs; the CLI drives it:
 
 ```sh
-maia node install <ssh-host> --release <linux-x64 stage>/maia-node.release.json --node-runtime <node 24.19.0 linux-x64> \
+maia node install <ssh-host> --release <linux-x64 stage>/maia-node.release.json --node-runtime <node 24.22.1 linux-x64> \
   [--name <name>] [--root ~/.maia] [--remote-profile default] [--keep 3] [--codex-bin <path>] [--claude-bin <path>] [--yes]
 maia node list [--all]
 maia node remove <node> [--purge] [--yes]
@@ -169,7 +169,7 @@ credential stays there. The Node executable keeps its own commands:
 
 ```sh
 maia-node remote probe <ssh-host> [--root ~/.maia] [--profile default] [--release <file> --node-runtime <file>]
-maia-node remote install <ssh-host> --release <linux-x64 build>/maia-node.release.json --node-runtime <node 24.19.0 linux-x64> [--keep 3]
+maia-node remote install <ssh-host> --release <linux-x64 build>/maia-node.release.json --node-runtime <node 24.22.1 linux-x64> [--keep 3]
 maia-node remote rollback <ssh-host>
 maia-node remote uninstall <ssh-host> [--purge]
 ```
@@ -328,7 +328,7 @@ Stage `maia-node.mjs`, `maia-node.release.json`,
 `maia-process-host-linux-x64`, `maia.mjs` (from `apps/cli/dist/bin`, built
 from the same checkout) and `node_modules/@maiaos/agent` (its
 `package.json`, `README.md` and `dist`) in one directory, and pass a
-Node.js 24.19.0 linux-x64 binary as `--node-runtime`. RL0's
+Node.js 24.22.1 linux-x64 binary as `--node-runtime`. RL0's
 `@maiaos/node-linux-x64` package replaces this step.
 
 ## SQLite contract

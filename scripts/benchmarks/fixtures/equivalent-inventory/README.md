@@ -51,7 +51,7 @@ See [manifest.example.json](./manifest.example.json) for fake ids.
 
 Before any warmup the runner:
 
-1. Pins Node `v24.19.0` and the built CLI/node JS artifacts.
+1. Pins Node `v24.22.1` and the built CLI/node JS artifacts.
 2. Digests `{ id, projectCount, projects, show, maia, orca }` plus each
    git path kind and HEAD.
 3. Probes already-running `maia status --json` and `orca status --json`.

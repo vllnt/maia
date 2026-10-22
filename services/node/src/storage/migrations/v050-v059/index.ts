@@ -7,3 +7,4 @@ export { migrationFiftyFiveSql } from "./v055.js";
 export { migrationFiftySixSql, runtimeFailureColumnsSql } from "./v056.js";
 export { migrationFiftySevenSql } from "./v057.js";
 export { migrationFiftyEightSql } from "./v058.js";
+export { migrationFiftyNineSql } from "./v059.js";

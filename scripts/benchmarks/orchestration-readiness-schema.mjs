@@ -5,7 +5,7 @@ const CATALOG_SCHEMA_VERSION =
   "maia.benchmark/orchestration-readiness-catalog-v1";
 export const REPORT_SCHEMA_VERSION =
   "maia.benchmark/orchestration-readiness-report-v1";
-export const REQUIRED_NODE_VERSION = "v24.19.0";
+export const REQUIRED_NODE_VERSION = "v24.22.1";
 export const REQUIRED_MAIA_VERSION = "0.1.0";
 export const REQUIRED_ORCA_VERSION = "1.4.182";
 export const REQUIRED_LOCAL_ARTIFACT_SCHEMA_VERSION =

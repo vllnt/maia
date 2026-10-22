@@ -173,7 +173,7 @@ measurement is exact (`value`), sampled (`samples` and their median as
   "environment": {
     "platform": "darwin",
     "arch": "arm64",
-    "node": "v24.19.0",
+    "node": "v24.22.1",
     "cpuModel": "Apple M2 Max",
     "cpuCount": 12,
     "memoryBytes": 34359738368,

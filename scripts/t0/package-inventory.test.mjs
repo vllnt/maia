@@ -120,7 +120,7 @@ const packageBin = (id) => {
 /** @param {string} id @param {string} version */
 const publicManifest = (id, version) => ({
   ...(packageBin(id) === undefined ? {} : { bin: packageBin(id) }),
-  engines: { node: "24.19.0" },
+  engines: { node: "24.22.1" },
   ...(id === "@maiaos/node"
     ? {}
     : { exports: Object.fromEntries([[".", "./index.js"]]) }),
@@ -707,7 +707,7 @@ void test("in-process CLI rejects a repository-relative root and wrong Node", ()
       runPackageInventoryCli(["--root", "/tmp/maia-t0-missing-root"], {
         nodeRuntime: "v22.19.0",
       }),
-    /requires Node v24\.19\.0/u,
+    /requires Node v24\.22\.1/u,
   );
 });
 
@@ -965,7 +965,7 @@ void test("uses an exact isolated npm environment allowlist", () => {
   assertIsolatedNpmAllowlist();
 });
 
-void test("resolves npm from the exact Node 24.19.0 toolchain prefix", () => {
+void test("resolves npm from the exact Node 24.22.1 toolchain prefix", () => {
   const npmCli = resolveToolchainNpm();
   const prefix = realpathSync(join(dirname(process.execPath), ".."));
   assert.ok(realpathSync(npmCli).startsWith(`${prefix}/`));
@@ -1249,7 +1249,7 @@ const assertIsolatedVersionCwd = (root) => {
 const assertUntrustedManifestSchema = () => {
   const valid = {
     description: "ignored extra key",
-    engines: { node: "24.19.0", pnpm: "11.20.0" },
+    engines: { node: "24.22.1", pnpm: "11.20.0" },
     extra: true,
     name: "@maiaos/protocol",
     version: "0.0.0",
@@ -1258,7 +1258,7 @@ const assertUntrustedManifestSchema = () => {
   assert.equal(decoded.status, "ok");
   if (decoded.status === "ok") {
     assert.equal(decoded.value.name, "@maiaos/protocol");
-    assert.equal(decoded.value.enginesNode, "24.19.0");
+    assert.equal(decoded.value.enginesNode, "24.22.1");
   }
   assertInvalidUntrustedManifest({ ...valid, dependencies: { effect: 1 } });
   assertInvalidUntrustedManifest({ ...valid, name: 1 });

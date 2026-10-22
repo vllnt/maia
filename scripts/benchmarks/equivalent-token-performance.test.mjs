@@ -456,7 +456,7 @@ void test("rejects combining dry-run with execute and unknown reference classes"
   assert.throws(() => parseReferenceClass("darwin-g2-soak"));
 });
 
-void test("fails closed when execute has no fixture even on Node 24.19.0", () => {
+void test("fails closed when execute has no fixture even on Node 24.22.1", () => {
   const result = createExecuteUnsupportedResult({
     nodeRuntime: REQUIRED_NODE_VERSION,
   });

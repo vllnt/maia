@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Isolated marketing and public-documentation presentation for Maia OS.",
   "engines": {
-    "node": "24.19.0",
+    "node": "24.22.1",
     "pnpm": "11.20.0"
   },
   "scripts": {

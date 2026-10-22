@@ -188,7 +188,7 @@ it.live(
   "built Project CLI creates metadata only and enforces explicit proofs, CAS and original-result replay",
   () =>
     Effect.gen(function* () {
-      expect(process.versions.node).toBe("24.19.0");
+      expect(process.versions.node).toBe("24.22.1");
       const fs = yield* FileSystem.FileSystem;
       yield* fs.makeDirectory(dirname(evidencePath), { recursive: true });
       yield* fs.writeFileString(evidencePath, "");

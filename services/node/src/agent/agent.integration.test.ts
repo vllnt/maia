@@ -49,7 +49,7 @@ it.live(
   "built CLI grants exact bound Session permissions without enabling activation",
   () =>
     Effect.gen(function* () {
-      expect(process.versions.node).toBe("24.19.0");
+      expect(process.versions.node).toBe("24.22.1");
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({
         directory: "/tmp",

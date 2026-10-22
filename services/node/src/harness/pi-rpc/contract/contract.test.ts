@@ -28,9 +28,9 @@ describe("Pi RPC launch plan", () => {
       artifact: {
         entryPath: "/opt/maia/pi/dist/bundle/cli.js",
         entrySha256: sha,
-        interpreterPath: "/opt/node-v24.19.0/bin/node",
+        interpreterPath: "/opt/node-v24.22.1/bin/node",
         interpreterSha256: sha,
-        interpreterVersion: "24.19.0",
+        interpreterVersion: "24.22.1",
         packageClosureSha256: sha,
         packageName: "@earendil-works/pi-coding-agent",
         packageVersion: "1.0.0",

@@ -67,6 +67,7 @@ import {
   migrationFiftyEightSql,
   migrationFiftyFiveSql,
   migrationFiftyFourSql,
+  migrationFiftyNineSql,
   migrationFiftyOneSql,
   migrationFiftySevenSql,
   migrationFiftySixSql,
@@ -1067,6 +1068,12 @@ const migrations: readonly Migration[] = [
     name: "session-titles",
     sql: migrationFiftyEightSql,
     version: 58,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftyNineSql),
+    name: "pi-rpc-interpreter-version",
+    sql: migrationFiftyNineSql,
+    version: 59,
   },
 ];
 

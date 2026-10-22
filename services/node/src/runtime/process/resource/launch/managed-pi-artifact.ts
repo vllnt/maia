@@ -24,7 +24,7 @@ const MANAGED_PI_WORKER_ENTRY = "dist/managed-worker/main.js";
 const MANAGED_PI_WORKER_BIN = "maia-agent-worker";
 const MANAGED_PI_WORKER_FILES = ["README.md", "dist"] as const;
 const MANAGED_PI_WORKER_METAFILE = "dist/managed-worker/main.meta.json";
-const NODE_VERSION = "24.19.0";
+const NODE_VERSION = "24.22.1";
 const digestPattern = /^[0-9a-f]{64}$/u;
 const packageVersionPattern =
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;

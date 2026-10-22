@@ -648,7 +648,7 @@ void test("rejects a Node runtime other than the embedded exact version", async 
     assert.equal(result.stdout, "");
     assert.equal(
       result.stderr,
-      "Maia CLI requires Node 24.19.0; received 24.18.0.\n",
+      "Maia CLI requires Node 24.22.1; received 24.18.0.\n",
     );
   } finally {
     await rm(stage, { force: true, recursive: true });

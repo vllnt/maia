@@ -320,7 +320,7 @@ describeBuilt("ordinary built Node profile isolation", () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          expect(process.versions.node).toBe("24.19.0");
+          expect(process.versions.node).toBe("24.22.1");
           const filesystem = yield* FileSystem.FileSystem;
           const root = yield* filesystem.makeTempDirectoryScoped({
             prefix: "m-bp-",

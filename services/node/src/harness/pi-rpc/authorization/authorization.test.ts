@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   applyMigrations,
   configureDatabase,
+  LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
 
 import {
@@ -40,7 +41,7 @@ const makeDatabase = (): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   databases.push(database);
   configureDatabase(database);
-  applyMigrations(database, 13, recordedAt);
+  applyMigrations(database, LATEST_SCHEMA_VERSION, recordedAt);
   return database;
 };
 
@@ -88,7 +89,7 @@ const target = (): PiRpcIntegrationPlanTarget => {
       interpreterIdentity: { device: 19, inode: 20, sizeBytes: 1000 },
       interpreterPath: "/opt/node/bin/node",
       interpreterSha256: digest("node"),
-      interpreterVersion: "24.19.0",
+      interpreterVersion: "24.22.1",
       manifestBytes: Buffer.byteLength(canonical),
       packageManifestSha256: entries[1]?.sha256 ?? digest("package"),
       packageName: "@earendil-works/pi-coding-agent",

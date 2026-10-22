@@ -90,6 +90,6 @@ apps/desktop/
   and the real development build. Native visual/accessibility evidence remains
   an explicit, separately authorized qualification step; headless renderer
   evidence must not be relabeled as a Tauri webview result.
-- Preserve exact Node 24.19.0, pinned pnpm, pinned Rust toolchain, worktree
+- Preserve exact Node 24.22.1, pinned pnpm, pinned Rust toolchain, worktree
   isolation, and clean-checkout reproducibility. Never bypass or weaken a gate
   because generated assets, toolchains, or platform evidence are missing.

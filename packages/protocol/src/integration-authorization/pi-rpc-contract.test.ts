@@ -44,7 +44,7 @@ const authorizationIdentity = {
     sizeBytes: "104857600",
   },
   interpreterSha256: interpreterDigest,
-  interpreterVersion: "24.19.0",
+  interpreterVersion: "24.22.1",
   ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
   packageClosureBytes: "1048576",
   packageClosureEntries: 128,
@@ -112,7 +112,7 @@ const planResult = {
         },
         path: "/opt/homebrew/opt/node@24/bin/node",
         sha256: interpreterDigest,
-        version: "24.19.0",
+        version: "24.22.1",
       },
       ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
       packageClosure: {

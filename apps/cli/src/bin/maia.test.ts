@@ -221,9 +221,10 @@ const EFFECT_ENTRY_DELTA = 12;
 // without a worktree give 1,350,004 unpacked bytes and 196 more standalone
 // bytes (864 left). Reading the container index limit through the shared
 // page-size reader gives 1,349,720 unpacked bytes and 132 more standalone
-// bytes (732 left).
+// bytes (732 left). The Node 24.22.1 pin, built and measured on Node 24.22.1,
+// gives 1,349,660 unpacked bytes and 60 fewer standalone bytes (792 left).
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 434_246;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_349_720;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_349_660;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -269,9 +270,9 @@ const STANDALONE_CEILING_BYTES = 355 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 362_788;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 362_728;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "d6be2e1c50c0f977760c9c8e043eeb0c82c4dbba9c135db99f2ce0ed8548a3d9";
+  "c7591e73a040ed468b23017e537e4b8920041e864c5c9582bed7c42825c20010";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

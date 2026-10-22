@@ -19,7 +19,7 @@ D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115); telemetry and
 voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089, D-109);
 packaging and code quality (D-057–D-059, D-061–D-068, D-102, D-113, D-117,
-D-125, D-126); execution authorizations (D-060).
+D-125, D-126); execution authorizations (D-060, D-129).
 
 <a id="d-001"></a>
 
@@ -3469,3 +3469,37 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Consequences:** settles the retention default D-077 left open.
 - **Links:** [roadmap](../ROADMAP.md#v1-external-brain-and-vendor-executors),
   [D-077](#d-077).
+
+<a id="d-129"></a>
+
+## D-129 The Node pin and the Pi RPC interpreter pin move to 24.22.1; migration 59 rebuilds the authorization chain (2026-10-22) — status: accepted
+
+- **Decision:** the repository's exact Node pin (`.node-version`, every
+  `engines.node`), the Pi RPC interpreter pin (`PI_RPC_NODE_VERSION`) and the
+  protocol's interpreter literal move from 24.19.0 to 24.22.1, the October
+  2026 security release, in one change. Migration 59 rebuilds the five
+  `pi_rpc_authorization_*` tables from the frozen version-13 and version-14
+  text, so the plan table's interpreter-version CHECK admits `'24.19.0'` and
+  `'24.22.1'`. Shipped migration 13 stays as it is. A new plan carries the
+  pinned version, which the plan store checks; the second value keeps the
+  stored rows.
+- **Why:** `engineStrict` with an exact `engines.node` rejects any other Node
+  at install, and the site image installs the whole workspace. The Pi RPC
+  contract compares `process.versions.node` with its pin before it builds an
+  artifact. A shipped migration's checksum is verified when a database
+  opens, so editing version 13 would refuse every existing database. SQLite
+  cannot alter a CHECK, and the plan table is the parent, under a RESTRICT
+  delete rule, of the other four tables, so they are rebuilt together as
+  migration 40 did for the integration chain.
+- **Rejected:** editing migration 13; relaxing `engine_strict` in the site
+  image alone (the toolchain and CI would stay on the unpatched Node); a CHECK
+  that checks the version's shape and never needs a rebuild (it drops the
+  database's exact-version guard; a candidate for a later decision if Node
+  pin changes keep arriving); deleting the stored plans (they are immutable
+  evidence, and migrations preserve rows).
+- **Consequences:** while the CHECK names versions, a later change of the Pi
+  RPC pin needs its own migration. Plans stored under 24.19.0 stay readable,
+  expire after five minutes, and the artifact check refuses an interpreter
+  whose version differs from the pin. The CLI standalone size pins and digest
+  were re-measured on Node 24.22.1.
+- **Links:** [D-060](#d-060), [release](./release.md).

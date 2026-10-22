@@ -26,7 +26,7 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const CANARY_BASE_VERSION = "0.1.0";
 export const STABLE_NPM_VERSION = "0.1.0";
-export const REQUIRED_NODE_VERSION = "24.19.0";
+export const REQUIRED_NODE_VERSION = "24.22.1";
 export const REQUIRED_PNPM_VERSION = "11.20.0";
 
 /** @type {ReadonlyArray<PublicNpmPackage>} */

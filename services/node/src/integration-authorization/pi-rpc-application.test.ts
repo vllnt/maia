@@ -31,7 +31,7 @@ const currentTarget: PiRpcIntegrationPlanTarget = {
     interpreterIdentity: { device: 1, inode: 3, sizeBytes: 64 },
     interpreterPath: "/opt/node/bin/node",
     interpreterSha256: sha256,
-    interpreterVersion: "24.19.0",
+    interpreterVersion: "24.22.1",
     manifestBytes: 128,
     packageManifestSha256: sha256,
     packageName: "@earendil-works/pi-coding-agent",

@@ -7,7 +7,7 @@
 
 Record the ROADMAP-required T0 evidence identity as one versioned JSON
 document: commit and dirty-tree digest, packed tarball and standalone
-digests, Node 24.19.0 and adapter rows, host/reference image, capability
+digests, Node 24.22.1 and adapter rows, host/reference image, capability
 matrix, command and entity IDs, timestamps, numeric limits, raw-output
 references, cleanup, and outcome.
 
@@ -32,7 +32,7 @@ Schema versions: `maia.t0/evidence-manifest-v1` and
 The collector inspects existing files and `git` status only. It emits one
 compact JSON object to stdout inside 16 KiB. It writes no profile, fixture,
 or product state. The CLI refuses to collect unless the executing runtime
-is exactly Node `v24.19.0`; tests may inject `nodeRuntime`. Every git
+is exactly Node `v24.22.1`; tests may inject `nodeRuntime`. Every git
 porcelain path is validated as a normalized relative path contained under
 the inspect root before `lstat` or hashing. Absolute, traversal, NUL,
 control, UNC, and every Windows drive-qualified form — including
@@ -112,7 +112,7 @@ node --test scripts/t0/evidence-manifest.test.mjs
 node --test scripts/t0/package-inventory.test.mjs
 ```
 
-Use Node `24.19.0`. The CLI fail-closes before collection on any other
+Use Node `24.22.1`. The CLI fail-closes before collection on any other
 runtime. Root `package.json` and CI are intentionally not registered in
 this slice.
 

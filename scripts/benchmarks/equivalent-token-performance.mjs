@@ -30,7 +30,7 @@ import {
 export { assertSafeOutputPath } from "./equivalent-token-paths.mjs";
 
 export const BENCHMARK_VERSION = "equivalent-ade-attach/v1";
-export const REQUIRED_NODE_VERSION = "v24.19.0";
+export const REQUIRED_NODE_VERSION = "v24.22.1";
 export const REQUIRED_ORCA_APP_VERSION = "1.4.182";
 export const SCHEMA_VERSION = "maia.benchmark/equivalent-token-v1";
 export const FIXTURE_SCHEMA_VERSION =
@@ -1387,8 +1387,8 @@ export const createExecuteUnsupportedResult = (options) => {
   const nodeRuntime = options?.nodeRuntime ?? process.version;
   const root = options?.root ?? repositoryRoot;
   const pinned = readPinnedNodeVersion(root);
-  if (pinned !== "24.19.0") {
-    throw new Error("The repository Node pin is not 24.19.0.");
+  if (pinned !== "24.22.1") {
+    throw new Error("The repository Node pin is not 24.22.1.");
   }
   return executeFailure(
     nodeRuntime === REQUIRED_NODE_VERSION
@@ -2212,8 +2212,8 @@ const prepareExecute = (input) => {
   if (input.platform === "win32") {
     return closedPrepare(input, "platform_unsupported");
   }
-  if (readPinnedNodeVersion(input.root) !== "24.19.0") {
-    throw new Error("The repository Node pin is not 24.19.0.");
+  if (readPinnedNodeVersion(input.root) !== "24.22.1") {
+    throw new Error("The repository Node pin is not 24.22.1.");
   }
   if (input.nodeRuntime !== REQUIRED_NODE_VERSION) {
     return closedPrepare(input, "node_runtime_unsupported");

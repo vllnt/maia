@@ -21,7 +21,7 @@ import {
 const snapshot = ({
   dirty = false,
   measurements,
-  node = "v24.19.0",
+  node = "v24.22.1",
   suites,
 }) => ({
   createdAt: "2026-10-02T00:00:00.000Z",

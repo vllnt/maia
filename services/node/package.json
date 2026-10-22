@@ -40,7 +40,7 @@
     ]
   },
   "engines": {
-    "node": "24.19.0"
+    "node": "24.22.1"
   },
   "scripts": {
     "benchmark:pi-worker-start": "node scripts/pi-worker-cold-start.mjs",

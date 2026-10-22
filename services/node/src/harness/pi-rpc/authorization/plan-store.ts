@@ -86,7 +86,7 @@ const validateInterpreterKind = (
       "storage_failed",
       "The Pi RPC interpreter architecture is unsupported.",
     );
-  if (artifact.interpreterVersion !== "24.19.0")
+  if (artifact.interpreterVersion !== "24.22.1")
     throw makeNodeRuntimeError(
       "storage_failed",
       "The Pi RPC interpreter version is unsupported.",
@@ -368,7 +368,7 @@ const insertPlan = (
         conversation_policy_revision, vouch_policy_revision, plan_json,
         plan_digest, plan_bytes, created_at, created_at_ms, expires_at,
         expires_at_ms
-      ) VALUES (?, 'pi-rpc', 'pi-rpc', ?, ?, ?, ?, ?, '24.19.0', ?, ?, ?, ?,
+      ) VALUES (?, 'pi-rpc', 'pi-rpc', ?, ?, ?, ?, ?, '24.22.1', ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(...planInsertValues(candidate, recordedAt));

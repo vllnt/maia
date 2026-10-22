@@ -820,7 +820,7 @@ const runSoak = Effect.fn("DarwinG2Soak.run")(
 
 /** @param {SoakResult} result */
 const qualifyResourceGates = (result) => {
-  assert.equal(version, "v24.19.0");
+  assert.equal(version, "v24.22.1");
   assert.ok(execArgv.includes(requiredSemiSpaceArgument));
   assert.equal(result.summary.treeCount, treeCount);
   assert.equal(result.summary.activeBeforeCleanup, treeCount);
