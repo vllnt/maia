@@ -253,8 +253,11 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   its output to the CLI's standard input, so the key reaches the Node's
   custody file and nothing else. The key command gets the environment list
   below without `HOME`. While `connect --yes` runs, the gateway URL shows in
-  the login command's arguments, because the CLI takes it nowhere else. No
-  other command prints the URL.
+  the login command's arguments, because the CLI takes it nowhere else. The
+  Connection commands (`connection list`, text and `--json`) and the `login`
+  listing print a gateway Connection's base URL, because it is operator
+  configuration, not a secret. Mask it in anything you keep; the lab's own
+  evidence never holds it.
 - **Isolation:** each Node has its own profile (`dev-lab-<n>-<random>`), `HOME`
   and `MAIA_HOME` under `.cache/dev/lab/<n>`, and a disjoint share of the
   worktree's Session ports. Those shares split the whole range that

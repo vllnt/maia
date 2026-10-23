@@ -226,7 +226,7 @@ const formatSessionShow = ({
   CliSessionResult,
   { readonly command: "session.show" }
 >["result"]): string =>
-  `${session.id}\t${session.state}\t${session.workspaceId}\n${formatFailure(session.failure)}`;
+  `${session.id}\t${session.state}\t${session.revision}\t${session.workspaceId}\n${formatFailure(session.failure)}`;
 
 /** A started, stopped or resumed Session; one still starting names how to wait for it. */
 const formatLifecycle = ({

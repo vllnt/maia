@@ -181,6 +181,13 @@ void test("session show lists the Skills injected into a coding Session with the
   });
 });
 
+void test("session show prints the revision that every Session mutation needs as --expected-revision", async () => {
+  const shown = await runCoding(["session", "show", session.id]);
+  assert.equal(shown.code, 0);
+  assert.deepEqual(shown.calls, [["show", session.id]]);
+  assert.equal(shown.output, "session_coder\tidle\t1\tworkspace_coder\n");
+});
+
 void test("session create --base refuses a reading Session and unsafe refs before transport", async () => {
   const refused = await Promise.all(
     [
