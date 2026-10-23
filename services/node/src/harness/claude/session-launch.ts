@@ -5,7 +5,11 @@ import type {
   Options,
   SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
-import { APPROVAL_TTL_MILLISECONDS, type Connection } from "@maiaos/protocol";
+import {
+  APPROVAL_TTL_MILLISECONDS,
+  type Connection,
+  SESSION_EFFORT_LEVELS,
+} from "@maiaos/protocol";
 import { Effect, type FileSystem } from "effect";
 
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
@@ -23,6 +27,7 @@ import {
 } from "../../worker-skill/index.js";
 import type {
   ActivationPreparation,
+  ExecutorEffort,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
 import {
@@ -252,6 +257,26 @@ const workerMcpOptions = (input: {
   strictMcpConfig: true,
 });
 
+/** The level Claude Code's `--effort` defines, or none: the Node never maps one level to another. */
+export const claudeEffort = (effort: ExecutorEffort | undefined) =>
+  SESSION_EFFORT_LEVELS["claude-code"].find((level) => level === effort);
+
+/**
+ * The Session's effort, and an Agent's instruction as its system prompt; a
+ * Session without an instruction keeps the SDK default.
+ */
+const executorOptions = (
+  executor: ExecutorSessionActivationInput["executor"],
+): Pick<Options, "effort" | "systemPrompt"> => {
+  const level = claudeEffort(executor.effort);
+  return {
+    ...(level === undefined ? {} : { effort: level }),
+    ...(executor.instruction === undefined
+      ? {}
+      : { systemPrompt: executor.instruction }),
+  };
+};
+
 /**
  * Maia's Claude worker profiles: no filesystem settings or external MCP. A
  * reading worker gets Read, Grep and Glob; a coding worker also gets the
@@ -274,6 +299,7 @@ export const claudeSessionOptions = (input: {
 }): Options => ({
   ...workerMcpOptions(input),
   cwd: input.activation.workingDirectory,
+  ...executorOptions(input.activation.executor),
   env: input.environment,
   hooks: Object.fromEntries([
     ["PreToolUse", [{ hooks: [input.guard], timeout: GUARD_TIMEOUT_SECONDS }]],

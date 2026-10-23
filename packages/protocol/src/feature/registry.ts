@@ -1,3 +1,4 @@
+import { AGENTS_FEATURE } from "../agents/index.js";
 import { APPROVAL_FEATURE } from "../approval/index.js";
 import { RECEIPT_FEATURE } from "../command-receipt/index.js";
 import { CONNECTION_FEATURE } from "../connection/index.js";
@@ -67,6 +68,7 @@ type RegisteredFeatures = readonly [
   typeof RUN_LEDGER_FEATURE,
   typeof REFERENCE_FEATURE,
   typeof TEAM_WORKSPACE_FEATURE,
+  typeof AGENTS_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -89,6 +91,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   RUN_LEDGER_FEATURE,
   REFERENCE_FEATURE,
   TEAM_WORKSPACE_FEATURE,
+  AGENTS_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

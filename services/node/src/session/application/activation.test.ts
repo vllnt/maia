@@ -30,6 +30,7 @@ import {
   migrationFiftyFiveSql,
   runtimeFailureColumnsSql,
 } from "../../storage/migrations/v050-v059/index.js";
+import { migrationSixtyTwoSql } from "../../storage/migrations/v060-v069/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   dropRuntimeFailureColumnsSql,
@@ -458,6 +459,7 @@ describe("session activation application recovery", () => {
             migrationThirtyOneSql +
               sessionExecutorBindingsTableSql +
               sessionExecutorBindingModelSql +
+              migrationSixtyTwoSql +
               migrationFortyFourSql +
               migrationFortySevenSql +
               migrationFortyEightSql +

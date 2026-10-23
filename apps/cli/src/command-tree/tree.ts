@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { AGENTS_TREE } from "../agents/tree/index.js";
 import { CONNECTION_TREE } from "../connection/tree/index.js";
 import { EXECUTION_TREE } from "../execution/tree/index.js";
 import { SAFETY_TREE } from "../hold/tree/index.js";
@@ -57,6 +58,7 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   TERMINAL_TREE,
   EXECUTION_TREE,
   SAFETY_TREE,
+  AGENTS_TREE,
   LOCAL_TREE,
 ];
 
@@ -74,6 +76,7 @@ export const TREE_SECTIONS = [
       "execution",
       "port",
       "reference",
+      "agents",
     ],
   ],
   ["Accounts and Nodes", ["connection", "integration", "provider", "node"]],

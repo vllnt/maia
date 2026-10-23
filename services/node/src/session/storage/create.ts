@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  type AgentRecord,
   SESSION_SCHEMA_VERSION,
   type SessionCreateParameters,
   sessionCreateParametersSchema,
@@ -33,10 +34,14 @@ import {
 } from "../../storage/journal/index.js";
 
 import {
+  agentExecutor,
+  insertSessionAgent,
   insertSessionExecutorBinding,
   requireBindableConnection,
+  requireSessionAgent,
   selectExecutorConnection,
   type SessionExecutor,
+  withEffort,
 } from "./executor/index.js";
 import { createSessionMailbox } from "./mailbox/index.js";
 import {
@@ -62,6 +67,8 @@ export type CreateSessionWorktree = NewSessionWorktree & {
 
 export type CreateSessionInput = {
   readonly actorId: string;
+  /** The revision of `parameters.agentId` the Node checked the executor for. */
+  readonly checkedAgentRevision?: string;
   readonly definitionSnapshot?: AgentDefinitionSnapshot;
   readonly parameters: SessionCreateParameters;
   /** Stamped by the Node when a Session's own credential creates a child. */
@@ -180,7 +187,27 @@ export const makeSession = ({
     : { profile: "codex", runtime: "codex" }),
 });
 
+/** What `session.created` records, including the Agent revision a Session started from. */
+const createdEventPayload = (
+  session: StoredSession,
+  agent: AgentRecord | undefined,
+) => ({
+  ...(agent === undefined
+    ? {}
+    : { agentId: agent.id, agentRevision: agent.revision }),
+  ...(session.agentDefinitionRef === undefined
+    ? {}
+    : { agentDefinitionRef: session.agentDefinitionRef }),
+  ...(session.executor === undefined ? {} : { executor: session.executor }),
+  projectId: session.projectId,
+  ...sessionRuntimeProfile(session),
+  workspaceId: session.workspaceId,
+  workspaceRevision: session.workspaceRevision,
+  ...createdWorktreePayload(session),
+});
+
 const makeSessionCreateCommand = (input: {
+  readonly agent?: AgentRecord;
   readonly command: CreateSessionInput;
   readonly session: StoredSession;
 }): PersistedCommand => ({
@@ -188,19 +215,9 @@ const makeSessionCreateCommand = (input: {
   aggregateId: input.session.id,
   aggregateType: SESSION_AGGREGATE_TYPE,
   commandId: input.command.parameters.commandId,
-  eventPayloadJson: JSON.stringify({
-    ...(input.session.agentDefinitionRef === undefined
-      ? {}
-      : { agentDefinitionRef: input.session.agentDefinitionRef }),
-    ...(input.session.executor === undefined
-      ? {}
-      : { executor: input.session.executor }),
-    projectId: input.session.projectId,
-    ...sessionRuntimeProfile(input.session),
-    workspaceId: input.session.workspaceId,
-    workspaceRevision: input.session.workspaceRevision,
-    ...createdWorktreePayload(input.session),
-  }),
+  eventPayloadJson: JSON.stringify(
+    createdEventPayload(input.session, input.agent),
+  ),
   eventType: "session.created",
   expectedRevision: 0n,
   method: "session.create",
@@ -300,6 +317,9 @@ const insertExecutorBindingIfAny = (
   insertSessionExecutorBinding(database, {
     executor: requireBindableConnection(database, {
       connectionId: session.executor.connectionId,
+      ...(session.executor.effort === undefined
+        ? {}
+        : { effort: session.executor.effort }),
       executor: session.executor.kind,
       ...(session.executor.model === undefined
         ? {}
@@ -390,6 +410,9 @@ const executorFor = (
     return {
       executor: requireBindableConnection(database, {
         connectionId: parameters.connectionId,
+        ...(parameters.effort === undefined
+          ? {}
+          : { effort: parameters.effort }),
         ...(parameters.executor === undefined
           ? {}
           : { executor: parameters.executor }),
@@ -399,10 +422,9 @@ const executorFor = (
   return parameters.executor === undefined
     ? {}
     : {
-        executor: selectExecutorConnection(
-          database,
-          parameters.executor,
-          recordedAt,
+        executor: withEffort(
+          selectExecutorConnection(database, parameters.executor, recordedAt),
+          parameters.effort,
         ),
       };
 };
@@ -429,28 +451,74 @@ const requireMatchingWorktree = (
   );
 };
 
+/** The Agent a request names, when its Project is the Workspace's. */
+const agentFor = (
+  database: DatabaseSync,
+  input: {
+    readonly checkedAgentRevision?: string;
+    readonly parameters: SessionCreateParameters;
+    readonly projectId: string;
+  },
+): { readonly agent?: AgentRecord } => {
+  const { checkedAgentRevision, parameters, projectId } = input;
+  return parameters.agentId === undefined
+    ? {}
+    : {
+        agent: requireSessionAgent(database, {
+          agentId: parameters.agentId,
+          projectId,
+          ...(checkedAgentRevision === undefined
+            ? {}
+            : { checkedRevision: checkedAgentRevision }),
+        }),
+      };
+};
+
+/** The Workspace the Session joins: the worktree Workspace of a coding Session. */
+const workspaceFor = (
+  database: DatabaseSync,
+  input: {
+    readonly parameters: SessionCreateParameters;
+    readonly worktree?: CreateSessionWorktree;
+  },
+) => {
+  const { parameters, worktree } = input;
+  requireMatchingWorktree(parameters, worktree);
+  if (worktree !== undefined)
+    readWorkspaceSnapshot(database, parameters.workspaceId);
+  return readWorkspaceSnapshot(
+    database,
+    worktree?.workspaceId ?? parameters.workspaceId,
+  );
+};
+
 const prepareSession = (
   database: DatabaseSync,
   input: {
+    readonly checkedAgentRevision?: string;
     readonly parameters: SessionCreateParameters;
     readonly recordedAt: string;
     readonly worktree?: CreateSessionWorktree;
   },
-): StoredSession => {
+): { readonly agent?: AgentRecord; readonly session: StoredSession } => {
   const { parameters, recordedAt, worktree } = input;
-  requireMatchingWorktree(parameters, worktree);
-  if (worktree !== undefined)
-    readWorkspaceSnapshot(database, parameters.workspaceId);
-  return makeSession({
-    ...executorFor(database, parameters, recordedAt),
-    parameters,
-    recordedAt,
-    workspace: readWorkspaceSnapshot(
-      database,
-      worktree?.workspaceId ?? parameters.workspaceId,
-    ),
-    ...(worktree === undefined ? {} : { worktree }),
+  const workspace = workspaceFor(database, input);
+  const { agent } = agentFor(database, {
+    ...input,
+    projectId: workspace.projectId,
   });
+  return {
+    ...(agent === undefined ? {} : { agent }),
+    session: makeSession({
+      ...(agent === undefined
+        ? executorFor(database, parameters, recordedAt)
+        : { executor: agentExecutor(database, agent, recordedAt) }),
+      parameters,
+      recordedAt,
+      workspace,
+      ...(worktree === undefined ? {} : { worktree }),
+    }),
+  };
 };
 
 const commitSessionCreation = (
@@ -466,13 +534,18 @@ const commitSessionCreation = (
   const creating = { ...input, parameters, recordedAt };
   // A tripped guard names its limit before account selection can fail first.
   admitLineage(database, creating);
-  const session = prepareSession(database, creating);
+  const { agent, session } = prepareSession(database, creating);
   return commitCommandWithMutation({
     database,
-    input: makeSessionCreateCommand({ command: input, session }),
+    input: makeSessionCreateCommand({
+      ...(agent === undefined ? {} : { agent }),
+      command: input,
+      session,
+    }),
     mutate: () => {
       persistSessionAndMailbox(database, { ...creating, session });
       persistSessionDefinition(database, session.id, snapshot);
+      if (agent !== undefined) insertSessionAgent(database, session.id, agent);
     },
     recordedAt,
   });

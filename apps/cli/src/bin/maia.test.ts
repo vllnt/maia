@@ -68,7 +68,9 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // more. Reviewed for references, folder defaults and Session titles (D-107):
 // the reference scope, typed call, rename leaf and list tables add 14,375
 // packed bytes over the scope-first tree's 434,246; this review approves
-// 14,400 more.
+// 14,400 more. Reviewed for S49: the Agents commands and the protocol and SDK
+// schemas the standalone bundles took the package 495 bytes past the 5%
+// trigger; this review approves 6,000 bytes.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -83,7 +85,8 @@ const APPROVED_PACKED_BYTES =
   4200 +
   16_200 +
   14_400 +
-  8000;
+  8000 +
+  6000;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -129,11 +132,19 @@ const REFERENCE_ENTRY_DELTA = 16;
 // declaration each.
 const EFFECT_ENTRY_DELTA = 12;
 const TEAM_WORKSPACE_ENTRY_DELTA = 18;
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 449_648;
-const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_349_622;
+// S49: the agents scope (client, commands, input, index, output format and
+// index, tree and its index): eight modules, each with its declaration.
+const AGENTS_ENTRY_DELTA = 16;
+// Re-measured when the Agents commands met the harness update policy: the
+// package packs to 467,080 bytes and unpacks to 1,419,017.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 467_080;
+const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_419_017;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
-const STANDALONE_CEILING_BYTES = 362 * 1024;
+// S49: the Agents schemas and commands, with the harness update policy of
+// the 362 KiB review, took the standalone to 374,596 bytes; this review
+// sets 368 KiB.
+const STANDALONE_CEILING_BYTES = 368 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
@@ -363,7 +374,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       COMMAND_TREE_ENTRY_DELTA +
       SCOPE_FIRST_TREE_ENTRY_DELTA +
       REFERENCE_ENTRY_DELTA +
-      TEAM_WORKSPACE_ENTRY_DELTA -
+      TEAM_WORKSPACE_ENTRY_DELTA +
+      AGENTS_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });
@@ -373,7 +385,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   const standaloneText = standalone.toString("utf8");
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 122_641);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 128_785);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>

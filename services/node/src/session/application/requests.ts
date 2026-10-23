@@ -1,4 +1,5 @@
 import type {
+  AgentRecord,
   LocalNodeRequestPayload,
   Session,
   SessionResult,
@@ -192,11 +193,49 @@ type CreateParameters = Extract<
   { readonly method: "session.create" }
 >["parameters"];
 
+/** The Agent a request names, read once so the executor check and the write see one revision. */
+const namedAgent = (
+  services: SessionRequestServices,
+  agentId: string | undefined,
+): Effect.Effect<Option.Option<AgentRecord>> =>
+  agentId === undefined
+    ? Effect.succeed(Option.none<AgentRecord>())
+    : services.database
+        .executeAgentsRequest(LOCAL_USER_ACTOR_ID, {
+          method: "agents.show",
+          parameters: { agentId },
+        })
+        .pipe(
+          Effect.map((result) =>
+            result.method === "agents.show"
+              ? Option.some(result.agent)
+              : Option.none<AgentRecord>(),
+          ),
+          // Creation itself reports a missing Agent.
+          Effect.catch(() => Effect.succeed(Option.none<AgentRecord>())),
+        );
+
+/** The vendor an Agent's harness names; Maia's own runtimes launch no executor. */
+const agentExecutorKind = (
+  agent: Option.Option<AgentRecord>,
+): Option.Option<ExecutorKind> =>
+  Option.flatMap(agent, ({ spec }) =>
+    spec.harness === "claude-code" || spec.harness === "codex-cli"
+      ? Option.some<ExecutorKind>(spec.harness)
+      : Option.none<ExecutorKind>(),
+  );
+
 /** The vendor a new executor Session runs on; a gateway runs Codex. */
 const requestedExecutorKind = (
   services: SessionRequestServices,
-  parameters: CreateParameters,
+  input: {
+    readonly agent: Option.Option<AgentRecord>;
+    readonly parameters: CreateParameters;
+  },
 ): Effect.Effect<Option.Option<ExecutorKind>> => {
+  const { agent, parameters } = input;
+  if (parameters.agentId !== undefined)
+    return Effect.succeed(agentExecutorKind(agent));
   if (parameters.executor !== undefined)
     return Effect.succeed(Option.some(parameters.executor));
   if (parameters.connectionId === undefined)
@@ -217,10 +256,16 @@ const requestedExecutorKind = (
  * fixes it, instead of a Session that fails at start.
  */
 const requireUsableExecutor = Effect.fn("Session.requireUsableExecutor")(
-  function* (services: SessionRequestServices, parameters: CreateParameters) {
+  function* (
+    services: SessionRequestServices,
+    input: {
+      readonly agent: Option.Option<AgentRecord>;
+      readonly parameters: CreateParameters;
+    },
+  ) {
     const { executors } = services;
     if (executors === undefined) return;
-    const kind = yield* requestedExecutorKind(services, parameters);
+    const kind = yield* requestedExecutorKind(services, input);
     if (Option.isNone(kind)) return;
     const runtime = executors(kind.value);
     if (runtime === undefined)
@@ -239,16 +284,21 @@ const persistSessionCreation = Effect.fn("Session.persistCreation")(function* (
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
   command: { readonly creator: SessionCreator; readonly requestDigest: string },
 ) {
-  yield* requireUsableExecutor(services, request.parameters);
+  const { parameters } = request;
+  const agent = yield* namedAgent(services, parameters.agentId);
+  yield* requireUsableExecutor(services, { agent, parameters });
   const definitionSnapshot = yield* resolveDefinitionSnapshot(
     services,
-    request.parameters.definitionRef,
+    parameters.definitionRef,
   );
-  const worktree = yield* codingWorktree(services, request.parameters);
+  const worktree = yield* codingWorktree(services, parameters);
   return yield* services.database.createSession({
+    ...(Option.isNone(agent)
+      ? {}
+      : { checkedAgentRevision: agent.value.revision }),
     ...(definitionSnapshot === undefined ? {} : { definitionSnapshot }),
     ...command.creator,
-    parameters: request.parameters,
+    parameters,
     requestDigest: command.requestDigest,
     ...(worktree === undefined ? {} : { worktree }),
   });

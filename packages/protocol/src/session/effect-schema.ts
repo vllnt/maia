@@ -23,6 +23,7 @@ import {
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
   MAX_SESSION_TITLE_LENGTH,
   SESSION_ATTENTION_VALUES,
+  SESSION_EFFORT_LEVELS,
 } from "./policy.js";
 import { sessionTurnEventEffectSchema } from "./turn-event-effect-schema.js";
 import {
@@ -114,15 +115,37 @@ const sessionExecutorKindEffectSchema = Schema.Literals([
   "codex-cli",
 ]);
 
+/** The Node issues an Agent's identifier when a person previews its creation. */
+export const agentIdentifierEffectSchema = protocolIdentifierEffectSchema.check(
+  Schema.isPattern(/^agent_[a-f0-9]{32}$/u),
+);
+
+export const sessionEffortEffectSchema = Schema.Literals(
+  SESSION_EFFORT_LEVELS["codex-cli"],
+);
+export const supportsEffort = (
+  kind: keyof typeof SESSION_EFFORT_LEVELS,
+  effort: string,
+): boolean =>
+  (SESSION_EFFORT_LEVELS[kind] as readonly string[]).includes(effort);
+
 /**
  * Creation binds a vendor executor Session to one named account, once. A
- * Session on a gateway Connection may also fix the model the gateway serves.
+ * Session on a gateway Connection may also fix the model the gateway serves,
+ * and any executor Session may fix the effort its vendor CLI documents.
  */
 const sessionExecutorEffectSchema = Schema.Struct({
   connectionId: protocolIdentifierEffectSchema,
+  effort: Schema.optional(sessionEffortEffectSchema),
   kind: sessionExecutorKindEffectSchema,
   model: Schema.optional(connectionModelIdEffectSchema),
-});
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.effort === undefined || supportsEffort(value.kind, value.effort),
+    { expected: "an effort level the executor kind supports" },
+  ),
+);
 
 export const sessionEffectSchema = Schema.Struct({
   ...sessionBaseFields,
@@ -293,16 +316,19 @@ const sessionCreateBaseFields = {
  * A Session runs on a named account (`connectionId`), on the account the Node
  * picks for an executor kind (`executor`), or as a Maia agent, optionally from
  * an Agent definition. A gateway Connection serves any executor, so it takes
- * both `connectionId` and `executor`, and optionally the `model`. `role`
- * (default `worker`) bounds what the Session's own credential reaches.
- * A vendor executor Session with `worktree` is a coding Session: it gets its
- * own worktree from the base ref of the Workspace's repository and may write
- * inside it.
+ * both `connectionId` and `executor`, and optionally the `model`. An Agent
+ * (`agentId`) supplies the harness, Connection, model and effort itself, so it
+ * excludes every one of them. `role` (default `worker`) bounds what the
+ * Session's own credential reaches. A vendor executor Session with `worktree`
+ * is a coding Session: it gets its own worktree from the base ref of the
+ * Workspace's repository and may write inside it.
  */
 export const sessionCreateParametersEffectSchema = Schema.Struct({
   ...sessionCreateBaseFields,
+  agentId: Schema.optional(agentIdentifierEffectSchema),
   connectionId: Schema.optional(protocolIdentifierEffectSchema),
   definitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
+  effort: Schema.optional(sessionEffortEffectSchema),
   executor: Schema.optional(sessionExecutorKindEffectSchema),
   model: Schema.optional(connectionModelIdEffectSchema),
   role: Schema.optional(sessionRoleEffectSchema),
@@ -311,15 +337,26 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (value) =>
+      (value.agentId === undefined ||
+        (value.connectionId === undefined &&
+          value.definitionRef === undefined &&
+          value.effort === undefined &&
+          value.executor === undefined &&
+          value.model === undefined)) &&
       (value.definitionRef === undefined ||
         (value.connectionId === undefined && value.executor === undefined)) &&
       (value.model === undefined || value.connectionId !== undefined) &&
+      (value.effort === undefined ||
+        ((value.connectionId !== undefined || value.executor !== undefined) &&
+          (value.executor === undefined ||
+            supportsEffort(value.executor, value.effort)))) &&
       (value.worktree === undefined ||
+        value.agentId !== undefined ||
         value.connectionId !== undefined ||
         value.executor !== undefined),
     {
       expected:
-        "an Agent definition alone, or an executor connection or kind; a model only with a connection; a worktree only for an executor Session",
+        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent",
     },
   ),
 );

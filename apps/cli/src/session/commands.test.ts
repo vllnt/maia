@@ -607,6 +607,178 @@ void test("binds a gateway connection with the executor and model it serves", as
   );
 });
 
+void test("passes --effort with its executor to Session creation", async () => {
+  const capture = createIo();
+  const executor = {
+    connectionId: "connection_codex_2",
+    effort: "ultra",
+    kind: "codex-cli",
+  } as const;
+  const cli = makeTestCli(
+    makeDependencies({
+      createSession: (input) => {
+        assert.deepEqual(input, {
+          commandId: receipt.commandId,
+          effort: "ultra",
+          executor: "codex-cli",
+          workspaceId: session.workspaceId,
+        });
+        return Effect.succeed({
+          ok: true,
+          value: {
+            delivery: "new",
+            method: "session.create",
+            receipt,
+            session: { ...session, executor },
+          },
+        });
+      },
+    }),
+  );
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "create",
+        "--workspace",
+        session.workspaceId,
+        "--command-id",
+        receipt.commandId,
+        "--executor",
+        "codex-cli",
+        "--effort",
+        "ultra",
+        "--json",
+      ],
+      "0.0.0",
+      capture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(
+    JSON.parse(capture.stdout.join("")).result.result.executor,
+    executor,
+  );
+});
+
+void test("refuses an unsupported or unplaced --effort before transport", async () => {
+  const refusals = [
+    [
+      ["--executor", "claude-code", "--effort", "ultra"],
+      /claude-code supports effort low, medium, high, xhigh, max/u,
+    ],
+    [
+      ["--executor", "codex-cli", "--effort", "turbo"],
+      /'--effort' must be low, medium, high, xhigh, max or ultra/u,
+    ],
+    [
+      ["--executor", "codex-cli", "--effort", "Medium"],
+      /'--effort' must be low, medium, high, xhigh, max or ultra/u,
+    ],
+    [["--effort", "high"], /'--effort' needs '--connection' or '--executor'/u],
+  ] as const;
+  const results = await Promise.all(
+    refusals.map(async ([options]) => {
+      const refused = createIo();
+      const exitCode = await makeTestCli(makeDependencies())(
+        ["session", "create", "--workspace", session.workspaceId, ...options],
+        "0.0.0",
+        refused.io,
+      );
+      return {
+        exitCode,
+        stderr: refused.stderr.join(""),
+        stdout: refused.stdout,
+      };
+    }),
+  );
+  results.forEach((result, index) => {
+    assert.equal(result.exitCode, 64);
+    assert.deepEqual(result.stdout, []);
+    assert.match(result.stderr, refusals[index]?.[1] ?? /unreachable/u);
+  });
+});
+
+void test("passes --agent, which fixes the harness, with --base to Session creation", async () => {
+  const agentId = `agent_${"a".repeat(32)}`;
+  const capture = createIo();
+  const cli = makeTestCli(
+    makeDependencies({
+      createSession: (input) => {
+        assert.deepEqual(input, {
+          agentId,
+          baseRef: "main",
+          commandId: receipt.commandId,
+          workspaceId: session.workspaceId,
+        });
+        return Effect.succeed({
+          ok: true,
+          value: {
+            delivery: "new",
+            method: "session.create",
+            receipt,
+            session,
+          },
+        });
+      },
+    }),
+  );
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "create",
+        "--workspace",
+        session.workspaceId,
+        "--command-id",
+        receipt.commandId,
+        "--agent",
+        agentId,
+        "--base",
+        "main",
+        "--json",
+      ],
+      "0.0.0",
+      capture.io,
+    ),
+    0,
+  );
+});
+
+void test("refuses --agent beside a selection the Agent definition already fixes", async () => {
+  const agentId = `agent_${"a".repeat(32)}`;
+  const withAgent = [
+    ["--connection", "connection_codex_2"],
+    ["--executor", "codex-cli"],
+    ["--model", "gpt-5"],
+    ["--effort", "high"],
+    ["--agent-definition", definitionRef.key],
+  ];
+  const results = await Promise.all(
+    withAgent.map(async (extra) => {
+      const refused = createIo();
+      const exitCode = await makeTestCli(makeDependencies())(
+        [
+          "session",
+          "create",
+          "--workspace",
+          session.workspaceId,
+          "--agent",
+          agentId,
+          ...extra,
+        ],
+        "0.0.0",
+        refused.io,
+      );
+      return [exitCode, refused.stderr.join("").includes("'--agent'")];
+    }),
+  );
+  assert.deepEqual(
+    results,
+    withAgent.map(() => [64, true]),
+  );
+});
+
 void test("rejects partial, malformed, duplicate, and unknown selection flags before transport", async () => {
   const flags = [
     ["--agent-definition", definitionRef.key],

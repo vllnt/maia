@@ -4,6 +4,8 @@ import type {
   LocalNodeRequestOptions,
 } from "@maiaos/sdk";
 import {
+  agentsListParametersSchema,
+  agentsShowParametersSchema,
   approvalListParametersSchema,
   approvalShowParametersSchema,
   connectionDetectParametersSchema,
@@ -138,6 +140,18 @@ export const COORDINATOR_CALLS: ReadonlyMap<
   ...COORDINATOR_TOOL_OPERATIONS.filter(isCallBound).map(
     (operation) => [operation, typedCall(operation)] as const,
   ),
+  [
+    "agents.list",
+    validated(agentsListParametersSchema, (client, parameters, options) =>
+      client.listAgents(parameters, options),
+    ),
+  ],
+  [
+    "agents.show",
+    validated(agentsShowParametersSchema, (client, parameters, options) =>
+      client.showAgent(parameters, options),
+    ),
+  ],
   [
     "approval.list",
     validated(approvalListParametersSchema, (client, parameters, options) =>

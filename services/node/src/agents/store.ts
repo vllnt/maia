@@ -1,0 +1,113 @@
+import type { AgentsListResult } from "@maiaos/protocol";
+
+import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
+import {
+  findPersistedCommand,
+  type PersistedCommandResult,
+} from "../storage/journal/index.js";
+
+import { commitChange, confirmIdentity } from "./confirm.js";
+import {
+  type AgentsRequest,
+  type AgentsResult,
+  parseAgentsRequest,
+  parseAgentsResult,
+} from "./contract.js";
+import {
+  agentsConflict,
+  type AgentsStoreContext,
+  type ChangeConfirmRequest,
+  previewChange,
+} from "./preview.js";
+import {
+  agentFromRow,
+  agentSequence,
+  decodeJsonObject,
+  listAgentRows,
+  readAgent,
+  readAgentRevision,
+} from "./record.js";
+import { requireProject } from "./references.js";
+
+const resultFromCommand = (
+  commandId: string,
+  persisted: PersistedCommandResult,
+): AgentsResult =>
+  parseAgentsResult({
+    ...decodeJsonObject(persisted.resultJson),
+    delivery: persisted.duplicate ? "duplicate" : "new",
+    receipt: commandReceiptFromPersisted(commandId, persisted),
+  });
+
+const confirm = (
+  context: AgentsStoreContext,
+  request: ChangeConfirmRequest,
+): AgentsResult => {
+  const existing = findPersistedCommand(
+    context.database,
+    confirmIdentity(context.actorId, request),
+  );
+  return resultFromCommand(
+    request.parameters.commandId,
+    existing ?? commitChange(context, request),
+  );
+};
+
+/** Cursors name the last row's sequence; a malformed cursor fails closed. */
+const afterSequence = (cursor: string | undefined): bigint => {
+  if (cursor === undefined) return 0n;
+  const match = /^cursor_([1-9][0-9]{0,18})$/u.exec(cursor);
+  if (match?.[1] === undefined)
+    throw agentsConflict("The Agent list cursor is invalid.");
+  return BigInt(match[1]);
+};
+
+const listAgents = (
+  context: AgentsStoreContext,
+  request: Extract<AgentsRequest, { method: "agents.list" }>,
+): AgentsListResult => {
+  const { afterCursor, limit, projectId, state } = request.parameters;
+  requireProject(context.database, projectId);
+  const rows = listAgentRows(context.database, {
+    afterSequence: afterSequence(afterCursor),
+    limit,
+    projectId,
+    ...(state === undefined ? {} : { state }),
+  });
+  const visible = rows.slice(0, limit);
+  const last = visible.at(-1);
+  return {
+    items: visible.map((row) => agentFromRow(row)),
+    method: "agents.list",
+    ...(rows.length > limit && last !== undefined
+      ? { nextCursor: `cursor_${agentSequence(last).toString()}` }
+      : {}),
+  };
+};
+
+export const executeAgentsStoreRequest = (
+  context: AgentsStoreContext,
+  raw: AgentsRequest,
+): AgentsResult => {
+  const request = parseAgentsRequest(raw);
+  switch (request.method) {
+    case "agents.list":
+      return parseAgentsResult(listAgents(context, request));
+    case "agents.show":
+      return parseAgentsResult({
+        agent:
+          request.parameters.revision === undefined
+            ? readAgent(context.database, request.parameters.agentId)
+            : readAgentRevision(
+                context.database,
+                request.parameters.agentId,
+                request.parameters.revision,
+              ),
+        method: "agents.show",
+      });
+    case "agents.change.preview":
+      return previewChange(context, request);
+    case "agents.change.confirm":
+      return confirm(context, request);
+  }
+};

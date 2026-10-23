@@ -18,6 +18,7 @@ export {
 export {
   listStoredExecutorConnections,
   readStoredConnection,
+  requireBindableAccount,
   type SystemSetupState,
 } from "./records.js";
 export {

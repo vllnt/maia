@@ -18,6 +18,7 @@ import {
   migrationFiftyFiveSql,
   runtimeFailureColumnsSql,
 } from "../storage/migrations/v050-v059/index.js";
+import { migrationSixtyTwoSql } from "../storage/migrations/v060-v069/index.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
 export const dropRuntimeFailureColumnsSql = [
@@ -56,6 +57,7 @@ export const prepareLegacySessionFixture = (path: string) =>
       migrationThirtyFiveSql +
       sessionExecutorBindingsTableSql +
       sessionExecutorBindingModelSql +
+      migrationSixtyTwoSql +
       migrationFortyFourSql +
       migrationFortySevenSql +
       migrationFortyEightSql +

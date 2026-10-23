@@ -1485,7 +1485,12 @@ with event sources, never with code in the Node
   create, revise and disable. `session create --effort` ships first; an
   unsupported effort is rejected, never mapped. Maia builds no harness but
   Maia agent. Its CLI noun is `maia agents`; `maia agent` keeps launching Maia agent
-  (D-120).
+  (D-120). Status: Source candidate: Project Agents with `agents.list`,
+  `agents.show` (MCP read) and the two-phase `agents.change.preview` and
+  `agents.change.confirm` (create, revise, disable; a disabled Agent is final),
+  `maia agents`, and `session create --agent` for Claude Code and Codex. Not
+  built: Workspace scope, ACP, remote placement, limits, re-enable, fallback
+  routes (S60a) and Skill references (S22).
 - **S50 Routines.** Per Project or Workspace, listed per Agent: one trigger,
   then one step (Agent, Skills, instruction, optional harness, model and effort
   overrides, and a goal once S69 adds it) or steps chained with `after`, each

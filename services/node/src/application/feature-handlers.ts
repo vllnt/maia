@@ -10,6 +10,7 @@ import {
 } from "@maiaos/protocol/feature-registry";
 import { Effect } from "effect";
 
+import { executeAgentsRequest } from "../agents/index.js";
 import { executeApprovalRequest } from "../approval/index.js";
 import {
   type ConnectionRequest,
@@ -323,6 +324,7 @@ const executeNodeStatusControlRequest = () =>
  * needs is not composed.
  */
 export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
+  agents: (services, request) => executeAgentsRequest(services, request),
   approval: (services, request, context) =>
     executeApprovalRequest(services, request, context.invocationCredential),
   connection: executeConnectionControlRequest,

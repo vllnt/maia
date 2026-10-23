@@ -335,7 +335,7 @@ stands for `maia [--json] [--profile <name>]`.
 … workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … workspace show <workspace-id>
 … workspace repository attach <path> --workspace <workspace-id> --expected-revision <revision> [--name <name>] [--command-id <id>]
-… session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>] [--title <text>] [--message <text> | --prompt-stdin | --from-file <path>]
+… session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit>] [--title <text>] [--message <text> | --prompt-stdin | --from-file <path>]
 … session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]
 … session show <session-id>
 … session events list --session <session-id> [--limit <1..32>] [--after <session-cursor>]
@@ -402,6 +402,11 @@ Plus `help`, `version`, `completion`, `doctor` and the
   per item with columns aligned by two spaces and no borders, then
   `next: --after <cursor>` when another page follows. Approval, question,
   terminal, model and inbox reads keep their own text; scripts use `--json`.
+- `session create --agent <agent-id>` starts the Session from an
+  [Agent definition](#agent-definitions) at its current revision and fixes the
+  harness, Connection, model, effort and instruction, so `--connection`,
+  `--executor`, `--model` and `--effort` are refused with exit 64. `--base`
+  still applies. The Session keeps the Agent ID and revision it started from.
 - `session create` options `--connection`, `--executor` and the Agent
   definition flags are mutually exclusive, except that a gateway
   `--connection` takes `--executor` (required) and `--model` (optional, an id
@@ -417,6 +422,13 @@ Plus `help`, `version`, `completion`, `doctor` and the
     string tokens; the digest is `sha256:` plus 64 lowercase hex characters.
     They bind metadata only, never activation or provider authority; the Node
     rejects unknown references.
+- `session create --effort <level>` sets the reasoning effort of a vendor
+  executor Session and needs `--connection` or `--executor`. Claude Code takes
+  `low`, `medium`, `high`, `xhigh` and `max`; Codex also takes `ultra` (a model
+  may support fewer). The level reaches the vendor unchanged, and an
+  unsupported level is refused with exit 64 or 70, never mapped to another.
+  A Session without it keeps the vendor default. Maia agent Sessions take no
+  effort.
 - `session create --role` sets what the Session's own credential reaches:
   `worker` (the default) or `orchestrator`
   ([Session roles and Project guards](#session-roles-and-project-guards)).
@@ -898,6 +910,53 @@ Emergency holds (S20) on exact Projects and accounts.
   carries the confirmation proof; human text omits it. Design, measurements
   and deferred targets (Node, capability, peer):
   [operations](../operations.md#emergency-holds-implemented-today-source-candidate).
+
+#### Agent definitions
+
+Versioned Agent definitions of a Project (S49, D-120).
+
+```text
+… agents list --project <project-id> [--state <active|disabled>] [--limit <1..100>] [--after <agent-id>]
+… agents show <agent-id> [--revision <revision>]
+… agents create (--project <project-id> --name <text> --harness <claude-code|codex-cli|maia-agent|pi> --accountable <actor-id> --instruction <text> [--connection <connection-id>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--manager <agent-id>] [--home-session <session-id>] [--command-id <id>] [--dry-run] | --confirm-stdin)
+… agents revise (<agent-id> --expected-revision <revision> <the create options but --project> [--dry-run] | --confirm-stdin)
+… agents disable (<agent-id> --expected-revision <revision> [--command-id <id>] [--dry-run] | --confirm-stdin)
+```
+
+- `agents list` is `agents.list` and `agents show` is `agents.show`; both are
+  also MCP tools (`agents_list`, `agents_show`). `create`, `revise` and
+  `disable` are three leaves over one two-phase pair, `agents.change.preview`
+  and `agents.change.confirm`, both human-only: no MCP tool, no automatic
+  confirmation. A Session credential gets `role_denied` (exit 77). At a
+  terminal a change previews and asks y/N; `--dry-run` only previews;
+  `--confirm-stdin` confirms a `--json --dry-run` preview piped back (at most
+  64 KiB) to the leaf that made it, for example
+  `maia --json agents disable <agent-id> --expected-revision 1 --dry-run | maia agents disable --confirm-stdin`;
+  a preview of another change exits 64 before any request.
+- A change is bound to its exact input, actor and `--command-id` (fresh by
+  default), and expires 30 seconds after the preview. `revise` and `disable`
+  name the revision they expect; a revision that moved since the preview, or an
+  expired or altered preview, fails with `storage_conflict` and changes
+  nothing. Confirmation returns the Agent and a receipt (target type `agent`,
+  method `agents.change.confirm`). An unknown outcome names the command ID for
+  `maia receipt show`.
+- A definition holds the name, harness, accountable actor, instruction (at most
+  16 KiB), optional Connection, model and effort, and an optional manager
+  Agent and home Session. The accountable actor is the actor making the change
+  (`configuration_invalid` otherwise): the Node knows no other actor to hold
+  accountable. Placement is `local`; remote placement is refused.
+  `revise` replaces the whole definition and bumps the revision; the Project,
+  the ID and earlier revisions stay readable with `show --revision`.
+- `disable` is final: a disabled Agent stays listed as evidence, takes no new
+  Session and cannot be revised. `show` and `list` print the headline
+  (ID, state, revision, harness, name); `show` adds the digest, the spec and
+  the instruction. Human text omits the proof; JSON output carries it.
+- Fallback routes and Skill references are not part of a definition yet: they
+  join it with agent reliability (S60a) and the Skill catalog (S22), which are
+  the first readers of them. `session create --agent` starts `claude-code` and
+  `codex-cli` Agents; a `maia-agent` or `pi` Agent exits 70
+  (`configuration_invalid`). The instruction reaches Claude Code as its system
+  prompt and Codex as developer instructions.
 
 #### Session discovery and adoption
 

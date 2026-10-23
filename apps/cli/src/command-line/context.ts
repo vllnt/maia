@@ -87,6 +87,7 @@ import type {
 import type * as Crypto from "effect/Crypto";
 import type * as Effect from "effect/Effect";
 
+import type { AgentsCliDependencies } from "../agents/index.js";
 import type {
   ConnectionCliDependencies,
   VendorLogin,
@@ -160,7 +161,8 @@ type SessionClient = ReturnType<typeof makeSessionClient>;
 type TerminalClient = ReturnType<typeof makeTerminalClient>;
 
 export type CliDependencies = Partial<
-  ApprovalCliDependencies &
+  AgentsCliDependencies &
+    ApprovalCliDependencies &
     BootstrapCliDependencies &
     ConnectionCliDependencies &
     ContainerCliDependencies &

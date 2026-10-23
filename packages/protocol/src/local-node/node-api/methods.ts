@@ -5,6 +5,10 @@ import {
 } from "./policy.js";
 
 export const LOCAL_NODE_REQUEST_METHODS = [
+  "agents.change.confirm",
+  "agents.change.preview",
+  "agents.list",
+  "agents.show",
   "approval.list",
   "approval.respond",
   "approval.show",
@@ -195,6 +199,10 @@ export type LocalNodeRequestMethod =
  * Each new canonical method requires an explicit review here. */
 /* eslint-disable @typescript-eslint/naming-convention -- Canonical wire operation IDs are exact registry keys. */
 export const LOCAL_NODE_METHOD_EXPOSURE = /* @__PURE__ */ Object.freeze({
+  "agents.change.confirm": "human-only",
+  "agents.change.preview": "human-only",
+  "agents.list": "unsupported",
+  "agents.show": "unsupported",
   "approval.list": "unsupported",
   "approval.respond": "human-only",
   "approval.show": "unsupported",

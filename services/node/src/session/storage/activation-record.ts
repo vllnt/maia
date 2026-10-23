@@ -1,8 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { SESSION_EFFORT_LEVELS } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+
+import type { SessionEffort } from "./executor/index.js";
 
 export type SessionActivationFailureReason =
   "activation_failed" | "activation_outcome_unknown" | "runtime_exited";
@@ -25,6 +28,10 @@ export type SessionRuntimeActivation = {
   /** Present for vendor executor Sessions (runtime 'codex'). */
   readonly executor?: {
     readonly connectionId: string;
+    /** The effort the Session fixed at creation; absent for the vendor default. */
+    readonly effort?: SessionEffort;
+    /** The instruction of the Agent revision the Session started from. */
+    readonly instruction?: string;
     readonly kind: "claude-code" | "codex-cli";
     /** The model a gateway Session fixed at creation. */
     readonly model?: string;
@@ -55,6 +62,9 @@ const activationRowSchema = Schema.Struct({
   createdAt: Schema.String,
   executableVersion: Schema.NullOr(Schema.String),
   executorConnectionId: Schema.NullOr(Schema.String),
+  executorEffort: Schema.NullOr(
+    Schema.Literals(SESSION_EFFORT_LEVELS["codex-cli"]),
+  ),
   executorKind: Schema.NullOr(Schema.Literals(["claude-code", "codex-cli"])),
   executorModel: Schema.NullOr(Schema.String),
   failureReason: Schema.NullOr(
@@ -165,6 +175,9 @@ const executorFromRow = (
     : {
         executor: {
           connectionId: value.executorConnectionId,
+          ...(value.executorEffort === null
+            ? {}
+            : { effort: value.executorEffort }),
           kind: value.executorKind,
           ...(value.executorModel === null
             ? {}
@@ -219,6 +232,7 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   activation.failure_reason AS failureReason,
   binding.executor AS executorKind,
   binding.connection_id AS executorConnectionId,
+  binding.effort AS executorEffort,
   binding.model AS executorModel,
   activation.created_at AS createdAt, activation.updated_at AS updatedAt,
   COALESCE(worktree_identity.root_device, repositories.root_device) AS rootDevice,
@@ -242,6 +256,38 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
     worktree_identity.checkout_id = workspace_checkouts.checkout_id AND
     worktree_identity.lifecycle_state = 'ready'`;
 
+const instructionRowSchema = Schema.Struct({ instruction: Schema.String });
+const decodeInstructionRow = Schema.decodeUnknownSync(instructionRowSchema);
+
+/**
+ * Adds the instruction of the Agent revision an executor Session started
+ * from; Pi Sessions never read the Agent tables.
+ */
+const withAgentInstruction = (
+  database: DatabaseSync,
+  activation: SessionRuntimeActivation,
+): SessionRuntimeActivation => {
+  if (activation.executor === undefined) return activation;
+  const row = database
+    .prepare(
+      `SELECT json_extract(revisions.spec_json, '$.instruction') AS instruction
+       FROM session_agents AS bound JOIN agent_revisions AS revisions
+         ON revisions.agent_id = bound.agent_id
+        AND revisions.revision = bound.agent_revision
+       WHERE bound.session_id = ?`,
+    )
+    .get(activation.sessionId);
+  return row === undefined
+    ? activation
+    : {
+        ...activation,
+        executor: {
+          ...activation.executor,
+          instruction: decodeInstructionRow(row).instruction,
+        },
+      };
+};
+
 export const readSessionActivation = (
   database: DatabaseSync,
   sessionId: string,
@@ -249,7 +295,9 @@ export const readSessionActivation = (
   const row = database
     .prepare(`${activationSelect} WHERE activation.session_id = ?`)
     .get(sessionId);
-  return row === undefined ? undefined : activationFromRow(row);
+  return row === undefined
+    ? undefined
+    : withAgentInstruction(database, activationFromRow(row));
 };
 
 export const listSessionActivations = (
@@ -263,4 +311,4 @@ export const listSessionActivations = (
        ORDER BY activation.created_at LIMIT ?`,
     )
     .all(status, limit)
-    .map(activationFromRow);
+    .map((row) => withAgentInstruction(database, activationFromRow(row)));

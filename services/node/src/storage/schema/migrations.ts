@@ -81,6 +81,8 @@ import {
 import {
   migrationSixtyOneSql,
   migrationSixtySql,
+  migrationSixtyThreeSql,
+  migrationSixtyTwoSql,
 } from "../migrations/v060-v069/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1093,6 +1095,18 @@ const migrations: readonly Migration[] = [
     name: "harness-update-policy",
     sql: migrationSixtyOneSql,
     version: 61,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtyTwoSql),
+    name: "session-effort",
+    sql: migrationSixtyTwoSql,
+    version: 62,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtyThreeSql),
+    name: "agent-definitions",
+    sql: migrationSixtyThreeSql,
+    version: 63,
   },
 ];
 

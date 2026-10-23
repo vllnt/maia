@@ -30,6 +30,7 @@ import {
   type ActivationPreparation,
   conversationProcessUsage,
   type ConversationPromptRun,
+  type ExecutorEffort,
   type ExecutorSessionActivationInput,
   type SessionConversation,
   type WorkerApprovalOutcome,
@@ -47,6 +48,7 @@ import { ClaudeItemStream } from "./items.js";
 import { ClaudeProcessBridge } from "./process-bridge.js";
 import { connectClaudeProcess } from "./process-connection.js";
 import {
+  claudeEffort,
   claudeLaunchEnvironment,
   claudeSessionConfigDirectory,
   claudeSessionEnvironment,
@@ -180,6 +182,17 @@ const privateDirectory = (path: string) =>
     try: () => mkdir(path, { mode: 0o700, recursive: true }),
   });
 
+/** A level Claude Code does not define fails the launch and never maps to another. */
+const requireClaudeEffort = (effort: ExecutorEffort | undefined) =>
+  effort === undefined || claudeEffort(effort) !== undefined
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          `Claude Code does not support effort '${effort}'.`,
+        ),
+      );
+
 /**
  * The Session's Claude Code account, or its gateway with the key read for
  * this launch. A disabled Connection, of either kind, fails closed.
@@ -200,6 +213,7 @@ const requireClaudeConnection = Effect.fn("ClaudeSession.requireConnection")(
           "The Session's Claude Code connection is not enabled.",
         ),
       );
+    yield* requireClaudeEffort(input.activation.executor.effort);
     const gateway = yield* resolveGatewayLaunch(
       connection,
       input.activation.executor.model,

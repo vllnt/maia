@@ -14,7 +14,7 @@ import {
   sessionSchema,
   sessionStartParametersSchema,
 } from "./contract.js";
-import { MAX_SESSION_TITLE_LENGTH } from "./policy.js";
+import { MAX_SESSION_TITLE_LENGTH, SESSION_EFFORT_LEVELS } from "./policy.js";
 
 const session = {
   createdAt: "2026-08-10T08:00:00.000Z",
@@ -460,6 +460,73 @@ describe("vendor executor Session binding", () => {
         connectionId: "connection_01",
         definitionRef,
       }).success,
+    ).toBe(false);
+  });
+});
+
+const parseExecutor = (value: Record<string, unknown>) =>
+  sessionSchema.safeParse({ ...session, executor: value }).success;
+
+describe("Session effort", () => {
+  const base = {
+    commandId: "command_effort",
+    expectedRevision: "0",
+    workspaceId: "workspace_01",
+  } as const;
+  const create = (extra: Record<string, unknown>) =>
+    sessionCreateParametersSchema.safeParse({ ...base, ...extra }).success;
+
+  it("lists the levels each vendor CLI documents", () => {
+    expect(SESSION_EFFORT_LEVELS).toEqual({
+      ["claude-code"]: ["low", "medium", "high", "xhigh", "max"],
+      ["codex-cli"]: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    });
+  });
+
+  it("accepts each level of the named executor kind", () => {
+    const accepted = Object.entries(SESSION_EFFORT_LEVELS).flatMap(
+      ([executor, levels]) =>
+        levels.map((effort) => create({ effort, executor })),
+    );
+    expect(accepted).toHaveLength(11);
+    expect(accepted.every(Boolean)).toBe(true);
+  });
+
+  it("rejects a level the executor kind lacks instead of mapping it", () => {
+    expect(create({ effort: "max", executor: "claude-code" })).toBe(true);
+    expect(
+      [
+        { effort: "ultra", executor: "claude-code" },
+        { effort: "minimal", executor: "codex-cli" },
+        { effort: "Medium", executor: "codex-cli" },
+        { effort: "", executor: "codex-cli" },
+      ].map(create),
+    ).toEqual([false, false, false, false]);
+  });
+
+  it("needs an executor Session, and the Node resolves a connection's kind", () => {
+    expect(create({ connectionId: "connection_01", effort: "high" })).toBe(
+      true,
+    );
+    expect(create({ effort: "high" })).toBe(false);
+    expect(
+      create({
+        definitionRef: {
+          contentDigest: `sha256:${"a".repeat(64)}`,
+          key: "maia",
+          version: "1",
+        },
+        effort: "high",
+      }),
+    ).toBe(false);
+  });
+
+  it("projects the effort on the executor binding", () => {
+    const executor = { connectionId: "connection_01", kind: "codex-cli" };
+    expect(parseExecutor({ ...executor, effort: "ultra" })).toBe(true);
+    expect(parseExecutor({ ...executor, effort: "turbo" })).toBe(false);
+    expect(
+      parseExecutor({ ...executor, effort: "ultra", kind: "claude-code" }),
     ).toBe(false);
   });
 });

@@ -646,6 +646,48 @@ feature (`packages/protocol/src/team-workspace`), specified in
   altered name or preview ID fails with `bootstrap_binding_mismatch`. The
   mapping from the profile bearer to the created owner is **Planned**.
 
+### Agent definition operations
+
+**Source candidate.** Four release-disabled operations
+(`releaseQualified: false`) in the `agents` feature
+(`packages/protocol/src/agents`), specified by S49 and D-120:
+
+| Operation               | Risk          | Confirmation              | Receipt  | Exposure         | SDK method           |
+| ----------------------- | ------------- | ------------------------- | -------- | ---------------- | -------------------- |
+| `agents.list`           | read          | none                      | none     | CLI, coordinator | `listAgents`         |
+| `agents.show`           | read          | none                      | none     | CLI, coordinator | `showAgent`          |
+| `agents.change.preview` | reversible    | none                      | none     | CLI              | `previewAgentChange` |
+| `agents.change.confirm` | consequential | `trusted-client-required` | required | CLI              | `confirmAgentChange` |
+
+- The `change` is a union on `kind`: `create { projectId, spec }`,
+  `revise { agentId, expectedRevision, spec }` and
+  `disable { agentId, expectedRevision }`. The spec schema (`agentSpecSchema`)
+  is the only definition of a valid Agent. A preview lives 30 seconds, binds
+  `inputDigest` to the change, actor and `commandId`, and returns a `proof` the
+  Node stores hashed. Confirmation checks the proof, then compares the expected
+  revision and commits in one transaction.
+- An actor and `commandId` hold one open preview. Repeating the same change
+  inside its 30 seconds returns the same reply (Agent ID, `inputDigest`,
+  `proof` and expiry), so a lost or late reply never retires the proof another
+  reply carries, and takes no extra preview capacity. The Node derives the
+  proof from a key it keeps in memory; after a Node restart inside the window,
+  a retry returns a proof of the new key and the earlier proof stops working. A
+  different change under that `commandId` fails with `storage_conflict` and
+  leaves the open preview as it was.
+- Agent IDs match `agent_[a-f0-9]{32}` and the Node picks them. The receipt
+  names method `agents.change.confirm`, target type `agent` and the new
+  revision; `receipt.list` filters on it. A repeated `commandId` replays the
+  stored result with `delivery: "duplicate"`, even after the proof expired. An
+  unknown, reused or expired proof, a proof bound to another change, actor or
+  `commandId`, and a revision that moved fail with `storage_conflict` and
+  change nothing.
+- `session.create` accepts an `agentId` and pins the Agent ID and revision to
+  the Session. The Node checks the executor for the revision it read; a
+  revision made after that check fails with `storage_conflict` and creates no
+  Session. `readAgent` and `readAgentRevision` in
+  `services/node/src/agents` are the in-Node read API for a later Routine
+  (S30, S50) to name an Agent without a store of its own.
+
 ## Events, traces, and cursors
 
 Today the Node API streams `observe.events` over `/api/v1/observations` (the

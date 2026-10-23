@@ -131,6 +131,42 @@ export const readStoredConnection = (
   connectionId: string,
 ): Connection => requireStoredConnection(database, connectionId).connection;
 
+/**
+ * The account a Session or an Agent can bind: enabled, and for a vendor
+ * account the one that serves the executor, without a model, because the
+ * vendor keeps its own. A gateway serves any executor and model.
+ */
+export const requireBindableAccount = (
+  database: DatabaseSync,
+  request: {
+    readonly connectionId: string;
+    readonly executor?: Exclude<Connection["executor"], "gateway">;
+    readonly model?: string;
+  },
+): Connection => {
+  const connection = readStoredConnection(database, request.connectionId);
+  if (connection.state !== "enabled")
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The executor connection is disabled.",
+    );
+  if (connection.executor === "gateway") return connection;
+  if (
+    request.executor !== undefined &&
+    request.executor !== connection.executor
+  )
+    throw makeNodeRuntimeError(
+      "configuration_invalid",
+      `The connection is a ${connection.executor} account, not ${request.executor}.`,
+    );
+  if (request.model !== undefined)
+    throw makeNodeRuntimeError(
+      "configuration_invalid",
+      "A model applies to gateway connections; a vendor account uses the vendor's model.",
+    );
+  return connection;
+};
+
 /** Every vendor account of one executor kind, oldest first, with its usage snapshot; never a gateway. */
 export const listStoredExecutorConnections = (
   database: DatabaseSync,

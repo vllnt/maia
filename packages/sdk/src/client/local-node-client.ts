@@ -151,6 +151,7 @@ import type {
 } from "@maiaos/protocol/execution-candidate";
 
 import type { AgentPermissionClient } from "../agent-permission/index.js";
+import type { AgentsClient } from "../agents/index.js";
 import type { ApprovalClient } from "../approval/index.js";
 import type { LocalNodeCallClient } from "../call/index.js";
 import type { ConnectionClient } from "../connection/index.js";
@@ -184,6 +185,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   ProjectWorkspaceClient &
   ProviderPoolClient &
   AgentPermissionClient &
+  AgentsClient &
   PresentationClient &
   ConnectionClient &
   ContainerClient &

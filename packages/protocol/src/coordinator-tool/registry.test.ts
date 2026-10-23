@@ -32,6 +32,8 @@ const exposure = (operation: string): string | undefined =>
  * call: a reviewed authority change.
  */
 const REVIEWED_COORDINATOR_TOOLS = [
+  ["agents.list", true, false],
+  ["agents.show", true, false],
   ["approval.list", true, false],
   ["approval.show", true, false],
   ["connection.detect", true, false],

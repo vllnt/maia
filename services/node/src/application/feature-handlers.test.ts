@@ -7,6 +7,7 @@ import { NODE_FEATURE_HANDLERS } from "./feature-handlers.js";
 
 test("binds every registered feature handler to an authoritative Node executor", () => {
   assert.deepEqual(Object.keys(NODE_FEATURE_HANDLERS), [
+    "agents",
     "approval",
     "connection",
     "container",

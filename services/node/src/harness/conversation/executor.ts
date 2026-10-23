@@ -1,3 +1,5 @@
+import type { Session } from "@maiaos/protocol";
+
 import type {
   ConversationActivation,
   ConversationRuntimeService,
@@ -5,9 +7,17 @@ import type {
 
 export type ExecutorKind = "claude-code" | "codex-cli";
 
+/** A reasoning effort a Session fixed at creation; the vendor receives it unchanged. */
+export type ExecutorEffort = NonNullable<
+  NonNullable<Session["executor"]>["effort"]
+>;
+
 /** The account that creation bound to a vendor executor Session. */
 export type ExecutorSelection = {
   readonly connectionId: string;
+  readonly effort?: ExecutorEffort;
+  /** The instruction of the Agent revision the Session started from. */
+  readonly instruction?: string;
   readonly kind: ExecutorKind;
   /** The model a Session on a gateway Connection fixed at creation. */
   readonly model?: string;

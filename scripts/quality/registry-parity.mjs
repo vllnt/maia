@@ -42,6 +42,7 @@ const SOURCE_PATHS = {
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",
   sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
+  sdkAgents: "packages/sdk/src/agents/agents.ts",
   sdkApproval: "packages/sdk/src/approval/approval.ts",
   sdkCall: "packages/sdk/src/call/call.ts",
   sdkConnection: "packages/sdk/src/connection/connection.ts",
@@ -92,6 +93,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/run-ledger/feature.ts",
   "packages/protocol/src/reference/feature.ts",
   "packages/protocol/src/team-workspace/feature.ts",
+  "packages/protocol/src/agents/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -332,6 +334,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   nodeFeatureHandlers: RequiredSource;
  *   sdk: RequiredSource;
  *   sdkAgentPermission: RequiredSource;
+ *   sdkAgents: RequiredSource;
  *   sdkApproval: RequiredSource;
  *   sdkCall: RequiredSource;
  *   sdkContainer: RequiredSource;
@@ -1764,6 +1767,7 @@ export const inspectTreeFragment = (path, source) => {
 const loadSdkSources = (read) => ({
   sdk: read(SOURCE_PATHS.sdk),
   sdkAgentPermission: read(SOURCE_PATHS.sdkAgentPermission),
+  sdkAgents: read(SOURCE_PATHS.sdkAgents),
   sdkApproval: read(SOURCE_PATHS.sdkApproval),
   sdkCall: read(SOURCE_PATHS.sdkCall),
   sdkConnection: read(SOURCE_PATHS.sdkConnection),
@@ -1842,6 +1846,7 @@ const requiredSourceFindings = (sources) =>
 const sdkSourcesAreComplete = (sources) =>
   sources.sdk.content !== false &&
   sources.sdkAgentPermission.content !== false &&
+  sources.sdkAgents.content !== false &&
   sources.sdkApproval.content !== false &&
   sources.sdkCall.content !== false &&
   sources.sdkConnection.content !== false &&
@@ -1948,6 +1953,7 @@ const parseAllSdkOperations = (required) => {
   const clients = [
     [required.sdk, "LocalNodeClient"],
     [required.sdkAgentPermission, "AgentPermissionClient"],
+    [required.sdkAgents, "AgentsClient"],
     [required.sdkApproval, "ApprovalClient"],
     [required.sdkCall, "LocalNodeCallClient"],
     [required.sdkConnection, "ConnectionClient"],

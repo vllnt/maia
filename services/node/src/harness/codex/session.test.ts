@@ -214,11 +214,16 @@ const settledCode = (run: ConversationPromptRun) =>
 const activation = (
   root: string,
   resume?: ExecutorSessionActivationInput["request"],
+  effort?: "ultra",
 ): ExecutorSessionActivationInput => ({
   access: "read",
   activationAttemptId: "launching:attempt",
   commandId: "command_codex_session",
-  executor: { connectionId: "connection_01", kind: "codex-cli" },
+  executor: {
+    connectionId: "connection_01",
+    kind: "codex-cli",
+    ...(effort === undefined ? {} : { effort }),
+  },
   nodePrivateRoot: join(root, "state"),
   onFailed: () => Effect.void,
   onStarted: () => Effect.void,
@@ -287,13 +292,16 @@ const withConversation = <TValue>(
     conversation: Effect.Success<ReturnType<typeof openCodexConversation>>,
     harness: Harness,
   ) => Effect.Effect<TValue, NodeRuntimeError>,
-  request?: ExecutorSessionActivationInput["request"],
+  options: {
+    readonly effort?: "ultra";
+    readonly request?: ExecutorSessionActivationInput["request"];
+  } = {},
 ) =>
   setup(mode).then(({ dependencies, harness }) =>
     Effect.runPromise(
       Effect.scoped(
         openCodexConversation({
-          activation: activation(harness.root, request),
+          activation: activation(harness.root, options.request, options.effort),
           dependencies,
         }).pipe(Effect.flatMap((conversation) => use(conversation, harness))),
       ),
@@ -321,6 +329,21 @@ const launchArguments = async (
     }
   ).argv;
 };
+
+/** The `turn/start` parameters of one prompt on a Session with this effort. */
+const turnStartParameters = (effort?: "ultra") =>
+  withConversation(
+    "happy",
+    (conversation) =>
+      conversation
+        .prompt({ message: "hi", requestId: "codex.turn.1", turnId: "turn_1" })
+        .pipe(Effect.flatMap((run) => run.settled)),
+    effort === undefined ? {} : { effort },
+  )
+    .then(({ harness }) => received(harness.log))
+    .then((messages) =>
+      messages.find((message) => message.method === "turn/start"),
+    );
 
 describe("Codex app-server Session conversation", () => {
   it("launches the account's app-server and settles a turn with the final message", async () => {
@@ -392,6 +415,13 @@ describe("Codex app-server Session conversation", () => {
     ]);
     expect(methods[7]?.params).toEqual({ cwd: directory });
     expect(launch.argv).toContain('approval_policy="never"');
+  });
+
+  it("passes the Session's effort on every turn it starts, and none when it has none", async () => {
+    const withEffort = await turnStartParameters("ultra");
+    expect(withEffort?.params).toMatchObject({ effort: "ultra" });
+    const without = await turnStartParameters();
+    expect(without?.params).not.toHaveProperty("effort");
   });
 
   it("disables every configured MCP server by name and the out-of-profile capabilities", async () => {
@@ -830,9 +860,11 @@ describe("Codex app-server Session conversation", () => {
       "happy",
       (conversation) => Effect.succeed(conversation.binding),
       {
-        kind: "resume",
-        runtimeSessionId: "thread_saved",
-        runtimeThreadId: "thread_saved",
+        request: {
+          kind: "resume",
+          runtimeSessionId: "thread_saved",
+          runtimeThreadId: "thread_saved",
+        },
       },
     );
     expect(value.runtimeThreadId).toBe("thread_saved");

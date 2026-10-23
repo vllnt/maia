@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
+import type { AgentChange } from "@maiaos/protocol";
 import {
   type AgentDefinition,
   encodeAgentDefinition,
@@ -35,7 +36,10 @@ import {
   reconcileSessionActivations,
   scheduleNewSessionActivation,
 } from "./activation.js";
-import { executeSessionRequest } from "./requests.js";
+import {
+  executeSessionRequest,
+  type SessionRequestServices,
+} from "./requests.js";
 
 const definition: AgentDefinition = {
   key: "reader",
@@ -453,33 +457,194 @@ it.effect(
     ),
 );
 
+const acquireTestNode = Effect.gen(function* () {
+  const root = yield* Effect.acquireRelease(
+    Effect.sync(() => mkdtempSync(join(tmpdir(), "maia-unusable-"))),
+    (path) =>
+      Effect.sync(() => {
+        rmSync(path, { force: true, recursive: true });
+      }),
+  );
+  const paths = {
+    connectionDescriptorPath: join(root, "connection.json"),
+    credentialPath: join(root, "auth.token"),
+    databasePath: join(root, "maia.sqlite"),
+    endpointAddress: join(root, "node.sock"),
+    lockPath: join(root, "instance.lock"),
+    observabilityPath: join(root, "events.ndjson"),
+    profile: "test",
+    runtimeDirectory: root,
+    stateDirectory: root,
+    transport: "unix" as const,
+  };
+  const database = yield* Effect.acquireRelease(
+    nodeDatabaseInternals.acquireAtVersion(paths, LATEST_SCHEMA_VERSION),
+    (db) => db.release.pipe(Effect.orDie),
+  );
+  return { database, paths, root };
+});
+
+const inspector = RepositoryInspector.of({
+  inspect: () => Effect.die("unexpected inspection"),
+  revalidate: () => Effect.die("unexpected revalidation"),
+});
+
+const reviewer = {
+  accountableActorId: "actor_local_user",
+  harness: "claude-code",
+  instruction: "Review pull requests.",
+  name: "Reviewer",
+  placement: "local",
+} as const;
+
+/** Previews and confirms one Agent change as the local person. */
+const changeAgent = (
+  database: SessionRequestServices["database"],
+  input: { readonly change: AgentChange; readonly commandId: string },
+) =>
+  Effect.gen(function* () {
+    const { change, commandId } = input;
+    const preview = yield* database.executeAgentsRequest("actor_local_user", {
+      method: "agents.change.preview",
+      parameters: { change, commandId },
+    });
+    if (preview.method !== "agents.change.preview")
+      return yield* Effect.die("Expected a preview.");
+    const { inputDigest, proof } = preview;
+    const confirmed = yield* database.executeAgentsRequest("actor_local_user", {
+      method: "agents.change.confirm",
+      parameters: { change, commandId, inputDigest, proof },
+    });
+    if (confirmed.method !== "agents.change.confirm")
+      return yield* Effect.die("Expected a confirmation.");
+    return confirmed.agent;
+  });
+
+const seedAgentNode = (databasePath: string, withCodexConnection = false) => {
+  const seeded = new DatabaseSync(databasePath);
+  seedSessionTestWorkspace(seeded, {
+    projectId: "project_01",
+    revision: 1n,
+    workspaceId: "workspace_01",
+  });
+  if (withCodexConnection)
+    seeded
+      .prepare(
+        `INSERT INTO connections(connection_id, name, executor, config_root_kind,
+          config_root_path, state, max_concurrent_sessions, revision, created_at, updated_at)
+         VALUES ('connection_codex', 'connection-codex', 'codex-cli', 'maia-managed',
+          '/private/connection_codex', 'enabled', 2, 1, ?, ?)`,
+      )
+      .run(sessionTestRecordedAt, sessionTestRecordedAt);
+  seeded.close();
+};
+
+const sessionCount = (databasePath: string) => {
+  const raw = new DatabaseSync(databasePath);
+  const row = raw.prepare("SELECT count(*) AS sessions FROM sessions").get();
+  raw.close();
+  return row;
+};
+
+it.effect(
+  "creation from an Agent refuses a harness this Node cannot launch and writes nothing",
+  () =>
+    Effect.gen(function* () {
+      const { database, paths, root } = yield* acquireTestNode;
+      seedAgentNode(paths.databasePath);
+      const agent = yield* changeAgent(database, {
+        change: { kind: "create", projectId: "project_01", spec: reviewer },
+        commandId: "command_agent_create",
+      });
+
+      const refusal = yield* executeSessionRequest(
+        {
+          database,
+          executors: () => {
+            // This Node enables no executor runtime.
+          },
+          inspector,
+          runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
+        },
+        {
+          method: "session.create",
+          parameters: {
+            agentId: agent.id,
+            commandId: "command_session_agent",
+            expectedRevision: "0",
+            workspaceId: "workspace_01",
+          },
+        },
+      ).pipe(Effect.flip);
+
+      expect(refusal).toMatchObject({
+        message: "Claude Code Sessions are not enabled on this node.",
+      });
+      expect(sessionCount(paths.databasePath)).toEqual({ sessions: 0 });
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "creation from an Agent refuses a revision made after its executor was checked, and writes nothing",
+  () =>
+    Effect.gen(function* () {
+      const { database, paths, root } = yield* acquireTestNode;
+      seedAgentNode(paths.databasePath, true);
+      const agent = yield* changeAgent(database, {
+        change: { kind: "create", projectId: "project_01", spec: reviewer },
+        commandId: "command_agent_create",
+      });
+      // Claude Code is the sole enabled harness; the Codex revision lands after its check.
+      const claude = {
+        activateSession: () => Effect.die("must not activate"),
+        interruptRunningTurn: () => Effect.die("must not interrupt"),
+        observeSessions: Effect.succeed([]),
+        requireUsable: Effect.asVoid(
+          changeAgent(database, {
+            change: {
+              agentId: agent.id,
+              expectedRevision: "1",
+              kind: "revise",
+              spec: { ...reviewer, harness: "codex-cli" },
+            },
+            commandId: "command_agent_revise",
+          }),
+        ),
+        stopSession: () => Effect.succeed(true),
+        wakeSession: () => Effect.void,
+      };
+
+      const refusal = yield* executeSessionRequest(
+        {
+          database,
+          executors: (kind) => (kind === "claude-code" ? claude : undefined),
+          inspector,
+          runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
+        },
+        {
+          method: "session.create",
+          parameters: {
+            agentId: agent.id,
+            commandId: "command_session_agent",
+            expectedRevision: "0",
+            workspaceId: "workspace_01",
+          },
+        },
+      ).pipe(Effect.flip);
+
+      expect(refusal).toMatchObject({
+        code: "storage_conflict",
+        message: expect.stringContaining("changed") as string,
+      });
+      expect(sessionCount(paths.databasePath)).toEqual({ sessions: 0 });
+    }).pipe(Effect.scoped),
+);
+
 it.effect(
   "creation refuses an executor this Node cannot launch, with the fix, and writes nothing",
   () =>
     Effect.gen(function* () {
-      const root = yield* Effect.acquireRelease(
-        Effect.sync(() => mkdtempSync(join(tmpdir(), "maia-unusable-"))),
-        (path) =>
-          Effect.sync(() => {
-            rmSync(path, { force: true, recursive: true });
-          }),
-      );
-      const paths = {
-        connectionDescriptorPath: join(root, "connection.json"),
-        credentialPath: join(root, "auth.token"),
-        databasePath: join(root, "maia.sqlite"),
-        endpointAddress: join(root, "node.sock"),
-        lockPath: join(root, "instance.lock"),
-        observabilityPath: join(root, "events.ndjson"),
-        profile: "test",
-        runtimeDirectory: root,
-        stateDirectory: root,
-        transport: "unix" as const,
-      };
-      const database = yield* Effect.acquireRelease(
-        nodeDatabaseInternals.acquireAtVersion(paths, LATEST_SCHEMA_VERSION),
-        (db) => db.release.pipe(Effect.orDie),
-      );
+      const { database, paths, root } = yield* acquireTestNode;
       const unapproved =
         "Codex is not authorized on this node. Run 'maia integration plan codex' and 'apply'.";
       const services = {
@@ -497,10 +662,7 @@ it.effect(
                 wakeSession: () => Effect.void,
               }
             : undefined,
-        inspector: RepositoryInspector.of({
-          inspect: () => Effect.die("unexpected inspection"),
-          revalidate: () => Effect.die("unexpected revalidation"),
-        }),
+        inspector,
         runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
       };
       const create = (executor: "claude-code" | "codex-cli") =>

@@ -159,6 +159,68 @@ describe("a worker Session's own credential", () => {
   );
 
   it.effect(
+    "cannot read, preview or confirm an Agent change; the operator can",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const worker = yield* launched(fixture, "command_worker");
+        const spec = {
+          accountableActorId: "actor_local_user",
+          harness: "claude-code",
+          instruction: "Review pull requests.",
+          name: "Reviewer",
+          placement: "local",
+        } as const;
+        const change = {
+          kind: "create",
+          projectId: fixture.projectId,
+          spec,
+        } as const;
+        const preview = yield* fixture.operator({
+          method: "agents.change.preview",
+          parameters: { change, commandId: "command_agent_create" },
+        });
+        if (preview.method !== "agents.change.preview")
+          return yield* Effect.die("Expected an Agent preview.");
+        const confirmation = {
+          method: "agents.change.confirm",
+          parameters: {
+            change,
+            commandId: preview.commandId,
+            inputDigest: preview.inputDigest,
+            proof: preview.proof,
+          },
+        } as const;
+        const denied = yield* Effect.forEach(
+          [
+            confirmation,
+            {
+              method: "agents.change.preview",
+              parameters: { change, commandId: "command_agent_denied" },
+            },
+            {
+              method: "agents.list",
+              parameters: { limit: 10, projectId: fixture.projectId },
+            },
+            {
+              method: "agents.show",
+              parameters: { agentId: preview.agentId },
+            },
+          ] as const,
+          (payload) => errorOf(fixture.asSession(worker.credential, payload)),
+        );
+        expect(denied).toEqual(Array.from({ length: 4 }).fill("role_denied"));
+        expect(count(fixture, "SELECT COUNT(*) AS count FROM agents")).toBe(0);
+        const created = yield* fixture.operator(confirmation);
+        expect(created).toMatchObject({
+          agent: { id: preview.agentId, revision: "1" },
+          delivery: "new",
+        });
+        expect(count(fixture, "SELECT COUNT(*) AS count FROM agents")).toBe(1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "leases ports for itself only, within the Project's leases-per-Session guard",
     () =>
       Effect.gen(function* () {

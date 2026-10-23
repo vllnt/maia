@@ -31,3 +31,15 @@ export const SESSION_ATTENTION_VALUES = [
   "stalled",
   "settled_unreviewed",
 ] as const;
+
+/**
+ * The effort levels each vendor CLI documents for an executor Session: Claude
+ * Code 2.1.309 (`--effort`) and the Codex 0.163.0 model catalog (the union of
+ * its models' `reasoning` levels; a model may support fewer). Maia passes a
+ * level through unchanged or rejects it, and never maps one kind's level to
+ * another's.
+ */
+export const SESSION_EFFORT_LEVELS = {
+  ["claude-code"]: ["low", "medium", "high", "xhigh", "max"],
+  ["codex-cli"]: ["low", "medium", "high", "xhigh", "max", "ultra"],
+} as const;

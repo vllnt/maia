@@ -183,7 +183,6 @@ const ABSENT_HELP_FRAGMENTS = [
   "controller renew",
   "restart",
   "delete",
-  "--agent",
   "--fields",
 ];
 const HELP_PROCESS_MAX_BUFFER_BYTES = 256 * 1024;
@@ -252,11 +251,7 @@ const assertTreeOmitsAbsentSurfaces = (tree) => {
   assert.equal(new Set(usages).size, usages.length);
   ABSENT_HELP_FRAGMENTS.forEach((fragment) => {
     assert.equal(
-      usages.some((usage) =>
-        fragment === "--agent"
-          ? /--agent(?=[\s\]"\\]|$)/u.test(usage)
-          : usage.includes(fragment),
-      ),
+      usages.some((usage) => usage.includes(fragment)),
       false,
       fragment,
     );

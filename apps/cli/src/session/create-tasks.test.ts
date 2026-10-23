@@ -150,6 +150,44 @@ void test("--message creates one Session in the named Workspace and sends the te
   });
 });
 
+void test("--message sends the Agent definition and the effort to session.create", async () => {
+  const agentId = `agent_${"a".repeat(32)}`;
+  const fromAgent = await runTasks([
+    "--json",
+    "session",
+    "create",
+    "--workspace",
+    "workspace_01",
+    "--agent",
+    agentId,
+    "--message",
+    "Say hello.",
+  ]);
+  assert.equal(fromAgent.code, 0);
+  assert.deepEqual(
+    fromAgent.planned.map(({ session }) => session),
+    [{ agentId }],
+  );
+  const withEffort = await runTasks([
+    "--json",
+    "session",
+    "create",
+    "--workspace",
+    "workspace_01",
+    "--executor",
+    "codex-cli",
+    "--effort",
+    "high",
+    "--message",
+    "Say hello.",
+  ]);
+  assert.equal(withEffort.code, 0);
+  assert.deepEqual(
+    withEffort.planned.map(({ session }) => session),
+    [{ effort: "high", executor: "codex-cli" }],
+  );
+});
+
 void test("--command-id with --message names the one Session's create, start and send", async () => {
   const argv = [
     "session",

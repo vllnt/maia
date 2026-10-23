@@ -16,8 +16,11 @@ import { findNode, treeNodes } from "./tree.js";
 /** One budget per help page, so a family grows without a new pin. */
 const ROOT_HELP_BUDGET_BYTES = 3200;
 const NODE_HELP_BUDGET_BYTES = 2560;
-/** `maia help --json`: every command, without typed arguments. */
-const TREE_HELP_BUDGET_BYTES = 64 * 1024;
+/**
+ * `maia help --json`: every command, without typed arguments. The Agents and
+ * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
+ */
+const TREE_HELP_BUDGET_BYTES = 68 * 1024;
 const ESCAPE = "\u001B";
 
 const encoded = (result: unknown): string =>

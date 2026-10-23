@@ -31,6 +31,18 @@ describe("Session request digests", () => {
     ).toBe("d59b9a510b5c4e428504e4def00d437012daf9d98d8e9baf329937425ad18a62");
   });
 
+  it("binds an effort when present and leaves earlier digests alone", () => {
+    const executor = { ...create, executor: "codex-cli" } as const;
+    expect(sessionCreateRequestDigest(executor)).toBe(
+      "f67c47b9ddb44066b3388ca7aa2d65fb820c272191a907c798e9782621137a0d",
+    );
+    const high = sessionCreateRequestDigest({ ...executor, effort: "high" });
+    expect(high).not.toBe(sessionCreateRequestDigest(executor));
+    expect(high).not.toBe(
+      sessionCreateRequestDigest({ ...executor, effort: "max" }),
+    );
+  });
+
   it("binds a coding Session creation to its base ref", () => {
     const coding = sessionCreateRequestDigest({
       ...create,

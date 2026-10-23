@@ -49,11 +49,15 @@ import { makeAttachClient } from "./attach-client.js";
 import { makeCodingSessionClient } from "./coding-client.js";
 
 export type CreateSessionInput = {
+  /** An Agent definition: it fixes the harness, Connection, model, effort and instruction. */
+  readonly agentId?: SessionCreateParameters["agentId"];
   /** A coding Session: its own worktree from this branch, tag or commit. */
   readonly baseRef?: string;
   readonly commandId?: string;
   readonly connectionId?: string;
   readonly definitionRef?: SessionCreateParameters["definitionRef"];
+  /** The reasoning effort the vendor executor runs at; the vendor default otherwise. */
+  readonly effort?: SessionCreateParameters["effort"];
   /**
    * Alone, the Node picks the account with the most usage left for this
    * kind; with a gateway connection, the executor the gateway serves.
@@ -104,32 +108,24 @@ export const makeSessionClient = (node: CliNodeOperations) => {
   const createSession = (
     input: CreateSessionInput,
   ): CliNodeEffect<SessionCreateResult> => {
-    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
-      return node.runValidatedNodeOperation(
-        {
-          commandId,
-          ...(input.connectionId === undefined
-            ? {}
-            : { connectionId: input.connectionId }),
-          expectedRevision: "0",
-          ...(input.definitionRef === undefined
-            ? {}
-            : { definitionRef: input.definitionRef }),
-          ...(input.executor === undefined ? {} : { executor: input.executor }),
-          ...(input.model === undefined ? {} : { model: input.model }),
-          ...(input.role === undefined ? {} : { role: input.role }),
-          ...(input.title === undefined ? {} : { title: input.title }),
-          workspaceId: input.workspaceId,
-          ...(input.baseRef === undefined
-            ? {}
-            : { worktree: { baseRef: input.baseRef } }),
-        },
-        sessionCreateParametersSchema,
-        (client, parameters, options) =>
-          client.createSession(parameters, options),
-        { commandId },
-      );
-    });
+    const { baseRef, commandId: requestedCommandId, ...selection } = input;
+    return Effect.flatMap(
+      commandIdentifier(requestedCommandId),
+      (commandId) => {
+        return node.runValidatedNodeOperation(
+          {
+            ...selection,
+            commandId,
+            expectedRevision: "0",
+            ...(baseRef === undefined ? {} : { worktree: { baseRef } }),
+          },
+          sessionCreateParametersSchema,
+          (client, parameters, options) =>
+            client.createSession(parameters, options),
+          { commandId },
+        );
+      },
+    );
   };
 
   const listSessions = (

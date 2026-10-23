@@ -51,6 +51,7 @@ import {
 } from "./session-channel.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
+  codexInstructions,
   codexProgramReads,
   codexSessionCacheDirectory,
   codexSessionGitConfigFile,
@@ -595,6 +596,15 @@ export const freshTurnState = (
   usage,
 });
 
+/** The Session's effort rides every turn, so a resumed thread keeps it. */
+const turnParameters = (context: PromptContext, input: PromptInput) => ({
+  ...(context.activation.executor.effort === undefined
+    ? {}
+    : { effort: context.activation.executor.effort }),
+  input: [{ text: input.message, type: "text" }],
+  threadId: context.threadId,
+});
+
 const startTurn = (context: PromptContext, input: PromptInput) => {
   context.usage.begin();
   const state = freshTurnState(context.usage);
@@ -616,10 +626,7 @@ const startTurn = (context: PromptContext, input: PromptInput) => {
   context.channel.send({
     id: startId,
     method: "turn/start",
-    params: {
-      input: [{ text: input.message, type: "text" }],
-      threadId: context.threadId,
-    },
+    params: turnParameters(context, input),
   });
   return { deferreds, route, state };
 };
@@ -766,6 +773,18 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
     }),
   );
 
+/** The injected worker Skill's instructions for a coding worker, then its Agent's. */
+const workerInstructions = (
+  input: OpenInput,
+): Pick<CodexWorkerProfile, "instructions"> =>
+  codexInstructions([
+    input.activation.access === "write" &&
+    workerSkillInjected(input.preparation?.skills ?? [])
+      ? MAIA_WORKER_SKILL.instructions
+      : undefined,
+    input.activation.executor.instruction,
+  ]);
+
 /**
  * A coding worker's profile grants its Session's cache folder and, when the
  * preparation allowed it, reading its Project's Git metadata. It asks a
@@ -790,12 +809,10 @@ const workerProfile = (
             : { gitRead: input.preparation.gitRead }),
           platform,
         },
-        ...(workerSkillInjected(input.preparation?.skills ?? [])
-          ? { instructions: MAIA_WORKER_SKILL.instructions }
-          : {}),
+        ...workerInstructions(input),
         sandbox,
       }
-    : { access: "read", sandbox };
+    : { access: "read", ...workerInstructions(input), sandbox };
 };
 
 const workerFilesFailed = () =>

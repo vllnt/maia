@@ -58,23 +58,40 @@ const refusalMessage = (refusal: SessionCreationRefusal): string =>
     ? `Task line ${String(refusal.line)} exceeds ${String(MAX_TURN_INPUT_BYTES)} bytes.`
     : `A batch holds at most ${String(MAX_SESSION_CREATION_TASKS)} tasks; line ${String(refusal.line)} is beyond it.`;
 
+/** What every Session of the batch takes: the selection without the batch's own fields. */
+const toTemplate = (
+  selection: SessionTasksRequest["selection"],
+): SessionCreationInput["session"] => {
+  const {
+    agentId,
+    baseRef,
+    connectionId,
+    effort,
+    executor,
+    model,
+    role,
+    title,
+  } = selection;
+  return {
+    ...(agentId === undefined ? {} : { agentId }),
+    ...(connectionId === undefined ? {} : { connectionId }),
+    ...(effort === undefined ? {} : { effort }),
+    ...(executor === undefined ? {} : { executor }),
+    ...(model === undefined ? {} : { model }),
+    ...(role === undefined ? {} : { role }),
+    ...(title === undefined ? {} : { title }),
+    ...(baseRef === undefined ? {} : { worktree: { baseRef } }),
+  };
+};
+
 const toInput = (
   request: SessionTasksRequest,
   text: string,
 ): SessionCreationInput => {
-  const { baseRef, connectionId, executor, model, role, title } =
-    request.selection;
-  const { projectId, source, workspaceId } = request;
+  const { projectId, selection, source, workspaceId } = request;
   return {
     ...(projectId === undefined ? {} : { projectId }),
-    session: {
-      ...(connectionId === undefined ? {} : { connectionId }),
-      ...(executor === undefined ? {} : { executor }),
-      ...(model === undefined ? {} : { model }),
-      ...(role === undefined ? {} : { role }),
-      ...(title === undefined ? {} : { title }),
-      ...(baseRef === undefined ? {} : { worktree: { baseRef } }),
-    },
+    session: toTemplate(selection),
     split: source.kind === "file" ? "lines" : "whole",
     text,
     ...(workspaceId === undefined ? {} : { workspaceId }),

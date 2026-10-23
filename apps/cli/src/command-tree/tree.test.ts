@@ -25,7 +25,12 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:1719e97dfb7786a80d826e43cdfdc85ff2f21bb68b0ca2f2614223adc7fe7fdb";
+  "sha256:db6287259e784576eeea8f06ba157e9bc81e86a06064f976c74e4ade62b8ac2c";
+/** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
+const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
+  "agents.change.confirm",
+  "agents.change.preview",
+]);
 /** Leaves that also hold subcommands: `agent extension` and `login gateway`. */
 const LEAVES_WITH_SUBCOMMANDS = ["agent", "login"] as const;
 /** Leaves with more than one usage; every other leaf has one. */
@@ -86,6 +91,7 @@ const LEAF_VERBS = new Set([
   "resolve",
   "respond",
   "resume",
+  "revise",
   "run",
   "scan",
   "select",
@@ -215,7 +221,7 @@ void test("gives every CLI-callable operation a leaf, shared only by declared ki
         node.kind !== "discriminant" &&
         node.kind !== "composite" &&
         node.kind !== "shortcut",
-    ).length > 1
+    ).length > 1 && !SHARED_TWO_PHASE.has(method)
       ? [method]
       : [],
   );
@@ -406,10 +412,6 @@ void test("gives more than one usage only to the declared leaves, and no absent 
     ),
     [],
   );
-  assert.equal(
-    usages.some((usage) => /--agent(?=[\s\]]|$)/u.test(usage)),
-    false,
-  );
 });
 
 void test("finds the deepest node the leading tokens name, and which reach a Node", () => {
@@ -429,6 +431,13 @@ void test("keeps every usage unique and the grammar identity stable", () => {
   assert.equal(new Set(usages).size, usages.length);
   assert.equal(createTreeDigest(), STABLE_TREE_DIGEST);
   assert.notEqual(createTreeDigest(usages.toReversed()), STABLE_TREE_DIGEST);
+});
+
+void test("starts every option after a space, bracket, parenthesis or bar", () => {
+  assert.deepEqual(
+    treeUsages().filter((usage) => /[^\s[(|]--/u.test(usage)),
+    [],
+  );
 });
 
 void test("the dispatcher's reference check agrees with the resolver's placeholders on every leaf", () => {

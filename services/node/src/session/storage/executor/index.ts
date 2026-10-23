@@ -1,9 +1,16 @@
 export {
+  agentExecutor,
+  insertSessionAgent,
+  requireSessionAgent,
+} from "./agent.js";
+export {
   executorFromJson,
   insertSessionExecutorBinding,
   requireBindableConnection,
+  type SessionEffort,
   type SessionExecutor,
   sessionExecutorJsonColumn,
+  withEffort,
 } from "./binding.js";
 export { requireExecutorCapacity } from "./capacity.js";
 export { selectExecutorConnection } from "./selection.js";

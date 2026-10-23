@@ -7,14 +7,20 @@ import type {
   SessionStartParameters,
 } from "@maiaos/protocol";
 
+const effortDigestPart = (
+  parameters: SessionCreateParameters,
+): readonly string[] =>
+  parameters.effort === undefined ? [] : ["effort", parameters.effort];
+
 /**
- * A named account, an executor kind the Node resolves, or a Maia agent. A
- * gateway's executor kind and model extend the named-account part, so a
- * request without them keeps its earlier digest.
+ * An Agent, a named account, an executor kind the Node resolves, or a Maia
+ * agent. A gateway's executor kind and model, and an effort, extend the
+ * selection part, so a request without them keeps its earlier digest.
  */
 const selectionDigestPart = (
   parameters: SessionCreateParameters,
 ): readonly string[] | string => {
+  if (parameters.agentId !== undefined) return ["agent", parameters.agentId];
   if (parameters.connectionId !== undefined)
     return [
       "executor",
@@ -23,10 +29,11 @@ const selectionDigestPart = (
         ? []
         : ["executor-kind", parameters.executor]),
       ...(parameters.model === undefined ? [] : ["model", parameters.model]),
+      ...effortDigestPart(parameters),
     ];
   return parameters.executor === undefined
     ? "pi"
-    : ["executor-kind", parameters.executor];
+    : ["executor-kind", parameters.executor, ...effortDigestPart(parameters)];
 };
 
 /**

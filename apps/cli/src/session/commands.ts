@@ -13,6 +13,7 @@ import {
   MAX_SESSION_OBSERVE_IDS,
   MAX_SESSION_STALL_AFTER_SECONDS,
   MIN_SESSION_STALL_AFTER_SECONDS,
+  SESSION_EFFORT_LEVELS,
   sessionBaseRefSchema,
   sessionCreateParametersSchema,
 } from "@maiaos/sdk";
@@ -44,9 +45,11 @@ import {
 import { writeSessionResult } from "./output/index.js";
 
 const SESSION_CREATE_OPTIONS = new Set([
+  "--agent",
   "--base",
   "--command-id",
   "--connection",
+  "--effort",
   "--executor",
   "--model",
   "--agent-definition",
@@ -128,6 +131,40 @@ const requireOneSelection = (input: CreateSessionInput): void => {
     throw new CliArgumentError(
       "Option '--model' needs '--connection' with a gateway connection.",
     );
+  requireSupportedEffort(input);
+};
+
+/** The Node checks an account's kind; this checks a named executor kind. */
+const requireSupportedEffort = ({
+  connectionId,
+  effort,
+  executor,
+}: CreateSessionInput): void => {
+  if (effort === undefined) return;
+  if (connectionId === undefined && executor === undefined)
+    throw new CliArgumentError(
+      "Option '--effort' needs '--connection' or '--executor'.",
+    );
+  const levels: readonly string[] =
+    executor === undefined ? [] : SESSION_EFFORT_LEVELS[executor];
+  if (executor !== undefined && !levels.includes(effort))
+    throw new CliArgumentError(
+      `Executor ${executor} supports effort ${levels.join(", ")}.`,
+    );
+};
+
+/** `--effort` passes a level through unchanged; the executor decides which it supports. */
+const readEffort = (
+  value: string | undefined,
+): CreateSessionInput["effort"] => {
+  if (value === undefined) return;
+  const level = SESSION_EFFORT_LEVELS["codex-cli"].find(
+    (candidate) => candidate === value,
+  );
+  if (level !== undefined) return level;
+  throw new CliArgumentError(
+    `Option '--effort' must be ${SESSION_EFFORT_LEVELS["codex-cli"].slice(0, -1).join(", ")} or ${SESSION_EFFORT_LEVELS["codex-cli"].at(-1) ?? "ultra"}.`,
+  );
 };
 
 /** `--role` bounds what the Session's own credential reaches; the Node defaults to `worker`. */
@@ -139,19 +176,47 @@ const readSessionRole = (
   throw new CliArgumentError("Option '--role' must be worker or orchestrator.");
 };
 
+/** What an Agent definition already fixes: its harness, Connection, model and effort. */
+const AGENT_FIXED_OPTIONS = [
+  "--agent-definition",
+  "--agent-definition-digest",
+  "--agent-definition-version",
+  "--connection",
+  "--effort",
+  "--executor",
+  "--model",
+] as const;
+
+const readAgentId = (
+  options: ReadonlyMap<string, string>,
+): Pick<CreateSessionInput, "agentId"> => {
+  const agentId = options.get("--agent");
+  if (agentId === undefined) return {};
+  const clash = AGENT_FIXED_OPTIONS.find((option) => options.has(option));
+  if (clash !== undefined)
+    throw new CliArgumentError(
+      `Option '--agent' fixes the harness, Connection, model and effort; drop '${clash}'.`,
+    );
+  return { agentId };
+};
+
 /** The command, account or executor kind, model, role and base ref a create names. */
 const readSessionSelection = (
   options: ReadonlyMap<string, string>,
   workspaceId: string,
 ): CreateSessionInput => {
+  const agent = readAgentId(options);
   const commandId = options.get("--command-id");
   const connectionId = options.get("--connection");
   const executor = readExecutorKind(options.get("--executor"));
+  const effort = readEffort(options.get("--effort"));
   const model = options.get("--model");
   const title = options.get("--title");
   const selection = {
+    ...agent,
     ...(commandId === undefined ? {} : { commandId }),
     ...(connectionId === undefined ? {} : { connectionId }),
+    ...(effort === undefined ? {} : { effort }),
     ...(executor === undefined ? {} : { executor }),
     ...(model === undefined ? {} : { model }),
     ...readSessionRole(options.get("--role")),
@@ -168,12 +233,16 @@ const readSessionSelection = (
  */
 const readBaseRef = (
   value: string | undefined,
-  selection: Pick<CreateSessionInput, "connectionId" | "executor">,
+  selection: Pick<CreateSessionInput, "agentId" | "connectionId" | "executor">,
 ): string | undefined => {
   if (value === undefined) return;
-  if (selection.connectionId === undefined && selection.executor === undefined)
+  if (
+    selection.agentId === undefined &&
+    selection.connectionId === undefined &&
+    selection.executor === undefined
+  )
     throw new CliArgumentError(
-      "Option '--base' needs '--connection' or '--executor'.",
+      "Option '--base' needs '--agent', '--connection' or '--executor'.",
     );
   if (sessionBaseRefSchema.safeParse(value).success) return value;
   throw new CliArgumentError(

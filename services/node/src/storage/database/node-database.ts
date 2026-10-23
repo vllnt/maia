@@ -75,6 +75,10 @@ import {
   makeAgentPermissionDatabaseOperations,
 } from "../../agent/index.js";
 import {
+  type AgentsDatabaseOperations,
+  makeAgentsDatabaseOperations,
+} from "../../agents/index.js";
+import {
   type ApprovalService,
   makeApprovalService,
 } from "../../approval/index.js";
@@ -341,7 +345,8 @@ export type DatabaseHealth = {
   readonly schemaVersion: number;
 };
 
-export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
+export type NodeDatabaseResource = AgentsDatabaseOperations &
+  ClaudeCodeIntegrationDatabaseOperations &
   ConnectionDatabaseOperations &
   DiscoveryDatabaseOperations &
   SessionLifecycleDatabaseOperations &
@@ -2057,6 +2062,7 @@ const makeContextOperations = (
   ...makeProjectGuardDatabaseOperations(database, semaphore),
   ...makeSessionCredentialDatabaseOperations(database, semaphore),
   ...makeEmergencyHoldOperations(database, semaphore),
+  ...makeAgentsDatabaseOperations(database, semaphore),
   ...makeDiscoveryDatabaseOperations(database, semaphore),
   ...makeInteractionDatabaseOperations(database, semaphore),
   ...makeConnectionDatabaseOperations({

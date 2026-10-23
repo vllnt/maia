@@ -90,6 +90,7 @@ import {
 import * as Effect from "effect/Effect";
 
 import { makeAgentPermissionOperations } from "../agent-permission/effect.js";
+import { makeAgentsOperations } from "../agents/effect.js";
 import { makeApprovalOperations } from "../approval/effect.js";
 import { makeCallOperation } from "../call/effect.js";
 import type { LocalNodeEffectCallClient } from "../call/index.js";
@@ -1040,6 +1041,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeHoldOperations(request),
   ...makeDiscoveryOperations(request),
   ...makeTeamWorkspaceOperations(request),
+  ...makeAgentsOperations(request),
 });
 
 /** Run records, their mailbox, questions and dispatch settlement. */

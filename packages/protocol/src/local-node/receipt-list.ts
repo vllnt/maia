@@ -17,6 +17,7 @@ import {
  * decodes it, does not carry the feature descriptors.
  */
 export const RECEIPT_LIST_FILTER_METHODS = [
+  "agents.change.confirm",
   "approval.respond",
   "connection.capacity.set",
   "connection.create",

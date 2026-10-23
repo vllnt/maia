@@ -1,6 +1,10 @@
 import * as Schema from "effect/Schema";
 
 import {
+  agentsRequestEffectSchema,
+  agentsResultEffectSchema,
+} from "../agents/effect-schema.js";
+import {
   approvalRequestEffectSchema,
   approvalResultEffectSchema,
 } from "../approval/effect-schema.js";
@@ -199,6 +203,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   connectionRequestEffectSchema,
   containerRequestEffectSchema,
   holdRequestEffectSchema,
+  agentsRequestEffectSchema,
   discoveryRequestEffectSchema,
   teamWorkspaceRequestEffectSchema,
   terminalRequestPayloadEffectSchema,
@@ -456,6 +461,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof connectionResultEffectSchema,
   typeof containerResultEffectSchema,
   typeof holdResultEffectSchema,
+  typeof agentsResultEffectSchema,
   typeof discoveryResultEffectSchema,
   typeof teamWorkspaceResultEffectSchema,
   typeof terminalSuccessResultEffectSchema,
@@ -493,6 +499,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     connectionResultEffectSchema,
     containerResultEffectSchema,
     holdResultEffectSchema,
+    agentsResultEffectSchema,
     discoveryResultEffectSchema,
     teamWorkspaceResultEffectSchema,
     terminalSuccessResultEffectSchema,

@@ -480,6 +480,49 @@ describe("Claude Code Session conversation", () => {
     expect(request.owner.kind).toBe("claude-code-session");
   });
 
+  it("passes the Session's effort and Agent instruction to Claude Code exactly, and refuses an effort it lacks", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+    const query = context.dependencies.query;
+    const open = (
+      chosen: { effort?: "max" | "ultra"; instruction?: string } = {},
+    ) =>
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: {
+              ...activation(context.root),
+              executor: {
+                connectionId: "connection_claude",
+                kind: "claude-code",
+                ...chosen,
+              },
+            },
+            dependencies: {
+              ...context.dependencies,
+              query: (request) => {
+                seen.push(request.options);
+                return query(request);
+              },
+            },
+          }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        ),
+      );
+    await open({ effort: "max", instruction: "Report only defects." });
+    expect(seen.at(-1)).toMatchObject({
+      effort: "max",
+      systemPrompt: "Report only defects.",
+    });
+    await open();
+    expect(seen.at(-1)?.effort).toBeUndefined();
+    expect(seen.at(-1)?.systemPrompt).toBeUndefined();
+    const before = seen.length;
+    await expect(open({ effort: "ultra" })).rejects.toMatchObject({
+      message: expect.stringContaining("effort"),
+    });
+    expect(seen).toHaveLength(before);
+  });
+
   it("gives a coding worker the editors and a sandboxed Bash confined to its worktree", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
     const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];

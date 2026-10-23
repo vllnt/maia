@@ -205,11 +205,12 @@ export const CODEX_WORKER_ENABLED_FEATURES = [
 
 /**
  * A reading worker, or a coding worker with what its profile grants,
- * whether a person can answer its questions and, when its launch injected
- * the worker Skill, that Skill's instructions; either with the paths its
- * profile names beside its grants.
+ * whether a person can answer its questions; either with the paths its
+ * profile names beside its grants. Its instructions are the worker Skill's,
+ * when its launch injected it, and its Agent's.
  */
 export type CodexWorkerProfile = {
+  readonly instructions?: string;
   readonly sandbox: CodexSandboxPaths;
 } & (
   | { readonly access: "read" }
@@ -217,7 +218,6 @@ export type CodexWorkerProfile = {
       readonly access: "write";
       readonly asks: boolean;
       readonly grants: CodexWriteGrants;
-      readonly instructions?: string;
     }
 );
 
@@ -259,11 +259,19 @@ export const CODEX_WORKER_PROMPT_ARGUMENTS = [
   "agents.enabled=false",
 ] as const;
 
-/** The worker Skill as developer instructions, replacing the user's own. */
+/** The instructions a profile carries: each present part, in order. */
+export const codexInstructions = (
+  parts: readonly (string | undefined)[],
+): Pick<CodexWorkerProfile, "instructions"> => {
+  const present = parts.filter((part) => part !== undefined);
+  return present.length === 0 ? {} : { instructions: present.join("\n\n") };
+};
+
+/** The profile's instructions as developer instructions, replacing the user's own. */
 const instructionArguments = (profile: CodexWorkerProfile) =>
-  profile.access === "write" && profile.instructions !== undefined
-    ? ["-c", `developer_instructions=${JSON.stringify(profile.instructions)}`]
-    : [];
+  profile.instructions === undefined
+    ? []
+    : ["-c", `developer_instructions=${JSON.stringify(profile.instructions)}`];
 
 const tomlKey = (name: string): string =>
   /^[\w-]+$/u.test(name) ? name : JSON.stringify(name);

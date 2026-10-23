@@ -52,17 +52,19 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * descriptor) adds four more to the package entry and the feature registry
  * (154 and 91). The machine principal scope (entry, contract and policy) adds
  * three files to the package entry (157), and the machine lease scope (entry,
- * contract and policy) three more (160).
+ * contract and policy) three more (160). The Agents scope (entry, contract and
+ * descriptor) adds three to the package entry and the feature registry (163
+ * and 94).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 160,
+      ["."]: 163,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
-      ["./feature-registry"]: 91,
+      ["./feature-registry"]: 94,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

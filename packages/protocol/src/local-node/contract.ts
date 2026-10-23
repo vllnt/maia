@@ -1,4 +1,14 @@
 import type {
+  AgentsChangeConfirmParameters,
+  AgentsChangeConfirmResult,
+  AgentsChangePreviewParameters,
+  AgentsChangePreviewResult,
+  AgentsListParameters,
+  AgentsListResult,
+  AgentsShowParameters,
+  AgentsShowResult,
+} from "../agents/index.js";
+import type {
   ApprovalListParameters,
   ApprovalListResult,
   ApprovalRespondParameters,
@@ -379,6 +389,10 @@ type LocalNodeRequest<TMethod extends string, TParameters> = {
 };
 
 export type LocalNodeRequestPayload =
+  | LocalNodeRequest<"agents.change.confirm", AgentsChangeConfirmParameters>
+  | LocalNodeRequest<"agents.change.preview", AgentsChangePreviewParameters>
+  | LocalNodeRequest<"agents.list", AgentsListParameters>
+  | LocalNodeRequest<"agents.show", AgentsShowParameters>
   | LocalNodeRequest<"approval.list", ApprovalListParameters>
   | LocalNodeRequest<"approval.respond", ApprovalRespondParameters>
   | LocalNodeRequest<"approval.show", ApprovalShowParameters>
@@ -845,6 +859,10 @@ export type MonitorBootstrapCreateResult = InferRuntimeSchema<
 export type LocalNodeSuccessResult =
   | AgentPermissionConfirmResult
   | AgentPermissionPreviewResult
+  | AgentsChangeConfirmResult
+  | AgentsChangePreviewResult
+  | AgentsListResult
+  | AgentsShowResult
   | ApprovalListResult
   | ApprovalRespondResult
   | ApprovalShowResult
