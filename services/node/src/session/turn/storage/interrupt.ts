@@ -516,7 +516,7 @@ const updateFailedTurnRow = (
   requireChanged(result.changes);
 };
 
-const failTurnInOpenTransaction = (
+export const failTurnInOpenTransaction = (
   database: DatabaseSync,
   input: FailTurnWrite,
 ): void => {

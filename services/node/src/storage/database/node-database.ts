@@ -62,6 +62,9 @@ import type {
   TerminalReadResult,
   TerminalShowResult,
   Turn,
+  TurnCancelParameters,
+  TurnCancelResult,
+  TurnQueueListResult,
   TurnSendParameters,
   TurnSendResult,
   TurnShowResult,
@@ -208,6 +211,7 @@ import {
 } from "../../session/stream/index.js";
 import {
   acknowledgeTurnInterrupt,
+  cancelQueuedTurn,
   claimNextQueuedTurn,
   claimPreparedTurnInterrupt,
   completeTurn,
@@ -220,6 +224,7 @@ import {
   markTurnRunning,
   prepareTurnInterrupt,
   readTurnInterrupt,
+  readTurnQueue,
   reconcileInFlightTurnInterrupts,
   reconcileInFlightTurns,
   sendTurn,
@@ -427,6 +432,11 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly parameters: OrchestrationQuestionCancelParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<OrchestrationQuestionCancelResult, NodeRuntimeError>;
+    readonly cancelTurn: (input: {
+      readonly actorId: string;
+      readonly parameters: TurnCancelParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<TurnCancelResult, NodeRuntimeError>;
     readonly checkOrchestrationInbox: (
       parameters: OrchestrationInboxCheckParameters,
     ) => Effect.Effect<OrchestrationInboxCheckResult, NodeRuntimeError>;
@@ -620,6 +630,9 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readTurnInterrupt: (
       commandId: string,
     ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
+    readonly readTurnQueue: (
+      sessionId: string,
+    ) => Effect.Effect<TurnQueueListResult, NodeRuntimeError>;
     readonly reconcileInFlightTurns: () => Effect.Effect<
       number,
       NodeRuntimeError
@@ -1448,9 +1461,29 @@ const makeSessionLedgerOperations: (
     ),
 });
 
+type TurnQueueOperations = Pick<
+  NodeDatabaseResource,
+  "cancelTurn" | "readTurnQueue"
+>;
+
+const makeTurnQueueOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): TurnQueueOperations => ({
+  cancelTurn: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The Maia turn cancel could not be persisted.",
+      (recordedAt) => cancelQueuedTurn(database, input, recordedAt),
+    ),
+  readTurnQueue: (sessionId) =>
+    wrapSessionRead(() => readTurnQueue(database, sessionId)),
+});
+
 type SessionOperations = SessionActivationOperations &
   SessionLedgerOperations &
-  SessionTurnLifecycleOperations;
+  SessionTurnLifecycleOperations &
+  TurnQueueOperations;
 
 const makeSessionOperations = (
   database: DatabaseSync,
@@ -1459,6 +1492,7 @@ const makeSessionOperations = (
   ...makeSessionActivationOperations(database, semaphore),
   ...makeSessionLedgerOperations(database, semaphore),
   ...makeSessionTurnLifecycleOperations(database, semaphore),
+  ...makeTurnQueueOperations(database, semaphore),
 });
 
 const makeTerminalOperations = (

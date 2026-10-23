@@ -9,7 +9,9 @@ import {
 } from "../envelope/effect-schema.js";
 
 import {
+  MAX_SESSION_PENDING_TURNS,
   MAX_TURN_INPUT_BYTES,
+  MAX_TURN_QUEUE_PREVIEW_BYTES,
   MAX_TURN_RESPONSE_BYTES,
   MAX_TURN_WAIT_IDS,
   MAX_TURN_WAIT_MILLISECONDS,
@@ -211,7 +213,63 @@ export const turnWaitResultEffectSchema = Schema.Struct({
   ),
 });
 
+export const turnCancelParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema,
+  /** The queued turn's own revision, as `turn.queue.list` shows it. */
+  expectedRevision: aggregateRevisionEffectSchema,
+  turnId: protocolIdentifierEffectSchema,
+});
+export const turnCancelResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("turn.cancel"),
+  receipt: commandReceiptEffectSchema,
+  turn: turnEffectSchema,
+});
+
+export const turnQueueListParametersEffectSchema = Schema.Struct({
+  sessionId: protocolIdentifierEffectSchema,
+});
+export const turnQueueListResultEffectSchema = Schema.Struct({
+  /** The turn now dispatching or running; absent when none is. */
+  activeTurn: Schema.optional(
+    Schema.Struct({
+      id: protocolIdentifierEffectSchema,
+      revision: aggregateRevisionEffectSchema,
+      state: Schema.Literals(["dispatching", "running"]),
+    }),
+  ),
+  method: Schema.Literal("turn.queue.list"),
+  /** Queued turns in dispatch order; `turn.show` returns a turn's full input. */
+  queue: Schema.Array(
+    Schema.Struct({
+      createdAt: recordedAtEffectSchema,
+      id: protocolIdentifierEffectSchema,
+      inputPreview: Schema.String.check(
+        Schema.makeFilter(
+          (value) =>
+            utf8.encode(value).byteLength <= MAX_TURN_QUEUE_PREVIEW_BYTES,
+          { expected: "preview encoded as at most 160 UTF-8 bytes" },
+        ),
+      ),
+      position: Schema.Int.check(
+        Schema.isGreaterThanOrEqualTo(1),
+        Schema.isLessThanOrEqualTo(MAX_SESSION_PENDING_TURNS),
+      ),
+      revision: aggregateRevisionEffectSchema,
+    }),
+  ).check(Schema.isMaxLength(MAX_SESSION_PENDING_TURNS)),
+  sessionId: protocolIdentifierEffectSchema,
+});
+
 export const turnRequestPayloadEffectSchema = Schema.Union([
+  Schema.Struct({
+    method: Schema.Literal("turn.cancel"),
+    parameters: turnCancelParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("turn.queue.list"),
+    parameters: turnQueueListParametersEffectSchema,
+  }),
   Schema.Struct({
     method: Schema.Literal("turn.interrupt"),
     parameters: turnInterruptParametersEffectSchema,
@@ -231,6 +289,8 @@ export const turnRequestPayloadEffectSchema = Schema.Union([
 ]);
 
 export const turnSuccessResultEffectSchema = Schema.Union([
+  turnCancelResultEffectSchema,
+  turnQueueListResultEffectSchema,
   turnInterruptResultEffectSchema,
   turnSendResultEffectSchema,
   turnShowResultEffectSchema,

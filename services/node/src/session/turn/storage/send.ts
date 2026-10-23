@@ -144,9 +144,8 @@ const requirePendingCapacity = (
   ).value;
   if (count >= sessionRuntimePolicy.maximumPendingTurnsPerSession) {
     throw makeNodeRuntimeError(
-      "storage_conflict",
-      "The session pending-turn capacity is exhausted.",
-      true,
+      "turn_queue_full",
+      `The Session already holds ${String(sessionRuntimePolicy.maximumPendingTurnsPerSession)} pending turns (running plus queued): wait for one to finish, or cancel a queued turn.`,
     );
   }
 };

@@ -1334,23 +1334,28 @@ const isMisclassifiedTurnCase = (entry) =>
   entry.presentation.cli !== "lossless" ||
   entry.releaseStatus !== "source_implemented_candidate";
 
+const EXACT_TURN_METHODS = [
+  "turn.cancel",
+  "turn.interrupt",
+  "turn.queue.list",
+  "turn.send",
+  "turn.show",
+  "turn.wait",
+];
+
 /** @param {ReadonlyArray<RegistryParityCase>} cases */
 const inspectTurnInvariants = (cases) => {
   const turnCases = cases.filter(isTurnMethod);
-  const exactMethods = [
-    "turn.interrupt",
-    "turn.send",
-    "turn.show",
-    "turn.wait",
-  ];
   const wrong = turnCases.filter(isMisclassifiedTurnCase);
   return [
     ...(turnCases
       .map((entry) => entry.method)
       .toSorted()
-      .join("\n") === exactMethods.join("\n")
+      .join("\n") === EXACT_TURN_METHODS.join("\n")
       ? []
-      : ["public Turn inventory must contain interrupt, send, show, and wait"]),
+      : [
+          "public Turn inventory must contain cancel, interrupt, queue.list, send, show, and wait",
+        ]),
     ...(wrong.length === 0
       ? []
       : ["public Turn methods must remain release-disabled candidates"]),

@@ -941,6 +941,8 @@ describe("turn interrupt application", () => {
         database: {
           acknowledgeTurnInterrupt: () =>
             Effect.fail(makeNodeRuntimeError("internal_error", "ack")),
+          cancelTurn: () =>
+            Effect.fail(makeNodeRuntimeError("internal_error", "cancel")),
           claimPreparedTurnInterrupt: () =>
             Effect.succeed({
               commandId: receipt.commandId,
@@ -973,6 +975,8 @@ describe("turn interrupt application", () => {
               runtimeTurnId: "runtime_hidden",
               turn,
             }),
+          readTurnQueue: () =>
+            Effect.fail(makeNodeRuntimeError("internal_error", "queue")),
           sendTurn: () =>
             Effect.fail(makeNodeRuntimeError("internal_error", "send")),
           settleTurnInterrupt: () =>

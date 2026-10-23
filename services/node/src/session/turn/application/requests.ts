@@ -20,16 +20,25 @@ import {
   turnSendResultFromCommand,
 } from "../storage/index.js";
 
+import {
+  cancelQueuedTurnRequest,
+  LOCAL_USER_ACTOR_ID,
+  type TurnQueueDatabase,
+} from "./queue.js";
 import { waitTurns } from "./wait.js";
 
 type TurnRequest = Extract<
   LocalNodeRequestPayload,
   {
-    readonly method: "turn.interrupt" | "turn.send" | "turn.show" | "turn.wait";
+    readonly method:
+      | "turn.cancel"
+      | "turn.interrupt"
+      | "turn.queue.list"
+      | "turn.send"
+      | "turn.show"
+      | "turn.wait";
   }
 >;
-
-const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
 type TurnRequestDatabase = Pick<
   NodeDatabaseResource,
@@ -43,7 +52,8 @@ type TurnRequestDatabase = Pick<
   | "settleTurnInterrupt"
   | "showTurn"
 > &
-  Partial<Pick<NodeDatabaseResource, "readSessionIdentity" | "showSession">>;
+  Partial<Pick<NodeDatabaseResource, "readSessionIdentity" | "showSession">> &
+  TurnQueueDatabase;
 
 type TurnInterruptRuntime = {
   readonly interruptRunningTurn: (input: {
@@ -431,8 +441,17 @@ export const executeTurnRequest = Effect.fn("Turn.executeRequest")(function* (
   request: TurnRequest,
 ): Effect.fn.Return<TurnResult, NodeRuntimeError> {
   switch (request.method) {
+    case "turn.cancel":
+      return yield* cancelQueuedTurnRequest(
+        services.database,
+        request.parameters,
+      );
     case "turn.interrupt":
       return yield* interruptTurnRequest(services, request);
+    case "turn.queue.list":
+      return yield* services.database.readTurnQueue(
+        request.parameters.sessionId,
+      );
     case "turn.send":
       return yield* sendTurnRequest(services, request, LOCAL_USER_ACTOR_ID);
     case "turn.show": {

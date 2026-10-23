@@ -4194,6 +4194,38 @@ PATH` until a person installed one by hand. Shipping it in the release
   [harness configuration](./maia-node/harness-configuration.md),
   [release](./release.md).
 
+<a id="d-144"></a>
+
+## D-144 The Session turn queue ships first; steer waits for a durable dispatch guard (2026-10-23) — status: accepted
+
+- **Decision:** S26 ships `turn.send` queueing, `turn.queue.list` and
+  `turn.cancel`. Steering a running turn moves to S26b: `turn.send` has no
+  `mode` or `expectedTurnId`. Claude Code refuses steer: in a `stream-json`
+  probe (2.1.309) a mid-turn message joined the running turn only at the next
+  tool boundary or ran as a separate turn, with no turn guard or
+  acknowledgement. Pi waits for S23.
+- **Why:** a queued send reserves its place by writing the turn row and its
+  command in one transaction, behind the Session admission (emergency holds)
+  and the pending-turn cap. A steer has no turn row, so it cannot reuse that
+  path. The steer built for S26 called the executor before any durable record:
+  it bypassed emergency holds, a retry after a failed receipt write sent the
+  message again, and the Codex acknowledgement was not validated. A safe steer
+  needs its own phases like `turn.interrupt` (prepared, dispatching,
+  acknowledged, outcome unknown) and restart reconciliation.
+- **Rejected:** shipping steer with the duplicate-steer and lost-receipt gaps
+  documented; steering Claude Code by writing mid-turn.
+- **Consequences:** S26b starts from the Codex review findings: refuse a steer
+  under a hold, reserve command ID, input digest and target before executor
+  I/O, and validate the Codex acknowledgement against `expectedTurnId`. The
+  queue's restart handoff is proven by a test that reopens the database and
+  runs restart reconciliation on a test clock: recovery and all seven handoffs
+  complete within a 100 ms test-clock budget. Its list, cancel, stale-revision
+  and replay behavior is proven by a test through the SDK client over the Node
+  API.
+- **Links:** [roadmap](../ROADMAP.md#v1-external-brain-and-vendor-executors),
+  [contracts](./reference/contracts.md#turn-queue-operations),
+  [CLI reference](./reference/cli.md).
+
 <a id="d-150"></a>
 
 ## D-150 The first version and the owner's factory cutover run on host containment, on the owner's remote servers (2026-10-23) — status: accepted

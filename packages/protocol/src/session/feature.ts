@@ -370,6 +370,62 @@ export const SESSION_FEATURE_OPERATIONS = [
     },
     sdk: { client: "local-node", operation: "interruptTurn" },
   },
+  {
+    method: "turn.queue.list",
+    nodeHandler: "turn",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      cli: true,
+      coordinator: {
+        description:
+          "List a Session's turns waiting to dispatch, in send order, each with its revision (the turn_cancel guard), and the dispatching or running turn (activeTurn).",
+        destructive: false,
+        readOnly: true,
+      },
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "listTurnQueue" },
+  },
+  {
+    method: "turn.cancel",
+    nodeHandler: "turn",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      cli: true,
+      coordinator: {
+        description:
+          "Cancel one queued turn at its own revision (turn_queue_list). A turn that already left the queue fails as turn_not_queued; interrupt a running turn instead.",
+        destructive: true,
+        readOnly: false,
+      },
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "cancelTurn" },
+  },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
 export const SESSION_FEATURE: MaiaOperationsFeature<

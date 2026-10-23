@@ -313,6 +313,8 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["resource_not_found", 404],
   ["saturated", 429],
   ["storage_conflict", 409],
+  ["turn_not_queued", 409],
+  ["turn_queue_full", 429],
   [SESSION_GUARD_ERROR_CODES.maxDepth, 429],
   [SESSION_GUARD_ERROR_CODES.maxLeasesPerSession, 429],
   [SESSION_GUARD_ERROR_CODES.maxLiveChildren, 429],

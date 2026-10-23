@@ -110,8 +110,12 @@ import type {
   TerminalReadResult,
   TerminalShowParameters,
   TerminalShowResult,
+  TurnCancelParameters,
+  TurnCancelResult,
   TurnInterruptParameters,
   TurnInterruptResult,
+  TurnQueueListParameters,
+  TurnQueueListResult,
   TurnSendParameters,
   TurnSendResult,
   TurnShowParameters,
@@ -233,6 +237,11 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: OrchestrationQuestionCancelParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<OrchestrationQuestionCancelResult>;
+    /** Withdraws one queued turn before it dispatches. */
+    readonly cancelTurn: (
+      parameters: TurnCancelParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TurnCancelResult>;
     readonly checkOrchestrationInbox: (
       parameters: OrchestrationInboxCheckParameters,
       options: LocalNodeRequestOptions,
@@ -321,6 +330,11 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: TerminalListParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<TerminalListResult>;
+    /** The running turn and the turns waiting behind it, in send order. */
+    readonly listTurnQueue: (
+      parameters: TurnQueueListParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TurnQueueListResult>;
     readonly observeSessions: (
       parameters: SessionObserveParameters,
       options: LocalNodeRequestOptions,

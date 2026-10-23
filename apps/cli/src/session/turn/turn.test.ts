@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { TurnWaitParameters, TurnWaitResult } from "@maiaos/sdk";
+import type {
+  TurnCancelResult,
+  TurnQueueListResult,
+  TurnWaitParameters,
+  TurnWaitResult,
+} from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import type { CliIo } from "../../index.js";
@@ -10,6 +15,7 @@ import { makeTestCli, runWithCliServices } from "../../testing/cli.js";
 import { INVISIBLE } from "../../testing/fixtures/index.js";
 import {
   absentNodeConnector,
+  answeringTransport,
   scriptedConnection,
   scriptedConnector,
   scriptedDependencies,
@@ -220,6 +226,188 @@ void test("turn show prints a turn's tokens with its model calls, when counted",
   assert.equal(
     show(tokenUsage),
     "turn_a\tcompleted\t4\tsession_a\ntokens: input 240 (cached 40), output 10 (reasoning 2), total 250\n",
+  );
+});
+
+const createdAt = "2026-10-23T08:00:00.000Z";
+
+const receipt = (method: string, commandId: string) =>
+  ({
+    actorId: "actor_local_user",
+    aggregateRevision: "4",
+    commandId,
+    createdAt,
+    eventCursor: "8",
+    method,
+    receiptId: `receipt_${commandId}`,
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: "turn_1", type: "turn" },
+    updatedAt: createdAt,
+  }) as const;
+
+const runningTurn = {
+  createdAt,
+  id: "turn_1",
+  input: { text: "Inspect the repository.", type: "text" },
+  revision: "3",
+  schemaVersion: 1,
+  sessionId: "session_1",
+  sessionRevision: "5",
+  state: "running",
+  updatedAt: createdAt,
+} as const;
+
+const cancelled: TurnCancelResult = {
+  delivery: "new",
+  method: "turn.cancel",
+  receipt: receipt("turn.cancel", "cancel-2"),
+  turn: {
+    ...runningTurn,
+    failureReason: "turn_rejected",
+    id: "turn_2",
+    state: "failed",
+  },
+};
+
+const queue: TurnQueueListResult = {
+  activeTurn: { id: "turn_1", revision: "3", state: "running" },
+  method: "turn.queue.list",
+  queue: [
+    {
+      createdAt,
+      id: "turn_2",
+      inputPreview: "Run the tests",
+      position: 1,
+      revision: "1",
+    },
+    {
+      createdAt,
+      id: "turn_3",
+      inputPreview: "Then\nsummarize\tit\u001B[2J‮",
+      position: 2,
+      revision: "1",
+    },
+  ],
+  sessionId: "session_1",
+};
+
+/** The real turn client over the SDK and a Node that answers every request with `result`. */
+const clientAnswering = (result: unknown) => {
+  const requests: unknown[] = [];
+  const node = makeCliNodeOperations({
+    connector: scriptedConnector(
+      scriptedConnection(answeringTransport(result, requests)),
+    ),
+    discoveryOptions: {},
+  });
+  return { client: makeTurnClient(node), requests };
+};
+
+void test("turn cancel and queue call their own Node operations", async () => {
+  const cancel = clientAnswering(cancelled);
+  const cancelResult = await runWithCliServices(
+    cancel.client.cancelTurn({
+      commandId: "cancel-2",
+      expectedRevision: "1",
+      turnId: "turn_2",
+    }),
+  );
+  const list = clientAnswering(queue);
+  const listResult = await runWithCliServices(
+    list.client.listTurnQueue("session_1"),
+  );
+  assert.deepEqual(cancel.requests, [
+    {
+      method: "turn.cancel",
+      parameters: {
+        commandId: "cancel-2",
+        expectedRevision: "1",
+        turnId: "turn_2",
+      },
+    },
+  ]);
+  assert.deepEqual(cancelResult, { ok: true, value: cancelled });
+  assert.deepEqual(list.requests, [
+    { method: "turn.queue.list", parameters: { sessionId: "session_1" } },
+  ]);
+  assert.deepEqual(listResult, { ok: true, value: queue });
+});
+
+const runQueueCli = async (argv: readonly string[]) => {
+  const calls: unknown[] = [];
+  const output: string[] = [];
+  const dependencies = scriptedDependencies(absentNodeConnector, {
+    cancelTurn: (input) =>
+      Effect.sync(() => {
+        calls.push(["cancel", input]);
+        return { ok: true as const, value: cancelled };
+      }),
+    listTurnQueue: (sessionId) =>
+      Effect.sync(() => {
+        calls.push(["queue", sessionId]);
+        return { ok: true as const, value: queue };
+      }),
+  });
+  const io: CliIo = {
+    stderr: (text) => output.push(text),
+    stdout: (text) => output.push(text),
+  };
+  const code = await makeTestCli(dependencies)(argv, "0.0.0", io);
+  return { calls, code, output: output.join("") };
+};
+
+void test("turn queue prints the running turn, then each queued turn in dispatch order on one line", async () => {
+  const text = await runQueueCli(["session", "turn", "queue", "session_1"]);
+  assert.equal(text.code, 0);
+  assert.deepEqual(text.calls, [["queue", "session_1"]]);
+  assert.equal(
+    text.output,
+    "running\tturn_1\t3\nqueued\t1\tturn_2\t1\tRun the tests\nqueued\t2\tturn_3\t1\tThen summarize it�[2J�\n",
+  );
+  const json = await runQueueCli([
+    "--json",
+    "session",
+    "turn",
+    "queue",
+    "session_1",
+  ]);
+  assert.deepEqual(JSON.parse(json.output).result.result, queue);
+});
+
+void test("turn cancel maps the turn's own revision and prints the ended turn", async () => {
+  const run = await runQueueCli([
+    "session",
+    "turn",
+    "cancel",
+    "turn_2",
+    "--expected-turn-revision",
+    "1",
+    "--command-id",
+    "cancel-2",
+  ]);
+  assert.equal(run.code, 0);
+  assert.deepEqual(run.calls, [
+    [
+      "cancel",
+      { commandId: "cancel-2", expectedRevision: "1", turnId: "turn_2" },
+    ],
+  ]);
+  assert.equal(run.output, "turn_2\tfailed\t3\n");
+});
+
+void test("turn queue and cancel reject bad arguments before any request", async () => {
+  const invalid = [
+    ["session", "turn", "cancel", "turn_2"],
+    ["session", "turn", "cancel", "--expected-turn-revision", "1"],
+    ["session", "turn", "cancel", "turn_2", "--expected-turn-revision", "x"],
+    ["session", "turn", "queue"],
+    ["session", "turn", "queue", "session_1", "session_2"],
+  ];
+  const results = await Promise.all(invalid.map((argv) => runQueueCli(argv)));
+  assert.deepEqual(
+    results.map((result) => [result.code, result.calls.length]),
+    invalid.map(() => [64, 0]),
   );
 });
 

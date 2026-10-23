@@ -1,5 +1,7 @@
 import type {
+  TurnCancelResult,
   TurnInterruptResult,
+  TurnQueueListResult,
   TurnSendResult,
   TurnShowResult,
   TurnWaitParameters,
@@ -7,7 +9,9 @@ import type {
 } from "@maiaos/sdk";
 import {
   MAX_TURN_WAIT_MILLISECONDS,
+  turnCancelParametersSchema,
   turnInterruptParametersSchema,
+  turnQueueListParametersSchema,
   turnSendParametersSchema,
   turnShowParametersSchema,
   turnWaitParametersSchema,
@@ -25,6 +29,9 @@ export type InterruptTurnInput = {
   readonly expectedRevision: string;
   readonly turnId: string;
 };
+
+/** A cancel compares the queued turn's own revision, not its Session's. */
+export type CancelTurnInput = InterruptTurnInput;
 
 export type SendTurnInput = {
   readonly commandId?: string;
@@ -58,6 +65,32 @@ export const makeTurnClient = (node: CliNodeOperations) => {
       );
     });
   };
+
+  const cancelTurn = (
+    input: CancelTurnInput,
+  ): CliNodeEffect<TurnCancelResult> =>
+    Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
+      node.runValidatedNodeOperation(
+        {
+          commandId,
+          expectedRevision: input.expectedRevision,
+          turnId: input.turnId,
+        },
+        turnCancelParametersSchema,
+        (client, parameters, options) => client.cancelTurn(parameters, options),
+        { commandId },
+      ),
+    );
+
+  const listTurnQueue = (
+    sessionId: string,
+  ): CliNodeEffect<TurnQueueListResult> =>
+    node.runValidatedNodeOperation(
+      { sessionId },
+      turnQueueListParametersSchema,
+      (client, parameters, options) =>
+        client.listTurnQueue(parameters, options),
+    );
 
   const sendTurn = (input: SendTurnInput): CliNodeEffect<TurnSendResult> => {
     return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
@@ -108,5 +141,12 @@ export const makeTurnClient = (node: CliNodeOperations) => {
       return yield* waitWithin({ ...input, timeoutMilliseconds: remaining });
     });
 
-  return { interruptTurn, sendTurn, showTurn, waitTurns: waitWithin };
+  return {
+    cancelTurn,
+    interruptTurn,
+    listTurnQueue,
+    sendTurn,
+    showTurn,
+    waitTurns: waitWithin,
+  };
 };

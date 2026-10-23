@@ -2,6 +2,7 @@ import {
   type FailureDetail,
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_WAIT_IDS,
+  type TurnCancelResult,
   type TurnInterruptResult,
   type TurnSendResult,
   type TurnShowResult,
@@ -22,9 +23,10 @@ import {
 } from "../../command-line/index.js";
 
 import type { WaitTurnsInput } from "./client.js";
-import type { CliTurnShow, CliTurnWait } from "./output.js";
+import type { CliTurnQueue, CliTurnShow, CliTurnWait } from "./output.js";
 import {
   formatTurnMutation,
+  formatTurnQueue,
   formatTurnShow,
   formatTurnWait,
   turnWaitExitCode,
@@ -33,7 +35,7 @@ import {
 const utf8 = new TextEncoder();
 
 const summarizeTurnMutation = (
-  result: TurnInterruptResult | TurnSendResult,
+  result: TurnCancelResult | TurnInterruptResult | TurnSendResult,
 ) => ({
   delivery: result.delivery,
   receipt: result.receipt,
@@ -75,7 +77,7 @@ const parseTurnSendArguments = (
   };
 };
 
-/** `maia session turn send --session <session-id>`. */
+/** `maia session turn send --session <session-id>`: the message queues behind the running turn. */
 export const runTurnSend = (
   tokens: readonly string[],
   context: CommandContext,
@@ -100,18 +102,20 @@ export const runTurnSend = (
     });
   });
 
-type TurnInterruptArguments = {
+type TurnMutationArguments = {
   readonly commandId?: string;
   readonly expectedRevision: string;
   readonly turnId: string;
 };
 
-const parseTurnInterruptArguments = (
+/** One turn and the revision the mutation compares; the option names which revision. */
+const parseTurnMutationArguments = (
   tokens: readonly string[],
-): TurnInterruptArguments => {
+  revisionOption: "--expected-session-revision" | "--expected-turn-revision",
+): TurnMutationArguments => {
   const parsed = parseOptions(
     tokens,
-    new Set(["--command-id", "--expected-session-revision"]),
+    new Set(["--command-id", revisionOption]),
   );
   requirePositionals(parsed.positionals, 1);
   const turnId = parsed.positionals[0];
@@ -121,8 +125,8 @@ const parseTurnInterruptArguments = (
   const commandId = parsed.options.get("--command-id");
   return {
     expectedRevision: readRevisionOption(
-      parsed.options.get("--expected-session-revision"),
-      "--expected-session-revision",
+      parsed.options.get(revisionOption),
+      revisionOption,
     ),
     turnId,
     ...(commandId === undefined ? {} : { commandId }),
@@ -135,7 +139,10 @@ export const runTurnInterrupt = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const input = parseTurnInterruptArguments(tokens);
+    const input = parseTurnMutationArguments(
+      tokens,
+      "--expected-session-revision",
+    );
     const result = yield* context.dependencies.interruptTurn(input);
     return writeNodeResult(result, context, {
       toResult: (value) => ({
@@ -143,6 +150,54 @@ export const runTurnInterrupt = (
         result: summarizeTurnMutation(value),
       }),
       toText: formatTurnMutation,
+    });
+  });
+
+/** `maia session turn cancel <turn-id>`: withdraws a queued turn at the turn's own revision. */
+export const runTurnCancel = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = parseTurnMutationArguments(
+      tokens,
+      "--expected-turn-revision",
+    );
+    const { cancelTurn } = context.dependencies;
+    if (cancelTurn === undefined)
+      throw new CliArgumentError("Turn cancel is unavailable.");
+    const result = yield* cancelTurn(input);
+    return writeNodeResult(result, context, {
+      toResult: (value) => ({
+        command: "turn.cancel" as const,
+        result: summarizeTurnMutation(value),
+      }),
+      toText: formatTurnMutation,
+    });
+  });
+
+/** `maia session turn queue <session-id>`: the running turn and the queued turns in dispatch order. */
+export const runTurnQueue = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set());
+    requirePositionals(parsed.positionals, 1);
+    const sessionId = parsed.positionals[0];
+    if (sessionId === undefined) {
+      throw new CliArgumentError("The Session identifier is missing.");
+    }
+    const { listTurnQueue } = context.dependencies;
+    if (listTurnQueue === undefined)
+      throw new CliArgumentError("Turn queue is unavailable.");
+    const result = yield* listTurnQueue(sessionId);
+    return writeNodeResult(result, context, {
+      toResult: (value): CliTurnQueue => ({
+        command: "turn.queue.list",
+        result: value,
+      }),
+      toText: formatTurnQueue,
     });
   });
 

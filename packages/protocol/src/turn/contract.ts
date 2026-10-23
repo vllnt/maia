@@ -2,10 +2,14 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  turnCancelParametersEffectSchema,
+  turnCancelResultEffectSchema,
   turnEffectSchema,
   turnInputEffectSchema,
   turnInterruptParametersEffectSchema,
   turnInterruptResultEffectSchema,
+  turnQueueListParametersEffectSchema,
+  turnQueueListResultEffectSchema,
   turnSendParametersEffectSchema,
   turnSendResultEffectSchema,
   turnShowParametersEffectSchema,
@@ -13,6 +17,41 @@ import {
   turnTokenUsageEffectSchema,
 } from "./effect-schema.js";
 import type { TurnWaitResult } from "./wait-contract.js";
+
+/**
+ * Typed refusals a client branches on: the cancelled turn already left the
+ * queue, and the Session holds its limit of pending turns.
+ */
+export const TURN_ERROR_CODES = ["turn_not_queued", "turn_queue_full"] as const;
+export type TurnErrorCode = (typeof TURN_ERROR_CODES)[number];
+
+export const turnCancelParametersSchema = makeEffectRuntimeSchema(
+  turnCancelParametersEffectSchema,
+);
+export type TurnCancelParameters = InferRuntimeSchema<
+  typeof turnCancelParametersSchema
+>;
+
+export const turnCancelResultSchema = makeEffectRuntimeSchema(
+  turnCancelResultEffectSchema,
+);
+export type TurnCancelResult = InferRuntimeSchema<
+  typeof turnCancelResultSchema
+>;
+
+export const turnQueueListParametersSchema = makeEffectRuntimeSchema(
+  turnQueueListParametersEffectSchema,
+);
+export type TurnQueueListParameters = InferRuntimeSchema<
+  typeof turnQueueListParametersSchema
+>;
+
+export const turnQueueListResultSchema = makeEffectRuntimeSchema(
+  turnQueueListResultEffectSchema,
+);
+export type TurnQueueListResult = InferRuntimeSchema<
+  typeof turnQueueListResultSchema
+>;
 
 export const turnSchema = makeEffectRuntimeSchema(turnEffectSchema);
 export type Turn = InferRuntimeSchema<typeof turnSchema>;
@@ -64,4 +103,9 @@ export const turnShowResultSchema = makeEffectRuntimeSchema(
 export type TurnShowResult = InferRuntimeSchema<typeof turnShowResultSchema>;
 
 export type TurnResult =
-  TurnInterruptResult | TurnSendResult | TurnShowResult | TurnWaitResult;
+  | TurnCancelResult
+  | TurnInterruptResult
+  | TurnQueueListResult
+  | TurnSendResult
+  | TurnShowResult
+  | TurnWaitResult;

@@ -191,11 +191,32 @@ export const SESSION_TREE: TreeFragment = {
       "session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--command-id <id>]",
       1,
       "turn.send",
-      "Send a turn to a Session from standard input.",
+      "Send a turn from stdin; it queues behind the running turn.",
       {
         example:
           "printf %s 'Explain the build' | maia --json session turn send --session session_1 --prompt-stdin --expected-revision 2 --command-id send-1",
         run: [turn, "runTurnSend"],
+      },
+    ],
+    [
+      "session turn queue <session-id>",
+      1,
+      "turn.queue.list",
+      "List the running turn and the queued turns in dispatch order.",
+      {
+        example: "maia --json session turn queue session_1",
+        run: [turn, "runTurnQueue"],
+      },
+    ],
+    [
+      "session turn cancel <turn-id> --expected-turn-revision <revision> [--command-id <id>]",
+      1,
+      "turn.cancel",
+      "Cancel a queued turn at the turn's own revision.",
+      {
+        example:
+          "maia --json session turn cancel turn_2 --expected-turn-revision 1 --command-id cancel-turn-2",
+        run: [turn, "runTurnCancel"],
       },
     ],
     [

@@ -57,12 +57,14 @@ const noPersistedCommand: TurnDatabase["findCommand"] = () =>
 
 const makeDatabase = (overrides: Partial<TurnDatabase> = {}): TurnDatabase => ({
   acknowledgeTurnInterrupt: unexpectedInterrupt,
+  cancelTurn: unexpectedInterrupt,
   claimPreparedTurnInterrupt: unexpectedInterrupt,
   fenceTurnInterruptUnknown: unexpectedInterrupt,
   findCommand: noPersistedCommand,
   prepareTurnInterrupt: unexpectedInterrupt,
   readSessionIdentity: readPiSessionIdentity,
   readTurnInterrupt: unexpectedInterrupt,
+  readTurnQueue: unexpectedInterrupt,
   sendTurn: unexpectedInterrupt,
   settleTurnInterrupt: unexpectedInterrupt,
   showTurn: unexpectedInterrupt,
@@ -226,5 +228,59 @@ describe("turn request application", () => {
         ),
       ),
     ).resolves.toEqual(shown);
+  });
+
+  it("routes turn.cancel and turn.queue.list to the database", async () => {
+    const seen: unknown[] = [];
+    const database = makeDatabase({
+      cancelTurn: (input) =>
+        Effect.sync(() => {
+          seen.push(input.parameters);
+          return {
+            delivery: "new",
+            method: "turn.cancel",
+            receipt: { ...result.receipt, method: "turn.cancel" },
+            turn: {
+              ...result.turn,
+              failureReason: "turn_rejected",
+              state: "failed",
+            },
+          } as const;
+        }),
+      readTurnQueue: (sessionId) =>
+        Effect.sync(() => {
+          seen.push(sessionId);
+          return {
+            method: "turn.queue.list",
+            queue: [],
+            sessionId,
+          } as const;
+        }),
+    });
+    const cancelParameters = {
+      commandId: "command_turn_cancel",
+      expectedRevision: "1",
+      turnId: result.turn.id,
+    };
+
+    const cancelled = await Effect.runPromise(
+      executeTurnRequest(
+        { database },
+        { method: "turn.cancel", parameters: cancelParameters },
+      ),
+    );
+    const listed = await Effect.runPromise(
+      executeTurnRequest(
+        { database },
+        {
+          method: "turn.queue.list",
+          parameters: { sessionId: result.turn.sessionId },
+        },
+      ),
+    );
+
+    expect(cancelled).toMatchObject({ method: "turn.cancel" });
+    expect(listed).toMatchObject({ method: "turn.queue.list", queue: [] });
+    expect(seen).toEqual([cancelParameters, result.turn.sessionId]);
   });
 });

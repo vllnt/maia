@@ -1,16 +1,17 @@
 import type {
   FailureDetail,
   TurnInterruptResult,
+  TurnQueueListResult,
   TurnShowResult,
   TurnTokenUsage,
   TurnWaitResult,
 } from "@maiaos/sdk";
 
-import { block } from "../../command-line/index.js";
+import { block, cell } from "../../command-line/index.js";
 import { formatFailure } from "../output/index.js";
 
 export type CliTurnMutation = {
-  readonly command: "turn.interrupt" | "turn.send";
+  readonly command: "turn.cancel" | "turn.interrupt" | "turn.send";
   readonly result: {
     readonly delivery: TurnInterruptResult["delivery"];
     readonly receipt: TurnInterruptResult["receipt"];
@@ -48,10 +49,30 @@ export type CliTurnWait = {
   readonly result: TurnWaitResult;
 };
 
+export type CliTurnQueue = {
+  readonly command: "turn.queue.list";
+  readonly result: TurnQueueListResult;
+};
+
 const tab = (values: readonly unknown[]): string => values.join("\t");
 
 export const formatTurnMutation = ({ result }: CliTurnMutation): string =>
   `${result.turnId}\t${result.state}\t${result.revision}\n`;
+
+/** The running turn first, then each queued turn in dispatch order with its position. */
+export const formatTurnQueue = ({ result }: CliTurnQueue): string => {
+  const { activeTurn, queue } = result;
+  const active =
+    activeTurn === undefined
+      ? ""
+      : `${tab([activeTurn.state, activeTurn.id, activeTurn.revision])}\n`;
+  return `${active}${queue
+    .map(
+      (entry) =>
+        `${tab(["queued", entry.position, entry.id, entry.revision, cell(entry.inputPreview.replaceAll(/\s+/gu, " "))])}\n`,
+    )
+    .join("")}`;
+};
 
 /** Token counts a turn reported, and its model calls when the runtime counted them. */
 const formatUsage = (usage: TurnTokenUsage | undefined): string =>

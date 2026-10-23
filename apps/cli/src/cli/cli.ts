@@ -724,7 +724,14 @@ const makeDefaultCliDependencies = (
   ),
   ...lazyDependencies(loadTurn, (module, node) => module.makeTurnClient(node), {
     ...binding,
-    names: ["interruptTurn", "sendTurn", "showTurn", "waitTurns"],
+    names: [
+      "cancelTurn",
+      "interruptTurn",
+      "listTurnQueue",
+      "sendTurn",
+      "showTurn",
+      "waitTurns",
+    ],
   }),
   ...lazyDependencies(
     loadContext,

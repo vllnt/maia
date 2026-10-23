@@ -50,7 +50,9 @@ import {
   sessionShowParametersSchema,
   sessionStartParametersSchema,
   sessionStopParametersSchema,
+  turnCancelParametersSchema,
   turnInterruptParametersSchema,
+  turnQueueListParametersSchema,
   turnSendParametersSchema,
   turnShowParametersSchema,
   turnWaitParametersSchema,
@@ -395,9 +397,21 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     ),
   ],
   [
+    "turn.cancel",
+    validated(turnCancelParametersSchema, (client, parameters, options) =>
+      client.cancelTurn(parameters, options),
+    ),
+  ],
+  [
     "turn.interrupt",
     validated(turnInterruptParametersSchema, (client, parameters, options) =>
       client.interruptTurn(parameters, options),
+    ),
+  ],
+  [
+    "turn.queue.list",
+    validated(turnQueueListParametersSchema, (client, parameters, options) =>
+      client.listTurnQueue(parameters, options),
     ),
   ],
   [

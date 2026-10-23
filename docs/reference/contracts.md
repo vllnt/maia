@@ -646,6 +646,32 @@ feature (`packages/protocol/src/team-workspace`), specified in
   altered name or preview ID fails with `bootstrap_binding_mismatch`. The
   mapping from the profile bearer to the created owner is **Planned**.
 
+### Turn queue operations
+
+**Source candidate (S26).** `turn.send` keeps its operation ID and schema: it
+queues. Two operations join the `session` feature (schemas in
+`packages/protocol/src/turn/contract.ts`):
+
+| Operation         | Risk       | Confirmation | Receipt  | SDK method      | MCP tool          |
+| ----------------- | ---------- | ------------ | -------- | --------------- | ----------------- |
+| `turn.queue.list` | read       | none         | none     | `listTurnQueue` | `turn_queue_list` |
+| `turn.cancel`     | reversible | none         | required | `cancelTurn`    | `turn_cancel`     |
+
+- A Session holds at most `MAX_SESSION_PENDING_TURNS` (8) pending turns, the
+  running one included. Queued turns dispatch in send order, each once;
+  recovery and all seven handoffs complete within a 100 ms test-clock budget,
+  and a Node restart keeps them queued.
+- `turn.queue.list` returns `activeTurn` (the dispatching or running turn) and
+  `queue` in dispatch order, each entry with `position`, its own `revision` and
+  an `inputPreview` of at most 160 UTF-8 bytes.
+- `turn.cancel` takes the queued turn's own `revision`, not the Session's, and
+  records its own receipt. The cancelled turn reads `failed` with reason
+  `turn_rejected`, the state an interrupt of a queued turn already produces.
+- Typed errors: `turn_queue_full` (429, not retryable) and `turn_not_queued`
+  (409: the turn already left the queue). Both queue and mutate nothing.
+- Steer is **Planned** (S26b, [D-144](../decisions.md#d-144)); `turn.send` has
+  no `mode`.
+
 ### Scheduled Session operations
 
 **Source candidate** (S30). Eight release-disabled operations

@@ -3,10 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { Cause, Effect } from "effect";
+import { Cause, Deferred, Effect, Fiber, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
+import {
+  makeConversationRuntimeService,
+  type SessionConversation,
+} from "../../harness/conversation/index.js";
+import type {
+  PiManagedRuntimeService,
+  PiManagedSessionActivationInput,
+} from "../../harness/pi-managed/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
@@ -858,6 +866,149 @@ describe("session activation application recovery", () => {
     }
     expect(scheduled).toEqual([expect.any(String)]);
   });
+});
+
+const sendTurns = (
+  target: NodeDatabaseResource,
+  sessionId: string,
+  count: number,
+) =>
+  Effect.forEach(
+    Array.from({ length: count }, (_, index) => index),
+    (index) => {
+      const parameters = {
+        commandId: `command_handoff_${String(index)}`,
+        expectedRevision: String(3 + index),
+        input: { text: `Prompt ${String(index)}`, type: "text" as const },
+        sessionId,
+      };
+      return target
+        .sendTurn({
+          actorId,
+          parameters,
+          requestDigest: turnSendRequestDigest(parameters),
+        })
+        .pipe(Effect.map(({ turn }) => turn.id));
+    },
+  );
+
+/** Bounds a hung handoff in real time; the handoff itself runs on the test clock. */
+const HANDOFF_HANG_GUARD_MS = 30_000;
+/** The queue's handoff budget: from recovery through every completion. */
+const HANDOFF_BUDGET = "100 millis";
+
+describe("session activation turn handoff across a restart", () => {
+  it(
+    "hands 7 queued turns to the resumed runtime once each, in send order, with no clock wait past 100 ms",
+    { timeout: HANDOFF_HANG_GUARD_MS },
+    async () => {
+      if (database === undefined || paths === undefined)
+        throw new Error("setup");
+      const activePaths = paths;
+      const workspaceId = await registerWorkspace(database);
+      const { sessionId } = await createReadySession(
+        database,
+        workspaceId,
+        "handoff",
+      );
+      const [running = "", ...queued] = await Effect.runPromise(
+        sendTurns(database, sessionId, 8),
+      );
+      await Effect.runPromise(database.claimNextQueuedTurn(sessionId));
+      await Effect.runPromise(
+        database.markTurnRunning({
+          runtimeTurnId: "runtime_turn_before_restart",
+          turnId: running,
+        }),
+      );
+
+      await Effect.runPromise(database.release);
+      const reopened = await Effect.runPromise(
+        nodeDatabaseInternals.acquireAtVersion(
+          activePaths,
+          nodeDatabaseInternals.latestSchemaVersion,
+        ),
+      );
+      database = reopened;
+
+      const events: string[] = [];
+      const lastCompleted = await Effect.runPromise(Deferred.make<true>());
+      const instrumented: NodeDatabaseResource = {
+        ...reopened,
+        completeTurn: (input) =>
+          reopened.completeTurn(input).pipe(
+            Effect.tap(() => {
+              events.push(`completed:${input.turnId}`);
+              return input.turnId === queued.at(-1)
+                ? Deferred.succeed(lastCompleted, true)
+                : Effect.void;
+            }),
+          ),
+      };
+      const conversation: SessionConversation = {
+        binding: {
+          runtimeSessionId: "runtime_session_handoff",
+          runtimeThreadId: "runtime_thread_handoff",
+        },
+        failure: Effect.never,
+        prompt: ({ requestId, turnId }) =>
+          Effect.sync(() => {
+            events.push(`dispatched:${turnId}`);
+          }).pipe(
+            Effect.as({
+              requestId,
+              settled: Effect.succeed({ responseText: "done" }),
+            }),
+          ),
+      };
+
+      const handoff = Effect.scoped(
+        Effect.gen(function* () {
+          const pi =
+            yield* makeConversationRuntimeService<PiManagedSessionActivationInput>(
+              {
+                executableVersion: "0.0.0-test",
+                openConversation: () => Effect.succeed(conversation),
+                runtimeName: "handoff_test",
+              },
+              { requestIdFor: (turnId) => `handoff.${turnId}` },
+            );
+          yield* reconcileSessionActivations({
+            database: instrumented,
+            inspector: healthyInspector,
+            pi,
+            runtime: runtime(activePaths),
+          });
+          const settled = yield* Deferred.await(lastCompleted).pipe(
+            Effect.timeoutOption(HANDOFF_BUDGET),
+            Effect.forkChild,
+          );
+          yield* TestClock.adjust(HANDOFF_BUDGET);
+          return yield* Fiber.join(settled);
+        }),
+      );
+      const handedOff = await Effect.runPromise(
+        handoff.pipe(Effect.provide(TestClock.layer())),
+      );
+
+      const states = await Effect.runPromise(
+        Effect.forEach([running, ...queued], (turnId) =>
+          reopened.showTurn(turnId).pipe(Effect.map(({ turn }) => turn.state)),
+        ),
+      );
+      expect(Option.isSome(handedOff)).toBe(true);
+      expect(events).toEqual(
+        queued.flatMap((turnId) => [
+          `dispatched:${turnId}`,
+          `completed:${turnId}`,
+        ]),
+      );
+      expect(states).toEqual([
+        "outcome-unknown",
+        ...queued.map(() => "completed"),
+      ]);
+    },
+  );
 });
 
 describe("session activation runtime interrupt routing", () => {

@@ -1,15 +1,29 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  localNodeRequestPayloadSchema,
+  localNodeSuccessResultSchema,
+} from "../local-node/index.js";
 import { sessionEventSchema } from "../session/index.js";
 
 import {
+  TURN_ERROR_CODES,
+  turnCancelParametersSchema,
+  turnCancelResultSchema,
   turnInterruptParametersSchema,
   turnInterruptResultSchema,
+  turnQueueListParametersSchema,
+  turnQueueListResultSchema,
   turnSchema,
   turnSendParametersSchema,
+  turnSendResultSchema,
   turnTokenUsageSchema,
 } from "./contract.js";
-import { MAX_TURN_INPUT_BYTES, MAX_TURN_RESPONSE_BYTES } from "./policy.js";
+import {
+  MAX_SESSION_PENDING_TURNS,
+  MAX_TURN_INPUT_BYTES,
+  MAX_TURN_RESPONSE_BYTES,
+} from "./policy.js";
 
 const queuedTurn = {
   createdAt: "2026-08-10T08:00:00.000Z",
@@ -331,5 +345,201 @@ describe("turn.interrupt protocol", () => {
         receipt: interruptReceipt,
       }).success,
     ).toBe(false);
+  });
+});
+
+const send = {
+  commandId: "command_01",
+  expectedRevision: "3",
+  input: { text: "Next, run the tests.", type: "text" },
+  sessionId: "session_01",
+} as const;
+
+const turn = {
+  createdAt: "2026-10-23T08:00:00.000Z",
+  id: "turn_01",
+  input: send.input,
+  revision: "1",
+  schemaVersion: 1,
+  sessionId: "session_01",
+  sessionRevision: "4",
+  state: "queued",
+  updatedAt: "2026-10-23T08:00:00.000Z",
+} as const;
+
+const receipt = {
+  actorId: "actor_local_user",
+  aggregateRevision: "4",
+  commandId: "command_01",
+  createdAt: "2026-10-23T08:00:00.000Z",
+  eventCursor: "8",
+  method: "turn.send",
+  receiptId: "receipt_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "turn_01", type: "turn" },
+  updatedAt: "2026-10-23T08:00:00.000Z",
+} as const;
+
+describe("turn.send", () => {
+  it("only queues: mode and expectedTurnId are not part of the contract", () => {
+    const result = {
+      delivery: "new",
+      method: "turn.send",
+      receipt,
+      turn,
+    } as const;
+    expect(turnSendParametersSchema.safeParse(send).success).toBe(true);
+    expect(
+      turnSendParametersSchema.safeParse({
+        ...send,
+        expectedTurnId: "turn_00",
+        mode: "steer",
+      }).success,
+    ).toBe(false);
+    expect(turnSendResultSchema.safeParse(result).success).toBe(true);
+    expect(
+      turnSendResultSchema.safeParse({ ...result, mode: "steer" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("turn.queue.list", () => {
+  const entry = {
+    createdAt: turn.createdAt,
+    id: "turn_02",
+    inputPreview: "Next, run the tests.",
+    position: 1,
+    revision: "1",
+  } as const;
+  const result = {
+    activeTurn: { id: "turn_01", revision: "3", state: "running" },
+    method: "turn.queue.list",
+    queue: [entry],
+    sessionId: "session_01",
+  } as const;
+
+  it("names the running turn and the turns waiting behind it", () => {
+    expect(
+      turnQueueListParametersSchema.safeParse({ sessionId: "session_01" })
+        .success,
+    ).toBe(true);
+    expect(turnQueueListResultSchema.safeParse(result).success).toBe(true);
+    const { activeTurn: _activeTurn, ...idle } = result;
+    expect(turnQueueListResultSchema.safeParse(idle).success).toBe(true);
+  });
+
+  it("stays strict and bounded to the Session's pending-turn cap", () => {
+    expect(MAX_SESSION_PENDING_TURNS).toBe(8);
+    expect(
+      turnQueueListResultSchema.safeParse({
+        ...result,
+        queue: Array.from(
+          { length: MAX_SESSION_PENDING_TURNS },
+          (_, index) => ({
+            ...entry,
+            id: `turn_${String(index + 10)}`,
+            position: index + 1,
+          }),
+        ),
+      }).success,
+    ).toBe(true);
+    expect(
+      turnQueueListResultSchema.safeParse({
+        ...result,
+        queue: Array.from(
+          { length: MAX_SESSION_PENDING_TURNS + 1 },
+          (_, index) => ({
+            ...entry,
+            id: `turn_${String(index + 10)}`,
+            position: index + 1,
+          }),
+        ),
+      }).success,
+    ).toBe(false);
+    expect(
+      turnQueueListResultSchema.safeParse({
+        ...result,
+        queue: [{ ...entry, input: { text: "full text", type: "text" } }],
+      }).success,
+    ).toBe(false);
+    expect(
+      turnQueueListResultSchema.safeParse({
+        ...result,
+        activeTurn: { ...result.activeTurn, state: "queued" },
+      }).success,
+    ).toBe(false);
+    expect(
+      turnQueueListParametersSchema.safeParse({
+        extra: true,
+        sessionId: "session_01",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("turn.cancel", () => {
+  const parameters = {
+    commandId: "command_cancel_01",
+    expectedRevision: "1",
+    turnId: "turn_02",
+  } as const;
+
+  it("cancels one queued turn at its own revision", () => {
+    expect(turnCancelParametersSchema.safeParse(parameters).success).toBe(true);
+    expect(
+      turnCancelParametersSchema.safeParse({ ...parameters, all: true })
+        .success,
+    ).toBe(false);
+    expect(
+      turnCancelResultSchema.safeParse({
+        delivery: "new",
+        method: "turn.cancel",
+        receipt: { ...receipt, method: "turn.cancel" },
+        turn: {
+          ...turn,
+          failureReason: "turn_rejected",
+          id: "turn_02",
+          state: "failed",
+        },
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe("turn queue operations on the Node API", () => {
+  it("are request and result members of the local Node contract", () => {
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "turn.queue.list",
+        parameters: { sessionId: "session_01" },
+      }).success,
+    ).toBe(true);
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "turn.cancel",
+        parameters: {
+          commandId: "command_cancel_01",
+          expectedRevision: "1",
+          turnId: "turn_02",
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      localNodeSuccessResultSchema.safeParse({
+        method: "turn.queue.list",
+        queue: [],
+        sessionId: "session_01",
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe("turn error codes", () => {
+  it("name the two typed refusals a client branches on", () => {
+    expect([...TURN_ERROR_CODES].sort()).toEqual([
+      "turn_not_queued",
+      "turn_queue_full",
+    ]);
   });
 });

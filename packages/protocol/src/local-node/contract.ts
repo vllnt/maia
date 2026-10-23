@@ -333,7 +333,9 @@ import type {
   TerminalShowParameters,
 } from "../terminal/index.js";
 import type {
+  TurnCancelParameters,
   TurnInterruptParameters,
+  TurnQueueListParameters,
   TurnResult,
   TurnSendParameters,
   TurnShowParameters,
@@ -754,7 +756,9 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"terminal.session.restart", LiveTerminalRestartParameters>
   | LocalNodeRequest<"terminal.session.signal", LiveTerminalSignalParameters>
   | LocalNodeRequest<"terminal.show", TerminalShowParameters>
+  | LocalNodeRequest<"turn.cancel", TurnCancelParameters>
   | LocalNodeRequest<"turn.interrupt", TurnInterruptParameters>
+  | LocalNodeRequest<"turn.queue.list", TurnQueueListParameters>
   | LocalNodeRequest<"turn.send", TurnSendParameters>
   | LocalNodeRequest<"turn.show", TurnShowParameters>
   | LocalNodeRequest<"turn.wait", TurnWaitParameters>

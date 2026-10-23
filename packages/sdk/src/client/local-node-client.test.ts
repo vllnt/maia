@@ -819,3 +819,97 @@ void test("routes and validates all typed Pi RPC integration operations", async 
   assert.equal(status.items[0]?.authorizationAvailable, false);
   assert.equal(removed.outcome, "revoked");
 });
+
+void test("routes turn queue listing and cancel through the neutral client", async () => {
+  const sent: { readonly method: string; readonly parameters: unknown }[] = [];
+  const queuedTurn = {
+    createdAt: "2026-10-23T08:00:00.000Z",
+    id: "turn_02",
+    input: { text: "Then run the tests.", type: "text" },
+    revision: "1",
+    schemaVersion: 1,
+    sessionId: "session_01",
+    sessionRevision: "5",
+    state: "queued",
+    updatedAt: "2026-10-23T08:00:00.000Z",
+  } as const;
+  const receiptFor = (method: string) =>
+    ({
+      actorId: "actor_local_user",
+      aggregateRevision: "5",
+      commandId: "command_turn_02",
+      createdAt: "2026-10-23T08:00:00.000Z",
+      eventCursor: "9",
+      method,
+      receiptId: "receipt_turn_02",
+      schemaVersion: 1,
+      state: "succeeded",
+      target: { id: "turn_02", type: "turn" },
+      updatedAt: "2026-10-23T08:00:00.000Z",
+    }) as const;
+  const resultByMethod = new Map<string, unknown>([
+    [
+      "turn.cancel",
+      {
+        delivery: "new",
+        method: "turn.cancel",
+        receipt: receiptFor("turn.cancel"),
+        turn: {
+          ...queuedTurn,
+          failureReason: "turn_rejected",
+          revision: "2",
+          state: "failed",
+        },
+      },
+    ],
+    [
+      "turn.queue.list",
+      {
+        activeTurn: { id: "turn_01", revision: "3", state: "running" },
+        method: "turn.queue.list",
+        queue: [
+          {
+            createdAt: queuedTurn.createdAt,
+            id: queuedTurn.id,
+            inputPreview: "Then run the tests.",
+            position: 1,
+            revision: "1",
+          },
+        ],
+        sessionId: "session_01",
+      },
+    ],
+  ]);
+  const client = createLocalNodeClient({
+    request(envelope) {
+      const payload = envelope.payload as {
+        readonly method: string;
+        readonly parameters: unknown;
+      };
+      sent.push(payload);
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: `response_turn_queue_${String(sent.length)}`,
+        payload: { ok: true, result: resultByMethod.get(payload.method) },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+
+  const listed = await client.listTurnQueue(
+    { sessionId: "session_01" },
+    { messageId: "request_turn_queue_list" },
+  );
+  assert.equal(listed.activeTurn?.id, "turn_01");
+  assert.equal(listed.queue[0]?.position, 1);
+  const cancelled = await client.cancelTurn(
+    { commandId: "command_turn_02", expectedRevision: "1", turnId: "turn_02" },
+    { messageId: "request_turn_cancel" },
+  );
+  assert.equal(cancelled.turn.state, "failed");
+  assert.deepEqual(
+    sent.map(({ method }) => method),
+    ["turn.queue.list", "turn.cancel"],
+  );
+});

@@ -71,7 +71,9 @@ import type {
   TerminalListResult,
   TerminalReadResult,
   TerminalShowResult,
+  TurnCancelResult,
   TurnInterruptResult,
+  TurnQueueListResult,
   TurnSendResult,
   TurnShowResult,
   TurnWaitResult,
@@ -144,6 +146,7 @@ import type {
 } from "../session/index.js";
 import type { InteractionCliDependencies } from "../session/interaction/index.js";
 import type {
+  CancelTurnInput,
   InterruptTurnInput,
   SendTurnInput,
   WaitTurnsInput,
@@ -213,6 +216,9 @@ export type CliDependencies = Partial<
   readonly cancelRunQuestion: (
     input: Parameters<OrchestrationClient["cancelRunQuestion"]>[0],
   ) => CliNodeEffect<OrchestrationQuestionCancelResult>;
+  readonly cancelTurn?: (
+    input: CancelTurnInput,
+  ) => CliNodeEffect<TurnCancelResult>;
   readonly checkAttachedSessionInbox?: (
     input: Parameters<SessionClient["checkAttachedSessionInbox"]>[0],
   ) => CliNodeEffect<SessionInboxCheckResult>;
@@ -298,6 +304,9 @@ export type CliDependencies = Partial<
     readonly limit: number;
     readonly workspaceId: string;
   }) => CliNodeEffect<TerminalListResult>;
+  readonly listTurnQueue?: (
+    sessionId: string,
+  ) => CliNodeEffect<TurnQueueListResult>;
   readonly listWorkspaces: (input: {
     readonly afterCursor: string;
     readonly limit: number;

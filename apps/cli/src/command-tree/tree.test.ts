@@ -25,7 +25,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:3ac8469dc242f6e21c96ec1c03b90964ad76daff0dac56220b7780b598cf8ec1";
+  "sha256:e70e86458d894a5fcab84698d7cedf42c406482d03f57696e2498b5b1bf7c9c0";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -78,6 +78,7 @@ const LEAF_VERBS = new Set([
   "pause",
   "place",
   "plan",
+  "queue",
   "read",
   "reconcile",
   "record",

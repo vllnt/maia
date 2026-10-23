@@ -97,6 +97,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "terminal.session.resize",
   "terminal.session.restart",
   "terminal.session.signal",
+  "turn.cancel",
   "turn.interrupt",
   "turn.send",
   "voice.pi.relay",

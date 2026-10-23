@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import { MAX_TURN_RESPONSE_BYTES } from "@maiaos/protocol";
+import {
+  MAX_SESSION_PENDING_TURNS,
+  MAX_TURN_QUEUE_PREVIEW_BYTES,
+  MAX_TURN_RESPONSE_BYTES,
+} from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { NodeRuntimeError } from "../../../runtime/errors/index.js";
@@ -39,8 +43,12 @@ import {
   reconcileInFlightTurns,
 } from "./lifecycle.js";
 import { listManagedPiHistory, showTurn } from "./queries.js";
+import { cancelQueuedTurn, readTurnQueue } from "./queue.js";
 import { readTurn } from "./record.js";
-import { turnSendRequestDigest } from "./request-digest.js";
+import {
+  turnCancelRequestDigest,
+  turnSendRequestDigest,
+} from "./request-digest.js";
 import { sendTurn } from "./send.js";
 
 const actorId = "actor_local_user";
@@ -511,7 +519,7 @@ describe("durable session turns", () => {
         sessionId,
       }),
     ).toThrow(
-      expect.objectContaining({ code: "storage_conflict", retryable: true }),
+      expect.objectContaining({ code: "turn_queue_full", retryable: false }),
     );
 
     const active = claimNextQueuedTurn(
@@ -1007,5 +1015,162 @@ describe("durable session turns", () => {
     } catch (error) {
       expect(error).toMatchObject({ code: "storage_corrupt" });
     }
+  });
+});
+
+describe("turn queue and cancel storage", () => {
+  let database: DatabaseSync;
+  let sessionId: string;
+  let commands = 0;
+
+  beforeEach(() => {
+    database = makeSessionTestDatabase();
+    sessionId = makeReadySession(database);
+  });
+
+  afterEach(() => {
+    database.close();
+  });
+
+  const queueTurn = (text = "Next prompt") => {
+    commands += 1;
+    const parameters = {
+      commandId: `command_queue_${String(commands)}`,
+      expectedRevision: readSession(database, sessionId).revision,
+      input: { text, type: "text" },
+      sessionId,
+    } as const;
+    return sendTurn(
+      database,
+      { actorId, parameters, requestDigest: turnSendRequestDigest(parameters) },
+      "2026-08-10T08:00:04.000Z",
+    ).turn;
+  };
+
+  const runFirst = (runtimeTurnId = "runtime_turn_first") => {
+    const claimed = claimNextQueuedTurn(
+      database,
+      sessionId,
+      "2026-08-10T08:00:05.000Z",
+    );
+    if (claimed === undefined) throw new Error("no queued turn");
+    markTurnRunning(
+      database,
+      { runtimeTurnId, turnId: claimed.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    return claimed.id;
+  };
+
+  const cancel = (
+    turn: { id: string; revision: string },
+    commandId: string,
+  ) => {
+    const parameters = {
+      commandId,
+      expectedRevision: turn.revision,
+      turnId: turn.id,
+    } as const;
+    return cancelQueuedTurn(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: turnCancelRequestDigest(parameters),
+      },
+      "2026-08-10T08:00:07.000Z",
+    );
+  };
+
+  it("refuses a send past the cap with the typed turn_queue_full and queues nothing", () => {
+    Array.from({ length: MAX_SESSION_PENDING_TURNS }, (_, index) =>
+      queueTurn(`Prompt ${String(index)}`),
+    );
+    expect(() => queueTurn("One too many")).toThrow(
+      expect.objectContaining({ code: "turn_queue_full", retryable: false }),
+    );
+    expect(readTurnQueue(database, sessionId).queue).toHaveLength(
+      MAX_SESSION_PENDING_TURNS,
+    );
+  });
+
+  it("lists the running turn and the queued turns in send order with bounded previews", () => {
+    const first = queueTurn("First");
+    const second = queueTurn("Second");
+    const long = queueTurn("€".repeat(100));
+    expect(runFirst()).toBe(first.id);
+    const listed = readTurnQueue(database, sessionId);
+    expect(listed.activeTurn).toMatchObject({ id: first.id, state: "running" });
+    expect(listed.queue.map((entry) => [entry.id, entry.position])).toEqual([
+      [second.id, 1],
+      [long.id, 2],
+    ]);
+    expect(listed.queue[0]).toMatchObject({
+      createdAt: second.createdAt,
+      inputPreview: "Second",
+      revision: "1",
+    });
+    expect(
+      new TextEncoder().encode(listed.queue[1]?.inputPreview).byteLength,
+    ).toBeLessThanOrEqual(MAX_TURN_QUEUE_PREVIEW_BYTES);
+    expect(listed.queue[1]?.inputPreview).toBe("€".repeat(53));
+    expect(() => readTurnQueue(database, "session_missing")).toThrow(
+      expect.objectContaining({ code: "resource_not_found" }),
+    );
+  });
+
+  it("cancels a queued turn once, replays the same command and leaves the running turn alone", () => {
+    const running = queueTurn("Running");
+    const waiting = queueTurn("Waiting");
+    const behind = queueTurn("Behind");
+    runFirst();
+    const cancelled = cancel(waiting, "command_cancel_waiting");
+    expect(cancelled).toMatchObject({
+      delivery: "new",
+      method: "turn.cancel",
+      turn: { failureReason: "turn_rejected", id: waiting.id, state: "failed" },
+    });
+    const replayed = cancel(waiting, "command_cancel_waiting");
+    expect(replayed).toMatchObject({ delivery: "duplicate" });
+    expect(replayed.receipt.receiptId).toBe(cancelled.receipt.receiptId);
+    expect(
+      readTurnQueue(database, sessionId).queue.map((entry) => entry.id),
+    ).toEqual([behind.id]);
+    expect(showTurn(database, running.id).turn.state).toBe("running");
+    expect(() => cancel(waiting, "command_cancel_again")).toThrow(
+      expect.objectContaining({ code: "turn_not_queued" }),
+    );
+  });
+
+  it("refuses to cancel a turn that is dispatching, running or stale", () => {
+    const first = queueTurn("First");
+    const second = queueTurn("Second");
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    expect(() => cancel(first, "command_cancel_dispatching")).toThrow(
+      expect.objectContaining({ code: "turn_not_queued" }),
+    );
+    expect(() =>
+      cancel({ id: second.id, revision: "9" }, "command_cancel_stale"),
+    ).toThrow(
+      expect.objectContaining({ code: "storage_conflict", retryable: true }),
+    );
+    expect(showTurn(database, second.id).turn.state).toBe("queued");
+  });
+
+  it("keeps queued turns queued, in send order, when restart reconciliation fails the running turn", () => {
+    const running = queueTurn("Running");
+    const second = queueTurn("Second");
+    const third = queueTurn("Third");
+    runFirst();
+    expect(reconcileInFlightTurns(database, "2026-08-10T08:00:08.000Z")).toBe(
+      1,
+    );
+    expect(showTurn(database, running.id).turn.state).toBe("outcome-unknown");
+    expect(
+      readTurnQueue(database, sessionId).queue.map((entry) => entry.id),
+    ).toEqual([second.id, third.id]);
+    expect(
+      claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:09.000Z")?.id,
+    ).toBe(second.id);
   });
 });

@@ -412,7 +412,8 @@ and handoff.
 - **Open swarm slices:** S12 follow-ups, S13, S14 (RL2 and streams over the
   bridge), S15, S16, S17, S19 follow-up (one Run storage), S20, S24 for Pi
   and Maia agent ([swarm](#swarm-coordination-slices)).
-- **Source candidates to qualify:** S10, S11, S12d, S14, S18, S19, S22, S30,
+- **Source candidates to qualify:** S10, S11, S12d, S14, S18, S19, S22, S26,
+  S30,
   S44, S45, CLI1, DP1 and S46.
 
 ### Phase 1 — enterprise foundation
@@ -1260,29 +1261,33 @@ every row:
 - New dependencies are listed below as **needs owner approval**. None is
   installed now.
 
-| Wave                                   | Slices (parallel within a wave, in dependency order)                                                                                                                                           |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A: usable soon, on existing primitives | S26 queue and steer, S27 auto-resume, S28 Session control MCP, S29 agent Session tools, S30 scheduled Sessions, S23 Pi and Maia agent ([swarm table](#v1-external-brain-and-vendor-executors)) |
-| B: new executors                       | S31 ACP adapter, S32 ACP registry agents, S33 Cursor, S34 Othertool3 2, S35 Grok, S36 Antigravity                                                                                                |
-| C: cross-cutting                       | S37 fork, S38 model or provider switch, S39 native subagent lineage, S40 Session as context, S41 `delegate_task`, S42 worktree handoff and previews                                            |
-| Later                                  | S43 model gateway with an account pool (blocked on owner decisions)                                                                                                                            |
+| Wave                                   | Slices (parallel within a wave, in dependency order)                                                                                                                                             |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A: usable soon, on existing primitives | S26 queue, S26b steer, S27 auto-resume, S28 Session control MCP, S29 agent Session tools, S30 scheduled Sessions, S23 Pi and Maia agent ([swarm table](#v1-external-brain-and-vendor-executors)) |
+| B: new executors                       | S31 ACP adapter, S32 ACP registry agents, S33 Cursor, S34 Othertool3 2, S35 Grok, S36 Antigravity                                                                                                  |
+| C: cross-cutting                       | S37 fork, S38 model or provider switch, S39 native subagent lineage, S40 Session as context, S41 `delegate_task`, S42 worktree handoff and previews                                              |
+| Later                                  | S43 model gateway with an account pool (blocked on owner decisions)                                                                                                                              |
 
 Executor coverage: Codex (S3, S5) and Claude Code (S6, S5) are source
 candidates; Pi and Maia agent come with S23; Cursor with S33; Othertool3 2 with
 S34; Grok with S35; Antigravity with S36; other Agent Client Protocol agents
 with S31 and S32.
 
-- **S26.** Server-side turn queue and steering. The Node already keeps up to 8
-  pending turns per Session (`turn.queued`). Make the semantics explicit:
-  `turn.send` mode `queue` (the default; dispatch in send order after the
-  running turn settles) or `steer` (inject into the running turn through the
-  executor's native steer: Codex app-server `turn/steer` with `expectedTurnId`,
-  in codex-cli 0.160.0; Claude Code streaming input, unverified). An executor
-  without native steer refuses with `steer_unsupported`. Add `turn.queue.list`
-  and `turn.cancel` for a queued turn. SDK; CLI
-  `maia session turn send --steer`, `maia session turn queue`,
-  `maia session turn cancel`; MCP `turn_queue_list`, `turn_cancel`; client-core
-  queue state. Status: Next: wave A.
+- **S26.** Server-side turn queue. The Node already keeps up to 8 pending turns
+  per Session (`turn.queued`). `turn.send` dispatches in send order after the
+  running turn settles. Add `turn.queue.list` and `turn.cancel` for a queued
+  turn. SDK; CLI `maia session turn queue`, `maia session turn cancel`; MCP
+  `turn_queue_list`, `turn_cancel`; client-core queue state. Status: Source
+  candidate (23 Oct 2026). Client-core already carries `queuedTurns`; cancel
+  controls in the clients are deferred.
+- **S26b.** Turn steer, split from S26 ([D-144](./docs/decisions.md#d-144)).
+  Planned. `turn.send` mode `steer` injects into the running turn through the
+  executor's native steer. Codex steers through `turn/steer` with the required
+  `expectedTurnId` (codex-cli 0.163.0 generated JSON schema); Claude Code 2.1.309
+  refuses, because in a `stream-json` probe a mid-turn message joined the
+  running turn only at the next tool boundary, ran as a separate turn during
+  text generation, and carried no turn guard or acknowledgement; Pi waits for
+  S23.
 - **S27.** Auto-resume at limit reset. Today `turn.send` refuses while the
   Connection's `limitedUntil` lies ahead. Under a confirmed per-Project policy
   (off by default), a send to a limited Session queues instead (S26). At
@@ -1468,15 +1473,20 @@ with S31 and S32.
   `maia project goal list|show|set|done|abandon`; Desktop shows goals on the
   Project. Status: Planned (owner request, 22 Oct 2026).
 
-**S26 queue and steer.** Acceptance: with one turn running, 7 queued turns
-(today's cap of 8 pending counts the running turn) dispatch in send order, each
-exactly once, across a Node restart mid-queue; dispatch after the running
-turn settles has p95 under 100 ms locally; a steer whose `expectedTurnId` no
-longer runs fails with `turn_not_active` and queues nothing; an executor
-without native steer returns `steer_unsupported` and never queues silently; a send
-past the cap fails with a typed `turn_queue_full` error instead of today's
-generic retryable conflict; cancelling a turn
-that already started dispatching fails with a typed error.
+**S26 queue.** Acceptance: with one turn running, 7 queued turns (today's cap
+of 8 pending counts the running turn) dispatch in send order, each exactly
+once, across a Node restart mid-queue; recovery and all seven handoffs
+complete within a 100 ms test-clock budget; a send past the cap fails with a typed
+`turn_queue_full` error instead of today's generic retryable conflict;
+cancelling a turn that already started dispatching fails with a typed error.
+
+**S26b steer.** Acceptance: a steer is refused under an emergency hold; command
+ID, input digest and target are reserved durably before the executor is
+called, so a retry after a lost receipt never reaches the executor twice; the
+Codex acknowledgement is checked against `expectedTurnId`; a steer whose
+`expectedTurnId` no longer runs fails with `turn_not_active` and queues
+nothing; an executor without native steer returns `steer_unsupported` and
+never queues silently.
 
 **S27 auto-resume.** Acceptance, under a test clock: the limited Sessions of
 one Connection resume within 5 s after `limitedUntil`, and each queued turn

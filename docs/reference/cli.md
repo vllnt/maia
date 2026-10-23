@@ -683,6 +683,8 @@ live item stream (S12b).
 … session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--command-id <id>]
 … session turn show <turn-id> [--include-content]
 … session turn wait <turn-id>... [--any] [--timeout <duration>]
+… session turn queue <session-id>
+… session turn cancel <turn-id> --expected-turn-revision <revision> [--command-id <id>]
 … session turn interrupt <turn-id> --expected-session-revision <revision> [--command-id <id>]
 … session agent-permission set (--input-stdin --dry-run | --confirm-stdin)
 … mcp [--worker]
@@ -698,6 +700,15 @@ interrupt` included (as `--expected-session-revision`): `session show`
   returns it, and so does `session turn show` as `sessionRevision` for the
   Session's newest turn. A stale revision fails with exit 75, and the message
   names the current one.
+- A Session holds at most 8 pending turns, the running one included.
+  `session turn send` queues by default and dispatches in send order; the 9th
+  fails with `turn_queue_full` (exit 70, not retryable). `session turn queue`
+  lists the running turn and the queued ones in dispatch order; a queued entry
+  shows its position, revision and a one-line input preview. `session turn cancel` ends a queued
+  turn at the turn's own revision (from `queue`); a turn that already left the
+  queue fails with `turn_not_queued`, so use `session turn interrupt` for it.
+  A cancelled turn reads `failed` with reason `turn_rejected`.
+- Steering a running turn is **Planned** (S26b, [D-144](../decisions.md#d-144)).
 - Stop, resume and wait semantics are in
   [vendor executors](../maia-swarm/external-executors.md#stop-resume-and-wait).
   CLI specifics: `session start --wait` then polls until the Session runs or

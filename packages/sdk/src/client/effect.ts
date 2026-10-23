@@ -56,7 +56,9 @@ import {
   terminalListResultSchema,
   terminalReadResultSchema,
   terminalShowResultSchema,
+  turnCancelResultSchema,
   turnInterruptResultSchema,
+  turnQueueListResultSchema,
   turnSendResultSchema,
   turnShowResultSchema,
   turnWaitResultSchema,
@@ -737,6 +739,23 @@ const makeSessionQueryOperations = (
     ),
 });
 
+const makeTurnQueueOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "cancelTurn" | "listTurnQueue"> => ({
+  cancelTurn: (parameters, options) =>
+    request(
+      { method: "turn.cancel", parameters },
+      turnCancelResultSchema,
+      options,
+    ),
+  listTurnQueue: (parameters, options) =>
+    request(
+      { method: "turn.queue.list", parameters },
+      turnQueueListResultSchema,
+      options,
+    ),
+});
+
 const makeTurnOperations = (
   request: LocalNodeEffectRequester,
 ): Pick<
@@ -1082,6 +1101,7 @@ export const makeLocalNodeEffectClient = (
   ...makeTerminalReadOperation(request),
   ...makeTerminalWriteOperation(request),
   ...makeTurnOperations(request),
+  ...makeTurnQueueOperations(request),
   ...makeVoicePiRelayOperations(request, invalidVoicePiRelayResponse),
   ...makeVoiceManagedTurnOperations(request),
   ...makeCallOperation(request),
