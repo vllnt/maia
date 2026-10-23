@@ -4,7 +4,7 @@ import test from "node:test";
 import type { Connection } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import { type CliIo, makeCli } from "../index.js";
+import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 import {
   type ScriptedAnswer,
   scriptedConnection,
@@ -15,6 +15,7 @@ import {
 
 import { nameFromHost } from "./commands.js";
 import { remoteSignInScript } from "./connector.js";
+import { fakeSsh, registeredNode } from "./testing/fake-ssh.js";
 
 const at = "2026-10-02T12:00:00.000Z";
 const later = "2026-10-02T12:02:00.000Z";
@@ -127,22 +128,29 @@ const scriptedNode = (
   return { calls, connection: scriptedConnection(scriptedTransport(answer)) };
 };
 
-const runCli = (
-  argv: readonly string[],
-  node: ReturnType<typeof scriptedNode>,
-  io: Partial<CliIo> = {},
-) => {
-  const out: string[] = [];
-  const error: string[] = [];
-  const cli = makeCli(scriptedDependencies(scriptedConnector(node.connection)));
-  return Effect.runPromise(
-    cli(argv, "0.0.0-test", {
-      stderr: (text) => error.push(text),
-      stdout: (text) => out.push(text),
-      ...io,
-    }),
-  ).then((code) => ({ code, stderr: error.join(""), stdout: out.join("") }));
-};
+/** Runs the CLI against a scripted local Node, with `overrides` replacing default dependencies. */
+const runCliWith =
+  (overrides: Partial<CliDependencies>) =>
+  (
+    argv: readonly string[],
+    node: ReturnType<typeof scriptedNode>,
+    io: Partial<CliIo> = {},
+  ) => {
+    const out: string[] = [];
+    const error: string[] = [];
+    const cli = makeCli(
+      scriptedDependencies(scriptedConnector(node.connection), overrides),
+    );
+    return Effect.runPromise(
+      cli(argv, "0.0.0-test", {
+        stderr: (text) => error.push(text),
+        stdout: (text) => out.push(text),
+        ...io,
+      }),
+    ).then((code) => ({ code, stderr: error.join(""), stdout: out.join("") }));
+  };
+
+const runCli = runCliWith({});
 
 const ADD = [
   "node",
@@ -443,6 +451,115 @@ void test("text output keeps lines and replaces terminal controls a host printed
   assert.equal(result.code, 0);
   assert.equal(result.stdout.endsWith("\n"), true);
   assert.equal(result.stdout.includes("\u001B"), false);
+});
+
+const SECRET = "token=sk-live-SECRET123 /home/maia/.ssh/id_ed25519_private";
+
+/** A fleet of two over a fake ssh: `up` greets, ssh refuses `down` and prints why, with a secret beside it. */
+const fleet = () => {
+  const ssh = fakeSsh([
+    [
+      "ubuntu@down",
+      {
+        kind: "refuse",
+        stderr: `debug1: ${SECRET}\nssh: connect to host down port 22: Connection refused`,
+      },
+    ],
+    ["ubuntu@up", { kind: "ready", version: "0.1.0-nightly.20261023.1" }],
+  ]);
+  const node = scriptedNode([
+    [
+      "node.remote.list",
+      [
+        {
+          method: "node.remote.list",
+          nodes: [registeredNode("up"), registeredNode("down")],
+        },
+      ],
+    ],
+  ]);
+  return {
+    run: (argv: readonly string[]) =>
+      runCliWith({ sshLayer: ssh.layer })(argv, node),
+  };
+};
+
+void test("node list --json reports each Node's health and load beside a host that failed", async () => {
+  const result = await fleet().run(["--json", "node", "list"]);
+  assert.equal(result.code, 0);
+  const output = JSON.parse(result.stdout) as {
+    readonly result: {
+      readonly result: {
+        readonly nodes: readonly {
+          readonly name: string;
+          readonly reachability: {
+            readonly latencyMs?: number;
+            readonly reason?: string;
+            readonly state: string;
+          };
+        }[];
+      };
+    };
+  };
+  const [up, down] = output.result.result.nodes;
+  assert.equal(up?.name, "up");
+  assert.deepEqual(
+    { ...up?.reachability, latencyMs: typeof up?.reachability.latencyMs },
+    {
+      latencyMs: "number",
+      lifecycle: "ready",
+      pid: 4242,
+      pressure: "healthy",
+      state: "reachable",
+      trees: { capacity: 128, used: 0 },
+      version: "0.1.0-nightly.20261023.1",
+    },
+  );
+  assert.equal(down?.reachability.state, "unreachable");
+  assert.match(
+    down?.reachability.reason ?? "",
+    /The host refused the connection\./u,
+  );
+  assert.equal(
+    /SECRET123|\/home\/maia|token=|debug1/u.test(result.stdout),
+    false,
+  );
+});
+
+void test("node list text lines up health, load and the reason a host failed", async () => {
+  const result = await fleet().run(["node", "list"]);
+  assert.equal(result.code, 0);
+  const [header, up, down] = result.stdout
+    .trimEnd()
+    .split("\n")
+    .map((line) => line.split(/ {2,}/u));
+  assert.deepEqual(header, [
+    "NODE",
+    "HOST",
+    "STATE",
+    "VERSION",
+    "HEALTH",
+    "TREES",
+    "REACHABLE",
+  ]);
+  assert.deepEqual(up?.slice(0, 6), [
+    "up",
+    "ubuntu@up",
+    "ready",
+    "0.1.0-nightly.20261023.1",
+    "ready healthy",
+    "0/128",
+  ]);
+  assert.match(up?.[6] ?? "", /^reachable pid 4242 \d+ ms$/u);
+  assert.deepEqual(down?.slice(4, 6), ["-", "-"]);
+  assert.match(
+    down?.[6] ?? "",
+    /^unreachable: .*The host refused the connection\./u,
+  );
+  assert.equal(
+    /SECRET123|\/home\/maia|token=|debug1/u.test(result.stdout),
+    false,
+  );
 });
 
 void test("--node signs in only that Node's accounts and runs no attached operation here", async () => {

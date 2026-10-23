@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { TestClock } from "effect/testing";
+
+import { NODE_STATUS } from "../testing/node-status.js";
+
+import { withReachability } from "./reachability.js";
+import { fakeSsh, registeredNode } from "./testing/fake-ssh.js";
+
+const VERSION = "0.1.0-nightly.20261023.1";
+
+/** Runs the fan-out on a test clock, advancing it one second at a time past every deadline. */
+const observe = (
+  nodes: Parameters<typeof withReachability>[0],
+  ssh: ReturnType<typeof fakeSsh>,
+  seconds = 0,
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(withReachability(nodes, ssh.layer));
+      yield* Effect.forEach(
+        Array.from({ length: seconds }),
+        () => TestClock.adjust("1 second"),
+        { discard: true },
+      );
+      return yield* Fiber.join(fiber);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+const STRICT_OPTIONS = [
+  "BatchMode=yes",
+  "ConnectTimeout=15",
+  "StrictHostKeyChecking=yes",
+  "ForwardAgent=no",
+  "ForwardX11=no",
+  "-T",
+];
+
+void test("a host is reached with one strict, fixed ssh command and reports what its Node greeted with", async () => {
+  const ssh = fakeSsh([["ubuntu@a", { kind: "ready", version: VERSION }]]);
+  const [observed] = await observe([registeredNode("a")], ssh);
+  assert.deepEqual(observed?.reachability, {
+    latencyMs: 0,
+    lifecycle: "ready",
+    pid: NODE_STATUS.pid,
+    pressure: "healthy",
+    state: "reachable",
+    trees: { capacity: 128, used: 0 },
+    version: VERSION,
+  });
+  assert.equal(ssh.spawned.length, 1);
+  const [spawn] = ssh.spawned;
+  assert.equal(spawn?.command, "ssh");
+  assert.equal(spawn?.host, "ubuntu@a");
+  assert.equal(spawn?.script, "exec '/home/u/.maia/profiles/default/bridge'");
+  const options = spawn?.args.slice(0, spawn.args.indexOf("--")) ?? [];
+  assert.deepEqual(
+    STRICT_OPTIONS.filter((option) => !options.includes(option)),
+    [],
+  );
+  assert.equal(
+    spawn?.args.some(
+      (word) => word.includes("MAIA_") || word.includes("token"),
+    ),
+    false,
+  );
+});
+
+void test("one refusing host and one silent host do not hide the others, and each has its own verdict", async () => {
+  const ssh = fakeSsh([
+    ["ubuntu@old", { kind: "ready", version: "0.1.0-nightly.20261001.1" }],
+    ["ubuntu@quiet", { kind: "silent" }],
+    [
+      "ubuntu@refused",
+      { kind: "refuse", stderr: "Host key verification failed." },
+    ],
+    ["ubuntu@up", { kind: "ready", version: VERSION }],
+  ]);
+  const observed = await observe(
+    [
+      registeredNode("up"),
+      registeredNode("refused"),
+      registeredNode("quiet"),
+      registeredNode("installing", { state: "installing" }),
+      registeredNode("old"),
+    ],
+    ssh,
+    13,
+  );
+  assert.deepEqual(
+    observed.map((node) => [node.name, node.reachability.state]),
+    [
+      ["up", "reachable"],
+      ["refused", "unreachable"],
+      ["quiet", "unknown"],
+      ["installing", "not_checked"],
+      ["old", "stale"],
+    ],
+  );
+  assert.match(
+    JSON.stringify(observed[1]?.reachability),
+    /The host key is not trusted\./u,
+  );
+  assert.match(JSON.stringify(observed[2]?.reachability), /no answer within/u);
+  assert.deepEqual(ssh.spawned.map((spawn) => spawn.host).toSorted(), [
+    "ubuntu@old",
+    "ubuntu@quiet",
+    "ubuntu@refused",
+    "ubuntu@up",
+  ]);
+});
+
+const SECRET = "token=sk-live-SECRET123 /home/maia/.ssh/id_ed25519_private";
+
+void test("what ssh printed never reaches the verdict, only a fixed reason for the failure it names", async () => {
+  const ssh = fakeSsh([
+    [
+      "ubuntu@known",
+      {
+        kind: "refuse",
+        stderr: `debug1: ${SECRET}\nHost key verification failed.`,
+      },
+    ],
+    [
+      "ubuntu@odd",
+      {
+        kind: "refuse",
+        stderr: `kex_exchange_identification: ${SECRET}`,
+      },
+    ],
+  ]);
+  const observed = await observe(
+    [registeredNode("known"), registeredNode("odd")],
+    ssh,
+  );
+  const output = JSON.stringify(observed.map((node) => node.reachability));
+  assert.equal(
+    /SECRET123|\/home\/maia|token=|kex_|debug1/u.test(output),
+    false,
+  );
+  assert.deepEqual(
+    observed.map((node) => node.reachability),
+    [
+      {
+        reason:
+          "The bridge closed before it greeted. The host key is not trusted.",
+        state: "unreachable",
+      },
+      {
+        reason:
+          "The bridge closed before it greeted. The connection failed; connect with ssh to see why.",
+        state: "unreachable",
+      },
+    ],
+  );
+});
+
+void test("a host-key warning is found after more than 512 characters of other output, even split across chunks", async () => {
+  const noise = "proxy: still connecting through the jump host\n".repeat(30);
+  const ssh = fakeSsh([
+    [
+      "ubuntu@whole",
+      { kind: "refuse", stderr: `Host key verification failed.\n${noise}` },
+    ],
+    [
+      "ubuntu@split",
+      {
+        kind: "refuse",
+        stderr: ["Host key verif", `ication failed.\n${noise}`],
+      },
+    ],
+  ]);
+  const observed = await observe(
+    [registeredNode("whole"), registeredNode("split")],
+    ssh,
+  );
+  assert.equal(noise.length > 512, true);
+  assert.deepEqual(
+    observed.map((node) => node.reachability),
+    Array.from({ length: 2 }, () => ({
+      reason:
+        "The bridge closed before it greeted. The host key is not trusted.",
+      state: "unreachable",
+    })),
+  );
+});
+
+void test("at most four hosts are checked at once, and every check cleans up its ssh", async () => {
+  const hosts = ["a", "b", "c", "d", "e", "f"];
+  const ssh = fakeSsh(
+    hosts.map((name) => [`ubuntu@${name}`, { kind: "silent" }]),
+  );
+  const observed = await observe(
+    hosts.map((name) => registeredNode(name)),
+    ssh,
+    40,
+  );
+  assert.equal(ssh.spawned.length, 6);
+  assert.equal(ssh.peak(), 4);
+  assert.equal(ssh.running(), 0);
+  assert.deepEqual(
+    observed.map((node) => [node.name, node.reachability.state]),
+    hosts.map((name) => [name, "unknown"]),
+  );
+});
+
+void test("a Node that greets as another profile is unreachable, never trusted", async () => {
+  const ssh = fakeSsh([
+    [
+      "ubuntu@a",
+      {
+        kind: "ready",
+        status: { ...NODE_STATUS, profile: "other" },
+        version: VERSION,
+      },
+    ],
+  ]);
+  const [observed] = await observe([registeredNode("a")], ssh);
+  assert.equal(observed?.reachability.state, "unreachable");
+});

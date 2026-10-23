@@ -168,7 +168,8 @@ shows the plan with the pinned executors and any change from the last
 install, asks for confirmation and waits until the Node is ready; the
 confirmation binds the plan digest, so a host or artifact that changed in
 between stops the install before any write. `node list` adds what the CLI
-observes now: `reachable` (pid and bridge latency), `stale` (another
+observes now: `reachable` (the Node's lifecycle, pressure and tree use, pid and
+bridge latency), `stale` (another
 release answers), `unknown` (no answer in 12 s), `unreachable` with the
 reason, or `not_checked`. `node remove` uninstalls and keeps the profile's
 state; `--purge` deletes it too and the confirmation says so. `--node`
@@ -184,10 +185,34 @@ maia-node remote rollback <ssh-host>
 maia-node remote uninstall <ssh-host> [--purge]
 ```
 
+Several servers share one CLI until MN1 enrolls remote Nodes
+([D-141](./decisions.md#d-141)): each runs its own loopback-only Node,
+`maia node list` reads all of them at once (a failing host never hides the
+others), and `maia --node <name> <command>` acts on exactly one. Verify and
+trust each host's key once with `ssh <host>` before the first install; Maia
+refuses an unknown or changed key and an install that meets one stops with that
+command.
+
 Each command takes `--root`, `--profile` and `--json`. SSH runs with your own
-configuration and keys, `BatchMode`, agent, X11 and port forwarding,
-tunnels, local commands and GSSAPI credential delegation off, and its own
-connection (never a shared `ControlMaster`). Every remote script
+configuration and keys, with `BatchMode` and strict host-key checking on (the
+destination's key is never trusted on first use, whatever `accept-new` or `no`
+your configuration says), agent, X11 and port forwarding, tunnels, local
+commands and GSSAPI credential delegation off, and its own connection (never a
+shared `ControlMaster`). These options bind that one connection only: a
+`ProxyJump` hop is another `ssh` that does not inherit them, and your
+`ProxyCommand`, `SendEnv`, `SetEnv` and `UserKnownHostsFile` still apply (a
+`UserKnownHostsFile` of `/dev/null` defeats trust-once). When `ssh` fails, Maia
+prints one fixed sentence (host key not trusted, refused, timed out, sign-in
+refused, unreachable) and never what `ssh` wrote; run `ssh <host>` to see why.
+A failed install step shows no raw command diagnostic from the host: a Maia
+script names why it refused by one ID from a fixed set and Maia words that
+reason. A Node that does not become ready names the command that shows its
+journal (`ssh <host> journalctl --user -u <unit> -n 50`); Maia never reads or
+relays that journal. Structured, validated facts (paths, host facts, protocol
+results) still appear in previews, output and job records, and the probe's
+free-text executor reasons are a known gap that a follow-up closes.
+`maia --node <name> login` is the other exception: it runs the vendor sign-in
+on your terminal and shows that `ssh` session's own output. Every remote script
 travels base64 behind one fixed `sh -c` bootstrap, so no host, path or value
 reaches the remote login shell as code; a script too large for one remote
 argument (120 KiB) fails locally before anything runs. Human output replaces

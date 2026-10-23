@@ -93,26 +93,46 @@ const reachabilityText = (reachability: Reachability): string =>
     ? `reachable pid ${String(reachability.pid)} ${String(reachability.latencyMs)} ms`
     : `${reachability.state}: ${reachability.reason}`;
 
+/** What a Node said about itself when it greeted; `-` for a host that did not. */
+const loadCells = (reachability: Reachability): readonly string[] =>
+  reachability.state === "reachable"
+    ? [
+        `${reachability.lifecycle} ${reachability.pressure}`,
+        `${String(reachability.trees.used)}/${String(reachability.trees.capacity)}`,
+      ]
+    : ["-", "-"];
+
+const LIST_HEADERS = [
+  "NODE",
+  "HOST",
+  "STATE",
+  "VERSION",
+  "HEALTH",
+  "TREES",
+  "REACHABLE",
+];
+
+const listRow = (
+  node: RemoteNodeRecord & { readonly reachability: Reachability },
+): string =>
+  [
+    node.name,
+    node.host,
+    node.state,
+    node.maiaVersion ?? "-",
+    ...loadCells(node.reachability),
+    reachabilityText(node.reachability),
+  ].join("\t");
+
 export const listText = (
   nodes: readonly (RemoteNodeRecord & {
     readonly reachability: Reachability;
   })[],
 ): string =>
   printable(
-    formatRows(
-      nodes,
-      (node) =>
-        [
-          node.name,
-          node.host,
-          node.state,
-          node.maiaVersion ?? "-",
-          reachabilityText(node.reachability),
-        ].join("\t"),
-      {
-        empty:
-          "No remote Nodes. Add one with: maia node install <host> --release <file> --node-runtime <file>",
-        headers: ["NODE", "HOST", "STATE", "VERSION", "REACHABLE"],
-      },
-    ),
+    formatRows(nodes, listRow, {
+      empty:
+        "No remote Nodes. Add one with: maia node install <host> --release <file> --node-runtime <file>",
+      headers: LIST_HEADERS,
+    }),
   );

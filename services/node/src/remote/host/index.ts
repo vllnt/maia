@@ -57,11 +57,12 @@ export {
 } from "./quote.js";
 export {
   type LockedStep,
+  refusalReason,
+  REMOTE_DIAGNOSTIC_PREFIX,
   REMOTE_REFUSAL_EXIT,
   renderActivateScript,
   renderBridgeScript,
   renderCommitScript,
-  renderJournalScript,
   renderLockScript,
   renderPackageUploadScript,
   renderPruneScript,

@@ -11,17 +11,22 @@ import {
 import {
   bridgeScript,
   type LocalNodeEffectClient,
+  NO_SSH_STDERR,
   type NodeApiEffectDiscoveryOptions,
   type NodeBridge,
   openNodeBridge,
+  readSshStderr,
   shellQuote,
   sshCommandArguments,
+  type SshFailure,
+  type SshStderrReader,
 } from "@maiaos/sdk/node/effect";
 import type * as Crypto from "effect/Crypto";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ChildProcess from "effect/process/ChildProcess";
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
@@ -33,7 +38,10 @@ import {
   newCliIdentifier,
 } from "../local-node/index.js";
 
-const spawner = NodeChildProcessSpawner.layer.pipe(
+/** What starts the `ssh` process: the real one, or a test's stand-in. */
+export type SshLayer = Layer.Layer<ChildProcessSpawner>;
+
+const spawner: SshLayer = NodeChildProcessSpawner.layer.pipe(
   Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
 );
 
@@ -74,8 +82,6 @@ export type RemoteBridge = {
   readonly version: string;
 };
 
-const STDERR_TAIL_BYTES = 512;
-
 /** `ssh` with the user's own configuration runs the profile's launcher. */
 const spawnBridge = (node: RemoteNodeRecord) =>
   ChildProcess.make(
@@ -87,28 +93,31 @@ const spawnBridge = (node: RemoteNodeRecord) =>
     { stderr: "pipe", stdin: "pipe", stdout: "pipe" },
   );
 
-/** Keeps the last bytes ssh printed, so a failure says why. */
-const keepStderrTail = (
+/** Classifies what ssh prints as it arrives, keeping the most specific failure; no report shows ssh's words. */
+const readStderr = (
   stderr: Stream.Stream<Uint8Array, unknown>,
-  tail: { text: string },
+  read: { reader: SshStderrReader },
 ) =>
   stderr.pipe(
     Stream.decodeText(),
     Stream.runForEach((chunk) =>
       Effect.sync(() => {
-        tail.text = `${tail.text}${chunk}`.slice(-STDERR_TAIL_BYTES);
+        read.reader = readSshStderr(read.reader, chunk);
       }),
     ),
     Effect.ignore,
     Effect.forkScoped,
   );
 
+/** Why the bridge failed: its own message, then a fixed sentence for the failure ssh printed. */
 const reasonOf = (
   error: { readonly message: string },
-  tail: string,
+  failure: SshFailure | undefined,
 ): string => {
-  const said = tail.trim().split("\n").at(-1) ?? "";
-  return said === "" ? `${error.message}.` : `${error.message}: ${said}`;
+  const failed = error.message.endsWith(".")
+    ? error.message
+    : `${error.message}.`;
+  return failure === undefined ? failed : `${failed} ${failure.message}`;
 };
 
 /** The bridge's Node, when it greets as the recorded profile. */
@@ -128,32 +137,33 @@ const asRecorded = (node: RemoteNodeRecord, bridge: NodeBridge) => {
 
 /**
  * Opens the SSH stdio bridge to a ready Node in `scope`: the bridge must
- * greet as the recorded profile. Anything else fails closed, with the last
- * line ssh printed; nothing falls back to the local Node.
+ * greet as the recorded profile. Anything else fails closed, with a fixed
+ * reason for the failure ssh printed; nothing falls back to the local Node.
  */
 export const openRemoteBridge = (
   node: RemoteNodeRecord,
   scope: Scope.Scope,
+  ssh: SshLayer = spawner,
 ): Effect.Effect<RemoteBridge, MaiaClientError> => {
   if (node.state !== "ready")
     return Effect.fail(
       unreachable(node.name, `it is ${node.state}, not ready.`),
     );
-  const tail = { text: "" };
+  const read = { reader: NO_SSH_STDERR };
   return Effect.gen(function* () {
     const handle = yield* spawnBridge(node);
-    yield* keepStderrTail(handle.stderr, tail);
+    yield* readStderr(handle.stderr, read);
     const bridge = yield* openNodeBridge(handle, {
       helloDeadline: BRIDGE_DEADLINE,
     });
     return yield* asRecorded(node, bridge);
   }).pipe(
-    Effect.provide(spawner),
+    Effect.provide(ssh),
     Effect.provideService(Scope.Scope, scope),
     Effect.mapError((error) =>
       error instanceof MaiaClientError
         ? error
-        : unreachable(node.name, reasonOf(error, tail.text)),
+        : unreachable(node.name, reasonOf(error, read.reader.failure)),
     ),
   );
 };
@@ -168,6 +178,7 @@ export const makeRemoteNodeConnector = (input: {
   readonly local?: CliNodeConnector;
   readonly name: string;
   readonly scope: Scope.Scope;
+  readonly ssh?: SshLayer;
 }): CliNodeConnector => {
   const local = input.local ?? connectLocalNode;
   const cache: { bridge?: RemoteBridge } = {};
@@ -176,7 +187,7 @@ export const makeRemoteNodeConnector = (input: {
       const cached = cache.bridge;
       if (cached !== undefined && !(yield* cached.closed)) return cached;
       const node = yield* readRemoteNode(local, options, input.name);
-      const bridge = yield* openRemoteBridge(node, input.scope);
+      const bridge = yield* openRemoteBridge(node, input.scope, input.ssh);
       cache.bridge = bridge;
       return bridge;
     });

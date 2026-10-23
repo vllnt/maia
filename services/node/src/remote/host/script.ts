@@ -38,6 +38,66 @@ import {
 /** Exit status of a remote script that refused to continue. */
 export const REMOTE_REFUSAL_EXIT = 65;
 
+/** Starts the standard-error line a Maia script writes to say why it refused. */
+export const REMOTE_DIAGNOSTIC_PREFIX = "maia-remote: ";
+
+/**
+ * Why a Maia script refuses: a closed set. The script prints an ID, and Maia
+ * words the report from this table, so no text from the host reaches a report
+ * or the job record.
+ */
+const REFUSALS = {
+  cliFailed: "The release's CLI launcher cannot run its CLI.",
+  lockHeld:
+    "Another install holds the install lock; remove it if no install is running.",
+  lockNotHeld: "This install no longer holds the install lock.",
+  manifestChanged:
+    "install.json changed since the probe; run the command again.",
+  releaseCorrupt:
+    "A file of the release is missing or does not match its SHA-256.",
+  releaseMismatch: "The release holds different SHA256SUMS than the plan.",
+  rootForeign: "The install root holds files a Maia install did not create.",
+  runtimeFailed: "The pinned runtime cannot run the bundle.",
+  symbolicLink:
+    "A path Maia manages is a symbolic link; Maia never follows one.",
+  systemdEnableFailed: "systemd could not enable the unit.",
+  systemdReloadFailed: "systemd could not reload its units.",
+  systemdRestartFailed: "systemd could not restart the unit.",
+  systemdUnavailable:
+    "The systemd user manager does not answer; nothing was removed.",
+  unitForeign: "The unit file has no Maia header.",
+  unitNotStopped: "The unit is not stopped; stop it before uninstalling.",
+  unitOtherRoot: "The unit file serves another Maia root.",
+  uploadCorrupt: "An uploaded file does not match its SHA-256.",
+  uploadMissing: "The release's staged upload is missing.",
+} as const;
+
+type RefusalId = keyof typeof REFUSALS;
+
+const isRefusalId = (id: string): id is RefusalId =>
+  Object.hasOwn(REFUSALS, id);
+
+/** The shell word that makes a script refuse with `id`. */
+const refuse = (id: RefusalId): string => `fail ${id}`;
+
+/**
+ * Maia's sentence for the refusal ID a script wrote. The script exits right
+ * after it refuses, so its own is the last prefixed line. The login shell, a
+ * proxy and every command it ran share standard error; text that is not a
+ * known ID is theirs and never reaches a report.
+ */
+export const refusalReason = (
+  exitCode: number,
+  stderr: string,
+): string | undefined => {
+  if (exitCode !== REMOTE_REFUSAL_EXIT) return undefined;
+  const id = stderr
+    .split("\n")
+    .findLast((line) => line.startsWith(REMOTE_DIAGNOSTIC_PREFIX))
+    ?.slice(REMOTE_DIAGNOSTIC_PREFIX.length);
+  return id !== undefined && isRefusalId(id) ? REFUSALS[id] : undefined;
+};
+
 /** Every script these steps run below `<root>` holds the caller's lock. */
 export type LockedStep = {
   readonly nonce: string;
@@ -60,8 +120,8 @@ const prologue = (root: string): readonly string[] => {
     "umask 077",
     "export LC_ALL=C",
     `root=${shellQuote(root)}`,
-    `fail() { printf 'maia-remote: %s\\n' "$*" >&2; exit ${String(REMOTE_REFUSAL_EXIT)}; }`,
-    `no_link() { for path; do [ ! -L "$path" ] || fail "$path is a symbolic link."; done; }`,
+    `fail() { printf '${REMOTE_DIAGNOSTIC_PREFIX}%s\\n' "$1" >&2; exit ${String(REMOTE_REFUSAL_EXIT)}; }`,
+    `no_link() { for path; do [ ! -L "$path" ] || ${refuse("symbolicLink")}; done; }`,
   ];
 };
 
@@ -74,7 +134,7 @@ const lockLines = (nonce: string): readonly string[] => {
   return [
     `lock="$root/${LOCK}"`,
     `nonce=${shellQuote(nonce)}`,
-    'holds_lock() { [ "$(cat "$lock/owner" 2>/dev/null)" = "$nonce" ] || fail "This install does not hold $lock."; }',
+    `holds_lock() { [ "$(cat "$lock/owner" 2>/dev/null)" = "$nonce" ] || ${refuse("lockNotHeld")}; }`,
   ];
 };
 
@@ -131,7 +191,7 @@ const expectManifest = (
   probed: string | undefined,
   seed: InstallManifest | undefined,
 ): readonly string[] => {
-  const changed = `fail "$root/install.json changed since the probe; run the command again."`;
+  const changed = refuse("manifestChanged");
   if (probed !== undefined) {
     return [
       'no_link "$root/install.json"',
@@ -161,11 +221,11 @@ export const renderLockScript = (
   [
     ...prologue(step.root),
     ...lockLines(step.nonce),
-    '[ ! -L "$root" ] || fail "$root is a symbolic link."',
-    'if [ -e "$root" ] && [ ! -f "$root/install.json" ] && [ -n "$(ls -A "$root" 2>/dev/null)" ]; then fail "$root holds files a Maia install did not create."; fi',
+    `[ ! -L "$root" ] || ${refuse("symbolicLink")}`,
+    `if [ -e "$root" ] && [ ! -f "$root/install.json" ] && [ -n "$(ls -A "$root" 2>/dev/null)" ]; then ${refuse("rootForeign")}; fi`,
     'mkdir -p "$root"',
     'chmod 700 "$root"',
-    'mkdir "$lock" 2>/dev/null || fail "Another install holds $lock; remove it if no install is running."',
+    `mkdir "$lock" 2>/dev/null || ${refuse("lockHeld")}`,
     `trap ${shellQuote(RELEASE_LOCK)} EXIT`,
     'printf %s "$nonce" > "$lock/owner"',
     ...expectManifest(step.probedManifest, step.seed),
@@ -211,7 +271,7 @@ export const renderUploadScript = (
     `mkdir -p ${staging}`,
     `rm -f ${target}.partial`,
     `cat > ${target}.partial`,
-    `if [ "$(sha256sum ${target}.partial | cut -d ' ' -f 1)" != ${shellQuote(step.file.sha256)} ]; then rm -f ${target}.partial; fail ${shellQuote(`The uploaded ${step.file.name} does not match its SHA-256.`)}; fi`,
+    `if [ "$(sha256sum ${target}.partial | cut -d ' ' -f 1)" != ${shellQuote(step.file.sha256)} ]; then rm -f ${target}.partial; ${refuse("uploadCorrupt")}; fi`,
     `chmod ${step.file.mode} ${target}.partial`,
     `mv -f ${target}.partial ${target}`,
   ].join("\n");
@@ -252,7 +312,7 @@ export const renderPackageUploadScript = (
     `mkdir -p ${target}`,
     `tar -xf - -C ${target} --no-same-owner`,
     ...hereDocument(
-      `(cd ${target} && sha256sum -c --quiet - >&2) << || fail "The uploaded @maiaos/agent package does not match its SHA-256 sums."`,
+      `(cd ${target} && sha256sum -c --quiet - >&2) << || ${refuse("uploadCorrupt")}`,
       checksumLines(step.agent.files),
     ),
   ].join("\n");
@@ -281,7 +341,7 @@ const placeStaging = (input: CommitInput): readonly string[] => {
   return [
     `if [ ! -d ${releaseDirectory(input.kind, input.id)} ]; then`,
     `no_link ${staging}`,
-    `[ -d ${staging} ] || fail ${shellQuote(`Nothing arrived for ${input.id}.`)}`,
+    `[ -d ${staging} ] || ${refuse("uploadMissing")}`,
     ...input.arrange,
     `rm -f ${staging}/${CHECKSUM_FILE}`,
     `printf '%s\\n' "$expected" > ${staging}/${CHECKSUM_FILE}`,
@@ -297,8 +357,8 @@ const verifyPlaced = (input: CommitInput): readonly string[] => {
   const final = releaseDirectory(input.kind, input.id);
   return [
     `no_link ${final} ${final}/${CHECKSUM_FILE}`,
-    `printf '%s\\n' "$expected" | cmp -s - ${final}/${CHECKSUM_FILE} || fail ${shellQuote(`${input.id} holds different SHA256SUMS than the plan.`)}`,
-    `(cd ${final} && sha256sum -c --quiet ${CHECKSUM_FILE} >&2) || fail ${shellQuote(`A file of ${input.id} does not match its SHA-256.`)}`,
+    `printf '%s\\n' "$expected" | cmp -s - ${final}/${CHECKSUM_FILE} || ${refuse("releaseMismatch")}`,
+    `(cd ${final} && sha256sum -c --quiet ${CHECKSUM_FILE} >&2) || ${refuse("releaseCorrupt")}`,
   ];
 };
 
@@ -381,10 +441,10 @@ export const renderCommitScript = (
       ...placeStaging(input),
       ...verifyPlaced(input),
     ]),
-    `version=$(${cleanEnvironment(`${runtime} ${shellQuote(`${release}/${BUNDLE_FILE}`)} --json version`)}) || fail "The pinned runtime cannot run the bundle."`,
+    `version=$(${cleanEnvironment(`${runtime} ${shellQuote(`${release}/${BUNDLE_FILE}`)} --json version`)}) || ${refuse("runtimeFailed")}`,
     `printf 'version=%s\\n' "$version"`,
     // The CLI as worker MCP starts it: through bin/maia, from a neutral cwd.
-    `cli=$(cd / && ${shellQuote(`${release}/${CLI_LAUNCHER}`)} --json version) || fail "The release's ${CLI_LAUNCHER} cannot run its CLI."`,
+    `cli=$(cd / && ${shellQuote(`${release}/${CLI_LAUNCHER}`)} --json version) || ${refuse("cliFailed")}`,
     `printf 'cli=%s\\n' "$cli"`,
   ].join("\n");
 };
@@ -405,7 +465,7 @@ const verifyInstalled = (release: InstalledRelease): readonly string[] =>
     releaseDirectory("runtime", release.runtime),
   ].map(
     (directory) =>
-      `{ [ -d ${directory} ] && [ ! -L ${directory} ] && (cd ${directory} && sha256sum -c --quiet ${CHECKSUM_FILE} >&2); } || fail ${shellQuote(`A file of ${release.id} is missing or changed.`)}`,
+      `{ [ -d ${directory} ] && [ ! -L ${directory} ] && (cd ${directory} && sha256sum -c --quiet ${CHECKSUM_FILE} >&2); } || ${refuse("releaseCorrupt")}`,
   );
 
 const writeLauncher = (service: ServiceDefinition): readonly string[] => [
@@ -422,9 +482,9 @@ const unitLocation = (service: ServiceLocation): readonly string[] => [
   `unit_dir=${shellQuote(service.unitPath.slice(0, service.unitPath.lastIndexOf("/")))}`,
   `unit=${shellQuote(service.unitName)}`,
   'unit_path="$unit_dir/$unit"',
-  'if [ -L "$unit_path" ]; then fail "$unit_path is a symbolic link."; fi',
-  `if [ -e "$unit_path" ] && ! head -n 1 "$unit_path" | grep -qxF ${shellQuote(MANAGED_HEADER)}; then fail "$unit_path has no Maia header."; fi`,
-  `if [ -e "$unit_path" ] && ! grep -qxF ${shellQuote(`WorkingDirectory=${service.workingDirectory}`)} "$unit_path"; then fail "$unit_path serves another Maia root."; fi`,
+  `if [ -L "$unit_path" ]; then ${refuse("symbolicLink")}; fi`,
+  `if [ -e "$unit_path" ] && ! head -n 1 "$unit_path" | grep -qxF ${shellQuote(MANAGED_HEADER)}; then ${refuse("unitForeign")}; fi`,
+  `if [ -e "$unit_path" ] && ! grep -qxF ${shellQuote(`WorkingDirectory=${service.workingDirectory}`)} "$unit_path"; then ${refuse("unitOtherRoot")}; fi`,
 ];
 
 /**
@@ -445,11 +505,13 @@ const writeUnit = (
   'if cmp -s "$unit_dir/.$unit.maia-new" "$unit_path"; then changed=0; rm -f "$unit_dir/.$unit.maia-new"; else changed=1; : > "$pending"; mv -f "$unit_dir/.$unit.maia-new" "$unit_path"; fi',
 ];
 
+const RELOAD_UNITS = `systemctl --user daemon-reload || ${refuse("systemdReloadFailed")}`;
+
 const START_SERVICE = [
   "holds_lock",
-  'if [ "$changed" = 1 ] || [ -e "$pending" ]; then systemctl --user daemon-reload; fi',
-  'systemctl --user is-enabled --quiet "$unit" 2>/dev/null || systemctl --user enable "$unit" 2>&1',
-  'if [ "$changed" = 1 ] || [ -e "$pending" ] || ! systemctl --user is-active --quiet "$unit"; then systemctl --user restart "$unit"; rm -f "$pending"; restarted=1; else restarted=0; fi',
+  `if [ "$changed" = 1 ] || [ -e "$pending" ]; then ${RELOAD_UNITS}; fi`,
+  `systemctl --user is-enabled --quiet "$unit" 2>/dev/null || systemctl --user enable "$unit" 2>&1 || ${refuse("systemdEnableFailed")}`,
+  `if [ "$changed" = 1 ] || [ -e "$pending" ] || ! systemctl --user is-active --quiet "$unit"; then systemctl --user restart "$unit" || ${refuse("systemdRestartFailed")}; rm -f "$pending"; restarted=1; else restarted=0; fi`,
   `printf 'changed=%s\\nrestarted=%s\\n' "$changed" "$restarted"`,
 ];
 
@@ -483,13 +545,6 @@ export const renderServiceStateScript = (unitName: string): string =>
     `systemctl --user show -p ActiveState -p SubState -p MainPID -p NRestarts ${shellQuote(unitName)}`,
   ].join("\n");
 
-/** The service journal's last lines, for a failed readiness; it changes nothing. */
-export const renderJournalScript = (unitName: string): string =>
-  [
-    "set -u",
-    `journalctl --user -u ${shellQuote(unitName)} -n 20 --no-pager -o cat 2>&1 || true`,
-  ].join("\n");
-
 /** Runs the bridge launcher; its standard streams carry the bridge. */
 export const renderBridgeScript: (launcherPath: string) => string =
   bridgeScript;
@@ -497,7 +552,7 @@ export const renderBridgeScript: (launcherPath: string) => string =
 const removeListed = (kind: Kind, ids: readonly string[]): readonly string[] =>
   ids.map((id) => {
     const path = releaseDirectory(kind, id);
-    return `if [ -L ${path} ]; then fail ${shellQuote(`${kind}/${id} is a symbolic link.`)}; elif [ -d ${path} ]; then rm -rf -- ${path}; printf 'removed=%s\\n' ${shellQuote(`${kind}/${id}`)}; fi`;
+    return `if [ -L ${path} ]; then ${refuse("symbolicLink")}; elif [ -d ${path} ]; then rm -rf -- ${path}; printf 'removed=%s\\n' ${shellQuote(`${kind}/${id}`)}; fi`;
   });
 
 /** Leftovers of interrupted uploads, which carry Maia's staging prefix. */
@@ -530,11 +585,11 @@ const removeUnit = (service: ServiceLocation): readonly string[] => [
   "holds_lock",
   'if [ -e "$unit_path" ]; then systemctl --user disable --now "$unit" 2>&1 || true',
   'elif [ "$(systemctl --user show -p FragmentPath --value "$unit" 2>/dev/null)" = "$unit_path" ]; then systemctl --user stop "$unit" 2>&1 || true; fi',
-  'active=$(systemctl --user show -p ActiveState --value "$unit" 2>/dev/null) || fail "The systemd user manager does not answer; nothing was removed."',
-  'case "$active" in inactive|failed) ;; *) fail "$unit is $active; stop it before uninstalling." ;; esac',
+  `active=$(systemctl --user show -p ActiveState --value "$unit" 2>/dev/null) || ${refuse("systemdUnavailable")}`,
+  `case "$active" in inactive|failed) ;; *) ${refuse("unitNotStopped")} ;; esac`,
   'if [ -e "$unit_path" ]; then',
   '  rm -f "$unit_path"',
-  "  systemctl --user daemon-reload",
+  `  ${RELOAD_UNITS}`,
   '  systemctl --user reset-failed "$unit" 2>/dev/null || true',
   `  printf 'removed=%s\\n' "$unit_path"`,
   "fi",

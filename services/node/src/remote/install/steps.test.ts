@@ -4,11 +4,16 @@ import { fileURLToPath } from "node:url";
 
 import { it } from "@effect/vitest";
 import { openNodeBridge } from "@maiaos/sdk/node/effect";
-import { Effect, Exit, Scope } from "effect";
-import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import { Effect, Exit, Layer, Scope, Sink, Stream } from "effect";
+import * as Spawner from "effect/process/ChildProcessSpawner";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 
-import { serviceDefinition } from "../host/index.js";
+import { sshRemoteCommand } from "../command/index.js";
+import {
+  REMOTE_DIAGNOSTIC_PREFIX,
+  REMOTE_REFUSAL_EXIT,
+  serviceDefinition,
+} from "../host/index.js";
 import {
   localHostLayer,
   makeTestHome,
@@ -25,7 +30,13 @@ import {
   startBridgeTestNode,
 } from "../testing/node.js";
 
-import { awaitNodeReady, keyValues, listedValues, lockNonce } from "./steps.js";
+import {
+  awaitNodeReady,
+  keyValues,
+  listedValues,
+  lockNonce,
+  runStep,
+} from "./steps.js";
 
 const NODE_BIN = fileURLToPath(
   new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
@@ -48,6 +59,259 @@ describe("step output", () => {
           true,
         );
         expect(new Set(nonces).size).toBe(500);
+      }),
+    ),
+  );
+});
+
+/** `ssh` as the real adapter runs it, answered by a process that exits `exitCode` printing `stderr` and `stdout`. */
+const sshAnswering = (exitCode: number, stderr: string, stdout = "") =>
+  sshRemoteCommand("ubuntu@vps").pipe(
+    Layer.provide(
+      Layer.succeed(
+        Spawner.ChildProcessSpawner,
+        Spawner.make(() =>
+          Effect.succeed(
+            Spawner.makeHandle({
+              all: Stream.empty,
+              exitCode: Effect.succeed(Spawner.ExitCode(exitCode)),
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+              isRunning: Effect.succeed(false),
+              kill: () => Effect.void,
+              pid: Spawner.ProcessId(1),
+              stderr: Stream.make(new TextEncoder().encode(stderr)),
+              stdin: Sink.drain,
+              stdout: Stream.make(new TextEncoder().encode(stdout)),
+              unref: Effect.succeed(Effect.void),
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+
+const failureOf = (exitCode: number, stderr: string) =>
+  runStep("Probe", "true").pipe(
+    Effect.flip,
+    Effect.provide(sshAnswering(exitCode, stderr)),
+  );
+
+const SECRET = "token=sk-live-SECRET123 /home/maia/.ssh/id_ed25519_private";
+
+describe("a step that ssh could not run", () => {
+  it.effect(
+    "tells the operator to add an untrusted host key with the destination ssh was given",
+    () =>
+      failureOf(
+        255,
+        "No ED25519 host key is known for vps and you have requested strict checking.\nHost key verification failed.\n",
+      ).pipe(
+        Effect.map((error) => {
+          expect(error.message).toContain(
+            "Probe failed on ssh:ubuntu@vps (exit 255).",
+          );
+          expect(error.message).toContain(
+            'Verify its fingerprint, add it with "ssh ubuntu@vps", then retry.',
+          );
+          expect(error.message).not.toContain("ssh ssh:");
+          expect(error.detail).toBeUndefined();
+        }),
+      ),
+  );
+
+  it.effect(
+    "names a known failure in fixed words and shows nothing ssh printed",
+    () =>
+      failureOf(
+        255,
+        `debug1: ${SECRET}\nssh: connect to host vps port 22: Connection refused\n`,
+      ).pipe(
+        Effect.map((error) => {
+          expect(error.message).toContain("The host refused the connection.");
+          expect(error.message).not.toMatch(/host key/iu);
+          expect(JSON.stringify(error)).not.toMatch(
+            /SECRET123|\/home\/maia|token=/u,
+          );
+          expect(error.detail).toBeUndefined();
+        }),
+      ),
+  );
+
+  it.effect("shows nothing ssh printed when it does not know the failure", () =>
+    failureOf(255, `kex_exchange_identification: ${SECRET}\n`).pipe(
+      Effect.map((error) => {
+        expect(error.message).toContain("connect with ssh to see why");
+        expect(JSON.stringify(error)).not.toMatch(
+          /SECRET123|\/home\/maia|token=|kex/u,
+        );
+      }),
+    ),
+  );
+});
+
+const LINE = REMOTE_DIAGNOSTIC_PREFIX;
+
+const UNEXPLAINED_65 =
+  "Probe failed on ssh:ubuntu@vps (exit 65). The remote command failed; its own output is not shown.";
+
+describe("a step that failed on the host", () => {
+  it.effect(
+    "words a refusal in Maia's own sentence for the ID the script wrote",
+    () =>
+      failureOf(
+        REMOTE_REFUSAL_EXIT,
+        `${SECRET}\nsystemctl: ${SECRET}\n${LINE}systemdReloadFailed\ntail ${SECRET}\n`,
+      ).pipe(
+        Effect.map((error) => {
+          expect(error.message).toBe(
+            "Probe failed on ssh:ubuntu@vps (exit 65).",
+          );
+          expect(error.detail).toBe("systemd could not reload its units.");
+          expect(JSON.stringify(error)).not.toMatch(
+            /SECRET123|\/home\/maia|token=/u,
+          );
+        }),
+      ),
+  );
+
+  it.effect("drops a prefixed line whose text is not a known ID", () =>
+    Effect.forEach(
+      [
+        SECRET,
+        "sk-live-secret",
+        "systemdReloadFailed token=abc",
+        "1: systemctl: not found",
+        "__proto__",
+        "constructor",
+        "toString",
+        "",
+      ],
+      (text) =>
+        failureOf(REMOTE_REFUSAL_EXIT, `${LINE}${text}\n`).pipe(
+          Effect.map((error) => {
+            expect(error.message).toBe(UNEXPLAINED_65);
+            expect(error.detail).toBeUndefined();
+            expect(JSON.stringify(error)).not.toMatch(
+              /SECRET123|sk-live-secret|token=|Object|native/u,
+            );
+          }),
+        ),
+    ),
+  );
+
+  it.effect(
+    "takes the script's own refusal, the last ID, over an earlier forged one",
+    () =>
+      failureOf(
+        REMOTE_REFUSAL_EXIT,
+        `${LINE}lockHeld\n${LINE}systemdReloadFailed\n`,
+      ).pipe(
+        Effect.map((error) => {
+          expect(error.detail).toBe("systemd could not reload its units.");
+        }),
+      ),
+  );
+
+  it.effect(
+    "shows nothing when the last prefixed line is not an ID, since the script's own comes last",
+    () =>
+      failureOf(
+        REMOTE_REFUSAL_EXIT,
+        `${LINE}systemdReloadFailed\n${LINE}${SECRET}\n`,
+      ).pipe(
+        Effect.map((error) => {
+          expect(error.detail).toBeUndefined();
+          expect(error.message).toBe(UNEXPLAINED_65);
+        }),
+      ),
+  );
+
+  it.effect(
+    "shows nothing a command printed when the script wrote no line of its own",
+    () =>
+      failureOf(
+        1,
+        `Failed to restart: ${SECRET}\nHost key verification failed\n`,
+      ).pipe(
+        Effect.map((error) => {
+          expect(error.message).toBe(
+            "Probe failed on ssh:ubuntu@vps (exit 1). The remote command failed; its own output is not shown.",
+          );
+          expect(error.detail).toBeUndefined();
+          expect(JSON.stringify(error)).not.toMatch(
+            /SECRET123|\/home\/maia|token=|host key/iu,
+          );
+        }),
+      ),
+  );
+
+  it.effect("trusts a Maia line only from a script that refused", () =>
+    failureOf(1, `${LINE}systemdReloadFailed\n`).pipe(
+      Effect.map((error) => {
+        expect(error.detail).toBeUndefined();
+        expect(error.message).toContain("its own output is not shown");
+      }),
+    ),
+  );
+});
+
+/** The bootstrap shell is itself named `maia-remote`, so its own errors carry the prefix. */
+describe("a step that failed in the real shell", () => {
+  let home: TestHome;
+
+  beforeAll(async () => {
+    home = await makeTestHome({ fakeSystemctl: false });
+  });
+
+  afterAll(async () => {
+    await removeTestHome(home);
+  });
+
+  const failing = (script: string) =>
+    runStep("Probe", script).pipe(
+      Effect.flip,
+      Effect.provide(localHostLayer(home)),
+    );
+
+  const UNEXPLAINED_LOCAL =
+    "Probe failed on local (exit 65). The remote command failed; its own output is not shown.";
+
+  it.live(
+    "drops the error the shell wrote for a command that is not installed",
+    () =>
+      failing("command-that-is-not-installed || exit 65").pipe(
+        Effect.map((error) => {
+          expect(error.detail).toBeUndefined();
+          expect(error.message).toBe(UNEXPLAINED_LOCAL);
+          expect(JSON.stringify(error)).not.toContain("not-installed");
+        }),
+      ),
+  );
+
+  it.live(
+    "drops a prefixed secret a command printed before the script refused",
+    () =>
+      failing(`printf '${LINE}%s\\n' '${SECRET}' >&2; exit 65`).pipe(
+        Effect.map((error) => {
+          expect(error.detail).toBeUndefined();
+          expect(error.message).toBe(UNEXPLAINED_LOCAL);
+          expect(JSON.stringify(error)).not.toMatch(
+            /SECRET123|\/home\/maia|token=/u,
+          );
+        }),
+      ),
+  );
+
+  it.live("words the refusal the script's own fail wrote", () =>
+    failing(
+      `printf '${LINE}%s\\n' '${SECRET}' >&2; fail() { printf '${LINE}%s\\n' "$1" >&2; exit 65; }; fail symbolicLink`,
+    ).pipe(
+      Effect.map((error) => {
+        expect(error.detail).toBe(
+          "A path Maia manages is a symbolic link; Maia never follows one.",
+        );
+        expect(JSON.stringify(error)).not.toMatch(/SECRET123|token=/u);
       }),
     ),
   );
@@ -90,7 +354,7 @@ describe("readiness over the bridge", () => {
   };
 
   const observedMode = Effect.scoped(
-    Effect.flatMap(ChildProcessSpawner, (spawner) =>
+    Effect.flatMap(Spawner.ChildProcessSpawner, (spawner) =>
       spawner
         .spawn(
           builtNodeCommand(nodeRoot, [
@@ -161,7 +425,7 @@ describe("readiness over the bridge", () => {
   );
 
   it.live(
-    "reports a failed unit with its journal instead of waiting",
+    "reports a failed unit without the Node's log and names the command that shows it",
     () =>
       Effect.gen(function* () {
         const service = serviceDefinition({
@@ -175,7 +439,7 @@ describe("readiness over the bridge", () => {
         yield* Effect.promise(async () => {
           await writeFile(
             journalctl,
-            "#!/bin/sh\necho 'Main process exited, status=70/SOFTWARE'\n",
+            `#!/bin/sh\necho 'Main process exited, status=70/SOFTWARE ${SECRET}'\necho 'journalctl: ${SECRET}' >&2\n`,
           );
           await chmod(journalctl, 0o755);
         });
@@ -193,10 +457,36 @@ describe("readiness over the bridge", () => {
         );
         expect(error).toMatchObject({
           code: "not_ready",
-          detail: "Main process exited, status=70/SOFTWARE",
+          detail: `Inspect it with: journalctl --user -u ${service.unitName} -n 50`,
           message: `${service.unitName} failed to start.`,
         });
+        expect(JSON.stringify(error)).not.toMatch(
+          /SECRET123|\/home\/maia|token=|status=70/u,
+        );
       }),
     30_000,
+  );
+});
+
+describe("the command that shows a unit's log", () => {
+  const service = serviceDefinition({
+    home: "/home/ubuntu",
+    profile: "dev",
+    releaseId: "0.0.0-0123456789ab",
+    root: "/home/ubuntu/.maia",
+    runtimeId: "node-0123456789ab",
+  });
+
+  it.effect("runs over ssh to the destination the install used", () =>
+    awaitNodeReady(service, "0.0.0").pipe(
+      Effect.flip,
+      Effect.provide(sshAnswering(0, "", `ActiveState=failed\n${SECRET}\n`)),
+      Effect.map((error) => {
+        expect(error.detail).toBe(
+          `Inspect it with: ssh ubuntu@vps journalctl --user -u ${service.unitName} -n 50`,
+        );
+        expect(JSON.stringify(error)).not.toMatch(/SECRET123|token=/u);
+      }),
+    ),
   );
 });

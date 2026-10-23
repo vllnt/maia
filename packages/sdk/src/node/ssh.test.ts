@@ -6,7 +6,10 @@ import test from "node:test";
 import {
   bootstrapArguments,
   bridgeScript,
+  describeSshFailure,
   isPlainAbsolutePath,
+  NO_SSH_STDERR,
+  readSshStderr,
   remoteCommandWords,
   shellQuote,
   sshCommandArguments,
@@ -101,6 +104,92 @@ void test("ssh arguments put the host after -- and the script behind the bootstr
       terminal: true,
     }).includes("-t"),
   );
+});
+
+void test("ssh never accepts a host key on its own, whatever the user's configuration says", () => {
+  const words = sshCommandArguments({ host: "vps", script: "true" });
+  const separator = words.indexOf("--");
+  const option = words.indexOf("StrictHostKeyChecking=yes");
+  assert.ok(option > 0 && option < separator);
+  assert.equal(words[option - 1], "-o");
+  assert.deepEqual(
+    words.filter((word) => /StrictHostKeyChecking/iu.test(word)),
+    ["StrictHostKeyChecking=yes"],
+  );
+});
+
+const SECRET = "token=sk-live-SECRET123 /home/maia/.ssh/id_ed25519_private";
+
+void test("a known ssh failure becomes one fixed message, whatever else the line says", () => {
+  const cases: readonly (readonly [string, string])[] = [
+    [
+      "No ED25519 host key is known for vps and you have requested strict checking.\nHost key verification failed.\n",
+      "host_key",
+    ],
+    ["@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\n", "host_key"],
+    ["ubuntu@vps: Permission denied (publickey).\n", "auth"],
+    ["ssh: connect to host vps port 22: Connection refused\n", "refused"],
+    ["ssh: connect to host vps port 22: Operation timed out\n", "timeout"],
+    [
+      "ssh: Could not resolve hostname vps: Name or service not known\n",
+      "unreachable",
+    ],
+    ["ssh: connect to host vps port 22: No route to host\n", "unreachable"],
+  ];
+  assert.deepEqual(
+    cases.map(([stderr]) => describeSshFailure(`${SECRET} ${stderr}`).kind),
+    cases.map(([, kind]) => kind),
+  );
+  const messages = cases.map(
+    ([stderr]) => describeSshFailure(`${SECRET} ${stderr}`).message,
+  );
+  assert.equal(
+    messages.some((message) =>
+      /SECRET123|\/home\/maia|token=|vps/u.test(message),
+    ),
+    false,
+  );
+  assert.equal(new Set(messages).size, 5);
+});
+
+void test("an ssh failure that is not known shows nothing ssh printed", () => {
+  const unknown = describeSshFailure(
+    `debug1: ${SECRET}\nkex_exchange_identification: ${SECRET}\n`,
+  );
+  assert.equal(unknown.kind, "unknown");
+  assert.equal(
+    /SECRET123|\/home\/maia|token=|kex/u.test(unknown.message),
+    false,
+  );
+});
+
+const readAll = (chunks: readonly string[]) =>
+  chunks.reduce((reader, chunk) => readSshStderr(reader, chunk), NO_SSH_STDERR);
+
+void test("a failure marker that two chunks split is still found", () => {
+  assert.equal(
+    readAll(["Host key verif", "ication failed.\n"]).failure?.kind,
+    "host_key",
+  );
+});
+
+void test("the most specific failure stays, whatever output comes before or after it", () => {
+  const noise = "x".repeat(5000);
+  const refused = "ssh: connect to host vps port 22: Connection refused\n";
+  const hostKey = "Host key verification failed.\n";
+  assert.deepEqual(
+    [
+      [refused, hostKey, noise],
+      [hostKey, noise, refused],
+      [noise, hostKey, noise],
+    ].map((chunks) => readAll(chunks).failure?.kind),
+    ["host_key", "host_key", "host_key"],
+  );
+});
+
+void test("whitespace is no failure, and output ssh did not name is an unknown one", () => {
+  assert.equal(readAll(["\n", "  "]).failure, undefined);
+  assert.equal(readAll(["debug1: connecting\n"]).failure?.kind, "unknown");
 });
 
 void test("ssh arguments refuse an option-like host and a launcher that is not plain", () => {

@@ -43,12 +43,18 @@ export {
 export {
   bootstrapArguments,
   bridgeScript,
+  describeSshFailure,
   encodedScriptBytes,
   isPlainAbsolutePath,
+  NO_SSH_STDERR,
   PATH_SEGMENT_PATTERN,
+  readSshStderr,
   REMOTE_BOOTSTRAP,
   remoteCommandWords,
   shellQuote,
+  SSH_FAILURE_EXIT_CODE,
   SSH_OPTIONS,
   sshCommandArguments,
+  type SshFailure,
+  type SshStderrReader,
 } from "./ssh.js";

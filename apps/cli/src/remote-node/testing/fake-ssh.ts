@@ -1,0 +1,165 @@
+import { Buffer } from "node:buffer";
+
+import type { RemoteNodeRecord } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import type * as ChildProcess from "effect/process/ChildProcess";
+import * as Spawner from "effect/process/ChildProcessSpawner";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+
+import { NODE_STATUS } from "../../testing/node-status.js";
+
+/** What a host does when `ssh` reaches it: greet as a Node, refuse, or stay silent. */
+export type FakeHost =
+  | {
+      readonly kind: "ready";
+      readonly status?: unknown;
+      readonly version: string;
+    }
+  | { readonly kind: "refuse"; readonly stderr: readonly string[] | string }
+  | { readonly kind: "silent" };
+
+export type SpawnedSsh = {
+  readonly args: readonly string[];
+  readonly command: string;
+  /** The word after `--`: the host that `ssh` must reach. */
+  readonly host: string;
+  /** The script the fixed bootstrap decodes and runs on the host. */
+  readonly script: string;
+};
+
+const encoder = new TextEncoder();
+
+const greeting = (host: Extract<FakeHost, { kind: "ready" }>): Uint8Array =>
+  encoder.encode(
+    `${JSON.stringify({
+      protocol: "maia.node.stdio/v1",
+      status: host.status ?? NODE_STATUS,
+      type: "ready",
+      version: host.version,
+    })}\n`,
+  );
+
+/** A Node's bridge stays open after it greets; a refusal ends the output after ssh printed why. */
+const stdoutOf = (host: FakeHost) => {
+  if (host.kind === "ready")
+    return Stream.concat(Stream.make(greeting(host)), Stream.never);
+  return host.kind === "silent"
+    ? Stream.never
+    : Stream.unwrap(Effect.yieldNow.pipe(Effect.as(Stream.empty)));
+};
+
+/** A string is one line ssh printed; a list is the chunks it arrived in, as given. */
+const stderrChunks = (stderr: readonly string[] | string): Uint8Array[] =>
+  (typeof stderr === "string" ? [`${stderr}\n`] : stderr).map((chunk) =>
+    encoder.encode(chunk),
+  );
+
+const handleFor = (host: FakeHost) =>
+  Spawner.makeHandle({
+    all: Stream.empty,
+    exitCode:
+      host.kind === "refuse"
+        ? Effect.succeed(Spawner.ExitCode(255))
+        : Effect.never,
+    getInputFd: () => Sink.drain,
+    getOutputFd: () => Stream.empty,
+    isRunning: Effect.succeed(host.kind !== "refuse"),
+    kill: () => Effect.void,
+    pid: Spawner.ProcessId(1),
+    stderr:
+      host.kind === "refuse"
+        ? Stream.fromIterable(stderrChunks(host.stderr))
+        : Stream.empty,
+    stdin: Sink.drain,
+    stdout: stdoutOf(host),
+    unref: Effect.succeed(Effect.void),
+  });
+
+/** What a spawn asked `ssh` to do: the host after `--` and the script in the last word. */
+const spawnOf = (command: ChildProcess.Command): SpawnedSsh => {
+  const { args: words, command: program } =
+    command._tag === "StandardCommand"
+      ? command
+      : { args: [] as readonly string[], command: "" };
+  return {
+    args: words,
+    command: program,
+    host: words[words.indexOf("--") + 1] ?? "",
+    script: Buffer.from(words.at(-1) ?? "", "base64").toString("utf8"),
+  };
+};
+
+type Count = { peak: number; running: number };
+
+/** Opens a process that counts as running until the scope it opened in closes. */
+const counted = (count: Count, open: () => ReturnType<typeof handleFor>) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      count.running += 1;
+      count.peak = Math.max(count.peak, count.running);
+      return open();
+    }),
+    () =>
+      Effect.sync(() => {
+        count.running -= 1;
+      }),
+  );
+
+/**
+ * A deterministic stand-in for `ssh`: a Layer that answers each spawn from the
+ * host named after `--` and records the command it runs. A host outside
+ * `hosts` refuses like an unknown host key does. `running()` counts the
+ * processes whose scope is still open, and `peak()` the most that ran at once.
+ */
+export const fakeSsh = (
+  hosts: readonly (readonly [host: string, behavior: FakeHost])[],
+) => {
+  const byHost = new Map(hosts);
+  const spawned: SpawnedSsh[] = [];
+  const count: Count = { peak: 0, running: 0 };
+  const layer = Layer.succeed(
+    Spawner.ChildProcessSpawner,
+    Spawner.make((command) => {
+      const spawn = spawnOf(command);
+      spawned.push(spawn);
+      return counted(count, () =>
+        handleFor(
+          byHost.get(spawn.host) ?? {
+            kind: "refuse",
+            stderr: "Host key verification failed.",
+          },
+        ),
+      );
+    }),
+  );
+  return {
+    layer,
+    peak: () => count.peak,
+    running: () => count.running,
+    spawned,
+  };
+};
+
+/** A registered remote Node as `node.remote.list` reports it; `ready` unless an override says otherwise. */
+export const registeredNode = (
+  name: string,
+  overrides: Partial<RemoteNodeRecord> = {},
+): RemoteNodeRecord => ({
+  createdAt: "2026-10-02T12:00:00.000Z",
+  executors: [],
+  host: `ubuntu@${name}`,
+  launcherPath: "/home/u/.maia/profiles/default/bridge",
+  maiaVersion: "0.1.0-nightly.20261023.1",
+  name,
+  profile: "default",
+  releaseId: "0.1.0-nightly.20261023.1-abcdefabcdef",
+  revision: "1",
+  root: "/home/u/.maia",
+  schemaVersion: "maia.remote-node/v1",
+  state: "ready",
+  unitName: "maia-node-default.service",
+  updatedAt: "2026-10-02T12:00:00.000Z",
+  ...overrides,
+});

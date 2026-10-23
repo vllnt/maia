@@ -12,7 +12,8 @@ import { localRemoteCommand } from "../command/index.js";
  * A stand-in for `systemctl --user` (an OS facility): it records each call
  * in `$HOME/systemctl.log` and keeps enabled and active units as files.
  * `MAIA_FAKE_SYSTEMD_DOWN` makes it answer like an unreachable user manager,
- * and `MAIA_FAKE_FAIL=<command>` fails that one command.
+ * and `MAIA_FAKE_FAIL=<command>` fails that one command, printing
+ * `MAIA_FAKE_DETAIL` after its message.
  */
 const FAKE_SYSTEMCTL = `#!/bin/sh
 state="$HOME/.fake-systemd"
@@ -23,7 +24,7 @@ printf '%s\\n' "$*" >> "$HOME/systemctl.log"
 command="$1"; shift
 [ "$1" = --quiet ] && shift
 [ "$1" = --now ] && { now=1; shift; }
-[ "\${MAIA_FAKE_FAIL:-}" != "$command" ] || { echo "Failed to $command" >&2; exit 1; }
+[ "\${MAIA_FAKE_FAIL:-}" != "$command" ] || { echo "Failed to $command \${MAIA_FAKE_DETAIL:-}" >&2; exit 1; }
 case "$command" in
   show)
     for unit; do :; done

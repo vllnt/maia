@@ -103,8 +103,10 @@ set`) and, for a remote Node, `--remote-profile` (`node install`). `version`,
 - `--node <name>` routes a Node-backed command,
   `maia mcp` included, to a remote Node the local Node registered
   (`maia node install`), through one SSH stdio bridge per invocation. It
-  needs the Node `ready` and fails closed (`node_unavailable`, exit 69)
-  without falling back to the local Node. `maia node install|list|remove`
+  takes one exact registered name (no prefix, no `all`), needs the Node
+  `ready` and fails closed (`node_unavailable`, exit 69) without falling back
+  to the local Node; a mutation previews and confirms against that Node.
+  `maia node install|list|remove`
   rejects it, and so does a Session credential (`role_denied`).
   `maia --node <name> login codex|claude` runs the pinned vendor sign-in on
   that host over `ssh -t`.
@@ -441,8 +443,17 @@ Plus `help`, `version`, `completion`, `doctor` and the
 The remote Nodes this Node installed over SSH (S14,
 [decision](../decisions.md#d-080), [operations](../operations.md#remote-node-install)).
 `node install` previews (probe and plan), asks for confirmation and waits until
-the Node is ready; `node list` adds the reachability this CLI observes now;
-`node remove` uninstalls, and `--purge` also deletes the profile's state.
+the Node is ready; `node list` adds the reachability this CLI observes now,
+for every ready host at once: the release, lifecycle, pressure and tree use
+(`used/capacity`) the Node greeted with, its pid and latency, or the reason the
+host failed, and one failing host never fails the others
+([decision](../decisions.md#d-141)); `node remove` uninstalls, and `--purge`
+also deletes the profile's state. SSH never accepts an unknown or changed host
+key for the destination: trust it once with `ssh <host>` first. A failing host
+shows one fixed reason, never what `ssh` printed, and a failed install step
+shows no raw command diagnostic from the host (validated facts such as paths
+still appear, and `login` shows its own `ssh -t` session)
+([limits](../operations.md#remote-node-install)).
 `install` and `remove` are two-phase: at a terminal they preview and ask y/N,
 `--yes` skips the question for a script, `--dry-run` only previews, and
 `--confirm-stdin` confirms a preview piped back. `--json` prints one lossless

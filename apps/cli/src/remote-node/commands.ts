@@ -40,7 +40,7 @@ import {
   commandIdentifier,
 } from "../local-node/index.js";
 
-import { checkReachability } from "./reachability.js";
+import { withReachability } from "./reachability.js";
 import { installedText, listText, planText, removedText } from "./text.js";
 
 /** Each request long-polls this long, under the Node API's 5 s deadline. */
@@ -319,18 +319,6 @@ export const runNodeInstall = (
     context,
   );
 
-/** Each Node with whether this machine reaches it now, four checks at a time. */
-const withReachability = (nodes: readonly RemoteNodeRecord[]) =>
-  Effect.forEach(
-    nodes,
-    (node) =>
-      Effect.map(checkReachability(node), (reachability) => ({
-        ...node,
-        reachability,
-      })),
-    { concurrency: 4 },
-  );
-
 /** `maia node list`: the remote Nodes this machine registered, with reachability. */
 export const runNodeList = (
   tokens: readonly string[],
@@ -349,7 +337,10 @@ export const runNodeList = (
           includeRemoved: flags.has("--all"),
         }),
       );
-      const nodes = yield* withReachability(listed.nodes);
+      const nodes = yield* withReachability(
+        listed.nodes,
+        context.dependencies.sshLayer,
+      );
       write(
         context,
         { command: "node.remote.list", result: { nodes } },

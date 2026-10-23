@@ -3,7 +3,11 @@ import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
-import { openRemoteBridge } from "./connector.js";
+import {
+  openRemoteBridge,
+  type RemoteBridge,
+  type SshLayer,
+} from "./connector.js";
 
 const CHECK_DEADLINE = Duration.seconds(12);
 
@@ -16,8 +20,11 @@ const CHECK_DEADLINE = Duration.seconds(12);
 export type Reachability =
   | {
       readonly latencyMs: number;
+      readonly lifecycle: string;
       readonly pid: number;
+      readonly pressure: string;
       readonly state: "reachable";
+      readonly trees: { readonly capacity: number; readonly used: number };
       readonly version: string;
     }
   | { readonly reason: string; readonly state: "not_checked" }
@@ -27,17 +34,20 @@ export type Reachability =
 
 const greeted = (
   node: RemoteNodeRecord,
-  bridge: {
-    readonly status: { readonly pid: number };
-    readonly version: string;
-  },
+  bridge: Pick<RemoteBridge, "status" | "version">,
   latencyMs: number,
 ): Reachability =>
   node.maiaVersion === undefined || bridge.version === node.maiaVersion
     ? {
         latencyMs,
+        lifecycle: bridge.status.lifecycle,
         pid: bridge.status.pid,
+        pressure: bridge.status.processResources.pressure,
         state: "reachable",
+        trees: {
+          capacity: bridge.status.processResources.admission.capacity,
+          used: bridge.status.processResources.admission.usedTrees,
+        },
         version: bridge.version,
       }
     : {
@@ -45,14 +55,15 @@ const greeted = (
         state: "stale",
       };
 
-export const checkReachability = (
+const checkReachability = (
   node: RemoteNodeRecord,
+  ssh?: SshLayer,
 ): Effect.Effect<Reachability> =>
   node.state === "ready"
     ? Effect.gen(function* () {
         const started = yield* Clock.currentTimeMillis;
         const bridge = yield* Effect.flatMap(Effect.scope, (scope) =>
-          openRemoteBridge(node, scope),
+          openRemoteBridge(node, scope, ssh),
         );
         const finished = yield* Clock.currentTimeMillis;
         return greeted(node, bridge, finished - started);
@@ -74,3 +85,22 @@ export const checkReachability = (
         ),
       )
     : Effect.succeed({ reason: `it is ${node.state}`, state: "not_checked" });
+
+/**
+ * Each Node with whether this machine reaches it now, four checks at a time
+ * and in registry order. A host that fails or stays silent gets a verdict of
+ * its own and never fails the others.
+ */
+export const withReachability = (
+  nodes: readonly RemoteNodeRecord[],
+  ssh?: SshLayer,
+) =>
+  Effect.forEach(
+    nodes,
+    (node) =>
+      Effect.map(checkReachability(node, ssh), (reachability) => ({
+        ...node,
+        reachability,
+      })),
+    { concurrency: 4 },
+  );

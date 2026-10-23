@@ -16,7 +16,7 @@ D-122, D-123); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136); agent, context and retention
 (D-035–D-038, D-069, D-128); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
-hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134);
+hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
 D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135); execution
@@ -3876,3 +3876,61 @@ PATH` until a person installed one by hand. Shipping it in the release
   result. Tests inject the ENOSPC failure; none fills a real disk.
 - **Links:** [release](./release.md#update-one-machine-to-a-channel-or-a-version),
   [D-137](#d-137), [D-132](#d-132).
+
+<a id="d-141"></a>
+
+## D-141 Several servers share one CLI over `--node` and `node list`; ssh never trusts a host key on first use (2026-10-23) — status: accepted
+
+- **Decision:** until MN1 enrolls remote Nodes, one CLI manages several
+  servers, each running its own loopback-only Node, through what
+  [D-080](#d-080) built. `node.remote.list` stays the one host list.
+  `maia --node <name> <command>` is the one way to act on a host: it takes one
+  exact registered name, so a mutation can never target several hosts, and its
+  preview and confirmation run against that host's own Node. `maia node list`
+  is the fleet read: it asks every ready host at once (four at a time, 12
+  seconds each) and reports for each Node its release, lifecycle, pressure,
+  tree use (`used/capacity`), pid and latency, or the reason that host failed.
+  A refusing or silent host never fails or hides another. The values are
+  exactly what the Node's bridge greeting states, so the CLI infers no health,
+  a read costs no extra request and no protocol operation exists. Every ssh
+  command now pins `StrictHostKeyChecking=yes`, which an
+  option on the command line enforces over the user's ssh configuration.
+- **Why:** the owner needs one CLI over several servers now, and the bridge,
+  the registry, the exact-name routing and the fail-closed rules already exist
+  and are tested. Reusing them adds no authority, no remote command line that
+  carries user words, and no second path to the same hosts. Strict host keys
+  close the one gap: `BatchMode` alone still accepts a new key when the user's
+  configuration says `accept-new` or `no`.
+- **Rejected:** `maia --host <name> <command>`, which would run the remote CLI
+  over ssh: a second routing path to the same hosts, with user arguments on a
+  remote command line. Its one gain, a newer local CLI against an older remote
+  Node, is not a current need; revisit it with that need. A `fleet` command
+  root, which [CLI principle 9](./reference/cli.md#contract-rules) forbids and
+  `node list` already covers. A second host list. An `all` target for
+  mutations. A `channel` field: the version suffix already names it.
+- **Consequences:** interim and **Source candidate**: MN1 enrollment replaces
+  ssh as the transport for enrolled Nodes, and this path then serves install
+  only. No install step ever relied on `accept-new`: `BatchMode` already
+  refused an unknown key under ssh's default. A configuration that set
+  `accept-new` or `no` now refuses too, and an install, rollback or uninstall
+  on a host whose key ssh does not trust fails with the command that adds it
+  (`ssh <host>`, after the operator verifies the fingerprint). The pin binds
+  the destination connection only: a `ProxyJump` hop, a `ProxyCommand` and a
+  custom `UserKnownHostsFile` stay the user's. No raw command diagnostic or
+  journal text from the remote is shown or stored. A failing host shows one
+  fixed reason, never what `ssh` printed. A Maia script names why it refused by
+  one ID from a closed set and Maia words that reason, so a command's output,
+  a shell's own error or a forged line can select a fixed sentence and never
+  add text. A readiness failure names the `journalctl` command the operator
+  runs and shows no log line: the Node's journal can carry a credential its
+  scrubbing misses. Structured, validated facts stay in previews, output and
+  job records: paths, host facts and the protocol results the bridge returns.
+  The interactive sign-in shows its own `ssh -t` session. The probe's
+  free-text executor reasons and its invalid-key error still carry remote
+  text; a follow-up closes them. The local Node
+  carries no host credential, and each remote Node's credential stays on its
+  host. The owner approved an interim `--host` and `fleet status` design on
+  2026-10-23; this entry narrows it to the registry and transport that exist.
+- **Links:** [Remote Nodes](./reference/cli.md#remote-nodes),
+  [remote install](./operations.md#remote-node-install),
+  [D-080](#d-080).

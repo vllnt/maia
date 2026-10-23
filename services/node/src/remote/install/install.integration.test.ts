@@ -98,6 +98,9 @@ const runWith = <TValue, TError>(
 
 const rootPath = () => join(home.home, ".maia");
 
+const SYMBOLIC_LINK =
+  "A path Maia manages is a symbolic link; Maia never follows one.";
+
 /**
  * A PATH as worker MCP pins it: every entry resolved through its links.
  * macOS reaches /tmp through one, and a merged-usr Linux (Ubuntu) makes /bin a
@@ -248,7 +251,7 @@ describe("remote install steps on a local host", () => {
         ),
       ).pipe(Effect.flip),
     );
-    expect(error.detail).toContain(`Nothing arrived for ${plan.runtime.id}`);
+    expect(error.detail).toBe("The release's staged upload is missing.");
     expect(await readdir(join(rootPath(), "versions"))).toContain(
       plan.release.id,
     );
@@ -360,7 +363,7 @@ describe("remote install steps on a local host", () => {
     const plan = await run(planFor(helperB));
     const error = await run(uploadTampered(plan, helperA));
     expect(error).toMatchObject({ code: "step_failed" });
-    expect(error.detail).toContain("does not match its SHA-256");
+    expect(error.detail).toBe("An uploaded file does not match its SHA-256.");
     const staging = join(rootPath(), "versions", `.staging-${plan.release.id}`);
     expect(await readdir(staging)).toEqual([]);
   });
@@ -375,7 +378,7 @@ describe("remote install steps on a local host", () => {
     await rm(staging, { force: true, recursive: true });
     await symlink(elsewhere, staging);
     const error = await run(uploadTampered(plan, helperB));
-    expect(error.detail).toContain("is a symbolic link");
+    expect(error.detail).toBe(SYMBOLIC_LINK);
     expect(await readdir(elsewhere)).toEqual([]);
     await rm(staging);
   });
@@ -426,13 +429,17 @@ describe("remote install steps on a local host", () => {
     expect(await readdir(join(rootPath(), "versions"))).not.toContain(dropped);
   });
 
-  it("restarts on a retry when a failure followed the unit write", async () => {
+  it("restarts on a retry when a failure followed the unit write, and says why in Maia's words", async () => {
     const plan = await run(planFor(helperD));
+    const secret = "token=sk-live-SECRET123 /home/maia/.ssh/id_ed25519_private";
     const failed = await runWith(
-      { ["MAIA_FAKE_FAIL"]: "daemon-reload" },
+      { ["MAIA_FAKE_DETAIL"]: secret, ["MAIA_FAKE_FAIL"]: "daemon-reload" },
       stageAndActivate(plan).pipe(Effect.flip),
     );
-    expect(failed.detail).toContain("Failed to daemon-reload");
+    expect(failed.detail).toBe("systemd could not reload its units.");
+    expect(JSON.stringify(failed)).not.toMatch(
+      /SECRET123|\/home\/maia|token=/u,
+    );
     expect(await readdir(plan.service.workingDirectory)).toContain(
       ".restart-pending",
     );
@@ -462,7 +469,9 @@ describe("remote install steps on a local host", () => {
     const error = await run(
       withInstallLock(lockOf(plan), () => Effect.void).pipe(Effect.flip),
     );
-    expect(error.detail).toContain("changed since the probe");
+    expect(error.detail).toBe(
+      "install.json changed since the probe; run the command again.",
+    );
     expect(await readdir(rootPath())).not.toContain(".install-lock");
     await writeFile(join(rootPath(), "install.json"), before);
   });
@@ -478,7 +487,7 @@ describe("remote install steps on a local host", () => {
         activateRelease(plan, nonce),
       ).pipe(Effect.flip),
     );
-    expect(error.detail).toContain("has no Maia header");
+    expect(error.detail).toBe("The unit file has no Maia header.");
     expect(await readFile(plan.service.unitPath, "utf8")).toBe(foreign);
     expect(await readFile(plan.service.launcherPath, "utf8")).toBe(launcher);
     await writeFile(plan.service.unitPath, original);
@@ -497,7 +506,7 @@ describe("remote install steps on a local host", () => {
         activateRelease(plan, nonce),
       ).pipe(Effect.flip),
     );
-    expect(error.detail).toContain("serves another Maia root");
+    expect(error.detail).toBe("The unit file serves another Maia root.");
     expect(await readFile(plan.service.unitPath, "utf8")).toBe(elsewhere);
     await writeFile(plan.service.unitPath, original);
   });
@@ -509,7 +518,9 @@ describe("remote install steps on a local host", () => {
         withInstallLock(lockOf(plan), () => Effect.void),
       ).pipe(Effect.flip),
     );
-    expect(error.detail).toContain("Another install holds");
+    expect(error.detail).toBe(
+      "Another install holds the install lock; remove it if no install is running.",
+    );
     expect(await readdir(rootPath())).not.toContain(".install-lock");
   });
 
@@ -524,7 +535,7 @@ describe("remote install steps on a local host", () => {
         ),
       ).pipe(Effect.flip),
     );
-    expect(error.detail).toContain("bin/maia cannot run its CLI");
+    expect(error.detail).toBe("The release's CLI launcher cannot run its CLI.");
   });
 
   it("refuses a release whose CLI reports another version", async () => {
@@ -554,12 +565,16 @@ describe("remote install steps on a local host", () => {
       root: ROOT,
     }).pipe(Effect.flip);
     const down = await runWith({ ["MAIA_FAKE_SYSTEMD_DOWN"]: "1" }, uninstall);
-    expect(down.detail).toContain("does not answer");
+    expect(down.detail).toBe(
+      "The systemd user manager does not answer; nothing was removed.",
+    );
     const running = await runWith(
       { ["MAIA_FAKE_ACTIVE_STATE"]: "active" },
       uninstall,
     );
-    expect(running.detail).toContain("is active; stop it before uninstalling");
+    expect(running.detail).toBe(
+      "The unit is not stopped; stop it before uninstalling.",
+    );
     expect(await readdir(join(rootPath(), "versions"))).toEqual(versions);
     expect(await readdir(rootPath())).not.toContain(".install-lock");
   });
@@ -575,7 +590,7 @@ describe("remote install steps on a local host", () => {
         Effect.flip,
       ),
     );
-    expect(error.detail).toContain(`${PROFILE} is a symbolic link`);
+    expect(error.detail).toBe(SYMBOLIC_LINK);
     expect(await readdir(moved)).toContain("bridge");
     expect(await readdir(join(rootPath(), "versions"))).toEqual(versions);
     await rm(profile);
@@ -592,7 +607,7 @@ describe("remote install steps on a local host", () => {
         Effect.flip,
       ),
     );
-    expect(error.detail).toContain("versions is a symbolic link");
+    expect(error.detail).toBe(SYMBOLIC_LINK);
     const kept = await readdir(moved);
     expect(kept.length).toBeGreaterThan(0);
     expect(await readdir(rootPath())).not.toContain(".install-lock");
@@ -665,7 +680,7 @@ describe("remote install steps on a local host", () => {
         Effect.flip,
       ),
     );
-    expect(error.detail).toContain("is a symbolic link");
+    expect(error.detail).toBe(SYMBOLIC_LINK);
     expect(await readFile(join(outside, "keep"), "utf8")).toBe("keep");
   });
 });

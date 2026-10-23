@@ -1,4 +1,9 @@
-import { type BridgeHello, openNodeBridge } from "@maiaos/sdk/node/effect";
+import {
+  type BridgeHello,
+  describeSshFailure,
+  openNodeBridge,
+  SSH_FAILURE_EXIT_CODE,
+} from "@maiaos/sdk/node/effect";
 import {
   Clock,
   Data,
@@ -16,6 +21,7 @@ import {
   type RemoteCommandError,
   type RemoteRunOptions,
   type RemoteScriptResult,
+  sshDestination,
 } from "../command/index.js";
 import {
   type AgentPackage,
@@ -23,8 +29,8 @@ import {
   type HostFacts,
   type InstallLock,
   parseProbeOutput,
+  refusalReason,
   renderBridgeScript,
-  renderJournalScript,
   renderLockScript,
   renderProbeScript,
   renderServiceStateScript,
@@ -37,11 +43,6 @@ import {
 import { RemoteInstallError } from "./error.js";
 
 const READY_DEADLINE = Duration.seconds(90);
-const MAX_DETAIL_LENGTH = 2048;
-
-/** The trailing part of a script's diagnostics, for an error report. */
-const tail = (text: string): string =>
-  text.length > MAX_DETAIL_LENGTH ? text.slice(-MAX_DETAIL_LENGTH) : text;
 
 const pair = (line: string): readonly [string, string] => {
   const separator = line.indexOf("=");
@@ -67,6 +68,49 @@ const commandFailure = (step: string) => (error: RemoteCommandError) =>
     message: `${step}: ${error.message}`,
   });
 
+/** What the operator does about a host key that ssh refuses, which Maia never accepts on first use. */
+const hostKeyRemedy = (target: string): string => {
+  const destination = sshDestination(target);
+  return destination === undefined
+    ? ""
+    : ` Verify its fingerprint, add it with "ssh ${destination}", then retry.`;
+};
+
+const UNEXPLAINED = "The remote command failed; its own output is not shown.";
+
+/**
+ * A step that exited non-zero. The report quotes nothing the remote printed:
+ * ssh, a proxy, the login shell and every command the script ran share
+ * standard error and can echo a path or a token. A refusing Maia script names
+ * its reason by ID and Maia words it; exit 255 (ssh failing, or a command that
+ * exits so) gets a fixed sentence for the failure it names; any other
+ * failure says the command failed.
+ */
+const stepFailure = (
+  step: string,
+  target: string,
+  result: RemoteScriptResult,
+): RemoteInstallError => {
+  const failed = `${step} failed on ${target} (exit ${String(result.exitCode)}).`;
+  const reason = refusalReason(result.exitCode, result.stderr);
+  if (reason !== undefined)
+    return new RemoteInstallError({
+      code: "step_failed",
+      detail: reason,
+      message: failed,
+    });
+  if (result.exitCode !== SSH_FAILURE_EXIT_CODE)
+    return new RemoteInstallError({
+      code: "step_failed",
+      message: `${failed} ${UNEXPLAINED}`,
+    });
+  const cause = describeSshFailure(result.stderr);
+  return new RemoteInstallError({
+    code: "step_failed",
+    message: `${failed} ${cause.message}${cause.kind === "host_key" ? hostKeyRemedy(target) : ""}`,
+  });
+};
+
 /** Runs one remote step and fails with its diagnostics on a non-zero exit. */
 export const runStep = (
   step: string,
@@ -78,16 +122,9 @@ export const runStep = (
     const result = yield* command
       .run(script, options)
       .pipe(Effect.mapError(commandFailure(step)));
-    if (result.exitCode !== 0) {
-      return yield* Effect.fail(
-        new RemoteInstallError({
-          code: "step_failed",
-          detail: tail(result.stderr.trim()),
-          message: `${step} failed on ${command.target} (exit ${String(result.exitCode)}).`,
-        }),
-      );
-    }
-    return result;
+    return result.exitCode === 0
+      ? result
+      : yield* Effect.fail(stepFailure(step, command.target, result));
   });
 
 /** The probe never creates or changes anything on the host. */
@@ -262,11 +299,22 @@ const readServiceState = (unitName: string) =>
     }),
   );
 
-const journal = (unitName: string) =>
-  runStep("Journal", renderJournalScript(unitName)).pipe(
-    Effect.map((result) => tail(result.stdout.trim())),
-    Effect.orElseSucceed(() => ""),
-  );
+/**
+ * A readiness failure that names the command showing why. The Node's journal
+ * can carry credentials, so Maia never reads it; the operator runs it.
+ */
+const unitFailure = (unitName: string, problem: string) =>
+  Effect.flatMap(RemoteCommand, (command) => {
+    const journal = `journalctl --user -u ${unitName} -n 50`;
+    const destination = sshDestination(command.target);
+    return Effect.fail(
+      new RemoteInstallError({
+        code: "not_ready",
+        detail: `Inspect it with: ${destination === undefined ? journal : `ssh ${destination} ${journal}`}`,
+        message: `${unitName} ${problem}`,
+      }),
+    );
+  });
 
 const notReady = (error: { readonly message: string }) =>
   new NotReadyYet({ message: error.message });
@@ -291,24 +339,11 @@ export type ReadyReport = {
   readonly service: ServiceState;
 };
 
-const failedUnit = (unitName: string) =>
-  journal(unitName).pipe(
-    Effect.flatMap((detail) =>
-      Effect.fail(
-        new RemoteInstallError({
-          code: "not_ready",
-          detail,
-          message: `${unitName} failed to start.`,
-        }),
-      ),
-    ),
-  );
-
 const attemptReady = (service: ServiceDefinition, version: string) =>
   Effect.gen(function* () {
     const state = yield* readServiceState(service.unitName);
     if (state.activeState === "failed") {
-      return yield* failedUnit(service.unitName);
+      return yield* unitFailure(service.unitName, "failed to start.");
     }
     if (state.activeState !== "active" || state.mainPid === 0) {
       return yield* Effect.fail(
@@ -346,19 +381,6 @@ const requireHardContainment = (report: ReadyReport) => {
       );
 };
 
-const readyTimeout = (unitName: string) =>
-  journal(unitName).pipe(
-    Effect.flatMap((detail) =>
-      Effect.fail(
-        new RemoteInstallError({
-          code: "not_ready",
-          detail,
-          message: `${unitName} did not become ready within ${Duration.format(READY_DEADLINE)}.`,
-        }),
-      ),
-    ),
-  );
-
 /**
  * Waits until systemd reports the unit active and the Node that answers
  * node.status through the SSH bridge is that unit's main process, ready and
@@ -380,7 +402,11 @@ export const awaitNodeReady = (
     ),
     Effect.timeoutOrElse({
       duration: READY_DEADLINE,
-      orElse: () => readyTimeout(service.unitName),
+      orElse: () =>
+        unitFailure(
+          service.unitName,
+          `did not become ready within ${Duration.format(READY_DEADLINE)}.`,
+        ),
     }),
     Effect.flatMap(requireHardContainment),
   );

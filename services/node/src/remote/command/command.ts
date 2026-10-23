@@ -206,6 +206,14 @@ const makeService = (target: string, factory: CommandFactory) =>
     });
   });
 
+const SSH_TARGET_PREFIX = "ssh:";
+
+/** The destination `ssh` receives for a service's target label; none for a local one. */
+export const sshDestination = (target: string): string | undefined =>
+  target.startsWith(SSH_TARGET_PREFIX)
+    ? target.slice(SSH_TARGET_PREFIX.length)
+    : undefined;
+
 /**
  * `ssh -- <host> sh -c '<bootstrap>' maia-remote <base64 script>`: the host
  * must match a strict pattern and follows `--`, so it can never become an
@@ -217,7 +225,7 @@ export const sshRemoteCommand = (
   Layer.effect(
     RemoteCommand,
     SSH_HOST_PATTERN.test(host)
-      ? makeService(`ssh:${host}`, (script, options) =>
+      ? makeService(`${SSH_TARGET_PREFIX}${host}`, (script, options) =>
           ChildProcess.make(
             "ssh",
             sshCommandArguments({ compress: options.compress, host, script }),

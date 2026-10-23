@@ -124,7 +124,10 @@ import type {
   RunExecutionCommandInput,
   SelectWorkspaceInput,
 } from "../project-workspace/index.js";
-import type { RemoteNodeCliDependencies } from "../remote-node/index.js";
+import type {
+  RemoteNodeCliDependencies,
+  SshLayer,
+} from "../remote-node/index.js";
 import type { RunLedgerCliDependencies } from "../run-ledger/index.js";
 import type { ApprovalCliDependencies } from "../session/approval/index.js";
 import type {
@@ -423,6 +426,8 @@ export type CliDependencies = Partial<
   readonly signalTerminal: (
     input: Parameters<TerminalClient["signalTerminal"]>[0],
   ) => CliNodeEffect<LiveTerminalSignalResult>;
+  /** What starts `ssh` for `node list`; defaults to the real process spawner. */
+  readonly sshLayer?: SshLayer;
   readonly startSession: (
     input: StartSessionInput,
   ) => CliNodeEffect<SessionStartResult>;

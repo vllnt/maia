@@ -5,13 +5,19 @@ import { REMOTE_NODE_SSH_HOST_PATTERN } from "@maiaos/protocol";
 /**
  * How a client reaches a remote Node's host: `ssh` with the user's own
  * configuration and keys, on a connection of its own (never a shared
- * ControlMaster), forwarding no agent, port, X11 display, credential or
- * environment variable.
+ * ControlMaster). The options below govern the connection to the destination
+ * and outrank the user's configuration, so `accept-new` or `no` there cannot
+ * make a client accept an unknown or changed key. They do not govern what the
+ * configuration itself starts or sets: a `ProxyJump` hop is another ssh
+ * process, a `ProxyCommand`, `SendEnv` and `SetEnv` stay the user's, and a
+ * custom `UserKnownHostsFile` still sets which keys count as trusted.
  * This module builds the arguments; the caller spawns the process.
  */
 export const SSH_OPTIONS = [
   "-o",
   "BatchMode=yes",
+  "-o",
+  "StrictHostKeyChecking=yes",
   "-o",
   "ConnectTimeout=15",
   "-o",
@@ -113,6 +119,94 @@ export const sshCommandArguments = (input: {
     input.host,
     ...remoteCommandWords(input.script),
   ];
+};
+
+/** The exit status ssh itself returns when it fails; a remote command's own status differs. */
+export const SSH_FAILURE_EXIT_CODE = 255;
+
+export type SshFailureKind =
+  "auth" | "host_key" | "refused" | "timeout" | "unknown" | "unreachable";
+
+/** Known failures, most specific first: a line that fits two reports the earlier one. */
+const SSH_FAILURES: readonly (readonly [
+  kind: Exclude<SshFailureKind, "unknown">,
+  pattern: RegExp,
+  message: string,
+])[] = [
+  [
+    "host_key",
+    /Host key verification failed|HOST IDENTIFICATION HAS CHANGED|host key is known/iu,
+    "The host key is not trusted.",
+  ],
+  [
+    "auth",
+    /Permission denied|Too many authentication failures/iu,
+    "ssh could not sign in.",
+  ],
+  ["refused", /Connection refused/iu, "The host refused the connection."],
+  ["timeout", /timed out/iu, "The connection timed out."],
+  [
+    "unreachable",
+    /Could not resolve hostname|No route to host|Network is unreachable|Connection (?:closed|reset)/iu,
+    "The host is unreachable.",
+  ],
+];
+
+/**
+ * What a failed ssh connection says, as one fixed sentence. Nothing ssh
+ * printed comes back: its stderr may carry a path, a hostname or a token that
+ * a proxy command or configuration echoed, so a report shows the fixed
+ * sentence for the kind it recognizes and a generic one otherwise.
+ */
+export const describeSshFailure = (stderr: string): SshFailure => {
+  const known = SSH_FAILURES.find(([, pattern]) => pattern.test(stderr));
+  return known === undefined
+    ? {
+        kind: "unknown",
+        message: "The connection failed; connect with ssh to see why.",
+      }
+    : { kind: known[0], message: known[2] };
+};
+
+export type SshFailure = {
+  readonly kind: SshFailureKind;
+  readonly message: string;
+};
+
+/** What a client has read of ssh's standard error: its most specific failure so far. */
+export type SshStderrReader = {
+  readonly failure?: SshFailure;
+  /** The last output, so a marker that two chunks split is still found. */
+  readonly window: string;
+};
+
+export const NO_SSH_STDERR: SshStderrReader = { window: "" };
+
+/** Longer than every marker above. */
+const MARKER_WINDOW = 128;
+
+const specificity = (kind: SshFailureKind): number => {
+  const index = SSH_FAILURES.findIndex(([known]) => known === kind);
+  return index < 0 ? SSH_FAILURES.length : index;
+};
+
+/**
+ * Folds the next chunk of ssh's standard error into the reader. The most
+ * specific failure of any chunk stays, whatever output follows it, so proxy
+ * diagnostics cannot bury a host-key warning.
+ */
+export const readSshStderr = (
+  reader: SshStderrReader,
+  chunk: string,
+): SshStderrReader => {
+  const text = `${reader.window}${chunk}`;
+  const window = text.slice(-MARKER_WINDOW);
+  if (text.trim() === "") return { ...reader, window };
+  const found = describeSshFailure(text);
+  const kept = reader.failure;
+  return kept !== undefined && specificity(found.kind) >= specificity(kept.kind)
+    ? { failure: kept, window }
+    : { failure: found, window };
 };
 
 /** The remote end of the SSH stdio bridge: the profile's launcher, nothing else. */
