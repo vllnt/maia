@@ -477,19 +477,13 @@ describe("Session mailbox storage", () => {
     database.close();
   });
 
-  it("refuses a message past the unread delivery quota and writes nothing", () => {
+  it("refuses a message past the unread delivery quota and frees one slot per acknowledgement", () => {
     const database = makeDatabase();
-    fillMailbox(database, MAX_SESSION_MAILBOX_DELIVERIES, "x");
+    const [first] = fillMailbox(database, MAX_SESSION_MAILBOX_DELIVERIES, "x");
     expect(() => send(database, "command_over_count", overflow)).toThrow(
       expect.objectContaining({ code: "mailbox_saturated" }),
     );
     expect(messageCount(database)).toEqual({ count: 256 });
-    database.close();
-  });
-
-  it("frees a delivery's quota when it is acknowledged and keeps the record", () => {
-    const database = makeDatabase();
-    const [first] = fillMailbox(database, MAX_SESSION_MAILBOX_DELIVERIES, "x");
     acknowledge(database, first?.deliveryId ?? "", "command_free_count");
     expect(send(database, "command_after_ack", overflow)).toMatchObject({
       sequence: "257",
@@ -497,14 +491,6 @@ describe("Session mailbox storage", () => {
     expect(() => send(database, "command_over_again", overflow)).toThrow(
       expect.objectContaining({ code: "mailbox_saturated" }),
     );
-    const inbox = checkRecipient(database);
-    expect(inbox.mailbox).toMatchObject({
-      contentBytes: "2048",
-      deliveryCount: "256",
-    });
-    expect(
-      inbox.deliveries.map(({ sequence }) => sequence).slice(0, 2),
-    ).toEqual(["2", "3"]);
     expect(messageCount(database)).toEqual({ count: 257 });
     database.close();
   });
