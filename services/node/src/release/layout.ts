@@ -43,6 +43,7 @@ export type ReleaseLayout = {
   readonly locksDirectory: string;
   readonly pointer: string;
   readonly root: string;
+  readonly updatesDirectory: string;
   readonly versionsDirectory: string;
 };
 
@@ -53,6 +54,7 @@ export const layoutOf = (root: string): ReleaseLayout => ({
   locksDirectory: join(root, "locks"),
   pointer: join(root, "current"),
   root,
+  updatesDirectory: join(root, "updates"),
   versionsDirectory: join(root, "versions"),
 });
 

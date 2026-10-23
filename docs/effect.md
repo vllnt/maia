@@ -109,7 +109,8 @@ every other rule still applies to it.
 - **Secure filesystem:** `restricted-imports` counts each `node:fs` name
   apart. The primitives Effect's `FileSystem` lacks (a no-follow `open` and
   its raw descriptors, `lstat`, bigint descriptor identity through `fstat`,
-  `opendir`, the executable `access` check, `constants`) report as
+  `opendir`, the executable `access` check, the `statfs` free-space query,
+  `constants`) report as
   `secureFileSystem`, which listed files may import; their plain operations
   (`mkdir`, `readFile`, `rename`) still count against them.
 - **Node API HTTP server** and **native process host:** the hardened loopback

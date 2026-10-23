@@ -102,7 +102,20 @@ void test("messages name the module, the Effect replacement and the policy ancho
     [
       "Use FileSystem from effect with the NodeFileSystem layer instead of node:fs imports (docs/effect.md#restricted-imports).",
       "Use FileSystem from effect with the NodeFileSystem layer instead of node:fs/promises readFile (docs/effect.md#restricted-imports).",
-      "Keep the node:fs primitive lstat from node:fs/promises inside an allow-listed secure filesystem adapter; Effect's FileSystem has no no-follow open, lstat, bigint descriptor identity, directory handle or executable check (docs/effect.md#boundary-adapters).",
+      "Keep the node:fs primitive lstat from node:fs/promises inside an allow-listed secure filesystem adapter; Effect's FileSystem has no no-follow open, lstat, bigint descriptor identity, directory handle, executable check or free-space query (docs/effect.md#boundary-adapters).",
+    ],
+  );
+});
+
+void test("counts the free-space query as a secure filesystem primitive", () => {
+  assert.deepEqual(
+    messagesOf(
+      restrictedImports,
+      applicationFile(),
+      'import { statfs } from "node:fs/promises";\n',
+    ),
+    [
+      "Keep the node:fs primitive statfs from node:fs/promises inside an allow-listed secure filesystem adapter; Effect's FileSystem has no no-follow open, lstat, bigint descriptor identity, directory handle, executable check or free-space query (docs/effect.md#boundary-adapters).",
     ],
   );
 });

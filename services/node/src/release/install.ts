@@ -53,7 +53,7 @@ export type InstallResult = {
   readonly record: InstallRecord;
 };
 
-const resolveRequest = (request: string) =>
+export const resolveRequest = (request: string) =>
   request === "nightly" || request === "canary"
     ? ReleaseSource.use((source) => source.resolveChannel(request)).pipe(
         Effect.flatMap(installableVersion),
@@ -161,7 +161,7 @@ const removeStagingDirectory = (path: string) =>
  * journal, once the process list shows no pnpm in it, and stops at anything
  * else.
  */
-const recoverStaging = (layout: ReleaseLayout) =>
+export const recoverStaging = (layout: ReleaseLayout) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const names = yield* fileSystem
@@ -358,9 +358,9 @@ const stageAndPublish = (
     return record;
   });
 
-const installLocked = (layout: ReleaseLayout, version: string) =>
+/** Installs under the install lock, after the caller reclaimed leftover staging with `recoverStaging`. */
+export const installLocked = (layout: ReleaseLayout, version: string) =>
   Effect.gen(function* () {
-    yield* recoverStaging(layout);
     const existing = yield* readInstalled(layout, version);
     if (existing !== undefined) {
       return {
@@ -373,12 +373,34 @@ const installLocked = (layout: ReleaseLayout, version: string) =>
     return { alreadyInstalled: false, record } satisfies InstallResult;
   });
 
+export const requireSupportedPlatform = (platform: string) =>
+  platform === SUPPORTED_PLATFORM
+    ? Effect.void
+    : Effect.fail(
+        refuse(
+          `Release install supports ${SUPPORTED_PLATFORM} only; this machine is ${platform}. Linux is planned.`,
+        ),
+      );
+
+/**
+ * Makes the home usable and names it by its real path, so the checks of
+ * recovery and what it removes name the same directory.
+ */
+export const resolveHome = (layout: ReleaseLayout) =>
+  ensureHome(layout).pipe(
+    Effect.andThen(
+      FileSystem.FileSystem.use((fileSystem) =>
+        fileSystem.realPath(layout.root),
+      ).pipe(Effect.mapError(failedTo("resolve the Maia home"))),
+    ),
+    Effect.map(layoutOf),
+  );
+
 /**
  * Installs one exact nightly or canary beside the others. A channel name
  * resolves to the exact version its dist-tag names now. Stable and next are
  * refused (D-132). An installed version is never changed again. The home is
- * resolved to its real path once, before the lock, so the checks of recovery
- * and what it removes name the same directory.
+ * resolved to its real path once, before the lock.
  */
 export const installRelease = (input: {
   readonly layout: ReleaseLayout;
@@ -386,19 +408,13 @@ export const installRelease = (input: {
   readonly request: string;
 }) =>
   Effect.gen(function* () {
-    if (input.platform !== SUPPORTED_PLATFORM) {
-      return yield* Effect.fail(
-        refuse(
-          `Release install supports ${SUPPORTED_PLATFORM} only; this machine is ${input.platform}. Linux is planned.`,
-        ),
-      );
-    }
+    yield* requireSupportedPlatform(input.platform);
     const version = yield* resolveRequest(input.request);
-    yield* ensureHome(input.layout);
-    const layout = layoutOf(
-      yield* FileSystem.FileSystem.use((fileSystem) =>
-        fileSystem.realPath(input.layout.root),
-      ).pipe(Effect.mapError(failedTo("resolve the Maia home"))),
+    const layout = yield* resolveHome(input.layout);
+    return yield* withInstallLock(
+      layout,
+      recoverStaging(layout).pipe(
+        Effect.andThen(installLocked(layout, version)),
+      ),
     );
-    return yield* withInstallLock(layout, installLocked(layout, version));
   });

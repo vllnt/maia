@@ -19,10 +19,15 @@ import {
 } from "effect/process/ChildProcessSpawner";
 
 import {
+  installRelease,
   layoutOf,
+  readStatus,
   type ReleaseLayout,
   ReleaseSource,
 } from "../release/index.js";
+import { acquireProcessOwnedLock, ProfilePaths } from "../runtime/index.js";
+
+import { crashingFileSystem } from "./crashing-file-system.js";
 
 export const NIGHTLY_1 = "0.1.0-nightly.20261023.1";
 export const NIGHTLY_2 = "0.1.0-nightly.20261023.2";
@@ -301,3 +306,93 @@ export const setVerdict = (
       `${verdict}${schemaVersion === undefined ? "" : ` ${String(schemaVersion)}`}\n`,
     ),
   );
+
+export const PROFILE = "default";
+
+/** The sorted names in a folder; none when it does not exist. */
+export const names = (path: string) =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    fileSystem.readDirectory(path),
+  ).pipe(
+    Effect.map((entries) => entries.toSorted()),
+    Effect.orElseSucceed((): string[] => []),
+  );
+
+/** The selection `current` holds, read without changing anything. */
+export const selectionOf = (world: ReleaseWorld) =>
+  readStatus(world.layout).pipe(
+    Effect.provide(platformLayer),
+    Effect.map(({ selection }) => selection),
+  );
+
+export const databasePathOf = (world: ReleaseWorld) =>
+  ProfilePaths.use((paths) =>
+    paths.locateDatabase({
+      profile: PROFILE,
+      runtimeRootOverride: world.runtimeRoot,
+    }),
+  ).pipe(Effect.provide(ProfilePaths.layer));
+
+/** Holds the profile's instance lock as a running Node does; release it to stop the Node. */
+export const holdProfile = (world: ReleaseWorld) =>
+  Effect.gen(function* () {
+    const paths = yield* ProfilePaths.use((profilePaths) =>
+      profilePaths.resolve({
+        profile: PROFILE,
+        runtimeRootOverride: world.runtimeRoot,
+      }),
+    ).pipe(Effect.provide(ProfilePaths.layer));
+    return yield* acquireProcessOwnedLock(paths.lockPath, {
+      instanceId: "node-1",
+      pid: process.pid,
+      startedAt: "2026-10-23T00:00:00.000Z",
+    });
+  });
+
+/** The real file system and processes, except that changing file operations fail after `allowed`. */
+export const crashingServices = (
+  allowed: number,
+  mode: "clean" | "torn" = "clean",
+) => {
+  const crashing = crashingFileSystem(allowed, mode);
+  return {
+    operations: crashing.operations,
+    services: Layer.mergeAll(
+      crashing.layer.pipe(Layer.provide(NodeFileSystem.layer)),
+      spawnerLayer,
+    ),
+  };
+};
+
+/** The fake releases every release test serves. */
+export const fakeReleases: ReadonlyMap<string, FakeAssets> = new Map(
+  [NIGHTLY_1, NIGHTLY_2, CANARY_2].map(
+    (version) => [version, fakeAssets(version)] as const,
+  ),
+);
+
+/** The dist-tags the fake registry names: canary and nightly each point at their newest build. */
+export const FAKE_TAGS = { canary: CANARY_2, nightly: NIGHTLY_2 };
+
+/** A world with these versions already installed. */
+export const seeded = (
+  versions: readonly string[] = [NIGHTLY_1, NIGHTLY_2, CANARY_2],
+) =>
+  Effect.gen(function* () {
+    const world = yield* releaseWorld();
+    yield* Effect.forEach(
+      versions,
+      (request) =>
+        installRelease({
+          layout: world.layout,
+          platform: "darwin-arm64",
+          request,
+        }).pipe(
+          Effect.provide(fakeSource(fakeReleases, FAKE_TAGS)),
+          Effect.provide(platformLayer),
+          Effect.provide(world.configuration),
+        ),
+      { discard: true },
+    );
+    return world;
+  });

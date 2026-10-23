@@ -1,7 +1,11 @@
+import type * as NodeOs from "node:os";
+import { join } from "node:path";
+
 import { layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { FreeSpace, listUpdates } from "../release/index.js";
 import { acquireProcessOwnedLock, ProfilePaths } from "../runtime/index.js";
 import {
   CANARY_2,
@@ -18,7 +22,21 @@ import {
 import { type NodeCliIo, runNodeCli } from "./node-cli.js";
 import { parseReleaseCommandLine } from "./release-command.js";
 
+const failures = vi.hoisted(() => ({ userLookup: false }));
+
+vi.mock("node:os", async (importOriginal) => {
+  const real = await importOriginal<typeof NodeOs>();
+  return {
+    ...real,
+    userInfo: (...arguments_: Parameters<typeof real.userInfo>) => {
+      if (failures.userLookup) throw new Error("no passwd entry for this uid");
+      return real.userInfo(...arguments_);
+    },
+  };
+});
+
 const DIGEST = "c".repeat(64);
+const UPDATE_ID = "a".repeat(32);
 
 describe("parsing release commands", () => {
   const accepted: readonly (readonly [string, readonly string[], object])[] = [
@@ -76,6 +94,47 @@ describe("parsing release commands", () => {
         json: false,
         profile: "default",
         target: "previous",
+      },
+    ],
+    [
+      "an update preview",
+      ["release", "update", "nightly", "--profile", "work"],
+      {
+        command: "release-update",
+        confirmation: { kind: "none" },
+        json: false,
+        profile: "work",
+        request: "nightly",
+      },
+    ],
+    [
+      "an update --yes",
+      ["release", "update", "canary", "--yes", "--profile", "work", "--json"],
+      {
+        command: "release-update",
+        confirmation: { kind: "yes" },
+        json: true,
+        profile: "work",
+        request: "canary",
+      },
+    ],
+    [
+      "an update --confirm",
+      [
+        "release",
+        "update",
+        NIGHTLY_2,
+        "--profile",
+        "work",
+        "--confirm",
+        `${UPDATE_ID}:${DIGEST}`,
+      ],
+      {
+        command: "release-update",
+        confirmation: { digest: DIGEST, id: UPDATE_ID, kind: "id" },
+        json: false,
+        profile: "work",
+        request: NIGHTLY_2,
       },
     ],
   ];
@@ -151,6 +210,36 @@ describe("parsing release commands", () => {
       "Unknown release option",
     ],
     ["--json twice", ["release", "status", "--json", "--json"], "only once"],
+    [
+      "update with no target",
+      ["release", "update", "--profile", "default"],
+      "release update",
+    ],
+    ["update with no profile", ["release", "update", "nightly"], "--profile"],
+    [
+      "update with a bare digest",
+      ["release", "update", "nightly", "--profile", "a", "--confirm", DIGEST],
+      "<id>:<digest>",
+    ],
+    [
+      "update with --yes and --confirm",
+      [
+        "release",
+        "update",
+        "nightly",
+        "--profile",
+        "a",
+        "--yes",
+        "--confirm",
+        `${UPDATE_ID}:${DIGEST}`,
+      ],
+      "not both",
+    ],
+    [
+      "update with an unknown option",
+      ["release", "update", "nightly", "--profile", "a", "--force"],
+      "release update",
+    ],
   ];
   refused.forEach(([name, arguments_, message]) => {
     it(`refuses ${name}`, () => {
@@ -167,7 +256,17 @@ const releases = new Map(
   ),
 );
 
-const cli = (world: ReleaseWorld, arguments_: readonly string[]) =>
+const roomFor = (bytes: number) =>
+  Layer.succeed(
+    FreeSpace,
+    FreeSpace.of({ available: () => Effect.succeed(bytes) }),
+  );
+
+const cli = (
+  world: ReleaseWorld,
+  arguments_: readonly string[],
+  space = roomFor(Number.MAX_SAFE_INTEGER),
+) =>
   Effect.gen(function* () {
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -181,6 +280,7 @@ const cli = (world: ReleaseWorld, arguments_: readonly string[]) =>
       releasePlatform: "darwin-arm64",
       releaseServices: Layer.mergeAll(
         platformLayer,
+        space,
         fakeSource(releases, { canary: CANARY_2, nightly: NIGHTLY_2 }),
       ),
       runtimeRootOverride: world.runtimeRoot,
@@ -297,6 +397,237 @@ layer(platformLayer)("maia-node release", (it) => {
         expect((yield* cli(world, ["release", "status"])).stdout).toContain(
           `Selected: ${NIGHTLY_1} for profile default`,
         );
+      }),
+  );
+
+  it.effect(
+    "updates: previews, confirms, reports a repeat and lists an unfinished one in status",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* releaseWorld();
+
+        const preview = yield* cli(world, [
+          "release",
+          "update",
+          "nightly",
+          "--profile",
+          "default",
+        ]);
+        expect(preview.exitCode).toBe(0);
+        expect(preview.stdout).toContain("nothing is selected yet");
+        const confirmation = /--confirm ([0-9a-f]{32}:[0-9a-f]{64})/u.exec(
+          preview.stdout,
+        )?.[1];
+        expect(confirmation).toBeDefined();
+        expect((yield* cli(world, ["release", "status"])).stdout).toContain(
+          "Selected: none.",
+        );
+
+        const confirmed = yield* cli(world, [
+          "release",
+          "update",
+          NIGHTLY_2,
+          "--profile",
+          "default",
+          "--confirm",
+          confirmation ?? "",
+          "--json",
+        ]);
+        expect(confirmed.exitCode).toBe(0);
+        expect(yield* jsonOf(confirmed.stdout)).toMatchObject({
+          ok: true,
+          result: {
+            applied: true,
+            command: "release.update",
+            resumed: false,
+            schema: "maia.release/v1",
+            state: "selected_pending_restart",
+            to: NIGHTLY_2,
+          },
+        });
+        const repeat = yield* cli(world, [
+          "release",
+          "update",
+          NIGHTLY_2,
+          "--profile",
+          "default",
+          "--confirm",
+          confirmation ?? "",
+        ]);
+        expect(repeat.exitCode).toBe(0);
+        expect(repeat.stdout).toContain("is already selected");
+
+        const [record] = yield* listUpdates(world.layout);
+        const file = join(
+          world.layout.updatesDirectory,
+          `${record?.id ?? ""}.json`,
+        );
+        yield* fileSystem.writeFileString(
+          file,
+          (yield* fileSystem.readFileString(file)).replace(
+            '"phase":"selected"',
+            '"phase":"applying"',
+          ),
+        );
+        const status = yield* cli(world, ["release", "status", "--json"]);
+        expect(yield* jsonOf(status.stdout)).toMatchObject({
+          result: { unfinished: [{ id: record?.id, to: NIGHTLY_2 }] },
+        });
+        expect((yield* cli(world, ["release", "status"])).stdout).toContain(
+          `Unfinished update ${record?.id ?? ""} to ${NIGHTLY_2}`,
+        );
+      }),
+  );
+
+  it.effect(
+    "says so when a repeated confirmation belongs to an update the selection has left",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* releaseWorld();
+        const update = (...extra: readonly string[]) =>
+          cli(world, [
+            "release",
+            "update",
+            NIGHTLY_2,
+            "--profile",
+            "default",
+            ...extra,
+          ]);
+        yield* cli(world, ["release", "install", NIGHTLY_1]);
+        yield* cli(world, [
+          "release",
+          "use",
+          NIGHTLY_1,
+          "--profile",
+          "default",
+          "--yes",
+        ]);
+        const preview = yield* update();
+        const confirmation =
+          /--confirm ([0-9a-f]{32}:[0-9a-f]{64})/u.exec(preview.stdout)?.[1] ??
+          "";
+        yield* update("--confirm", confirmation);
+        yield* cli(world, [
+          "release",
+          "use",
+          "previous",
+          "--profile",
+          "default",
+          "--yes",
+        ]);
+
+        const repeat = yield* update("--confirm", confirmation);
+
+        expect(repeat.exitCode).toBe(0);
+        expect(repeat.stdout).toContain("selection has changed since");
+        expect(repeat.stdout).not.toContain("is already selected");
+      }),
+  );
+
+  it.effect(
+    "reports a failed user lookup in the error envelope and changes nothing",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* releaseWorld();
+        failures.userLookup = true;
+
+        const result = yield* cli(world, [
+          "release",
+          "update",
+          "nightly",
+          "--profile",
+          "default",
+          "--json",
+        ]).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              failures.userLookup = false;
+            }),
+          ),
+        );
+
+        expect(result.exitCode).not.toBe(0);
+        expect(yield* jsonOf(result.stderr)).toMatchObject({
+          error: { code: "release_failed" },
+        });
+        expect(result.stderr).toContain("current user");
+        expect(
+          (yield* cli(world, ["release", "status", "--json"])).stdout,
+        ).toContain('"installed":[]');
+      }),
+  );
+
+  it.effect("update exits 75 while a Node holds the profile", () =>
+    Effect.gen(function* () {
+      const world = yield* releaseWorld();
+      yield* cli(world, ["release", "install", NIGHTLY_2]);
+      const paths = yield* ProfilePaths.use((profilePaths) =>
+        profilePaths.resolve({
+          profile: "default",
+          runtimeRootOverride: world.runtimeRoot,
+        }),
+      ).pipe(Effect.provide(ProfilePaths.layer));
+      const held = yield* acquireProcessOwnedLock(paths.lockPath, {
+        instanceId: "node-1",
+        pid: process.pid,
+        startedAt: "2026-10-23T00:00:00.000Z",
+      });
+
+      const result = yield* cli(world, [
+        "release",
+        "update",
+        "nightly",
+        "--profile",
+        "default",
+        "--yes",
+        "--json",
+      ]);
+      yield* held.release;
+
+      expect(result.exitCode).toBe(75);
+      expect(yield* jsonOf(result.stderr)).toMatchObject({
+        error: { code: "node_running", retryable: true },
+      });
+    }),
+  );
+
+  it.effect("update exits 75 and installs nothing when the disk is short", () =>
+    Effect.gen(function* () {
+      const world = yield* releaseWorld();
+
+      const result = yield* cli(
+        world,
+        ["release", "update", "nightly", "--profile", "default", "--yes"],
+        roomFor(1024),
+      );
+
+      expect(result.exitCode).toBe(75);
+      expect(result.stderr).toContain("free space");
+      expect(
+        (yield* cli(world, ["release", "status", "--json"])).stdout,
+      ).toContain('"installed":[]');
+    }),
+  );
+
+  it.effect(
+    "update exits 70 and names the verdict when the target would migrate the data",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* releaseWorld();
+        yield* setVerdict(world, "migrates", 4);
+
+        const result = yield* cli(world, [
+          "release",
+          "update",
+          "nightly",
+          "--profile",
+          "default",
+          "--yes",
+        ]);
+
+        expect(result.exitCode).toBe(70);
+        expect(result.stderr).toContain("migrates");
       }),
   );
 

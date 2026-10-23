@@ -127,6 +127,7 @@ const boundaryAdapters = [
       "services/node/src/integration-authorization/claude-code-executable.ts",
       "services/node/src/project-workspace/repository/inspector.ts",
       "services/node/src/provider/pool-store.ts",
+      "services/node/src/release/disk/free-space.ts",
       "services/node/src/runtime/connection-descriptor.ts",
       "services/node/src/runtime/instance-lock.ts",
       "services/node/src/runtime/local-credential.ts",

@@ -29,7 +29,8 @@ const restrictedModules = new Map([
 /**
  * The node:fs primitives Effect's FileSystem lacks: no-follow and other raw
  * open flags with the descriptors they return, lstat, bigint descriptor
- * identity, directory handles and the executable access check. An
+ * identity, directory handles, the executable access check and the free-space
+ * query. An
  * allow-listed secure filesystem adapter may import them; nothing else may.
  */
 const secureFileSystemPrimitives = new Set([
@@ -48,6 +49,7 @@ const secureFileSystemPrimitives = new Set([
   "opendirSync",
   "read",
   "readSync",
+  "statfs",
 ]);
 
 /** @param {string} specifier @returns {string | undefined} */
@@ -176,7 +178,7 @@ export const restrictedImports = applicationRule({
     fileSystem: `Use FileSystem from effect with the NodeFileSystem layer instead of {{module}} {{name}} (${effectLink("imports")}).`,
     http: `Call HTTP with HttpClient and serve it with HttpServer from effect/http, not {{module}}; only the hardened Node API servers import it (${effectLink("imports")}).`,
     jsoncParser: `Do not add {{module}} uses: D-065 defers its removal with the unwired Node configuration code; keep new configuration in JSON decoded with Schema.fromJsonString (${effectLink("imports")}).`,
-    secureFileSystem: `Keep the node:fs primitive {{name}} from {{module}} inside an allow-listed secure filesystem adapter; Effect's FileSystem has no no-follow open, lstat, bigint descriptor identity, directory handle or executable check (${effectLink("adapters")}).`,
+    secureFileSystem: `Keep the node:fs primitive {{name}} from {{module}} inside an allow-listed secure filesystem adapter; Effect's FileSystem has no no-follow open, lstat, bigint descriptor identity, directory handle, executable check or free-space query (${effectLink("adapters")}).`,
     xstate: `Do not add {{module}} uses: XState is being replaced by Effect; model the machine as a service with Ref or SubscriptionRef state and Effect.fn transitions (${effectLink("imports")}).`,
   },
   name: "restricted-imports",

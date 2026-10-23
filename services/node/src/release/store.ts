@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import {
   DateTime,
@@ -82,6 +82,34 @@ export const isSymlink = (path: string) =>
   readsAsLink(path).pipe(
     Effect.mapError(failedTo(`tell whether ${path} is a link`)),
   );
+
+const resolved = (
+  path: string,
+): Effect.Effect<string, PlatformError.PlatformError, FileSystem.FileSystem> =>
+  FileSystem.FileSystem.use((fileSystem) => fileSystem.realPath(path)).pipe(
+    Effect.catch((error) =>
+      error.reason._tag !== "NotFound" || dirname(path) === path
+        ? Effect.fail(error)
+        : readsAsLink(path).pipe(
+            Effect.flatMap((dangling) =>
+              dangling
+                ? Effect.fail(error)
+                : resolved(dirname(path)).pipe(
+                    Effect.map((parent) => join(parent, basename(path))),
+                  ),
+            ),
+          ),
+    ),
+  );
+
+/**
+ * The real path of a place that may not exist yet: the part that exists
+ * resolves through its links and the missing part stays as written. A link
+ * that leads nowhere, or any other failure, fails, so two places never pass
+ * for one because their names match.
+ */
+export const canonicalPath = (path: string) =>
+  resolved(path).pipe(Effect.mapError(failedTo(`resolve ${path}`)));
 
 type DirectoryRule = { readonly label: string; readonly privateMode: boolean };
 

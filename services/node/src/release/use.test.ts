@@ -1,8 +1,7 @@
 import { dirname, join } from "node:path";
 
-import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { layer } from "@effect/vitest";
-import { Effect, Exit, FileSystem, Layer } from "effect";
+import { Effect, Exit, FileSystem, type Layer } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { expect } from "vitest";
@@ -10,7 +9,6 @@ import { expect } from "vitest";
 import { type NodeCliIo, runNodeCli } from "../command-line/index.js";
 import { acquireProcessOwnedLock, ProfilePaths } from "../runtime/index.js";
 import { LATEST_SCHEMA_VERSION } from "../storage/schema/index.js";
-import { crashingFileSystem } from "../testing/crashing-file-system.js";
 import {
   editedChecksum,
   futureMigration,
@@ -20,59 +18,30 @@ import {
 } from "../testing/database-files.js";
 import {
   CANARY_2,
-  fakeAssets,
-  fakeSource,
+  crashingServices,
+  databasePathOf,
+  holdProfile,
+  names,
   NIGHTLY_1,
   NIGHTLY_2,
   platformLayer,
+  PROFILE,
   type ReleaseWorld,
-  releaseWorld,
+  seeded,
+  selectionOf,
   setVerdict,
-  spawnerLayer,
 } from "../testing/release-fixture.js";
 
 import { runProcess } from "./child-process.js";
-import { installRelease } from "./install.js";
 import { encodeSelection, POINTER_FORMAT } from "./layout.js";
-import { readStatus } from "./store.js";
 import {
   decodeStateCheckOutput,
   type UseConfirmation,
   useRelease,
 } from "./use.js";
 
-const PROFILE = "default";
 const none: UseConfirmation = { kind: "none" };
 const yes: UseConfirmation = { kind: "yes" };
-
-const releases = new Map(
-  [NIGHTLY_1, NIGHTLY_2, CANARY_2].map(
-    (version) => [version, fakeAssets(version)] as const,
-  ),
-);
-const tags = { canary: CANARY_2, nightly: NIGHTLY_2 };
-
-const seeded = (
-  versions: readonly string[] = [NIGHTLY_1, NIGHTLY_2, CANARY_2],
-) =>
-  Effect.gen(function* () {
-    const world = yield* releaseWorld();
-    yield* Effect.forEach(
-      versions,
-      (request) =>
-        installRelease({
-          layout: world.layout,
-          platform: "darwin-arm64",
-          request,
-        }).pipe(
-          Effect.provide(fakeSource(releases, tags)),
-          Effect.provide(platformLayer),
-          Effect.provide(world.configuration),
-        ),
-      { discard: true },
-    );
-    return world;
-  });
 
 const useOn = (
   world: ReleaseWorld,
@@ -103,58 +72,10 @@ const use = (
 const refusalOf = <TSuccess, TError>(effect: Effect.Effect<TSuccess, TError>) =>
   Effect.flip(effect);
 
-const selectionOf = (world: ReleaseWorld) =>
-  readStatus(world.layout).pipe(
-    Effect.provide(platformLayer),
-    Effect.map(({ selection }) => selection),
-  );
-
 const pointerOf = (world: ReleaseWorld) =>
   FileSystem.FileSystem.use((fileSystem) =>
     fileSystem.readFileString(world.layout.pointer),
   );
-
-const names = (path: string) =>
-  FileSystem.FileSystem.use((fileSystem) =>
-    fileSystem.readDirectory(path),
-  ).pipe(
-    Effect.map((entries) => entries.toSorted()),
-    Effect.orElseSucceed((): string[] => []),
-  );
-
-const databasePathOf = (world: ReleaseWorld) =>
-  ProfilePaths.use((paths) =>
-    paths.locateDatabase({
-      profile: PROFILE,
-      runtimeRootOverride: world.runtimeRoot,
-    }),
-  ).pipe(Effect.provide(ProfilePaths.layer));
-
-const holdProfile = (world: ReleaseWorld) =>
-  Effect.gen(function* () {
-    const paths = yield* ProfilePaths.use((profilePaths) =>
-      profilePaths.resolve({
-        profile: PROFILE,
-        runtimeRootOverride: world.runtimeRoot,
-      }),
-    ).pipe(Effect.provide(ProfilePaths.layer));
-    return yield* acquireProcessOwnedLock(paths.lockPath, {
-      instanceId: "node-1",
-      pid: process.pid,
-      startedAt: "2026-10-23T00:00:00.000Z",
-    });
-  });
-
-const crashingServices = (allowed: number) => {
-  const crashing = crashingFileSystem(allowed);
-  return {
-    operations: crashing.operations,
-    services: Layer.mergeAll(
-      crashing.layer.pipe(Layer.provide(NodeFileSystem.layer)),
-      spawnerLayer,
-    ),
-  };
-};
 
 const launch = (
   world: ReleaseWorld,

@@ -3820,3 +3820,59 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [principals](./maia-node/architecture.md#principals),
   [first-owner bootstrap](./team-workspaces-and-control-nodes.md#first-owner-bootstrap),
   [CLI reference](./reference/cli.md).
+
+<a id="d-140"></a>
+
+## D-140 `release update` installs a channel or version and selects it in two confirmed steps, finishing unfinished work first (2026-10-23) — status: accepted
+
+- **Decision:** `maia-node release update` is the first RL4 slice. It takes a
+  version, `nightly` or `canary`, a `--profile`, and `--yes` or
+  `--confirm <id>:<digest>`. It is offline like [D-137](#d-137). `release use`
+  keeps its plan, digest and refusals; applying a switch also ends the
+  updates that had not finished:
+  - A preview resolves the request to one exact version, installs it, rebuilds
+    the `release use` plan and writes `updates/<id>.json`: the target, the plan
+    digest, the whole selection it expects (previous version included), the
+    canonical home, the database's real location (links resolved, a missing
+    tail kept; an unresolvable link refuses), the actor and a ten-minute
+    expiry. `--yes` previews and applies in one run.
+  - The confirmation is `<id>:<digest>`. The id is random per preview and names
+    a record; the digest stays the plan digest. Applying rebuilds the plan
+    offline from the saved version under the install and profile locks and
+    compares the digest, the complete selection, the home and the database's
+    location with the record. Any difference abandons the record and needs a
+    fresh preview. A used confirmation reports its receipt, marked
+    `superseded` when the selection has moved on.
+  - The command reconciles first. Under the install lock, before any channel
+    lookup or install, it reads the records. An unfinished one is marked done
+    when the pointer shows it (a retry for that target gets the receipt),
+    finished offline on its saved version for the same target with `--yes` or
+    its confirmation, or named in a refusal. Only a request without
+    unfinished work resolves a channel and stages. A `release use` that
+    switches the selection ends the unfinished updates first, so an old
+    confirmation cannot undo it.
+  - Disk admission clears an interrupted install's staging, then runs before
+    the download and again, with both locks held, before the commit. Each affected filesystem needs the bytes written on it plus a
+    separate free-space reserve. The constants (2 GiB install, 1 MiB per
+    commit write, 512 MiB reserve) are provisional. ENOSPC fails with
+    `release_failed` and leaves the update resumable.
+  - `migrates` stays refused. The slice has no migration state and no process
+    attestation.
+- **Why:** RL4 needs a small first step before restart, backup and drain. A
+  channel may move between a preview and its confirmation, so the identity of
+  what the user confirmed must be the record, not a digest that a later preview
+  of the same plan shares. An interrupted update must finish from what it
+  saved, not from whatever the network says next, and a disk that fills must
+  leave work that a rerun finishes.
+- **Rejected:** one confirmation digest for the plan and the identity (two
+  previews of one plan could confirm each other); resolving the channel before
+  looking for pending work (a retry could install a third build); a fixed
+  safety margin without a reserve (a full disk at the commit); migrating
+  switches, backups, drain and restart, which stay with the rest of RL4.
+- **Consequences:** the sizes are not measured and err high; they need
+  replacing after an install is measured on a real disk. `planned` records are
+  never pruned. A home that holds an `applying` record refuses other updates
+  until the same command finishes it, or until the pointer shows its
+  result. Tests inject the ENOSPC failure; none fills a real disk.
+- **Links:** [release](./release.md#update-one-machine-to-a-channel-or-a-version),
+  [D-137](#d-137), [D-132](#d-132).

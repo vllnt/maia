@@ -35,6 +35,7 @@ import {
   sweepTemporaries,
   withInstallLock,
 } from "./store.js";
+import { retireUpdates } from "./update-record.js";
 
 const PLAN_SCHEMA = "maia.release-plan/v1";
 const STATE_CHECK_DEADLINE = "30 seconds";
@@ -53,8 +54,7 @@ export type UseConfirmation =
   | { readonly kind: "none" }
   | { readonly kind: "yes" };
 
-export type UseInput = {
-  readonly confirmation: UseConfirmation;
+export type PlanInput = {
   /** The Node.js binary the launcher will pin; the one running this command. */
   readonly interpreter: string;
   readonly layout: ReleaseLayout;
@@ -63,6 +63,10 @@ export type UseInput = {
   /** An exact version, `nightly`, `canary` or `previous`. */
   readonly target: string;
 };
+
+export type UseInput = PlanInput & { readonly confirmation: UseConfirmation };
+
+type ProfileInput = Pick<PlanInput, "profile" | "runtimeRootOverride">;
 
 export type UsePlan = {
   readonly artifacts: Pick<InstallRecord, "projectSha256" | "tarballs">;
@@ -160,7 +164,7 @@ const childEnvironment = (runtimeRootOverride: string | undefined) =>
     })),
   );
 
-const runTargetStateCheck = (input: UseInput, version: string) =>
+const runTargetStateCheck = (input: PlanInput, version: string) =>
   Effect.gen(function* () {
     return yield* runProcess(
       `maia-node ${version} state check`,
@@ -188,7 +192,7 @@ const runTargetStateCheck = (input: UseInput, version: string) =>
 
 /** The database verdict of a check that names this build and profile, declares the start guard and allows a switch. */
 const readableDatabase = (
-  input: UseInput,
+  input: PlanInput,
   version: string,
   checked: typeof stateCheckSchema.Type,
 ) => {
@@ -217,7 +221,7 @@ const readableDatabase = (
 };
 
 /** Asks the target build, not this one, whether it can read the profile's data. */
-const readableState = (input: UseInput, version: string) =>
+const readableState = (input: PlanInput, version: string) =>
   Effect.gen(function* () {
     const result = yield* runTargetStateCheck(input, version);
     const checked = yield* decodeStateCheckOutput(result.stdout).pipe(
@@ -230,20 +234,24 @@ const readableState = (input: UseInput, version: string) =>
     return yield* readableDatabase(input, version, checked);
   });
 
+/** Where the profile keeps its database. */
+export const locateDatabase = (input: ProfileInput) =>
+  ProfilePaths.use((paths) =>
+    paths.locateDatabase({
+      profile: input.profile,
+      ...(input.runtimeRootOverride === undefined
+        ? {}
+        : { runtimeRootOverride: input.runtimeRootOverride }),
+    }),
+  ).pipe(Effect.provide(ProfilePaths.layer));
+
 const fingerprintOf = (
-  input: UseInput,
+  input: PlanInput,
   database: { readonly schemaVersion?: number; readonly verdict: string },
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* ProfilePaths.use((paths) =>
-      paths.locateDatabase({
-        profile: input.profile,
-        ...(input.runtimeRootOverride === undefined
-          ? {}
-          : { runtimeRootOverride: input.runtimeRootOverride }),
-      }),
-    ).pipe(Effect.provide(ProfilePaths.layer));
+    const path = yield* locateDatabase(input);
     const info = yield* fileSystem.stat(path).pipe(Effect.option);
     return sha256Hex(
       JSON.stringify({
@@ -283,7 +291,7 @@ const refuseVerdict = (
   );
 
 /** The home serves the profile its first selection named; no other profile switches it. */
-const requireBoundProfile = (
+export const requireBoundProfile = (
   selection: Selection | undefined,
   profile: string,
 ) =>
@@ -314,7 +322,7 @@ const artifactsOf = (record: InstallRecord) => ({
 });
 
 /** The plan for this switch, computed from the files and the target build as they are now. */
-const planFor = (input: UseInput) =>
+export const planFor = (input: PlanInput) =>
   Effect.gen(function* () {
     const status = yield* readStatus(input.layout);
     const { selection } = status;
@@ -367,34 +375,41 @@ const writeLaunchers = (layout: ReleaseLayout) =>
     );
   });
 
+/** What `current` holds after this plan applies to the selection read under the locks. */
+export const nextSelection = (
+  plan: UsePlan,
+  selection: Selection | undefined,
+): Selection => {
+  const previous =
+    selection !== undefined && selection.current !== plan.to
+      ? selection.current
+      : selection?.previous;
+  return {
+    current: plan.to,
+    interpreter: plan.interpreter,
+    ...(previous === undefined ? {} : { previous }),
+    profile: plan.profile,
+  };
+};
+
 /** The launchers first, then the selection: the rename of `current` is the commit point. */
-const commit = (
-  input: UseInput,
+export const commit = (
+  layout: ReleaseLayout,
   plan: UsePlan,
   selection: Selection | undefined,
 ) =>
   Effect.gen(function* () {
-    const { layout } = input;
     yield* sweepTemporaries(layout.pointer);
     yield* writeLaunchers(layout);
     if (plan.unchanged) return;
-    const previous =
-      selection !== undefined && selection.current !== plan.to
-        ? selection.current
-        : selection?.previous;
     yield* replaceAtomically(
       layout.pointer,
-      encodeSelection({
-        current: plan.to,
-        interpreter: plan.interpreter,
-        ...(previous === undefined ? {} : { previous }),
-        profile: plan.profile,
-      }),
+      encodeSelection(nextSelection(plan, selection)),
       0o644,
     );
   });
 
-const acquireProfileLock = (input: UseInput) =>
+const acquireProfileLock = (input: ProfileInput) =>
   Effect.gen(function* () {
     const paths = yield* ProfilePaths.use((profilePaths) =>
       profilePaths.resolve({
@@ -422,8 +437,8 @@ const acquireProfileLock = (input: UseInput) =>
     );
   });
 
-const withProfileLock = <TSuccess, TError, TServices>(
-  input: UseInput,
+export const withProfileLock = <TSuccess, TError, TServices>(
+  input: ProfileInput,
   body: Effect.Effect<TSuccess, TError, TServices>,
 ) =>
   Effect.acquireUseRelease(
@@ -441,7 +456,8 @@ const confirmed = (confirmation: UseConfirmation, plan: UsePlan) =>
  * The target build must read the profile's data without changing it
  * (`absent` or `readable`). Applying takes the install lock and then the
  * profile's instance lock, so a running Node stops it, recomputes the plan
- * under both locks, and refuses a confirmation bound to another plan.
+ * under both locks, and refuses a confirmation bound to another plan. A
+ * switch ends the updates that had not finished, so none of them applies later.
  */
 export const useRelease = (input: UseInput) =>
   Effect.gen(function* () {
@@ -466,7 +482,8 @@ export const useRelease = (input: UseInput) =>
               ),
             );
           }
-          yield* commit(input, plan, selection);
+          if (!plan.unchanged) yield* retireUpdates(input.layout);
+          yield* commit(input.layout, plan, selection);
           return { applied: !plan.unchanged, plan } satisfies UseResult;
         }),
       ),

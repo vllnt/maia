@@ -57,7 +57,7 @@ const formatOnly = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ format: Schema.String })),
 );
 
-const decoder = <TSchema extends Schema.Codec<unknown, unknown>>(
+export const decoder = <TSchema extends Schema.Codec<unknown, unknown>>(
   schema: TSchema,
   format: string,
   label: string,

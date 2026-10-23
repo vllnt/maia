@@ -7,7 +7,8 @@ Implemented: `version.txt` (`0.0.0`) and the pull request and `main` pipeline
 under [CI/CD](#cicd). Source candidate until its first nightly publishes:
 [publishing canary and nightly](#publishing-canary-and-nightly) from
 `.github/workflows/publish.yml`, and
-[installing and switching builds on one machine](#install-and-switch-builds-on-one-machine).
+[installing and switching builds on one machine](#install-and-switch-builds-on-one-machine)
+and [updating it](#update-one-machine-to-a-channel-or-a-version).
 Everything else is planned.
 
 Maia runs on other people's machines next to their work, so a release that
@@ -158,6 +159,7 @@ maia-node release status                       # installed, selected and previou
   versions/.staging-*/     one install in progress; the journal inside names it
   current                  selected version, pinned Node.js, the profile, previous version (one file)
   bin/maia, bin/maia-node  launchers: check the pointer, run the selected version
+  updates/<id>.json        one update: its preview, then its receipt (private)
   locks/install.lock       one install or switch at a time
 ```
 
@@ -191,7 +193,9 @@ maia-node release status                       # installed, selected and previou
 - **Locks and commit.** `use` takes the install lock, then the profile's
   instance lock. A running Node stops it (`node_running`, exit 75, nothing
   changed). Renaming `current` commits; the plan is rebuilt under both locks
-  and a confirmation bound to another plan is refused.
+  and a confirmation bound to another plan is refused. A switch first ends the
+  [updates](#update-one-machine-to-a-channel-or-a-version) that had not
+  finished.
 - **Start guard.** A Node that runs from a `versions/<v>` tree of a home
   reads that home's `current` again once it holds the profile lock, and stops
   unless it is the selected version and the profile is the bound one. The Node
@@ -244,6 +248,66 @@ maia-node release status                       # installed, selected and previou
   database restore, switches that migrate, serving a second profile from one
   home, pruning, moving the home, `maia update` (RL4), Linux, auto-update,
   remote hosts.
+
+## Update one machine to a channel or a version
+
+Source candidate ([D-140](./decisions.md#d-140)); darwin-arm64 only. The first
+slice of RL4: one offline command installs a channel's newest build or an exact
+version and selects it for the stopped profile. It adds no Node, service or
+restart; the running Node picks the new version up at its next start.
+
+```sh
+maia-node release update nightly --profile default                    # preview: installs, selects nothing, prints <id>:<digest>
+maia-node release update nightly --profile default --yes              # install if needed, then select
+maia-node release update nightly --profile default --confirm <id>:<digest>
+```
+
+- **Two steps.** The preview resolves a channel to one exact version (the only
+  network call; an exact version needs none), checks the disk, installs the
+  version as `release install` does and writes `updates/<id>.json` (mode 0600)
+  with the target, the digest of the plan, the whole selection it expects
+  (previous version included), the canonical home, the database's real
+  location (every link resolved, the part that does not exist yet kept as
+  written; a link that leads nowhere or any other failure refuses the preview)
+  and an expiry of ten minutes. `--yes` runs both steps. `release use` keeps
+  its own plan and digest.
+- **Confirmation.** `<id>:<digest>`. The id is new for every preview and names
+  one record; the digest is the plan digest of `release use`. A confirmation
+  needs the same OS user, the record's target (by request or by exact version)
+  and an unexpired record. Applying rebuilds the plan offline from the saved
+  version under both locks. If the plan digest, the selection (current,
+  previous, profile, interpreter), the home or the database's location
+  differs from the record, the record is abandoned and the command refuses; a
+  fresh preview and confirmation follow. A confirmation that was applied
+  reports its receipt and changes nothing; when the selection has moved on
+  since, the receipt says `superseded`. A `release use` that switches the
+  selection ends every unfinished update first, so no older confirmation can
+  undo it (the value comparison still guards a pointer that something else
+  wrote).
+- **Reconcile first.** Under the install lock, before any channel lookup or
+  install, the command reads the records once. An unfinished one (`applying`)
+  whose selection landed is marked done, and a retry for its target gets that
+  receipt: no channel lookup, no other selection. Otherwise `--yes`, or its
+  own confirmation for the same target, finishes it offline on its saved
+  version, whatever the channel names now. Any other request refuses and names it, with nothing
+  started. Only a request with no unfinished update resolves and stages.
+  `release status` names an unfinished update.
+- **Disk.** The sizes are provisional (D-140): 2 GiB for an install, 1 MiB for
+  each commit write and a 512 MiB reserve that each filesystem keeps free.
+  The check covers `versions/`, the home, `bin/` and `updates/`, adds the paths
+  that share a filesystem and tests each filesystem alone. A new attempt first
+  clears the leftover staging of an interrupted install (the installer's own
+  ownership checks apply), so that space counts. The check runs before the
+  download and again, with both locks held, before the commit. A disk that fills
+  during the commit fails with `release_failed`, leaves the record
+  `applying`, and the same command finishes it later.
+- **Refusals.** A profile whose data the target would migrate stays refused
+  (`migrates`, `newer`, `diverged`, `unreadable`), as do a running Node
+  (`node_running`, exit 75) and a home bound to another profile.
+- **Limits.** No database backup, restore or migration, no restart or health
+  verification, no pruning of installs or of old `planned` records, no update
+  check or policy, no remote hosts and no Linux. The disk sizes come from no
+  measured install. Same-user hostility is out of scope, as for `release use`.
 
 ## One home: `~/.maia`
 
@@ -332,7 +396,8 @@ SSH.
 
 ## Updates
 
-Planned for RL4.
+Planned for RL4. The offline [`release update`](#update-one-machine-to-a-channel-or-a-version)
+covers install and select on a stopped profile; the rest below is not built.
 
 - **Check.** The Node checks its channel's dist-tag once a day with jitter,
   caches the answer and reports it in `node.status`; offline checks stay silent.
