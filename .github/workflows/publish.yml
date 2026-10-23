@@ -150,7 +150,7 @@ jobs:
     # npm trusted publishing (OIDC) accepts GitHub-hosted runners only. This
     # job runs no third-party code: the release scripts use Node built-ins.
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     permissions:
       contents: read
       id-token: write
@@ -159,27 +159,33 @@ jobs:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - name: Check out the release scripts
+        timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ env.RELEASE_SHA }}
           set-safe-directory: false
       - name: Install Node.js
+        timeout-minutes: 3
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Install npm with OIDC dist-tag support
+        timeout-minutes: 3
         run: npm install --global npm@11.21.0
       - name: Download the tarballs
+        timeout-minutes: 3
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: npm-${{ needs.plan.outputs.version }}
           path: .artifacts/npm
       - name: Check the tarballs against the build's digests
+        timeout-minutes: 1
         working-directory: .artifacts/npm
         run: sha256sum --check --strict SHA256SUMS
       - name: Publish on the channel tag
+        timeout-minutes: 40
         run: node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"
 
   verify:

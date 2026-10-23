@@ -5,7 +5,7 @@ import { fileURLToPath, URL } from "node:url";
 
 import { parse } from "yaml";
 
-import { minimumNpm } from "./publish-npm.mjs";
+import { minimumNpm, publishBudgetMilliseconds } from "./publish-npm.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflowPath = `${repositoryRoot}/.github/workflows/publish.yml`;
@@ -112,6 +112,20 @@ void test("builds once, tests the tarballs, then publishes those bytes", () => {
       stepIndex("publish", /publish-npm\.mjs publish/u),
   );
   assert.equal(workflowJob("publish").if, "inputs.dry-run != true");
+});
+
+void test("bounds every publish step so its setup and the script's budget fit the job", () => {
+  const minutes = stepsOf("publish").map((step) =>
+    Number(step["timeout-minutes"]),
+  );
+  assert.ok(
+    minutes.every((value) => value > 0),
+    "every step has a timeout",
+  );
+  const total = minutes.reduce((sum, value) => sum + value, 0);
+  assert.ok(total <= Number(workflowJob("publish")["timeout-minutes"]));
+  const script = minutes.at(-1) ?? 0;
+  assert.ok(script * 60_000 >= publishBudgetMilliseconds + 60_000);
 });
 
 void test("installs the published release before tagging it, and tags it before promoting it", () => {

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL } from "node:url";
@@ -20,21 +21,37 @@ import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
 /**
  * Publishes the verified tarballs of one release to npm through trusted
  * publishing (OIDC, no stored token), dependencies first, on the channel's
- * dist-tag, and checks the registry serves the same bytes without `latest`
- * pointing at them. After the release installs from npm and gets its tag,
- * `promote` moves `latest` to a nightly, as the owner chose while no stable
- * release exists; a canary never moves it. A stable or next version never
- * gets here: `publishedChannelOf` refuses it (D-132). A rerun skips a
- * version npm already holds with the same bytes once its channel tag names
- * it or a newer release, and fails on different bytes.
+ * dist-tag, then waits once, for all packages at the same time, until the
+ * registry serves the same bytes without `latest` pointing at them: npm can
+ * take up to twenty minutes to serve a version it accepted. One budget from
+ * the script's start bounds every publish, registry read and wait. After the
+ * release installs from npm and gets its tag, `promote` moves `latest` to a
+ * nightly, as the owner chose while no stable release exists; a canary never
+ * moves it. A stable or next version never gets here: `publishedChannelOf`
+ * refuses it (D-132). A rerun skips a version npm already holds with the same
+ * bytes once its channel tag names it or a newer release, and fails on
+ * different bytes. It waits for a version npm holds but does not serve yet,
+ * and checks its bytes before it publishes any later package, which may
+ * depend on it.
  * @typedef {Readonly<{ id: string; tag: string; tarball: string }>} PublishStep
  * @typedef {Readonly<{ cwd: string; environment: Readonly<NodeJS.ProcessEnv> }>} NpmContext
+ * @typedef {Readonly<{ now: () => number; sleep: (milliseconds: number) => Promise<void> }>} Clock
+ * @typedef {Readonly<{ integrity: (id: string, version: string) => Promise<string>; tagged: (id: string, tag: string) => Promise<string> }>} Reads
+ * @typedef {Readonly<{ integrity: (id: string, version: string, timeoutMilliseconds: number) => Promise<string>; tagged: (id: string, tag: string, timeoutMilliseconds: number) => Promise<string> }>} Lookups
+ * @typedef {Readonly<{ expected: string; publishedAt: number; servedAt?: number; status: "held" | "published" | "served"; step: PublishStep }>} Pending
+ * @typedef {Pending & Readonly<{ servedAt: number }>} Served
+ * @typedef {Readonly<{ clock: Clock; deadline: number; reads: Reads; version: string }>} Wait
+ * @typedef {Readonly<{ clock: Clock; context: NpmContext; version: string }>} Run
+ * @typedef {Readonly<{ clock: Clock; deadline: number; lookups: Lookups; publish: (step: PublishStep, timeoutMilliseconds: number) => Readonly<{ status: number; stderr: string }>; report: (line: string) => void; version: string }>} Release
  */
 
 export const minimumNpm = [11, 21, 0];
 const registry = "https://registry.npmjs.org/";
-const pollAttempts = 90;
-const pollMilliseconds = 2000;
+export const pollMilliseconds = 10_000;
+export const publishBudgetMilliseconds = 2_280_000;
+export const publishCommandMilliseconds = 300_000;
+export const registryReadMilliseconds = 15_000;
+const promoteWaitMilliseconds = 180_000;
 
 /**
  * The publish steps for verified packages, in their publishing order.
@@ -99,13 +116,17 @@ export const movesLatestForward = (current, version) => {
 const integrityOf = (tarball) =>
   `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`;
 
-/** @param {NpmContext} context @param {ReadonlyArray<string>} arguments_ */
-const npm = ({ cwd, environment }, arguments_) =>
+/**
+ * @param {NpmContext} context @param {ReadonlyArray<string>} arguments_
+ * @param {number} [timeoutMilliseconds]
+ */
+const npm = ({ cwd, environment }, arguments_, timeoutMilliseconds) =>
   runCommand({
     arguments: [...arguments_, `--registry=${registry}`],
     command: "npm",
     cwd,
     environment,
+    timeoutMilliseconds,
   });
 
 /**
@@ -119,11 +140,11 @@ const isRecord = (value) =>
  * Registry JSON from the per-version and dist-tag endpoints, which answer
  * fresh right after a publish; the full package document can lag minutes
  * behind its CDN cache. Undefined when the registry holds no such document.
- * @param {string} path
+ * @param {string} path @param {number} timeoutMilliseconds
  */
-const registryJson = async (path) => {
+const registryJson = async (path, timeoutMilliseconds) => {
   const response = await globalThis.fetch(new URL(path, registry), {
-    signal: globalThis.AbortSignal.timeout(15_000),
+    signal: globalThis.AbortSignal.timeout(timeoutMilliseconds),
   });
   if (response.status === 404) return;
   if (!response.ok) {
@@ -138,9 +159,17 @@ const packagePath = (id) => id.replace("/", "%2f");
 /**
  * The integrity npm serves for one version, or "" before it holds it.
  * @param {string} id @param {string} version
+ * @param {number} [timeoutMilliseconds]
  */
-const servedIntegrity = async (id, version) => {
-  const manifest = await registryJson(`${packagePath(id)}/${version}`);
+const servedIntegrity = async (
+  id,
+  version,
+  timeoutMilliseconds = registryReadMilliseconds,
+) => {
+  const manifest = await registryJson(
+    `${packagePath(id)}/${version}`,
+    timeoutMilliseconds,
+  );
   const distribution = isRecord(manifest) ? manifest.dist : undefined;
   const integrity = isRecord(distribution) ? distribution.integrity : undefined;
   return typeof integrity === "string" ? integrity : "";
@@ -149,41 +178,128 @@ const servedIntegrity = async (id, version) => {
 /**
  * The version one dist-tag names, or "" when the tag does not exist.
  * @param {string} id @param {string} tag
+ * @param {number} [timeoutMilliseconds]
  */
-const taggedVersion = async (id, tag) => {
-  const tags = await registryJson(`-/package/${packagePath(id)}/dist-tags`);
+const taggedVersion = async (
+  id,
+  tag,
+  timeoutMilliseconds = registryReadMilliseconds,
+) => {
+  const tags = await registryJson(
+    `-/package/${packagePath(id)}/dist-tags`,
+    timeoutMilliseconds,
+  );
   const version = isRecord(tags) ? tags[tag] : undefined;
   return typeof version === "string" ? version : "";
 };
 
+/** @type {Lookups} */
+const npmLookups = { integrity: servedIntegrity, tagged: taggedVersion };
+
 /**
- * Waits until `read` returns `expected`.
- * @param {() => Promise<string>} read @param {string} expected @param {string} what
+ * Runs `run` on the system clock, whose time counts from the script's start.
+ * When it ends or fails, the sleeps still pending stop, so a failed wait never
+ * keeps the process open.
+ * @template T
+ * @param {(clock: Clock) => Promise<T>} run
+ * @returns {Promise<T>}
  */
-const awaitServed = async (read, expected, what) => {
-  const attempt = async (/** @type {number} */ left) => {
-    if ((await read()) === expected) return;
-    if (left === 0) throw new Error(`npm never served ${what}.`);
-    await delay(pollMilliseconds);
-    await attempt(left - 1);
-  };
-  await attempt(pollAttempts);
+export const withSystemClock = async (run) => {
+  const controller = new globalThis.AbortController();
+  try {
+    return await run({
+      now: () => performance.now(),
+      sleep: (milliseconds) =>
+        delay(milliseconds, undefined, { signal: controller.signal }),
+    });
+  } finally {
+    controller.abort();
+  }
 };
 
-/** @param {NpmContext} context @param {PublishStep} step */
-const publishTarball = (context, step) => {
-  const published = npm(context, [
-    "publish",
-    step.tarball,
-    "--access",
-    "public",
-    "--ignore-scripts",
-    "--provenance=false",
-    "--tag",
-    step.tag,
-  ]);
-  if (published.status !== 0) throw new Error(published.stderr.trim());
+/**
+ * Polls `read` every `pollMilliseconds` until `accept` takes its answer. Each
+ * read and sleep first checks the deadline, so nothing starts after it.
+ * @param {Readonly<{ accept: (value: string) => boolean; clock: Clock; deadline: number; read: () => Promise<string>; what: string }>} wait
+ * @returns {Promise<void>}
+ */
+export const awaitServed = async (wait) => {
+  const { accept, clock, deadline, read, what } = wait;
+  if (deadline - clock.now() <= 0) throw new Error(`npm never served ${what}.`);
+  if (accept(await read())) return;
+  const remaining = Math.max(0, deadline - clock.now());
+  await clock.sleep(Math.min(pollMilliseconds, remaining));
+  await awaitServed(wait);
 };
+
+/**
+ * The milliseconds one command or registry read may take: at most `cap`, and
+ * never past the deadline, which it refuses once reached.
+ * @param {Readonly<{ clock: Clock; deadline: number }>} budget
+ * @param {number} cap @param {string} what
+ */
+export const timeAllowed = ({ clock, deadline }, cap, what) => {
+  const remaining = Math.floor(deadline - clock.now());
+  if (remaining < 1) {
+    throw new Error(`The publish budget ran out before ${what}.`);
+  }
+  return Math.min(cap, remaining);
+};
+
+/**
+ * Registry reads that each fit the time left.
+ * @param {Release} release
+ * @returns {Reads}
+ */
+const boundReads = (release) => {
+  const { lookups } = release;
+  const allowed = (/** @type {string} */ id) =>
+    timeAllowed(release, registryReadMilliseconds, `reading ${id}`);
+  return {
+    integrity: (id, version) => lookups.integrity(id, version, allowed(id)),
+    tagged: (id, tag) => lookups.tagged(id, tag, allowed(id)),
+  };
+};
+
+/**
+ * Whether `npm publish` failed because npm already holds the version, which
+ * it does for minutes before the registry serves a version it accepted.
+ * @param {string} stderr
+ */
+export const versionAlreadyHeld = (stderr) =>
+  /\bE40[39]\b/u.test(stderr) &&
+  /cannot publish over (?:the )?previously (?:staged\/)?published version/iu.test(
+    stderr,
+  );
+
+/**
+ * How `npm publish` ended: it published, or it found the version already held.
+ * Any other failure throws npm's stderr.
+ * @param {Readonly<{ status: number; stderr: string }>} result
+ * @returns {"held" | "published"}
+ */
+export const publishOutcome = ({ status, stderr }) => {
+  if (status === 0) return "published";
+  if (versionAlreadyHeld(stderr)) return "held";
+  throw new Error(stderr.trim());
+};
+
+/** @param {NpmContext} context @returns {Release["publish"]} */
+const npmPublish = (context) => (step, timeoutMilliseconds) =>
+  npm(
+    context,
+    [
+      "publish",
+      step.tarball,
+      "--access",
+      "public",
+      "--ignore-scripts",
+      "--provenance=false",
+      "--tag",
+      step.tag,
+    ],
+    timeoutMilliseconds,
+  );
 
 /**
  * Why a rerun may not skip a version npm already holds, or "" when it may:
@@ -204,48 +320,170 @@ export const rerunTagProblem = ({ channel, latest, tagged, version }) => {
     : "";
 };
 
-/** @param {PublishStep} step @param {string} version */
-const assertRerunTags = async (step, version) => {
+/** @param {Reads} reads @param {PublishStep} step @param {string} version */
+const assertRerunTags = async (reads, step, version) => {
   const problem = rerunTagProblem({
     channel: step.tag,
-    latest: await taggedVersion(step.id, "latest"),
-    tagged: await taggedVersion(step.id, step.tag),
+    latest: await reads.tagged(step.id, "latest"),
+    tagged: await reads.tagged(step.id, step.tag),
     version,
   });
   if (problem !== "") throw new Error(`${step.id}: ${problem}`);
 };
 
-/** @param {NpmContext} context @param {PublishStep} step @param {string} version */
-const publishStep = async (context, step, version) => {
-  const spec = `${step.id}@${version}`;
-  const expected = integrityOf(step.tarball);
-  const served = await servedIntegrity(step.id, version);
+/** @param {string} served @param {string} expected @param {string} spec */
+const packedOrEmpty = (served, expected, spec) => {
   if (served !== "" && served !== expected) {
     throw new Error(`npm already holds ${spec} with other bytes.`);
   }
-  if (served !== "") {
-    await assertRerunTags(step, version);
-    return `${spec}: already published`;
-  }
-  publishTarball(context, step);
-  await awaitServed(
-    () => servedIntegrity(step.id, version),
-    expected,
-    `${spec} with the packed integrity`,
-  );
-  await awaitServed(
-    () => taggedVersion(step.id, step.tag),
-    version,
-    `${step.id} ${step.tag} on ${version}`,
-  );
-  if ((await taggedVersion(step.id, "latest")) === version) {
-    throw new Error(`Publishing ${spec} moved latest to it.`);
-  }
-  return `${spec}: on ${step.tag}`;
+  return served;
 };
 
-/** @param {NpmContext} context @param {string} id @param {string} version */
-const promoteStep = async (context, id, version) => {
+/** @param {Release} release @param {PublishStep} step */
+const publishOnce = (release, step) =>
+  publishOutcome(
+    release.publish(
+      step,
+      timeAllowed(release, publishCommandMilliseconds, `publishing ${step.id}`),
+    ),
+  );
+
+/**
+ * Publishes one tarball unless npm serves it already.
+ * @param {Release} release @param {Reads} reads @param {PublishStep} step
+ * @returns {Promise<Pending>}
+ */
+const publishStep = async (release, reads, step) => {
+  const { clock, version } = release;
+  const expected = integrityOf(step.tarball);
+  const served = packedOrEmpty(
+    await reads.integrity(step.id, version),
+    expected,
+    `${step.id}@${version}`,
+  );
+  if (served !== "") await assertRerunTags(reads, step, version);
+  const status = served === "" ? publishOnce(release, step) : "served";
+  return { expected, publishedAt: clock.now(), status, step };
+};
+
+/** @param {Wait} wait @param {Pending} pending */
+const awaitIntegrity = ({ clock, deadline, reads, version }, pending) => {
+  const { expected, step } = pending;
+  const spec = `${step.id}@${version}`;
+  return awaitServed({
+    accept: (integrity) => integrity === expected,
+    clock,
+    deadline,
+    read: async () =>
+      packedOrEmpty(await reads.integrity(step.id, version), expected, spec),
+    what: `${spec} with the packed integrity`,
+  });
+};
+
+/**
+ * Whether a channel tag has reached the version: it names the version after a
+ * publish, or it names the version or a newer release when npm already held it.
+ * @param {Pending} pending @param {string} version
+ * @returns {(tagged: string) => boolean}
+ */
+const tagReached =
+  ({ status, step }, version) =>
+  (tagged) =>
+    status === "held"
+      ? rerunTagProblem({ channel: step.tag, latest: "", tagged, version }) ===
+        ""
+      : tagged === version;
+
+/** @param {Wait} wait @param {Pending} pending */
+const awaitTag = ({ clock, deadline, reads, version }, pending) =>
+  awaitServed({
+    accept: tagReached(pending, version),
+    clock,
+    deadline,
+    read: () => reads.tagged(pending.step.id, pending.step.tag),
+    what: `${pending.step.id} ${pending.step.tag} on ${version}`,
+  });
+
+/** @param {Wait} wait @param {Pending} pending */
+const assertLatest = async ({ reads, version }, { status, step }) => {
+  if (status === "held") {
+    await assertRerunTags(reads, step, version);
+    return;
+  }
+  if ((await reads.tagged(step.id, "latest")) === version) {
+    throw new Error(`Publishing ${step.id}@${version} moved latest to it.`);
+  }
+};
+
+/**
+ * Waits until npm serves the packed integrity of a published version, and
+ * notes when it did.
+ * @param {Wait} wait @param {Pending} pending
+ * @returns {Promise<Served>}
+ */
+const awaitBytes = async (wait, pending) => {
+  const { servedAt } = pending;
+  if (servedAt !== undefined) return { ...pending, servedAt };
+  await awaitIntegrity(wait, pending);
+  return { ...pending, servedAt: wait.clock.now() };
+};
+
+/**
+ * Waits until npm serves one published version with the packed integrity and
+ * its channel tag, and returns its report line.
+ * @param {Wait} wait @param {Pending} pending
+ */
+export const settleStep = async (wait, pending) => {
+  const { status, step } = pending;
+  const spec = `${step.id}@${wait.version}`;
+  if (status === "served") return `${spec}: already published`;
+  const { publishedAt, servedAt } = await awaitBytes(wait, pending);
+  await awaitTag(wait, pending);
+  await assertLatest(wait, pending);
+  const seconds = Math.round((servedAt - publishedAt) / 1000);
+  const held = status === "held" ? ", npm already held it" : "";
+  return `${spec}: on ${step.tag}, served after ${String(seconds)} s${held}`;
+};
+
+/**
+ * Checks the bytes npm serves for every held package, so a later package that
+ * may depend on one is never published against bytes that are not ours.
+ * @param {Wait} wait @param {ReadonlyArray<Pending>} published
+ */
+const verifyHeld = (wait, published) =>
+  Promise.all(
+    published.map(async (pending) =>
+      pending.status === "held" ? awaitBytes(wait, pending) : pending,
+    ),
+  );
+
+/**
+ * Publishes every step in order, then waits for every package at once, so the
+ * wait follows the slowest package instead of their sum. Before a step
+ * publishes, it checks the bytes of every held package. One deadline covers
+ * the whole run.
+ * @param {Release} release @param {ReadonlyArray<PublishStep>} steps
+ */
+export const publishRelease = async (release, steps) => {
+  const { clock, deadline, report, version } = release;
+  const reads = boundReads(release);
+  const wait = { clock, deadline, reads, version };
+  const published = await steps.reduce(
+    async (previous, step) => [
+      ...(await verifyHeld(wait, await previous)),
+      await publishStep(release, reads, step),
+    ],
+    Promise.resolve(/** @type {ReadonlyArray<Pending>} */ ([])),
+  );
+  await Promise.all(
+    published.map(async (pending) => {
+      report(await settleStep(wait, pending));
+    }),
+  );
+};
+
+/** @param {Run} run @param {string} id */
+const promoteStep = async ({ clock, context, version }, id) => {
   const spec = `${id}@${version}`;
   if ((await servedIntegrity(id, version)) === "") {
     throw new Error(`npm does not serve ${spec}; publish it first.`);
@@ -260,11 +498,13 @@ const promoteStep = async (context, id, version) => {
       `${moved.stderr.trim()}\nMoving latest through OIDC needs dist-tag changes allowed on the package's npm trusted publisher.`,
     );
   }
-  await awaitServed(
-    () => taggedVersion(id, "latest"),
-    version,
-    `${id} latest on ${version}`,
-  );
+  await awaitServed({
+    accept: (tagged) => tagged === version,
+    clock,
+    deadline: clock.now() + promoteWaitMilliseconds,
+    read: () => taggedVersion(id, "latest"),
+    what: `${id} latest on ${version}`,
+  });
   return `${spec}: now latest`;
 };
 
@@ -303,36 +543,58 @@ const oidcContext = () => {
   return context;
 };
 
-/**
- * @param {string | undefined} command
- * @param {Readonly<{ directory?: string; version?: string }>} values
- */
-const runCommandLine = async (command, { directory, version }) => {
-  if (version === undefined) throw new Error("Expected --version.");
-  if (command === "promote") {
-    const ids = promotedPackages(version);
-    const context = oidcContext();
-    await ids.reduce(async (previous, id) => {
+/** @param {string} version */
+const promoteCommand = async (version) => {
+  const ids = promotedPackages(version);
+  const context = oidcContext();
+  await withSystemClock((clock) =>
+    ids.reduce(async (previous, id) => {
       await previous;
-      process.stdout.write(`${await promoteStep(context, id, version)}\n`);
-    }, Promise.resolve());
-    return;
-  }
-  if (command !== "publish" || directory === undefined) {
-    throw new Error(
-      "Usage: publish-npm.mjs publish --directory D --version V | promote --version V",
-    );
-  }
+      process.stdout.write(
+        `${await promoteStep({ clock, context, version }, id)}\n`,
+      );
+    }, Promise.resolve()),
+  );
+};
+
+/** @param {string} directory @param {string} version */
+const publishCommand = async (directory, version) => {
   const steps = publishSteps({
     directory,
     packages: verifyNpmTarballs({ directory, version }),
     version,
   });
   const context = oidcContext();
-  await steps.reduce(async (previous, step) => {
-    await previous;
-    process.stdout.write(`${await publishStep(context, step, version)}\n`);
-  }, Promise.resolve());
+  await withSystemClock((clock) =>
+    publishRelease(
+      {
+        clock,
+        deadline: publishBudgetMilliseconds,
+        lookups: npmLookups,
+        publish: npmPublish(context),
+        report: (line) => {
+          process.stdout.write(`${line}\n`);
+        },
+        version,
+      },
+      steps,
+    ),
+  );
+};
+
+/**
+ * @param {string | undefined} command
+ * @param {Readonly<{ directory?: string; version?: string }>} values
+ */
+const runCommandLine = async (command, { directory, version }) => {
+  if (version === undefined) throw new Error("Expected --version.");
+  if (command === "promote") return promoteCommand(version);
+  if (command !== "publish" || directory === undefined) {
+    throw new Error(
+      "Usage: publish-npm.mjs publish --directory D --version V | promote --version V",
+    );
+  }
+  return publishCommand(directory, version);
 };
 
 if (isDirectRun(import.meta.url)) {
