@@ -1,8 +1,15 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { it as effectIt } from "@effect/vitest";
 import { Effect, Logger, Metric } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "./errors/index.js";
 import {
+  makeNodeObservability,
   recordRejectedRequest,
   recordResponseTransportLoss,
   responseTransportLossReason,
@@ -80,4 +87,50 @@ describe("Node observability IPC accounting", () => {
       );
     });
   });
+});
+
+const deliverDrainingLog = (flushBeforeClose: boolean) =>
+  Effect.gen(function* () {
+    const directory = yield* Effect.acquireRelease(
+      Effect.tryPromise(() => mkdtemp(join(tmpdir(), "maia-observability-"))),
+      (path) =>
+        Effect.promise(() => rm(path, { force: true, recursive: true })),
+    );
+    const path = join(directory, "events.ndjson");
+    const observability = yield* makeNodeObservability(path);
+    yield* Effect.logInfo("maia.node.draining").pipe(
+      Effect.andThen(
+        flushBeforeClose ? TestClock.adjust("50 millis") : Effect.void,
+      ),
+      Effect.provide(observability.layer),
+      Effect.scoped,
+    );
+    yield* observability.drain;
+    const records = (yield* Effect.promise(() => readFile(path, "utf8")))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { readonly message?: unknown });
+    expect(
+      records.filter(
+        (record) =>
+          Array.isArray(record.message) &&
+          record.message[0] === "maia.node.draining",
+      ),
+    ).toHaveLength(1);
+  }).pipe(Effect.scoped);
+
+/**
+ * The file sink drops a batch while three normal batches are pending, so a test
+ * over a real Node cannot require its shutdown log under load. Here the flush
+ * clock is the test's and nothing else is pending: either flush takes the log,
+ * and it arrives once.
+ */
+describe("Node observability shutdown delivery", () => {
+  effectIt.effect("delivers a log the final flush takes at close", () =>
+    deliverDrainingLog(false),
+  );
+
+  effectIt.effect("delivers a log the periodic flush takes before close", () =>
+    deliverDrainingLog(true),
+  );
 });

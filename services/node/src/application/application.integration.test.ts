@@ -272,9 +272,15 @@ const expectFinalObservability = (
       .filter((record) => record.matches)
       .every((record) => record.details?.profile === fixture.profile),
   ).toBe(true);
+  // The file sink drops a batch while three normal batches are pending, so this
+  // real Node, on a loaded machine, may lose the log. It must then say so in the
+  // file; strict delivery is in runtime/observability.test.ts.
   expect(
     observability.records.some(
-      (record) => logRecord(record, "maia.node.draining").matches,
+      (record) =>
+        logRecord(record, "maia.node.draining").matches ||
+        logRecord(record, "maia.telemetry.file_queue_saturated").matches ||
+        logRecord(record, "maia.telemetry.buffer_saturated").matches,
     ),
   ).toBe(true);
   expect(
