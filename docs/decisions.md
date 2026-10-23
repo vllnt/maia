@@ -3944,3 +3944,39 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [Remote Nodes](./reference/cli.md#remote-nodes),
   [remote install](./operations.md#remote-node-install),
   [D-080](#d-080).
+
+<a id="d-148"></a>
+
+## D-148 Maia detects the installed harness CLIs, proposes their updates and never runs a vendor updater (2026-10-23) — status: accepted
+
+- **Decision:** `connection detect` reports, per installed CLI, three separate
+  facts, each allowed `unknown`: the installation and approval, whether the
+  approved build still launches, and freshness (installed against the newest
+  version a public registry names). `connection detect --refresh` asks that
+  registry now; the answer is advisory, bounded in time and size, and records
+  the exact version, source and check time. Maia proposes the next step as a
+  command a person runs: the vendor's own update command, or
+  `maia integration plan` when a newer build is installed but not approved.
+  The person picks `notify` (default) or `off` per CLI with
+  `connection update-policy set`, through preview, confirmation and a receipt
+  that names the authenticated actor; the policy lives on the active
+  integration authorization, survives a manual `integration apply` and ends
+  with `integration remove`.
+- **Why:** an installed harness is replaceable capacity, so Maia adapts to what
+  is on the machine and keeps the approval boundary of
+  [D-084](#d-084): a new binary runs only after a person approves it.
+  Proposing costs nothing and cannot execute unapproved bytes.
+- **Rejected:** a new `harness list` command; running `npm` or `brew`; a
+  five-state health model; a minimum age between checks.
+- **Consequences:** the registry result is a proxy for the vendor's own
+  channel and says so. The cache is in memory, so a Node restart needs a new
+  `--refresh`. Setting a policy needs an active authorization, so a CLI Maia
+  has not approved has none. The CLI standalone ceiling rises from 360 to
+  362 KiB for the new detect output and the policy command. `auto`, adopting
+  an update the vendor already installed, is **Planned** (slice 2): it needs
+  a verified stable artifact,
+  one transaction binding the check to the approval, and honest compatibility
+  evidence before it is built.
+- **Links:** [CLI reference](./reference/cli.md),
+  [harness configuration](./maia-node/harness-configuration.md),
+  [release](./release.md).

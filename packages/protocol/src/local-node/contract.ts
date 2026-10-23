@@ -34,6 +34,12 @@ import type {
   ConnectionSystemConfirmResult,
   ConnectionSystemPreviewParameters,
   ConnectionSystemPreviewResult,
+  ConnectionUpkeepConfirmParameters,
+  ConnectionUpkeepConfirmResult,
+  ConnectionUpkeepPreviewParameters,
+  ConnectionUpkeepPreviewResult,
+  ConnectionUpkeepRefreshParameters,
+  ConnectionUpkeepRefreshResult,
   ConnectionUsageShowParameters,
   ConnectionUsageShowResult,
 } from "../connection/index.js";
@@ -395,6 +401,18 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<
       "connection.system.preview",
       ConnectionSystemPreviewParameters
+    >
+  | LocalNodeRequest<
+      "connection.upkeep.confirm",
+      ConnectionUpkeepConfirmParameters
+    >
+  | LocalNodeRequest<
+      "connection.upkeep.preview",
+      ConnectionUpkeepPreviewParameters
+    >
+  | LocalNodeRequest<
+      "connection.upkeep.refresh",
+      ConnectionUpkeepRefreshParameters
     >
   | LocalNodeRequest<"connection.usage.show", ConnectionUsageShowParameters>
   | LocalNodeRequest<
@@ -841,6 +859,9 @@ export type LocalNodeSuccessResult =
   | ConnectionStateSetResult
   | ConnectionSystemConfirmResult
   | ConnectionSystemPreviewResult
+  | ConnectionUpkeepConfirmResult
+  | ConnectionUpkeepPreviewResult
+  | ConnectionUpkeepRefreshResult
   | ConnectionUsageShowResult
   | ContainerCreateConfirmResult
   | ContainerCreatePreviewResult

@@ -10,6 +10,7 @@ import type { ApprovalService } from "../approval/index.js";
 import type {
   ConnectionUsageService,
   GatewayModelsService,
+  UpdateAvailability,
   VendorCliService,
 } from "../connection/index.js";
 import type { DiscoveryServices } from "../discovery/index.js";
@@ -56,6 +57,8 @@ export type LocalControlCommandContext = {
 export type ControlServices = {
   /** Worker approvals a person answers; absent where no worker raises them. */
   readonly approvals?: ApprovalService;
+  /** Newest public vendor versions; absent where the Node reaches no registry. */
+  readonly availability?: UpdateAvailability;
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;

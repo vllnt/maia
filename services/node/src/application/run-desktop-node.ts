@@ -47,7 +47,9 @@ import {
   type GatewayModelsService,
   makeConnectionUsageService,
   makeGatewayModelsService,
+  makeUpdateAvailability,
   makeVendorCliService,
+  type UpdateAvailability,
   type VendorCliService,
 } from "../connection/index.js";
 import {
@@ -106,6 +108,7 @@ import {
   makeProviderPoolStore,
   type ProviderPoolService,
 } from "../provider/index.js";
+import { releaseHttpClientLayer } from "../release/index.js";
 import { sshRemoteCommand } from "../remote/command/index.js";
 import { remotePlatformLayer } from "../remote/index.js";
 import {
@@ -273,6 +276,7 @@ type ProfileLockReleaseGate = {
 };
 
 type LocalRuntimeResources = {
+  readonly availability: UpdateAvailability;
   readonly codex: CodexRuntimeProbeService;
   readonly database: NodeDatabaseResource;
   readonly execution: ExecutionSelection["Service"];
@@ -660,6 +664,7 @@ const acquireCredential = Effect.fn("DesktopNode.acquireCredential")(function* (
 });
 
 type NodeApiResources = {
+  readonly availability: UpdateAvailability;
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
@@ -690,6 +695,7 @@ type NodeApiResources = {
 
 const optionalControlServices = (resources: NodeApiResources) => ({
   approvals: resources.database.approvals,
+  availability: resources.availability,
   teamWorkspace: resources.teamWorkspace,
   vendorCli: resources.vendorCli,
   ...(resources.discovery === undefined
@@ -1387,6 +1393,9 @@ const acquireVendorCli = (input: RuntimeInput, base: LocalPrerequisites) =>
 
 const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
   Effect.all({
+    availability: makeUpdateAvailability().pipe(
+      Effect.provide(releaseHttpClientLayer),
+    ),
     connectionUsage: acquireConnectionUsage(input, base),
     discovery: acquireDiscovery(input, base),
     executors: acquireExecutors(input, base),

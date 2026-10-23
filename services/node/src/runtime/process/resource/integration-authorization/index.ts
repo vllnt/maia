@@ -53,3 +53,8 @@ export {
   readIntegrationPlan,
 } from "./plan-store.js";
 export { integrationAuthorizationStoragePolicy } from "./policy.js";
+export {
+  readUpdatePolicy,
+  setUpdatePolicy,
+  type UpdatePolicyState,
+} from "./update-policy.js";

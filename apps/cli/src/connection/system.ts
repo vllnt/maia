@@ -3,6 +3,9 @@ import {
   connectionSystemConfirmParametersSchema,
   type ConnectionSystemConfirmResult,
   type ConnectionSystemPreviewResult,
+  connectionUpkeepConfirmParametersSchema,
+  type ConnectionUpkeepConfirmResult,
+  type ConnectionUpkeepPreviewResult,
   type DetectedExecutor,
   type ProtocolError,
 } from "@maiaos/sdk";
@@ -98,6 +101,44 @@ const signIn = (item: DetectedExecutor): string => {
   return item.auth === "none" ? "signed out" : "sign-in unknown";
 };
 
+type Upkeep = NonNullable<DetectedExecutor["upkeep"]>;
+
+const APPROVED_BUILD = {
+  unknown: "not checked",
+  yes: "launches",
+} as const;
+
+const PROPOSALS = {
+  ["approve-installed"]: (command: string) =>
+    `the installed build is not the approved one; review it with '${command}'`,
+  ["update-available"]: (command: string) =>
+    `a newer version is out; update with '${command}' (Maia never runs the vendor's updater)`,
+} as const satisfies Record<
+  NonNullable<Upkeep["proposal"]>["kind"],
+  (command: string) => string
+>;
+
+const newestText = (available: Upkeep["available"]): string =>
+  available === undefined
+    ? "not checked; run 'maia connection detect --refresh'"
+    : `${available.version} on the npm registry, a proxy for the vendor's own channel (checked ${available.checkedAt})`;
+
+const upkeepText = ({ upkeep }: DetectedExecutor): readonly string[] => {
+  if (upkeep === undefined) return [];
+  const { approved, available, policy, proposal } = upkeep;
+  return [
+    `  newest version: ${newestText(available)}; update policy: ${policy}`,
+    ...(approved === undefined
+      ? []
+      : [
+          `  approved build: ${approved.version === undefined ? "" : `${approved.version} `}${APPROVED_BUILD[approved.launchable]}`,
+        ]),
+    ...(proposal === undefined
+      ? []
+      : [`  next: ${PROPOSALS[proposal.kind](proposal.command)}`]),
+  ];
+};
+
 const detectedText = (item: DetectedExecutor): string => {
   if (!item.binary.found) return `${item.executor}: not installed\n`;
   const { onNodePath, path, version } = item.binary;
@@ -109,19 +150,47 @@ const detectedText = (item: DetectedExecutor): string => {
     `${item.executor} ${version ?? "(version unknown)"} ${path}${onNodePath ? "" : " (not on the Node's PATH)"}`,
     `  ${signIn(item)}; ${account}; executable ${item.executableApproved ? "approved" : "not approved"}`,
     ...(item.endpoint?.hint === undefined ? [] : [`  ${item.endpoint.hint}`]),
+    ...upkeepText(item),
     "",
   ].join("\n");
 };
 
-/** `maia connection detect`: what the Node sees of the installed CLIs. */
+/** Asks the registry first; for a CLI it does not answer, detection shows the last answer. */
+const refreshNewest = (context: CommandContext) =>
+  required(context.dependencies.refreshConnectionUpkeep?.({})).pipe(
+    Effect.map(({ executors }) =>
+      executors
+        .filter((item) => !item.refreshed)
+        .map((item) => `a newer ${item.executor} version`),
+    ),
+    Effect.catch(() => Effect.succeed(["newer versions"])),
+    Effect.map((unchecked) => {
+      if (unchecked.length > 0)
+        context.io.stderr(
+          unchecked
+            .map(
+              (what) =>
+                `Could not check for ${what}; showing the last answer.\n`,
+            )
+            .join(""),
+        );
+    }),
+  );
+
+/**
+ * `maia connection detect [--refresh]`: what the Node sees of the installed
+ * CLIs. `--refresh` first asks the public registry for the newest versions.
+ */
 export const runConnectionDetect = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    requirePositionals(tokens, 0);
+    const parsed = parseOptions(tokens, new Set(), new Set(["--refresh"]));
+    requirePositionals(parsed.positionals, 0);
+    if (parsed.flags.has("--refresh")) yield* refreshNewest(context);
     const detected: ConnectionDetectResult = yield* required(
-      context.dependencies.detectConnections?.({}),
+      context.dependencies.detectConnections?.({ upkeep: true }),
     );
     write(
       context,
@@ -340,6 +409,152 @@ export const runSetup = (
       return EXIT_CANCELLED;
     }
     return writeConfirmed(context, yield* confirm(context, plan), plan);
+  }).pipe(Effect.catch(reportSetupFailure(context)));
+
+const readPolicyChange = (parsed: ParsedOptions) => {
+  const [executor, policy] = parsed.positionals;
+  if (executor !== "claude-code" && executor !== "codex-cli")
+    throw new CliArgumentError("The CLI must be claude-code or codex-cli.");
+  if (policy !== "off" && policy !== "notify")
+    throw new CliArgumentError("The update policy must be off or notify.");
+  return { executor, policy } as const;
+};
+
+const POLICY_EFFECT = {
+  notify: "Maia proposes updates in 'maia connection detect'.",
+  off: "Maia stops proposing updates; detection still shows the facts.",
+} as const;
+
+const policyText = (plan: ConnectionUpkeepPreviewResult): string =>
+  `${plan.executor}: update policy ${plan.current} -> ${plan.policy}. ${POLICY_EFFECT[plan.policy]}\n`;
+
+const policyConfirmedText = (result: ConnectionUpkeepConfirmResult): string =>
+  `${result.executor}: update policy ${result.policy} (receipt ${result.receipt.receiptId})\n`;
+
+/** The confirmation takes the preview's proof and digest, not the revisions it saw. */
+const confirmPolicy = (context: CommandContext, preview: object) =>
+  Effect.gen(function* () {
+    const parameters = yield* confirmParameters(
+      connectionUpkeepConfirmParametersSchema,
+      preview,
+      ["authorizationRevision", "current", "policyRevision"],
+    );
+    return yield* required(
+      context.dependencies.confirmConnectionUpkeep?.(parameters),
+    );
+  });
+
+const previewPolicy = (
+  context: CommandContext,
+  parsed: ParsedOptions,
+  change: ReturnType<typeof readPolicyChange>,
+) =>
+  Effect.flatMap(
+    commandIdentifier(parsed.options.get("--command-id")),
+    (commandId) =>
+      required(
+        context.dependencies.previewConnectionUpkeep?.({
+          commandId,
+          ...change,
+        }),
+      ),
+  );
+
+const writePolicySet = (
+  context: CommandContext,
+  result: ConnectionUpkeepConfirmResult,
+  plan?: ConnectionUpkeepPreviewResult,
+): number => {
+  write(
+    context,
+    {
+      command: "connection.update-policy.set",
+      result: { ...(plan === undefined ? {} : { preview: plan }), result },
+    },
+    policyConfirmedText(result),
+  );
+  return 0;
+};
+
+/** The same policy again changes nothing, so it writes no receipt. */
+const writePolicyUnchanged = (
+  context: CommandContext,
+  plan: ConnectionUpkeepPreviewResult,
+): number => {
+  write(
+    context,
+    { command: "connection.update-policy.set", result: { preview: plan } },
+    `${plan.executor}: update policy is already ${plan.policy}; nothing changed.\n`,
+  );
+  return 0;
+};
+
+const writePolicyDryRun = (
+  context: CommandContext,
+  plan: ConnectionUpkeepPreviewResult,
+): number => {
+  write(
+    context,
+    { command: "connection.upkeep.preview", result: plan },
+    `${policyText(plan)}Confirm with: maia --json connection update-policy set ${plan.executor} ${plan.policy} --dry-run | maia connection update-policy set --confirm-stdin\n`,
+  );
+  return 0;
+};
+
+const readPolicyRequest = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id"]),
+    new Set(["--yes", ...TWO_PHASE_FLAGS]),
+  );
+  const requested = requestedTwoPhaseMode(parsed.flags, true);
+  requirePositionals(parsed.positionals, requested === "confirm-stdin" ? 0 : 2);
+  return { parsed, requested };
+};
+
+/** Shows the change and asks a person, unless `--yes` already did; false on no. */
+const approvedByPerson = (
+  context: CommandContext,
+  requested: ReturnType<typeof requestedTwoPhaseMode>,
+  plan: ConnectionUpkeepPreviewResult,
+) =>
+  Effect.gen(function* () {
+    const mode = requested ?? promptOrRefuse(context, true);
+    if (!context.json) context.io.stdout(policyText(plan));
+    if (mode !== "prompt" || (yield* askToConfirm(context, "Change it?")))
+      return true;
+    context.io.stderr("Cancelled; nothing changed.\n");
+    return false;
+  });
+
+/**
+ * `maia connection update-policy set <claude-code|codex-cli> <off|notify>`:
+ * the Node previews the change, a person confirms (or `--yes`), then the Node
+ * records it with a receipt. `--dry-run` prints the preview and
+ * `--confirm-stdin` confirms one piped back.
+ */
+export const runConnectionUpdatePolicySet = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { parsed, requested } = readPolicyRequest(tokens);
+    if (requested === "confirm-stdin")
+      return writePolicySet(
+        context,
+        yield* confirmPolicy(context, yield* readPipedPreview(context)),
+      );
+    const plan = yield* previewPolicy(
+      context,
+      parsed,
+      readPolicyChange(parsed),
+    );
+    if (requested === "dry-run") return writePolicyDryRun(context, plan);
+    if (plan.current === plan.policy)
+      return writePolicyUnchanged(context, plan);
+    if (!(yield* approvedByPerson(context, requested, plan)))
+      return EXIT_CANCELLED;
+    return writePolicySet(context, yield* confirmPolicy(context, plan), plan);
   }).pipe(Effect.catch(reportSetupFailure(context)));
 
 const reportSetupFailure = (context: CommandContext) => (error: unknown) =>

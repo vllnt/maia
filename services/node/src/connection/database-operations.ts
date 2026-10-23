@@ -5,12 +5,17 @@ import type {
   Connection,
   ConnectionExecutor,
   ConnectionLoginStartResult,
+  ConnectionUpkeepConfirmParameters,
   ConnectionUsage,
 } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
-import { wrapStoreWrite } from "../storage/journal/index.js";
+import type { UpdatePolicyState } from "../runtime/process/resource/integration-authorization/index.js";
+import {
+  type PersistedCommandResult,
+  wrapStoreWrite,
+} from "../storage/journal/index.js";
 
 import type { ConnectionRequest, ConnectionResult } from "./contract.js";
 import { type ConnectionLimitInput, recordConnectionLimit } from "./limit.js";
@@ -23,9 +28,12 @@ import {
 import { executeConnectionStoreRequest } from "./store.js";
 import {
   claimSetupPreview,
+  commitUpkeep,
   type IssuedSetupPreview,
   issueSetupPreview,
+  readUpkeepState,
   recordSetupResult,
+  replayUpkeep,
   type SetupBinding,
   type SetupPreviewState,
 } from "./system/index.js";
@@ -63,6 +71,25 @@ export type ConnectionDatabaseOperations = {
   ) => Effect.Effect<ConnectionResult | undefined, NodeRuntimeError>;
   /** `maia setup`: system-default records and the proofs that bind a confirmation. */
   readonly systemSetup: SystemSetupOperations;
+  /** The update policy kept on an executor's active authorization. */
+  readonly upkeep: UpkeepOperations;
+};
+
+export type UpkeepOperations = {
+  /** Sets the policy and journals its receipt in one transaction. */
+  readonly commit: (
+    actorId: string,
+    parameters: ConnectionUpkeepConfirmParameters,
+  ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
+  /** The receipt a command id already holds. */
+  readonly replay: (
+    actorId: string,
+    parameters: ConnectionUpkeepConfirmParameters,
+  ) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
+  /** The active authorization's policy; none while the CLI is not approved. */
+  readonly state: (
+    executor: ConnectionExecutor,
+  ) => Effect.Effect<undefined | UpdatePolicyState, NodeRuntimeError>;
 };
 
 export type SystemSetupOperations = {
@@ -169,6 +196,21 @@ const systemSetupOperations = (input: StoreInput): SystemSetupOperations => ({
     ),
 });
 
+const upkeepOperations = (input: StoreInput): UpkeepOperations => ({
+  commit: (actorId, parameters) =>
+    wrapStoreWrite(input.semaphore, Effect.void, (now) =>
+      commitUpkeep(input.database, { actorId, parameters, recordedAt: now }),
+    ),
+  replay: (actorId, parameters) =>
+    wrapStoreWrite(input.semaphore, Effect.void, () =>
+      replayUpkeep(input.database, actorId, parameters),
+    ),
+  state: (executor) =>
+    wrapStoreWrite(input.semaphore, Effect.void, () =>
+      readUpkeepState(input.database, executor),
+    ),
+});
+
 export const makeConnectionDatabaseOperations = ({
   makeId = newConnectionId,
   ...rest
@@ -178,5 +220,6 @@ export const makeConnectionDatabaseOperations = ({
     ...requestOperations(input),
     ...observationOperations(input),
     systemSetup: systemSetupOperations(input),
+    upkeep: upkeepOperations(input),
   };
 };

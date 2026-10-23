@@ -282,11 +282,12 @@ export const executeIntegrationControlRequest = Effect.fn(
 
 /** Setup approves executables through the same integration path as `maia integration`. */
 const connectionServices = (services: ControlServices) => {
-  const vendorCli = services.vendorCli;
+  const { availability, vendorCli } = services;
   if (vendorCli === undefined) return services;
   return {
     ...services,
     systemSetup: {
+      ...(availability === undefined ? {} : { availability }),
       integration: (request: IntegrationControlRequest, commandId: string) =>
         executeIntegrationControlRequest(services, request, commandId),
       vendorCli,

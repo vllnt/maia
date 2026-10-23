@@ -60,8 +60,11 @@ operator without an Invocation attachment may call these operations.
 
 ## Installed CLIs and setup
 
-- `connection.detect` (no parameters) returns both executors, Claude Code
-  first: `binary` (`found`, absolute `path`, `onNodePath`, a dotted
+- `connection.detect` takes an optional `upkeep` flag and returns both
+  executors, Claude Code first. Without the flag the result is the
+  `v1alpha1` shape older strict readers decode; `upkeep: true` adds each
+  installed executor's `upkeep` facts (approved build launches, newest
+  version, update policy, proposal). Each executor carries: `binary` (`found`, absolute `path`, `onNodePath`, a dotted
   `version`), `auth` (`vendor-login`, `custom-endpoint`, `none` or
   `unknown`), an optional `accountKind` the vendor's status reports (such as
   `claude.ai` or `chatgpt`, never an email), an `endpoint` (`host` and

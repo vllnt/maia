@@ -73,6 +73,45 @@ const systemConnectionEffectSchema = Schema.Struct({
   state: connectionStateEffectSchema,
 });
 
+/** Whether Node tells a person about a newer build (`notify`, the default) or stays quiet (`off`). */
+const upkeepPolicyEffectSchema = Schema.Literals(["notify", "off"]);
+/** A version the public registry named, with where it came from and when Node asked. */
+const availableVersionEffectSchema = Schema.Struct({
+  checkedAt: recordedAtEffectSchema,
+  source: Schema.Literal("npm-registry"),
+  version: versionEffectSchema,
+});
+/**
+ * The facts about keeping one CLI current, each apart and each allowed to be
+ * unknown: the approved build (and whether it still starts), the build a
+ * registry offers, and the person's policy. A proposal names the next step.
+ */
+const executorUpkeepEffectSchema = Schema.Struct({
+  approved: Schema.optional(
+    Schema.Struct({
+      launchable: Schema.Literals(["unknown", "yes"]),
+      version: Schema.optional(versionEffectSchema),
+    }),
+  ),
+  available: Schema.optional(availableVersionEffectSchema),
+  policy: upkeepPolicyEffectSchema,
+  proposal: Schema.optional(
+    Schema.Struct({
+      /** A command for the person to run; Maia never runs it. */
+      command: Schema.String.check(
+        Schema.isBetweenLength(1, 200),
+        Schema.isPattern(/^[ -~]+$/u),
+      ),
+      kind: Schema.Literals(["approve-installed", "update-available"]),
+    }),
+  ),
+}).check(
+  Schema.makeFilter(
+    (value) => value.policy === "notify" || value.proposal === undefined,
+    { expected: "no proposal while the policy is off" },
+  ),
+);
+
 /** What the Node found for one installed vendor CLI; booleans and kinds, no account identity. */
 export const detectedExecutorEffectSchema = Schema.Struct({
   accountKind: Schema.optional(accountKindEffectSchema),
@@ -83,6 +122,7 @@ export const detectedExecutorEffectSchema = Schema.Struct({
   endpoint: Schema.optional(endpointEffectSchema),
   executableApproved: Schema.Boolean,
   executor: connectionExecutorEffectSchema,
+  upkeep: Schema.optional(executorUpkeepEffectSchema),
   /**
    * For Codex, from `codex debug prompt-input` in a temporary home: `ok` when
    * Maia's worker keys drop the Skills list and multi-agent text, `failed`
@@ -118,10 +158,14 @@ const orderedExecutors = (value: {
   );
 };
 
-export const connectionDetectParametersEffectSchema = Schema.Record(
-  Schema.String,
-  Schema.Never,
-);
+export const connectionDetectParametersEffectSchema = Schema.Struct({
+  /**
+   * Asks for the keeping-current facts. A client that predates them decodes
+   * detection strictly and would refuse a response that carries them, so the
+   * Node adds them when the request asks.
+   */
+  upkeep: Schema.optional(Schema.Boolean),
+});
 export const connectionDetectResultEffectSchema = Schema.Struct({
   executors: executorPair(detectedExecutorEffectSchema),
   method: Schema.Literal("connection.detect"),
@@ -237,10 +281,84 @@ export const connectionSystemConfirmResultEffectSchema = Schema.Struct({
   ),
 );
 
+const upkeepInput = {
+  commandId: id,
+  executor: connectionExecutorEffectSchema,
+  policy: upkeepPolicyEffectSchema,
+};
+export const connectionUpkeepRefreshParametersEffectSchema = Schema.Record(
+  Schema.String,
+  Schema.Never,
+);
+export const connectionUpkeepRefreshResultEffectSchema = Schema.Struct({
+  /**
+   * `refreshed` is false when the registry gave no answer this time; any
+   * `available` is then the last answer, and a CLI never answered has none.
+   */
+  executors: executorPair(
+    Schema.Struct({
+      available: Schema.optional(availableVersionEffectSchema),
+      executor: connectionExecutorEffectSchema,
+      refreshed: Schema.Boolean,
+    }),
+  ),
+  method: Schema.Literal("connection.upkeep.refresh"),
+}).check(Schema.makeFilter(orderedExecutors));
+export const connectionUpkeepPreviewParametersEffectSchema =
+  Schema.Struct(upkeepInput);
+export const connectionUpkeepConfirmParametersEffectSchema = Schema.Struct({
+  ...upkeepInput,
+  inputDigest: digestEffectSchema,
+  proof: proofEffectSchema,
+});
+export const connectionUpkeepPreviewResultEffectSchema = Schema.Struct({
+  actorId: id,
+  /** The authorization revision the change applies to; a replaced one fails the confirmation. */
+  authorizationRevision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  commandId: id,
+  current: upkeepPolicyEffectSchema,
+  executor: connectionExecutorEffectSchema,
+  expiresAt: recordedAtEffectSchema,
+  inputDigest: digestEffectSchema,
+  issuedAt: recordedAtEffectSchema,
+  method: Schema.Literal("connection.upkeep.preview"),
+  policy: upkeepPolicyEffectSchema,
+  /** The policy revision the change applies to; another change fails the confirmation. */
+  policyRevision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  proof: proofEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) => Date.parse(value.issuedAt) < Date.parse(value.expiresAt),
+  ),
+);
+export const connectionUpkeepConfirmResultEffectSchema = Schema.Struct({
+  actorId: id,
+  commandId: id,
+  delivery: Schema.Literals(["duplicate", "new"]),
+  executor: connectionExecutorEffectSchema,
+  inputDigest: digestEffectSchema,
+  method: Schema.Literal("connection.upkeep.confirm"),
+  policy: upkeepPolicyEffectSchema,
+  policyRevision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  receipt: commandReceiptEffectSchema,
+});
+
 export const connectionSystemRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("connection.detect"),
     parameters: connectionDetectParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("connection.upkeep.refresh"),
+    parameters: connectionUpkeepRefreshParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("connection.upkeep.preview"),
+    parameters: connectionUpkeepPreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("connection.upkeep.confirm"),
+    parameters: connectionUpkeepConfirmParametersEffectSchema,
   }),
   Schema.Struct({
     method: Schema.Literal("connection.system.preview"),
@@ -253,6 +371,9 @@ export const connectionSystemRequestEffectSchema = Schema.Union([
 ]);
 export const connectionSystemResultEffectSchema = Schema.Union([
   connectionDetectResultEffectSchema,
+  connectionUpkeepRefreshResultEffectSchema,
+  connectionUpkeepPreviewResultEffectSchema,
+  connectionUpkeepConfirmResultEffectSchema,
   connectionSystemPreviewResultEffectSchema,
   connectionSystemConfirmResultEffectSchema,
 ]);

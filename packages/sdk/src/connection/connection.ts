@@ -21,6 +21,12 @@ import type {
   ConnectionSystemConfirmResult,
   ConnectionSystemPreviewParameters,
   ConnectionSystemPreviewResult,
+  ConnectionUpkeepConfirmParameters,
+  ConnectionUpkeepConfirmResult,
+  ConnectionUpkeepPreviewParameters,
+  ConnectionUpkeepPreviewResult,
+  ConnectionUpkeepRefreshParameters,
+  ConnectionUpkeepRefreshResult,
   ConnectionUsageShowParameters,
   ConnectionUsageShowResult,
 } from "@maiaos/protocol";
@@ -34,6 +40,11 @@ import type {
 import { makeConnectionOperations } from "./effect.js";
 
 export type ConnectionClient = {
+  /** Sets the confirmed update policy of one vendor CLI and returns the receipt. */
+  readonly confirmConnectionUpkeep: (
+    parameters: ConnectionUpkeepConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionUpkeepConfirmResult>;
   /** Creates the confirmed system-default Connections and approves their executables. */
   readonly confirmSystemConnections: (
     parameters: ConnectionSystemConfirmParameters,
@@ -61,11 +72,21 @@ export type ConnectionClient = {
     parameters: ConnectionListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionListResult>;
+  /** What an update-policy change would do, bound to a short-lived proof. */
+  readonly previewConnectionUpkeep: (
+    parameters: ConnectionUpkeepPreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionUpkeepPreviewResult>;
   /** What setup would create or reuse, bound to a short-lived proof. */
   readonly previewSystemConnections: (
     parameters: ConnectionSystemPreviewParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionSystemPreviewResult>;
+  /** Asks the public registry for the newest version of each CLI; advisory, changes nothing. */
+  readonly refreshConnectionUpkeep: (
+    parameters: ConnectionUpkeepRefreshParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionUpkeepRefreshResult>;
   readonly setConnectionCapacity: (
     parameters: ConnectionCapacitySetParameters,
     options: LocalNodeRequestOptions,
@@ -145,6 +166,18 @@ export {
   connectionSystemPreviewParametersSchema,
   type ConnectionSystemPreviewResult,
   connectionSystemPreviewResultSchema,
+  type ConnectionUpkeepConfirmParameters,
+  connectionUpkeepConfirmParametersSchema,
+  type ConnectionUpkeepConfirmResult,
+  connectionUpkeepConfirmResultSchema,
+  type ConnectionUpkeepPreviewParameters,
+  connectionUpkeepPreviewParametersSchema,
+  type ConnectionUpkeepPreviewResult,
+  connectionUpkeepPreviewResultSchema,
+  type ConnectionUpkeepRefreshParameters,
+  connectionUpkeepRefreshParametersSchema,
+  type ConnectionUpkeepRefreshResult,
+  connectionUpkeepRefreshResultSchema,
   type ConnectionUsage,
   connectionUsageSchema,
   type ConnectionUsageShowParameters,

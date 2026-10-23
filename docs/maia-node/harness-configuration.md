@@ -303,6 +303,27 @@ qualifies this slice yet.
   (`reloadPlugins`, `setMcpServers`, `config/mcpServer/reload`,
   `skills/list`); otherwise the change applies to the next Session.
 
+## Keeping harnesses current
+
+Maia adapts to the harness CLIs on the Node's machine
+([D-148](../decisions.md#d-148)); it never runs a vendor updater.
+
+- `connection detect` reports installation and approval, whether the approved
+  build launches, and freshness as separate facts, each allowed `unknown`. The
+  Node adds them only when the request asks (`upkeep: true`), so an older
+  client keeps decoding detection.
+- `connection detect --refresh` asks a fixed public registry for the newest
+  version. The answer is advisory and bounded. It records the exact version,
+  source and check time, and the Node keeps it in memory until restart.
+- A proposal names the next step for a person: the vendor's update command, or
+  `maia integration plan` when a newer build is installed but not approved.
+- The update policy (`off` or `notify`, default `notify`) belongs to the active
+  integration authorization. Changing it follows preview, confirmation,
+  compare-and-set on the policy and authorization revisions, and a receipt
+  naming the authenticated actor. `integration apply` carries it forward and
+  `integration remove` ends it.
+- `auto`, adopting an update the vendor already installed, is **Planned**.
+
 ## Unverified
 
 Each adapter re-verifies its harness before it ships. Open points:

@@ -34,7 +34,7 @@ const decodeRequest = (request: ConnectionRequest): ConnectionRequest => {
   );
 };
 
-/** Requests the application answers from a gateway or a vendor CLI. */
+/** Requests the application answers from a gateway, a vendor CLI or the integration authorization. */
 const readsVendor = (
   request: ConnectionRequest,
 ): request is Extract<
@@ -44,13 +44,16 @@ const readsVendor = (
       | "connection.detect"
       | "connection.models.list"
       | "connection.system.confirm"
-      | "connection.system.preview";
+      | "connection.system.preview"
+      | "connection.upkeep.confirm"
+      | "connection.upkeep.preview"
+      | "connection.upkeep.refresh";
   }
 > =>
   request.method === "connection.models.list" ||
   request.method === "connection.detect" ||
-  request.method === "connection.system.confirm" ||
-  request.method === "connection.system.preview";
+  request.method.startsWith("connection.system.") ||
+  request.method.startsWith("connection.upkeep.");
 
 export const executeConnectionStoreRequest = (
   context: ConnectionStoreContext,

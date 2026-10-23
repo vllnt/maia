@@ -833,7 +833,12 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   explicit gateway registration through the shared detect/setup result. Not
   built: system-default Claude Sessions with a `settings.json` endpoint (needs a
   containment decision), Codex `env_key` endpoints, approval of a CLI off the
-  Node's PATH.
+  Node's PATH. Freshness (Source candidate, [D-148](./docs/decisions.md#d-148)):
+  `connection detect --refresh` compares each installed CLI with the newest
+  version a public registry names and proposes the vendor's update command or
+  `maia integration plan`; `connection update-policy set <cli> <off|notify>`
+  keeps the choice on the approval. Planned: `auto`, adopt vendor-installed
+  updates after a verified artifact and an atomic approval.
 - **CLI1.** CLI command tree, slice 1: one tree of feature fragments authors
   every command once (usage, availability, operations, kind, summary, example),
   checked leaf by leaf against the protocol inventory; `-h`/`--help` on every

@@ -18,8 +18,11 @@ import {
 } from "./gateway/index.js";
 import {
   confirmSystemConnections,
+  confirmUpkeep,
   detectSystemConnections,
   previewSystemConnections,
+  previewUpkeep,
+  refreshUpkeep,
   type SystemSetupServices,
 } from "./system/index.js";
 import type { ConnectionUsageService } from "./usage/index.js";
@@ -227,7 +230,10 @@ type SystemRequest = Extract<
     readonly method:
       | "connection.detect"
       | "connection.system.confirm"
-      | "connection.system.preview";
+      | "connection.system.preview"
+      | "connection.upkeep.confirm"
+      | "connection.upkeep.preview"
+      | "connection.upkeep.refresh";
   }
 >;
 
@@ -235,10 +241,36 @@ const isSystemRequest = (
   request: ConnectionRequest,
 ): request is SystemRequest =>
   request.method === "connection.detect" ||
-  request.method === "connection.system.confirm" ||
-  request.method === "connection.system.preview";
+  request.method.startsWith("connection.system.") ||
+  request.method.startsWith("connection.upkeep.");
 
-/** The installed vendor CLIs as they are: detect, then preview and confirm their use. */
+const runSystemRequest = (
+  setup: SystemSetupServices,
+  actorId: string,
+  request: SystemRequest,
+): Effect.Effect<ConnectionResult, NodeRuntimeError> => {
+  switch (request.method) {
+    case "connection.detect":
+      return detectSystemConnections(setup, request.parameters);
+
+    case "connection.system.confirm":
+      return confirmSystemConnections(setup, actorId, request.parameters);
+
+    case "connection.system.preview":
+      return previewSystemConnections(setup, actorId, request.parameters);
+
+    case "connection.upkeep.confirm":
+      return confirmUpkeep(setup, actorId, request.parameters);
+
+    case "connection.upkeep.preview":
+      return previewUpkeep(setup, actorId, request.parameters);
+
+    case "connection.upkeep.refresh":
+      return refreshUpkeep(setup);
+  }
+};
+
+/** The installed vendor CLIs as they are: detect, preview and confirm their use, and keep them current. */
 const executeSystemRequest = (
   services: Services,
   actorId: string,
@@ -251,12 +283,11 @@ const executeSystemRequest = (
         "This Node cannot detect vendor CLIs.",
       ),
     );
-  const setup = { ...services.systemSetup, database: services.database };
-  if (request.method === "connection.detect")
-    return detectSystemConnections(setup);
-  return request.method === "connection.system.preview"
-    ? previewSystemConnections(setup, actorId, request.parameters)
-    : confirmSystemConnections(setup, actorId, request.parameters);
+  return runSystemRequest(
+    { ...services.systemSetup, database: services.database },
+    actorId,
+    request,
+  );
 };
 
 const dispatch = (

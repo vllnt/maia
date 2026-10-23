@@ -23,6 +23,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "connection.gateway.create",
   "connection.login.start",
   "connection.state.set",
+  "connection.upkeep.confirm",
   "container.create.confirm",
   "container.rename.confirm",
   "execution.checkpoint.create",

@@ -21,8 +21,10 @@ export {
   type SystemSetupState,
 } from "./records.js";
 export {
+  makeUpdateAvailability,
   makeVendorCliService,
   type SystemIntegration,
+  type UpdateAvailability,
   type VendorCliService,
 } from "./system/index.js";
 export {

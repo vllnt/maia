@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 73] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 76] = [
     ("approval.list", DesktopRisk::Read),
     ("approval.respond", DesktopRisk::Consequential),
     ("approval.show", DesktopRisk::Read),
@@ -37,6 +37,9 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 73] = [
     ("connection.list", DesktopRisk::Read),
     ("connection.system.confirm", DesktopRisk::Consequential),
     ("connection.system.preview", DesktopRisk::Reversible),
+    ("connection.upkeep.confirm", DesktopRisk::Consequential),
+    ("connection.upkeep.preview", DesktopRisk::Reversible),
+    ("connection.upkeep.refresh", DesktopRisk::Read),
     ("connection.usage.show", DesktopRisk::Read),
     ("container.index.list", DesktopRisk::Read),
     ("container.list", DesktopRisk::Read),
@@ -145,6 +148,7 @@ mod tests {
             [
                 "approval.respond",
                 "connection.system.confirm",
+                "connection.upkeep.confirm",
                 "interaction.respond",
                 "project.create.confirm",
                 "session.adopt.confirm",
@@ -185,6 +189,7 @@ mod tests {
             [
                 "approval.respond",
                 "connection.system.confirm",
+                "connection.upkeep.confirm",
                 "interaction.respond",
                 "project.create.confirm",
                 "session.adopt.confirm",

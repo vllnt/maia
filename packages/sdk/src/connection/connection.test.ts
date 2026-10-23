@@ -406,6 +406,13 @@ void test("connection SDK maps detect and system setup and checks their echoes",
     detected,
   );
   assert.deepEqual(
+    await clientFor(detected, seen).detectConnections(
+      { upkeep: true },
+      options,
+    ),
+    detected,
+  );
+  assert.deepEqual(
     await clientFor(setupPreview, seen).previewSystemConnections(
       { commandId: "command_setup" },
       options,
@@ -426,6 +433,7 @@ void test("connection SDK maps detect and system setup and checks their echoes",
   );
   assert.deepEqual(seen, [
     { method: "connection.detect", parameters: {} },
+    { method: "connection.detect", parameters: { upkeep: true } },
     {
       method: "connection.system.preview",
       parameters: { commandId: "command_setup" },
@@ -445,6 +453,95 @@ void test("connection SDK maps detect and system setup and checks their echoes",
       ...setupConfirmed,
       inputDigest: `sha256:${"c".repeat(64)}`,
     }).confirmSystemConnections(confirmation, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+});
+
+const upkeepInput = {
+  commandId: "command_upkeep",
+  executor: "claude-code",
+  policy: "off",
+} as const;
+const upkeepPreview = {
+  actorId: "actor_01",
+  authorizationRevision: 3,
+  commandId: upkeepInput.commandId,
+  current: "notify",
+  executor: upkeepInput.executor,
+  expiresAt: "2026-09-29T20:01:00.000Z",
+  inputDigest: digest,
+  issuedAt: at,
+  method: "connection.upkeep.preview",
+  policy: upkeepInput.policy,
+  policyRevision: 0,
+  proof: "a".repeat(43),
+} as const;
+const upkeepConfirmed = {
+  actorId: "actor_01",
+  commandId: upkeepInput.commandId,
+  delivery: "new",
+  executor: upkeepInput.executor,
+  inputDigest: digest,
+  method: "connection.upkeep.confirm",
+  policy: upkeepInput.policy,
+  policyRevision: 1,
+  receipt: {
+    ...receipt(upkeepInput.commandId, "connection.upkeep.confirm", "2"),
+    target: { id: "claude-code", type: "integration-authorization" },
+  },
+} as const;
+
+void test("connection SDK maps upkeep refresh, preview and confirm and checks their echoes", async () => {
+  const seen: unknown[] = [];
+  const refreshed = {
+    executors: [
+      { executor: "claude-code", refreshed: false },
+      { executor: "codex-cli", refreshed: false },
+    ],
+    method: "connection.upkeep.refresh",
+  };
+  assert.deepEqual(
+    await clientFor(refreshed, seen).refreshConnectionUpkeep({}, options),
+    refreshed,
+  );
+  assert.deepEqual(
+    await clientFor(upkeepPreview, seen).previewConnectionUpkeep(
+      upkeepInput,
+      options,
+    ),
+    upkeepPreview,
+  );
+  const confirmation = {
+    ...upkeepInput,
+    inputDigest: digest,
+    proof: upkeepPreview.proof,
+  };
+  assert.deepEqual(
+    await clientFor(upkeepConfirmed, seen).confirmConnectionUpkeep(
+      confirmation,
+      options,
+    ),
+    upkeepConfirmed,
+  );
+  assert.deepEqual(seen, [
+    { method: "connection.upkeep.refresh", parameters: {} },
+    { method: "connection.upkeep.preview", parameters: upkeepInput },
+    { method: "connection.upkeep.confirm", parameters: confirmation },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...upkeepPreview,
+      executor: "codex-cli",
+    }).previewConnectionUpkeep(upkeepInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "invalid_response",
+  );
+  await assert.rejects(
+    clientFor({ ...upkeepConfirmed, policy: "notify" }).confirmConnectionUpkeep(
+      confirmation,
+      options,
+    ),
     (error: unknown) =>
       error instanceof MaiaClientError && error.code === "outcome_unknown",
   );

@@ -92,7 +92,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 92);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 95);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -130,6 +130,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "turn.send",
       "project.create.confirm",
       "connection.system.confirm",
+      "connection.upkeep.confirm",
       "interaction.respond",
       "approval.respond",
       "terminal.create",
@@ -238,7 +239,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 60);
+  assert.equal(desktopOperations.length, 63);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
@@ -271,6 +272,7 @@ test("gates exactly the consequential and destructive catalog operations nativel
       ["turn.send", "consequential"],
       ["project.create.confirm", "consequential"],
       ["connection.system.confirm", "consequential"],
+      ["connection.upkeep.confirm", "consequential"],
       ["interaction.respond", "consequential"],
       ["approval.respond", "consequential"],
       ["terminal.create", "consequential"],

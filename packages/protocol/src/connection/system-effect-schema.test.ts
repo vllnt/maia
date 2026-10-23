@@ -13,7 +13,13 @@ import {
   connectionSystemConfirmResultSchema as confirmResult,
   connectionSystemPreviewParametersSchema as previewParameters,
   connectionSystemPreviewResultSchema as previewResult,
+  connectionUpkeepConfirmParametersSchema as upkeepConfirmParameters,
+  connectionUpkeepConfirmResultSchema as upkeepConfirmResult,
+  connectionUpkeepPreviewParametersSchema as upkeepPreviewParameters,
+  connectionUpkeepPreviewResultSchema as upkeepPreviewResult,
+  connectionUpkeepRefreshResultSchema as refreshResult,
 } from "./contract.js";
+import { CONNECTION_FEATURE_OPERATIONS } from "./feature.js";
 
 const nil: null = JSON.parse("null");
 const claude = {
@@ -162,6 +168,21 @@ describe("connection.detect", () => {
         parseClaude({ ...item, endpoint: { ...item.endpoint, hint: invalid } }),
       ).toThrow();
     });
+  });
+
+  it("lets a client ask for the upkeep facts and for nothing else", () => {
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "connection.detect",
+        parameters: { upkeep: true },
+      }),
+    ).toEqual({ method: "connection.detect", parameters: { upkeep: true } });
+    expect(() =>
+      localNodeRequestPayloadSchema.parse({
+        method: "connection.detect",
+        parameters: { upkeep: "yes" },
+      }),
+    ).toThrow();
   });
 
   it("is a read the coordinator may call; setup is for a person", () => {
@@ -342,5 +363,264 @@ describe("connection.system preview and confirm", () => {
         ],
       }),
     ).toThrow();
+  });
+});
+
+const available = {
+  checkedAt: "2026-10-23T10:00:00.000Z",
+  source: "npm-registry",
+  version: "2.1.310",
+} as const;
+const upkeepClaude = {
+  auth: "vendor-login",
+  binary: {
+    found: true,
+    onNodePath: true,
+    path: "/Users/example/.local/bin/claude",
+    version: "2.1.309",
+  },
+  executableApproved: false,
+  executor: "claude-code",
+  upkeep: {
+    approved: { launchable: "yes", version: "2.1.287" },
+    available,
+    policy: "notify",
+    proposal: {
+      command: "maia integration plan claude-code",
+      kind: "approve-installed",
+    },
+  },
+} as const;
+const upkeepCodex = {
+  auth: "none",
+  binary: { found: false },
+  executableApproved: false,
+  executor: "codex-cli",
+} as const;
+const detectedWith = (first: unknown) => ({
+  executors: [first, upkeepCodex],
+  method: "connection.detect",
+});
+const parseUpkeep = (upkeep: unknown) =>
+  detectResult.parse(detectedWith({ ...upkeepClaude, upkeep }));
+
+describe("connection.detect upkeep facts", () => {
+  it("reports approval, availability and policy apart, each optional", () => {
+    expect(detectResult.parse(detectedWith(upkeepClaude))).toEqual(
+      detectedWith(upkeepClaude),
+    );
+    expect(
+      detectResult.parse(
+        detectedWith({ ...upkeepClaude, upkeep: { policy: "notify" } }),
+      ),
+    ).toBeDefined();
+    expect(
+      detectResult.parse(
+        detectedWith({
+          ...upkeepClaude,
+          upkeep: { approved: { launchable: "unknown" }, policy: "off" },
+        }),
+      ),
+    ).toBeDefined();
+  });
+
+  it("refuses an unknown launch state, a non-version and a proposal under off", () => {
+    expect(() =>
+      parseUpkeep({
+        ...upkeepClaude.upkeep,
+        approved: { launchable: "maybe" },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseUpkeep({
+        ...upkeepClaude.upkeep,
+        approved: { launchable: "no" },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseUpkeep({
+        ...upkeepClaude.upkeep,
+        available: { ...available, version: "latest" },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseUpkeep({
+        ...upkeepClaude.upkeep,
+        available: { ...available, source: "https://example.test" },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseUpkeep({ ...upkeepClaude.upkeep, policy: "off" }),
+    ).toThrow();
+    expect(() =>
+      parseUpkeep({ ...upkeepClaude.upkeep, policy: "auto" }),
+    ).toThrow();
+  });
+});
+
+describe("connection.upkeep.refresh", () => {
+  const value = {
+    executors: [
+      { available, executor: "claude-code", refreshed: true },
+      { executor: "codex-cli", refreshed: false },
+    ],
+    method: "connection.upkeep.refresh",
+  };
+
+  it("returns both executors in order; an unreadable registry leaves one unknown", () => {
+    expect(refreshResult.parse(value)).toEqual(value);
+    expect(localNodeSuccessResultSchema.parse(value)).toEqual(value);
+    expect(() =>
+      refreshResult.parse({
+        ...value,
+        executors: [value.executors[1], value.executors[0]],
+      }),
+    ).toThrow();
+  });
+
+  it("says for each executor whether the registry answered just now", () => {
+    expect(() =>
+      refreshResult.parse({
+        ...value,
+        executors: [
+          { available, executor: "claude-code" },
+          { executor: "codex-cli" },
+        ],
+      }),
+    ).toThrow();
+  });
+
+  it("takes no parameters", () => {
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "connection.upkeep.refresh",
+        parameters: {},
+      }),
+    ).toBeDefined();
+    expect(() =>
+      localNodeRequestPayloadSchema.parse({
+        method: "connection.upkeep.refresh",
+        parameters: { registry: "https://example.test" },
+      }),
+    ).toThrow();
+  });
+});
+
+describe("connection.upkeep preview and confirm", () => {
+  const input = {
+    commandId: "command_upkeep",
+    executor: "claude-code",
+    policy: "off",
+  } as const;
+  const upkeepPreview = {
+    actorId: "actor_local_user",
+    authorizationRevision: 3,
+    commandId: input.commandId,
+    current: "notify",
+    executor: input.executor,
+    expiresAt: "2026-10-23T10:01:00.000Z",
+    inputDigest,
+    issuedAt: "2026-10-23T10:00:00.000Z",
+    method: "connection.upkeep.preview",
+    policy: input.policy,
+    policyRevision: 0,
+    proof,
+  } as const;
+
+  it("sets only notify or off, for the two executors", () => {
+    expect(upkeepPreviewParameters.parse(input)).toEqual(input);
+    expect(
+      upkeepConfirmParameters.parse({ ...input, inputDigest, proof }),
+    ).toBeDefined();
+    expect(() =>
+      upkeepPreviewParameters.parse({ ...input, policy: "auto" }),
+    ).toThrow();
+    expect(() =>
+      upkeepPreviewParameters.parse({ ...input, executor: "pi" }),
+    ).toThrow();
+    expect(() =>
+      upkeepConfirmParameters.parse({
+        ...input,
+        inputDigest: "sha256:x",
+        proof,
+      }),
+    ).toThrow();
+  });
+
+  it("binds a preview to the authorization and policy revisions it read", () => {
+    expect(upkeepPreviewResult.parse(upkeepPreview)).toEqual(upkeepPreview);
+    expect(localNodeSuccessResultSchema.parse(upkeepPreview)).toEqual(
+      upkeepPreview,
+    );
+    expect(() =>
+      upkeepPreviewResult.parse({ ...upkeepPreview, authorizationRevision: 0 }),
+    ).toThrow();
+    expect(() =>
+      upkeepPreviewResult.parse({ ...upkeepPreview, policyRevision: -1 }),
+    ).toThrow();
+    expect(() =>
+      upkeepPreviewResult.parse({
+        ...upkeepPreview,
+        expiresAt: upkeepPreview.issuedAt,
+      }),
+    ).toThrow();
+  });
+
+  it("returns the policy it set with the receipt of that change", () => {
+    const value = {
+      actorId: "actor_local_user",
+      commandId: input.commandId,
+      delivery: "new",
+      executor: input.executor,
+      inputDigest,
+      method: "connection.upkeep.confirm",
+      policy: "off",
+      policyRevision: 1,
+      receipt: receipt("connection.upkeep.confirm", {
+        id: "claude-code",
+        type: "integration-authorization",
+      }),
+    } as const;
+    expect(upkeepConfirmResult.parse(value)).toEqual(value);
+    expect(localNodeSuccessResultSchema.parse(value)).toEqual(value);
+    expect(() =>
+      upkeepConfirmResult.parse({ ...value, delivery: "replayed" }),
+    ).toThrow();
+  });
+
+  it("is a human operator operation, never a coordinator or model tool", () => {
+    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.upkeep.preview"]).toBe(
+      "human-only",
+    );
+    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.upkeep.confirm"]).toBe(
+      "human-only",
+    );
+    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.upkeep.refresh"]).toBe(
+      "unsupported",
+    );
+    const upkeep = CONNECTION_FEATURE_OPERATIONS.filter((operation) =>
+      operation.method.startsWith("connection.upkeep."),
+    );
+    expect(upkeep.map((operation) => operation.method)).toEqual([
+      "connection.upkeep.refresh",
+      "connection.upkeep.preview",
+      "connection.upkeep.confirm",
+    ]);
+    expect(
+      upkeep.every((operation) => operation.projections.coordinator === false),
+    ).toBe(true);
+    expect(
+      coordinatorToolDefinitions().some((tool) =>
+        tool.operation.startsWith("connection.upkeep"),
+      ),
+    ).toBe(false);
+    expect(
+      upkeep.find((operation) => operation.method.endsWith(".confirm"))?.policy,
+    ).toMatchObject({
+      confirmation: "trusted-client-required",
+      ownReceipt: true,
+      receipt: "required",
+      risk: "consequential",
+    });
   });
 });

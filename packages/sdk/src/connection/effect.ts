@@ -20,6 +20,11 @@ import {
   connectionSystemConfirmResultSchema,
   type ConnectionSystemPreviewParameters,
   connectionSystemPreviewResultSchema,
+  type ConnectionUpkeepConfirmParameters,
+  connectionUpkeepConfirmResultSchema,
+  type ConnectionUpkeepPreviewParameters,
+  connectionUpkeepPreviewResultSchema,
+  connectionUpkeepRefreshResultSchema,
   type ConnectionUsageShowParameters,
   connectionUsageShowResultSchema,
 } from "@maiaos/protocol";
@@ -171,6 +176,62 @@ const parseSystemConfirm = (
   return result;
 };
 
+const parseUpkeepPreview = (
+  value: unknown,
+  input: ConnectionUpkeepPreviewParameters,
+) => {
+  const result = connectionUpkeepPreviewResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.executor === input.executor &&
+      result.policy === input.policy,
+  );
+  return result;
+};
+const parseUpkeepConfirm = (
+  value: unknown,
+  input: ConnectionUpkeepConfirmParameters,
+) => {
+  const result = connectionUpkeepConfirmResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.executor === input.executor &&
+      result.inputDigest === input.inputDigest &&
+      result.policy === input.policy,
+  );
+  return result;
+};
+
+/** Keep the installed vendor CLIs current: ask the registry, then preview and confirm a policy. */
+const makeUpkeepOperations = <TError>(
+  read: LocalNodeEffectRequester<TError>,
+  mutate: LocalNodeEffectRequester<TError>,
+): Pick<
+  EffectClient<ConnectionClient, TError>,
+  | "confirmConnectionUpkeep"
+  | "previewConnectionUpkeep"
+  | "refreshConnectionUpkeep"
+> => ({
+  confirmConnectionUpkeep: (parameters, options) =>
+    mutate(
+      { method: "connection.upkeep.confirm", parameters },
+      { parse: (value) => parseUpkeepConfirm(value, parameters) },
+      options,
+    ),
+  previewConnectionUpkeep: (parameters, options) =>
+    read(
+      { method: "connection.upkeep.preview", parameters },
+      { parse: (value) => parseUpkeepPreview(value, parameters) },
+      options,
+    ),
+  refreshConnectionUpkeep: (parameters, options) =>
+    read(
+      { method: "connection.upkeep.refresh", parameters },
+      { parse: (value) => connectionUpkeepRefreshResultSchema.parse(value) },
+      options,
+    ),
+});
+
 /** Detect the installed vendor CLIs, then preview and confirm using them as they are. */
 const makeSystemOperations = <TError>(
   read: LocalNodeEffectRequester<TError>,
@@ -294,5 +355,6 @@ export const makeConnectionOperations = <TError>(
     ...makeConnectionAccessMutations(verified),
     ...makeGatewayOperations<MaiaClientError | TError>(request, verified),
     ...makeSystemOperations<MaiaClientError | TError>(request, verified),
+    ...makeUpkeepOperations<MaiaClientError | TError>(request, verified),
   };
 };

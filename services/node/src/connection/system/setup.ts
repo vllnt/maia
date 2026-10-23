@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   type CommandReceipt,
   type Connection,
+  type ConnectionDetectParameters,
   type ConnectionDetectResult,
   type ConnectionExecutor,
   type ConnectionSystemConfirmParameters,
@@ -31,7 +32,9 @@ import type {
   SystemSetupState,
 } from "../index.js";
 
+import type { Availability, UpdateAvailability } from "./availability.js";
 import { staleSetupConfirmation } from "./store.js";
+import { upkeepOf } from "./upkeep-facts.js";
 import type { DetectOptions, VendorCliService } from "./vendor-cli.js";
 
 type IntegrationRequest = Extract<
@@ -46,6 +49,8 @@ export type SystemIntegration = (
 ) => Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError>;
 
 export type SystemSetupServices = {
+  /** Newest public vendor versions; absent where the Node reaches no registry. */
+  readonly availability?: UpdateAvailability;
   readonly database: ConnectionDatabaseOperations;
   readonly integration: SystemIntegration;
   readonly vendorCli: VendorCliService;
@@ -82,7 +87,7 @@ const unexpectedAnswer = () =>
   );
 
 /** Parses an integration answer as a typed failure, never a defect. */
-const parsed = <TValue>(
+export const parsed = <TValue>(
   schema: { readonly parse: (value: unknown) => TValue },
   value: unknown,
 ): Effect.Effect<TValue, NodeRuntimeError> =>
@@ -204,13 +209,45 @@ const detectBoth = (services: SystemSetupServices, options: DetectOptions) =>
     { concurrency: 2 },
   );
 
+/** The item plus its upkeep facts, once the CLI exists. */
+const withUpkeep = (
+  services: SystemSetupServices,
+  available: Availability,
+  { approval, item }: Detected,
+): Effect.Effect<DetectedExecutor, NodeRuntimeError> =>
+  Effect.map(services.database.upkeep.state(item.executor), (state) => {
+    const upkeep = upkeepOf({
+      approval,
+      available,
+      binary: item.binary,
+      executor: item.executor,
+      ...(state === undefined ? {} : { state }),
+    });
+    return upkeep === undefined ? item : { ...item, upkeep };
+  });
+
+/** The upkeep facts ride along when the request asks, so an older client keeps decoding detection. */
 export const detectSystemConnections = (
   services: SystemSetupServices,
+  parameters: ConnectionDetectParameters = {},
 ): Effect.Effect<ConnectionDetectResult, NodeRuntimeError> =>
-  Effect.map(detectBoth(services, {}), ([claude, codex]) => ({
-    executors: [claude.item, codex.item],
-    method: "connection.detect",
-  }));
+  Effect.gen(function* () {
+    const [claude, codex] = yield* detectBoth(services, {});
+    if (parameters.upkeep !== true)
+      return {
+        executors: [claude.item, codex.item],
+        method: "connection.detect",
+      };
+    const available = yield* services.availability?.cached ??
+      Effect.succeed<Availability>({});
+    return {
+      executors: [
+        yield* withUpkeep(services, available, claude),
+        yield* withUpkeep(services, available, codex),
+      ],
+      method: "connection.detect",
+    };
+  });
 
 /**
  * A Claude endpoint lives in its settings, which Claude Sessions do not

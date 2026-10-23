@@ -21,6 +21,12 @@ import {
   connectionSystemConfirmParametersSchema,
   type ConnectionSystemPreviewParameters,
   connectionSystemPreviewParametersSchema,
+  type ConnectionUpkeepConfirmParameters,
+  connectionUpkeepConfirmParametersSchema,
+  type ConnectionUpkeepPreviewParameters,
+  connectionUpkeepPreviewParametersSchema,
+  type ConnectionUpkeepRefreshParameters,
+  connectionUpkeepRefreshParametersSchema,
   type ConnectionUsageShowParameters,
   connectionUsageShowParametersSchema,
 } from "@maiaos/sdk";
@@ -130,11 +136,38 @@ const systemClient = (node: CliNodeOperations) => ({
     ),
 });
 
+/** Ask the registry for newer vendor versions, then preview and confirm an update policy. */
+const upkeepClient = (node: CliNodeOperations) => ({
+  confirmConnectionUpkeep: (input: ConnectionUpkeepConfirmParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionUpkeepConfirmParametersSchema,
+      (client, parameters, options) =>
+        client.confirmConnectionUpkeep(parameters, options),
+      { commandId: input.commandId },
+    ),
+  previewConnectionUpkeep: (input: ConnectionUpkeepPreviewParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionUpkeepPreviewParametersSchema,
+      (client, parameters, options) =>
+        client.previewConnectionUpkeep(parameters, options),
+    ),
+  refreshConnectionUpkeep: (input: ConnectionUpkeepRefreshParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionUpkeepRefreshParametersSchema,
+      (client, parameters, options) =>
+        client.refreshConnectionUpkeep(parameters, options),
+    ),
+});
+
 // Extends the invocation-owned CliNodeDiscovery Effect layer and SDK boundary.
 export const makeConnectionClient = (node: CliNodeOperations) => ({
   ...readClient(node),
   ...mutationClient(node),
   ...signInClient(node),
   ...systemClient(node),
+  ...upkeepClient(node),
 });
 export type ConnectionCliDependencies = ReturnType<typeof makeConnectionClient>;

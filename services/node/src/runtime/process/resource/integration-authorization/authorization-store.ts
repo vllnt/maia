@@ -32,6 +32,7 @@ import {
 } from "./policy.js";
 import { projectAuthorization } from "./projection.js";
 import { withReplay } from "./replay-store.js";
+import { carryUpdatePolicy } from "./update-policy.js";
 
 type IntegrationScope<TIntegration extends VendorIntegration> = {
   readonly integration: TIntegration;
@@ -263,6 +264,34 @@ const insertActiveAuthorization = (
     );
 };
 
+/** The new active revision replaces the one before it and keeps its update policy. */
+const insertReplacingActive = (
+  database: DatabaseSync,
+  input: { readonly recordedAt: string },
+  context: ApplyContext,
+): void => {
+  const active =
+    context.latest?.state === "active" ? context.latest : undefined;
+  if (active !== undefined) {
+    markAuthorizationReplaced(database, {
+      latest: active,
+      nextRevision: context.nextRevision,
+      recordedAt: input.recordedAt,
+    });
+  }
+  insertActiveAuthorization(
+    database,
+    { nextRevision: context.nextRevision, recordedAt: input.recordedAt },
+    context.plan,
+  );
+  if (active !== undefined) {
+    carryUpdatePolicy(database, {
+      from: active.authorizationRevision,
+      to: context.nextRevision,
+    });
+  }
+};
+
 const readLatestAuthorizationOrThrow = (
   database: DatabaseSync,
   expected: {
@@ -322,18 +351,7 @@ const finalizeAppliedAuthorization = <TIntegration extends VendorIntegration>(
   input: ApplyInput<TIntegration>,
   context: ApplyContext,
 ): ApplyAuthorizationResult<TIntegration> => {
-  if (context.latest?.state === "active") {
-    markAuthorizationReplaced(database, {
-      latest: context.latest,
-      nextRevision: context.nextRevision,
-      recordedAt: input.recordedAt,
-    });
-  }
-  insertActiveAuthorization(
-    database,
-    { nextRevision: context.nextRevision, recordedAt: input.recordedAt },
-    context.plan,
-  );
+  insertReplacingActive(database, input, context);
   return {
     authorization: projectAuthorization(
       readLatestAuthorizationOrThrow(database, {

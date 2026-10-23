@@ -25,7 +25,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:2397525b9f34dc42056bc6fce6d778113732a475e7d4a69d2b27c69900e8d8d6";
+  "sha256:1719e97dfb7786a80d826e43cdfdc85ff2f21bb68b0ca2f2614223adc7fe7fdb";
 /** Leaves that also hold subcommands: `agent extension` and `login gateway`. */
 const LEAVES_WITH_SUBCOMMANDS = ["agent", "login"] as const;
 /** Leaves with more than one usage; every other leaf has one. */
@@ -342,7 +342,12 @@ void test("takes at most one positional reference, none on a list, scopes as fla
 });
 
 void test("offers --dry-run and --confirm-stdin on every two-phase leaf, --yes only where allowed", () => {
-  const yesLeaves = new Set(["node install", "node remove", "setup"]);
+  const yesLeaves = new Set([
+    "connection update-policy set",
+    "node install",
+    "node remove",
+    "setup",
+  ]);
   const findings = leaves().flatMap((node) => {
     const usage = node.forms.map((form) => form.usage).join(" ");
     return [

@@ -78,7 +78,10 @@ import {
   migrationFiftyThreeSql,
   migrationFiftyTwoSql,
 } from "../migrations/v050-v059/index.js";
-import { migrationSixtySql } from "../migrations/v060-v069/index.js";
+import {
+  migrationSixtyOneSql,
+  migrationSixtySql,
+} from "../migrations/v060-v069/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1084,6 +1087,12 @@ const migrations: readonly Migration[] = [
     name: "team-workspace-bootstrap",
     sql: migrationSixtySql,
     version: 60,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtyOneSql),
+    name: "harness-update-policy",
+    sql: migrationSixtyOneSql,
+    version: 61,
   },
 ];
 

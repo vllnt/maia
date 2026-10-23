@@ -15,6 +15,7 @@ export const CONNECTION_TREE: TreeFragment = {
     ["connection usage", "A Connection's usage."],
     ["connection models", "Models a Connection offers."],
     ["connection capacity", "A Connection's Session limit."],
+    ["connection update-policy", "Whether Maia proposes vendor CLI updates."],
     ["integration", "Approve vendor executables."],
     ["integration plan", "Plan approving a vendor executable."],
     ["integration status", "A vendor integration's status."],
@@ -92,13 +93,25 @@ export const CONNECTION_TREE: TreeFragment = {
       { run: [connection, "runConnectionShow"] },
     ],
     [
-      "connection detect",
+      "connection detect [--refresh]",
       1,
-      "connection.detect",
-      "Detect the installed vendor CLIs.",
+      ["connection.detect", "connection.upkeep.refresh"],
+      "Detect the installed vendor CLIs and whether newer versions exist.",
       {
-        example: "maia --json connection detect",
+        example: "maia --json connection detect --refresh",
+        kind: "composite",
         run: [connection, "runConnectionDetect"],
+      },
+    ],
+    [
+      "connection update-policy set <claude-code|codex-cli> <off|notify> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      1,
+      ["connection.upkeep.preview", "connection.upkeep.confirm"],
+      "Choose whether Maia proposes updates for a vendor CLI.",
+      {
+        example: "maia connection update-policy set codex-cli off",
+        kind: "two-phase",
+        run: [connection, "runConnectionUpdatePolicySet"],
       },
     ],
     [

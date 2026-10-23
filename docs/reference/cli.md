@@ -521,7 +521,8 @@ catalog itself is planned with R10
 … connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]
 … connection list [--limit <1..100>] [--after <cursor>]
 … connection show <connection>
-… connection detect
+… connection detect [--refresh]
+… connection update-policy set <claude-code|codex-cli> <off|notify> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 … connection login start <connection> [--device-code] [--command-id <id>]
 … connection usage show <connection> [--refresh]
 … connection models list --connection <connection>
@@ -612,6 +613,25 @@ apply --plan <plan-id>`.
   which says nothing about the keys ([decision](../decisions.md#d-105)).
   `connection detect` runs the renders; `setup` does not, since its preview
   and confirmation never read the result.
+- `connection detect` also reports, per installed CLI, how current it is
+  ([decision](../decisions.md#d-148)): whether the approved build launches
+  (`yes` when the installed build is the approved one, else `unknown`), the
+  newest version the registry last named, the update policy and a proposal.
+  `--refresh` first asks the public npm registry (bounded, advisory, a proxy
+  for the vendor's own channel); a CLI the registry does not answer for keeps
+  its last answer, and stderr names it. The Node holds the answer in
+  memory, so a restart clears it until the next `--refresh`. A proposal is a
+  command a person runs: the vendor's update command (`claude update`,
+  `codex update`) once a newer version exists, or
+  `maia integration plan <vendor>` when a newer build is installed but not
+  approved. Maia runs no vendor updater. The CLI asks for these facts
+  (`upkeep: true`); a client that does not ask gets the result it always got.
+- `connection update-policy set <claude-code|codex-cli> <off|notify>` previews
+  the change, asks (or takes `--yes`) and records it with a receipt naming the
+  authenticated actor. `notify` is the default; `off` keeps the facts and drops
+  the proposal. It needs the CLI's executable approved. A manual
+  `integration apply` keeps it and `integration remove` ends it. Setting the
+  policy a CLI already has changes nothing. `auto` is **Planned**.
 - `setup` uses them as they are: it previews, for each usable CLI, the
   system-default account it creates (`claude` or `codex`, else
   `claude-system` or `codex-system`; `--max-sessions` sets its cap, default 2)

@@ -500,7 +500,10 @@ harness handoff needs S60.
 - **Harness executables.** Codex, Claude Code and Pi keep their recorded
   path and SHA-256. A new version needs a person's approval
   (`maia integration plan` and `apply`), then rolls out per Node the same
-  way. A Session whose native session the new version cannot resume uses the
+  way. `maia connection detect --refresh` shows when a newer version exists
+  and proposes the vendor's update command; Maia runs no vendor updater
+  ([D-148](./decisions.md#d-148)). A Session whose native session the new
+  version cannot resume uses the
   S60 handoff after S60 ships, unless it has an unresolved `outcome-unknown`
   effect, which keeps it fenced (D-023).
 - **Schema.** Migrations expand before they contract, so the previous

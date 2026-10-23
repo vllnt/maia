@@ -144,6 +144,10 @@ const bytesFetcher =
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     );
 
+/** A size-bounded read of one public URL; it sends no credential. */
+export const publicBytesFetcher = (client: HttpClient.HttpClient): FetchBytes =>
+  bytesFetcher(send(client));
+
 const githubHeaders = (token: Option.Option<Redacted.Redacted>) => ({
   ...Option.match(token, {
     onNone: () => ({}),

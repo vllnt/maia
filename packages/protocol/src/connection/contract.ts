@@ -43,6 +43,12 @@ import {
   connectionSystemConfirmResultEffectSchema,
   connectionSystemPreviewParametersEffectSchema,
   connectionSystemPreviewResultEffectSchema,
+  connectionUpkeepConfirmParametersEffectSchema,
+  connectionUpkeepConfirmResultEffectSchema,
+  connectionUpkeepPreviewParametersEffectSchema,
+  connectionUpkeepPreviewResultEffectSchema,
+  connectionUpkeepRefreshParametersEffectSchema,
+  connectionUpkeepRefreshResultEffectSchema,
   detectedExecutorEffectSchema,
 } from "./system-effect-schema.js";
 
@@ -227,6 +233,42 @@ export const connectionSystemConfirmResultSchema = makeEffectRuntimeSchema(
 );
 export type ConnectionSystemConfirmResult = InferRuntimeSchema<
   typeof connectionSystemConfirmResultSchema
+>;
+export const connectionUpkeepRefreshParametersSchema = makeEffectRuntimeSchema(
+  connectionUpkeepRefreshParametersEffectSchema,
+);
+export type ConnectionUpkeepRefreshParameters = InferRuntimeSchema<
+  typeof connectionUpkeepRefreshParametersSchema
+>;
+export const connectionUpkeepRefreshResultSchema = makeEffectRuntimeSchema(
+  connectionUpkeepRefreshResultEffectSchema,
+);
+export type ConnectionUpkeepRefreshResult = InferRuntimeSchema<
+  typeof connectionUpkeepRefreshResultSchema
+>;
+export const connectionUpkeepPreviewParametersSchema = makeEffectRuntimeSchema(
+  connectionUpkeepPreviewParametersEffectSchema,
+);
+export type ConnectionUpkeepPreviewParameters = InferRuntimeSchema<
+  typeof connectionUpkeepPreviewParametersSchema
+>;
+export const connectionUpkeepPreviewResultSchema = makeEffectRuntimeSchema(
+  connectionUpkeepPreviewResultEffectSchema,
+);
+export type ConnectionUpkeepPreviewResult = InferRuntimeSchema<
+  typeof connectionUpkeepPreviewResultSchema
+>;
+export const connectionUpkeepConfirmParametersSchema = makeEffectRuntimeSchema(
+  connectionUpkeepConfirmParametersEffectSchema,
+);
+export type ConnectionUpkeepConfirmParameters = InferRuntimeSchema<
+  typeof connectionUpkeepConfirmParametersSchema
+>;
+export const connectionUpkeepConfirmResultSchema = makeEffectRuntimeSchema(
+  connectionUpkeepConfirmResultEffectSchema,
+);
+export type ConnectionUpkeepConfirmResult = InferRuntimeSchema<
+  typeof connectionUpkeepConfirmResultSchema
 >;
 
 // Keep public declarations independent of the private Effect schema module.

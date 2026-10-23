@@ -187,7 +187,7 @@ void test("connection detect prints kinds, versions and hosts, never an account"
   const text = fixture({ ["connection.detect"]: detected });
   assert.equal(await text.run(["connection", "detect"]), 0);
   assert.deepEqual(text.requests, [
-    { method: "connection.detect", parameters: {} },
+    { method: "connection.detect", parameters: { upkeep: true } },
   ]);
   assert.equal(
     text.out.join(""),
@@ -568,4 +568,215 @@ void test("setup reports a stale confirmation and bad input", async () => {
   const bad = fixture({});
   assert.equal(await bad.run(["setup", "--max-sessions", "17"]), 64);
   assert.equal(bad.requests.length, 0);
+});
+
+const newest = {
+  checkedAt: at,
+  source: "npm-registry",
+  version: "0.164.0",
+} as const;
+const withUpkeep = {
+  ...detected,
+  executors: [
+    { ...detected.executors[0], upkeep: { policy: "notify" } },
+    {
+      ...detected.executors[1],
+      executableApproved: true,
+      upkeep: {
+        approved: { launchable: "yes", version: "0.160.0" },
+        available: newest,
+        policy: "notify",
+        proposal: { command: "codex update", kind: "update-available" },
+      },
+    },
+  ],
+};
+const refreshed = {
+  executors: [
+    { available: newest, executor: "claude-code", refreshed: true },
+    { available: newest, executor: "codex-cli", refreshed: true },
+  ],
+  method: "connection.upkeep.refresh",
+};
+
+void test("connection detect --refresh asks the registry first and shows the next step", async () => {
+  const run = fixture({
+    ["connection.detect"]: withUpkeep,
+    ["connection.upkeep.refresh"]: refreshed,
+  });
+  assert.equal(await run.run(["connection", "detect", "--refresh"]), 0);
+  assert.equal(run.errors.join(""), "");
+  assert.deepEqual(run.requests, [
+    { method: "connection.upkeep.refresh", parameters: {} },
+    { method: "connection.detect", parameters: { upkeep: true } },
+  ]);
+  const shown = run.out.join("");
+  assert.match(
+    shown,
+    /newest version: 0\.164\.0 on the npm registry, a proxy for the vendor's own channel \(checked 2026-10-02T10:00:00\.000Z\); update policy: notify/u,
+  );
+  assert.match(shown, /approved build: 0\.160\.0 launches/u);
+  assert.match(
+    shown,
+    /next: a newer version is out; update with 'codex update' \(Maia never runs the vendor's updater\)/u,
+  );
+  assert.match(
+    shown,
+    /newest version: not checked; run 'maia connection detect --refresh'; update policy: notify/u,
+  );
+  const plain = fixture({ ["connection.detect"]: withUpkeep });
+  assert.equal(await plain.run(["connection", "detect"]), 0);
+  assert.deepEqual(plain.requests, [
+    { method: "connection.detect", parameters: { upkeep: true } },
+  ]);
+});
+
+void test("connection detect --refresh names a CLI the registry did not answer for", async () => {
+  const run = fixture({
+    ["connection.detect"]: withUpkeep,
+    ["connection.upkeep.refresh"]: {
+      ...refreshed,
+      executors: [
+        { available: newest, executor: "claude-code", refreshed: false },
+        refreshed.executors[1],
+      ],
+    },
+  });
+  assert.equal(await run.run(["connection", "detect", "--refresh"]), 0);
+  assert.equal(
+    run.errors.join(""),
+    "Could not check for a newer claude-code version; showing the last answer.\n",
+  );
+  assert.match(run.out.join(""), /codex-cli 0\.160\.0/u);
+});
+
+void test("connection detect --refresh still detects when the registry check fails", async () => {
+  const run = fixture({ ["connection.detect"]: withUpkeep });
+  assert.equal(await run.run(["connection", "detect", "--refresh"]), 0);
+  assert.match(
+    run.errors.join(""),
+    /Could not check for newer versions; showing the last answer\./u,
+  );
+  assert.match(run.out.join(""), /codex-cli 0\.160\.0/u);
+});
+
+const policyPreview = (
+  current: "notify" | "off",
+  policy: "notify" | "off",
+) => ({
+  actorId: "actor_local_user",
+  authorizationRevision: 3,
+  commandId: "command_policy",
+  current,
+  executor: "codex-cli",
+  expiresAt: "2026-10-02T10:01:00.000Z",
+  inputDigest: digest,
+  issuedAt: at,
+  method: "connection.upkeep.preview",
+  policy,
+  policyRevision: 0,
+  proof,
+});
+const policySet = {
+  actorId: "actor_local_user",
+  commandId: "command_policy",
+  delivery: "new",
+  executor: "codex-cli",
+  inputDigest: digest,
+  method: "connection.upkeep.confirm",
+  policy: "off",
+  policyRevision: 1,
+  receipt: receipt("connection.upkeep.confirm", {
+    id: "codex",
+    type: "integration-authorization",
+  }),
+};
+const setOff = [
+  "connection",
+  "update-policy",
+  "set",
+  "codex-cli",
+  "off",
+  "--command-id",
+  "command_policy",
+];
+
+void test("update-policy set --yes previews, then confirms the exact preview", async () => {
+  const run = fixture({
+    ["connection.upkeep.confirm"]: policySet,
+    ["connection.upkeep.preview"]: policyPreview("notify", "off"),
+  });
+  assert.equal(await run.run([...setOff, "--yes"]), 0);
+  assert.deepEqual(run.requests, [
+    {
+      method: "connection.upkeep.preview",
+      parameters: {
+        commandId: "command_policy",
+        executor: "codex-cli",
+        policy: "off",
+      },
+    },
+    {
+      method: "connection.upkeep.confirm",
+      parameters: {
+        commandId: "command_policy",
+        executor: "codex-cli",
+        inputDigest: digest,
+        policy: "off",
+        proof,
+      },
+    },
+  ]);
+  const shown = run.out.join("");
+  assert.match(
+    shown,
+    /codex-cli: update policy notify -> off\. Maia stops proposing updates/u,
+  );
+  assert.match(shown, /codex-cli: update policy off \(receipt receipt_01\)/u);
+});
+
+void test("update-policy set asks a person, and a policy already held changes nothing", async () => {
+  const declined = fixture(
+    { ["connection.upkeep.preview"]: policyPreview("notify", "off") },
+    { answer: "n", interactive: true },
+  );
+  assert.equal(await declined.run(setOff), 1);
+  assert.deepEqual(declined.asked, ["Change it? [y/N] "]);
+  assert.equal(declined.requests.length, 1);
+  const held = fixture({
+    ["connection.upkeep.preview"]: policyPreview("off", "off"),
+  });
+  assert.equal(await held.run([...setOff, "--yes"]), 0);
+  assert.equal(held.requests.length, 1);
+  assert.match(
+    held.out.join(""),
+    /update policy is already off; nothing changed\./u,
+  );
+});
+
+void test("update-policy set --dry-run only previews, and bad input sends nothing", async () => {
+  const dry = fixture({
+    ["connection.upkeep.preview"]: policyPreview("notify", "off"),
+  });
+  assert.equal(await dry.run([...setOff, "--dry-run"]), 0);
+  assert.equal(dry.requests.length, 1);
+  assert.match(
+    dry.out.join(""),
+    /Confirm with: maia --json connection update-policy set/u,
+  );
+  const refused = await Promise.all(
+    [
+      ["connection", "update-policy", "set", "codex-cli", "auto", "--yes"],
+      ["connection", "update-policy", "set", "codex", "off", "--yes"],
+      ["connection", "update-policy", "set", "codex-cli", "--yes"],
+    ].map(async (argv) => {
+      const bad = fixture({});
+      return [await bad.run(argv), bad.requests.length];
+    }),
+  );
+  assert.deepEqual(refused, [
+    [64, 0],
+    [64, 0],
+    [64, 0],
+  ]);
 });

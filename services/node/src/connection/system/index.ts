@@ -1,4 +1,10 @@
 export {
+  type Availability,
+  type AvailableVersion,
+  makeUpdateAvailability,
+  type UpdateAvailability,
+} from "./availability.js";
+export {
   confirmSystemConnections,
   detectSystemConnections,
   previewSystemConnections,
@@ -13,6 +19,13 @@ export {
   type SetupBinding,
   type SetupPreviewState,
 } from "./store.js";
+export {
+  confirmUpkeep,
+  previewUpkeep,
+  refreshUpkeep,
+  type UpkeepServices,
+} from "./upkeep.js";
+export { commitUpkeep, readUpkeepState, replayUpkeep } from "./upkeep-store.js";
 export {
   makeVendorCliService,
   type VendorCliInput,
