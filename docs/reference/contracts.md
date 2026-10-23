@@ -50,6 +50,18 @@ for persisted data; the compatibility matrix and release notes.
 - Unknown fields fail in security-, identity-, authority- and mutation-bearing
   objects. A read projection may ignore additive fields only when its schema
   marks them forward-compatible.
+- Source additions to `v1alpha1` that a reader built before them rejects,
+  because unknown fields fail: the `session.attach` stream records
+  (`maia.session-stream/v1`, `SESSION_STREAM_SCHEMA_VERSION`); the `held` error
+  code (`HOLD_ADMISSION_ERROR_CODE`) and the `holdId` of `session.stopped`; the
+  Session credential scheme (`NODE_API_SESSION_CREDENTIAL_SCHEME`) with
+  `SESSION_ROLE_OPERATIONS` and `SESSION_GUARD_ERROR_CODES`, where an older Node
+  refuses the Session-authenticated `session.list`; and Session titles
+  (`MAX_SESSION_TITLE_LENGTH`) with `session.rename`, `session.renamed` and
+  `reference.resolve` (`MIN_REFERENCE_PREFIX_LENGTH`,
+  `MAX_REFERENCE_CANDIDATES`). An error that carries a key its reader does not
+  know is rejected as invalid, and a bridge failure frame then keeps only the
+  bridge's own code.
 - Mixed-version order: deploy a backward-readable Node; migrate durable
   schemas; deploy worker and SDK/CLI projections; enable new operations; remove
   the old reader only after restore and downgrade-refusal tests.
@@ -465,6 +477,30 @@ The registry rejects duplicate operation IDs, semantic aliases with overlapping
 mutation ownership, missing schemas, model or voice exposure without an explicit
 policy, mutations without receipts, and consequential operations without
 idempotency and confirmation.
+
+### Package entry points
+
+Today's operations carry a stable ID such as `session.create`, `turn.wait` or
+`receipt.get`, strict parameter and result schemas, an Agent exposure class
+(`eligible`, `human-only` or `unsupported`) and receipt rules. A new operation
+must be classified to compile. Every schema exposes `parse` and `safeParse`,
+with its TypeScript type inferred from it; Effect types do not leak into the
+public API.
+
+`@maiaos/protocol` exports these entries (`packages/protocol/package.json`).
+A generated public operation catalog and device-capability schemas are planned,
+not exported.
+
+| Entry point                                     | Contents                                                        |
+| ----------------------------------------------- | --------------------------------------------------------------- |
+| `@maiaos/protocol`                              | Operation registry, envelopes, errors, receipts, domain schemas |
+| `@maiaos/protocol/agent-definition`             | Agent definition schema, canonical digest encoding, eligibility |
+| `@maiaos/protocol/node-profile`                 | Node.js-only profile validation and host paths                  |
+| `@maiaos/protocol/feature-registry`             | Static registry binding features to SDK, CLI and Node handlers  |
+| `@maiaos/protocol/voice-orchestrator`           | Voice orchestrator prompt and tool contracts                    |
+| `@maiaos/protocol/voice-pi-relay`               | Voice-to-Pi relay preview, relay and reconcile contracts        |
+| `@maiaos/protocol/execution-candidate`          | Execution, worktree and checkpoint candidate contracts          |
+| `@maiaos/protocol/invocation-context-candidate` | Invocation context candidate contracts                          |
 
 ### Capability enablement
 

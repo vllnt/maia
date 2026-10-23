@@ -59,7 +59,7 @@ grows.
    install the Skill (as `maia:maia-orchestration`) and register the `maia`
    MCP server. Without the plugin command, a `config.toml` entry and a linked
    Skill do the same
-   ([README](../../README.md#4-drive-maia-from-claude-code-or-codex)). A
+   ([setup](./external-executors.md#coordinator-plugin-and-maia-mcp)). A
    tooling test keeps the plugin in the shape both read.
 5. **Docs.** The README reached a fan-out from Claude Code only; it now covers
    Codex and a Node on your real profile. The tool and Skill texts said

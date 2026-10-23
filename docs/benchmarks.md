@@ -127,6 +127,18 @@ change is also significant (p < 0.01) on one machine, and never fails.
 | `observation.commit_to_subscriber.p95.ms` | S12a commit to subscriber after idle gaps, p95 of 100                     | services/node | ms      | lower  | timing | +0.5 ms and +10%, p < 0.01      |      |
 | `observation.idle_cpu.percent`            | S12a Node CPU over 60 idle seconds with every observation slot subscribed | services/node | percent | lower  | timing | +0.2 percent and +25%, p < 0.01 |      |
 
+S12a's measurement: 100 samples each, on an Apple M4 Pro (12 cores, Node
+24.19.0) under parallel test load (load average 5–32):
+
+| Measure                                | Before S12a              | After S12a           |
+| -------------------------------------- | ------------------------ | -------------------- |
+| Commit to subscriber, p50 / p95 / max  | 3,410 / 4,874 / 4,957 ms | 1.9 / 4.7 / 19.8 ms  |
+| Idle CPU per 60 s, 8 subscribers       | 222 ms (165–279)         | 267 ms (207–334)     |
+| 10,000 commits, 142 forced resumptions | not measured             | none lost or doubled |
+
+The idle row is the median and range of six alternating runs each; the spread
+between runs is wider than the difference.
+
 ### Suite `coverage`
 
 | Metric                          | Measures                                                      | Owner          | Unit    | Better | Noise | Warn       | Fail |

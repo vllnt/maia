@@ -454,7 +454,27 @@ A coding Session (S5) writes code in a worktree of its own
   marketplace and install `maia@maiaos`. Codex 0.160 and later install the
   same plugin, Skill and MCP server included, from the same marketplace:
   `codex plugin marketplace add <checkout>`, then
-  `codex plugin add maia@maiaos` ([usability audit](./usability-audit.md)).
+  `codex plugin add maia@maiaos` (`codex mcp list` shows the `maia` server;
+  [usability audit](./usability-audit.md)). Without the plugin command, add the
+  server to `~/.codex/config.toml` and link the Skill:
+
+  ```toml
+  [mcp_servers.maia]
+  command = "maia"
+  args = ["mcp"]
+  ```
+
+  ```sh
+  mkdir -p ~/.agents/skills
+  ln -s <checkout>/plugins/maia/skills/maia-orchestration ~/.agents/skills/maia-orchestration
+  ```
+
+  Then ask, for example: "Use Maia to start two Codex and two Claude Code
+  workers on this Project, ask each one to review a different package, and
+  report the answers." In Codex, mention `$maia:maia-orchestration`. The Skill
+  creates the Sessions, sends one turn to each, joins them with `turn_wait` and
+  reads the results.
+
 - The Skill never runs `integration` commands; a person approves
   executables. When the user asks, it lists accounts, creates a Codex account
   and hands the user its device code, or stores a model-provider key from

@@ -16,11 +16,11 @@
     "mcp",
     "typescript"
   ],
-  "homepage": "https://github.com/maiaos/maiaos/tree/main/packages/protocol#readme",
-  "bugs": "https://github.com/maiaos/maiaos/issues",
+  "homepage": "https://github.com/vllnt/maia/tree/main/packages/protocol#readme",
+  "bugs": "https://github.com/vllnt/maia/issues",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/maiaos/maiaos.git",
+    "url": "git+https://github.com/vllnt/maia.git",
     "directory": "packages/protocol"
   },
   "packageManager": "pnpm@11.20.0",

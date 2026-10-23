@@ -115,7 +115,7 @@ const artifact = ({
 
 const environment = {
   ["GITHUB_REF_NAME"]: "main",
-  ["GITHUB_REPOSITORY"]: "maiaos/maiaos",
+  ["GITHUB_REPOSITORY"]: "vllnt/maia",
   ["GITHUB_SHA"]: sha("f"),
   ["GITHUB_TOKEN"]: "token",
 };
@@ -156,7 +156,7 @@ void test("finds the newest baseline artifact of an ancestor on this branch", as
   });
   assert.deepEqual(baseline, { runId: "20", sha: sha("b") });
   assert.deepEqual(urls, [
-    "https://api.github.com/repos/maiaos/maiaos/actions/artifacts?name=maia-metrics-baseline&per_page=100",
+    "https://api.github.com/repos/vllnt/maia/actions/artifacts?name=maia-metrics-baseline&per_page=100",
   ]);
 });
 

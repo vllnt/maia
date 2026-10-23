@@ -14,7 +14,8 @@ registry digest. Design documents describe contracts, not installed behavior.
 
 - [Repository rules](./AGENTS.md): binding engineering and security rules and
   the documentation map.
-- [Product README](./README.md): vision, current status and repository map.
+- [Product README](./README.md): what Maia is, status, quick start and
+  repository map.
 - [Roadmap](./ROADMAP.md): remaining delivery work and its order.
 - [Decision log](./docs/decisions.md): every accepted, pending and superseded
   decision with its reasons.
@@ -38,9 +39,9 @@ registry digest. Design documents describe contracts, not installed behavior.
 - [Operations](./docs/operations.md): v1 topology, SQLite, identity, secrets,
   backup and restore, observability, SLOs and retention.
 
-Component READMEs describe observed source. When a component README differs
-from a design document, keep its implemented-status evidence and build new
-behavior from the Protocol registry and the contract.
+Component READMEs are short package overviews. When the roadmap or
+`maia help --json` differs from a design document, keep the implemented-status
+evidence and build new behavior from the Protocol registry and the contract.
 
 ## Canonical vocabulary
 

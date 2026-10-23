@@ -101,7 +101,10 @@ a slow subscriber gets `resync` without slowing others. Done 2 October 2026
 (source candidate, D-077): measured p95 36.0 ms at 1 and 39.3 ms at 100
 Sessions, at most 2.78 durable writes per second per Session, catch-up p95 22.9
 ms, and a stalled subscriber got `resync` while another viewer kept p95 36.1 ms
-([measurements](../../services/node/README.md#development)). Follow-up S12r:
+(`src/runtime/node-api/observation/attach.integration.test.ts` in the Node,
+which drives a synthetic harness through the hub, the Node API server, the SDK
+and the in-process `maia session attach` command, with 100 streaming Sessions
+and six viewers). Follow-up S12r:
 purge a Session's stream records when it is archived (S5) and 30 days after its
 last activity (D-128); records keep command output and paths unredacted until
 then (D-077 accepted risk).

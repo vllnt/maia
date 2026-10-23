@@ -221,6 +221,11 @@ shared-file rules in [Maia builds Maia](./self-hosting.md#working-in-parallel).
 - **Local:** `pnpm dev:node` in a dev worktree builds the Node (cached) and runs
   it in the foreground under the worktree's profile. Ctrl-C, or SIGTERM to the
   `pnpm dev:node` process, stops it.
+- **Real profile:** that Node serves `maia` only inside its worktree. To drive
+  workers from a Claude Code or Codex session started in another repository,
+  run a Node on the real profile (`~/.maia`) from the main checkout:
+  `pnpm --filter "@maiaos/node..." build`, then
+  `node services/node/dist/bin/maia-node.mjs --desktop`.
 - **Remote:** `pnpm dev:remote <ssh-host> [--dir <path>] [--dry-run]` sends the
   tracked files (`git ls-files`, working-tree content) to
   `<path>/releases/<time>-<commit>` on the host, checks for Node 24.22.1 and

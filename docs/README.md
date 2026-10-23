@@ -1,8 +1,8 @@
 # Maia documentation
 
 Architecture documents describe target contracts, not implemented behavior.
-Current source status lives in the component READMEs and the
-[roadmap](../ROADMAP.md).
+Current source status lives in the [repository README](../README.md), the
+[roadmap](../ROADMAP.md) and `maia help --json`.
 
 ## Start here
 
@@ -64,6 +64,7 @@ Current source status lives in the component READMEs and the
 
 - [Normative contracts](./reference/contracts.md)
 - [CLI reference](./reference/cli.md)
+- [SDK reference](./reference/sdk.md)
 - [Operations and recovery](./operations.md)
 - [Enterprise readiness plan](./enterprise-readiness.md): standards, gaps and
   certification order

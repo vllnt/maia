@@ -56,7 +56,7 @@ void test("getting started qualifies private repository access", () => {
   const body = readDocument("getting-started");
   assert.match(body, /private during pre-release/u);
   assert.match(body, /If you have repository access/u);
-  assert.match(body, /packages\/README\.md#development/u);
+  assert.match(body, /docs\/development\.md/u);
 });
 
 void test("CLI notes point at canonical component and roadmap authority", () => {

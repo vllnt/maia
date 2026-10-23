@@ -1,6 +1,6 @@
 export const siteOrigin = "https://maia-os.vllnt.com";
 
-export const sourceRepositoryUrl = "https://github.com/maiaos/maiaos";
+export const sourceRepositoryUrl = "https://github.com/vllnt/maia";
 
 export const siteName = "Maia OS";
 
@@ -51,15 +51,15 @@ export const canonicalSourceLinks = {
   agentArchitecture: `${sourceRepositoryUrl}/blob/main/docs/maia-agent/architecture.md`,
   agents: `${sourceRepositoryUrl}/blob/main/AGENTS.md`,
   appsReadme: `${sourceRepositoryUrl}/blob/main/apps/README.md`,
-  architecture: `${sourceRepositoryUrl}/blob/main/services/README.md#architecture`,
+  architecture: `${sourceRepositoryUrl}/blob/main/ARCHITECTURE.md`,
   cliGuide: `${sourceRepositoryUrl}/blob/main/apps/cli/README.md`,
   cliReadme: `${sourceRepositoryUrl}/blob/main/apps/cli/README.md`,
   cliRoadmap: `${sourceRepositoryUrl}/blob/main/ROADMAP.md#2-cli-and-sdk`,
   componentCatalog: `${sourceRepositoryUrl}/blob/main/AGENTS.md#component-map`,
-  development: `${sourceRepositoryUrl}/blob/main/packages/README.md#development`,
+  development: `${sourceRepositoryUrl}/blob/main/docs/development.md`,
   llms: `${sourceRepositoryUrl}/blob/main/llms.txt`,
   nodeReadme: `${sourceRepositoryUrl}/blob/main/services/node/README.md`,
-  nodeRoadmap: `${sourceRepositoryUrl}/blob/main/services/README.md#node-roadmap`,
+  nodeRoadmap: `${sourceRepositoryUrl}/blob/main/ROADMAP.md#v1-external-brain-and-vendor-executors`,
   operations: `${sourceRepositoryUrl}/blob/main/docs/operations.md`,
   protocolReadme: `${sourceRepositoryUrl}/blob/main/packages/protocol/README.md`,
   readme: `${sourceRepositoryUrl}/blob/main/README.md`,

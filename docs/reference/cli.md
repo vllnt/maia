@@ -12,7 +12,11 @@ interactive commands, model tools, voice tool) and the R11 capability
 disposition. [Contracts](./contracts.md) own identifiers, schemas, preview and
 confirmation, receipts, events and generation. [Operations](../operations.md)
 owns observability and recovery. The [CLI README](../../apps/cli/README.md)
-holds usage examples and input limits for the source-candidate families.
+is the package overview.
+
+The package's library entry exports `makeCli` and `runCli`, which return an
+Effect of the exit code ([decision](../decisions.md#d-068)); the `maia` binary
+runs that Effect on one runtime per process.
 
 Naming: `container` commands address the organizational Workspace; `workspace`
 commands address an execution context. R1b renames them to `workspace` and
@@ -480,8 +484,8 @@ catalog itself is planned with R10
 ```
 
 - `maia login` is the one sign-in ([decision](../decisions.md#d-020);
-  credential rules in [Providers](../providers/architecture.md#one-sign-in),
-  examples in the [README](../../apps/cli/README.md#sign-in)).
+  credential rules in [Providers](../providers/architecture.md#one-sign-in);
+  an example follows the sign-in bullets).
   At a terminal it lists worker accounts and model providers and offers a
   menu; without a terminal or with `--json` it prints the list and changes
   nothing.
@@ -513,6 +517,29 @@ set` changes an account's `--max-sessions`.
   gateway. `connection models list` lists the model ids the
   gateway serves. A gateway has no usage or sign-in; `connection disable`
   removes it reversibly.
+- Sign-in example:
+
+  ```sh
+  maia connection detect         # the installed claude and codex as the Node sees them
+  maia setup [--max-sessions 4]  # use them as they are: system-default accounts
+  maia login                     # list worker accounts and model providers
+  maia login claude              # add or re-sign a Claude Code account
+  maia login codex [--name codex-2] [--device-code]
+  maia login <model-provider>    # a model provider from Pi's catalog
+  maia connection usage show codex-1 [--refresh]
+  printf %s "$GATEWAY_API_KEY" | maia login gateway --name <name> \
+    --base-url <url> --api-key-stdin
+  maia connection models list --connection <name>
+  maia session create --workspace <workspace-id> --connection <name> \
+    --executor claude-code --model <model-id>
+  ```
+
+  Maia never reads or stores a vendor account's credential: `login claude` and
+  `login codex` run the vendor's own sign-in for a Maia-managed account root.
+  Model providers store one credential per provider in Maia's `auth.json`. A
+  person approves vendor executables with `integration plan` and `integration
+apply --plan <plan-id>`.
+
 - `connection detect` (MCP `connection_detect`) shows what the Node sees of
   the installed Claude Code and Codex CLIs: path, version, whether its own
   PATH finds them, the sign-in kind (`vendor-login` with the vendor's method,
@@ -633,15 +660,17 @@ list` appends the reason and detail to `session.runtime.failed` and
   cursor; five reattaches without progress exit 69. An unknown Session exits 66. Codex and Claude Code Sessions stream today; Pi Sessions show turn
   boundaries only.
 - `session agent-permission set` is a two-phase, human-only Agent grant:
-  `--input-stdin --dry-run` previews and `--confirm-stdin` confirms
-  ([README](../../apps/cli/README.md)); it enables no bound worker.
+  `--input-stdin --dry-run` previews and `--confirm-stdin` confirms; it enables
+  no bound worker.
 - `maia mcp --worker` requires the Session credential and loopback origin,
   never discovers an operator profile, and exposes exactly the worker role's
   tools. Either Session variable also selects this surface for plain
   `maia mcp`; incomplete variables fail closed. Coding vendor workers receive
   this server in launch configuration outside their tool sandbox.
 - `maia mcp` serves the coordinator tools of the protocol registry over
-  stdio for Claude Code or Codex. It exposes no human-only operation except
+  stdio for Claude Code or Codex (its server test initializes with MCP protocol
+  2025-06-18). An invalid argument names the failing field in the error
+  message. It exposes no human-only operation except
   `turn.send`, and reaches the Node as the coordinator principal: the Node
   admits the coordinator tool operations and refuses every other one with
   `role_denied`, so a coordinator never answers an approval or confirms a
@@ -950,9 +979,12 @@ Candidates for R0, R1 and R1a.
 - `presentation` reads return catalog-bound view specifications
   ([presentation runtime](../clients/presentation-runtime.md)).
 - `session interaction` records an external question and its answer (128 KiB, 32
-  chunks per input); an answer is data, never approval to act
-  ([README](../../apps/cli/README.md#external-questions-and-recorded-answers-source-candidate),
-  shape in [Interaction and response](#interaction-and-response)).
+  chunks per input); an answer is data, never approval to act. A question or
+  selection attaches to an idle Session and a person answers it. Inputs are
+  strict JSON on stdin. After an uncertain result, reuse the same command ID and
+  reconcile with `maia receipt show`. Shape in
+  [Interaction and response](#interaction-and-response) and the
+  [interaction contract](../../packages/protocol/src/interaction/README.md).
 
 #### Execution environments and terminals
 

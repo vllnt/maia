@@ -8,7 +8,7 @@ source-candidate and canary packages carry no production support claim.
 Do not disclose a suspected vulnerability, credential, transcript, artifact or
 exploit in a public issue or discussion.
 
-Repository collaborators create a private draft advisory under `maiaos/maiaos`
+Repository collaborators create a private draft advisory under `vllnt/maia`
 **Security -> Advisories**. Include the affected revision and component,
 prerequisites, exact reproduction, impact, evidence with secrets removed and
 any suggested mitigation. If the advisory channel is unavailable, contact a

@@ -284,7 +284,7 @@ missing operation. No generic `updateGraph` or `executeAction` backend.
   refresh the Session list. It is not rich chat content or the resource graph,
   and mobile has no transport for it.
 - The target aggregate API is P `client.observations.snapshot/subscribe/session/pipeline`
-  ([SDK README](../../packages/sdk/README.md#target-observation-client)). Freeze
+  ([SDK reference](../reference/sdk.md#target-observation-client-planned)). Freeze
   the remaining presentation operations and bindings; never reuse observation
   frames as unversioned UI patches.
 - Planned projections: Workspace, Project, Session, Worker, Task, Execution

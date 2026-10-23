@@ -15,11 +15,11 @@
     "effect",
     "typescript"
   ],
-  "homepage": "https://github.com/maiaos/maiaos/tree/main/services/node#readme",
-  "bugs": "https://github.com/maiaos/maiaos/issues",
+  "homepage": "https://github.com/vllnt/maia/tree/main/services/node#readme",
+  "bugs": "https://github.com/vllnt/maia/issues",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/maiaos/maiaos.git",
+    "url": "git+https://github.com/vllnt/maia.git",
     "directory": "services/node"
   },
   "packageManager": "pnpm@11.20.0",

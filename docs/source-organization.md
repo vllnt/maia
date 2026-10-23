@@ -10,7 +10,7 @@ the 2026-10-01 rules, so the shrink-only [baseline](#legacy-baseline) is empty.
 Planned: the open SO1a tooling gaps and the behavior work in SO3–SO5 and SO7.
 
 [Repository rules](../AGENTS.md) keep the authority, Effect, dependency and
-verification requirements. Component READMEs own current implementation status.
+verification requirements. The [roadmap](../ROADMAP.md) owns current implementation status.
 Do not copy these rules into every folder.
 
 ## Scopes

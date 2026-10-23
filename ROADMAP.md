@@ -26,9 +26,14 @@ across Nodes. Each is a Node-owned operation (S17, S28, S29, S40–S42): the Nod
 stamps the sender and owns order, delivery, authorization and receipts. No
 harness talks to another directly, and no vendor feature becomes authority.
 
-**Product direction (owner, 22 October 2026).** The
-[vision](./README.md#vision) sets the priorities: Maia is enterprise-first,
-not a chat manager. It manages workflows: Agents, Routines
+**Product direction (owner, 22 October 2026).** Maia is an AI operating system
+for organizations, self-hosted: one Node is the single source of truth, and
+clients, agents and harnesses are replaceable. It stays simple at any size (a
+five-person team starts from the defaults and a large enterprise grows the same
+model) and open to any harness and model, closed frontier, open-weight or
+custom. Every operation ships in the CLI first. A personal agent serves power
+users who want control, not a mass-market chat app. The priorities: Maia is
+enterprise-first, not a chat manager. It manages workflows: Agents, Routines
 and tasks (S49–S53), with evaluations, scorers and routers (S8, R10a, R10b,
 S62) routing, ranking and scoring the work a person would otherwise sort
 through in a chat; a person still confirms consequential changes. The
@@ -45,7 +50,7 @@ This is the remaining-work plan, not a list of shipped features. Completed
 foundation work is removed from the backlog; reuse it rather than reimplementing
 it. Historical scope and preserving migrations are recorded in
 [Workspace hierarchy delivery](./docs/clients/workspace-hierarchy-delivery.md);
-current component READMEs and the operation registry own source availability.
+the operation registry and `maia help --json` own source availability.
 A tested source candidate is not automatically release-qualified. In particular,
 existing Project metadata code needs its outstanding acceptance closed, not a
 second implementation. No runtime test is claimed by this documentation update.

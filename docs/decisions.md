@@ -1345,7 +1345,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   adds about 10 ms to the cold start of `help` and `--version`; Effect
   Schema, `Stream` and Node's `Stdio` load on first use, because on the
   startup path they would add about 10 ms more.
-- **Links:** [SDK](../packages/sdk/README.md),
+- **Links:** [SDK reference](./reference/sdk.md),
   [SDK rules](../packages/sdk/AGENTS.md),
   [source organization](./source-organization.md#private-effect-entries),
   [Effect boundaries](./effect.md#boundary-adapters).
@@ -2003,7 +2003,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   `session list` and `session observe`. Its standalone grows by 5,104 bytes, so its ceiling
   rises from 320 to 328 KiB. client-core still holds its own creation,
   attention and per-Project fan-out until a follow-up switches it.
-- **Links:** [SDK README](../packages/sdk/README.md),
+- **Links:** [SDK reference](./reference/sdk.md),
   [CLI reference](./reference/cli.md),
   [coordination](./maia-swarm/coordination.md), [roadmap S44](../ROADMAP.md).
 
@@ -2552,8 +2552,7 @@ coordinator`, and the Node admits the coordinator tool operations and
   shorter, since the usage follows them. Summaries and help add 5.6 KB to
   the standalone executable after the family literals are removed, so its
   ceiling rises from 332 to 338 KiB.
-- **Links:** [CLI reference](./reference/cli.md#agent-contract),
-  [CLI README](../apps/cli/README.md#commands).
+- **Links:** [CLI reference](./reference/cli.md#agent-contract).
 
 <a id="d-105"></a>
 
@@ -2805,7 +2804,7 @@ coordinator`, and the Node admits the coordinator tool operations and
   count; the Node would need to add it to turn token usage before
   `session turn show` can print it.
 - **Links:** [CLI reference](./reference/cli.md#agent-contract),
-  [CLI README](../apps/cli/README.md#commands), [D-103](#d-103); the
+  [D-103](#d-103); the
   `saturated` retry and the model-call count amended by [D-108](#d-108).
 
 <a id="d-107"></a>
@@ -3089,7 +3088,7 @@ worktree add`) has no default yet.
   list, so a new operation that records its own receipt needs a descriptor
   (or a reviewed list entry).
 - **Links:** [contracts](./reference/contracts.md),
-  [SDK README](../packages/sdk/README.md), [D-102](#d-102), [D-107](#d-107).
+  [SDK reference](./reference/sdk.md), [D-102](#d-102), [D-107](#d-107).
 
 <a id="d-112"></a>
 

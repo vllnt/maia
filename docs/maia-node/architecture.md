@@ -645,11 +645,16 @@ Source candidate for Codex (S12b, [decision](../decisions.md#d-077)) and
 Claude Code (S12c, [decision](../decisions.md#d-081)), with the Desktop
 Session timeline (S12d) as a source candidate; the Pi adapters are planned,
 so Pi Sessions stream turn boundaries only. `observe.events`
-still pushes change signals without content (S12a wakes an idle reader at
-each journal commit); full item streams go through `session.attach`.
+still pushes change signals without content; full item streams go through
+`session.attach`. `observe.events` replays committed journal rows from SQLite,
+which stays the source of cursors and replay (S12a). An idle subscriber wakes
+as soon as a journal append commits: a TEMP trigger on `domain_events` signals
+every append on the Node's connection, and a burst coalesces into one wake. The
+five-second heartbeat proves liveness and publishes filtered progress.
 `services/node/src/session/stream` owns the writer and both lanes, and the
 observation socket serves the attach operation. The measured budgets are in
-the [Node README](../../services/node/README.md#development).
+[completed slices](../maia-swarm/completed-slices.md#specs-of-completed-slices)
+and the `observation` suite of the [benchmarks](../benchmarks.md#suite-observation).
 
 **One vocabulary for every harness.** `packages/protocol` defines Session →
 Turn → Item. Item kinds: `message`, `reasoning`, `tool_call`, `command`,

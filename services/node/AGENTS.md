@@ -4,8 +4,9 @@ Follow the root [AGENTS.md](../../AGENTS.md) and these narrower rules. Maia
 Node is the highest-authority service: durable user authority, Sessions,
 workers, receipts and event order live here.
 
-Read before changing: the [Node README](./README.md) (current source status),
-the [Node architecture](../../docs/maia-node/architecture.md),
+Read before changing: the [Node README](./README.md), the
+[roadmap](../../ROADMAP.md) (current source status), the
+[Node architecture](../../docs/maia-node/architecture.md),
 [harness boundaries](./src/harness/README.md), the
 [telemetry scope](./src/telemetry/README.md) and the
 [decision log](../../docs/decisions.md).
@@ -19,6 +20,12 @@ the [Node architecture](../../docs/maia-node/architecture.md),
   the Pi SDK, UI code, Tauri APIs or provider credentials here.
 - Keep SQLite, transports, runtimes, clocks, identity and service installation
   behind explicit ports. Public contracts stay in `@maiaos/protocol`.
+- An operator or coordinator request with a feature descriptor goes through
+  `application/feature-handlers.ts`: one context-preserving adapter per
+  registered Node handler, which forwards the command ID and any attached
+  credential, selects the executor's services and fails closed when one is not
+  composed. Undescribed methods keep explicit routes in
+  `application/control-request.ts` until their descriptors land.
 - Persist start intent, receipts, events and the exact provider or account
   selection before a launch. An uncertain launch fails closed and is never
   replayed blindly. Revalidate repository and Git-common-directory identities

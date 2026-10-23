@@ -98,6 +98,16 @@ Windows; see the
 - A second Node for the same profile fails with `already_running`. Node
   restart replaces the bearer token. The transport is described in the
   [Node identity section](./maia-node/architecture.md#identity-authentication-and-tenancy).
+- `maia-node --desktop [--profile <name>]` runs the authenticated local Node
+  in the foreground (`default` profile when omitted). A Desktop-owned child
+  sets `MAIA_DESKTOP_PARENT_PIPE=1` and keeps its stdin writer; EOF or a pipe
+  error interrupts the existing Node scope, including during startup, to drain
+  and release runtime authority. A separate Effect deadline kills the process
+  after 10 seconds if the drain stalls, which needs a responsive event loop. A
+  drain that finishes after SIGINT, SIGTERM or a closed pipe exits 0, so
+  systemd logs no failure for a restart; a failed drain or startup keeps its
+  non-zero code. Without that variable, closing stdin does not stop the Node;
+  attached local services and remote Nodes keep their own lifetimes.
 - `runtimeRootOverride` co-locates the three profile locations in one
   directory; it does not migrate existing state. `MAIA_AGENT_HOME` moves only
   the agent directory. RL3 moves everything into one `~/.maia` home
@@ -288,7 +298,9 @@ holding that status, and relays the Node API's own envelopes, one JSON object
 per line, over the loopback HTTP transport. The bearer stays on the host and
 nothing listens beyond the Node's loopback port. It admits 8 requests in
 flight and 1 MiB plus 64 KiB per frame; a malformed or oversized frame closes
-it, and end of input drains it. The client side is the SDK's
+it, and end of input drains it. The wire is `maia.node.stdio/v1`; its frame
+schemas are `bridgeRequestFrameSchema` and `bridgeServerFrameSchema` in
+`@maiaos/protocol`. The client side is the SDK's
 `MaiaTransport`. Every log line goes to standard error; standard output
 carries frames alone. On the VPS over Tailscale (ICMP round trip 20 ms
 minimum, 30 to 36 ms average) under a load average of 45,

@@ -29,7 +29,10 @@ Agent nouns (Workspace, Project and execution nouns are in [product vocabulary](
 
 ## Current implementation
 
-The [Agent README](../../packages/agent/README.md) owns package details. The launch grammar is in the [CLI reference](../reference/cli.md#observed-maia-agent-implementation-today).
+The [Agent README](../../packages/agent/README.md) is the package overview. The launch grammar is in the [CLI reference](../reference/cli.md#observed-maia-agent-implementation-today).
+
+- Every entry sets `PI_OFFLINE=1` and `PI_SKIP_VERSION_CHECK=1`. That stops Pi's update, telemetry and tool-download traffic, not the model provider the user selects. Embed the package in a process dedicated to the agent.
+- Project extension code runs with the agent process's operating-system permissions, so review it before pinning its digest. Extensions cannot bypass the Node's authorization, confirmation, compare-and-set, idempotency or receipts.
 
 ### Local `maia agent`
 
@@ -52,11 +55,11 @@ The [Agent README](../../packages/agent/README.md) owns package details. The lau
 
 ### Managed worker and Node adapters
 
-- `maia-agent-worker` (`packages/agent/src/managed-worker/`) runs one official Pi session over NDJSON protocol version 1. The Pi session and credentials stay in memory; durable history comes from Maia; the worker never writes `auth.json`. `task` and `goal` state go under the Node-supplied agent directory. Protocol v1 bounds input frames to 64 KiB, prompts to 48 KiB, responses to 32 KiB and output to 1 MiB ([Agent README](../../packages/agent/README.md)); the [target worker protocol](../reference/contracts.md#worker-protocol) replaces it.
+- `maia-agent-worker` (`packages/agent/src/managed-worker/`) runs one official Pi session over NDJSON protocol version 1. The Pi session and credentials stay in memory; durable history comes from Maia; the worker never writes `auth.json`. `task` and `goal` state go under the Node-supplied agent directory. Protocol v1 bounds input frames to 64 KiB, prompts to 48 KiB, responses to 32 KiB and output to 1 MiB; the [target worker protocol](../reference/contracts.md#worker-protocol) replaces it.
 - Node picks a Pi adapter by host ([harness README](../../services/node/src/harness/README.md)):
   - macOS: `harness/pi-rpc/` runs the bundled official `@earendil-works/pi-coding-agent` 1.0.0 CLI in `--mode rpc` under the cooperative `cooperative_pi_rpc_conversation` tier, with tools, extensions (Pi's built-in ones included), Skills, prompt templates, themes and context files disabled. Node issues each launch authorization itself.
   - Linux x64 and Windows x64: `harness/pi-managed/` launches the packaged `maia-agent-worker` under hard containment.
-- Without a tool projection the worker builds the same kernel session as local mode. The internal `session.show/v1` selector instead gives it only a zero-argument `session_show` tool backed by an operation port to Node. Node-bound activation stays denied pending policy integration; the README lists the remaining denials.
+- Without a tool projection the worker builds the same kernel session as local mode. The internal `session.show/v1` selector instead gives it only a zero-argument `session_show` tool backed by an operation port to Node. Node-bound activation stays denied pending policy integration.
 
 ## Runtime compositions
 

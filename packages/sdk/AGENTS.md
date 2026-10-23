@@ -1,7 +1,8 @@
 # `@maiaos/sdk` rules
 
 Follow the root [AGENTS.md](../../AGENTS.md) and these narrower rules. Read the
-[SDK README](./README.md) before changing a public entry point.
+[SDK reference](../../docs/reference/sdk.md) before changing a public entry
+point.
 
 - The root export stays platform- and transport-neutral. Node filesystem,
   process, and socket imports belong only in the explicit `@maiaos/sdk/node`

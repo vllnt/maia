@@ -1,7 +1,7 @@
 # Architecture
 
-Status: the ownership, layers and `.maia` scopes below are binding. Component
-READMEs record what each package implements today; the
+Status: the ownership, layers and `.maia` scopes below are binding. The
+operation registry and `maia help --json` record what is implemented today; the
 [roadmap](./ROADMAP.md) records what is planned. Choices and their reasons are
 in the [decision log](./docs/decisions.md).
 
@@ -57,6 +57,31 @@ receipts are preserved.
 6. Voice, the Tauri-hosted Expo Desktop app, Expo iOS/Android, the
    presentation-only site and remote workers are replaceable clients or
    capacity ([decision](./docs/decisions.md#d-049)).
+
+The external-brain flow today (Claude Code or Codex drives workers through the
+`maia` plugin):
+
+```text
+  Claude Code or Codex (brain)            a person
+  maia plugin: Skill + MCP tools          terminal or Desktop app
+         |                                       |
+     maia mcp           maia CLI         Desktop (Tauri) and Expo client
+         +------------------+--------------------+
+                       @maiaos/sdk   (operations from @maiaos/protocol)
+                            |  authenticated loopback HTTP
+                  Maia Node: one per machine and profile
+                  validation, state, events, receipts, accounts
+                            |  native process host
+             +--------------+--------------+
+     Claude Code worker             Codex worker
+     (Agent SDK)                    (codex app-server)
+     one Git worktree and one named account per Session
+```
+
+The Node alone validates, authorizes, stores, executes, orders events and
+writes receipts. A brain combines create, start, send, wait, observe,
+interrupt, stop and resume in Skills; Maia adds no hidden planner or agent
+loop.
 
 [Contracts](./docs/reference/contracts.md) are normative for cross-domain
 schemas and evolution; [operations](./docs/operations.md) is normative for
