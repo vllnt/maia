@@ -2,7 +2,7 @@ import { performance } from "node:perf_hooks";
 
 import type { HoldPlacePreviewResult, HoldTarget } from "@maiaos/protocol";
 import { Effect, Fiber, type Scope } from "effect";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   type ExecutorRuntimes,
@@ -44,6 +44,9 @@ import {
   startPiSession,
   unique,
 } from "./testing/fixture.js";
+
+// The admission loops run real SQLite: under 1 s idle, 4.7 s under gate load.
+vi.setConfig({ testTimeout: 20_000 });
 
 const ADMISSION_BUDGET_MS = 100;
 const FENCE_BUDGET_MS = 2000;

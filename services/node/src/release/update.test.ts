@@ -5,7 +5,7 @@ import { layer } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Layer, PlatformError } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 import {
   CANARY_2,
@@ -40,6 +40,9 @@ import {
 } from "./update.js";
 import { type Actor, listUpdates, writeUpdate } from "./update-record.js";
 import { useRelease, withProfileLock } from "./use.js";
+
+// Each test installs and selects a release through real child processes: about 1 s idle, 5 s under gate load.
+vi.setConfig({ testTimeout: 20_000 });
 
 const ACTOR: Actor = { name: "tester", uid: 501 };
 const INTRUDER: Actor = { name: "intruder", uid: 502 };

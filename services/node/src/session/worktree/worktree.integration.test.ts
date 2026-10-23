@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import type { SessionCreateParameters } from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   type ExecutorSessionActivationInput,
@@ -33,6 +33,9 @@ import {
   type RepositoryFiles,
   runGit,
 } from "./testing/fixture.js";
+
+// Each test runs real Git processes in a fixture repository: 1 to 2 s idle, 7 s under gate load.
+vi.setConfig({ testTimeout: 20_000 });
 
 const roots: string[] = [];
 const releases: (() => Promise<void>)[] = [];

@@ -4,7 +4,7 @@ import { layer } from "@effect/vitest";
 import { Effect, Exit, FileSystem, type Layer } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 import { type NodeCliIo, runNodeCli } from "../command-line/index.js";
 import { acquireProcessOwnedLock, ProfilePaths } from "../runtime/index.js";
@@ -39,6 +39,9 @@ import {
   type UseConfirmation,
   useRelease,
 } from "./use.js";
+
+// Each test selects a release through real child processes: about 1 s idle, 6 s under gate load.
+vi.setConfig({ testTimeout: 20_000 });
 
 const none: UseConfirmation = { kind: "none" };
 const yes: UseConfirmation = { kind: "yes" };

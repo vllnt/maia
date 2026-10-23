@@ -47,7 +47,10 @@ budget counts the CPU time of the work (`process.cpuUsage`, median of warm
 runs), which machine load does not stretch like wall time. A test that does
 real I/O (real SQLite files, the built Node and CLI) sets its own timeout as
 the hang guard, never a longer global default, and splits a loop of independent
-cases into one test per case so each gets a fresh timeout.
+cases into one test per case so each gets a fresh timeout. Vitest's 5 s default
+guards only a test under 0.5 s idle, and a gate at load 25 to 40 stretches a
+1 s test to 5 s or more: size the guard from the idle duration, with
+`vi.setConfig({ testTimeout })` in a file whose tests all do such work.
 
 - **lint** `test-sleep`: no `setTimeout`/`setInterval` call (global or
   from `node:timers`) unless its handle or delay is named for a hang guard

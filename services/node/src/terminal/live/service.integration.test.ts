@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
 import { Effect, Layer } from "effect";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
@@ -21,6 +21,9 @@ import { configureDatabase } from "../../storage/schema/index.js";
 import { seedSessionTestProject } from "../../testing/database.js";
 
 import { makeLiveTerminalRuntime } from "./service.js";
+
+// A real zsh on a PTY takes about 1.5 s idle. This guard sits above the test's 20 s Effect deadline, which reports a hang first.
+vi.setConfig({ testTimeout: 30_000 });
 
 const execFilePromise = promisify(execFile);
 const packageRoot = resolve(import.meta.dirname, "../../..");
