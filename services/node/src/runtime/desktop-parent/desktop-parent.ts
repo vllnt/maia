@@ -1,5 +1,30 @@
 import * as NodeStdio from "@effect/platform-node-shared/NodeStdio";
-import { Config, Context, Effect, Fiber, Layer, Stdio, Stream } from "effect";
+import {
+  Clock,
+  Config,
+  Context,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Ref,
+  Stdio,
+  Stream,
+} from "effect";
+
+/** How long a closed parent pipe gives the process to end, in milliseconds. */
+const SHUTDOWN_BUDGET = 10_000;
+
+/**
+ * The monotonic clock reading, in milliseconds, by which a closed parent pipe
+ * needs the process gone. Timers run on that clock, so a wall-clock step or a
+ * laptop sleep cannot move the deadline. The process entry provides it, so the
+ * wait for output after the Node ends stays within the same budget.
+ */
+export class ShutdownDeadline extends Context.Service<
+  ShutdownDeadline,
+  Ref.Ref<number>
+>()("maia/ShutdownDeadline") {}
 
 /** The private lifetime pipe belongs to a Node spawned by Desktop. */
 export class DesktopParent extends Context.Service<
@@ -42,11 +67,16 @@ export const withDesktopParent = <TValue, TError, TRequirements>(
     const node = yield* program.pipe(Effect.forkChild);
     const watch = Effect.gen(function* () {
       yield* parent.closed;
+      const deadline = yield* Effect.serviceOption(ShutdownDeadline);
+      if (Option.isSome(deadline)) {
+        const now = Number((yield* Clock.monotonicTimeNanos) / 1_000_000n);
+        yield* Ref.set(deadline.value, now + SHUTDOWN_BUDGET);
+      }
       // Do not wait here: the independent deadline must outlive finalization.
       yield* Fiber.interrupt(node).pipe(Effect.forkChild);
-      yield* Effect.sleep("10 seconds");
+      yield* Effect.sleep(SHUTDOWN_BUDGET);
       yield* parent.forceExit;
-      yield* Effect.never;
+      return yield* Effect.never;
     });
     return yield* Fiber.join(node).pipe(Effect.raceFirst(watch));
   });

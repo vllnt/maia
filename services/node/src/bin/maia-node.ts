@@ -3,8 +3,7 @@
 import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
-import { Cause, Effect, Exit, Runtime } from "effect";
+import { Effect } from "effect";
 
 import {
   runDesktopNode,
@@ -15,6 +14,8 @@ import { guardManagedStart } from "../release/index.js";
 import { withConfiguredDesktopParent } from "../runtime/desktop-parent/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { readEmbeddedNativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
+
+import { runCommand } from "./exit.js";
 
 declare const MAIA_NODE_NODE_VERSION: string;
 declare const MAIA_NODE_VERSION: string;
@@ -86,21 +87,6 @@ const startDesktopWithProcessHost = (options: RunDesktopNodeOptions) =>
     ),
   );
 
-/**
- * A signal or a closed Desktop parent interrupts the main fiber and the Node
- * drains. A drain that finished is a clean stop, so it exits 0 (systemd logs
- * no failure for a restart); any other failure keeps Effect's exit code.
- */
-const teardown: Runtime.Teardown = (exit, onExit) => {
-  if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
-    // runMain exits on a signal or a non-zero code; a closed Desktop parent
-    // pipe is neither, so leave the process explicitly.
-    onExit(0);
-    process.exit(0);
-  }
-  Runtime.defaultTeardown(exit, onExit);
-};
-
 if (process.versions.node === runtime.nodeVersion) {
   const main = runNodeCli(process.argv.slice(2), {
     dependencies: {
@@ -111,15 +97,9 @@ if (process.versions.node === runtime.nodeVersion) {
     ...(portLeaseRange === undefined ? {} : { portLeaseRange }),
     ...(runtimeRootOverride === undefined ? {} : { runtimeRootOverride }),
     version: runtime.version,
-  }).pipe(
-    Effect.tap((exitCode) =>
-      Effect.sync(() => {
-        process.exitCode = exitCode;
-      }),
-    ),
-  );
+  });
 
-  NodeRuntime.runMain(main, { disableErrorReporting: true, teardown });
+  runCommand(main, process);
 } else {
   io.stderr(
     `Maia Node requires Node ${runtime.nodeVersion}; received ${process.versions.node}.\n`,

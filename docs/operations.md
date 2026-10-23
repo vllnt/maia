@@ -107,8 +107,12 @@ Windows; see the
   after 10 seconds if the drain stalls, which needs a responsive event loop. A
   drain that finishes after SIGINT, SIGTERM or a closed pipe exits 0, so
   systemd logs no failure for a restart; a failed drain or startup keeps its
-  non-zero code. Without that variable, closing stdin does not stop the Node;
-  attached local services and remote Nodes keep their own lifetimes.
+  non-zero code. The process then gives stdout and stderr readers up to 5
+  seconds to take queued output, and never waits past the 10-second deadline
+  that a closed pipe starts; a signal does not cut that wait short, and output
+  still queued at the deadline is lost. Without that variable, closing
+  stdin does not stop the Node; attached local services and remote Nodes keep
+  their own lifetimes.
 - `runtimeRootOverride` co-locates the three profile locations in one
   directory; it does not migrate existing state. `MAIA_AGENT_HOME` moves only
   the agent directory. RL3 moves everything into one `~/.maia` home

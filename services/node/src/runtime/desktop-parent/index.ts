@@ -1,1 +1,6 @@
-export { withConfiguredDesktopParent } from "./desktop-parent.js";
+export {
+  DesktopParent,
+  ShutdownDeadline,
+  withConfiguredDesktopParent,
+  withDesktopParent,
+} from "./desktop-parent.js";

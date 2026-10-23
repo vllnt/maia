@@ -15,6 +15,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -83,6 +84,7 @@ type SpawnNodeOptions = {
   readonly databaseAcquisitionBarrier?: boolean;
   readonly parentPipe?: boolean;
   readonly preparedClaimBarrier?: boolean;
+  readonly reconcileFailure?: boolean;
   readonly startupBarrier?: boolean;
   readonly telemetryWriteBarrier?: boolean;
 };
@@ -154,6 +156,9 @@ const spawnNode = (
       : {}),
     ...(options.preparedClaimBarrier === true
       ? { ["MAIA_NODE_TEST_PREPARED_CLAIM_BARRIER"]: "1" }
+      : {}),
+    ...(options.reconcileFailure === true
+      ? { ["MAIA_NODE_TEST_RECONCILE_FAILURE"]: "1" }
       : {}),
     ...(options.startupBarrier === true
       ? { ["MAIA_NODE_TEST_STARTUP_BARRIER"]: "1" }
@@ -1703,4 +1708,88 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     },
     60_000,
   );
+});
+
+// Preloaded into the built Node: a ref'd timer that nothing clears, like a
+// handle a command leaves open.
+const LINGERING_HANDLE = "data:text/javascript,setInterval(() => {}, 2 ** 30)";
+
+describe("maia-node process exit", () => {
+  it("exits a failed command with its code while a ref'd handle lingers", async () => {
+    const child = spawn(
+      process.execPath,
+      [
+        "--import",
+        LINGERING_HANDLE,
+        NODE_BIN_PATH,
+        "--json",
+        "--no-such-option",
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    children.add(child);
+    const stderr = collectStream(child, "stderr");
+    const closed = new Promise<null | number>((resolve) => {
+      child.once("close", resolve);
+    });
+    expect(
+      await withDeadline(closed, PROCESS_DEADLINE_MS, "failed command exit"),
+    ).toBe(64);
+    expect(parseLastJsonLine(stderr.read())).toMatchObject({
+      error: { code: "invalid_argument" },
+      ok: false,
+    });
+  });
+
+  it("restarts with intact storage after a failed Desktop leaves a telemetry write held", async () => {
+    const root = await mkdtemp(join(tmpdir(), "m-"));
+    runtimeRoots.add(root);
+    const failed = await waitForProcessOutput(
+      spawnNode(root, { reconcileFailure: true, telemetryWriteBarrier: true }),
+    );
+    expect(failed.code).toBe(70);
+    expect(failed.stderr).toContain(
+      "maia.node.lock_retained_for_unsettled_telemetry",
+    );
+    const runtimeDirectory = await resolveRuntimeDirectory(root);
+    await expect(
+      access(join(runtimeDirectory, "instance.lock")),
+    ).resolves.toBeUndefined();
+    // The held write was the run's first, so the run loses all its telemetry
+    // and leaves no torn record for the next Node to append to.
+    await expectMissing(join(runtimeDirectory, "events.ndjson"));
+
+    const restarted = await startNodeInRoot(root);
+    await call(restarted, "node.shutdown");
+    expect(await waitForExit(restarted.child)).toBe(0);
+    await expectMissing(join(runtimeDirectory, "instance.lock"));
+
+    const database = new DatabaseSync(join(runtimeDirectory, "maia.sqlite"), {
+      readOnly: true,
+    });
+    try {
+      expect(
+        database
+          .prepare(
+            "SELECT integrity_check AS integrityCheck FROM pragma_integrity_check LIMIT 1",
+          )
+          .get(),
+      ).toEqual({ integrityCheck: "ok" });
+    } finally {
+      database.close();
+    }
+    const telemetry = await readFile(restarted.observabilityPath, "utf8");
+    const records = telemetry
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as unknown);
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        message: [
+          "maia.node.ready",
+          { instanceId: restarted.ready.instanceId },
+        ],
+      }),
+    );
+  });
 });

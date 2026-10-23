@@ -20,6 +20,14 @@ routing or configuration by itself.
   rotating `events.ndjson` file of at most 5 × 5 MiB in the profile's
   observability directory. Nothing reads the file back; no protocol operation,
   CLI command or client uses it.
+- At shutdown the Node gives pending file writes 500 ms. A write still pending
+  keeps the profile lock. After `node.shutdown` the process waits for that
+  write and then exits 0. A failed run exits with its code, and a signal or a
+  closed Desktop pipe exits 0; both leave the lock for the next Node to
+  recover.
+  The run loses the pending record and every record queued after it, and a
+  write cut off mid-record can leave a partial line. Nothing reads the file
+  back, so the loss costs only diagnostics.
 - `domain_events` in `maia.sqlite` and the `observe.events` stream carry the
   authoritative journal; `session.observe` carries live activity and process
   usage.
