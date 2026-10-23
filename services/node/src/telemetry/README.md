@@ -24,7 +24,9 @@ Exporter delivery runs with Effect tracing disabled to prevent recursive
 self-observation. The Node file adapter registers each accepted batch with its
 six-batch physical writer before awaiting it; three slots are reserved for
 final log, trace, and metric delivery. It opens one validated private file
-handle for each batch while retaining per-record rotation checks.
+handle for each batch, checks the rotation bound per record, and writes the
+records that fit one file with a single write: a write per record would hold
+the writer long enough under load to fill its normal slots and drop records.
 
 Expandable structured log fields use a `Map<string, unknown>`. Map iteration,
 arrays, metric snapshots, trace attributes, and span events are capped before

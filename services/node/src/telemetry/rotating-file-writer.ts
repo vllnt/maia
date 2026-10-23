@@ -125,6 +125,31 @@ const openPrivateAppendFile = async (path: string) => {
   }
 };
 
+type Segment = { payload: string; readonly rotateFirst: boolean };
+
+/** Groups the records that fit one file, so each segment is a single write. */
+const planSegments = (
+  lines: readonly string[],
+  size: number,
+  limits: WriterLimits,
+): readonly Segment[] => {
+  let segment: Segment = { payload: "", rotateFirst: false };
+  const segments = [segment];
+  let segmentEnd = size;
+  lines.forEach((line) => {
+    const payload = `${normalizeLine(line, limits.maxLineBytes)}\n`;
+    const payloadBytes = Buffer.byteLength(payload);
+    if (segmentEnd + payloadBytes > limits.maxFileBytes) {
+      segment = { payload: "", rotateFirst: true };
+      segments.push(segment);
+      segmentEnd = 0;
+    }
+    segment.payload += payload;
+    segmentEnd += payloadBytes;
+  });
+  return segments;
+};
+
 const appendLinesBounded = async (
   path: string,
   lines: readonly string[],
@@ -133,18 +158,19 @@ const appendLinesBounded = async (
   if (lines.length === 0) return;
   let opened = await openPrivateAppendFile(path);
   try {
-    await lines.reduce(async (previous, line) => {
-      await previous;
-      const payload = `${normalizeLine(line, limits.maxLineBytes)}\n`;
-      const payloadBytes = Buffer.byteLength(payload);
-      if (opened.size + payloadBytes > limits.maxFileBytes) {
-        await opened.handle.close();
-        await rotate(path, limits.archiveCount);
-        opened = await openPrivateAppendFile(path);
-      }
-      await opened.handle.writeFile(payload, "utf8");
-      opened.size += payloadBytes;
-    }, Promise.resolve());
+    await planSegments(lines, opened.size, limits).reduce(
+      async (previous, segment) => {
+        await previous;
+        if (segment.rotateFirst) {
+          await opened.handle.close();
+          await rotate(path, limits.archiveCount);
+          opened = await openPrivateAppendFile(path);
+        }
+        if (segment.payload !== "")
+          await opened.handle.writeFile(segment.payload, "utf8");
+      },
+      Promise.resolve(),
+    );
   } finally {
     await opened.handle.close().catch(() => false);
   }

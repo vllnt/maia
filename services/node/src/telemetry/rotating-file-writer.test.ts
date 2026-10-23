@@ -1,6 +1,8 @@
 import {
   chmod,
+  type FileHandle,
   mkdtemp,
+  open,
   readdir,
   readFile,
   rm,
@@ -13,7 +15,7 @@ import { join } from "node:path";
 
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Option } from "effect";
-import { expect, it as vitestIt } from "vitest";
+import { expect, it as vitestIt, vi } from "vitest";
 
 import { makeBoundedPhysicalBatchWriter } from "./physical-batch-writer.js";
 import { makePhysicalFileDropBuffer } from "./physical-file-drop-buffer.js";
@@ -110,6 +112,65 @@ it.effect("persists one bounded batch in order", () =>
       .trim()
       .split("\n");
     expect(persisted).toEqual(lines);
+  }),
+);
+
+/**
+ * Each record written on its own is one thread-pool round trip. Under load a
+ * 66-record startup batch held the writer for 0.3 to 0.9 s, long enough for
+ * the 50 ms flush to fill the three normal slots and drop the shutdown record.
+ */
+const countHandleWrites = Effect.acquireRelease(
+  Effect.promise(async () => {
+    const handle = await open(process.execPath, "r");
+    await handle.close();
+    return vi.spyOn(Object.getPrototypeOf(handle) as FileHandle, "writeFile");
+  }),
+  (writes) =>
+    Effect.sync(() => {
+      writes.mockRestore();
+    }),
+);
+
+it.effect("writes a batch with one write", () =>
+  Effect.gen(function* () {
+    const directory = yield* makeTemporaryDirectory;
+    const path = join(directory, "events.ndjson");
+    const writes = yield* countHandleWrites;
+    const write = yield* makeRotatingFileTelemetryWriter(path);
+    const lines = Array.from({ length: 66 }, (_, index) =>
+      JSON.stringify({ index, recordType: "log" }),
+    );
+
+    yield* write(lines);
+
+    expect(writes).toHaveBeenCalledTimes(1);
+    const persisted = (yield* Effect.promise(() => readFile(path, "utf8")))
+      .trim()
+      .split("\n");
+    expect(persisted).toEqual(lines);
+  }),
+);
+
+it.effect("writes one segment per file when a batch crosses the rotation", () =>
+  Effect.gen(function* () {
+    const directory = yield* makeTemporaryDirectory;
+    const path = join(directory, "events.ndjson");
+    const writes = yield* countHandleWrites;
+    const write = yield* makeRotatingFileTelemetryWriter(path, {
+      archiveCount: 2,
+      maxFileBytes: 1024,
+    });
+    const lines = ["0", "1", "2", "3"].map((digit) => digit.repeat(399));
+
+    yield* write(lines);
+
+    expect(writes).toHaveBeenCalledTimes(2);
+    const [current, archived] = yield* Effect.promise(() =>
+      Promise.all([readFile(path, "utf8"), readFile(`${path}.1`, "utf8")]),
+    );
+    expect(current.trim().split("\n")).toEqual(lines.slice(2));
+    expect(archived.trim().split("\n")).toEqual(lines.slice(0, 2));
   }),
 );
 
