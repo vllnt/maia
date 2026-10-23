@@ -1,14 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-import { Effect, Logger, References } from "effect";
+import { Cause, Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
-import {
-  boundedVendorText,
-  codexRejection,
-  codexRejectionCode,
-} from "./rejection.js";
+import { codexRejection, codexRejectionCode } from "./rejection.js";
 
 const CODEX_DIRECTORY = fileURLToPath(new URL("..", import.meta.url));
 const PROTOCOL_ERROR_CODE = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
@@ -59,83 +55,12 @@ describe("the failure code of a rejected method", () => {
   });
 });
 
-describe("vendor text for the Node log", () => {
-  it("keeps a readable sentence and its paths", () => {
-    expect(
-      boundedVendorText(
-        "execvp of /opt/codex/bin/codex failed: No such file or directory",
-      ),
-    ).toBe("execvp of /opt/codex/bin/codex failed: No such file or directory");
-  });
-
-  it("drops control characters and color codes, and makes line breaks one space", () => {
-    expect(
-      boundedVendorText("a\u0000b\r\nc\u001B[31md\u001B[0m‮e\u0085f\t g"),
-    ).toBe("ab cdef g");
-  });
-
-  it("replaces secret-looking text of each shape", () => {
-    const secrets = [
-      "Authorization: Bearer abc.def.ghi",
-      "Bearer abcdefgh",
-      "api_key=sk-live-1234",
-      "OPENAI_API_KEY: hunter2",
-      "password=hunter2",
-      'password: "hunter 2"',
-      "'token' = 'two words'",
-      '"api_key": "two words"',
-      "password hunter2",
-      "invalid token hunter2",
-      "sk-test-1234",
-      "sk_live_1234",
-      "https://user:pass@",
-      "https://tokenonly@",
-      "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln",
-      "c".repeat(43),
-      "0123456789abcdef0123456789abcdef",
-    ];
-    secrets.forEach((secret) => {
-      const text = boundedVendorText(`failed ${secret} afterwards`);
-      expect(text).not.toMatch(/hunter|two words|abc|1234|pass|tokenonly/u);
-      expect(text).toContain("[redacted]");
-      expect(text).toContain("afterwards");
-    });
-    expect(boundedVendorText("https://user:pass@example.com/x")).toBe(
-      "[redacted]example.com/x",
-    );
-  });
-
-  it("scrubs a secret that a control or format character splits", () => {
-    expect(boundedVendorText("failed sk-ab​cdef\u0000ghij here")).toBe(
-      "failed [redacted] here",
-    );
-  });
-
-  it("cuts at exactly 400 characters and marks a longer text", () => {
-    expect(boundedVendorText("a ".repeat(200).trim())).toHaveLength(399);
-    expect(boundedVendorText(`${"a ".repeat(199)}ab`)).toHaveLength(400);
-    const longer = boundedVendorText(`${"a ".repeat(199)}abc`);
-    expect(longer).toBe(`${"a ".repeat(199)}ab...`);
-    expect(longer).toHaveLength(403);
-  });
-
-  it("keeps a surrogate pair whole or drops it at the cut", () => {
-    const pair = "\u{1F600}";
-    const atCut = boundedVendorText(`${"a ".repeat(199)}a${pair}tail`);
-    expect(atCut).toBe(`${"a ".repeat(199)}a...`);
-    const before = boundedVendorText(`${"a ".repeat(198)}${pair}tail more`);
-    expect(before.startsWith(`${"a ".repeat(198)}${pair}`)).toBe(true);
-    expect(before.isWellFormed()).toBe(true);
-  });
-
-  it("does not leave a secret that straddles the input bound", () => {
-    const text = boundedVendorText(`${"x ".repeat(1020)}${"k".repeat(31)}`);
-    expect(text).not.toContain("kkkk");
-    expect(text.endsWith("...")).toBe(true);
-  });
-});
-
-type Logged = { readonly level: string; readonly message: string };
+type Logged = {
+  /** The record's annotations and cause, which another logger could write. */
+  readonly context: string;
+  readonly level: string;
+  readonly message: string;
+};
 
 const replaceMaps = (_key: string, value: unknown): unknown =>
   value instanceof Map ? Object.fromEntries(value) : value;
@@ -146,8 +71,12 @@ const rejection = (
   minimum: "Debug" | "Info" = "Info",
 ) => {
   const logged: Logged[] = [];
-  const logger = Logger.make(({ logLevel, message }) => {
+  const logger = Logger.make(({ cause, fiber, logLevel, message }) => {
     logged.push({
+      context: JSON.stringify({
+        annotations: fiber.getRef(References.CurrentLogAnnotations),
+        cause: Cause.pretty(cause),
+      }),
       level: logLevel,
       message: JSON.stringify(message, replaceMaps),
     });
@@ -164,36 +93,90 @@ const rejection = (
 const hintFor = (message: string) =>
   rejection({ message }).then(({ failure }) => failure.failure?.message);
 
+/** A synthetic credential with no label or known prefix in front of it. */
+const UNLABELLED_CREDENTIAL = "Qz7mP2xK9vL4nR8tW3yB6cJ1";
+
 describe("a rejection", () => {
-  it("logs once, scrubs a vendor code that is a string, and stores only Maia's words", async () => {
+  it("lets no part of an unlabelled credential in Codex's error reach a log record or the failure", async () => {
+    expect(UNLABELLED_CREDENTIAL).toHaveLength(24);
+    const error = {
+      code: `E${UNLABELLED_CREDENTIAL}`,
+      data: { detail: UNLABELLED_CREDENTIAL },
+      message: `upstream refused ${UNLABELLED_CREDENTIAL} for this account`,
+    };
+    const fragments = Array.from({ length: 21 }, (_, start) =>
+      UNLABELLED_CREDENTIAL.slice(start, start + 4),
+    );
+    const warned = await rejection(error);
+    const quiet = await rejection(error, { quiet: true }, "Debug");
+    [warned, quiet].forEach(({ failure, logged }) => {
+      expect(logged).toHaveLength(1);
+      expect(JSON.parse(logged[0]?.message ?? "")).toEqual([
+        "maia.node.codex_request_rejected",
+        {
+          cause: "unrecognised",
+          method: "thread/start",
+          vendorCode: "other",
+          vendorMessageLength: 58,
+        },
+      ]);
+      const written = JSON.stringify([logged, failure, String(failure)]);
+      fragments.forEach((fragment) => {
+        expect(written).not.toContain(fragment);
+      });
+    });
+  });
+
+  it("logs once, with the cause class and lengths only, and stores only Maia's words", async () => {
     const { failure, logged } = await rejection({
-      code: "bad sk-live-12345",
+      code: -32_603,
       data: { secret: "sk-data-9999" },
       message: "boom with password=hunter2",
     });
     expect(logged).toHaveLength(1);
     expect(logged[0]?.level).toBe("Warn");
-    expect(logged[0]?.message).toContain('"vendorCode":"bad [redacted]"');
-    expect(logged[0]?.message).toContain("boom with [redacted]");
-    expect(logged[0]?.message).not.toMatch(/sk-|hunter/u);
+    expect(JSON.parse(logged[0]?.message ?? "")).toEqual([
+      "maia.node.codex_request_rejected",
+      {
+        cause: "unrecognised",
+        method: "thread/start",
+        vendorCode: "-32603",
+        vendorMessageLength: 26,
+      },
+    ]);
     expect(failure.failure).toEqual({
       code: "codex_thread_start_rejected",
       message:
-        "Codex rejected thread/start. See the Node log for Codex's message.",
+        "Codex rejected thread/start. Maia keeps no copy of Codex's message.",
     });
   });
 
   it.each([
-    ["a string", "sk-live-12345 broke"],
+    [-32_700, "-32700"],
+    [-32_000, "-32000"],
+    [-31_999, "other"],
+    [-32_769, "other"],
+    [-32_603.5, "other"],
+    [123_456_789_012_345, "other"],
+    ["-32603", "other"],
+    [JSON.parse("null") as unknown, "other"],
+    [undefined, "none"],
+  ])("logs a vendor code of %j as %s", async (code, logged) => {
+    const result = await rejection({ code, message: "no" });
+    expect(result.logged[0]?.message).toContain(`"vendorCode":"${logged}"`);
+  });
+
+  it.each([
+    ["a string", `${UNLABELLED_CREDENTIAL} broke`],
     ["null", JSON.parse("null") as unknown],
-    ["an array", ["sk-live-12345"]],
+    ["an array", [UNLABELLED_CREDENTIAL]],
     ["a number", 42],
   ])("handles an error that is %s", async (_name, error) => {
     const { failure, logged } = await rejection(error);
     expect(logged).toHaveLength(1);
     expect(logged[0]?.message).toContain('"vendorCode":"none"');
-    expect(logged[0]?.message).toContain('"vendorMessage":""');
-    expect(logged[0]?.message).not.toContain("sk-");
+    expect(logged[0]?.message).toContain('"vendorMessageLength":0');
+    expect(logged[0]?.message).not.toContain(UNLABELLED_CREDENTIAL);
     expect(failure.failure?.code).toBe("codex_thread_start_rejected");
   });
 
@@ -215,7 +198,7 @@ describe("a rejection", () => {
       sandbox,
     );
     const other = await hintFor("execvp of git failed");
-    expect(other).toContain("See the Node log for Codex's message.");
+    expect(other).toContain("Maia keeps no copy of Codex's message.");
     expect(await hintFor("failed to start sandbox helper")).toBe(other);
   });
 });

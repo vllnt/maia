@@ -531,12 +531,12 @@ When Codex answers a request with a JSON-RPC error, such as `thread/start`
 names the method (`codex_thread_start_rejected`, `codex_thread_resume_rejected`,
 `codex_turn_start_rejected`) and the sentence says the cause class where Maia
 recognises it (a bwrap or sandbox exec failure: the sandbox helper failed on
-this host) and otherwise points to the Node log. The vendor's code and message
-go to the Node log as `maia.node.codex_request_rejected` (a warning; debug
-level for the optional rate-limit read), with control characters dropped, line
-breaks turned into spaces, secret-looking text replaced on a best-effort basis
-and the text cut to 400 characters. They reach no stored failure, event or API
-answer.
+this host) and otherwise that Maia keeps no copy of Codex's message. The Node
+log gets `maia.node.codex_request_rejected` (a warning; debug level for the
+optional rate-limit read) with the method, the cause class, the code when it
+is in JSON-RPC's reserved range (`other` otherwise, `none` without one) and
+the message's length, never vendor text, which can hold a credential with no
+label to find it by.
 
 After a crash the Node settles what the previous process left
 ([decision](../decisions.md#d-090), [amended](../decisions.md#d-098)). One

@@ -1811,7 +1811,7 @@ const replaceMaps = (_key: string, value: unknown): unknown =>
   value instanceof Map ? Object.fromEntries(value) : value;
 
 describe("Codex rejecting a request", () => {
-  it("logs the scrubbed vendor text and stores a Maia-written failure that names the sandbox helper", async () => {
+  it("logs the cause class but no vendor text and stores a Maia-written failure that names the sandbox helper", async () => {
     const { error, logged, rejections } = await rejectedOpen(
       "reject-thread-sandbox",
     );
@@ -1824,14 +1824,13 @@ describe("Codex rejecting a request", () => {
     expect(logged).toContain("maia.node.codex_request_rejected");
     expect(logged).toContain('"method":"thread/start"');
     expect(logged).toContain('"vendorCode":"-32603"');
-    expect(logged).toContain(
-      "fs sandbox helper failed: bwrap: Failed to make / slave: Operation not permitted (execvp of codex failed) [redacted] [redacted]",
-    );
-    expect(logged).not.toMatch(/sk-|abcdef0123|abc\.def|\\u001b|\\n/u);
+    expect(logged).toContain('"cause":"sandbox_helper"');
+    expect(logged).toContain('"vendorMessageLength":177');
+    expect(logged).not.toMatch(/bwrap|sk-|abcdef0123|abc\.def|\\u001b|\\n/u);
     expect(JSON.stringify(failureDetailOf(error))).not.toMatch(/bwrap|sk-/u);
   });
 
-  it("points an unrecognised rejection of a resume to the Node log and bounds what it logs", async () => {
+  it("points an unrecognised rejection of a resume to the Node log and logs none of its text", async () => {
     const { error, logged, rejections } = await rejectedOpen(
       "reject-thread-other",
       {
@@ -1844,11 +1843,11 @@ describe("Codex rejecting a request", () => {
     expect(failureDetailOf(error)).toEqual({
       code: "codex_thread_resume_rejected",
       message:
-        "Codex rejected thread/resume. See the Node log for Codex's message.",
+        "Codex rejected thread/resume. Maia keeps no copy of Codex's message.",
     });
-    expect(logged).toContain("unexpected failure with [redacted]");
-    expect(logged).not.toMatch(/sk-test|sk-data|x{40}|\\u0007/u);
-    expect(logged.length).toBeLessThan(700);
+    expect(logged).toContain('"cause":"unrecognised"');
+    expect(logged).toContain('"vendorMessageLength":3042');
+    expect(logged).not.toMatch(/unexpected|sk-test|sk-data|x{40}|\\u0007/u);
   });
 
   it("does the same for a turn Codex refuses to start", async () => {
@@ -1878,11 +1877,11 @@ describe("Codex rejecting a request", () => {
     expect(failureDetailOf(failure)).toEqual({
       code: "codex_turn_start_rejected",
       message:
-        "Codex rejected turn/start. See the Node log for Codex's message.",
+        "Codex rejected turn/start. Maia keeps no copy of Codex's message.",
     });
-    expect(JSON.stringify(logs, replaceMaps)).toContain(
-      "turn refused with [redacted]",
-    );
+    const written = JSON.stringify(logs, replaceMaps);
+    expect(written).toContain('"vendorCode":"-32600"');
+    expect(written).not.toMatch(/refused|sk-turn/u);
     expect(
       logs.filter(
         (message) =>
