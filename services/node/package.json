@@ -46,7 +46,7 @@
   "scripts": {
     "benchmark:pi-worker-start": "node scripts/pi-worker-cold-start.mjs",
     "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node scripts/build-executable.mjs",
-    "lint": "eslint src scripts --max-warnings 0",
+    "lint": "NODE_OPTIONS=--max-old-space-size=4096 eslint src scripts --max-warnings 0",
     "test": "vitest run --maxWorkers=2 src scripts",
     "test:configuration-budget": "pnpm --filter @maiaos/node... build && node scripts/configuration-budget.mjs",
     "test:darwin-g2": "pnpm test:darwin-g2:matrix && node --max-semi-space-size=1 scripts/darwin-g2-soak.mjs dist/bin/maia-node.release.json 60",
