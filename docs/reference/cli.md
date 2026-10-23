@@ -735,7 +735,10 @@ list` appends the reason and detail to `session.runtime.failed` and
   reads; turns still go through `session turn send`. Text output prints `## turn`
   lines, `user>`/`assistant>`/`thinking>` items, `$ <command>` with its
   output and `[exit <code>]`, and a `tokens:` line with cached tokens and,
-  when counted, model calls. `--json` writes each `session.attach` frame as
+  when counted, model calls. Each line of Session text that Maia breaks
+  prints indented two spaces; terminal soft wrap can still put text at column
+  0, and copied output carries the indent. `--json` gives the exact text: it
+  writes each `session.attach` frame as
   one NDJSON line, and every record carries `epoch` and `sequence`.
   `--after <epoch>:<sequence>` resumes after a record; a different epoch (the
   Node restarted) or a gap over 1,000 records or 8 MiB restarts from a

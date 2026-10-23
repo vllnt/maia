@@ -9,6 +9,8 @@ import {
   type SessionStreamRecord,
 } from "@maiaos/sdk";
 
+import { block, cell } from "../command-line/index.js";
+
 import { formatFailureCell } from "./output/index.js";
 
 /** What the terminal shows: the item on the last line and each item's text. */
@@ -42,9 +44,9 @@ const header = (item: SessionItem): string => {
     case "reasoning":
       return "thinking> ";
     case "command":
-      return `$ ${item.command}\n`;
+      return `$ ${cell(item.command)}\n`;
     case "tool_call":
-      return `tool ${item.name} ${(item.arguments ?? "").slice(0, MAX_ARGUMENTS_SHOWN)}\n`;
+      return `tool ${cell(`${item.name} ${(item.arguments ?? "").slice(0, MAX_ARGUMENTS_SHOWN)}`)}\n`;
     case "approval_request":
       return item.approvalId === undefined
         ? "approval? "
@@ -63,7 +65,7 @@ const footer = (record: CompletedRecord): string => {
   if (item.kind === "command" && item.exitCode !== undefined)
     return `[exit ${String(item.exitCode)}]\n${status}`;
   if (item.kind === "file_change")
-    return `${item.changes.map((change) => `${change.change} ${change.path}\n`).join("")}${status}`;
+    return `${item.changes.map((change) => `${change.change} ${cell(change.path)}\n`).join("")}${status}`;
   if (item.kind === "usage")
     return `tokens: ${String(item.inputTokens)} in (${String(item.cachedInputTokens)} cached), ${String(item.outputTokens)} out${item.modelCallCount === undefined ? "" : `, ${String(item.modelCallCount)} model call${item.modelCallCount === 1 ? "" : "s"}`}\n`;
   return status;
@@ -77,6 +79,26 @@ const emit = (rendered: Rendered, text: string): Rendered =>
         state: { ...rendered.state, lineOpen: !text.endsWith("\n") },
         text: `${rendered.text}${text}`,
       };
+
+const INDENT = "  ";
+
+/**
+ * Appends Session text with each of its lines indented, so none starts at
+ * column 0 where Maia prints its own lines. The first line stays put when it
+ * continues an open line.
+ */
+const emitBody = (rendered: Rendered, text: string): Rendered =>
+  emit(
+    rendered,
+    text
+      .split("\n")
+      .map((line, index) =>
+        line.length > 0 && (index > 0 || !rendered.state.lineOpen)
+          ? `${INDENT}${line}`
+          : line,
+      )
+      .join("\n"),
+  );
 
 const closeLine = (rendered: Rendered): Rendered => {
   const closed = rendered.state.lineOpen ? emit(rendered, "\n") : rendered;
@@ -122,11 +144,15 @@ const writeItemText = (
   if (cut && !extendsShown) {
     const positioned = onItemLine(rendered, itemId);
     const separator = positioned.state.lineOpen ? "\n" : "";
-    return withShown(emit(positioned, `${separator}…${text}`), itemId, text);
+    return withShown(
+      emitBody(emit(positioned, `${separator}…`), text),
+      itemId,
+      text,
+    );
   }
   if (!extendsShown || text.length === shown.length) return rendered;
   return withShown(
-    emit(onItemLine(rendered, itemId), text.slice(shown.length)),
+    emitBody(onItemLine(rendered, itemId), text.slice(shown.length)),
     itemId,
     text,
   );
@@ -154,7 +180,7 @@ const renderDelta = (
 ): Rendered => {
   const shown = rendered.state.written.get(record.itemId);
   if (shown === undefined) return rendered;
-  const appended = emit(onItemLine(rendered, record.itemId), record.delta);
+  const appended = emitBody(onItemLine(rendered, record.itemId), record.delta);
   return {
     ...appended,
     state: {
@@ -244,7 +270,10 @@ export const initialAttachRenderState = (
 
 /**
  * Renders one frame as terminal text and reduces it into the view with the
- * shared reducer. A delta prints at once on its item's line.
+ * shared reducer. A delta prints at once on its item's line. The state keeps
+ * raw text; `block` cleans the frame's joined text once, so split deltas
+ * cannot form a control. A field on a one-line header takes `cell` where the
+ * code builds that line.
  */
 export const renderSessionAttachFrame = (
   state: AttachRenderState,
@@ -253,7 +282,7 @@ export const renderSessionAttachFrame = (
   const rendered = renderFrameText(state, frame);
   return {
     state: { ...rendered.state, view: reduceSessionAttach(state.view, frame) },
-    text: rendered.text,
+    text: block(rendered.text),
   };
 };
 

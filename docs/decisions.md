@@ -4029,8 +4029,18 @@ PATH` until a person installed one by hand. Shipping it in the release
   (`cell` for a line or a cell, `block` for a patch or a reply that keeps its
   tabs and line breaks on purpose). A formatter applies `cell` to each field
   it prints, so a `cell` field cannot end its line or start a cell; a `block`
-  field can still hold both. Human `session attach` is outside this until its
-  follow-up. The
+  field can still hold both. Human `session attach` follows the same rule: a
+  command, a tool name and its arguments, and a file path are `cell` fields;
+  the rest of each frame's text passes `block` once. `block` replaces
+  controls (so no escape sequence or color), line and paragraph separators and
+  invisible format characters (bidirectional overrides, the zero-width space,
+  tag characters); it keeps tabs, line breaks, the zero-width joiners and
+  combining marks. Each line of Session text that Maia breaks prints
+  indented two spaces, so it cannot pass for a `## turn` or `[exit` line of
+  Maia's. The terminal's own soft wrap can still carry Session text to column
+  0, and copied output carries the indent (pasted Python breaks); `--json`
+  gives the exact text. The IDs and enums it prints stay as the protocol
+  schema bounds them. The
   interactive sign-in shows its own `ssh -t` session. The probe follows
   the same rule: it names an executor failure by one ID from a closed set,
   Maia words it, and an offending path appears only when it is a plain

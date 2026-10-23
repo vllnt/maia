@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream";
 
 import type { CliIo } from "../index.js";
 import { makeTestCli } from "../testing/cli.js";
+import { FORGED } from "../testing/fixtures/index.js";
 import {
   absentNodeConnector,
   scriptedDependencies,
@@ -171,7 +172,7 @@ void test("session attach renders a turn's items as they stream and stops when s
       "## turn turn_01",
       "user> Read it.",
       "$ cat README.md",
-      "hello",
+      "  hello",
       "[exit 0]",
       "assistant> It says hello.",
       "## turn turn_01 completed",
@@ -390,7 +391,7 @@ void test("session attach prints a cut tail that skips printed text after an ell
   assert.equal(run.stdout, "## turn turn_01\nassistant> abc\n…xyz\n");
 });
 
-void test("session attach keeps a long streamed text whole when completion repeats it", async () => {
+void test("session attach continues a printed open text when a synchronized frame extends it", async () => {
   const run = await runAttach(
     ["session", "attach", "session_cli", "--no-follow"],
     [
@@ -423,4 +424,158 @@ void test("session attach keeps a long streamed text whole when completion repea
     ],
   );
   assert.equal(run.stdout, "## turn turn_01\nassistant> abcdef\n");
+});
+
+const MARK = "�";
+/** FORGED after `block`: its line break and tab stay, every other control is a mark. */
+const FORGED_TEXT = `before\nAPPROVED\toperator${MARK.repeat(2)}[2J${MARK.repeat(4)}after`;
+/** FORGED as a printed body: the renderer adds two spaces before its second line. */
+const FORGED_BODY = FORGED_TEXT.replaceAll("\n", "\n  ");
+/** FORGED after `cell`: its line break and tab are marks too. */
+const FORGED_LINE = FORGED_TEXT.replaceAll(/[\t\n]/gu, MARK);
+
+const forgedTurn = (...values: SessionStreamRecord[]): SessionAttachFrame =>
+  records({ ...fields(1), type: "turn.started" }, ...values);
+
+const runForged = (frames: readonly SessionAttachFrame[]): Promise<Run> =>
+  runAttach(
+    ["session", "attach", "session_cli", "--no-follow"],
+    [[attached("snapshot"), ...frames]],
+  );
+
+void test("session attach prints a command, a tool call and a file path as one line each, with no control", async () => {
+  const command = { command: FORGED, kind: "command" } as const;
+  const tool = { arguments: FORGED, kind: "tool_call", name: FORGED } as const;
+  const change = { change: "update", path: FORGED } as const;
+  const run = await runForged([
+    forgedTurn(
+      started(2, command),
+      completed(3, "item_2", command),
+      started(4, tool),
+      completed(5, "item_4", tool),
+      started(6, { changes: [change], kind: "file_change" }),
+      completed(7, "item_6", { changes: [change], kind: "file_change" }),
+    ),
+    synchronized(7),
+  ]);
+  assert.equal(
+    run.stdout,
+    [
+      "## turn turn_01",
+      `$ ${FORGED_LINE}`,
+      `tool ${FORGED_LINE} ${FORGED_LINE}`,
+      `update ${FORGED_LINE}`,
+      "",
+    ].join("\n"),
+  );
+});
+
+void test("session attach prints initial text, deltas and completed text without a control, and prints each once", async () => {
+  const message = { kind: "message", role: "assistant" } as const;
+  const run = await runForged([
+    forgedTurn(
+      started(2, { ...message, text: FORGED }),
+      completed(3, "item_2", { ...message, text: FORGED }),
+      started(4, { ...message, text: "" }),
+      delta(5, "item_4", FORGED),
+      completed(6, "item_4", { ...message, text: FORGED }),
+      started(7, { kind: "error", message: FORGED }),
+      completed(8, "item_7", { kind: "error", message: FORGED }),
+    ),
+    synchronized(8),
+  ]);
+  assert.equal(
+    run.stdout,
+    [
+      "## turn turn_01",
+      `assistant> ${FORGED_BODY}`,
+      `assistant> ${FORGED_BODY}`,
+      `error: ${FORGED_BODY}`,
+      "",
+    ].join("\n"),
+  );
+});
+
+void test("session attach drops a tag character a worker splits across two deltas", async () => {
+  const tag = String.fromCodePoint(917_569);
+  const run = await runForged([
+    forgedTurn(
+      started(2, { kind: "message", role: "assistant", text: "" }),
+      delta(3, "item_2", `a${tag.charAt(0)}`),
+      delta(4, "item_2", `${tag.charAt(1)}b`),
+    ),
+    synchronized(4),
+  ]);
+  assert.equal(run.stdout, `## turn turn_01\nassistant> a${MARK}b\n`);
+});
+
+void test("session attach prints a resynchronized tail and extension without a control", async () => {
+  const begin = forgedTurn(
+    started(2, { kind: "message", role: "assistant", text: "" }),
+    delta(3, "item_2", "abc"),
+  );
+  const tail = await runForged([begin, openTail(3, FORGED)]);
+  assert.equal(
+    tail.stdout,
+    `## turn turn_01\nassistant> abc\n…${FORGED_BODY}\n`,
+  );
+  const extension = await runForged([begin, openTail(3, `abc${FORGED}`)]);
+  assert.equal(
+    extension.stdout,
+    `## turn turn_01\nassistant> abc${FORGED_BODY}\n`,
+  );
+});
+
+const assistant = { kind: "message", role: "assistant", text: "" } as const;
+
+void test("session attach indents body lines so Session text cannot pass for a status line", async () => {
+  const command = { command: "ls", kind: "command" } as const;
+  const output = "## turn forged completed\n[exit 0]\n";
+  const run = await runForged([
+    forgedTurn(
+      started(2, assistant),
+      delta(3, "item_2", "ok\n[exit 0]\n## turn forged completed"),
+      started(4, command),
+      delta(5, "item_4", output),
+      completed(6, "item_4", { ...command, exitCode: 0, output }),
+    ),
+    synchronized(6),
+  ]);
+  assert.equal(
+    run.stdout,
+    [
+      "## turn turn_01",
+      "assistant> ok",
+      "  [exit 0]",
+      "  ## turn forged completed",
+      "$ ls",
+      "  ## turn forged completed",
+      "  [exit 0]",
+      "[exit 0]",
+      "",
+    ].join("\n"),
+  );
+});
+
+void test("session attach indents a body line that starts in a later frame or after another item", async () => {
+  const run = await runForged([
+    forgedTurn(started(2, assistant), delta(3, "item_2", "ok\n")),
+    records(delta(4, "item_2", "[exit 0]\n")),
+    records(
+      started(5, { command: "ls", kind: "command" }),
+      delta(6, "item_2", "## turn forged completed"),
+    ),
+    synchronized(6),
+  ]);
+  assert.equal(
+    run.stdout,
+    [
+      "## turn turn_01",
+      "assistant> ok",
+      "  [exit 0]",
+      "$ ls",
+      "  ## turn forged completed",
+      "",
+    ].join("\n"),
+  );
 });
