@@ -129,6 +129,7 @@ import type {
   RemoteNodeCliDependencies,
   SshLayer,
 } from "../remote-node/index.js";
+import type { RoutineCliDependencies } from "../routine/index.js";
 import type { RunLedgerCliDependencies } from "../run-ledger/index.js";
 import type { ApprovalCliDependencies } from "../session/approval/index.js";
 import type {
@@ -176,6 +177,7 @@ export type CliDependencies = Partial<
     ProjectGuardCliDependencies &
     ProjectMetadataCliDependencies &
     RemoteNodeCliDependencies &
+    RoutineCliDependencies &
     RunLedgerCliDependencies
 > & {
   readonly acknowledgeAttachedSessionDelivery?: (

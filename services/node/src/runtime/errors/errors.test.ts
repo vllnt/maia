@@ -99,6 +99,8 @@ const REVIEWED_FAILURE_PRODUCERS = [
   "harness/codex/session.ts: new NodeRuntimeError({",
   // Not a Session failure: an orchestration dispatch's code and platform.
   "orchestration/storage.ts: failure: {",
+  // Not a producer: the routine fire read rebuilds the cause its turn holds.
+  "routine/fires.ts: ? { failure: { code: value.failureCode, message: value.failureMessage } }",
   // The fallback, and the factory that carries no failure.
   "runtime/errors/errors.ts: export const failureDetailOf = (error: NodeRuntimeError): FailureDetail => {",
   "runtime/errors/errors.ts: ): NodeRuntimeError => new NodeRuntimeError({ code, message, retryable });",

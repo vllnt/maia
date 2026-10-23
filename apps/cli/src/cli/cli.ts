@@ -410,6 +410,7 @@ const loadStatus = () => import("../status/index.js");
 const loadContext = () => import("../context/index.js");
 const loadContainer = () => import("../container/index.js");
 const loadHold = () => import("../hold/index.js");
+const loadRoutine = () => import("../routine/index.js");
 const loadImport = () => import("../import/index.js");
 const loadInteraction = () => import("../session/interaction/index.js");
 const loadConnection = () => import("../connection/index.js");
@@ -573,6 +574,23 @@ const makeDefaultCliDependencies = (
       "confirmHoldRelease",
     ],
   }),
+  ...lazyDependencies(
+    loadRoutine,
+    (module, node) => module.makeRoutineCliClient(node),
+    {
+      ...binding,
+      names: [
+        "listRoutines",
+        "showRoutine",
+        "previewRoutineCreate",
+        "confirmRoutineCreate",
+        "pauseRoutine",
+        "resumeRoutine",
+        "previewRoutineDisable",
+        "confirmRoutineDisable",
+      ],
+    },
+  ),
   ...lazyDependencies(
     () => import("../project-workspace/index.js"),
     (module, node) => module.makeProjectMetadataClient(node),

@@ -402,8 +402,8 @@ S70, S75, S7, RL3, RL4, RL6 and S42's show and handoff.
 - **Open swarm slices:** S12 follow-ups, S13, S14 (RL2 and streams over the
   bridge), S15, S16, S17, S19 follow-up (one Run storage), S20, S24 for Pi
   and Maia agent ([swarm](#swarm-coordination-slices)).
-- **Source candidates to qualify:** S10, S11, S12d, S14, S18, S19, S22, S44,
-  S45, CLI1, DP1 and S46.
+- **Source candidates to qualify:** S10, S11, S12d, S14, S18, S19, S22, S30,
+  S44, S45, CLI1, DP1 and S46.
 
 ### Phase 1 — enterprise foundation
 
@@ -435,7 +435,8 @@ S70, S75, S7, RL3, RL4, RL6 and S42's show and handoff.
 
 ### Phase 2 — workflows
 
-- **S26, S28, S29, S30:** next (wave A); **S27** after S26.
+- **S26, S28, S29:** next (wave A); **S30** is a source candidate; **S27**
+  after S26.
 - **S49** Agents after S30; **S50** Routines after S49 and S19 (D-119); **S51** event triggers after S50; **S69** Session goals after S26,
   S29, S55 and its decision entry, in steps and tasks after S50 and S53 ([agents
   and routines](#agents-routines-and-triggers)).
@@ -1275,7 +1276,11 @@ with S31 and S32.
   Node was down run at most once at start. Minimum interval 15 minutes; at most
   20 enabled schedules per Project. Holds (S20) and guards apply. SDK; CLI
   `maia routine`; MCP read; Desktop list. R8 keeps connectors and the attention
-  inbox. Status: Next: wave A; ships as the first Routines (S50).
+  inbox. Status: **Source candidate** (23 Oct 2026): all six operations, the
+  Node scheduler (which also stops each finished routine Session to free its
+  slot), SDK, `maia routine` and the MCP read tools; the Desktop list is not
+  built. Ships as the first Routines (S50)
+  ([D-142](docs/decisions.md#d-142)).
 - **S31.** Generic Agent Client Protocol (ACP) executor adapter. One Effect
   adapter speaks ACP over stdio to an admitted agent: `session/new`,
   `session/prompt`, `session/update` and `session/cancel` map to Maia Session,

@@ -117,6 +117,7 @@ import {
   MaiaClientError,
   type MaiaTransport,
 } from "../request/index.js";
+import { makeRoutineOperations } from "../routine/effect.js";
 import { makeRunLedgerOperations } from "../run-ledger/effect.js";
 import { makeSessionMailboxOperations } from "../session/effect.js";
 import { makeTeamWorkspaceOperations } from "../team-workspace/effect.js";
@@ -1042,6 +1043,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeDiscoveryOperations(request),
   ...makeTeamWorkspaceOperations(request),
   ...makeAgentsOperations(request),
+  ...makeRoutineOperations(request),
 });
 
 /** Run records, their mailbox, questions and dispatch settlement. */

@@ -49,7 +49,7 @@ import {
   reconcileSessionActivations,
   scheduleNewSessionActivation,
 } from "./activation.js";
-import { executeSessionRequest } from "./requests.js";
+import { executeSessionRequest, startSessionRequest } from "./requests.js";
 
 const actorId = "actor_local_user";
 
@@ -986,5 +986,77 @@ describe("session activation runtime interrupt routing", () => {
     await expect(
       Effect.runPromise(activeDatabase.showTurn(command.turn.id)),
     ).resolves.toMatchObject({ turn: { state: "interrupted" } });
+  });
+
+  it("records the principal that starts a Session, not the operator", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const activeDatabase = database;
+    const created = await createIdlePiSession(
+      activeDatabase,
+      await registerWorkspace(activeDatabase),
+      "principal",
+    );
+    const parameters = {
+      commandId: "command_start_as_routine",
+      expectedRevision: "1" as const,
+      sessionId: created.session.id,
+    };
+    const principal = "actor_routine_1";
+
+    await Effect.runPromise(
+      startSessionRequest(
+        {
+          database: activeDatabase,
+          inspector: healthyInspector,
+          pi: {
+            activateSession: (input) =>
+              input.onStarted({
+                executableVersion: "managed-pi-worker/1",
+                runtimeSessionId: input.sessionId,
+                runtimeThreadId: input.sessionId,
+              }),
+            interruptRunningTurn: () => Effect.die("No turn is live."),
+            wakeSession: () => Effect.void,
+          },
+          providerPools: {
+            list: Effect.succeed({
+              method: "provider.pool.list",
+              pools: [
+                {
+                  availableCredentialCount: 1,
+                  credentialCount: 1,
+                  default: true,
+                  model: "openai-codex/gpt-5.5",
+                  poolId: "pool_default",
+                  providerId: "openai-codex",
+                },
+              ],
+              releaseQualified: false,
+              schemaVersion: "maia.provider/v1",
+            }),
+          },
+          runtime: runtime(paths),
+        },
+        { method: "session.start", parameters },
+        principal,
+      ),
+    );
+
+    const lookup = (actor: string) =>
+      activeDatabase.findCommand({
+        actorId: actor,
+        commandId: parameters.commandId,
+        method: "session.start",
+        requestDigest: sessionStartRequestDigest(parameters),
+      });
+    expect(await Effect.runPromise(lookup(principal))).toMatchObject({
+      actorId: principal,
+    });
+    // The receipt belongs to the principal, so the operator cannot claim it.
+    expect(await Effect.runPromise(Effect.flip(lookup(actorId)))).toMatchObject(
+      {
+        message: "The command identifier was already used for different input.",
+      },
+    );
   });
 });

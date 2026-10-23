@@ -58,6 +58,7 @@ const SOURCE_PATHS = {
   sdkProviderPool: "packages/sdk/src/provider-pool/provider-pool.ts",
   sdkRelocation: "packages/sdk/src/execution/relocation.ts",
   sdkRemoteNode: "packages/sdk/src/remote-node/remote-node.ts",
+  sdkRoutine: "packages/sdk/src/routine/routine.ts",
   sdkRunLedger: "packages/sdk/src/run-ledger/run-ledger.ts",
   sdkSessionMailbox: "packages/sdk/src/session/mailbox.ts",
   sdkTeamWorkspace: "packages/sdk/src/team-workspace/team-workspace.ts",
@@ -92,6 +93,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/port-lease/feature.ts",
   "packages/protocol/src/run-ledger/feature.ts",
   "packages/protocol/src/reference/feature.ts",
+  "packages/protocol/src/routine/feature.ts",
   "packages/protocol/src/team-workspace/feature.ts",
   "packages/protocol/src/agents/feature.ts",
 ];
@@ -345,6 +347,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkPortLease: RequiredSource;
  *   sdkProjectGuard: RequiredSource;
  *   sdkRemoteNode: RequiredSource;
+ *   sdkRoutine: RequiredSource;
  *   sdkRunLedger: RequiredSource;
  *   sdkPresentation: RequiredSource;
  *   sdkProjectWorkspace: RequiredSource;
@@ -1782,6 +1785,7 @@ const loadSdkSources = (read) => ({
   sdkProviderPool: read(SOURCE_PATHS.sdkProviderPool),
   sdkRelocation: read(SOURCE_PATHS.sdkRelocation),
   sdkRemoteNode: read(SOURCE_PATHS.sdkRemoteNode),
+  sdkRoutine: read(SOURCE_PATHS.sdkRoutine),
   sdkRunLedger: read(SOURCE_PATHS.sdkRunLedger),
   sdkSessionMailbox: read(SOURCE_PATHS.sdkSessionMailbox),
   sdkTeamWorkspace: read(SOURCE_PATHS.sdkTeamWorkspace),
@@ -1857,6 +1861,7 @@ const sdkSourcesAreComplete = (sources) =>
   sources.sdkPortLease.content !== false &&
   sources.sdkProjectGuard.content !== false &&
   sources.sdkRemoteNode.content !== false &&
+  sources.sdkRoutine.content !== false &&
   sources.sdkRunLedger.content !== false &&
   sources.sdkPresentation.content !== false &&
   sources.sdkProjectWorkspace.content !== false &&
@@ -1947,38 +1952,42 @@ const finishInspection = (input) => {
   return { findings: uniqueFindings, report };
 };
 
+/**
+ * @param {RegistrySources} required
+ * @returns {ReadonlyArray<readonly [RequiredSource, string]>}
+ */
+const sdkClients = (required) => [
+  [required.sdk, "LocalNodeClient"],
+  [required.sdkAgentPermission, "AgentPermissionClient"],
+  [required.sdkAgents, "AgentsClient"],
+  [required.sdkApproval, "ApprovalClient"],
+  [required.sdkCall, "LocalNodeCallClient"],
+  [required.sdkConnection, "ConnectionClient"],
+  [required.sdkContainer, "ContainerClient"],
+  [required.sdkDiscovery, "DiscoveryClient"],
+  [required.sdkHold, "HoldClient"],
+  [required.sdkInteraction, "InteractionClient"],
+  [required.sdkPortLease, "PortLeaseClient"],
+  [required.sdkProjectGuard, "ProjectGuardClient"],
+  [required.sdkRemoteNode, "RemoteNodeClient"],
+  [required.sdkRoutine, "RoutineClient"],
+  [required.sdkRunLedger, "RunLedgerClient"],
+  [required.sdkPresentation, "PresentationClient"],
+  [required.sdkProjectWorkspace, "ProjectWorkspaceClient"],
+  [required.sdkProviderPool, "ProviderPoolClient"],
+  [required.sdkRelocation, "ExecutionRelocationClient"],
+  [required.sdkSessionMailbox, "SessionMailboxClient"],
+  [required.sdkTeamWorkspace, "TeamWorkspaceClient"],
+  [required.sdkVoiceManagedTurn, "VoiceManagedTurnClient"],
+  [required.sdkVoiceOrchestrator, "VoiceOrchestratorClient"],
+  [required.sdkVoicePiRelay, "VoicePiRelayClient"],
+];
+
 /** @param {RegistrySources} required */
-const parseAllSdkOperations = (required) => {
-  /** @type {ReadonlyArray<readonly [RequiredSource, string]>} */
-  const clients = [
-    [required.sdk, "LocalNodeClient"],
-    [required.sdkAgentPermission, "AgentPermissionClient"],
-    [required.sdkAgents, "AgentsClient"],
-    [required.sdkApproval, "ApprovalClient"],
-    [required.sdkCall, "LocalNodeCallClient"],
-    [required.sdkConnection, "ConnectionClient"],
-    [required.sdkContainer, "ContainerClient"],
-    [required.sdkDiscovery, "DiscoveryClient"],
-    [required.sdkHold, "HoldClient"],
-    [required.sdkInteraction, "InteractionClient"],
-    [required.sdkPortLease, "PortLeaseClient"],
-    [required.sdkProjectGuard, "ProjectGuardClient"],
-    [required.sdkRemoteNode, "RemoteNodeClient"],
-    [required.sdkRunLedger, "RunLedgerClient"],
-    [required.sdkPresentation, "PresentationClient"],
-    [required.sdkProjectWorkspace, "ProjectWorkspaceClient"],
-    [required.sdkProviderPool, "ProviderPoolClient"],
-    [required.sdkRelocation, "ExecutionRelocationClient"],
-    [required.sdkSessionMailbox, "SessionMailboxClient"],
-    [required.sdkTeamWorkspace, "TeamWorkspaceClient"],
-    [required.sdkVoiceManagedTurn, "VoiceManagedTurnClient"],
-    [required.sdkVoiceOrchestrator, "VoiceOrchestratorClient"],
-    [required.sdkVoicePiRelay, "VoicePiRelayClient"],
-  ];
-  return clients.flatMap(([source, name]) =>
+const parseAllSdkOperations = (required) =>
+  sdkClients(required).flatMap(([source, name]) =>
     parseSdkClientOperations(requiredText(source), name),
   );
-};
 
 /**
  * The CLI's usages, from the command tree, and the inventory and stream

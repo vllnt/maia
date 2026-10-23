@@ -118,6 +118,7 @@ import {
   makeRemoteNodeJobs,
   type RemoteNodeJobs,
 } from "../remote/registry/index.js";
+import { startRoutineScheduler } from "../routine/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
@@ -208,6 +209,7 @@ import {
   executeLocalControlRequest,
   type LocalControlCommandContext,
 } from "./control-request.js";
+import { executeRoutinePrincipalRequest } from "./routine-request.js";
 import { executeSessionPrincipalRequest } from "./session-request.js";
 import { acquireTeamWorkspaceBootstrap } from "./team-workspace.js";
 
@@ -1585,6 +1587,22 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
   },
 );
 
+/** Routines fire as themselves, within their Project and Session, once the Node accepts requests. */
+const startScheduledSessions = (
+  input: RuntimeInput,
+  resources: Omit<NodeApiResources, "input">,
+) =>
+  startRoutineScheduler({
+    attachSession: resources.database.attachRoutineFireSession,
+    execute: (principal, request) =>
+      executeRoutinePrincipalRequest(
+        controlServices({ ...resources, input }),
+        principal,
+        request,
+      ).pipe(Effect.provideService(RepositoryInspector, resources.inspector)),
+    store: resources.database,
+  });
+
 const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
   input: RuntimeInput,
 ): Effect.fn.Return<void, NodeRuntimeError, NodeRuntimeServices> {
@@ -1606,6 +1624,7 @@ const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
   const nodeApiInput = { ...input, nodeApi: resources.nodeApi };
   yield* waitAtTestStartupBarrier(input.paths);
   if (yield* Deferred.isDone(input.context.stopped)) return;
+  yield* startScheduledSessions(input, resources);
   yield* publishReadiness(nodeApiInput);
   yield* Deferred.await(input.context.stopped).pipe(
     Effect.raceFirst(resources.terminal.failure),

@@ -1,0 +1,61 @@
+import type { TreeFragment } from "../../command-tree/index.js";
+
+const routine = () => import("../index.js");
+
+/** Scheduled Sessions: cron-fired Sessions from a stored template. */
+export const ROUTINE_TREE: TreeFragment = {
+  groups: [["routine", "Cron-scheduled Sessions on exact Projects."]],
+  leaves: [
+    [
+      "routine create (--input-stdin --dry-run | --confirm-stdin)",
+      1,
+      ["routine.create.preview", "routine.create.confirm"],
+      "Create a routine after a preview.",
+      {
+        example: "maia --json routine create --input-stdin --dry-run",
+        kind: "two-phase",
+        run: [routine, "runRoutineCreate"],
+      },
+    ],
+    [
+      "routine list [--project <project-id>] [--state <active|paused|disabled>] [--limit <1..100>] [--after <cursor>]",
+      1,
+      "routine.list",
+      "List routines.",
+      { run: [routine, "runRoutineList"] },
+    ],
+    [
+      "routine show <routine-id>",
+      1,
+      "routine.show",
+      "Show a routine and its latest fires.",
+      { run: [routine, "runRoutineShow"] },
+    ],
+    [
+      "routine pause <routine-id> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "routine.pause",
+      "Pause a routine; it fires no Session until resumed.",
+      { run: [routine, "runRoutinePause"] },
+    ],
+    [
+      "routine resume <routine-id> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "routine.resume",
+      "Resume a paused routine from its next slot.",
+      { run: [routine, "runRoutineResume"] },
+    ],
+    [
+      "routine disable <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin]",
+      1,
+      ["routine.disable.preview", "routine.disable.confirm"],
+      "Disable a routine for good, after a preview.",
+      {
+        example:
+          "maia --json routine disable <routine-id> --expected-revision 1 --dry-run",
+        kind: "two-phase",
+        run: [routine, "runRoutineDisable"],
+      },
+    ],
+  ],
+};

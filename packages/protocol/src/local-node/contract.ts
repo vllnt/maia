@@ -233,6 +233,23 @@ import type {
   RemoteNodeRemovePreviewResult,
 } from "../remote-node/index.js";
 import type {
+  RoutineCreateConfirmParameters,
+  RoutineCreateConfirmResult,
+  RoutineCreatePreviewParameters,
+  RoutineCreatePreviewResult,
+  RoutineDisableConfirmParameters,
+  RoutineDisableConfirmResult,
+  RoutineDisablePreviewParameters,
+  RoutineDisablePreviewResult,
+  RoutineListParameters,
+  RoutineListResult,
+  RoutinePauseResult,
+  RoutineResumeResult,
+  RoutineShowParameters,
+  RoutineShowResult,
+  RoutineTransitionParameters,
+} from "../routine/index.js";
+import type {
   RunLedgerCreateParameters,
   RunLedgerCreateResult,
   RunLedgerListParameters,
@@ -616,6 +633,14 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"receipt.get", ReceiptGetParameters>
   | LocalNodeRequest<"receipt.list", ReceiptListParameters>
   | LocalNodeRequest<"reference.resolve", ReferenceResolveParameters>
+  | LocalNodeRequest<"routine.create.confirm", RoutineCreateConfirmParameters>
+  | LocalNodeRequest<"routine.create.preview", RoutineCreatePreviewParameters>
+  | LocalNodeRequest<"routine.disable.confirm", RoutineDisableConfirmParameters>
+  | LocalNodeRequest<"routine.disable.preview", RoutineDisablePreviewParameters>
+  | LocalNodeRequest<"routine.list", RoutineListParameters>
+  | LocalNodeRequest<"routine.pause", RoutineTransitionParameters>
+  | LocalNodeRequest<"routine.resume", RoutineTransitionParameters>
+  | LocalNodeRequest<"routine.show", RoutineShowParameters>
   | LocalNodeRequest<"run.create", OrchestrationRunCreateParameters>
   | LocalNodeRequest<
       "run.dispatch.settle-terminal",
@@ -933,6 +958,14 @@ export type LocalNodeSuccessResult =
   | RemoteNodeListResult
   | RemoteNodeRemoveConfirmResult
   | RemoteNodeRemovePreviewResult
+  | RoutineCreateConfirmResult
+  | RoutineCreatePreviewResult
+  | RoutineDisableConfirmResult
+  | RoutineDisablePreviewResult
+  | RoutineListResult
+  | RoutinePauseResult
+  | RoutineResumeResult
+  | RoutineShowResult
   | RunLedgerCreateResult
   | RunLedgerListResult
   | RunLedgerTaskDispatchResult

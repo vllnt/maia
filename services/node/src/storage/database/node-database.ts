@@ -146,6 +146,10 @@ import {
   type RemoteNodeStore,
 } from "../../remote/registry/index.js";
 import {
+  makeRoutineDatabaseOperations,
+  type RoutineDatabaseOperations,
+} from "../../routine/index.js";
+import {
   makeRunLedgerStore,
   type RunLedgerStore,
 } from "../../run-ledger/index.js";
@@ -357,6 +361,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   PlacementDatabaseOperations &
   ProjectWorkspaceDatabaseOperations &
   ProjectGuardDatabaseOperations &
+  RoutineDatabaseOperations &
   SessionCredentialDatabaseOperations &
   AgentPermissionDatabaseOperations &
   SessionMailboxDatabaseOperations &
@@ -2048,6 +2053,17 @@ const makeSessionStorageOperations = (
   ...makeSessionStreamDatabaseOperations(database, semaphore),
 });
 
+/** Guards, holds, routines and Agent definitions: what a Project allows and schedules. */
+const makeProjectPolicyOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) => ({
+  ...makeProjectGuardDatabaseOperations(database, semaphore),
+  ...makeEmergencyHoldOperations(database, semaphore),
+  ...makeRoutineDatabaseOperations(database, semaphore),
+  ...makeAgentsDatabaseOperations(database, semaphore),
+});
+
 /** Each bounded context's storage operations over the one Node connection. */
 const makeContextOperations = (
   database: DatabaseSync,
@@ -2059,10 +2075,8 @@ const makeContextOperations = (
   ...makeExecutionDatabaseOperations(database, semaphore),
   ...makePlacementDatabaseOperations(database, semaphore),
   ...makeProjectWorkspaceDatabaseOperations(database, semaphore),
-  ...makeProjectGuardDatabaseOperations(database, semaphore),
+  ...makeProjectPolicyOperations(database, semaphore),
   ...makeSessionCredentialDatabaseOperations(database, semaphore),
-  ...makeEmergencyHoldOperations(database, semaphore),
-  ...makeAgentsDatabaseOperations(database, semaphore),
   ...makeDiscoveryDatabaseOperations(database, semaphore),
   ...makeInteractionDatabaseOperations(database, semaphore),
   ...makeConnectionDatabaseOperations({

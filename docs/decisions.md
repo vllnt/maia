@@ -4043,6 +4043,86 @@ PATH` until a person installed one by hand. Shipping it in the release
   [remote install](./operations.md#remote-node-install),
   [D-080](#d-080).
 
+<a id="d-142"></a>
+
+## D-142 A Routine fire is a recorded, at-most-once launch; disable is terminal (2026-10-23) — status: accepted
+
+- **Decision:** Maia Node owns the schedule. A 5-second tick on the Effect
+  clock makes at most 32 launch attempts, fresh claims first and pending
+  admissions with the rest, each claim in its own savepoint, and
+  writes one row per fire to the fire ledger (`routine_fires`) before it
+  launches anything. The ledger is the recorded event for every outcome,
+  including a skipped overlap, a missed catch-up and a typed failure. A fire
+  launches through the Node's own request path (create Session, start, first
+  turn), so holds, guards and Connection state apply. It acts as the Node's
+  automation, an actor kind for work the Node starts itself, with one ID per
+  purpose and subject: receipts name
+  `actor_node-automation_routine-scheduler_<routine ID>`, never
+  `actor_local_user` ([D-138](#d-138)). No credential resolves to that actor.
+  Authorization admits only the fire's Project, then its own Session. Creation
+  takes a Workspace, executor or Connection and model, never a role,
+  definition, worktree or title. A launch runs once and settles once; only the
+  settlement write repeats. A fire left `launching` by a crash resumes as
+  started only when the turn named `<fire ID>.send` lives in the Session the
+  fire attached and its receipt is a `turn.send` by that routine's scheduler
+  actor; a person who sends that command ID elsewhere changes nothing. Any
+  other fire becomes `failed` with `outcome_unknown`; it is never relaunched. `routine disable` is
+  terminal and, like create, previews, then a person confirms; `pause` and
+  `resume` are the reversible states. Each preview binds the actor, command ID,
+  Routine ID and, for create, the name, schedule, template and initial state,
+  expires after 120 seconds, and is the only way to create or disable a
+  Routine.
+- **Why:** a retried launch can start a second Session and spend a second
+  turn, so the ledger row comes first and an unknown outcome stays visible
+  instead of repeating. Reusing the request path keeps one authority for holds
+  and guards. Writing the fire first makes the skipped and failed cases
+  queryable without a second event store.
+- **Rejected:** an external cron or OS scheduler, which would run outside the
+  Node's holds and receipts; per-slot retry of a `launching` fire; a queue of
+  overlapping fires, which grows without bound during an outage; a separate
+  event table duplicating the ledger.
+- **Consequences:** slots missed while a Node was down with the routine active
+  fold into one catch-up fire that records how many slots it covers. Slots
+  missed while a routine was paused never fire: `resume` schedules the first
+  slot after the resume time, so enabling a batch does not fire it at once.
+  Slots only move forward: an hour the clock repeats fires once, at its first
+  pass. Each tick
+  also stops the live Session of a settled fire whose turns are all its own and
+  finished, whatever the fire's outcome, so the Session gives back one of the
+  Node's 8 active slots and keeps its history and diff. The stop
+  compare-and-sets the revision the eligibility query read, so a turn a person
+  sent afterwards keeps the Session running. `session.start` on a full Node
+  refuses with `saturated`, as runtime admission does. The fire stays
+  `launching` as a pending admission with a deadline 10 minutes after its
+  claim on the Effect clock, and retries the same launch each tick. No attempt
+  starts at or after the deadline: each attempt reads the clock right before
+  its launch, and the first tick at or after the deadline that finds the fire
+  waiting fails it `saturated`, however slow the attempts, the claim or the
+  queue. A
+  restart is bounded: a tick makes at most 32 launch attempts and the Node runs
+  at most 8 Sessions. Due routines claim first, so a due routine starts within
+  ceil(due / 32) ticks whatever waits ahead (80 due routines start within 3
+  ticks); pending admissions retry with the rest of that budget, oldest first,
+  and a burst of due routines can pause their retries until it drains. A due
+  routine the budget defers stays due and claims on a later tick. Pending
+  admission lives in the process, so a restart drops it and recovers each fire
+  as above. The 20-routine cap counts
+  active and paused routines per Project, so a resume never exceeds it. A
+  create input with `paused: true` inserts the routine paused with no next
+  fire, so a batch of routines never fires before someone resumes it. A fire
+  whose settlement write fails keeps its result and repeats the write each
+  tick; its Routine skips later fires as `overlap` until the write lands or
+  the Node restarts. The Desktop list is not part of this slice. The CLI
+  standalone ceiling rises from 368 to 372 KiB: S49 on main took the
+  executable to 374,596 bytes, and the routine commands and their shapes add
+  about 4 KiB; the merged executable measures 379,240 bytes. The package
+  packs to 473,792 bytes and unpacks to 1,455,832, the new references. The
+  routine commands fit the `maia help --json` budget of [D-103](#d-103): the
+  merged tree measures 67,936 bytes, under 68 KiB.
+- **Links:** [CLI reference](./reference/cli.md#scheduled-sessions),
+  [contracts](./reference/contracts.md#scheduled-session-operations),
+  [Routine model](./maia-swarm/architecture.md#routine-model).
+
 <a id="d-145"></a>
 
 ## D-145 A harness CLI is vouched at any size; Maia's own targets keep 256 MiB (2026-10-23) — status: accepted

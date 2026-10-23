@@ -110,7 +110,7 @@ const sessionBaseFields = {
   workspaceRevision: revisionEffectSchema,
 } as const;
 
-const sessionExecutorKindEffectSchema = Schema.Literals([
+export const sessionExecutorKindEffectSchema = Schema.Literals([
   "claude-code",
   "codex-cli",
 ]);

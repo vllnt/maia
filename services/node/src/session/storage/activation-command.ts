@@ -133,7 +133,7 @@ const requireActivationCapacity = (database: DatabaseSync): void => {
   )(row).value;
   if (value >= sessionRuntimePolicy.maximumActiveSessions) {
     throw makeNodeRuntimeError(
-      "storage_conflict",
+      "saturated",
       "The active session capacity is exhausted.",
       true,
     );

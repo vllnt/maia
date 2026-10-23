@@ -70,7 +70,10 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // packed bytes over the scope-first tree's 434,246; this review approves
 // 14,400 more. Reviewed for S49: the Agents commands and the protocol and SDK
 // schemas the standalone bundles took the package 495 bytes past the 5%
-// trigger; this review approves 6,000 bytes.
+// trigger; this review approves 6,000 bytes. Reviewed for scheduled Sessions
+// (S30, D-142): the sixteen routine modules and declarations add 6,969 packed
+// bytes, each gzipped alone, and the routine shapes grow the standalone by
+// about 8 KiB; this review approves 8,000 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -85,6 +88,7 @@ const APPROVED_PACKED_BYTES =
   4200 +
   16_200 +
   14_400 +
+  8000 +
   8000 +
   6000;
 const APPROVED_ENTRY_COUNT = 71;
@@ -135,16 +139,22 @@ const TEAM_WORKSPACE_ENTRY_DELTA = 18;
 // S49: the agents scope (client, commands, input, index, output format and
 // index, tree and its index): eight modules, each with its declaration.
 const AGENTS_ENTRY_DELTA = 16;
-// Re-measured when the Agents commands met the harness update policy: the
-// package packs to 467,080 bytes and unpacks to 1,419,017.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 467_080;
-const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_419_017;
+// S30: the routine scope (client, commands, index, input, output format and
+// index, tree and its index), each a module and its declaration.
+const ROUTINE_ENTRY_DELTA = 16;
+// Re-measured on the tree that merges the Agents commands (S49) and the
+// routine commands (S30): the package packs to 473,792 bytes and unpacks to
+// 1,455,832 (463 entries).
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 473_792;
+const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_455_832;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
-// S49: the Agents schemas and commands, with the harness update policy of
-// the 362 KiB review, took the standalone to 374,596 bytes; this review
-// sets 368 KiB.
-const STANDALONE_CEILING_BYTES = 368 * 1024;
+// S49 (the Agents schemas and commands, with the harness update policy of the
+// 362 KiB review) took the standalone to 374,596 bytes and a ceiling of
+// 368 KiB. The routine commands and their shapes (S30, D-142) add about 4 KiB
+// on top: the merged executable measures 379,240 bytes, and this review sets
+// 372 KiB.
+const STANDALONE_CEILING_BYTES = 372 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
@@ -375,7 +385,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       SCOPE_FIRST_TREE_ENTRY_DELTA +
       REFERENCE_ENTRY_DELTA +
       TEAM_WORKSPACE_ENTRY_DELTA +
-      AGENTS_ENTRY_DELTA -
+      AGENTS_ENTRY_DELTA +
+      ROUTINE_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });
@@ -385,7 +396,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   const standaloneText = standalone.toString("utf8");
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 128_785);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 132_881);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>

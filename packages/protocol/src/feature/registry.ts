@@ -12,6 +12,7 @@ import { PRESENTATION_FEATURE } from "../presentation/index.js";
 import { PROJECT_WORKSPACE_FEATURE } from "../project-workspace/index.js";
 import { REFERENCE_FEATURE } from "../reference/index.js";
 import { REMOTE_NODE_FEATURE } from "../remote-node/index.js";
+import { ROUTINE_FEATURE } from "../routine/index.js";
 import { RUN_LEDGER_FEATURE } from "../run-ledger/index.js";
 import { SESSION_FEATURE } from "../session/index.js";
 import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
@@ -69,6 +70,7 @@ type RegisteredFeatures = readonly [
   typeof REFERENCE_FEATURE,
   typeof TEAM_WORKSPACE_FEATURE,
   typeof AGENTS_FEATURE,
+  typeof ROUTINE_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -92,6 +94,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   REFERENCE_FEATURE,
   TEAM_WORKSPACE_FEATURE,
   AGENTS_FEATURE,
+  ROUTINE_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

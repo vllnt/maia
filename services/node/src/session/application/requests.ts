@@ -425,7 +425,7 @@ const requireStartableRuntime = Effect.fn("Session.requireStartableRuntime")(
 const commitSessionStart = Effect.fn("Session.commitStart")(function* (
   services: Pick<SessionRequestServices, "database" | "providerPools">,
   request: Extract<SessionRequest, { readonly method: "session.start" }>,
-  requestDigest: string,
+  command: { readonly actorId: string; readonly requestDigest: string },
 ) {
   const executor = yield* requireStartableRuntime(
     services.database,
@@ -436,10 +436,9 @@ const commitSessionStart = Effect.fn("Session.commitStart")(function* (
       ? yield* selectPiProvider(services.providerPools)
       : undefined;
   return yield* services.database.startSession({
-    actorId: LOCAL_USER_ACTOR_ID,
-    parameters: request.parameters,
     ...(provider === undefined ? {} : { provider }),
-    requestDigest,
+    ...command,
+    parameters: request.parameters,
   });
 });
 
@@ -447,10 +446,11 @@ const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
   function* (
     services: Pick<SessionRequestServices, "database" | "providerPools">,
     request: Extract<SessionRequest, { readonly method: "session.start" }>,
+    actorId: string,
   ) {
     const requestDigest = sessionStartRequestDigest(request.parameters);
     const existing = yield* services.database.findCommand({
-      actorId: LOCAL_USER_ACTOR_ID,
+      actorId,
       commandId: request.parameters.commandId,
       method: request.method,
       requestDigest,
@@ -461,7 +461,10 @@ const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
         existing,
       );
     }
-    return yield* commitSessionStart(services, request, requestDigest);
+    return yield* commitSessionStart(services, request, {
+      actorId,
+      requestDigest,
+    });
   },
 );
 
@@ -495,12 +498,13 @@ const runtimeFor = (
  * callback landing in that window finds a stopped activation and settled
  * turns, which `failSessionActivation` and the turn CAS writers ignore.
  */
-const stopSessionRequest = Effect.fn("Session.stop")(function* (
+export const stopSessionRequest = Effect.fn("Session.stop")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.stop" }>,
+  actorId: string = LOCAL_USER_ACTOR_ID,
 ) {
   const result = yield* services.database.stopSession({
-    actorId: LOCAL_USER_ACTOR_ID,
+    actorId,
     parameters: request.parameters,
     requestDigest: sessionLifecycleRequestDigest(
       "session.stop",
@@ -578,11 +582,12 @@ const resumeSessionRequest = Effect.fn("Session.resume")(function* (
   return result;
 });
 
-const startSessionRequest = Effect.fn("Session.start")(function* (
+export const startSessionRequest = Effect.fn("Session.start")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.start" }>,
+  actorId: string = LOCAL_USER_ACTOR_ID,
 ) {
-  const result = yield* persistOrReplaySessionStart(services, request);
+  const result = yield* persistOrReplaySessionStart(services, request, actorId);
   return yield* scheduleNewSessionActivation(
     activationServices(services),
     request.parameters.sessionId,

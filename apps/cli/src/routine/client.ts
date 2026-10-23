@@ -1,0 +1,102 @@
+import {
+  type LocalNodeRequestOptions,
+  routineCreateConfirmParametersSchema,
+  routineCreatePreviewParametersSchema,
+  routineDisableConfirmParametersSchema,
+  routineDisablePreviewParametersSchema,
+  routineListParametersSchema,
+  routineShowParametersSchema,
+  routineTransitionParametersSchema,
+} from "@maiaos/sdk";
+import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
+import type * as Effect from "effect/Effect";
+
+import type {
+  CliNodeOperations,
+  ParameterSchema,
+} from "../local-node/index.js";
+
+/** The SDK operation a routine command calls, picked from the client. */
+type Pick<TParameters, TValue> = (
+  client: LocalNodeEffectClient,
+) => (
+  parameters: TParameters,
+  options: LocalNodeRequestOptions,
+) => Effect.Effect<TValue, unknown>;
+
+const read =
+  <TParameters, TValue>(
+    schema: ParameterSchema<TParameters>,
+    pick: Pick<TParameters, TValue>,
+  ) =>
+  (node: CliNodeOperations) =>
+  (input: TParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      schema,
+      (client, parameters, options) => pick(client)(parameters, options),
+    );
+
+/** Changes carry their command ID, so an unknown outcome names what to reconcile. */
+const change =
+  <TParameters extends { readonly commandId: string }, TValue>(
+    schema: ParameterSchema<TParameters>,
+    pick: Pick<TParameters, TValue>,
+  ) =>
+  (node: CliNodeOperations) =>
+  (input: TParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      schema,
+      (client, parameters, options) => pick(client)(parameters, options),
+      { commandId: input.commandId },
+    );
+
+const OPERATIONS = {
+  confirmRoutineCreate: change(
+    routineCreateConfirmParametersSchema,
+    (client) => client.confirmRoutineCreate,
+  ),
+  confirmRoutineDisable: change(
+    routineDisableConfirmParametersSchema,
+    (client) => client.confirmRoutineDisable,
+  ),
+  listRoutines: read(
+    routineListParametersSchema,
+    (client) => client.listRoutines,
+  ),
+  pauseRoutine: change(
+    routineTransitionParametersSchema,
+    (client) => client.pauseRoutine,
+  ),
+  previewRoutineCreate: read(
+    routineCreatePreviewParametersSchema,
+    (client) => client.previewRoutineCreate,
+  ),
+  previewRoutineDisable: read(
+    routineDisablePreviewParametersSchema,
+    (client) => client.previewRoutineDisable,
+  ),
+  resumeRoutine: change(
+    routineTransitionParametersSchema,
+    (client) => client.resumeRoutine,
+  ),
+  showRoutine: read(
+    routineShowParametersSchema,
+    (client) => client.showRoutine,
+  ),
+};
+
+/** Every routine operation goes through the public SDK. */
+export const makeRoutineCliClient = (node: CliNodeOperations) => ({
+  confirmRoutineCreate: OPERATIONS.confirmRoutineCreate(node),
+  confirmRoutineDisable: OPERATIONS.confirmRoutineDisable(node),
+  listRoutines: OPERATIONS.listRoutines(node),
+  pauseRoutine: OPERATIONS.pauseRoutine(node),
+  previewRoutineCreate: OPERATIONS.previewRoutineCreate(node),
+  previewRoutineDisable: OPERATIONS.previewRoutineDisable(node),
+  resumeRoutine: OPERATIONS.resumeRoutine(node),
+  showRoutine: OPERATIONS.showRoutine(node),
+});
+
+export type RoutineCliDependencies = ReturnType<typeof makeRoutineCliClient>;

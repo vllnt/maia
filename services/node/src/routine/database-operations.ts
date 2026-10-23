@@ -1,0 +1,77 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { Effect, type Semaphore } from "effect";
+
+import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
+
+import type { RoutineRequest, RoutineResult } from "./contract.js";
+import {
+  attachFireSession,
+  claimDueFires,
+  type DueClaims,
+  failStaleLaunches,
+  type FinishedFireSession,
+  finishedFireSessions,
+  type FireSettlement,
+  settleFire,
+} from "./fires.js";
+import { executeRoutineStoreRequest } from "./store.js";
+
+export type RoutineDatabaseOperations = {
+  /** Records the Session a launching fire created, before that Session starts. */
+  readonly attachRoutineFireSession: (input: {
+    readonly fireId: string;
+    readonly sessionId: string;
+  }) => Effect.Effect<void, NodeRuntimeError>;
+  /** Claims the fires due now, moving each routine to its next slot; one routine's failure leaves the rest claimed. */
+  readonly claimDueRoutineFires: (
+    limit: number,
+  ) => Effect.Effect<DueClaims, NodeRuntimeError>;
+  readonly executeRoutineRequest: (
+    actorId: string,
+    request: RoutineRequest,
+  ) => Effect.Effect<RoutineResult, NodeRuntimeError>;
+  /** A launch cannot outlive its process: marks leftover launching fires unknown. */
+  readonly failStaleRoutineLaunches: () => Effect.Effect<
+    number,
+    NodeRuntimeError
+  >;
+  /** The live Sessions of settled fires that nothing uses any more. */
+  readonly finishedRoutineSessions: (
+    limit: number,
+  ) => Effect.Effect<readonly FinishedFireSession[], NodeRuntimeError>;
+  readonly settleRoutineFire: (
+    fireId: string,
+    settlement: FireSettlement,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+};
+
+/** Routine writes share the Node's single writer, so the next claim reads each committed pause. */
+export const makeRoutineDatabaseOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): RoutineDatabaseOperations => ({
+  attachRoutineFireSession: (input) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) => {
+      attachFireSession(database, input, now);
+    }),
+  claimDueRoutineFires: (limit) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) =>
+      claimDueFires(database, now, limit),
+    ),
+  executeRoutineRequest: (actorId, request) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) =>
+      executeRoutineStoreRequest({ actorId, database, now }, request),
+    ),
+  failStaleRoutineLaunches: () =>
+    wrapStoreWrite(semaphore, Effect.void, (now) =>
+      failStaleLaunches(database, now),
+    ),
+  finishedRoutineSessions: (limit) =>
+    wrapStoreRead(() => finishedFireSessions(database, limit)),
+  settleRoutineFire: (fireId, settlement) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) => {
+      settleFire(database, { fireId, now, settlement });
+    }),
+});

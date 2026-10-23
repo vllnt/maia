@@ -29,7 +29,7 @@ const boundedUtf8 = (maximumBytes: number, expected: string) =>
     ),
   );
 
-const turnInputTextEffectSchema = boundedUtf8(
+export const turnInputTextEffectSchema = boundedUtf8(
   MAX_TURN_INPUT_BYTES,
   "turn input encoded as at most 16384 UTF-8 bytes",
 );
@@ -110,6 +110,11 @@ const unknownTurnEffectSchema = Schema.Struct({
   ]),
   state: Schema.Literal("outcome-unknown"),
 });
+/** Why a turn failed or ended with an unknown outcome. */
+export const turnFailureReasonEffectSchema = Schema.Union([
+  failedTurnEffectSchema.fields.failureReason,
+  unknownTurnEffectSchema.fields.failureReason,
+]);
 const interruptedTurnEffectSchema = Schema.Struct({
   ...turnBaseFields,
   state: Schema.Literal("interrupted"),

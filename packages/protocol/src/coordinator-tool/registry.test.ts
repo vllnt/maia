@@ -53,6 +53,8 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["project.show", true, false],
   ["receipt.get", true, false],
   ["reference.resolve", true, false],
+  ["routine.list", true, false],
+  ["routine.show", true, false],
   ["run.ledger.create", false, false],
   ["run.ledger.list", true, false],
   ["run.ledger.task.dispatch", false, false],

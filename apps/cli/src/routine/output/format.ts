@@ -1,0 +1,129 @@
+import type {
+  Routine,
+  RoutineCreateConfirmResult,
+  RoutineCreatePreviewResult,
+  RoutineDisableConfirmResult,
+  RoutineDisablePreviewResult,
+  RoutineFire,
+  RoutineListResult,
+  RoutinePauseResult,
+  RoutineResumeResult,
+  RoutineShowResult,
+} from "@maiaos/sdk";
+
+import { cell, formatRows, withNextPage } from "../../command-line/index.js";
+
+export type RoutineResult =
+  | RoutineCreateConfirmResult
+  | RoutineCreatePreviewResult
+  | RoutineDisableConfirmResult
+  | RoutineDisablePreviewResult
+  | RoutineListResult
+  | RoutinePauseResult
+  | RoutineResumeResult
+  | RoutineShowResult;
+
+/** JSON output is the lossless SDK result; text keeps one line per routine or fire. */
+export type CliRoutineResult = {
+  readonly command: RoutineResult["method"];
+  readonly result: RoutineResult;
+};
+
+export const isRoutineResult = (result: {
+  readonly command: string;
+}): result is CliRoutineResult => result.command.startsWith("routine.");
+
+const scheduleText = (routine: Routine): string =>
+  `${routine.schedule.expression} ${routine.schedule.timezone}`;
+
+const routineRow = (routine: Routine): string =>
+  [
+    routine.id,
+    routine.state,
+    routine.nextFireAt ?? "-",
+    scheduleText(routine),
+    cell(routine.name),
+  ].join("\t");
+
+/** The turn's failure reason, with the runtime's code and message when it gave them. */
+const causeText = ({ failure, failureReason }: RoutineFire): string => {
+  if (failureReason === undefined) return "-";
+  return failure === undefined
+    ? failureReason
+    : `${failureReason} (${failure.code}): ${cell(failure.message)}`;
+};
+
+const fireRow = (fire: RoutineFire): string =>
+  [
+    fire.scheduledAt,
+    fire.outcome,
+    fire.reason ?? "-",
+    fire.sessionId ?? "-",
+    fire.turnState ?? "-",
+    String(fire.missed ?? 0),
+    causeText(fire),
+  ].join("\t");
+
+const formatShow = ({ fires, routine }: RoutineShowResult): string =>
+  [
+    `${routine.id}\t${routine.state}\trevision=${routine.revision}\t${cell(routine.name)}`,
+    `schedule\t${scheduleText(routine)}`,
+    `next\t${routine.nextFireAt ?? "-"}`,
+    `project\t${routine.template.projectId}`,
+    `prompt\t${cell(routine.template.prompt)}`,
+    formatRows(fires, fireRow, {
+      empty: "No fires yet.",
+      headers: [
+        "SCHEDULED",
+        "OUTCOME",
+        "REASON",
+        "SESSION",
+        "TURN",
+        "MISSED",
+        "CAUSE",
+      ],
+    }),
+  ].join("\n");
+
+const formatPreview = (result: RoutineCreatePreviewResult): string =>
+  `${result.routineId}\t${result.expiresAt}\n${result.nextFires
+    .map((fire) => `next\t${fire}\n`)
+    .join("")}`;
+
+const formatDisablePreview = (result: RoutineDisablePreviewResult): string =>
+  `${result.routineId}\t${result.expiresAt}\t${cell(result.name)}\n`;
+
+type Changed =
+  | RoutineCreateConfirmResult
+  | RoutineDisableConfirmResult
+  | RoutinePauseResult
+  | RoutineResumeResult;
+
+/** The last column is the next fire: `-` while the routine does not fire. */
+const formatChanged = ({ delivery, receipt, routine }: Changed): string =>
+  `${routine.id}\t${routine.state}\t${routine.revision}\t${receipt.receiptId}\t${delivery}\t${routine.nextFireAt ?? "-"}\n`;
+
+/** Human text never carries the preview proof; `--json` does, for confirmation. */
+export const formatRoutineResult = ({ result }: CliRoutineResult): string => {
+  switch (result.method) {
+    case "routine.list":
+      return withNextPage(
+        formatRows(result.items, routineRow, {
+          empty: "No routines.",
+          headers: ["ROUTINE", "STATE", "NEXT FIRE", "SCHEDULE", "NAME"],
+        }),
+        result.nextCursor,
+      );
+    case "routine.show":
+      return formatShow(result);
+    case "routine.create.preview":
+      return formatPreview(result);
+    case "routine.disable.preview":
+      return formatDisablePreview(result);
+    case "routine.create.confirm":
+    case "routine.pause":
+    case "routine.resume":
+    case "routine.disable.confirm":
+      return formatChanged(result);
+  }
+};

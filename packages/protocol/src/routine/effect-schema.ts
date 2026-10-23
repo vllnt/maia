@@ -1,0 +1,341 @@
+import * as Schema from "effect/Schema";
+
+import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { connectionModelIdEffectSchema } from "../connection/effect-schema.js";
+import {
+  aggregateRevisionEffectSchema,
+  displayNameEffectSchema,
+  failureDetailEffectSchema,
+  protocolIdentifierEffectSchema as id,
+  recordedAtEffectSchema,
+} from "../envelope/effect-schema.js";
+import { sessionExecutorKindEffectSchema } from "../session/effect-schema.js";
+import {
+  turnFailureReasonEffectSchema,
+  turnInputTextEffectSchema,
+} from "../turn/effect-schema.js";
+
+import {
+  MAX_ROUTINE_PAGE_SIZE,
+  MAX_ROUTINE_PREVIEW_FIRES,
+  MAX_ROUTINE_SHOWN_FIRES,
+  ROUTINE_FIRE_REASONS,
+  ROUTINE_SCHEMA_VERSION,
+} from "./policy.js";
+
+const routineIdentifier = id.check(Schema.isPattern(/^routine_[a-f0-9]{32}$/u));
+const fireIdentifier = id.check(Schema.isPattern(/^fire_[a-f0-9]{32}$/u));
+const revision = aggregateRevisionEffectSchema.check(
+  Schema.isPattern(/^[1-9]\d*$/u),
+);
+const proof = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
+const digest = Schema.String.check(Schema.isPattern(/^sha256:[a-f0-9]{64}$/u));
+
+/** Five POSIX cron fields separated by single spaces; the Node parses them. */
+const cronExpressionEffectSchema = Schema.String.check(
+  Schema.isPattern(/^[0-9A-Za-z*/,-]{1,64}(?: [0-9A-Za-z*/,-]{1,64}){4}$/u),
+);
+/** An IANA time zone name such as `Europe/Paris` or `UTC`. */
+const timezoneEffectSchema = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+){0,2}$/u),
+  Schema.isMaxLength(64),
+);
+
+export const routineScheduleEffectSchema = Schema.Struct({
+  expression: cronExpressionEffectSchema,
+  timezone: timezoneEffectSchema,
+});
+
+/** What each fire creates: one Session of the Project, with this first turn. */
+export const routineTemplateEffectSchema = Schema.Struct({
+  connectionId: Schema.optional(id),
+  executor: Schema.optional(sessionExecutorKindEffectSchema),
+  model: Schema.optional(connectionModelIdEffectSchema),
+  projectId: id,
+  prompt: turnInputTextEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      (value.connectionId !== undefined || value.executor !== undefined) &&
+      (value.model === undefined || value.connectionId !== undefined),
+    {
+      expected:
+        "an executor or a Connection for the Session, and a model only with a Connection",
+    },
+  ),
+);
+
+export const routineStateEffectSchema = Schema.Literals([
+  "active",
+  "disabled",
+  "paused",
+]);
+
+export const routineEffectSchema = Schema.Struct({
+  confirmedBy: id,
+  createdAt: recordedAtEffectSchema,
+  id: routineIdentifier,
+  name: displayNameEffectSchema,
+  /** Present while the schedule is active. */
+  nextFireAt: Schema.optional(recordedAtEffectSchema),
+  revision,
+  schedule: routineScheduleEffectSchema,
+  schemaVersion: Schema.Literal(ROUTINE_SCHEMA_VERSION),
+  state: routineStateEffectSchema,
+  template: routineTemplateEffectSchema,
+  updatedAt: recordedAtEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      (value.state === "active") === (value.nextFireAt !== undefined) &&
+      Date.parse(value.createdAt) <= Date.parse(value.updatedAt),
+    { expected: "a next fire exactly while the routine is active" },
+  ),
+);
+
+/**
+ * One scheduled slot and its outcome: `launching` while the Node creates the
+ * Session, `started` after the first turn lands, `skipped` for an overlap and
+ * `failed` with a typed reason. `missed` counts the earlier slots a Node
+ * outage folded into this catch-up fire.
+ */
+export const routineFireEffectSchema = Schema.Struct({
+  /** What the runtime reported when the first turn failed, as `turn show` carries it. */
+  failure: Schema.optional(failureDetailEffectSchema),
+  failureReason: Schema.optional(turnFailureReasonEffectSchema),
+  id: fireIdentifier,
+  missed: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  outcome: Schema.Literals(["failed", "launching", "skipped", "started"]),
+  reason: Schema.optional(Schema.Literals(ROUTINE_FIRE_REASONS)),
+  recordedAt: recordedAtEffectSchema,
+  routineId: routineIdentifier,
+  scheduledAt: recordedAtEffectSchema,
+  sessionId: Schema.optional(id),
+  turnId: Schema.optional(id),
+  /** The first turn's state when `show` read it. */
+  turnState: Schema.optional(
+    Schema.Literals([
+      "completed",
+      "dispatching",
+      "failed",
+      "interrupted",
+      "outcome-unknown",
+      "queued",
+      "running",
+    ]),
+  ),
+}).check(
+  Schema.makeFilter(
+    (value) => {
+      switch (value.outcome) {
+        case "launching":
+          return value.reason === undefined && value.turnId === undefined;
+        case "started":
+          return (
+            value.reason === undefined &&
+            value.sessionId !== undefined &&
+            value.turnId !== undefined
+          );
+        case "skipped":
+          return value.reason === "overlap" && value.sessionId === undefined;
+        case "failed":
+          return value.reason !== undefined && value.reason !== "overlap";
+      }
+    },
+    { expected: "a fire whose outcome matches its reason, Session and turn" },
+  ),
+);
+
+export const routineListParametersEffectSchema = Schema.Struct({
+  afterCursor: Schema.optional(id),
+  limit: Schema.Int.check(
+    Schema.isBetween({ maximum: MAX_ROUTINE_PAGE_SIZE, minimum: 1 }),
+  ),
+  projectId: Schema.optional(id),
+  state: Schema.optional(routineStateEffectSchema),
+});
+export const routineListResultEffectSchema = Schema.Struct({
+  items: Schema.Array(routineEffectSchema).check(
+    Schema.isMaxLength(MAX_ROUTINE_PAGE_SIZE),
+  ),
+  method: Schema.Literal("routine.list"),
+  nextCursor: Schema.optional(id),
+});
+
+export const routineShowParametersEffectSchema = Schema.Struct({
+  routineId: routineIdentifier,
+});
+export const routineShowResultEffectSchema = Schema.Struct({
+  /** Newest first. */
+  fires: Schema.Array(routineFireEffectSchema).check(
+    Schema.isMaxLength(MAX_ROUTINE_SHOWN_FIRES),
+  ),
+  method: Schema.Literal("routine.show"),
+  routine: routineEffectSchema,
+});
+
+const create = {
+  commandId: id,
+  name: displayNameEffectSchema,
+  /** Creates the routine paused: it fires after a resume and not before. */
+  paused: Schema.optional(Schema.Boolean),
+  schedule: routineScheduleEffectSchema,
+  template: routineTemplateEffectSchema,
+};
+const confirmation = { inputDigest: digest, proof };
+
+export const routineCreatePreviewParametersEffectSchema = Schema.Struct(create);
+export const routineCreateConfirmParametersEffectSchema = Schema.Struct({
+  ...create,
+  ...confirmation,
+});
+
+const issued = {
+  ...confirmation,
+  actorId: id,
+  expiresAt: recordedAtEffectSchema,
+  issuedAt: recordedAtEffectSchema,
+};
+
+const expiresAfterIssue = Schema.makeFilter(
+  (value: { readonly expiresAt: string; readonly issuedAt: string }) =>
+    Date.parse(value.issuedAt) < Date.parse(value.expiresAt),
+  { expected: "a preview that expires after it was issued" },
+);
+
+/** The preview shows the id and the first fires the confirmation binds. */
+export const routineCreatePreviewResultEffectSchema = Schema.Struct({
+  ...create,
+  ...issued,
+  method: Schema.Literal("routine.create.preview"),
+  nextFires: Schema.Array(recordedAtEffectSchema).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_ROUTINE_PREVIEW_FIRES),
+  ),
+  routineId: routineIdentifier,
+}).check(expiresAfterIssue);
+
+const receiptMatches = (value: {
+  readonly receipt: typeof commandReceiptEffectSchema.Type;
+  readonly routine: typeof routineEffectSchema.Type;
+}) =>
+  value.receipt.target.type === "routine" &&
+  value.receipt.target.id === value.routine.id &&
+  value.receipt.aggregateRevision === value.routine.revision;
+
+export const routineCreateConfirmResultEffectSchema = Schema.Struct({
+  actorId: id,
+  commandId: id,
+  delivery: Schema.Literals(["new", "duplicate"]),
+  inputDigest: digest,
+  method: Schema.Literal("routine.create.confirm"),
+  receipt: commandReceiptEffectSchema,
+  routine: routineEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      receiptMatches(value) &&
+      value.receipt.method === value.method &&
+      value.routine.revision === "1",
+    { expected: "a created routine matching its receipt" },
+  ),
+);
+
+/** Pause, resume and the disable preview take the same compare-and-set input. */
+const transitionFields = {
+  commandId: id,
+  expectedRevision: revision,
+  routineId: routineIdentifier,
+};
+export const routineTransitionParametersEffectSchema =
+  Schema.Struct(transitionFields);
+
+/** Disable ends the schedule for good, so the Node previews it and a person confirms. */
+export const routineDisablePreviewParametersEffectSchema =
+  routineTransitionParametersEffectSchema;
+export const routineDisableConfirmParametersEffectSchema = Schema.Struct({
+  ...transitionFields,
+  ...confirmation,
+});
+/** The preview names the routine a person is about to disable. */
+export const routineDisablePreviewResultEffectSchema = Schema.Struct({
+  ...transitionFields,
+  ...issued,
+  method: Schema.Literal("routine.disable.preview"),
+  name: displayNameEffectSchema,
+}).check(expiresAfterIssue);
+const transitionResult = <TMethod extends string>(
+  method: TMethod,
+  state: typeof routineStateEffectSchema.Type,
+) =>
+  Schema.Struct({
+    delivery: Schema.Literals(["new", "duplicate"]),
+    method: Schema.Literal(method),
+    receipt: commandReceiptEffectSchema,
+    routine: routineEffectSchema,
+  }).check(
+    Schema.makeFilter(
+      (value) =>
+        receiptMatches(value) &&
+        value.receipt.method === method &&
+        value.routine.state === state,
+      { expected: `a ${state} routine matching its receipt` },
+    ),
+  );
+export const routinePauseResultEffectSchema = transitionResult(
+  "routine.pause",
+  "paused",
+);
+export const routineResumeResultEffectSchema = transitionResult(
+  "routine.resume",
+  "active",
+);
+export const routineDisableConfirmResultEffectSchema = transitionResult(
+  "routine.disable.confirm",
+  "disabled",
+);
+
+export const routineRequestEffectSchema = Schema.Union([
+  Schema.Struct({
+    method: Schema.Literal("routine.list"),
+    parameters: routineListParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.show"),
+    parameters: routineShowParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.create.preview"),
+    parameters: routineCreatePreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.create.confirm"),
+    parameters: routineCreateConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.pause"),
+    parameters: routineTransitionParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.resume"),
+    parameters: routineTransitionParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.disable.preview"),
+    parameters: routineDisablePreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.disable.confirm"),
+    parameters: routineDisableConfirmParametersEffectSchema,
+  }),
+]);
+export const routineResultEffectSchema = Schema.Union([
+  routineListResultEffectSchema,
+  routineShowResultEffectSchema,
+  routineCreatePreviewResultEffectSchema,
+  routineCreateConfirmResultEffectSchema,
+  routinePauseResultEffectSchema,
+  routineResumeResultEffectSchema,
+  routineDisablePreviewResultEffectSchema,
+  routineDisableConfirmResultEffectSchema,
+]);

@@ -1,0 +1,1140 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { it } from "@effect/vitest";
+import { Duration, Effect, Fiber, Semaphore } from "effect";
+import { TestClock } from "effect/testing";
+import { describe, expect } from "vitest";
+
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  makeSessionTestDatabase,
+  seedSessionTestProject,
+  sessionTestRecordedAt,
+} from "../testing/database.js";
+
+import type { RoutineRequest } from "./contract.js";
+import {
+  makeRoutineDatabaseOperations,
+  type RoutineDatabaseOperations,
+} from "./database-operations.js";
+import type { FinishedFireSession } from "./fires.js";
+import {
+  makeRoutineScheduler,
+  type RoutineLaunch,
+  RoutineLaunchFailure,
+} from "./scheduler.js";
+
+const START = "2026-10-03T10:00:00.000Z";
+const actorId = "actor_local_user";
+
+type FireRow = {
+  readonly outcome: string;
+  readonly reason: string;
+  readonly scheduledAt: string;
+  readonly sessionId: string;
+};
+
+const insertSession = (database: DatabaseSync, sessionId: string): void => {
+  database.exec("PRAGMA foreign_keys = OFF");
+  database
+    .prepare(
+      `INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime,
+         profile, state, revision, created_at, updated_at)
+       VALUES (?, 'workspace_01', 1, 'pi', 'pi-rpc', 'running', 1, ?, ?)`,
+    )
+    .run(sessionId, sessionTestRecordedAt, sessionTestRecordedAt);
+  database.exec("PRAGMA foreign_keys = ON");
+};
+
+const insertTurn = (
+  database: DatabaseSync,
+  input: {
+    readonly commandId?: string;
+    readonly sessionId: string;
+    readonly state: "completed" | "running";
+    readonly turnId: string;
+  },
+): void => {
+  const { sessionId, state, turnId } = input;
+  const { commandId = `command_${turnId}` } = input;
+  database.exec("PRAGMA foreign_keys = OFF");
+  database
+    .prepare(
+      `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+         runtime_turn_id, response_text, revision, session_revision, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'Go.', 'runtime_turn', NULLIF(?, ''), 1, 1, ?, ?)`,
+    )
+    .run(
+      turnId,
+      sessionId,
+      commandId,
+      state,
+      state === "completed" ? "Done." : "",
+      sessionTestRecordedAt,
+      sessionTestRecordedAt,
+    );
+  database.exec("PRAGMA foreign_keys = ON");
+};
+
+/** A Session and its first turn, inserted the way a launch leaves them. */
+const insertLaunched = (
+  database: DatabaseSync,
+  index: number,
+  state: "completed" | "running",
+): { readonly sessionId: string; readonly turnId: string } => {
+  const sessionId = `session_fire_${String(index)}`;
+  const turnId = `turn_fire_${String(index)}`;
+  insertSession(database, sessionId);
+  insertTurn(database, { sessionId, state, turnId });
+  return { sessionId, turnId };
+};
+
+const completeAllTurns = (database: DatabaseSync): void => {
+  database.exec(
+    "UPDATE session_turns SET state = 'completed', response_text = 'Done.'",
+  );
+};
+
+const crashedFireId = `fire_${"c".repeat(32)}`;
+const schedulerActor = (routineId: string): string =>
+  `actor_node-automation_routine-scheduler_${routineId}`;
+
+/** A fire a crash left launching, attached to `sessionId` when the launch got that far. */
+const leaveLaunching = (database: DatabaseSync, sessionId = ""): void => {
+  database
+    .prepare(
+      `INSERT INTO routine_fires(fire_id, routine_id, scheduled_at, session_id,
+         outcome, recorded_at, updated_at)
+       SELECT ?, routine_id, ?, NULLIF(?, ''), 'launching', ?, ?
+       FROM routines`,
+    )
+    .run(crashedFireId, START, sessionId, START, START);
+};
+
+/** The first turn of the crashed fire's command id, sent to `sessionId` with the receipt `actorId` and `method` recorded. */
+const sendCrashedFireTurn = (
+  database: DatabaseSync,
+  input: {
+    readonly actorId: string;
+    readonly method?: string;
+    readonly sessionId: string;
+  },
+): void => {
+  const { actorId, method = "turn.send", sessionId } = input;
+  const commandId = `${crashedFireId}.send`;
+  insertTurn(database, {
+    commandId,
+    sessionId,
+    state: "running",
+    turnId: `turn_${sessionId}`,
+  });
+  database
+    .prepare(
+      `INSERT INTO command_receipts(command_id, receipt_id, method, request_digest,
+         result_json, event_cursor, created_at, actor_id, target_type, target_id)
+       VALUES (?, ?, ?, 'sha256:test', '{}', 1, ?, ?, 'session', ?)`,
+    )
+    .run(
+      commandId,
+      `receipt_${sessionId}`,
+      method,
+      sessionTestRecordedAt,
+      actorId,
+      sessionId,
+    );
+};
+
+const fires = (database: DatabaseSync): readonly FireRow[] =>
+  database
+    .prepare(
+      `SELECT outcome, COALESCE(reason, '') AS reason, scheduled_at AS scheduledAt,
+         COALESCE(session_id, '') AS sessionId
+       FROM routine_fires ORDER BY sequence`,
+    )
+    .all() as unknown as readonly FireRow[];
+
+/** Steps the test clock one second at a time so each retry registers its next sleep. */
+const advanceSeconds = (seconds: number) =>
+  Effect.forEach(
+    Array.from({ length: seconds }),
+    () => TestClock.adjust("1 second"),
+    { discard: true },
+  );
+
+/** The launch attempts made in each of the next `ticks` 5-second windows, which hold one tick apiece. */
+const attemptsPerTick = (
+  launches: { readonly count: () => number },
+  ticks: number,
+) =>
+  Effect.forEach(Array.from({ length: ticks }), () =>
+    Effect.gen(function* () {
+      const before = launches.count();
+      yield* advanceSeconds(5);
+      return launches.count() - before;
+    }),
+  );
+
+const settledAt = (database: DatabaseSync): readonly string[] =>
+  database
+    .prepare(
+      "SELECT updated_at AS updatedAt FROM routine_fires ORDER BY sequence",
+    )
+    .all()
+    .map((row) => String(row.updatedAt));
+
+const DEFAULT_TEMPLATE: Record<string, string> = { executor: "claude-code" };
+
+const send = (operations: RoutineDatabaseOperations, value: RoutineRequest) =>
+  operations.executeRoutineRequest(actorId, value);
+
+const createRoutine = (
+  operations: RoutineDatabaseOperations,
+  template: Record<string, string> = DEFAULT_TEMPLATE,
+  commandId = "command_routine_create",
+) =>
+  Effect.gen(function* () {
+    const body = {
+      commandId,
+      name: "Quarter hour",
+      schedule: { expression: "*/15 * * * *", timezone: "UTC" },
+      template: { projectId: "project_01", prompt: "Go.", ...template },
+    };
+    const previewed = yield* send(operations, {
+      method: "routine.create.preview",
+      parameters: body,
+    });
+    if (previewed.method !== "routine.create.preview")
+      return yield* Effect.die("preview");
+    const created = yield* send(operations, {
+      method: "routine.create.confirm",
+      parameters: {
+        ...body,
+        inputDigest: previewed.inputDigest,
+        proof: previewed.proof,
+      },
+    });
+    if (created.method !== "routine.create.confirm")
+      return yield* Effect.die("confirm");
+    return created.routine;
+  });
+
+/** Disables through its preview and confirmation, as a person does. */
+const disableRoutine = (
+  operations: RoutineDatabaseOperations,
+  routine: { readonly id: string; readonly revision: string },
+) =>
+  Effect.gen(function* () {
+    const body = {
+      commandId: "command_routine_disable",
+      expectedRevision: routine.revision,
+      routineId: routine.id,
+    };
+    const previewed = yield* send(operations, {
+      method: "routine.disable.preview",
+      parameters: body,
+    });
+    if (previewed.method !== "routine.disable.preview")
+      return yield* Effect.die("preview");
+    yield* send(operations, {
+      method: "routine.disable.confirm",
+      parameters: {
+        ...body,
+        inputDigest: previewed.inputDigest,
+        proof: previewed.proof,
+      },
+    });
+  });
+
+type Launches = {
+  readonly count: () => number;
+  readonly launch: RoutineLaunch;
+};
+
+/** A launcher that records each fire and leaves the given turn state behind. */
+const recordingLauncher = (
+  database: DatabaseSync,
+  turnState: "completed" | "running",
+): Launches => {
+  let launched = 0;
+  return {
+    count: () => launched,
+    launch: () =>
+      Effect.sync(() => insertLaunched(database, ++launched, turnState)),
+  };
+};
+
+/**
+ * A launcher that creates a Session for the fire, then fails the launch. A
+ * repeat for the same fire reuses its Session, as the Node's replayed create
+ * does.
+ */
+const failingLauncher =
+  (reason: "launch_failed" | "saturated") =>
+  (database: DatabaseSync, operations: RoutineDatabaseOperations): Launches => {
+    let attempts = 0;
+    const sessions = new Map<string, string>();
+    return {
+      count: () => attempts,
+      launch: (fire) =>
+        Effect.gen(function* () {
+          attempts += 1;
+          const sessionId =
+            sessions.get(fire.fireId) ??
+            `session_fire_${String(sessions.size + 1)}`;
+          if (!sessions.has(fire.fireId)) insertSession(database, sessionId);
+          sessions.set(fire.fireId, sessionId);
+          yield* operations
+            .attachRoutineFireSession({ fireId: fire.fireId, sessionId })
+            .pipe(Effect.orDie);
+          return yield* Effect.fail(new RoutineLaunchFailure({ reason }));
+        }),
+    };
+  };
+
+/**
+ * A Node whose capacity the test frees: until then every launch fails as
+ * saturated, after `seconds` of Clock time when the test sets them.
+ */
+type Capacity = { free: boolean; seconds?: number };
+
+const gatedLauncher =
+  (capacity: Capacity) =>
+  (database: DatabaseSync): Launches => {
+    let launched = 0;
+    let attempts = 0;
+    return {
+      count: () => attempts,
+      launch: () => {
+        attempts += 1;
+        if (capacity.free)
+          return Effect.sync(() =>
+            insertLaunched(database, ++launched, "completed"),
+          );
+        const refused = Effect.fail(
+          new RoutineLaunchFailure({ reason: "saturated" }),
+        );
+        return capacity.seconds === undefined
+          ? refused
+          : Effect.sleep(Duration.seconds(capacity.seconds)).pipe(
+              Effect.andThen(refused),
+            );
+      },
+    };
+  };
+
+/** The store whose claim takes `delay.seconds` of Clock time, as a writer busy with another write does. */
+const slowClaim =
+  (delay: { seconds: number }) =>
+  (operations: RoutineDatabaseOperations): RoutineDatabaseOperations => ({
+    ...operations,
+    claimDueRoutineFires: (limit) =>
+      delay.seconds === 0
+        ? operations.claimDueRoutineFires(limit)
+        : Effect.sleep(Duration.seconds(delay.seconds)).pipe(
+            Effect.andThen(() => operations.claimDueRoutineFires(limit)),
+          ),
+  });
+
+/** Creates routines until `total` exist, spread evenly across `projects` Projects; `setup` made the first, in Project 1. */
+const createFleet = (
+  database: DatabaseSync,
+  operations: RoutineDatabaseOperations,
+  shape: { readonly projects: number; readonly total: number },
+) =>
+  Effect.forEach(
+    Array.from({ length: shape.total - 1 }),
+    (_, index) => {
+      const projectId = `project_0${String(((index + 1) % shape.projects) + 1)}`;
+      seedSessionTestProject(database, projectId);
+      return createRoutine(
+        operations,
+        { ...DEFAULT_TEMPLATE, projectId },
+        `command_fleet_${String(index)}`,
+      );
+    },
+    { discard: true },
+  );
+
+/** The store with a settlement write that fails `failures` times with `code`, then lands. */
+const flakySettle =
+  (failures: number, code: "storage_conflict" | "storage_failed") =>
+  (operations: RoutineDatabaseOperations): RoutineDatabaseOperations => {
+    let remaining = failures;
+    return {
+      ...operations,
+      settleRoutineFire: (fireId, settlement) =>
+        remaining-- > 0
+          ? Effect.fail(makeNodeRuntimeError(code, "The store is down.", true))
+          : operations.settleRoutineFire(fireId, settlement),
+    };
+  };
+
+type StopMode = "die" | "record";
+
+const setup = (
+  launcher: (
+    database: DatabaseSync,
+    operations: RoutineDatabaseOperations,
+  ) => Launches,
+  stopMode: StopMode = "record",
+  storeOf: (
+    operations: RoutineDatabaseOperations,
+  ) => RoutineDatabaseOperations = (operations) => operations,
+) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(START));
+    const database = makeSessionTestDatabase();
+    const operations = makeRoutineDatabaseOperations(
+      database,
+      yield* Semaphore.make(1),
+    );
+    const launches = launcher(database, operations);
+    const stopped: string[] = [];
+    const targets: FinishedFireSession[] = [];
+    const scheduler = yield* makeRoutineScheduler({
+      launch: launches.launch,
+      stop: (target) =>
+        stopMode === "die"
+          ? Effect.die("The stop crashed.")
+          : Effect.sync(() => {
+              stopped.push(target.sessionId);
+              targets.push(target);
+              database
+                .prepare(
+                  "UPDATE sessions SET state = 'stopped' WHERE session_id = ?",
+                )
+                .run(target.sessionId);
+            }),
+      store: storeOf(operations),
+    });
+    const routine = yield* createRoutine(operations);
+    const loop = yield* Effect.forkChild(scheduler.run);
+    return {
+      database,
+      launches,
+      loop,
+      operations,
+      routine,
+      scheduler,
+      stopped,
+      targets,
+    };
+  });
+
+describe("routine scheduler", () => {
+  it.effect("fires a 15-minute schedule exactly 4 times in an hour", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { database, launches, loop, scheduler } = yield* setup((db) =>
+          recordingLauncher(db, "completed"),
+        );
+        yield* TestClock.adjust("1 hour");
+        yield* scheduler.idle;
+        expect(launches.count()).toBe(4);
+        expect(fires(database).map((fire) => fire.scheduledAt)).toEqual([
+          "2026-10-03T10:15:00.000Z",
+          "2026-10-03T10:30:00.000Z",
+          "2026-10-03T10:45:00.000Z",
+          "2026-10-03T11:00:00.000Z",
+        ]);
+        yield* Fiber.interrupt(loop);
+      }),
+    ),
+  );
+
+  it.effect(
+    "skips a fire while the previous turn is unsettled, then resumes",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, scheduler } = yield* setup((db) =>
+            recordingLauncher(db, "running"),
+          );
+          yield* TestClock.adjust("31 minutes");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          expect(
+            fires(database).map(({ outcome, reason }) => [outcome, reason]),
+          ).toEqual([
+            ["started", ""],
+            ["skipped", "overlap"],
+          ]);
+          completeAllTurns(database);
+          yield* TestClock.adjust("15 minutes");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(2);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect(
+    "gives at most one catch-up for fires missed during an outage",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, operations, scheduler } =
+            yield* setup((db) => recordingLauncher(db, "completed"));
+          yield* Fiber.interrupt(loop);
+          yield* TestClock.adjust("50 minutes");
+          expect(launches.count()).toBe(0);
+          const restarted = yield* Effect.forkChild(scheduler.run);
+          yield* TestClock.adjust("10 seconds");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          expect(fires(database)).toHaveLength(1);
+          expect(
+            yield* operations.executeRoutineRequest(actorId, {
+              method: "routine.list",
+              parameters: { limit: 10 },
+            }),
+          ).toMatchObject({
+            items: [{ nextFireAt: "2026-10-03T11:00:00.000Z" }],
+          });
+          yield* Fiber.interrupt(restarted);
+        }),
+      ),
+  );
+
+  it.effect("fails a fire on a held Project with the typed reason", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { database, launches, loop, scheduler } = yield* setup((db) =>
+          recordingLauncher(db, "completed"),
+        );
+        database.exec(
+          `INSERT INTO holds(hold_id, reason, running, state, revision, created_at, updated_at)
+           VALUES ('hold_${"a".repeat(32)}', 'Freeze', 'keep', 'active', 1, '${START}', '${START}');
+           INSERT INTO hold_targets(hold_id, target_kind, target_id, position)
+           VALUES ('hold_${"a".repeat(32)}', 'project', 'project_01', 0);`,
+        );
+        yield* TestClock.adjust("16 minutes");
+        yield* scheduler.idle;
+        expect(launches.count()).toBe(0);
+        expect(fires(database)).toMatchObject([
+          { outcome: "failed", reason: "held" },
+        ]);
+        yield* Fiber.interrupt(loop);
+      }),
+    ),
+  );
+
+  it.effect("fails a fire on a disabled Connection with the typed reason", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(START));
+        const database = makeSessionTestDatabase();
+        database
+          .prepare(
+            `INSERT INTO connections(connection_id, name, executor, config_root_kind,
+               config_root_path, state, max_concurrent_sessions, revision, created_at, updated_at)
+             VALUES ('connection_1', 'one', 'codex-cli', 'system-default', NULL,
+               'enabled', 2, 1, ?, ?)`,
+          )
+          .run(START, START);
+        const operations = makeRoutineDatabaseOperations(
+          database,
+          yield* Semaphore.make(1),
+        );
+        const launches = recordingLauncher(database, "completed");
+        const scheduler = yield* makeRoutineScheduler({
+          launch: launches.launch,
+          stop: () => Effect.void,
+          store: operations,
+        });
+        yield* createRoutine(operations, { connectionId: "connection_1" });
+        database.exec(
+          "UPDATE connections SET state = 'disabled', revision = 2",
+        );
+        const loop = yield* Effect.forkChild(scheduler.run);
+        yield* TestClock.adjust("16 minutes");
+        yield* scheduler.idle;
+        expect(launches.count()).toBe(0);
+        expect(fires(database)).toMatchObject([
+          { outcome: "failed", reason: "connection_disabled" },
+        ]);
+        yield* Fiber.interrupt(loop);
+      }),
+    ),
+  );
+
+  it.effect("records a launch failure with its typed reason", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { database, loop, scheduler } = yield* setup(() => ({
+          count: () => 0,
+          launch: () =>
+            Effect.fail(
+              new RoutineLaunchFailure({ reason: "workspace_unavailable" }),
+            ),
+        }));
+        yield* TestClock.adjust("16 minutes");
+        yield* scheduler.idle;
+        expect(fires(database)).toMatchObject([
+          { outcome: "failed", reason: "workspace_unavailable" },
+        ]);
+        yield* Fiber.interrupt(loop);
+      }),
+    ),
+  );
+
+  it.effect("keeps firing the other routines when one claim fails", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { database, launches, loop, operations, routine, scheduler } =
+          yield* setup((db) => recordingLauncher(db, "completed"));
+        yield* createRoutine(operations, DEFAULT_TEMPLATE, "command_healthy");
+        database
+          .prepare(
+            `INSERT INTO routine_fires(fire_id, routine_id, scheduled_at, outcome,
+               reason, recorded_at, updated_at)
+             VALUES (?, ?, '2026-10-03T10:15:00.000Z', 'failed', 'held', ?, ?)`,
+          )
+          .run(`fire_${"e".repeat(32)}`, routine.id, START, START);
+        yield* TestClock.adjust("16 minutes");
+        yield* scheduler.idle;
+        expect(launches.count()).toBe(1);
+        expect(fires(database)).toMatchObject([
+          { outcome: "failed", reason: "held" },
+          { outcome: "started", scheduledAt: "2026-10-03T10:15:00.000Z" },
+        ]);
+        yield* Fiber.interrupt(loop);
+      }),
+    ),
+  );
+
+  it.effect(
+    "retries only the settlement when the store is down, and never reruns the launch",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, scheduler } = yield* setup(
+            (db) => recordingLauncher(db, "completed"),
+            "record",
+            flakySettle(6, "storage_failed"),
+          );
+          yield* TestClock.adjust("15 minutes");
+          expect(fires(database)).toMatchObject([{ outcome: "launching" }]);
+          yield* advanceSeconds(31);
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          expect(fires(database)).toMatchObject([
+            { outcome: "started", sessionId: "session_fire_1" },
+          ]);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect("stops retrying a settlement the fire no longer accepts", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { launches, loop, scheduler } = yield* setup(
+          (db) => recordingLauncher(db, "completed"),
+          "record",
+          flakySettle(Infinity, "storage_conflict"),
+        );
+        yield* TestClock.adjust("16 minutes");
+        yield* scheduler.idle;
+        expect(launches.count()).toBe(1);
+        yield* Fiber.interrupt(loop);
+      }),
+    ),
+  );
+
+  it.effect(
+    "holds a saturated fire for the next tick and admits it when capacity frees 5 seconds later",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const capacity: Capacity = { free: false };
+          const { database, launches, loop, scheduler } = yield* setup(
+            gatedLauncher(capacity),
+          );
+          yield* TestClock.adjust("15 minutes");
+          expect(fires(database)).toMatchObject([
+            { outcome: "launching", scheduledAt: "2026-10-03T10:15:00.000Z" },
+          ]);
+          capacity.free = true;
+          yield* advanceSeconds(5);
+          yield* scheduler.idle;
+          expect(fires(database)).toMatchObject([
+            { outcome: "started", scheduledAt: "2026-10-03T10:15:00.000Z" },
+          ]);
+          expect(launches.count()).toBe(2);
+          expect(settledAt(database)).toEqual(["2026-10-03T10:15:05.000Z"]);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect(
+    "spends one 32-attempt budget a tick on pending retries and fresh claims together, and drops no deferred routine",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const capacity: Capacity = { free: false };
+          const { database, launches, loop, operations, scheduler } =
+            yield* setup(gatedLauncher(capacity));
+          yield* createFleet(database, operations, { projects: 2, total: 40 });
+          yield* TestClock.adjust("15 minutes");
+          yield* advanceSeconds(1);
+          expect(launches.count()).toBe(32);
+          const perTick = yield* attemptsPerTick(launches, 3);
+          expect(perTick).toEqual([32, 32, 32]);
+          capacity.free = true;
+          yield* advanceSeconds(15);
+          yield* scheduler.idle;
+          expect(
+            fires(database).filter(({ outcome }) => outcome === "started"),
+          ).toHaveLength(40);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect(
+    "starts every fresh claim within ceil(due / 32) ticks while pending fires fill the queue",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const capacity: Capacity = { free: false };
+          const { database, launches, loop, operations, scheduler } =
+            yield* setup(gatedLauncher(capacity));
+          yield* createFleet(database, operations, { projects: 4, total: 80 });
+          yield* TestClock.adjust("15 minutes");
+          expect(fires(database)).toHaveLength(32);
+          yield* advanceSeconds(11);
+          expect(fires(database)).toHaveLength(80);
+          expect(launches.count()).toBe(96);
+          capacity.free = true;
+          yield* advanceSeconds(15);
+          yield* scheduler.idle;
+          expect(
+            fires(database).filter(({ outcome }) => outcome === "started"),
+          ).toHaveLength(80);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect(
+    "fails a fire the full Node never admits once its 10-minute wait ends, with the typed reason",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, scheduler } = yield* setup(
+            failingLauncher("saturated"),
+          );
+          yield* TestClock.adjust("1495 seconds");
+          expect(fires(database)).toMatchObject([{ outcome: "launching" }]);
+          yield* advanceSeconds(6);
+          yield* scheduler.idle;
+          expect(fires(database)).toMatchObject([
+            { outcome: "failed", reason: "saturated" },
+          ]);
+          expect(launches.count()).toBe(120);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect(
+    "fails each pending fire by its own 10-minute deadline when 40 fires wait and every attempt takes 6 seconds",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const capacity: Capacity = { free: false, seconds: 6 };
+          const { database, loop, operations } = yield* setup(
+            gatedLauncher(capacity),
+          );
+          yield* createFleet(database, operations, { projects: 2, total: 40 });
+          yield* TestClock.adjust("15 minutes");
+          yield* advanceSeconds(9 * 60 + 59);
+          expect(fires(database)).toHaveLength(40);
+          expect(
+            fires(database).filter(({ outcome }) => outcome === "failed"),
+          ).toHaveLength(0);
+          yield* advanceSeconds(12);
+          expect(
+            fires(database).filter(
+              ({ outcome, reason }) =>
+                outcome === "failed" && reason === "saturated",
+            ),
+          ).toHaveLength(40);
+          expect(
+            settledAt(database).every(
+              (at) =>
+                at >= "2026-10-03T10:25:00.000Z" &&
+                at <= "2026-10-03T10:25:10.000Z",
+            ),
+          ).toBe(true);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    "never retries a fire whose deadline passed while the claim waited, even when capacity frees",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const capacity: Capacity = { free: false };
+          const delay = { seconds: 0 };
+          const { database, loop } = yield* setup(
+            gatedLauncher(capacity),
+            "record",
+            slowClaim(delay),
+          );
+          yield* TestClock.adjust("15 minutes");
+          yield* advanceSeconds(594);
+          capacity.seconds = 6;
+          yield* advanceSeconds(1);
+          capacity.free = true;
+          delay.seconds = 3;
+          yield* advanceSeconds(10);
+          expect(fires(database)).toMatchObject([
+            { outcome: "failed", reason: "saturated" },
+          ]);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect("stops future fires within one tick of a disable", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { database, launches, loop, operations, routine, scheduler } =
+          yield* setup((db) => recordingLauncher(db, "completed"));
+        yield* TestClock.adjust("16 minutes");
+        yield* scheduler.idle;
+        expect(launches.count()).toBe(1);
+        yield* disableRoutine(operations, routine);
+        yield* TestClock.adjust("2 hours");
+        yield* scheduler.idle;
+        expect(launches.count()).toBe(1);
+        expect(fires(database)).toHaveLength(1);
+        yield* Fiber.interrupt(loop);
+      }),
+    ),
+  );
+
+  it.effect(
+    "marks a fire left launching by a crash as outcome unknown at start",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, scheduler } = yield* setup((db) =>
+            recordingLauncher(db, "completed"),
+          );
+          yield* Fiber.interrupt(loop);
+          database.exec(
+            `INSERT INTO routine_fires(fire_id, routine_id, scheduled_at, outcome, recorded_at, updated_at)
+           SELECT 'fire_${"c".repeat(32)}', routine_id, '${START}', 'launching', '${START}', '${START}'
+           FROM routines`,
+          );
+          const restarted = yield* Effect.forkChild(scheduler.run);
+          yield* TestClock.adjust("1 second");
+          expect(fires(database)).toMatchObject([
+            { outcome: "failed", reason: "outcome_unknown" },
+          ]);
+          expect(launches.count()).toBe(0);
+          yield* Fiber.interrupt(restarted);
+        }),
+      ),
+  );
+
+  it.effect(
+    "recovers the first turn its own scheduler sent to the fire's Session, and stops that Session once the turn settles",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, loop, routine, scheduler, stopped } = yield* setup(
+            (db) => recordingLauncher(db, "completed"),
+          );
+          yield* Fiber.interrupt(loop);
+          insertSession(database, "session_sent");
+          leaveLaunching(database, "session_sent");
+          sendCrashedFireTurn(database, {
+            actorId: schedulerActor(routine.id),
+            sessionId: "session_sent",
+          });
+          const restarted = yield* Effect.forkChild(scheduler.run);
+          yield* TestClock.adjust("1 second");
+          yield* scheduler.idle;
+          expect(
+            database
+              .prepare(
+                "SELECT outcome, session_id AS sessionId, turn_id AS turnId FROM routine_fires",
+              )
+              .all(),
+          ).toMatchObject([
+            {
+              outcome: "started",
+              sessionId: "session_sent",
+              turnId: "turn_session_sent",
+            },
+          ]);
+          expect(stopped).toEqual([]);
+          completeAllTurns(database);
+          yield* TestClock.adjust("10 seconds");
+          yield* scheduler.idle;
+          expect(stopped).toEqual(["session_sent"]);
+          yield* Fiber.interrupt(restarted);
+        }),
+      ),
+  );
+
+  /**
+   * A turn that shares the fire's command id but is not the fire's own send
+   * leaves the fire unknown, and the Session that turn lives in is never
+   * stopped as automation.
+   */
+  const staysUnknown = (
+    name: string,
+    arrange: (database: DatabaseSync, routineId: string) => string,
+  ): void => {
+    it.effect(name, () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, loop, routine, scheduler, stopped } = yield* setup(
+            (db) => recordingLauncher(db, "completed"),
+          );
+          yield* Fiber.interrupt(loop);
+          insertSession(database, "session_person");
+          const attached = arrange(database, routine.id);
+          const restarted = yield* Effect.forkChild(scheduler.run);
+          yield* TestClock.adjust("1 second");
+          yield* scheduler.idle;
+          completeAllTurns(database);
+          yield* TestClock.adjust("10 seconds");
+          yield* scheduler.idle;
+          expect(
+            database
+              .prepare(
+                `SELECT outcome, reason, COALESCE(session_id, '') AS sessionId,
+                   COALESCE(turn_id, '') AS turnId FROM routine_fires`,
+              )
+              .all(),
+          ).toMatchObject([
+            {
+              outcome: "failed",
+              reason: "outcome_unknown",
+              sessionId: attached,
+              turnId: "",
+            },
+          ]);
+          expect(stopped).not.toContain("session_person");
+          yield* Fiber.interrupt(restarted);
+        }),
+      ),
+    );
+  };
+
+  staysUnknown(
+    "leaves a fire unknown when a person sent its command id to another Session",
+    (database) => {
+      insertSession(database, "session_fire");
+      leaveLaunching(database, "session_fire");
+      sendCrashedFireTurn(database, {
+        actorId: "actor_local_user",
+        sessionId: "session_person",
+      });
+      return "session_fire";
+    },
+  );
+
+  staysUnknown(
+    "leaves a fire unknown when a person sent its command id to the fire's own Session",
+    (database) => {
+      leaveLaunching(database, "session_person");
+      sendCrashedFireTurn(database, {
+        actorId: "actor_local_user",
+        sessionId: "session_person",
+      });
+      return "session_person";
+    },
+  );
+
+  staysUnknown(
+    "leaves a fire unknown when the scheduler's turn went to a Session the fire never attached",
+    (database, routineId) => {
+      insertSession(database, "session_fire");
+      leaveLaunching(database, "session_fire");
+      sendCrashedFireTurn(database, {
+        actorId: schedulerActor(routineId),
+        sessionId: "session_person",
+      });
+      return "session_fire";
+    },
+  );
+
+  staysUnknown(
+    "leaves a fire unknown when it never attached a Session",
+    (database, routineId) => {
+      leaveLaunching(database);
+      sendCrashedFireTurn(database, {
+        actorId: schedulerActor(routineId),
+        sessionId: "session_person",
+      });
+      return "";
+    },
+  );
+
+  staysUnknown(
+    "leaves a fire unknown when another routine's scheduler sent the turn",
+    (database) => {
+      leaveLaunching(database, "session_person");
+      sendCrashedFireTurn(database, {
+        actorId: schedulerActor(`routine_${"z".repeat(32)}`),
+        sessionId: "session_person",
+      });
+      return "session_person";
+    },
+  );
+
+  staysUnknown(
+    "leaves a fire unknown when its command id belongs to another method",
+    (database, routineId) => {
+      leaveLaunching(database, "session_person");
+      sendCrashedFireTurn(database, {
+        actorId: schedulerActor(routineId),
+        method: "session.start",
+        sessionId: "session_person",
+      });
+      return "session_person";
+    },
+  );
+
+  it.effect(
+    "stops the Session once its first turn settles, and not before",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, loop, scheduler, stopped } = yield* setup((db) =>
+            recordingLauncher(db, "running"),
+          );
+          yield* TestClock.adjust("16 minutes");
+          yield* scheduler.idle;
+          expect(stopped).toEqual([]);
+          completeAllTurns(database);
+          yield* TestClock.adjust("10 seconds");
+          yield* scheduler.idle;
+          expect(stopped).toEqual(["session_fire_1"]);
+          yield* TestClock.adjust("10 seconds");
+          yield* scheduler.idle;
+          expect(stopped).toEqual(["session_fire_1"]);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect("hands the stop the Session revision the query read", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { database, loop, scheduler, targets } = yield* setup((db) =>
+          recordingLauncher(db, "running"),
+        );
+        yield* TestClock.adjust("16 minutes");
+        yield* scheduler.idle;
+        completeAllTurns(database);
+        database.exec("UPDATE sessions SET revision = 7");
+        yield* TestClock.adjust("10 seconds");
+        yield* scheduler.idle;
+        expect(targets).toMatchObject([
+          { revision: "7", sessionId: "session_fire_1" },
+        ]);
+        yield* Fiber.interrupt(loop);
+      }),
+    ),
+  );
+
+  it.effect("leaves a Session alone once anyone else has sent it a turn", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { database, loop, scheduler, stopped } = yield* setup((db) =>
+          recordingLauncher(db, "running"),
+        );
+        yield* TestClock.adjust("16 minutes");
+        yield* scheduler.idle;
+        completeAllTurns(database);
+        insertTurn(database, {
+          sessionId: "session_fire_1",
+          state: "completed",
+          turnId: "turn_person_1",
+        });
+        yield* TestClock.adjust("30 seconds");
+        yield* scheduler.idle;
+        expect(stopped).toEqual([]);
+        yield* Fiber.interrupt(loop);
+      }),
+    ),
+  );
+
+  it.effect("stops the Session a failed fire created", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { database, loop, scheduler, stopped } = yield* setup(
+          failingLauncher("launch_failed"),
+        );
+        yield* TestClock.adjust("16 minutes");
+        yield* scheduler.idle;
+        yield* TestClock.adjust("10 seconds");
+        yield* scheduler.idle;
+        expect(fires(database)).toMatchObject([
+          {
+            outcome: "failed",
+            reason: "launch_failed",
+            sessionId: "session_fire_1",
+          },
+        ]);
+        expect(stopped).toEqual(["session_fire_1"]);
+        yield* Fiber.interrupt(loop);
+      }),
+    ),
+  );
+
+  it.effect(
+    "records a saturated failure with its Session and leaves no fire launching",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, loop, scheduler } = yield* setup(
+            failingLauncher("saturated"),
+          );
+          yield* TestClock.adjust("41 minutes");
+          yield* scheduler.idle;
+          expect(
+            fires(database).map(({ outcome, reason, sessionId }) => [
+              outcome,
+              reason,
+              sessionId,
+            ]),
+          ).toEqual([
+            ["failed", "saturated", "session_fire_1"],
+            ["failed", "saturated", "session_fire_2"],
+          ]);
+          yield* Fiber.interrupt(loop);
+        }),
+      ),
+  );
+
+  it.effect("keeps firing when a stop crashes", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { database, launches, loop, scheduler } = yield* setup(
+          (db) => recordingLauncher(db, "completed"),
+          "die",
+        );
+        yield* TestClock.adjust("16 minutes");
+        yield* scheduler.idle;
+        yield* TestClock.adjust("15 minutes");
+        yield* scheduler.idle;
+        expect(launches.count()).toBe(2);
+        expect(fires(database)).toHaveLength(2);
+        yield* Fiber.interrupt(loop);
+      }),
+    ),
+  );
+});

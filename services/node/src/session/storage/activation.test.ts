@@ -161,6 +161,48 @@ describe("session runtime activation", () => {
     ]);
   });
 
+  it("refuses a start past the active Session capacity as saturated and records nothing", () => {
+    const create = (index: number): string => {
+      const parameters = {
+        commandId: `command_capacity_create_${String(index)}`,
+        expectedRevision: "0",
+        workspaceId: "workspace_01",
+      } as const;
+      return createSession(
+        database,
+        {
+          actorId,
+          parameters,
+          requestDigest: sessionCreateRequestDigest(parameters),
+        },
+        sessionTestRecordedAt,
+      ).session.id;
+    };
+    const start = (id: string, index: number) => {
+      const parameters = {
+        commandId: `command_capacity_start_${String(index)}`,
+        expectedRevision: "1",
+        sessionId: id,
+      } as const;
+      return startSession(
+        database,
+        {
+          actorId,
+          parameters,
+          requestDigest: sessionStartRequestDigest(parameters),
+        },
+        sessionTestRecordedAt,
+      );
+    };
+    const ids = Array.from({ length: 9 }, (_, index) => create(index));
+    ids.slice(0, 8).forEach((id, index) => start(id, index));
+    const [ninth] = ids.slice(8);
+    if (ninth === undefined) throw new Error("No ninth Session.");
+    const before = sessionWriteSnapshot(database, ninth);
+    expectSaturated(() => start(ninth, 8));
+    expect(sessionWriteSnapshot(database, ninth)).toEqual(before);
+  });
+
   it("preserves the Pi RPC profile through activation and durable binding", () => {
     const createParameters = {
       commandId: "command_session_create_pi_rpc",

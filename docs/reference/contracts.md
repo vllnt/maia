@@ -646,6 +646,82 @@ feature (`packages/protocol/src/team-workspace`), specified in
   altered name or preview ID fails with `bootstrap_binding_mismatch`. The
   mapping from the profile bearer to the created owner is **Planned**.
 
+### Scheduled Session operations
+
+**Source candidate** (S30). Eight release-disabled operations
+(`releaseQualified: false`) in the `routine` feature
+(`packages/protocol/src/routine`); the Node store is migration 64. Decision:
+[D-142](../decisions.md#d-142).
+
+| Operation                 | Risk          | Confirmation              | Receipt  | SDK method              | Exposure         |
+| ------------------------- | ------------- | ------------------------- | -------- | ----------------------- | ---------------- |
+| `routine.list`            | read          | none                      | none     | `listRoutines`          | CLI, coordinator |
+| `routine.show`            | read          | none                      | none     | `showRoutine`           | CLI, coordinator |
+| `routine.create.preview`  | reversible    | none                      | none     | `previewRoutineCreate`  | CLI              |
+| `routine.create.confirm`  | consequential | `trusted-client-required` | required | `confirmRoutineCreate`  | CLI              |
+| `routine.pause`           | reversible    | none                      | required | `pauseRoutine`          | CLI              |
+| `routine.resume`          | reversible    | none                      | required | `resumeRoutine`         | CLI              |
+| `routine.disable.preview` | reversible    | none                      | none     | `previewRoutineDisable` | CLI              |
+| `routine.disable.confirm` | consequential | `trusted-client-required` | required | `confirmRoutineDisable` | CLI              |
+
+- A routine is `routine_` plus 32 hex characters, derived from the actor and the
+  create `commandId`, so a retried create names the same routine. States are
+  `active`, `paused` and `disabled`; `nextFireAt` is present exactly while the
+  routine is `active`. The template names a Project and a prompt, plus an
+  `executor` or a `connectionId`, and a `model` only with a `connectionId`.
+- The preview returns `routineId`, up to 3 `nextFires`, `inputDigest`, a one-time
+  `proof` and a 2-minute expiry. The digest binds the actor, command ID, routine
+  ID, name, `paused`, schedule and template; the Node keeps only a hash of the
+  proof and deletes it on confirmation. Create without a valid preview fails and
+  mutates nothing.
+- Confirmation checks the proof, digest, actor and expiry, then inserts the
+  routine at revision `1` in one transaction with its receipt (target type
+  `routine`). The optional create input `paused: true` inserts it `paused`
+  with no `nextFireAt`; a `resume` then schedules the first fire, so a routine
+  never fires before someone releases it. `pause`, `resume` and
+  `disable.confirm` compare-and-set `expectedRevision` and record a receipt at
+  the new revision. `resume` sets `nextFireAt` to the first slot after the
+  resume time, so it never replays a slot missed while the routine was paused.
+- `disable` is final, so it previews first. `routine.disable.preview` binds the
+  actor, command ID, routine ID and `expectedRevision`, names the routine, and
+  returns `inputDigest`, a one-time `proof` and a 2-minute expiry. Only
+  `routine.disable.confirm` with that proof, digest, command ID and revision
+  disables the routine; a replay with other values fails with
+  `storage_conflict`. A preview of a routine that is `disabled` or at another
+  revision fails the same way and issues no proof.
+- The closed error set of a refused create is `routine_schedule_invalid`,
+  `routine_interval_too_short` (consecutive fires under 15 minutes apart) and
+  `routine_limit_reached` (20 active or paused routines in the Project). A
+  stale or expired preview and a stale `expectedRevision` fail with
+  `storage_conflict`; an unknown routine fails with `resource_not_found`.
+- Each due slot records one `routine_fires` row, the evidence of what happened:
+  `launching`, then `started` with the Session and first turn, or `failed` with
+  reason `connection_disabled`, `held`, `launch_failed`, `outcome_unknown`,
+  `saturated` or `workspace_unavailable`, or `skipped` with reason `overlap`.
+  `routine.show` returns the newest 20, and each started fire carries the first
+  turn's current state and, when that turn failed, `failureReason` and the
+  runtime's `failure` (code and message) as `turn.show` carries them. The claim
+  of a slot and the advance of `nextFireAt` commit in one transaction, so a slot
+  fires at most once.
+- A full Node refuses `session.start` with the retryable `saturated` error, the
+  code runtime admission uses. The fire stays `launching` as a pending
+  admission and retries each tick until its deadline, 10 minutes after the
+  claim on the Effect clock, then records reason `saturated`. A tick makes at
+  most 32 launch attempts: fresh claims first, so a due routine starts within
+  ceil(due / 32) ticks, and pending retries with the rest. After a crash, a `launching` fire resumes as
+  `started` only from a `turn.send` receipt by its routine's scheduler actor on
+  the Session the fire attached; any other fire records `outcome_unknown`.
+  Each scheduler tick stops the live Session of a settled fire
+  whose turns are all its own and finished, through `session.stop` at the
+  revision the eligibility query read.
+- The scheduler acts as the Node's automation (an actor kind with no
+  credential, one ID per purpose). Its receipts name
+  `actor_node-automation_routine-scheduler_<routineId>`, never
+  `actor_local_user`. It may `workspace.list` and `session.create` in its
+  fire's Project, creating with only a Workspace, `executor` or `connectionId`,
+  and `model`; then `session.show`, `session.start`, `session.stop` and
+  `turn.send` on its fire's own Session. Anything else fails `role_denied`.
+
 ### Agent definition operations
 
 **Source candidate.** Four release-disabled operations

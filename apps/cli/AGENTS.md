@@ -27,9 +27,12 @@ the [CLI README](./README.md) and the
   scope-first, noun then verb, with no aliases for retired paths. Human `help`
   is a section index; JSON `help` describes the whole tree without typed
   arguments, which each command's `--help --json` adds. Do not add `--agent`, `--fields` or `--include`.
-- The release entry is a standalone tree-shaken executable with a 360 KiB hard
-  ceiling, external map, metafile, notices, and digest-bound SBOM. Preserve its
-  copied-artifact proof and measure both executable and package/install growth.
+- The release entry is a standalone tree-shaken executable under the hard
+  ceiling `STANDALONE_CEILING_BYTES` in `src/bin/maia.test.ts`, with an
+  external map, metafile, notices, and digest-bound SBOM. Each raise names its
+  decision in the [decision log](../../docs/decisions.md) (the latest: D-148,
+  D-142). Preserve its copied-artifact proof and measure both executable and
+  package/install growth.
 - Use Effect v4 for non-trivial command execution, cancellation, resources,
   timeouts, and typed operational failures. Keep parsing and formatting pure.
   Add XState only when the CLI owns a real interactive lifecycle with multiple

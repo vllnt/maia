@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
-import { executeTurnRequest } from "./requests.js";
+import { executeTurnRequest, sendTurnRequest } from "./requests.js";
 
 const unexpectedInterrupt = () =>
   Effect.fail(
@@ -148,6 +148,36 @@ describe("turn request application", () => {
         ),
       ),
     ).resolves.toBe(result);
+  });
+
+  it("sends and replays a turn as the principal that asks", async () => {
+    const actors: string[] = [];
+    await Effect.runPromise(
+      sendTurnRequest(
+        {
+          database: makeDatabase({
+            findCommand: (input) =>
+              Effect.sync(() => {
+                actors.push(input.actorId);
+              }).pipe(Effect.andThen(noPersistedCommand(input))),
+            sendTurn: (input) =>
+              Effect.sync(() => {
+                actors.push(input.actorId);
+                return result;
+              }),
+          }),
+          pi: {
+            interruptRunningTurn: unexpectedInterrupt,
+            wakeSession: () => Effect.void,
+          },
+        },
+        sendRequest,
+        "actor_routine_1",
+      ),
+    );
+
+    // The replay lookup, the lookup inside persistence, then the commit.
+    expect(actors).toEqual(Array.from({ length: 3 }).fill("actor_routine_1"));
   });
 
   it("denies a new legacy Codex turn before persistence", async () => {

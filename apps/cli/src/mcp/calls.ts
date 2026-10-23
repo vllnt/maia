@@ -28,6 +28,8 @@ import {
   projectListParametersSchema,
   projectShowParametersSchema,
   receiptGetParametersSchema,
+  routineListParametersSchema,
+  routineShowParametersSchema,
   runLedgerCreateParametersSchema,
   runLedgerListParametersSchema,
   runLedgerTaskDispatchParametersSchema,
@@ -264,6 +266,18 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     "receipt.get",
     validated(receiptGetParametersSchema, (client, parameters, options) =>
       client.getReceipt(parameters, options),
+    ),
+  ],
+  [
+    "routine.list",
+    validated(routineListParametersSchema, (client, parameters, options) =>
+      client.listRoutines(parameters, options),
+    ),
+  ],
+  [
+    "routine.show",
+    validated(routineShowParametersSchema, (client, parameters, options) =>
+      client.showRoutine(parameters, options),
     ),
   ],
   [

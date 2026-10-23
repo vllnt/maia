@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type {
+  RoutineDisablePreviewResult,
+  RoutineListResult,
+  RoutinePauseResult,
+  RoutineResumeResult,
+  RoutineShowResult,
+} from "@maiaos/sdk";
+
+import { formatRoutineResult, isRoutineResult } from "./format.js";
+
+const at = "2026-10-01T00:00:00.000Z";
+const routineId = `routine_${"a".repeat(32)}`;
+const routine: RoutineListResult["items"][number] = {
+  confirmedBy: "actor_local_user",
+  createdAt: at,
+  id: routineId,
+  name: "Triage\u0007queue",
+  nextFireAt: "2026-10-01T00:15:00.000Z",
+  revision: "1",
+  schedule: { expression: "*/15 * * * *", timezone: "UTC" },
+  schemaVersion: "maia.routine/v1",
+  state: "active",
+  template: {
+    executor: "claude-code",
+    projectId: "project_01",
+    prompt: "Triage the queue.",
+  },
+  updatedAt: at,
+};
+
+void test("routine list text blanks control bytes and points at the next page", () => {
+  const result: RoutineListResult = {
+    items: [routine],
+    method: "routine.list",
+    nextCursor: "cursor_2",
+  };
+  const output = { command: result.method, result };
+  assert.equal(isRoutineResult(output), true);
+  assert.equal(isRoutineResult({ command: "hold.list" }), false);
+  assert.equal(
+    formatRoutineResult(output),
+    `ROUTINE${" ".repeat(35)}STATE   NEXT FIRE${" ".repeat(17)}SCHEDULE          NAME\n${routineId}  active  2026-10-01T00:15:00.000Z  */15 * * * * UTC  Triage�queue\nnext: --after cursor_2\n`,
+  );
+});
+
+void test("routine list text says so when there is none", () => {
+  const result: RoutineListResult = { items: [], method: "routine.list" };
+  assert.equal(
+    formatRoutineResult({ command: result.method, result }),
+    "No routines.\n",
+  );
+});
+
+void test("routine show text lists each fire with its outcome, reason and Session", () => {
+  const result: RoutineShowResult = {
+    fires: [
+      {
+        id: `fire_${"c".repeat(32)}`,
+        outcome: "failed",
+        reason: "held",
+        recordedAt: at,
+        routineId,
+        scheduledAt: "2026-10-01T00:15:00.000Z",
+      },
+      {
+        id: `fire_${"d".repeat(32)}`,
+        missed: 2,
+        outcome: "started",
+        recordedAt: at,
+        routineId,
+        scheduledAt: "2026-10-01T00:00:00.000Z",
+        sessionId: "session_01",
+        turnId: "turn_01",
+        turnState: "completed",
+      },
+      {
+        failure: {
+          code: "provider_unavailable",
+          message: "The vendor\u0007refused.",
+        },
+        failureReason: "runtime_failed",
+        id: `fire_${"e".repeat(32)}`,
+        outcome: "started",
+        recordedAt: at,
+        routineId,
+        scheduledAt: "2026-09-30T23:45:00.000Z",
+        sessionId: "session_02",
+        turnId: "turn_02",
+        turnState: "failed",
+      },
+    ],
+    method: "routine.show",
+    routine,
+  };
+  const text = formatRoutineResult({ command: result.method, result });
+  assert.match(text, /^\S+\tactive\trevision=1\tTriage�queue\n/u);
+  assert.match(text, /\nschedule\t\*\/15 \* \* \* \* UTC\n/u);
+  assert.match(text, /2026-10-01T00:15:00.000Z +failed +held +- +- +0 +-\n/u);
+  assert.match(
+    text,
+    /2026-10-01T00:00:00.000Z +started +- +session_01 +completed +2 +-\n/u,
+  );
+  assert.match(
+    text,
+    /2026-09-30T23:45:00.000Z +started +- +session_02 +failed +0 +runtime_failed \(provider_unavailable\): The vendor�refused\.\n/u,
+  );
+});
+
+void test("routine resume text ends with the next fire and pause with none", () => {
+  const receipt = {
+    actorId: "actor_local_user",
+    aggregateRevision: "2",
+    commandId: "command_01",
+    createdAt: at,
+    eventCursor: "4",
+    method: "routine.resume",
+    receiptId: "receipt_01",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: routineId, type: "routine" },
+    updatedAt: at,
+  } as const;
+  const resumed: RoutineResumeResult = {
+    delivery: "new",
+    method: "routine.resume",
+    receipt,
+    routine: { ...routine, revision: "2" },
+  };
+  assert.equal(
+    formatRoutineResult({ command: resumed.method, result: resumed }),
+    `${routineId}\tactive\t2\treceipt_01\tnew\t2026-10-01T00:15:00.000Z\n`,
+  );
+  const { nextFireAt: _nextFireAt, ...held } = routine;
+  const paused: RoutinePauseResult = {
+    delivery: "new",
+    method: "routine.pause",
+    receipt: { ...receipt, method: "routine.pause" },
+    routine: { ...held, revision: "3", state: "paused" },
+  };
+  assert.equal(
+    formatRoutineResult({ command: paused.method, result: paused }),
+    `${routineId}\tpaused\t3\treceipt_01\tnew\t-\n`,
+  );
+});
+
+void test("routine show text says so when nothing fired", () => {
+  const result: RoutineShowResult = {
+    fires: [],
+    method: "routine.show",
+    routine,
+  };
+  assert.match(
+    formatRoutineResult({ command: result.method, result }),
+    /\nNo fires yet\.\n$/u,
+  );
+});
+
+void test("routine disable preview text names the routine and its expiry, and blanks control bytes in the name", () => {
+  const result: RoutineDisablePreviewResult = {
+    actorId: "actor_local_user",
+    commandId: "command_disable",
+    expectedRevision: "1",
+    expiresAt: "2026-10-01T00:00:30.000Z",
+    inputDigest: `sha256:${"b".repeat(64)}`,
+    issuedAt: at,
+    method: "routine.disable.preview",
+    name: routine.name,
+    proof: "p".repeat(43),
+    routineId,
+  };
+  const text = formatRoutineResult({ command: result.method, result });
+  assert.equal(text, `${routineId}\t2026-10-01T00:00:30.000Z\tTriage�queue\n`);
+  assert.equal(text.includes(result.proof), false);
+});

@@ -42,6 +42,7 @@ import {
   executeRemoteNodeRequest,
   type RemoteNodeRequest,
 } from "../remote/registry/index.js";
+import { executeRoutineRequest } from "../routine/index.js";
 import { executeRunLedgerRequest } from "../run-ledger/index.js";
 import {
   makeNodeRuntimeError,
@@ -152,20 +153,18 @@ export const executeSessionControlRequest = Effect.fn(
   );
 });
 
+export const turnRequestServices = (services: ControlServices) => ({
+  database: services.database,
+  ...(services.executors === undefined
+    ? {}
+    : { executors: services.executors }),
+  ...(services.pi === undefined ? {} : { pi: services.pi }),
+});
+
 const executeTurnControlRequest = (
   services: ControlServices,
   request: FeatureControlRequest<"turn">,
-) =>
-  executeTurnRequest(
-    {
-      database: services.database,
-      ...(services.executors === undefined
-        ? {}
-        : { executors: services.executors }),
-      ...(services.pi === undefined ? {} : { pi: services.pi }),
-    },
-    request,
-  );
+) => executeTurnRequest(turnRequestServices(services), request);
 
 const voiceRequestServices = ({
   database,
@@ -346,6 +345,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   reference: (services, request) =>
     executeReferenceRequest(services.database.references, request),
   remoteNode: executeRemoteNodeControlRequest,
+  routine: (services, request) =>
+    executeRoutineRequest(services.database, request),
   run: (services, request) =>
     executeOrchestrationRequest(services.database, request),
   runLedger: (services, request, context) =>

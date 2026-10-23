@@ -911,6 +911,71 @@ Emergency holds (S20) on exact Projects and accounts.
   and deferred targets (Node, capability, peer):
   [operations](../operations.md#emergency-holds-implemented-today-source-candidate).
 
+#### Scheduled Sessions
+
+Routines (S30): a cron expression and an IANA time zone fire one Session from
+a stored template and send its first turn
+([decision](../decisions.md#d-142), [contracts](./contracts.md#scheduled-session-operations)).
+
+```text
+… routine create (--input-stdin --dry-run | --confirm-stdin)
+… routine list [--project <project-id>] [--state <active|paused|disabled>] [--limit <1..100>] [--after <cursor>]
+… routine show <routine-id>
+… routine pause <routine-id> --expected-revision <revision> [--command-id <id>]
+… routine resume <routine-id> --expected-revision <revision> [--command-id <id>]
+… routine disable <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin]
+```
+
+- `routine create` is two-phase over `routine.create.preview` and
+  `routine.create.confirm`, human-only like `hold place`: the request arrives on
+  stdin, so it never prompts. `--input-stdin --dry-run` previews and
+  `--confirm-stdin` confirms that preview piped back. Without either flag the
+  command exits 64 and names them. A preview expires after 2 minutes.
+- `routine create --input-stdin` takes strict JSON
+  `{ commandId, name, paused?, schedule: { expression, timezone }, template: { projectId, prompt, executor?, connectionId?, model? } }`
+  (8 KiB). `expression` has five POSIX cron fields. `template` names an
+  `executor` or a `connectionId`; `model` needs a `connectionId`. With
+  `"paused": true` the routine starts `paused` with no next fire, so it fires
+  after a `routine resume` and not before; the preview binds the choice and
+  `--confirm-stdin` must repeat it. A paused routine counts toward the Project's
+  limit of 20. The preview
+  returns the routine ID, the next 3 fire times, `inputDigest`, `proof` and the
+  expiry. The Node refuses with `routine_schedule_invalid`,
+  `routine_interval_too_short` (a gap under 15 minutes) or
+  `routine_limit_reached` (20 active or paused routines in the Project); each
+  exits 70 and changes nothing.
+- `routine pause`, `resume` and `disable` are compare-and-set on
+  `--expected-revision` and record a receipt. Pause stops fires; resume
+  continues from the next slot after now and never replays slots paused over,
+  so resuming a batch of routines fires none of them at once. The last column of
+  each result is the next fire (`-` while the routine does not fire).
+- `routine disable` is final, so it is two-phase over `routine.disable.preview`
+  and `routine.disable.confirm`, like `project guard set`. The Node previews the
+  routine; a person at a terminal reads its name and revision and confirms, or
+  `--dry-run` previews and `--confirm-stdin` confirms that preview piped back
+  (with `--json`). Without a flag and without a terminal the command exits 64
+  and names the flags. A preview expires after 2 minutes. Create a new routine to
+  schedule again.
+- `routine list` and `routine show` also reach coordinators as the MCP tools
+  `routine_list` and `routine_show`; every change is human-only.
+- `routine show` lists the newest 20 fires, newest first: scheduled time,
+  outcome (`started`, `skipped`, `failed`, or `launching` while the Session is
+  created), typed reason, Session, first-turn state, `missed` slots folded
+  into a catch-up and, when the first turn failed, its cause: the failure reason
+  (for example `runtime_failed`) with the runtime's code and message when it
+  gave them. A fire skipped while the previous first turn is unsettled has
+  reason `overlap`. A failed fire has reason `held`, `connection_disabled`,
+  `saturated` (the Node has no free active Session slot), `workspace_unavailable`,
+  `launch_failed` or `outcome_unknown`; the next tick is the retry. `session show`
+  on the fire's Session says why a launch failed.
+- Fires run on the Node's clock, checked every 5 seconds. Slots missed while the
+  Node was down run once at start. The Session starts through the same path as
+  `session create`, `session start` and `session turn send`, so holds, guards
+  and Connection state apply. A Node allows 8 active Sessions, so each tick
+  stops the Session of a settled fire, whatever its outcome, once its turns are
+  finished. The Session keeps its history and diff, and `session resume` wakes
+  it. A Session a person has sent another turn stays running.
+
 #### Agent definitions
 
 Versioned Agent definitions of a Project (S49, D-120).
@@ -1315,13 +1380,11 @@ maia node restore apply <restore-preview-id> --confirmation-token-stdin --comman
 
 ### Routines, Execution Nodes and A2A
 
-R8 Routines (bounded schedules first):
+R8 Routines. S30 ships the schedule commands
+([Scheduled Sessions](#scheduled-sessions)); the rest stays **Planned** with S50:
 
 ```text
-maia routine list [--project <project-id>] [--limit <1..100>] [--after <cursor>]
-maia routine show <routine-ref> [--project <project-id>]
 maia routine validate <routine-ref-or-path> [--project <project-id>]
-maia routine enable|disable <routine-ref> --project <project-id> --expected-revision <n> [--command-id <id>]
 maia routine trigger <routine-ref> --project <project-id> --expected-revision <n> [--command-id <id>]
 maia routine ticks <routine-ref> --project <project-id> [--state <state>] [--limit <1..100>] [--after <cursor>]
 maia routine reconcile <tick-id> --expected-revision <n> --command-id <id>

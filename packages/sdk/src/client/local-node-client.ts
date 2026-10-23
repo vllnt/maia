@@ -171,6 +171,7 @@ import type {
   LocalNodeRequestOptions,
   MaiaTransport,
 } from "../request/index.js";
+import type { RoutineClient } from "../routine/index.js";
 import type { RunLedgerClient } from "../run-ledger/index.js";
 import type { SessionMailboxClient } from "../session/index.js";
 import type { TeamWorkspaceClient } from "../team-workspace/index.js";
@@ -195,6 +196,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   ApprovalClient &
   PortLeaseClient &
   RemoteNodeClient &
+  RoutineClient &
   RunLedgerClient &
   ProjectGuardClient &
   SessionMailboxClient &

@@ -145,9 +145,10 @@ const decodePersistedTurnSend = Effect.fn("Turn.decodePersistedSend")(
 const findPersistedTurnSend = Effect.fn("Turn.findPersistedSend")(function* (
   database: TurnRequestDatabase,
   request: Extract<TurnRequest, { readonly method: "turn.send" }>,
+  actorId: string,
 ) {
   const existing = yield* database.findCommand({
-    actorId: LOCAL_USER_ACTOR_ID,
+    actorId,
     commandId: request.parameters.commandId,
     method: request.method,
     requestDigest: turnSendRequestDigest(request.parameters),
@@ -159,11 +160,12 @@ const findPersistedTurnSend = Effect.fn("Turn.findPersistedSend")(function* (
 const persistOrReplayTurn = Effect.fn("Turn.persistOrReplay")(function* (
   database: TurnRequestDatabase,
   request: Extract<TurnRequest, { readonly method: "turn.send" }>,
+  actorId: string,
 ) {
-  const existing = yield* findPersistedTurnSend(database, request);
+  const existing = yield* findPersistedTurnSend(database, request, actorId);
   if (existing !== undefined) return existing;
   return yield* database.sendTurn({
-    actorId: LOCAL_USER_ACTOR_ID,
+    actorId,
     parameters: request.parameters,
     requestDigest: turnSendRequestDigest(request.parameters),
   });
@@ -190,17 +192,27 @@ export const wakeQueuedTurn = Effect.fn("Turn.wakeQueued")(
  */
 export const selectSessionTurnRuntime = selectTurnRuntime;
 
-const sendTurnRequest = Effect.fn("Turn.send")(function* (
+/** Sends a turn as `actorId`: the operator unless an in-process caller acts as another principal. */
+export const sendTurnRequest = Effect.fn("Turn.send")(function* (
   services: TurnRequestServices,
   request: Extract<TurnRequest, { readonly method: "turn.send" }>,
+  actorId: string = LOCAL_USER_ACTOR_ID,
 ) {
-  const replayed = yield* findPersistedTurnSend(services.database, request);
+  const replayed = yield* findPersistedTurnSend(
+    services.database,
+    request,
+    actorId,
+  );
   if (replayed !== undefined) return replayed;
   const runtime = yield* selectTurnRuntime(
     services,
     request.parameters.sessionId,
   );
-  const result = yield* persistOrReplayTurn(services.database, request);
+  const result = yield* persistOrReplayTurn(
+    services.database,
+    request,
+    actorId,
+  );
   yield* wakeQueuedTurn(runtime, request.parameters.sessionId);
   return result;
 });

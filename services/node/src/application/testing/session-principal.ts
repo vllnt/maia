@@ -17,6 +17,7 @@ import {
 } from "../../port-lease/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
+import type { RoutinePrincipal } from "../../routine/index.js";
 import { makeSessionCredentialRequestExecutor } from "../../runtime/node-api/request/index.js";
 import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/index.js";
 import { makeSessionCredentials } from "../../session-credential/index.js";
@@ -29,6 +30,10 @@ import {
   executeChildSessionCreate,
   executeLocalControlRequest,
 } from "../control-request.js";
+import {
+  executeRoutinePrincipalRequest,
+  type RoutineScheduledRequest,
+} from "../routine-request.js";
 import { executeSessionPrincipalRequest } from "../session-request.js";
 
 const inaccessible = (): never => {
@@ -254,6 +259,18 @@ const sessionHelpers = (input: HelperInput) => ({
   },
 });
 
+/** The operator's control dispatch and a routine's scheduler dispatch over these services. */
+const dispatchers = (services: ControlServices) => ({
+  asRoutine: (principal: RoutinePrincipal, request: RoutineScheduledRequest) =>
+    executeRoutinePrincipalRequest(services, principal, request).pipe(
+      Effect.provideService(RepositoryInspector, inspector),
+    ),
+  operator: (request: Parameters<typeof executeLocalControlRequest>[1]) =>
+    executeLocalControlRequest(services, request, "correlation_s18").pipe(
+      Effect.provideService(RepositoryInspector, inspector),
+    ),
+});
+
 /**
  * A real Node database, credentials and lease service, with the operator's
  * control dispatch and the Session executor the Node API uses. `run` moves
@@ -276,12 +293,9 @@ export const sessionPrincipalFixture = Effect.gen(function* () {
   });
   return {
     ...sessionHelpers({ active, credentials, execute, raw }),
+    ...dispatchers(services),
     credentials,
     database,
-    operator: (request: Parameters<typeof executeLocalControlRequest>[1]) =>
-      executeLocalControlRequest(services, request, "correlation_s18").pipe(
-        Effect.provideService(RepositoryInspector, inspector),
-      ),
     projectId: registered.project.id,
     raw,
     sessionExecutor: execute,

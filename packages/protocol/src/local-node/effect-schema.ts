@@ -90,6 +90,10 @@ import {
   remoteNodeResultEffectSchema,
 } from "../remote-node/effect-schema.js";
 import {
+  routineRequestEffectSchema,
+  routineResultEffectSchema,
+} from "../routine/effect-schema.js";
+import {
   runLedgerRequestEffectSchema,
   runLedgerResultEffectSchema,
 } from "../run-ledger/effect-schema.js";
@@ -193,6 +197,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   portLeaseRequestEffectSchema,
   referenceRequestEffectSchema,
   remoteNodeRequestEffectSchema,
+  routineRequestEffectSchema,
   runLedgerRequestEffectSchema,
   projectGuardRequestEffectSchema,
   projectWorkspaceRequestPayloadEffectSchema,
@@ -451,6 +456,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof portLeaseResultEffectSchema,
   typeof referenceResultEffectSchema,
   typeof remoteNodeResultEffectSchema,
+  typeof routineResultEffectSchema,
   typeof runLedgerResultEffectSchema,
   typeof projectGuardResultEffectSchema,
   typeof projectWorkspaceSuccessResultEffectSchema,
@@ -489,6 +495,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     portLeaseResultEffectSchema,
     referenceResultEffectSchema,
     remoteNodeResultEffectSchema,
+    routineResultEffectSchema,
     runLedgerResultEffectSchema,
     projectGuardResultEffectSchema,
     projectWorkspaceSuccessResultEffectSchema,

@@ -8,6 +8,7 @@ import { RUN_TREE } from "../orchestration/tree/index.js";
 import { PROJECT_TREE } from "../project-workspace/tree/index.js";
 import { REFERENCE_TREE } from "../reference/tree/index.js";
 import { NODE_TREE } from "../remote-node/tree/index.js";
+import { ROUTINE_TREE } from "../routine/tree/index.js";
 import { SESSION_TREE } from "../session/tree/index.js";
 import { TERMINAL_TREE } from "../terminal/tree/index.js";
 
@@ -53,6 +54,7 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   CONNECTION_TREE,
   SESSION_TREE,
   RUN_TREE,
+  ROUTINE_TREE,
   PROJECT_TREE,
   REFERENCE_TREE,
   TERMINAL_TREE,
@@ -65,7 +67,7 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
 /** Root commands in help order, by section. */
 export const TREE_SECTIONS = [
   ["Start and sign in", ["setup", "login", "status"]],
-  ["Work", ["session", "run", "import"]],
+  ["Work", ["session", "run", "routine", "import"]],
   [
     "Resources",
     [
