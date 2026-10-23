@@ -104,6 +104,10 @@ import {
   projectGuardResultEffectSchema,
 } from "../session-guard/effect-schema.js";
 import {
+  teamWorkspaceRequestEffectSchema,
+  teamWorkspaceResultEffectSchema,
+} from "../team-workspace/effect-schema.js";
+import {
   terminalRequestPayloadEffectSchema,
   terminalSuccessResultEffectSchema,
 } from "../terminal/effect-schema.js";
@@ -196,6 +200,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   containerRequestEffectSchema,
   holdRequestEffectSchema,
   discoveryRequestEffectSchema,
+  teamWorkspaceRequestEffectSchema,
   terminalRequestPayloadEffectSchema,
   turnRequestPayloadEffectSchema,
   voiceRequestPayloadEffectSchema,
@@ -452,6 +457,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof containerResultEffectSchema,
   typeof holdResultEffectSchema,
   typeof discoveryResultEffectSchema,
+  typeof teamWorkspaceResultEffectSchema,
   typeof terminalSuccessResultEffectSchema,
   typeof turnSuccessResultEffectSchema,
   typeof voiceSuccessResultEffectSchema,
@@ -488,6 +494,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     containerResultEffectSchema,
     holdResultEffectSchema,
     discoveryResultEffectSchema,
+    teamWorkspaceResultEffectSchema,
     terminalSuccessResultEffectSchema,
     turnSuccessResultEffectSchema,
     voiceSuccessResultEffectSchema,

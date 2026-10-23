@@ -3,9 +3,11 @@ import type { TreeFragment } from "../../command-tree/index.js";
 const remote = () => import("../index.js");
 const status = () => import("../../status/index.js");
 
+const bootstrap = () => import("../../team-workspace/index.js");
+
 const nodeStatus = [status, "runNodeStatus"] as const;
 
-/** This Node's status and admin page, and the remote Nodes it installs over SSH. */
+/** This Node's status, admin page and first owner, and the remote Nodes it installs over SSH. */
 export const NODE_TREE: TreeFragment = {
   groups: [["node", "This Node, and remote Nodes over SSH (--node <name>)."]],
   leaves: [
@@ -29,6 +31,19 @@ export const NODE_TREE: TreeFragment = {
       "monitor.bootstrap.create",
       "Print a one-time loopback URL for the admin monitor.",
       { run: [status, "runNodeMonitor"] },
+    ],
+    [
+      "node bootstrap --owner-name <display-name> --workspace-name <name> [--command-id <id>]",
+      1,
+      ["team-workspace.bootstrap.preview", "team-workspace.bootstrap.apply"],
+      "Create the first owner of an empty Node after a terminal confirmation.",
+      {
+        example:
+          'maia --profile work node bootstrap --owner-name Ada --workspace-name "Ada\'s Workspace"',
+        kind: "composite",
+        remote: false,
+        run: [bootstrap, "runNodeBootstrap"],
+      },
     ],
     [
       "node install <host> --release <maia-node.release.json> --node-runtime <node> [--name <name>] [--root <dir>] [--remote-profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",

@@ -21,6 +21,7 @@ import * as Schedule from "effect/Schedule";
 
 export type CliMutationRecovery = {
   readonly commandId: string;
+  readonly profile?: string;
 };
 
 export type CliNodeResult<TValue> =

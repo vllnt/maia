@@ -235,6 +235,8 @@ const inventoryRows = [
   [1, "session.history.read", "readSessionHistory"],
   [1, "reference.resolve", "call"],
   [1, "session.rename", "call"],
+  [1, "team-workspace.bootstrap.preview", "previewTeamWorkspaceBootstrap"],
+  [1, "team-workspace.bootstrap.apply", "applyTeamWorkspaceBootstrap"],
 ] as const satisfies readonly InventoryRow[];
 
 type RegisteredProtocolMethod = (typeof inventoryRows)[number][1];

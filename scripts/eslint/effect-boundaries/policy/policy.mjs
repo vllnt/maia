@@ -108,6 +108,7 @@ const boundaryAdapters = [
     adapter: "Secure filesystem",
     allows: ["restricted-imports/secureFileSystem"],
     files: [
+      "apps/cli/src/team-workspace/terminal.ts",
       "packages/agent/src/extensions/goal/extension.ts",
       "packages/agent/src/extensions/tasks/extension.ts",
       "packages/agent/src/resources/resources.ts",
@@ -137,10 +138,11 @@ const boundaryAdapters = [
       "services/node/src/runtime/profile-paths.ts",
       "services/node/src/session/worktree/files.ts",
       "services/node/src/storage/database/files.ts",
+      "services/node/src/team-workspace/authority.ts",
       "services/node/src/telemetry/rotating-file-writer.ts",
     ],
     reason:
-      "Each imports a node:fs primitive Effect's FileSystem lacks: a no-follow open and its raw descriptors, lstat, bigint descriptor identity, a directory handle or the executable access check. Its plain operations still count against it.",
+      "Each imports a node:fs primitive Effect's FileSystem lacks: a no-follow open and its raw descriptors (the CLI's controlling terminal streams), lstat, bigint descriptor identity, a directory handle or the executable access check. Its plain operations still count against it.",
   },
   {
     adapter: "Node API HTTP server",

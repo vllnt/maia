@@ -13,7 +13,10 @@ the [CLI README](./README.md) and the
 - The CLI never owns the Node lifecycle. The operator starts the Node
   (`maia-node --desktop`, for example through `pnpm dev:node`); Desktop does
   not spawn it either. Read and probe commands attach to a running Node; they
-  must not spawn, stop, replace, or adopt it implicitly.
+  must not spawn, stop, replace, or adopt it implicitly. The one exception is
+  `node bootstrap` (`src/team-workspace/`): it starts an empty Node for the
+  profile with a private bootstrap channel and stops it when the command ends
+  ([D-136](../../docs/decisions.md#d-136)).
 - Keep help/version on the dependency-light path. Load Node/Effect operational
   modules only for commands that need them, and measure cold-process latency
   before adding eager imports. Author each command once, as a leaf of a
@@ -24,7 +27,7 @@ the [CLI README](./README.md) and the
   scope-first, noun then verb, with no aliases for retired paths. Human `help`
   is a section index; JSON `help` describes the whole tree without typed
   arguments, which each command's `--help --json` adds. Do not add `--agent`, `--fields` or `--include`.
-- The release entry is a standalone tree-shaken executable with a 355 KiB hard
+- The release entry is a standalone tree-shaken executable with a 360 KiB hard
   ceiling, external map, metafile, notices, and digest-bound SBOM. Preserve its
   copied-artifact proof and measure both executable and package/install growth.
 - Use Effect v4 for non-trivial command execution, cancellation, resources,

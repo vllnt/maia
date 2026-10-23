@@ -125,6 +125,50 @@ describe("maia-node desktop runtime profiles", () => {
   });
 });
 
+describe("maia-node bootstrap channel option", () => {
+  it("forwards the bootstrap channel only with the desktop command", () => {
+    const harness = createHarness();
+
+    expect(
+      harness.execute([
+        "--desktop",
+        "--bootstrap-channel",
+        "--profile",
+        "work",
+      ]),
+    ).toBe(0);
+    expect(harness.starts).toEqual([
+      {
+        bootstrapChannel: true,
+        io: harness.io,
+        profile: "work",
+        version: VERSION,
+      },
+    ]);
+  });
+
+  it("leaves the channel off by default", () => {
+    const harness = createHarness();
+
+    expect(harness.execute(["--desktop"])).toBe(0);
+    expect(harness.starts[0]).not.toHaveProperty("bootstrapChannel");
+  });
+
+  it("rejects a duplicate or out-of-context channel option before startup", () => {
+    const invalidArguments = [
+      ["--desktop", "--bootstrap-channel", "--bootstrap-channel"],
+      ["--bootstrap-channel"],
+      ["help", "--bootstrap-channel"],
+      ["--version", "--bootstrap-channel"],
+      ["--bootstrap-channel", "--profile", "work"],
+    ] as const;
+
+    invalidArguments.forEach((arguments_) => {
+      expectInvalidWithoutStartup(["--json", ...arguments_]);
+    });
+  });
+});
+
 describe("maia-node remote and bridge commands", () => {
   it.each([
     [["remote", "probe"]],

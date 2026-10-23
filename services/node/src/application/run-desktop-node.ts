@@ -180,6 +180,7 @@ import {
   NodeDatabase,
   type NodeDatabaseResource,
 } from "../storage/database/index.js";
+import type { TeamWorkspaceBootstrapService } from "../team-workspace/index.js";
 import {
   type LiveTerminalRuntimeService,
   makeLiveTerminalRuntime,
@@ -195,6 +196,7 @@ import {
   type LocalControlCommandContext,
 } from "./control-request.js";
 import { executeSessionPrincipalRequest } from "./session-request.js";
+import { acquireTeamWorkspaceBootstrap } from "./team-workspace.js";
 
 export type DesktopNodeIo = {
   readonly stderr: (text: string) => void;
@@ -202,6 +204,8 @@ export type DesktopNodeIo = {
 };
 
 export type RunDesktopNodeOptions = {
+  /** Read the first-owner bootstrap confirmation from inherited file descriptor 3. */
+  readonly bootstrapChannel?: true;
   readonly definitions?: AgentDefinitionResolver["Service"];
   readonly io: DesktopNodeIo;
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
@@ -278,6 +282,7 @@ type LocalRuntimeResources = {
   readonly sessionCredentials: SessionCredentials;
   readonly sessionStreams: SessionStreamHub;
   readonly sessionWorktrees: SessionWorktreeService;
+  readonly teamWorkspace: TeamWorkspaceBootstrapService;
   readonly terminal: LiveTerminalRuntimeService;
   readonly vendorCli: VendorCliService;
   readonly voiceOrchestrator: VoiceOrchestratorService;
@@ -669,6 +674,7 @@ type NodeApiResources = {
   readonly secret: LocalCredentialResource;
   readonly sessionCredentials: SessionCredentials;
   readonly sessionWorktrees: SessionWorktreeService;
+  readonly teamWorkspace: TeamWorkspaceBootstrapService;
   readonly terminal: LiveTerminalRuntimeService;
   readonly vendorCli: VendorCliService;
   readonly voiceOrchestrator: VoiceOrchestratorService;
@@ -676,6 +682,7 @@ type NodeApiResources = {
 
 const optionalControlServices = (resources: NodeApiResources) => ({
   approvals: resources.database.approvals,
+  teamWorkspace: resources.teamWorkspace,
   vendorCli: resources.vendorCli,
   ...(resources.discovery === undefined
     ? {}
@@ -1396,11 +1403,19 @@ const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
       pi,
     });
     const voiceOrchestrator = yield* acquireVoiceOrchestrator(input, base, pi);
+    const teamWorkspace = yield* acquireTeamWorkspaceBootstrap({
+      bootstrapChannel: input.options.bootstrapChannel === true,
+      epoch: input.context.instanceId,
+      paths: input.paths,
+      store: base.storage.database.teamWorkspace,
+      token: base.storage.secret.token,
+    });
     return Object.assign(executionCandidates, {
       ...vendors,
       monitor,
       pi,
       providerPools: providerPools.service,
+      teamWorkspace,
       terminal,
       voiceOrchestrator,
     });

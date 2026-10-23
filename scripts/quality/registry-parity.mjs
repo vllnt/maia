@@ -59,6 +59,7 @@ const SOURCE_PATHS = {
   sdkRemoteNode: "packages/sdk/src/remote-node/remote-node.ts",
   sdkRunLedger: "packages/sdk/src/run-ledger/run-ledger.ts",
   sdkSessionMailbox: "packages/sdk/src/session/mailbox.ts",
+  sdkTeamWorkspace: "packages/sdk/src/team-workspace/team-workspace.ts",
   sdkVoiceManagedTurn: "packages/sdk/src/voice/managed-turn.ts",
   sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
   sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
@@ -90,6 +91,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/port-lease/feature.ts",
   "packages/protocol/src/run-ledger/feature.ts",
   "packages/protocol/src/reference/feature.ts",
+  "packages/protocol/src/team-workspace/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -346,6 +348,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkProviderPool: RequiredSource;
  *   sdkRelocation: RequiredSource;
  *   sdkSessionMailbox: RequiredSource;
+ *   sdkTeamWorkspace: RequiredSource;
  *   sdkVoiceManagedTurn: RequiredSource;
  *   sdkVoiceOrchestrator: RequiredSource;
  *   sdkVoicePiRelay: RequiredSource;
@@ -1265,9 +1268,15 @@ const inspectCatalogPairs = (sources) => [
 
 /**
  * Operations whose leaf binds the guard another way, each with its reason:
- * `approval.respond` shows the person the request and binds its digest.
+ * `approval.respond` shows the person the request and binds its digest;
+ * `node bootstrap` fixes the guard at revision 0, the unowned Node, and the
+ * person confirms the digest-bound preview at the terminal.
  */
-const GRAMMAR_POLICY_EXEMPTIONS = new Set(["approval.respond"]);
+const GRAMMAR_POLICY_EXEMPTIONS = new Set([
+  "approval.respond",
+  "team-workspace.bootstrap.apply",
+  "team-workspace.bootstrap.preview",
+]);
 
 /**
  * The grammar follows each operation's policy: a revision guard needs an
@@ -1771,6 +1780,7 @@ const loadSdkSources = (read) => ({
   sdkRemoteNode: read(SOURCE_PATHS.sdkRemoteNode),
   sdkRunLedger: read(SOURCE_PATHS.sdkRunLedger),
   sdkSessionMailbox: read(SOURCE_PATHS.sdkSessionMailbox),
+  sdkTeamWorkspace: read(SOURCE_PATHS.sdkTeamWorkspace),
   sdkVoiceManagedTurn: read(SOURCE_PATHS.sdkVoiceManagedTurn),
   sdkVoiceOrchestrator: read(SOURCE_PATHS.sdkVoiceOrchestrator),
   sdkVoicePiRelay: read(SOURCE_PATHS.sdkVoicePiRelay),
@@ -1829,14 +1839,7 @@ const requiredSourceFindings = (sources) =>
     );
 
 /** @param {RegistrySources} sources */
-const sourcesAreComplete = (sources) =>
-  sources.contract.content !== false &&
-  sources.desktopBridge.content !== false &&
-  sources.features.every(({ content }) => content !== false) &&
-  sources.tree.every(({ content }) => content !== false) &&
-  sources.inventory.content !== false &&
-  sources.methods.content !== false &&
-  sources.nodeFeatureHandlers.content !== false &&
+const sdkSourcesAreComplete = (sources) =>
   sources.sdk.content !== false &&
   sources.sdkAgentPermission.content !== false &&
   sources.sdkApproval.content !== false &&
@@ -1855,9 +1858,21 @@ const sourcesAreComplete = (sources) =>
   sources.sdkProviderPool.content !== false &&
   sources.sdkRelocation.content !== false &&
   sources.sdkSessionMailbox.content !== false &&
+  sources.sdkTeamWorkspace.content !== false &&
   sources.sdkVoiceManagedTurn.content !== false &&
   sources.sdkVoiceOrchestrator.content !== false &&
-  sources.sdkVoicePiRelay.content !== false &&
+  sources.sdkVoicePiRelay.content !== false;
+
+/** @param {RegistrySources} sources */
+const sourcesAreComplete = (sources) =>
+  sources.contract.content !== false &&
+  sources.desktopBridge.content !== false &&
+  sources.features.every(({ content }) => content !== false) &&
+  sources.tree.every(({ content }) => content !== false) &&
+  sources.inventory.content !== false &&
+  sources.methods.content !== false &&
+  sources.nodeFeatureHandlers.content !== false &&
+  sdkSourcesAreComplete(sources) &&
   sources.voicePolicy.content !== false;
 
 /** @param {RequiredSource} source */
@@ -1949,6 +1964,7 @@ const parseAllSdkOperations = (required) => {
     [required.sdkProviderPool, "ProviderPoolClient"],
     [required.sdkRelocation, "ExecutionRelocationClient"],
     [required.sdkSessionMailbox, "SessionMailboxClient"],
+    [required.sdkTeamWorkspace, "TeamWorkspaceClient"],
     [required.sdkVoiceManagedTurn, "VoiceManagedTurnClient"],
     [required.sdkVoiceOrchestrator, "VoiceOrchestratorClient"],
     [required.sdkVoicePiRelay, "VoicePiRelayClient"],

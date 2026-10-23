@@ -407,6 +407,23 @@ export {
   type SessionViewTurn,
 } from "./session-view/index.js";
 export type { StreamRelay, StreamRelayEvent } from "./stream/index.js";
+export {
+  makeTeamWorkspaceClient,
+  MAX_TEAM_WORKSPACE_BOOTSTRAP_NAME_BYTES,
+  TEAM_WORKSPACE_BOOTSTRAP_ERROR_CODES,
+  TEAM_WORKSPACE_BOOTSTRAP_PREVIEW_TTL_MILLISECONDS,
+  TEAM_WORKSPACE_BOOTSTRAP_SCHEMA_VERSION,
+  type TeamWorkspaceBootstrapApplyParameters,
+  teamWorkspaceBootstrapApplyParametersSchema,
+  type TeamWorkspaceBootstrapApplyResult,
+  teamWorkspaceBootstrapApplyResultSchema,
+  type TeamWorkspaceBootstrapErrorCode,
+  type TeamWorkspaceBootstrapPreviewParameters,
+  teamWorkspaceBootstrapPreviewParametersSchema,
+  type TeamWorkspaceBootstrapPreviewResult,
+  teamWorkspaceBootstrapPreviewResultSchema,
+  type TeamWorkspaceClient,
+} from "./team-workspace/index.js";
 export type {
   CapabilityDescriptor,
   ExecutionCatalogGetParameters,

@@ -15,7 +15,15 @@ export class DesktopParent extends Context.Service<
       const stdio = yield* Stdio.Stdio;
       return {
         // EOF or a broken pipe both mean that ownership ended.
-        closed: stdio.stdin.pipe(Stream.runDrain, Effect.ignore),
+        closed: stdio.stdin.pipe(
+          Stream.runDrain,
+          Effect.ignore,
+          Effect.ensuring(
+            Effect.sync(() => {
+              process.stdin.destroy();
+            }),
+          ),
+        ),
         // Signal this process: never signal a parent PID or an attached Node.
         forceExit: Effect.sync(() => {
           process.kill(process.pid, "SIGKILL");

@@ -270,6 +270,12 @@ import type {
   ProjectGuardShowResult,
 } from "../session-guard/index.js";
 import type {
+  TeamWorkspaceBootstrapApplyParameters,
+  TeamWorkspaceBootstrapApplyResult,
+  TeamWorkspaceBootstrapPreviewParameters,
+  TeamWorkspaceBootstrapPreviewResult,
+} from "../team-workspace/index.js";
+import type {
   LiveTerminalCloseParameters,
   LiveTerminalControllerAcquireParameters,
   LiveTerminalControllerReleaseParameters,
@@ -633,6 +639,14 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.start", SessionStartParameters>
   | LocalNodeRequest<"session.stop", SessionStopParameters>
   | LocalNodeRequest<
+      "team-workspace.bootstrap.apply",
+      TeamWorkspaceBootstrapApplyParameters
+    >
+  | LocalNodeRequest<
+      "team-workspace.bootstrap.preview",
+      TeamWorkspaceBootstrapPreviewParameters
+    >
+  | LocalNodeRequest<
       "terminal.controller.acquire",
       LiveTerminalControllerAcquireParameters
     >
@@ -891,6 +905,8 @@ export type LocalNodeSuccessResult =
   | SessionAdoptPreviewResult
   | SessionHistoryReadResult
   | SessionResult
+  | TeamWorkspaceBootstrapApplyResult
+  | TeamWorkspaceBootstrapPreviewResult
   | TerminalResult
   | TurnResult
   | VoiceManagedTurnPreviewResult

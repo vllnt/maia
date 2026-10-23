@@ -453,6 +453,47 @@ result.
 … node remove <node> [--purge] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 ```
 
+#### First-owner bootstrap
+
+Creates the first User, local Device, CLI client, team Workspace and owner
+membership of an empty local Node
+([specification](../team-workspaces-and-control-nodes.md#first-owner-bootstrap)).
+It is local only: it takes `--profile` but refuses `--node`, and it has no
+`--yes`, `--dry-run` or stdin confirmation, because only a person at the
+controlling terminal can confirm.
+
+```text
+… node bootstrap --owner-name <display-name> --workspace-name <name> [--command-id <id>]
+```
+
+- The command starts an empty `maia-node` for the profile (found on `PATH`)
+  with a private bootstrap channel, previews, prints every identity the apply
+  creates, then asks for `YES <preview-id>` on `/dev/tty` (POSIX only). Standard
+  input is never read. A missing or redirected terminal exits 64 before a Node
+  starts; any other answer exits 1 with `Cancelled; nothing changed.`
+- A Node already running for the profile, or one that already has an owner,
+  refuses with `bootstrap_channel_invalid` or `bootstrap_already_completed`
+  and exits 70. Bootstrap is never repeated.
+- `--json` prints one line, `{"ok":true,"result":{"command":"team-workspace.bootstrap.apply","result":<apply result>}}`.
+  The apply result carries the created IDs, `role: "owner"`, `delivery` (`new`
+  or `duplicate`) and the receipt; it carries no proof, credential or path.
+  Text output prints the same fields as tab-separated rows.
+- After an unknown outcome the CLI reads `receipt show <command-id>` on the same
+  profile and returns the stored result. It sends one identical retry only when
+  no receipt exists. An owned Node without the receipt exits 70 with
+  `bootstrap_integrity_failed`. Any inconclusive retry (`saturated`,
+  `node_unavailable`, `deadline_exceeded`, a transport failure or an unrecognised
+  code) keeps the unknown outcome: exit 76 with the recovery command, because
+  the first apply may still be running or may have committed. Only a success, a
+  replay or a typed bootstrap refusal (`bootstrap_already_completed`,
+  `bootstrap_authority_unavailable`, `bootstrap_binding_mismatch`,
+  `bootstrap_confirmation_required`, `bootstrap_preview_expired`) replaces it.
+- The command stops its Node when it ends. When the outcome stays unknown, the
+  error names the profile and the Node to start before reading the receipt:
+  `maia-node --desktop --profile <name>`, then
+  `maia --profile <name> receipt show <command-id>`. With `--json` the failure
+  carries `recovery: {"commandId":"<id>","profile":"<name>"}`.
+
 #### Login, Connections, and models
 
 Worker accounts, model providers and approved vendor executables (v1 vendor

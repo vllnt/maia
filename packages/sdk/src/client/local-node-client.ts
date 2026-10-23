@@ -172,6 +172,7 @@ import type {
 } from "../request/index.js";
 import type { RunLedgerClient } from "../run-ledger/index.js";
 import type { SessionMailboxClient } from "../session/index.js";
+import type { TeamWorkspaceClient } from "../team-workspace/index.js";
 import type {
   VoiceManagedTurnClient,
   VoicePiRelayClient,
@@ -195,6 +196,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   RunLedgerClient &
   ProjectGuardClient &
   SessionMailboxClient &
+  TeamWorkspaceClient &
   VoicePiRelayClient &
   VoiceManagedTurnClient &
   LocalNodeCallClient & {

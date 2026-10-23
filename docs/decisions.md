@@ -13,7 +13,7 @@ decision. "Planned" names the roadmap slice that implements it.
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
 D-122, D-123); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
-D-078, D-081, D-082, D-083, D-107, D-119, D-120); agent, context and retention
+D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136); agent, context and retention
 (D-035–D-038, D-069, D-128); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115); telemetry and
@@ -3640,3 +3640,43 @@ PATH` until a person installed one by hand. Shipping it in the release
   and force-push rules but lets organization admins bypass them.
 - **Links:** [development](./development.md#git-hooks), [D-125](#d-125),
   [D-131](#d-131).
+
+<a id="d-136"></a>
+
+## D-136 The first owner is confirmed at the controlling terminal over an inherited channel (2026-10-23) — status: accepted
+
+- **Decision:** `maia node bootstrap` is the only way to create the first
+  owner of a Node. The CLI starts an empty Node for the profile with a private
+  pipe inherited as file descriptor 3, previews over the loopback API, asks for
+  `YES <preview-id>` on `/dev/tty` and writes one confirmation record to the
+  pipe. Apply commits only when that unread record matches the preview and the
+  apply request exactly. It verifies authority once it holds the write permit
+  and judges ownership and expiry inside the SQLite transaction, against a clock
+  read after the database lock is held. The receipt stores a hash of the whole
+  apply request, so a retry with another name or preview ID is refused. Only one
+  bootstrap call runs at a time; an overlapping call is refused at once with the
+  retryable `saturated` error instead of queueing. Both operations stay
+  release-disabled. Authority is the OS account that owns the profile
+  ([D-013](#d-013)).
+- **Why:** the local bearer is transport authentication, so holding it must
+  never create an owner. Only the process that launched the Node can write an
+  inherited descriptor.
+- **Rejected:** a proof token in the preview result (any bearer holder could
+  replay it); a named pipe or path (any process of the account could write);
+  confirmation from standard input (a pipe can answer it).
+- **Consequences:** `node bootstrap` is the one CLI command that starts a Node
+  and stops it when the command ends. It needs a POSIX controlling terminal and
+  `maia-node` on `PATH`. A Node already running for the profile refuses with
+  `bootstrap_channel_invalid`; stop it first. A Node that fails to start is
+  reported after the 30-second readiness deadline. Apply waits up to five
+  seconds for the Node to read a confirmation the CLI just wrote, and a preview
+  that expires closes its channel without another request. The mapping from
+  the profile bearer to the created owner is **Planned**, not built here. The
+  terminal prompt is an operator ceremony, not proof of physical presence. The
+  CLI standalone ceiling rises from 355 to 360 KiB: the slice adds 4,200 bytes
+  to a 362,728-byte executable. The packed-size review approves 8,000 more
+  bytes, and the packed reference moves to the 449,648 bytes of the tree before
+  the slice.
+- **Links:** [specification](./team-workspaces-and-control-nodes.md#first-owner-bootstrap),
+  [CLI reference](./reference/cli.md#first-owner-bootstrap),
+  [contracts](./reference/contracts.md#first-owner-bootstrap-operations).

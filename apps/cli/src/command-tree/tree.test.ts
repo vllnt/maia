@@ -25,7 +25,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:83b1e6e7ee8c74e6a324de581a2dafa86fd18e529eade46aa8d566e47fb135e6";
+  "sha256:2397525b9f34dc42056bc6fce6d778113732a475e7d4a69d2b27c69900e8d8d6";
 /** Leaves that also hold subcommands: `agent extension` and `login gateway`. */
 const LEAVES_WITH_SUBCOMMANDS = ["agent", "login"] as const;
 /** Leaves with more than one usage; every other leaf has one. */
@@ -48,6 +48,7 @@ const LEAF_VERBS = new Set([
   "approve",
   "archive",
   "attach",
+  "bootstrap",
   "cancel",
   "check",
   "claude-code",

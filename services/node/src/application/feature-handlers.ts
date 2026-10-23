@@ -52,6 +52,7 @@ import {
 } from "../session/application/index.js";
 import { executeTurnRequest } from "../session/turn/application/index.js";
 import { executeProjectGuardRequest } from "../session-guard/index.js";
+import { executeTeamWorkspaceRequest } from "../team-workspace/index.js";
 import {
   type ActivatedLiveTerminalRequest,
   executeLiveTerminalRequest,
@@ -347,6 +348,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   runLedger: (services, request, context) =>
     executeRunLedgerRequest(services, request, context.invocationCredential),
   session: executeSessionControlRequest,
+  teamWorkspace: (services, request) =>
+    executeTeamWorkspaceRequest(services.teamWorkspace, request),
   terminal: executeTerminalControlRequest,
   terminalLive: (services, request) =>
     executeLiveTerminalRequest(services.terminal, request),

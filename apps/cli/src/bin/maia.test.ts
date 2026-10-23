@@ -82,7 +82,8 @@ const APPROVED_PACKED_BYTES =
   12_500 +
   4200 +
   16_200 +
-  14_400;
+  14_400 +
+  8000;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -127,11 +128,12 @@ const REFERENCE_ENTRY_DELTA = 16;
 // (command-line/input/stdin-stream) add twelve entries, a module and a
 // declaration each.
 const EFFECT_ENTRY_DELTA = 12;
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 434_246;
+const TEAM_WORKSPACE_ENTRY_DELTA = 18;
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 449_648;
 const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_349_622;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
-const STANDALONE_CEILING_BYTES = 355 * 1024;
+const STANDALONE_CEILING_BYTES = 360 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
@@ -360,7 +362,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       FAILURE_ENTRY_DELTA +
       COMMAND_TREE_ENTRY_DELTA +
       SCOPE_FIRST_TREE_ENTRY_DELTA +
-      REFERENCE_ENTRY_DELTA -
+      REFERENCE_ENTRY_DELTA +
+      TEAM_WORKSPACE_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });
@@ -370,7 +373,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   const standaloneText = standalone.toString("utf8");
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 115_473);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 120_593);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>

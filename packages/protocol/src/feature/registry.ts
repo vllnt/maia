@@ -14,6 +14,7 @@ import { REMOTE_NODE_FEATURE } from "../remote-node/index.js";
 import { RUN_LEDGER_FEATURE } from "../run-ledger/index.js";
 import { SESSION_FEATURE } from "../session/index.js";
 import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
+import { TEAM_WORKSPACE_FEATURE } from "../team-workspace/index.js";
 import { TERMINAL_FEATURE } from "../terminal/index.js";
 import { VOICE_FEATURE } from "../voice/index.js";
 
@@ -65,6 +66,7 @@ type RegisteredFeatures = readonly [
   typeof PORT_LEASE_FEATURE,
   typeof RUN_LEDGER_FEATURE,
   typeof REFERENCE_FEATURE,
+  typeof TEAM_WORKSPACE_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -86,6 +88,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PORT_LEASE_FEATURE,
   RUN_LEDGER_FEATURE,
   REFERENCE_FEATURE,
+  TEAM_WORKSPACE_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

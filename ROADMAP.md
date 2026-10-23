@@ -330,7 +330,7 @@ RL6, E2a and S42's show and handoff. The cutover waits for SH2 (D-117).
   ([agent operations](#agent-operations)).
 - **First-owner bootstrap**, rebuilt from its
   [specification](./docs/team-workspaces-and-control-nodes.md#first-owner-bootstrap):
-  next, before MN0.
+  source candidate (release-disabled; qualification pending), before MN0.
 - **ORG1, ORG3** members, roles and service accounts: after the bootstrap, MN0,
   S2 and the managed client credential; **ORG2** sign-in after MN1;
   **ORG4–ORG7** after ORG1 and the slices each names ([organizations and

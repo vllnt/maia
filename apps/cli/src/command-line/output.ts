@@ -124,6 +124,11 @@ const formatUsageHint = (
     : "";
 };
 
+const formatRecovery = ({ commandId, profile }: CliMutationRecovery): string =>
+  profile === undefined
+    ? `Outcome unknown. Recover with:\n  maia receipt show ${commandId}\n`
+    : `Outcome unknown. Start the Node of profile ${profile}, then read the receipt:\n  maia-node --desktop --profile ${profile}\n  maia --profile ${profile} receipt show ${commandId}\n`;
+
 const writeError = (error: ProtocolError, context: ErrorContext): void => {
   const { io, json, recovery, usage: hint } = context;
   if (json) {
@@ -137,10 +142,7 @@ const writeError = (error: ProtocolError, context: ErrorContext): void => {
     return;
   }
   const usage = formatUsageHint(error, hint);
-  const recoveryHint =
-    recovery === undefined
-      ? ""
-      : `Outcome unknown. Recover with:\n  maia receipt show ${recovery.commandId}\n`;
+  const recoveryHint = recovery === undefined ? "" : formatRecovery(recovery);
   io.stderr(`maia: ${error.message}\n${recoveryHint}${usage}`);
 };
 

@@ -18,15 +18,15 @@ export const wrapStoreRead = <TValue>(
     try: operation,
   });
 
-export const wrapStoreWrite = <TValue>(
+export const wrapStoreWriteAtLock = <TValue>(
   semaphore: Semaphore.Semaphore,
   verifyAuthority: Effect.Effect<void, NodeRuntimeError>,
-  operation: (recordedAt: string) => TValue,
+  operation: (sampleNow: () => string) => TValue,
 ): Effect.Effect<TValue, NodeRuntimeError> =>
   semaphore.withPermit(
     Effect.gen(function* () {
       yield* verifyAuthority;
-      const recordedAt = DateTime.formatIso(yield* DateTime.now);
+      const clock = yield* Effect.clockWith(Effect.succeed);
       return yield* Effect.try({
         catch: (error) =>
           asNodeRuntimeError(
@@ -34,7 +34,21 @@ export const wrapStoreWrite = <TValue>(
             "storage_failed",
             "The Maia project workspace command could not be persisted.",
           ),
-        try: () => operation(recordedAt),
+        try: () =>
+          operation(() =>
+            DateTime.formatIso(
+              DateTime.makeUnsafe(clock.currentTimeMillisUnsafe()),
+            ),
+          ),
       });
     }),
+  );
+
+export const wrapStoreWrite = <TValue>(
+  semaphore: Semaphore.Semaphore,
+  verifyAuthority: Effect.Effect<void, NodeRuntimeError>,
+  operation: (recordedAt: string) => TValue,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  wrapStoreWriteAtLock(semaphore, verifyAuthority, (sampleNow) =>
+    operation(sampleNow()),
   );

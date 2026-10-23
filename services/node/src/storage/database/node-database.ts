@@ -235,6 +235,10 @@ import {
   type ProjectGuardDatabaseOperations,
 } from "../../session-guard/index.js";
 import {
+  makeTeamWorkspaceDatabaseOperations,
+  type TeamWorkspaceDatabaseOperations,
+} from "../../team-workspace/index.js";
+import {
   acknowledgeLiveTerminalCreate,
   acknowledgeLiveTerminalNativeMutation,
   acquireLiveTerminalController,
@@ -352,6 +356,7 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
   AgentPermissionDatabaseOperations &
   SessionMailboxDatabaseOperations &
   SessionStreamDatabaseOperations &
+  TeamWorkspaceDatabaseOperations &
   VoicePiRelayDatabaseOperations & {
     readonly acknowledgeLiveTerminalCreate: (input: {
       readonly commandId: string;
@@ -2029,6 +2034,15 @@ const makeEmergencyHoldOperations = (
     stop: stopSessionForHold,
   });
 
+const makeSessionStorageOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) => ({
+  ...makeSessionOperations(database, semaphore),
+  ...makeSessionLifecycleDatabaseOperations(database, semaphore),
+  ...makeSessionStreamDatabaseOperations(database, semaphore),
+});
+
 /** Each bounded context's storage operations over the one Node connection. */
 const makeContextOperations = (
   database: DatabaseSync,
@@ -2051,11 +2065,10 @@ const makeContextOperations = (
     semaphore,
   }),
   ...makeOrchestrationOperations(database, semaphore),
-  ...makeSessionOperations(database, semaphore),
-  ...makeSessionLifecycleDatabaseOperations(database, semaphore),
-  ...makeSessionStreamDatabaseOperations(database, semaphore),
+  ...makeSessionStorageOperations(database, semaphore),
   sessionWorktrees: makeSessionWorktreeStore(database, semaphore),
   ...makeAgentPermissionDatabaseOperations(database, semaphore),
+  ...makeTeamWorkspaceDatabaseOperations(database, semaphore),
   ...makeVoicePiRelayDatabaseOperations(database, semaphore),
   ...makeTerminalOperations(database, semaphore),
   ...makeLiveTerminalStorageOperations(database, semaphore),

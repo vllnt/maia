@@ -422,6 +422,7 @@ const loadRemoteNode = () => import("../remote-node/index.js");
 const loadRunLedger = () => import("../run-ledger/index.js");
 const loadProjectGuard = () => import("../project-guard/index.js");
 const loadLocalNode = () => import("../local-node/index.js");
+const loadBootstrap = () => import("../team-workspace/index.js");
 
 const lazyDependencies = <
   TModule,
@@ -771,6 +772,19 @@ const makeDefaultCliDependencies = (
     (module, node) => module.makeCallClient(node),
     { ...binding, names: ["call"] },
   ),
+  ...lazyDependencies(
+    loadBootstrap,
+    (module, node) => module.makeBootstrapClient(node),
+    { ...binding, names: ["applyBootstrap", "previewBootstrap"] },
+  ),
+  confirmOnTerminal: (request) =>
+    Effect.promise(loadBootstrap).pipe(
+      Effect.flatMap((module) => module.confirmOnControllingTerminal(request)),
+    ),
+  startBootstrapNode: (profile) =>
+    Effect.promise(loadBootstrap).pipe(
+      Effect.flatMap((module) => module.startBootstrapNode(profile)),
+    ),
   ...lazyDependencies(loadMcp, (module, node) => module.makeMcpClient(node), {
     ...binding,
     names: ["serveMcp"],

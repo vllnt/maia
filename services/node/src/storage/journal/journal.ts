@@ -381,8 +381,23 @@ const commitNewCommand = (
   });
 };
 
-type CommandTransaction = JournalWrite & { readonly mutate: () => void };
+type CommandTransaction = Omit<JournalWrite, "recordedAt"> & {
+  readonly mutate: (recordedAt: string) => void;
+  readonly recordedAt: (() => string) | string;
+};
 const noMutation = (): void => undefined;
+
+const writeNewCommand = (
+  write: CommandTransaction,
+  aggregateRevision: bigint,
+): PersistedCommandResult => {
+  const recordedAt =
+    typeof write.recordedAt === "string"
+      ? write.recordedAt
+      : write.recordedAt();
+  write.mutate(recordedAt);
+  return commitNewCommand({ ...write, recordedAt }, aggregateRevision);
+};
 
 const transactNewCommand = (
   write: CommandTransaction,
@@ -403,9 +418,7 @@ const transactNewCommand = (
         true,
       );
     }
-    const aggregateRevision = advanceSignedSqliteInteger(revision);
-    write.mutate();
-    const result = commitNewCommand(write, aggregateRevision);
+    const result = writeNewCommand(write, advanceSignedSqliteInteger(revision));
     write.database.exec("COMMIT");
     return result;
   } catch (error) {

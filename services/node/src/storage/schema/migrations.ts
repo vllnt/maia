@@ -78,6 +78,7 @@ import {
   migrationFiftyThreeSql,
   migrationFiftyTwoSql,
 } from "../migrations/v050-v059/index.js";
+import { migrationSixtySql } from "../migrations/v060-v069/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1077,6 +1078,12 @@ const migrations: readonly Migration[] = [
     name: "pi-rpc-interpreter-version",
     sql: migrationFiftyNineSql,
     version: 59,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtySql),
+    name: "team-workspace-bootstrap",
+    sql: migrationSixtySql,
+    version: 60,
   },
 ];
 

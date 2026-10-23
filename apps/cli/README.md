@@ -47,7 +47,9 @@ runs Maia's own coding agent.
 **Source candidate.** Every Node-facing command goes through
 [`@maiaos/sdk`](https://github.com/vllnt/maia/blob/main/packages/sdk/README.md),
 and many command families are release-disabled; `maia help --json` reports
-each command's availability.
+each command's availability. The first-owner bootstrap of a Node
+(`maia node bootstrap`) is a source candidate and release-disabled; see
+[team Workspaces and Control Nodes](https://github.com/vllnt/maia/blob/main/docs/team-workspaces-and-control-nodes.md).
 
 ## Links
 

@@ -118,6 +118,7 @@ import {
 } from "../request/index.js";
 import { makeRunLedgerOperations } from "../run-ledger/effect.js";
 import { makeSessionMailboxOperations } from "../session/effect.js";
+import { makeTeamWorkspaceOperations } from "../team-workspace/effect.js";
 import {
   makeVoiceManagedTurnOperations,
   makeVoicePiRelayOperations,
@@ -1038,6 +1039,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeProjectGuardOperations(request),
   ...makeHoldOperations(request),
   ...makeDiscoveryOperations(request),
+  ...makeTeamWorkspaceOperations(request),
 });
 
 /** Run records, their mailbox, questions and dispatch settlement. */

@@ -605,6 +605,43 @@ interface OperationReceiptV1 {
 }
 ```
 
+### First-owner bootstrap operations
+
+**Source candidate.** Two release-disabled operations
+(`releaseQualified: false`, CLI-only projection) in the `team-workspace`
+feature (`packages/protocol/src/team-workspace`), specified in
+[Team Workspaces and control Nodes](../team-workspaces-and-control-nodes.md#first-owner-bootstrap):
+
+| Operation                          | Risk          | Confirmation              | Receipt  | SDK method                      |
+| ---------------------------------- | ------------- | ------------------------- | -------- | ------------------------------- |
+| `team-workspace.bootstrap.preview` | reversible    | none                      | none     | `previewTeamWorkspaceBootstrap` |
+| `team-workspace.bootstrap.apply`   | consequential | `trusted-client-required` | required | `applyTeamWorkspaceBootstrap`   |
+
+- Both take a `commandId` and `expectedBootstrapRevision`, and reject unknown
+  fields and any caller-supplied ID, role, authority, credential or timestamp.
+- The preview result carries `inputDigest`, `previewId` and the reserved IDs but
+  no `proof`. The confirmation is a one-shot record on a private inherited
+  channel from the launcher to the Node. It is in no request, result, SDK type
+  or CLI flag, and a bearer alone cannot supply it.
+- The apply receipt names method `team-workspace.bootstrap.apply`, target type
+  `control-node-bootstrap` and aggregate revision `1`. `receipt.list` filters on
+  it because the method records its own receipt. `receipt.get(commandId)` returns
+  the stored result that rebuilds the apply result.
+- The closed error set is `bootstrap_already_completed`,
+  `bootstrap_authority_unavailable`, `bootstrap_binding_mismatch`,
+  `bootstrap_channel_invalid`, `bootstrap_confirmation_required`,
+  `bootstrap_integrity_failed`, `bootstrap_preview_expired`,
+  `idempotency_conflict` and `revision_conflict`. Every failure mutates nothing.
+  A bootstrap call that overlaps a running one is refused at once with the
+  retryable `saturated` error (`admission`) and never queues.
+- Apply verifies authority after it holds the write permit and judges ownership,
+  revision and expiry inside the SQLite transaction against a clock read after
+  the database lock is held, so a request that waited for either lock cannot
+  commit on a stale check or time. The receipt stores a hash of the whole apply
+  request: a retry returns `duplicate` only when it matches exactly, and an
+  altered name or preview ID fails with `bootstrap_binding_mismatch`. The
+  mapping from the profile bearer to the created owner is **Planned**.
+
 ## Events, traces, and cursors
 
 Today the Node API streams `observe.events` over `/api/v1/observations` (the

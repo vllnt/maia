@@ -1,10 +1,13 @@
 # Team Workspaces and control Nodes
 
-Status: planned; nothing here is registered, callable or persisted, and it
-adds no listener, credential, key, dependency, remote identity provider or
-runtime extension. The
-first-owner bootstrap prototype (a Node scope and module-local protocol
-schemas) was deleted in commit `9cdbe82`; its parent commit still has it. This
+Status: the first-owner bootstrap is a **Source candidate**: all five
+implementation-slice steps are source-implemented behind release-disabled
+methods (`releaseQualified: false`), and qualification is pending. Every later
+delivery step is **Planned**, including the mapping from the profile bearer to
+the first owner. The slice adds no listener, credential, key,
+dependency, remote identity provider or runtime extension. An earlier
+prototype (a Node scope and module-local protocol schemas) was deleted in
+commit `9cdbe82`; this slice does not reuse it. This
 is the identity foundation of the
 [organization hub direction](../ROADMAP.md#direction-an-organizations-agent-hub)
 ([decision](./decisions.md#d-001)) and the administrator
@@ -87,14 +90,23 @@ bootstrap-only inherited channel:
    missing input, and requires `YES <preview-id>`. It then writes one
    confirmation record (preview ID, input digest, command ID, Node epoch) to the
    pipe.
-4. Apply uses the ordinary loopback transport. The Node commits only when the
-   unexpired in-memory preview, the apply request and the unread confirmation
-   record match exactly.
+4. Apply uses the ordinary loopback transport. The CLI sends it once the
+   confirmation write returns, which can precede the Node reading the record.
+   The Node therefore waits up to five seconds for the reader to settle. It
+   commits only when the unexpired in-memory preview, the apply request and the
+   unread confirmation record match exactly. On a Node with an open channel, a
+   bearer-only apply waits the same five seconds, then fails with
+   `bootstrap_confirmation_required` and opens no transaction. Only one
+   bootstrap call runs at a time: a concurrent preview or apply is refused at
+   once with the retryable `saturated` error (`admission`), so calls that wait
+   for a confirmation never queue and never hold more than one request slot.
 
 Channel limits: one strict JSON record of at most 4 KiB of UTF-8, ended by EOF,
 read within five minutes, no further frames. EOF without a record, extra bytes,
 invalid UTF-8, an invalid channel, launcher exit, timeout, Node restart or any
-ownership change closes the channel and disposes the pending preview. The
+ownership change closes the channel and disposes the pending preview. So does
+the two-minute preview expiry: a timer bound to the preview fires without any
+further request. The
 scoped reader destroys its readable, awaits closure and clears its frame
 buffers (this does not zeroize decoded strings or Node's internal buffers).
 Successful apply disables bootstrap for that profile permanently.
@@ -127,9 +139,12 @@ or not at all. No legacy execution `Workspace`, `workspace_memberships` or
 `active_workspace_context` row is read, rewritten or treated as team authority.
 
 After commit, the profile bearer stays the process-scoped local transport
-credential. The Node resolves it to the fixed bootstrap User, Device and client;
-a request cannot select another principal. Apply issues no credential or key. A
-later managed-credential slice must replace this mapping before remote or
+credential. Apply issues no credential or key.
+
+Resolving that bearer to the fixed bootstrap User, Device and client is
+**Planned**; this slice does not build it. The rows exist, but no request
+resolves to them yet, and the later managed-credential slice must provide the
+mapping before any request acts as the owner and before remote or
 additional-device access exists.
 
 ### Operations
@@ -207,22 +222,38 @@ the binding values:
 
 - Before storage the Node rechecks the OS owner and profile metadata, Node
   identity and epoch, revision `0`, preview expiry, digest, every reserved ID
-  and the matching unread FD 3 confirmation.
+  and the matching unread FD 3 confirmation. An apply that waits behind another
+  write is judged again when it runs: it verifies the OS owner once it holds the
+  Node's write permit, and inside the SQLite transaction, after `BEGIN
+IMMEDIATE` returns, it re-reads ownership and the revision and judges expiry
+  against a clock read at that moment. The same reading stamps every row and the
+  receipt, so a wait for the database lock cannot carry a stale decision or time
+  into the commit.
 - The result is bounded to the created IDs, the fixed `owner` role, bootstrap
   revision `1`, delivery (`new` or exact `duplicate`) and the existing receipt
   shape. It returns no proof, credential, key, path, OS identifier or raw
   authority evidence.
 - Receipt: method `team-workspace.bootstrap.apply`, target the new Node with
   type `control-node-bootstrap`, actor the new User, aggregate revision `1`.
-- Same command ID and digest returns the prior result without another write.
-  Same command ID with another digest fails with `idempotency_conflict`.
+- Same command ID and request returns the prior result without another write.
+  The receipt stores a hash of the whole apply request, preview ID included, and
+  a retry returns `duplicate` only when its hash matches exactly. Same command
+  ID with another digest fails with `idempotency_conflict`. Same command ID and
+  digest with another name or preview ID fails with `bootstrap_binding_mismatch`,
+  after success and after a restart.
 - No third read operation: the apply result is the initial projection. After an
   unknown transport outcome the CLI calls `receipt.get(commandId)` on the same
   profile; its stored result is that same bounded projection (created IDs,
-  `owner` role, revision `1`, delivery). If no receipt exists and the Node is still unowned with the same live
-  preview and unread confirmation, apply may be retried with the same values.
-  An owned Node without the matching receipt is `bootstrap_integrity_failed`,
-  never permission to bootstrap again.
+  `owner` role, revision `1`, delivery). The command stops its Node when it
+  exits, so the recovery output names the profile: start that profile's Node
+  with `maia-node --desktop --profile <name>`, then read the receipt. If no
+  receipt exists and the Node is still unowned with the same live preview and
+  unread confirmation, apply may be retried with the same values. Any
+  inconclusive retry (`saturated`, unavailable, deadline, transport or an
+  unrecognised code) leaves the outcome unknown, because the first apply may
+  still be running or may have committed; only a success, a replay or a typed
+  bootstrap refusal replaces it. An owned Node without the matching receipt is
+  `bootstrap_integrity_failed`, never permission to bootstrap again.
 
 ### Errors
 
@@ -235,14 +266,17 @@ A closed error set; every failure mutates nothing:
 | `bootstrap_confirmation_required` | no exact unread inherited confirmation                                       |
 | `bootstrap_channel_invalid`       | inherited channel is absent, invalid, oversized, malformed or has extra data |
 | `bootstrap_preview_expired`       | preview or confirmation deadline elapsed                                     |
-| `bootstrap_binding_mismatch`      | digest, command, preview, IDs, Node identity or epoch differ                 |
+| `bootstrap_binding_mismatch`      | digest, command, preview, names, IDs, Node identity or epoch differ          |
 | `revision_conflict`               | expected revision is not the current revision `0`                            |
 | `idempotency_conflict`            | command ID already binds another normalized digest                           |
 | `bootstrap_integrity_failed`      | partial or inconsistent ownership evidence is observed                       |
+| `saturated` (`admission`)         | another bootstrap call is running; retry with the same values                |
 
 `bootstrap_already_completed` wins over bearer possession or a new
-confirmation: there is no implicit takeover. Two matching concurrent applies
-commit once (one `new`, one `duplicate`); a conflicting apply fails. Mismatched
+confirmation: there is no implicit takeover. A call that overlaps a running
+bootstrap call is refused with `saturated`; the CLI retries that refusal with
+the same values, and a matching retry after the commit returns `duplicate`, so
+the same intent commits once. A conflicting apply fails. Mismatched
 attempts do not consume a matching confirmation, but the single preview and its
 deadline bound them. Success, expiry, channel failure, ownership change or
 restart disposes all pending material.
@@ -260,8 +294,10 @@ Required negative evidence, in priority order:
 4. **P0, atomicity and recovery:** a failure injected at every row, event or
    receipt write leaves revision `0`; a commit with a lost response is recovered
    only through the same-profile receipt.
-5. **P1, concurrency:** same intent gives one commit and one duplicate;
-   different intent gives one commit and one deterministic conflict.
+5. **P1, concurrency:** same intent gives one commit and, on retry, one
+   duplicate; different intent gives one commit and one deterministic conflict;
+   an overlapping bootstrap call is refused at once and never queues, and an
+   altered name or preview ID is never acknowledged as the committed request.
 6. **P1, disposal:** EOF, timeout, extra frame, launcher exit, restart and
    success each close the channel and dispose the pending confirmation.
 7. **P1, strict schema:** caller-supplied IDs, role, authority, credential,

@@ -1165,6 +1165,25 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     expect(await waitForExit(owner.child)).toBe(0);
   });
 
+  it("exits promptly with its error when a Desktop-owned Node cannot take the profile", async () => {
+    const owner = await startNode();
+    await waitForFileCreation(owner.runtimeDirectory, "events.ndjson");
+    const contender = spawnNode(owner.root, { parentPipe: true });
+    const stderr = collectStream(contender, "stderr");
+    const code = await withDeadline(
+      waitForExit(contender),
+      5000,
+      "Desktop-owned contender exit",
+    );
+    expect(code).toBe(75);
+    expect(parseLastJsonLine(stderr.read())).toMatchObject({
+      error: { code: "already_running", retryable: true },
+      ok: false,
+    });
+    await call(owner, "node.shutdown");
+    expect(await waitForExit(owner.child)).toBe(0);
+  });
+
   it("retains profile ownership until a timed-out physical write settles", async () => {
     const root = await mkdtemp(join(tmpdir(), "m-"));
     runtimeRoots.add(root);

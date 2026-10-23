@@ -28,4 +28,8 @@ export {
   advanceSignedSqliteInteger,
   MAX_SIGNED_SQLITE_INTEGER,
 } from "./sqlite-integer.js";
-export { wrapStoreRead, wrapStoreWrite } from "./store-effect.js";
+export {
+  wrapStoreRead,
+  wrapStoreWrite,
+  wrapStoreWriteAtLock,
+} from "./store-effect.js";

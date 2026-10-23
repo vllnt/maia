@@ -34,6 +34,7 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
 import type { SessionWorktreeService } from "../session/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
+import type { TeamWorkspaceBootstrapService } from "../team-workspace/index.js";
 import type { LiveTerminalRuntimeService } from "../terminal/live/index.js";
 import type {
   VoiceOrchestratorService,
@@ -83,6 +84,8 @@ export type ControlServices = {
   readonly sessionWorktrees?: SessionWorktreeService;
   readonly stateDirectory?: string;
   readonly status?: Effect.Effect<LocalNodeStatusResult, NodeRuntimeError>;
+  /** First-owner bootstrap; absent where the Node composes no bootstrap authority. */
+  readonly teamWorkspace?: TeamWorkspaceBootstrapService;
   readonly terminal: LiveTerminalRuntimeService;
   /** The installed vendor CLIs; absent in Nodes built without vendors. */
   readonly vendorCli?: VendorCliService;

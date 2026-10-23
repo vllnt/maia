@@ -89,6 +89,7 @@ export type RunNodeCliOptions = {
 };
 
 type DesktopArguments = {
+  readonly bootstrapChannel?: true;
   readonly command: "desktop";
   readonly json: boolean;
   readonly profile?: string;
@@ -105,6 +106,7 @@ type ParsedArguments =
   | StateCheckArguments
   | { readonly command: "help" | "version"; readonly json: boolean };
 
+const BOOTSTRAP_CHANNEL_OPTION = "--bootstrap-channel";
 const HELP_ALIASES = new Set(["help", "--help", "-h"]);
 const PROFILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 const VERSION_ALIASES = new Set(["version", "--version", "-v"]);
@@ -114,7 +116,7 @@ const HELP_USAGE = [
   "maia-node [--json] help",
   "maia-node [--json] --version",
   "maia-node [--json] version",
-  "maia-node [--json] --desktop [--profile <name>]",
+  "maia-node [--json] --desktop [--profile <name>] [--bootstrap-channel]",
   "maia-node state check [--profile <name>] [--json]",
   ...REMOTE_USAGE,
 ] as const;
@@ -296,16 +298,12 @@ const parseDesktopProfile = (
     : argumentError("Option '--profile' may be used only with '--desktop'.");
 };
 
-const parseArguments = (
-  arguments_: readonly string[],
+const parseCommand = (
+  commands: readonly string[],
+  json: boolean,
 ): ParsedArguments | ProtocolError => {
-  const jsonCount = arguments_.filter((value) => value === "--json").length;
-  if (jsonCount > 1)
-    return argumentError("Option '--json' may be used only once.");
-  const commands = arguments_.filter((value) => value !== "--json");
   const optioned =
-    parseStateCheck(commands, jsonCount === 1) ??
-    parseDesktopProfile(commands, jsonCount === 1);
+    parseStateCheck(commands, json) ?? parseDesktopProfile(commands, json);
   if (optioned !== undefined) return optioned;
   if (commands.length > 1) {
     return argumentError(
@@ -314,17 +312,44 @@ const parseArguments = (
   }
   const command = commands[0];
   if (command === undefined || HELP_ALIASES.has(command)) {
-    return { command: "help", json: jsonCount === 1 };
+    return { command: "help", json };
   }
   if (VERSION_ALIASES.has(command)) {
-    return { command: "version", json: jsonCount === 1 };
+    return { command: "version", json };
   }
   if (command === "--desktop") {
-    return { command: "desktop", json: jsonCount === 1 };
+    return { command: "desktop", json };
   }
   return command.startsWith("-")
     ? argumentError(`Unknown option '${command.replaceAll(/[\p{C}]/gu, "�")}'.`)
     : commandError(command);
+};
+
+const parseArguments = (
+  arguments_: readonly string[],
+): ParsedArguments | ProtocolError => {
+  const jsonCount = arguments_.filter((value) => value === "--json").length;
+  if (jsonCount > 1)
+    return argumentError("Option '--json' may be used only once.");
+  const channelCount = arguments_.filter(
+    (value) => value === BOOTSTRAP_CHANNEL_OPTION,
+  ).length;
+  if (channelCount > 1)
+    return argumentError(
+      `Option '${BOOTSTRAP_CHANNEL_OPTION}' may be used only once.`,
+    );
+  const parsed = parseCommand(
+    arguments_.filter(
+      (value) => value !== "--json" && value !== BOOTSTRAP_CHANNEL_OPTION,
+    ),
+    jsonCount === 1,
+  );
+  if (channelCount === 0 || isProtocolError(parsed)) return parsed;
+  return parsed.command === "desktop"
+    ? { ...parsed, bootstrapChannel: true }
+    : argumentError(
+        `Option '${BOOTSTRAP_CHANNEL_OPTION}' may be used only with '--desktop'.`,
+      );
 };
 
 const isProtocolError = (
@@ -347,6 +372,7 @@ const desktopRuntimeOptions = (
   parsed: DesktopArguments,
   options: RunNodeCliOptions,
 ): RunDesktopNodeOptions => ({
+  ...(parsed.bootstrapChannel === true ? { bootstrapChannel: true } : {}),
   io: options.io,
   ...(options.nativeProcessHostIdentity === undefined
     ? {}

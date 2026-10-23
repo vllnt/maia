@@ -143,6 +143,7 @@ import type {
   SendTurnInput,
   WaitTurnsInput,
 } from "../session/turn/index.js";
+import type { BootstrapCliDependencies } from "../team-workspace/index.js";
 import type {
   CreateTerminalInput,
   makeTerminalClient,
@@ -157,6 +158,7 @@ type TerminalClient = ReturnType<typeof makeTerminalClient>;
 
 export type CliDependencies = Partial<
   ApprovalCliDependencies &
+    BootstrapCliDependencies &
     ConnectionCliDependencies &
     ContainerCliDependencies &
     HoldCliDependencies &
