@@ -130,19 +130,37 @@ type TestCapacityPermit = {
   readonly disposition: Ref.Ref<"fenced" | "held" | "released">;
 };
 
+const ignoreReadable = (): void => undefined;
+
+/**
+ * Node discards the stdout and stderr of a child that nobody listens to once
+ * it exits, so a reader that attaches after the exit sees empty streams behind
+ * a clean exit code. A `readable` listener from the spawn on keeps the output
+ * buffered, paused and back-pressured until the reader arrives, as the native
+ * host's queues do. It must attach in the same synchronous step as the spawn:
+ * no later point is free of a racing exit.
+ */
+const retainOutput = (child: ChildProcess): ChildProcess => {
+  child.stdout?.on("readable", ignoreReadable);
+  child.stderr?.on("readable", ignoreReadable);
+  return child;
+};
+
 const spawnTestChild = (request: ProcessResourceLaunchRequest) =>
-  spawn(request.executable, request.arguments_, {
-    cwd: request.workingDirectory,
-    detached: process.platform !== "win32",
-    env: request.environment,
-    shell: false,
-    stdio: [
-      request.standardInput === "pipe" ? "pipe" : "ignore",
-      "pipe",
-      "pipe",
-    ],
-    windowsHide: true,
-  });
+  retainOutput(
+    spawn(request.executable, request.arguments_, {
+      cwd: request.workingDirectory,
+      detached: process.platform !== "win32",
+      env: request.environment,
+      shell: false,
+      stdio: [
+        request.standardInput === "pipe" ? "pipe" : "ignore",
+        "pipe",
+        "pipe",
+      ],
+      windowsHide: true,
+    }),
+  );
 
 const observeTestExit = (child: ChildProcess) => {
   const exit = Deferred.makeUnsafe<ManagedProcessExit, NodeRuntimeError>();
