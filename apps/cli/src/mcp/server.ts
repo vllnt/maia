@@ -16,7 +16,9 @@ import {
   Logger,
   Predicate,
 } from "effect";
-import { McpProtocol, McpSchema, McpServer } from "effect/ai";
+import * as McpProtocol from "effect/ai/McpProtocol";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import type { Stdio } from "effect/Stdio";
 
 import type { CliNodeOperations, CliNodeResult } from "../local-node/index.js";

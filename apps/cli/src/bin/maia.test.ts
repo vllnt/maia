@@ -73,7 +73,10 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // trigger; this review approves 6,000 bytes. Reviewed for scheduled Sessions
 // (S30, D-142): the sixteen routine modules and declarations add 6,969 packed
 // bytes, each gzipped alone, and the routine shapes grow the standalone by
-// about 8 KiB; this review approves 8,000 more.
+// about 8 KiB; this review approves 8,000 more. Reviewed for the footprint
+// cleanup (D-154): the MCP server imports Effect AI by subpath, which takes
+// the package from 474,309 to 458,205 packed bytes; this review lowers the
+// approval by 16,000.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -90,7 +93,8 @@ const APPROVED_PACKED_BYTES =
   14_400 +
   8000 +
   8000 +
-  6000;
+  6000 -
+  16_000;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -142,22 +146,15 @@ const AGENTS_ENTRY_DELTA = 16;
 // S30: the routine scope (client, commands, index, input, output format and
 // index, tree and its index), each a module and its declaration.
 const ROUTINE_ENTRY_DELTA = 16;
-// Re-measured on the tree that merges the Agents commands (S49) and the
-// routine commands (S30): the package packs to 473,792 bytes and unpacks to
-// 1,455,832 (463 entries).
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 473_792;
-const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_455_832;
+// Re-measured after the footprint cleanup (D-154): the package packs to
+// 458,205 bytes and unpacks to 1,435,159 (463 entries).
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 458_205;
+const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_435_159;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
-// S49 (the Agents schemas and commands, with the harness update policy of the
-// 362 KiB review) took the standalone to 374,596 bytes and a ceiling of
-// 368 KiB. The routine commands and their shapes (S30, D-142) add about 4 KiB
-// on top: the merged executable measures 379,240 bytes, and this review sets
-// 372 KiB.
-const STANDALONE_CEILING_BYTES = 372 * 1024;
-const STANDALONE_COMPARISON_BYTES = 248_047;
-const STANDALONE_COMPARISON_SHA256 =
-  "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
+// Hard ceiling on the standalone executable. A change to it names its decision
+// in the decision log, which keeps the measured history (latest: D-154).
+const STANDALONE_CEILING_BYTES = 350 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -395,9 +392,6 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   const standalone = readFileSync(CLI_BIN_PATH);
   const standaloneText = standalone.toString("utf8");
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
-  assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 132_881);
-  assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
       standaloneText.includes(fragment),

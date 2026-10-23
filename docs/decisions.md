@@ -19,7 +19,7 @@ D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
-D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135); execution
+D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154); execution
 authorizations (D-060, D-129).
 
 <a id="d-001"></a>
@@ -4339,3 +4339,32 @@ PATH` until a person installed one by hand. Shipping it in the release
   order and receipts, and peer content stays data, never consent.
 - **Links:** [S17](../ROADMAP.md#v1-external-brain-and-vendor-executors),
   [first version](../ROADMAP.md#first-version--fv1fv11).
+
+<a id="d-154"></a>
+
+## D-154 The CLI imports Effect AI by subpath, and its size pins follow the measured footprint (2026-10-24) — status: accepted
+
+- **Decision:** `apps/cli/src/mcp/server.ts` imports `effect/ai/McpProtocol`,
+  `effect/ai/McpSchema` and `effect/ai/McpServer` directly. The barrel
+  `effect/ai` re-exports every MCP protocol version, and the bundler cannot
+  prune a namespace import, so the standalone carried five protocol versions
+  while `maia mcp` serves one (`2025-06-18`). The CLI size pins drop to the new
+  measured footprint: standalone ceiling 372 → 350 KiB, packed approval
+  −16,000 B, and the current-product references re-measured.
+- **Why:** measured on `36db3fba`, the change takes the standalone from
+  379,808 to 357,596 B (−22,212), the package from 474,309 to 458,205 packed
+  bytes (−16,104) and 1,457,269 to 1,435,159 unpacked. A pin left at the old
+  value hides the next regression; the next slice raises its own pin and names
+  its decision.
+- **Rejected:** dropping the CLI's declaration files from the package (the
+  library entry `makeCli` and `runCli` is documented in
+  [the CLI reference](./reference/cli.md), and the Node integration tests
+  import its types); pruning the 112 declarations the entry cannot reach,
+  about 13 KB gzipped, which needs a post-build closure step and a guard test;
+  a lint rule against the barrel, since the tight ceiling fails on a
+  regression of this size.
+- **Consequences:** what remains of `maia mcp` is 131,715 minified bytes (46
+  modules); Effect's `McpServer` module and the four modules only it imports
+  (its HTTP router among them) are 35,977 of those. They stay while the CLI
+  uses the official capability.
+- **Links:** [CLI rules](../apps/cli/AGENTS.md).
