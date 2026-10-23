@@ -87,6 +87,21 @@ jobs:
           node scripts/quality/change-scope.mjs --include @maiaos/node --github-output node plan
           node scripts/quality/change-scope.mjs --include @maiaos/client --github-output client plan
           node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path .github/workflows/ci.yml --github-output native plan
+      # A pull request run tests the merge with its base, so a canary of the
+      # branch head needs this record that the tested tree is the head's.
+      - id: tree
+        name: Record the tested tree
+        run: |
+          git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tested-tree"
+          echo "tree=$(cat "$RUNNER_TEMP/tested-tree")" >> "$GITHUB_OUTPUT"
+      - name: Upload the tested tree
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          if-no-files-found: error
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          overwrite: true
+          path: ${{ runner.temp }}/tested-tree
+          retention-days: 14
 
   growth:
     name: Growth budget

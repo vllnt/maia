@@ -119,7 +119,7 @@ then moves `latest`. Stable and next versions are refused at every step.
 
 ```sh
 gh variable set NIGHTLY_ENABLED --body true    # a nightly per green push to main; false pauses it
-gh workflow run publish.yml -f channel=canary --ref feat/my-change                  # a canary of a green branch
+gh workflow run publish.yml -f channel=canary --ref feat/my-change                  # a canary of a green branch, up to date with its base
 gh workflow run publish.yml -f channel=canary -f dry-run=true --ref feat/my-change  # build and test only
 
 pnpm add -g @maiaos/cli@nightly @maiaos/node@nightly   # or @canary, or an exact version

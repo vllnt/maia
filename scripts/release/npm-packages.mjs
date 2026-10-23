@@ -156,6 +156,32 @@ const requireObject = (value, label) => {
   return value;
 };
 
+const publishConfigKeys = new Set(["access", "executableFiles"]);
+
+/**
+ * npm applies every other publishConfig key, a proxy or registry among
+ * them, to the publish and its OIDC token exchange, and a top-level `tag`
+ * replaces the channel tag the publish names.
+ * @param {JsonObject} manifest @param {string} label
+ */
+const assertPublishSettings = (manifest, label) => {
+  if (Object.hasOwn(manifest, "tag")) {
+    throw new TypeError(`${label} declares a dist-tag of its own.`);
+  }
+  const publishConfig = requireObject(
+    manifest.publishConfig,
+    `${label} publishConfig`,
+  );
+  const other = Object.keys(publishConfig).filter(
+    (key) => !publishConfigKeys.has(key),
+  );
+  if (publishConfig.access !== "public" || other.length > 0) {
+    throw new TypeError(
+      `${label} publishConfig declares public access and executable files, nothing else.`,
+    );
+  }
+};
+
 /** @param {unknown} value @param {string} label @returns {string} */
 const requireString = (value, label) => {
   if (typeof value !== "string" || value === "") {
@@ -212,15 +238,7 @@ const assertManifestIdentity = (manifest, expectedId, path) => {
       `${expectedId} must require Node ${REQUIRED_NODE_VERSION}.`,
     );
   }
-  const publishConfig = requireObject(
-    manifest.publishConfig,
-    `${expectedId} publishConfig`,
-  );
-  if (publishConfig.access !== "public") {
-    throw new TypeError(
-      `${expectedId} must retain explicit public npm access.`,
-    );
-  }
+  assertPublishSettings(manifest, expectedId);
 };
 
 /** @param {JsonObject} manifest @param {string} version @param {string} expectedId */
@@ -792,16 +810,10 @@ const assertPackedManifest = ({
     throw new TypeError(`${tarballName} has the wrong package identity.`);
   }
   const engines = requireObject(manifest.engines, `${tarballName} engines`);
-  const publishConfig = requireObject(
-    manifest.publishConfig,
-    `${tarballName} publishConfig`,
-  );
   if (engines.node !== REQUIRED_NODE_VERSION) {
     throw new TypeError(`${tarballName} has the wrong Node requirement.`);
   }
-  if (publishConfig.access !== "public") {
-    throw new TypeError(`${tarballName} does not declare public npm access.`);
-  }
+  assertPublishSettings(manifest, tarballName);
   assertPackedEntryPoints({ expectedId, manifest, tarballName });
   assertNoLifecycleScripts(manifest, tarballName);
   assertPackedDependencies({ manifest, tarballName, version });

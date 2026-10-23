@@ -25,7 +25,7 @@ import {
 
 const deadlineMilliseconds = 15_000;
 const registry = "https://registry.npmjs.org/";
-const installRetries = 6;
+const installRetries = 16;
 const installRetryMilliseconds = 20_000;
 const maximumOutputBytes = 64 * 1024;
 const unavailableExitCode = 69;

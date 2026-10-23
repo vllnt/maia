@@ -8,6 +8,7 @@ import {
   movesTagsOverOidc,
   promotedPackages,
   publishSteps,
+  rerunTagProblem,
 } from "./publish-npm.mjs";
 
 const packages = [
@@ -87,4 +88,28 @@ void test("keeps a stable or next latest and refuses a malformed nightly", () =>
     () => movesLatestForward("0.1.0-nightly.20261023.x", nightly),
     TypeError,
   );
+});
+
+void test("a rerun skips a held version once its channel tag names it or newer", () => {
+  const canary = { channel: "canary", latest: "", version: "0.1.0-canary.4" };
+  const nightly = {
+    channel: "nightly",
+    latest: "0.1.0-nightly.20261023.2",
+    version: "0.1.0-nightly.20261023.2",
+  };
+  assert.equal(rerunTagProblem({ ...canary, tagged: "0.1.0-canary.4" }), "");
+  assert.equal(rerunTagProblem({ ...canary, tagged: "0.1.0-canary.10" }), "");
+  assert.equal(
+    rerunTagProblem({ ...nightly, tagged: "0.1.0-nightly.20261024.1" }),
+    "",
+  );
+  [
+    { ...canary, tagged: "" },
+    { ...canary, tagged: "0.1.0-canary.3" },
+    { ...canary, tagged: "0.1.0-nightly.20261023.1" },
+    { ...canary, latest: "0.1.0-canary.4", tagged: "0.1.0-canary.4" },
+    { ...nightly, tagged: "0.1.0-nightly.20261023.1" },
+  ].forEach((tags) => {
+    assert.notEqual(rerunTagProblem(tags), "");
+  });
 });

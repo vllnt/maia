@@ -28,33 +28,54 @@ const greenPush = {
   ["head_sha"]: sha,
 };
 
-void test("a nightly needs a green push to main; a canary any green run here", () => {
-  const nightly = {
-    channel: /** @type {const} */ ("nightly"),
-    repository,
-    sha,
-  };
-  const canary = { ...nightly, channel: /** @type {const} */ ("canary") };
-  const greenPullRequest = {
-    ...greenPush,
-    event: "pull_request",
-    ["head_branch"]: "feat/x",
-  };
+const tree = "e".repeat(40);
+const nightly = {
+  artifacts: [],
+  channel: /** @type {const} */ ("nightly"),
+  repository,
+  sha,
+  tree,
+};
+const canary = { ...nightly, channel: /** @type {const} */ ("canary") };
+const testedHead = { ...canary, artifacts: [`tested-tree-${tree}`] };
+const greenPullRequest = {
+  ...greenPush,
+  event: "pull_request",
+  ["head_branch"]: "feat/x",
+};
+
+void test("a nightly needs a green push to main; a canary a green run of its tree", () => {
   assert.equal(isGreenCiRun(greenPush, nightly), true);
-  assert.equal(isGreenCiRun(greenPullRequest, nightly), false);
-  assert.equal(isGreenCiRun(greenPullRequest, canary), true);
+  assert.equal(isGreenCiRun(greenPush, canary), true);
+  assert.equal(isGreenCiRun(greenPullRequest, testedHead), true);
+  assert.equal(
+    isGreenCiRun(greenPullRequest, { ...testedHead, channel: "nightly" }),
+    false,
+  );
+});
+
+void test("refuses a run that did not test the commit's own tree", () => {
   [
+    greenPullRequest,
     { ...greenPush, conclusion: "failure" },
     { ...greenPush, ["head_sha"]: "f".repeat(40) },
-    {
-      ...greenPullRequest,
-      ["head_repository"]: { ["full_name"]: "fork/maia" },
-    },
+    { ...greenPush, ["head_repository"]: { ["full_name"]: "fork/maia" } },
     { ...greenPush, event: "workflow_dispatch" },
     undefined,
   ].forEach((run) => {
     assert.equal(isGreenCiRun(run, canary), false);
   });
+  assert.equal(
+    isGreenCiRun(greenPullRequest, {
+      ...canary,
+      artifacts: [`tested-tree-${"d".repeat(40)}`],
+    }),
+    false,
+  );
+  assert.equal(
+    isGreenCiRun({ ...greenPush, ["head_branch"]: "feat/x" }, nightly),
+    false,
+  );
 });
 
 void test("finds the newest nightly tag by its numbers", () => {

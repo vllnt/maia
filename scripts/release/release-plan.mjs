@@ -12,8 +12,10 @@ import { parseVersion, resolveRelease } from "./version.mjs";
 
 /**
  * Decides whether a commit publishes, and at which version. Every release
- * needs a green CI run on its exact commit from this repository: a nightly a
- * push to main, a canary any push or pull request. A nightly skips a commit
+ * needs a green CI run of its exact commit from this repository: a nightly a
+ * push to main, a canary a push or a pull request run whose recorded tested
+ * tree is the commit's, since such a run tests the merge with a base that
+ * can move. A nightly skips a commit
  * when no public package, nor the tooling that builds one, changed since the
  * last nightly tag. Stable and next stay blocked (D-132): `resolveRelease`
  * refuses them.
@@ -31,21 +33,36 @@ const record = (value) =>
     ? /** @type {JsonObject} */ (value)
     : {};
 
-/**
- * Whether a CI run proves `sha` green for the channel.
- * @param {unknown} value
- * @param {Readonly<{ channel: PublishedChannel; repository: string; sha: string }>} release
- */
-export const isGreenCiRun = (value, { channel, repository, sha }) => {
+/** @param {unknown} value */
+const isGreenRunOf = (value, /** @type {string} */ sha, repository = "") => {
   const run = record(value);
-  const sameCommit =
+  return (
     run.conclusion === "success" &&
     run.head_sha === sha &&
-    record(run.head_repository).full_name === repository;
-  if (channel === "nightly") {
-    return sameCommit && run.event === "push" && run.head_branch === "main";
+    record(run.head_repository).full_name === repository
+  );
+};
+
+/**
+ * Whether a CI run proves `sha` green for the channel; `artifacts` names the
+ * run's artifacts and `tree` is the commit's tree.
+ * @param {unknown} value
+ * @param {Readonly<{ artifacts: ReadonlyArray<string>; channel: PublishedChannel; repository: string; sha: string; tree: string }>} release
+ */
+export const isGreenCiRun = (
+  value,
+  { artifacts, channel, repository, sha, tree },
+) => {
+  const run = record(value);
+  if (!isGreenRunOf(run, sha, repository)) return false;
+  if (run.event === "push") {
+    return channel === "canary" || run.head_branch === "main";
   }
-  return sameCommit && (run.event === "push" || run.event === "pull_request");
+  return (
+    channel === "canary" &&
+    run.event === "pull_request" &&
+    artifacts.includes(`tested-tree-${tree}`)
+  );
 };
 
 /** @param {ReadonlyArray<number>} left @param {ReadonlyArray<number>} right */
@@ -162,9 +179,37 @@ const publishedVersions = (root) =>
   });
 
 /**
+ * The artifact names of a green pull request run of `sha`; none for any
+ * other run, which needs none.
+ * @param {Readonly<NodeJS.ProcessEnv>} environment @param {unknown} value @param {string} sha
+ */
+const pullRequestArtifacts = async (environment, value, sha) => {
+  const run = record(value);
+  if (
+    run.event !== "pull_request" ||
+    !isGreenRunOf(run, sha, environment.GITHUB_REPOSITORY)
+  ) {
+    return [];
+  }
+  const url = repositoryApiUrl(
+    environment,
+    `actions/runs/${String(run.id)}/artifacts`,
+  );
+  url.searchParams.set("per_page", "100");
+  const artifacts = record(
+    await fetchGitHubJson(url, environment.GITHUB_TOKEN ?? ""),
+  ).artifacts;
+  return Array.isArray(artifacts)
+    ? artifacts.map((artifact) => String(record(artifact).name))
+    : [];
+};
+
+/**
  * @param {Readonly<{ channel: PublishedChannel; environment: Readonly<NodeJS.ProcessEnv>; sha: string }>} input
  */
-const assertGreenCi = async ({ channel, environment, sha }) => {
+const greenCiProofs = async ({ channel, environment, sha }) => {
+  /** @type {ReadonlyArray<boolean>} */
+  const none = [];
   const url = repositoryApiUrl(environment, "actions/workflows/ci.yml/runs");
   url.searchParams.set("head_sha", sha);
   url.searchParams.set("status", "completed");
@@ -172,15 +217,32 @@ const assertGreenCi = async ({ channel, environment, sha }) => {
   const runs = record(
     await fetchGitHubJson(url, environment.GITHUB_TOKEN ?? ""),
   ).workflow_runs;
-  const repository = environment.GITHUB_REPOSITORY ?? "";
-  if (
-    !Array.isArray(runs) ||
-    !runs.some((run) => isGreenCiRun(run, { channel, repository, sha }))
-  ) {
+  const tree = gitOutput(repositoryRoot, ["rev-parse", `${sha}^{tree}`]);
+  return Array.isArray(runs)
+    ? Promise.all(
+        runs.map(async (run) =>
+          isGreenCiRun(run, {
+            artifacts: await pullRequestArtifacts(environment, run, sha),
+            channel,
+            repository: environment.GITHUB_REPOSITORY ?? "",
+            sha,
+            tree,
+          }),
+        ),
+      )
+    : none;
+};
+
+/**
+ * @param {Readonly<{ channel: PublishedChannel; environment: Readonly<NodeJS.ProcessEnv>; sha: string }>} input
+ */
+const assertGreenCi = async (input) => {
+  const proofs = await greenCiProofs(input);
+  if (!proofs.includes(true)) {
     throw new Error(
-      channel === "nightly"
-        ? `No green CI run of a push to main exists for ${sha}.`
-        : `No green CI run from this repository exists for ${sha}.`,
+      input.channel === "nightly"
+        ? `No green CI run of a push to main exists for ${input.sha}.`
+        : `No green CI run from this repository tested the tree of ${input.sha}; update the branch with its base and let CI pass.`,
     );
   }
 };

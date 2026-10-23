@@ -783,6 +783,39 @@ void test("rejects a library export in the Node manifest", () => {
   });
 });
 
+/** @param {(manifest: JsonObject) => void} change @param {RegExp} expected */
+const rejectsSdkManifest = (change, expected) => {
+  withTemporary((directory) => {
+    RELEASE_PACKAGES.forEach(({ id }) => {
+      const manifest = /** @type {JsonObject} */ ({
+        ...baseManifest(id, canaryVersion),
+        version: canaryVersion,
+      });
+      if (id === sdkPackage) change(manifest);
+      createTarball(directory, id, { manifest });
+    });
+    assert.throws(
+      () => verifyNpmTarballs({ directory, version: canaryVersion }),
+      expected,
+    );
+  });
+};
+
+void test("rejects a packed publishConfig that reconfigures npm", () => {
+  rejectsSdkManifest((manifest) => {
+    manifest.publishConfig = Object.fromEntries([
+      ["access", "public"],
+      ["https-proxy", "http://127.0.0.1:9"],
+    ]);
+  }, /publishConfig declares public access and executable files, nothing else/u);
+});
+
+void test("rejects a packed manifest that names its own dist-tag", () => {
+  rejectsSdkManifest((manifest) => {
+    manifest.tag = "latest";
+  }, /declares a dist-tag of its own/u);
+});
+
 void test("rejects traversal archive entries", () => {
   withTemporary((directory) => {
     makeCanaryTarballs(directory);

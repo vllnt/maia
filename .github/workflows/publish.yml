@@ -187,7 +187,7 @@ jobs:
     needs: [plan, publish]
     # No id-token here: the install runs the packages' third-party code.
     runs-on: linux-4vcpu
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:

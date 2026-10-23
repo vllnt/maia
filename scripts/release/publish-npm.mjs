@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
+import { setTimeout as delay } from "node:timers/promises";
+import { URL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
@@ -23,15 +25,16 @@ import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
  * `promote` moves `latest` to a nightly, as the owner chose while no stable
  * release exists; a canary never moves it. A stable or next version never
  * gets here: `publishedChannelOf` refuses it (D-132). A rerun skips a
- * version npm already holds with the same bytes and fails on different ones.
+ * version npm already holds with the same bytes once its channel tag names
+ * it or a newer release, and fails on different bytes.
  * @typedef {Readonly<{ id: string; tag: string; tarball: string }>} PublishStep
  * @typedef {Readonly<{ cwd: string; environment: Readonly<NodeJS.ProcessEnv> }>} NpmContext
  */
 
 export const minimumNpm = [11, 21, 0];
 const registry = "https://registry.npmjs.org/";
-const pollAttempts = 36;
-const pollMilliseconds = 5000;
+const pollAttempts = 90;
+const pollMilliseconds = 2000;
 
 /**
  * The publish steps for verified packages, in their publishing order.
@@ -73,10 +76,10 @@ const isAtLeast = (parts, floor) => {
 export const movesTagsOverOidc = (version) =>
   isAtLeast(version.trim().split(".").map(Number), minimumNpm);
 
-/** @param {string} version a nightly version */
-const nightlyOrder = (version) => {
+/** @param {string} version a canary or nightly version */
+const channelOrder = (version) => {
   const { major, minor, patch, prerelease } = parseVersion(version);
-  return [major, minor, patch, Number(prerelease[1]), Number(prerelease[2])];
+  return [major, minor, patch, ...prerelease.slice(1).map(Number)];
 };
 
 /**
@@ -89,17 +92,12 @@ export const movesLatestForward = (current, version) => {
   const channel = current === "" ? "canary" : channelOf(current);
   if (channel !== "nightly") return channel === "canary";
   publishedChannelOf(current);
-  return isAtLeast(nightlyOrder(version), nightlyOrder(current));
+  return isAtLeast(channelOrder(version), channelOrder(current));
 };
 
 /** @param {string} tarball */
 const integrityOf = (tarball) =>
   `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`;
-
-/** @param {number} milliseconds */
-const sleep = (milliseconds) => {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
-};
 
 /** @param {NpmContext} context @param {ReadonlyArray<string>} arguments_ */
 const npm = ({ cwd, environment }, arguments_) =>
@@ -111,30 +109,65 @@ const npm = ({ cwd, environment }, arguments_) =>
   });
 
 /**
- * A field npm serves for a package spec, or "" when it has none yet.
- * @param {NpmContext} context @param {string} spec @param {string} field
+ * @param {unknown} value
+ * @returns {value is Readonly<Record<string, unknown>>}
  */
-const view = (context, spec, field) => {
-  const result = npm(context, ["view", spec, field, "--json"]);
-  if (result.status !== 0 || result.stdout.trim() === "") return "";
-  const value = /** @type {unknown} */ (JSON.parse(result.stdout));
-  return typeof value === "string" ? value : "";
+const isRecord = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Registry JSON from the per-version and dist-tag endpoints, which answer
+ * fresh right after a publish; the full package document can lag minutes
+ * behind its CDN cache. Undefined when the registry holds no such document.
+ * @param {string} path
+ */
+const registryJson = async (path) => {
+  const response = await globalThis.fetch(new URL(path, registry), {
+    signal: globalThis.AbortSignal.timeout(15_000),
+  });
+  if (response.status === 404) return;
+  if (!response.ok) {
+    throw new Error(`npm answered ${String(response.status)} for ${path}.`);
+  }
+  return /** @type {unknown} */ (await response.json());
+};
+
+/** @param {string} id */
+const packagePath = (id) => id.replace("/", "%2f");
+
+/**
+ * The integrity npm serves for one version, or "" before it holds it.
+ * @param {string} id @param {string} version
+ */
+const servedIntegrity = async (id, version) => {
+  const manifest = await registryJson(`${packagePath(id)}/${version}`);
+  const distribution = isRecord(manifest) ? manifest.dist : undefined;
+  const integrity = isRecord(distribution) ? distribution.integrity : undefined;
+  return typeof integrity === "string" ? integrity : "";
 };
 
 /**
- * Waits until npm serves `expected` for the field.
- * @param {NpmContext} context
- * @param {Readonly<{ expected: string; field: string; spec: string }>} wanted
+ * The version one dist-tag names, or "" when the tag does not exist.
+ * @param {string} id @param {string} tag
  */
-const awaitView = (context, { expected, field, spec }) => {
-  const attempt = (/** @type {number} */ left) => {
-    if (view(context, spec, field) === expected) return;
-    if (left === 0)
-      throw new Error(`npm never served ${spec} ${field} ${expected}.`);
-    sleep(pollMilliseconds);
-    attempt(left - 1);
+const taggedVersion = async (id, tag) => {
+  const tags = await registryJson(`-/package/${packagePath(id)}/dist-tags`);
+  const version = isRecord(tags) ? tags[tag] : undefined;
+  return typeof version === "string" ? version : "";
+};
+
+/**
+ * Waits until `read` returns `expected`.
+ * @param {() => Promise<string>} read @param {string} expected @param {string} what
+ */
+const awaitServed = async (read, expected, what) => {
+  const attempt = async (/** @type {number} */ left) => {
+    if ((await read()) === expected) return;
+    if (left === 0) throw new Error(`npm never served ${what}.`);
+    await delay(pollMilliseconds);
+    await attempt(left - 1);
   };
-  attempt(pollAttempts);
+  await attempt(pollAttempts);
 };
 
 /** @param {NpmContext} context @param {PublishStep} step */
@@ -152,42 +185,72 @@ const publishTarball = (context, step) => {
   if (published.status !== 0) throw new Error(published.stderr.trim());
 };
 
+/**
+ * Why a rerun may not skip a version npm already holds, or "" when it may:
+ * the channel tag names it or a newer release of its channel, and `latest`
+ * never names a canary.
+ * @param {Readonly<{ channel: string; latest: string; tagged: string; version: string }>} tags
+ */
+export const rerunTagProblem = ({ channel, latest, tagged, version }) => {
+  if (
+    tagged === "" ||
+    channelOf(tagged) !== channel ||
+    !isAtLeast(channelOrder(tagged), channelOrder(version))
+  ) {
+    return `${channel} names ${tagged || "nothing"}, not ${version} or newer.`;
+  }
+  return channel === "canary" && latest === version
+    ? `latest names the canary ${version}.`
+    : "";
+};
+
+/** @param {PublishStep} step @param {string} version */
+const assertRerunTags = async (step, version) => {
+  const problem = rerunTagProblem({
+    channel: step.tag,
+    latest: await taggedVersion(step.id, "latest"),
+    tagged: await taggedVersion(step.id, step.tag),
+    version,
+  });
+  if (problem !== "") throw new Error(`${step.id}: ${problem}`);
+};
+
 /** @param {NpmContext} context @param {PublishStep} step @param {string} version */
-const publishStep = (context, step, version) => {
+const publishStep = async (context, step, version) => {
   const spec = `${step.id}@${version}`;
   const expected = integrityOf(step.tarball);
-  const served = view(context, spec, "dist.integrity");
+  const served = await servedIntegrity(step.id, version);
   if (served !== "" && served !== expected) {
     throw new Error(`npm already holds ${spec} with other bytes.`);
   }
-  if (served === "") publishTarball(context, step);
-  awaitView(context, { expected, field: "dist.integrity", spec });
-  awaitView(context, {
-    expected: version,
-    field: `dist-tags.${step.tag}`,
-    spec: step.id,
-  });
-  if (view(context, step.id, "dist-tags.latest") === version) {
+  if (served !== "") {
+    await assertRerunTags(step, version);
+    return `${spec}: already published`;
+  }
+  publishTarball(context, step);
+  await awaitServed(
+    () => servedIntegrity(step.id, version),
+    expected,
+    `${spec} with the packed integrity`,
+  );
+  await awaitServed(
+    () => taggedVersion(step.id, step.tag),
+    version,
+    `${step.id} ${step.tag} on ${version}`,
+  );
+  if ((await taggedVersion(step.id, "latest")) === version) {
     throw new Error(`Publishing ${spec} moved latest to it.`);
   }
   return `${spec}: on ${step.tag}`;
 };
 
 /** @param {NpmContext} context @param {string} id @param {string} version */
-const promoteStep = (context, id, version) => {
+const promoteStep = async (context, id, version) => {
   const spec = `${id}@${version}`;
-  if (view(context, spec, "version") !== version) {
+  if ((await servedIntegrity(id, version)) === "") {
     throw new Error(`npm does not serve ${spec}; publish it first.`);
   }
-  const read = npm(context, ["view", id, "dist-tags.latest", "--json"]);
-  if (read.status !== 0) {
-    throw new Error(
-      read.stderr.trim() ||
-        `npm view ${id} dist-tags.latest exited ${String(read.status)}.`,
-    );
-  }
-  const current =
-    read.stdout.trim() === "" ? "" : String(JSON.parse(read.stdout));
+  const current = await taggedVersion(id, "latest");
   if (!movesLatestForward(current, version)) {
     return `${spec}: latest stays on ${current}`;
   }
@@ -197,11 +260,11 @@ const promoteStep = (context, id, version) => {
       `${moved.stderr.trim()}\nMoving latest through OIDC needs dist-tag changes allowed on the package's npm trusted publisher.`,
     );
   }
-  awaitView(context, {
-    expected: version,
-    field: "dist-tags.latest",
-    spec: id,
-  });
+  await awaitServed(
+    () => taggedVersion(id, "latest"),
+    version,
+    `${id} latest on ${version}`,
+  );
   return `${spec}: now latest`;
 };
 
@@ -244,14 +307,15 @@ const oidcContext = () => {
  * @param {string | undefined} command
  * @param {Readonly<{ directory?: string; version?: string }>} values
  */
-const runCommandLine = (command, { directory, version }) => {
+const runCommandLine = async (command, { directory, version }) => {
   if (version === undefined) throw new Error("Expected --version.");
   if (command === "promote") {
     const ids = promotedPackages(version);
     const context = oidcContext();
-    ids.forEach((id) => {
-      process.stdout.write(`${promoteStep(context, id, version)}\n`);
-    });
+    await ids.reduce(async (previous, id) => {
+      await previous;
+      process.stdout.write(`${await promoteStep(context, id, version)}\n`);
+    }, Promise.resolve());
     return;
   }
   if (command !== "publish" || directory === undefined) {
@@ -265,9 +329,10 @@ const runCommandLine = (command, { directory, version }) => {
     version,
   });
   const context = oidcContext();
-  steps.forEach((step) => {
-    process.stdout.write(`${publishStep(context, step, version)}\n`);
-  });
+  await steps.reduce(async (previous, step) => {
+    await previous;
+    process.stdout.write(`${await publishStep(context, step, version)}\n`);
+  }, Promise.resolve());
 };
 
 if (isDirectRun(import.meta.url)) {
@@ -280,7 +345,7 @@ if (isDirectRun(import.meta.url)) {
       },
     });
     process.chdir(repositoryRoot);
-    runCommandLine(positionals[0], values);
+    await runCommandLine(positionals[0], values);
   } catch (error) {
     process.stderr.write(
       `${error instanceof Error ? error.message : String(error)}\n`,
