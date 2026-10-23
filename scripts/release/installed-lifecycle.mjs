@@ -30,6 +30,8 @@ const registry = "https://registry.npmjs.org/";
 const installRetries = 16;
 const installRetryMilliseconds = 20_000;
 const maximumOutputBytes = 64 * 1024;
+const failureTailCharacters = 4 * 1024;
+const pipeDrainMilliseconds = 1500;
 const unavailableExitCode = 69;
 
 /** The release asset that freezes the tree `maia-node release install` builds. */
@@ -336,13 +338,47 @@ const parseReadyOutput = (output) => {
     output.slice(0, newline),
     "maia-node readiness",
   );
-  if (record.lifecycle !== "ready")
-    throw new Error("maia-node did not report ready.");
+  if (record.lifecycle !== "ready") {
+    throw new Error(
+      `maia-node did not report ready:${describeOutput({ stdout: output })}`,
+    );
+  }
   return record;
 };
 
-/** @param {import("node:child_process").ChildProcess} child */
-const readiness = (child) =>
+/**
+ * The end of what a Node that failed wrote, one block per stream: it prints
+ * its cause last, and the CI log holds nothing else of it.
+ * @param {Readonly<Record<string, string>>} streams
+ */
+const describeOutput = (streams) =>
+  Object.entries(streams)
+    .filter(([, text]) => text.trim() !== "")
+    .map(
+      ([name, text]) =>
+        `\n${name}:\n${text.trim().slice(-failureTailCharacters)}`,
+    )
+    .join("");
+
+/**
+ * The end of a stream's text, within the output bound.
+ * @param {import("node:stream").Readable | null} stream
+ */
+const captureTail = (stream) => {
+  let text = "";
+  stream?.on("data", (chunk) => {
+    text = `${text}${Buffer.from(chunk).toString("utf8")}`.slice(
+      -maximumOutputBytes,
+    );
+  });
+  return () => text;
+};
+
+/**
+ * @param {import("node:child_process").ChildProcess} child
+ * @param {() => string} describeFailure
+ */
+const readiness = (child, describeFailure) =>
   new Promise((resolve_, reject) => {
     let output = "";
     child.stdout?.on("data", (chunk) => {
@@ -355,33 +391,38 @@ const readiness = (child) =>
       }
     });
     child.once("error", reject);
+    // The pipes may still hold the last of its output after `exit`, so wait
+    // for `close`; a descendant that keeps them open must not hide the cause.
     child.once("exit", (code, signal) => {
-      reject(
-        new Error(
-          `maia-node exited before readiness (${String(code)}, ${String(signal)}).`,
-        ),
-      );
+      const report = () => {
+        reject(
+          new Error(
+            `maia-node exited before readiness (${String(code)}, ${String(signal)}).${describeFailure()}`,
+          ),
+        );
+      };
+      child.once("close", report);
+      void delay(pipeDrainMilliseconds, undefined, { ref: false }).then(report);
     });
   });
 
 /** @param {InstalledPaths} paths @returns {RunningNode} */
-const startInstalledNode = (paths) => {
+export const startInstalledNode = (paths) => {
   const child = spawn(process.execPath, [paths.node, "--desktop", "--json"], {
     cwd: paths.root,
     env: process.env,
     shell: false,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  let stderr = "";
-  child.stderr?.on("data", (chunk) => {
-    if (Buffer.byteLength(stderr, "utf8") >= maximumOutputBytes) return;
-    stderr += Buffer.from(chunk).toString("utf8");
-  });
+  const stderr = captureTail(child.stderr);
+  const stdout = captureTail(child.stdout);
   return Object.freeze({
     child,
     exit: /** @type {Promise<ProcessExit>} */ (processExit(child)),
-    ready: readiness(child),
-    stderr: () => stderr,
+    ready: readiness(child, () =>
+      describeOutput({ stderr: stderr(), stdout: stdout() }),
+    ),
+    stderr,
   });
 };
 

@@ -46,6 +46,13 @@ const copiedPackage = async (): Promise<string> => {
   return target;
 };
 
+const workspaceIdentity = (root: string) =>
+  releaseIdentityOf(
+    inspectManagedPiWorkerArtifact({
+      entryPath: join(root, "dist/managed-worker/main.js"),
+    }),
+  );
+
 describe("managed Pi worker artifact authority", () => {
   it("binds the interpreter, entry, package identity, and exact closure", async () => {
     const entryPath = fileURLToPath(
@@ -108,6 +115,85 @@ describe("managed Pi worker artifact authority", () => {
     expect(() => {
       verifyResolvedManagedPiWorkerArtifact(artifact);
     }).toThrow();
+  });
+
+  describe("a package as `pnpm pack` ships it", () => {
+    const releaseVersion = "0.1.0-nightly.20261023.1";
+
+    /** What `prepare --version` and `pnpm pack` do to the manifest. */
+    const packManifest = async (
+      root: string,
+      change?: (manifest: Record<string, unknown>) => void,
+    ): Promise<void> => {
+      const path = join(root, "package.json");
+      const manifest = JSON.parse(await readFile(path, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      ["dependencies", "devDependencies", "packageManager"].forEach((name) => {
+        Reflect.deleteProperty(manifest, name);
+      });
+      const shipped = {
+        dependencies: { effect: "4.0.0" },
+        ...manifest,
+        version: releaseVersion,
+      };
+      change?.(shipped);
+      await writeFile(path, JSON.stringify(shipped, undefined, 2), "utf8");
+    };
+
+    it("matches the identity embedded from the workspace package", async () => {
+      const root = await copiedPackage();
+      const embedded = {
+        ...workspaceIdentity(root),
+        packageVersion: releaseVersion,
+      };
+      await packManifest(root);
+
+      expect(
+        inspectManagedPiWorkerArtifact({
+          entryPath: join(root, "dist/managed-worker/main.js"),
+          expectedRelease: embedded,
+        }),
+      ).toMatchObject({ packageVersion: releaseVersion });
+    });
+
+    it("rejects a package of another version", async () => {
+      const root = await copiedPackage();
+      const embedded = workspaceIdentity(root);
+      await packManifest(root);
+
+      expect(() =>
+        inspectManagedPiWorkerArtifact({
+          entryPath: join(root, "dist/managed-worker/main.js"),
+          expectedRelease: embedded,
+        }),
+      ).toThrow();
+    });
+
+    it.each([
+      ["type", { type: "commonjs" }],
+      ["imports", { imports: Object.fromEntries([["#x", "./dist/x.js"]]) }],
+      ["piConfig name", { piConfig: { name: "other" } }],
+      ["piConfig config directory", { piConfig: { configDir: ".other" } }],
+      ["piConfig that is not an object", { piConfig: 42 }],
+    ])("rejects a package whose manifest changes %s", async (_name, change) => {
+      const root = await copiedPackage();
+      const embedded = {
+        ...workspaceIdentity(root),
+        packageVersion: releaseVersion,
+      };
+      await packManifest(root, (manifest) => {
+        Object.assign(manifest, change);
+      });
+
+      expect(() =>
+        inspectManagedPiWorkerArtifact({
+          entryPath: join(root, "dist/managed-worker/main.js"),
+          expectedRelease: embedded,
+        }),
+      ).toThrow();
+    });
   });
 
   it("treats a source build without embedded identity as unqualified", () => {

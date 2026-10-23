@@ -24,7 +24,11 @@ import { planNativeProcessHosts } from "./native-host-plan.mjs";
 
 const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
 const repositoryRoot = resolve(packageDirectory, "../..");
-const managedWorkerReleaseIdentity = releaseIdentityOf(
+/** A CI build runs before the release rewrites manifests, so it embeds the version the package will ship with. */
+const packageVersionOverride = npmPackageVersionOverrideFromEnvironment(
+  process.env,
+);
+const workspaceWorkerIdentity = releaseIdentityOf(
   inspectManagedPiWorkerArtifact({
     entryPath: resolve(
       repositoryRoot,
@@ -32,6 +36,11 @@ const managedWorkerReleaseIdentity = releaseIdentityOf(
     ),
   }),
 );
+const managedWorkerReleaseIdentity = {
+  ...workspaceWorkerIdentity,
+  packageVersion:
+    packageVersionOverride ?? workspaceWorkerIdentity.packageVersion,
+};
 const localNativeTarget = () => {
   if (platform() === "darwin" && arch() === "arm64") return "darwin-arm64";
   if (platform() === "win32" && arch() === "x64") return "win32-x64";
@@ -147,7 +156,7 @@ await buildStandaloneExecutable({
   missingReleaseEvidence: missingNpmReleaseEvidence,
   nativeArtifacts: nativeHosts.map(({ artifact }) => artifact),
   packageDirectory,
-  packageVersionOverride: npmPackageVersionOverrideFromEnvironment(process.env),
+  packageVersionOverride,
   releaseManifestName: "maia-node.release.json",
   repositoryRoot,
 });

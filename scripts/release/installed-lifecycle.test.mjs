@@ -26,6 +26,7 @@ import {
   parseLifecycleJson,
   releaseDependencies,
   stageTarballs,
+  startInstalledNode,
   tarballSpec,
   verifyReadyStatus,
   writeInstallProject,
@@ -412,6 +413,81 @@ void test("rejects a ready status that reports no mode", () => {
     linuxX64,
     /capability must be an object/u,
   );
+});
+
+/**
+ * Starts a stand-in `maia-node` that runs `source`, and returns the message
+ * of the error its readiness fails with.
+ * @param {import("node:test").TestContext} context @param {string} source
+ */
+const readinessFailure = async (context, source) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-early-exit-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  const node = join(root, "maia-node.mjs");
+  writeFileSync(node, source);
+  const running = startInstalledNode({ cli: "", node, root, sdk: "" });
+  context.after(() => {
+    running.child.stdout?.destroy();
+    running.child.stderr?.destroy();
+  });
+  try {
+    await running.ready;
+  } catch (error) {
+    assert.ok(error instanceof Error);
+    return error.message;
+  }
+  throw new Error("readiness must fail");
+};
+
+const refusal = JSON.stringify({
+  error: {
+    code: "configuration_invalid",
+    message: "The vouch policy refuses /usr/bin/git: 3 hard links.",
+  },
+  ok: false,
+});
+
+void test("says why the Node exited before it was ready", async (context) => {
+  const message = await readinessFailure(
+    context,
+    `process.stderr.write(${JSON.stringify(`${refusal}\n`)});\nprocess.exitCode = 70;\n`,
+  );
+  assert.match(message, /exited before readiness \(70, null\)/u);
+  assert.ok(message.includes(refusal), message);
+});
+
+void test("keeps the end of a long stderr, where the cause is", async (context) => {
+  const message = await readinessFailure(
+    context,
+    `process.stderr.write("early noise\\n".repeat(20_000));\nprocess.stderr.write(${JSON.stringify(`${refusal}\n`)});\nprocess.exitCode = 70;\n`,
+  );
+  assert.ok(message.includes(refusal), "the final record is kept");
+  assert.ok(message.length < 8 * 1024, `${String(message.length)} characters`);
+});
+
+void test("reports the exit while a descendant still holds the pipes", async (context) => {
+  const started = Date.now();
+  const message = await readinessFailure(
+    context,
+    `import { spawn } from "node:child_process";\nspawn(process.execPath, ["-e", "setTimeout(() => {}, 6000)"], { stdio: "inherit" }).unref();\nprocess.stderr.write(${JSON.stringify(`${refusal}\n`)});\nprocess.exitCode = 70;\n`,
+  );
+  assert.match(message, /exited before readiness \(70, null\)/u);
+  assert.ok(message.includes(refusal), message);
+  assert.ok(
+    Date.now() - started < 4000,
+    "the report does not wait for the pipes",
+  );
+});
+
+void test("shows the record a Node printed instead of readiness", async (context) => {
+  const message = await readinessFailure(
+    context,
+    `process.stdout.write(${JSON.stringify(`${refusal}\n`)});\n`,
+  );
+  assert.match(message, /did not report ready/u);
+  assert.ok(message.includes(refusal), message);
 });
 
 void test("rejects a status that is not a ready, authenticated node", () => {

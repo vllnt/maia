@@ -3661,8 +3661,11 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Consequences:** `npm-packages.mjs verify` refuses a Node tarball that lacks
   either host or packs one without mode 755, and the build refuses a Linux
   host recorded against another commit. The Linux check proves installation,
-  startup, authenticated status and shutdown; it launches no worker. Positive
-  containment evidence needs the native-host suite on a kernel with Landlock
+  startup, authenticated status and shutdown; it launches no worker, though
+  Linux startup qualifies the managed Pi worker (macOS uses Pi RPC). The build
+  embeds that worker's identity: files by content, the manifest by the fields
+  that decide loading (packing rewrites the rest), and the release version, so
+  the packed tarball matches what the build saw. Positive containment evidence needs the native-host suite on a kernel with Landlock
   ABI 6 or later; below that, the suite proves only the refusal. The install
   check clones or copies files, because the Node refuses a host with a second
   hard link. The Linux host is still unsigned and not release-qualified. Linux

@@ -24,6 +24,24 @@ const MANAGED_PI_WORKER_ENTRY = "dist/managed-worker/main.js";
 const MANAGED_PI_WORKER_BIN = "maia-agent-worker";
 const MANAGED_PI_WORKER_FILES = ["README.md", "dist"] as const;
 const MANAGED_PI_WORKER_METAFILE = "dist/managed-worker/main.meta.json";
+/**
+ * The manifest fields that decide how the worker loads or configures Pi (Pi
+ * reads `piConfig` from it to name its config directory and environment).
+ * `prepare --version` and `pnpm pack` rewrite the rest (version, dependency
+ * resolution, key order), so the closure binds these instead of the raw
+ * manifest bytes the build saw. An absent field binds as absent.
+ */
+const MANAGED_PI_WORKER_LOADING_FIELDS = [
+  "bin",
+  "engines",
+  "exports",
+  "files",
+  "imports",
+  "name",
+  "piConfig",
+  "type",
+] as const;
+const MANAGED_PI_WORKER_MANIFEST = "package.json";
 const NODE_VERSION = "24.22.1";
 const digestPattern = /^[0-9a-f]{64}$/u;
 const packageVersionPattern =
@@ -417,17 +435,13 @@ const requireSelfContainedWorker = (packageRoot: string): void => {
   }
 };
 
-const readPackageManifest = (
-  packageRoot: string,
-): {
+type PackageManifest = {
+  readonly loading: Readonly<Record<string, unknown>>;
   readonly name: typeof MANAGED_PI_WORKER_PACKAGE;
   readonly version: string;
-} => {
-  const contents = readStableFile(
-    join(packageRoot, "package.json"),
-    managedPiWorkerArtifactLimits.maximumFileBytes,
-  ).bytes.toString("utf8");
-  const parsed = JSON.parse(contents) as unknown;
+};
+
+const requirePackageManifest = (parsed: unknown): PackageManifest => {
   if (!isRecord(parsed) || !isRecord(parsed.exports) || !isRecord(parsed.bin)) {
     return failArtifact();
   }
@@ -444,8 +458,24 @@ const readPackageManifest = (
   ) {
     return failArtifact();
   }
-  return { name: MANAGED_PI_WORKER_PACKAGE, version: parsed.version };
+  return {
+    loading: Object.fromEntries(
+      MANAGED_PI_WORKER_LOADING_FIELDS.map((field) => [field, parsed[field]]),
+    ),
+    name: MANAGED_PI_WORKER_PACKAGE,
+    version: parsed.version,
+  };
 };
+
+const readPackageManifest = (packageRoot: string): PackageManifest =>
+  requirePackageManifest(
+    JSON.parse(
+      readStableFile(
+        join(packageRoot, MANAGED_PI_WORKER_MANIFEST),
+        managedPiWorkerArtifactLimits.maximumFileBytes,
+      ).bytes.toString("utf8"),
+    ) as unknown,
+  );
 
 const findPackageRootFrom = (
   directory: string,
@@ -476,6 +506,20 @@ const compareClosureEntries = (
   return 0;
 };
 
+/** Files by content, plus the manifest by the fields that decide loading. */
+const closureDigest = (
+  entries: readonly ClosureEntry[],
+  manifest: PackageManifest,
+): string =>
+  sha256(
+    JSON.stringify({
+      entries: entries.filter(
+        ({ relativePath }) => relativePath !== MANAGED_PI_WORKER_MANIFEST,
+      ),
+      manifest: manifest.loading,
+    }),
+  );
+
 const inspectClosure = (
   packageRoot: string,
 ): {
@@ -486,7 +530,7 @@ const inspectClosure = (
   readonly packageVersion: string;
 } => {
   const state: ClosureState = { entries: [], observations: [], totalBytes: 0 };
-  recordFile(packageRoot, join(packageRoot, "package.json"), state);
+  recordFile(packageRoot, join(packageRoot, MANAGED_PI_WORKER_MANIFEST), state);
   recordFile(packageRoot, join(packageRoot, "README.md"), state);
   walkDirectory(packageRoot, join(packageRoot, "dist"), state);
   const entries = Object.freeze(state.entries.toSorted(compareClosureEntries));
@@ -494,11 +538,10 @@ const inspectClosure = (
   requireSelfContainedWorker(packageRoot);
   assertObservations(state.observations);
   const observations = Object.freeze([...state.observations]);
-  const serialized = JSON.stringify(entries);
   return Object.freeze({
     entries,
     observations,
-    packageClosureSha256: sha256(serialized),
+    packageClosureSha256: closureDigest(entries, manifest),
     packageName: manifest.name,
     packageVersion: manifest.version,
   });
