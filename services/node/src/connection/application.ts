@@ -8,13 +8,16 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import {
+  gatewayKeyRef,
+  type SecretStoreService,
+} from "../secret-store/index.js";
 
 import type { ConnectionRequest, ConnectionResult } from "./contract.js";
 import type { ConnectionDatabaseOperations } from "./database-operations.js";
 import {
   type GatewayModelsService,
   readGatewayAccess,
-  storeGatewayKey,
 } from "./gateway/index.js";
 import {
   confirmSystemConnections,
@@ -34,6 +37,8 @@ type Services = {
   /** Gateway model lists; absent where the Node reaches no gateway. */
   readonly gatewayModels?: GatewayModelsService;
   readonly profile: string;
+  /** Gateway key custody; absent where the Node has no secret store. */
+  readonly secrets?: SecretStoreService;
   /** Detection and `maia setup`; absent where the Node launches no vendor. */
   readonly systemSetup?: Omit<SystemSetupServices, "database">;
 };
@@ -160,16 +165,38 @@ const showUsage = Effect.fn("Connection.showUsage")(function* (
   return yield* services.database.executeConnectionRequest(actorId, request);
 });
 
+/** The Node's secret store, checked against the key before any record exists. */
+const requireStoreFor = (
+  services: Services,
+  apiKey: string,
+): Effect.Effect<SecretStoreService, NodeRuntimeError> => {
+  const { secrets } = services;
+  if (secrets === undefined)
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "This Node has no secret store for gateway keys.",
+      ),
+    );
+  return Buffer.byteLength(apiKey) > secrets.maximumBytes
+    ? refuse(
+        `The gateway API key is over the ${String(secrets.maximumBytes)}-byte limit of this Node's secret store.`,
+      )
+    : Effect.succeed(secrets);
+};
+
 /**
  * Journals the gateway record without its key, then stores the key in the
- * record's owner-private root. A retry with the same command id replays the
- * record and stores the key if the first attempt stopped before it.
+ * Node's secret store. A key over the store's limit stops before the record
+ * exists. A retry with the same command id replays the record and stores the
+ * key if the first attempt stopped before it.
  */
 const createGateway = Effect.fn("Connection.createGateway")(function* (
   services: Services,
   actorId: string,
   request: GatewayCreateRequest,
 ) {
+  const secrets = yield* requireStoreFor(services, request.parameters.apiKey);
   const result = yield* services.database.executeConnectionRequest(
     actorId,
     request,
@@ -185,8 +212,8 @@ const createGateway = Effect.fn("Connection.createGateway")(function* (
         "The gateway record has no Maia-managed root for its key.",
       ),
     );
-  const keyCustody = yield* storeGatewayKey(
-    result.connection.configRoot.path,
+  const keyCustody = yield* secrets.put(
+    gatewayKeyRef(result.connection.connectionId),
     Redacted.make(request.parameters.apiKey),
   );
   return { ...result, keyCustody };
@@ -216,7 +243,7 @@ const listModels = Effect.fn("Connection.listModels")(function* (
         "This Node cannot reach gateways.",
       ),
     );
-  const access = yield* readGatewayAccess(connection);
+  const access = yield* readGatewayAccess(services.secrets, connection);
   if (Option.isNone(access)) return yield* refuse("Not a gateway connection.");
   return yield* models.list({
     ...access.value,

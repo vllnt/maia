@@ -3,6 +3,7 @@ import { Effect, Option, Redacted } from "effect";
 
 import { readGatewayAccess } from "../../connection/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { SecretStoreService } from "../../secret-store/index.js";
 
 /**
  * The one place that turns a gateway Connection into launch inputs. Each
@@ -27,10 +28,11 @@ type EnvironmentEntries = readonly (readonly [string, string])[];
  * fails closed.
  */
 export const resolveGatewayLaunch = (
+  secrets: SecretStoreService | undefined,
   connection: Connection,
   model: string | undefined,
 ): Effect.Effect<GatewayLaunch | undefined, NodeRuntimeError> =>
-  readGatewayAccess(connection).pipe(
+  readGatewayAccess(secrets, connection).pipe(
     Effect.map((access) =>
       Option.getOrUndefined(
         Option.map(access, (found) => ({

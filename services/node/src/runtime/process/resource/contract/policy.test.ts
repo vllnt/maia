@@ -35,6 +35,14 @@ const expectInvalid = (
   });
 };
 
+const expectInvalidRequest = (
+  candidate: ProcessResourceLaunchRequest,
+): void => {
+  expect(validateProcessLaunch(candidate)).toMatchObject({
+    code: "transport_failed",
+  });
+};
+
 const revoked = <TTarget extends object>(target: TTarget): TTarget => {
   const revocable = Proxy.revocable(target, {});
   revocable.revoke();
@@ -157,6 +165,64 @@ describe("process resource launch policy", () => {
     expect(validateProcessLaunch({ ...request(), owner })).toBeUndefined();
     expectInvalid({ owner: { ...owner, sessionId: undefined } });
     expectInvalid({ owner: { ...owner, workspaceId: undefined } });
+  });
+
+  describe("a secret-store launch", () => {
+    const owner = {
+      commandId: "secret_store_0f8b2c64-5d1e-4a37-9c02-6b7e8d9a1c35",
+      kind: "secret-store",
+    } as const;
+    const secretStore = (
+      override: Partial<ProcessResourceLaunchRequest> = {},
+    ): ProcessResourceLaunchRequest => ({
+      ...request(),
+      arguments_: ["-i"],
+      environment: {},
+      executable: "/usr/bin/security",
+      owner,
+      standardInput: "pipe",
+      workingDirectory: "/",
+      ...override,
+    });
+
+    it("admits the fixed envelope", () => {
+      expect(validateProcessLaunch(secretStore())).toBeUndefined();
+    });
+
+    it("binds the owner to its command alone", () => {
+      expectInvalidRequest(
+        secretStore({ owner: { ...owner, commandId: undefined } }),
+      );
+      expectInvalidRequest(
+        secretStore({ owner: { ...owner, workspaceId: "workspace_forged" } }),
+      );
+      expectInvalidRequest(
+        secretStore({ owner: { ...owner, sessionId: "session_forged" } }),
+      );
+      expectInvalidRequest(
+        secretStore({ owner: { ...owner, terminalId: "terminal_forged" } }),
+      );
+    });
+
+    it.each([
+      [
+        "another command identity",
+        { owner: { ...owner, commandId: "command_secret_store" } },
+      ],
+      ["a flag before -i", { arguments_: ["-v", "-i"] }],
+      ["a flag after -i", { arguments_: ["-i", "-q"] }],
+      [
+        "a command line instead of -i",
+        { arguments_: ["find-generic-password"] },
+      ],
+      ["no arguments", { arguments_: [] }],
+      ["an environment entry", { environment: { ["LANG"]: "C" } }],
+      ["a closed input", { standardInput: "ignore" }],
+      ["another working directory", { workingDirectory: "/private/tmp" }],
+      ["another executable", { executable: "/usr/bin/git" }],
+    ] as const)("refuses %s", (_name, override) => {
+      expectInvalidRequest(secretStore(override));
+    });
   });
 
   it("rejects unbounded environment authority", () => {

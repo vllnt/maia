@@ -137,6 +137,7 @@ const boundaryAdapters = [
       "services/node/src/runtime/process/resource/native-host/artifact/artifact.ts",
       "services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts",
       "services/node/src/runtime/profile-paths.ts",
+      "services/node/src/secret-store/marker.ts",
       "services/node/src/session/worktree/files.ts",
       "services/node/src/storage/database/files.ts",
       "services/node/src/team-workspace/authority.ts",

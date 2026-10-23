@@ -65,9 +65,12 @@ Read before changing: the [Node README](./README.md), the
   exact official Codex and Claude Code adapters (each launches only the binary
   its integration authorization vouches; Claude Code launches a Maia-owned
   snapshot of the approved `claude`) and `vouched_runtime` for the exact Git
-  adapter. Both state their cooperative, non-malicious assumptions and lack of
-  survivor guarantee, are independently revocable and never admit untrusted
-  work.
+  adapter and, for the `secret-store` owner alone, the exact
+  `/usr/bin/security` ([D-139](../../docs/decisions.md#d-139); admitted only
+  with arguments `-i`, an empty environment, piped stdin and no caller-chosen
+  path). These state their
+  cooperative, non-malicious assumptions and lack of survivor guarantee, are
+  independently revocable and never admit untrusted work.
 - Missing hard-containment or platform evidence fails closed. Source tests do
   not grant release, npm provenance, clean-host or Desktop/native
   qualification. Retained process-authority candidates stay release-disabled;

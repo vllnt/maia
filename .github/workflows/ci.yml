@@ -402,8 +402,8 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts --filter "@maiaos/node..."
       - name: Build the Node with its macOS process host
         run: pnpm exec turbo run build --filter=@maiaos/node...
-      - name: Run process-resource tests
-        run: pnpm --filter @maiaos/node exec vitest run src/runtime/process/resource
+      - name: Run process-resource and Keychain secret-store tests
+        run: pnpm --filter @maiaos/node exec vitest run src/runtime/process/resource src/secret-store
 
   metrics:
     name: Metrics

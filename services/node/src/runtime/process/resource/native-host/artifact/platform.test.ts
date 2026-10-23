@@ -27,6 +27,15 @@ describe("native host platforms", () => {
     expect(nativeHostPlatformFor("darwin", "x64")).toBeUndefined();
   });
 
+  it("names the Keychain tool on macOS and no secret-store tool elsewhere", () => {
+    expect(nativeHostPlatformFor("darwin", "arm64")?.securityTool).toEqual({
+      adapterVersion: "apple-security-v1",
+      path: "/usr/bin/security",
+    });
+    expect(nativeHostPlatformFor("linux", "x64")?.securityTool).toBeUndefined();
+    expect(nativeHostPlatformFor("win32", "x64")?.securityTool).toBeUndefined();
+  });
+
   it("matches a helper target to the running machine only", () => {
     const linux = { architecture: "x64", platform: "linux" } as const;
     expect(nativeHostPlatformForTarget("linux-x64", linux)?.targetTriple).toBe(

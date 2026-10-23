@@ -7,6 +7,7 @@ export {
 export {
   GATEWAY_KEY_FILE_NAME,
   type GatewayAccess,
+  makeGatewayFileSecretStore,
   readGatewayAccess,
   readGatewayKey,
   storeGatewayKey,

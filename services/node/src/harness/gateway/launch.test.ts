@@ -2,11 +2,16 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection } from "@maiaos/protocol";
-import { Effect, Redacted } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { storeGatewayKey } from "../../connection/gateway/index.js";
+import {
+  makeGatewayFileSecretStore,
+  storeGatewayKey,
+} from "../../connection/gateway/index.js";
 
 import {
   claudeGatewayEnvironment,
@@ -24,6 +29,13 @@ const launch: GatewayLaunch = {
   model: "anthropic/claude-sonnet-4.5",
 };
 let root = "";
+
+const platform = Layer.mergeAll(NodeFileSystem.layer, NodeCrypto.layer);
+
+const fileStore = () =>
+  Effect.runPromise(
+    makeGatewayFileSecretStore(root).pipe(Effect.provide(platform)),
+  );
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "maia-gateway-launch-"));
@@ -86,9 +98,17 @@ describe("gateway launch inputs", () => {
   it("resolves a gateway's stored key with the Session's model", async () => {
     const accountRoot = join(root, "connection_gw");
     await mkdir(accountRoot, { mode: 0o700 });
-    await Effect.runPromise(storeGatewayKey(accountRoot, Redacted.make(KEY)));
+    await Effect.runPromise(
+      storeGatewayKey(accountRoot, Redacted.make(KEY)).pipe(
+        Effect.provide(platform),
+      ),
+    );
     const resolved = await Effect.runPromise(
-      resolveGatewayLaunch(gateway(accountRoot), "openai/gpt-5"),
+      resolveGatewayLaunch(
+        await fileStore(),
+        gateway(accountRoot),
+        "openai/gpt-5",
+      ),
     );
     expect(resolved?.baseUrl).toBe(launch.baseUrl);
     expect(resolved?.model).toBe("openai/gpt-5");
@@ -102,7 +122,11 @@ describe("gateway launch inputs", () => {
     await mkdir(accountRoot, { mode: 0o700 });
     await expect(
       Effect.runPromise(
-        resolveGatewayLaunch(gateway(accountRoot), "openai/gpt-5"),
+        resolveGatewayLaunch(
+          await fileStore(),
+          gateway(accountRoot),
+          "openai/gpt-5",
+        ),
       ),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
   });

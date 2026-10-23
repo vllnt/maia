@@ -3,6 +3,7 @@ import { unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { query as claudeQuery } from "@anthropic-ai/claude-agent-sdk";
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
   type LocalNodeStatusResult,
@@ -42,10 +43,12 @@ import {
   SHIPPED_AGENT_DEFINITIONS,
 } from "../agent/index.js";
 import {
+  connectionAccountsDirectory,
   type ConnectionUsageService,
   gatewayHttpClientLayer,
   type GatewayModelsService,
   makeConnectionUsageService,
+  makeGatewayFileSecretStore,
   makeGatewayModelsService,
   makeUpdateAvailability,
   makeVendorCliService,
@@ -157,6 +160,13 @@ import {
   nativeHostPlatformForTarget,
   type NativeProcessHostReleaseIdentity,
 } from "../runtime/process/resource/native-host/artifact/index.js";
+import {
+  keychainStoreFor,
+  loginKeychainPath,
+  SecretStore,
+  secretStoreLayer,
+  type SecretStoreService,
+} from "../secret-store/index.js";
 import {
   reconcileSessionActivations,
   type SessionActivationServices,
@@ -291,6 +301,7 @@ type LocalRuntimeResources = {
   readonly providerPools: ProviderPoolService;
   readonly remoteNodes: RemoteNodeJobs;
   readonly secret: LocalCredentialResource;
+  readonly secrets: SecretStoreService;
   readonly sessionCredentials: SessionCredentials;
   readonly sessionStreams: SessionStreamHub;
   readonly sessionWorktrees: SessionWorktreeService;
@@ -685,6 +696,7 @@ type NodeApiResources = {
   readonly providerPools: ProviderPoolService;
   readonly remoteNodes: RemoteNodeJobs;
   readonly secret: LocalCredentialResource;
+  readonly secrets: SecretStoreService;
   readonly sessionCredentials: SessionCredentials;
   readonly sessionWorktrees: SessionWorktreeService;
   readonly teamWorkspace: TeamWorkspaceBootstrapService;
@@ -696,6 +708,7 @@ type NodeApiResources = {
 const optionalControlServices = (resources: NodeApiResources) => ({
   approvals: resources.database.approvals,
   availability: resources.availability,
+  secrets: resources.secrets,
   teamWorkspace: resources.teamWorkspace,
   vendorCli: resources.vendorCli,
   ...(resources.discovery === undefined
@@ -1003,6 +1016,34 @@ const acquireSessionStreams = (
     store: storage.database,
   });
 
+/**
+ * The profile's secret store as the `SecretStore` service: owner-private
+ * files until the profile chose the Keychain, which runs through this Node's
+ * process manager. The Node supplies the file system and random source here,
+ * once, under the profile lock.
+ */
+const selectSecrets = Effect.fn("DesktopNode.selectSecrets")(
+  function* (input: RuntimeInput, manager: ProcessResourceManager["Service"]) {
+    const accountsDirectory = connectionAccountsDirectory(
+      input.paths.stateDirectory,
+    );
+    const local = yield* makeGatewayFileSecretStore(accountsDirectory);
+    return yield* SecretStore.pipe(
+      Effect.provide(
+        secretStoreLayer({
+          accountsDirectory,
+          keychainPath: loginKeychainPath(),
+          local,
+          managed: keychainStoreFor(manager),
+          platform: process.platform,
+          stateDirectory: input.paths.stateDirectory,
+        }),
+      ),
+    );
+  },
+  Effect.provide([NodeFileSystem.layer, NodeCrypto.layer]),
+);
+
 const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
   function* (input: RuntimeInput) {
     const { manager: baseManager, ...runtime } =
@@ -1019,11 +1060,13 @@ const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
       input,
       baseManager,
     );
+    const secrets = yield* selectSecrets(input, processResources.manager);
     return {
       execution,
       portLeases,
       processResources,
       runtime,
+      secrets,
       sessionAdmission,
       sessionCredentials,
       sessionStreams,
@@ -1238,6 +1281,7 @@ const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
     readDenials: workerReadDenials(input, environment),
     recordLimit: base.storage.database.recordConnectionLimit,
     recordUsage: base.storage.database.recordConnectionUsage,
+    secrets: base.secrets,
     sessionCredential: base.sessionCredentials.launchEnvironment,
   };
 };
@@ -1451,6 +1495,7 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       ...extensions,
       execution: base.execution,
       portLeases: base.portLeases,
+      secrets: base.secrets,
       sessionCredentials: base.sessionCredentials,
       sessionStreams: base.sessionStreams,
     };

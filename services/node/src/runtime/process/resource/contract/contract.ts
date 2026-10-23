@@ -15,7 +15,8 @@ export type ProcessOwnerKind =
   | "interactive-terminal"
   | "pi-managed-session"
   | "pi-rpc-probe"
-  | "pi-rpc-session";
+  | "pi-rpc-session"
+  | "secret-store";
 
 export type ProcessResourceOwner = {
   readonly commandId?: string;

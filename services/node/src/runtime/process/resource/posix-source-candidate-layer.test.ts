@@ -126,6 +126,81 @@ describeDarwinArm64("Darwin H2 process-resource source candidate", () => {
     }
   });
 
+  it("admits /usr/bin/security for the secret-store owner in its fixed envelope and nothing else", async () => {
+    const fixture = await makeFixture();
+    const secretStoreOwner = {
+      commandId: "secret_store_0f8b2c64-5d1e-4a37-9c02-6b7e8d9a1c35",
+      kind: "secret-store",
+    } as const;
+    const securityRequest = (
+      owner: ProcessResourceLaunchRequest["owner"],
+      override: Partial<ProcessResourceLaunchRequest> = {},
+    ): ProcessResourceLaunchRequest => ({
+      ...launchRequest(join(fixture.root, "unused")),
+      arguments_: ["-i"],
+      environment: {},
+      executable: "/usr/bin/security",
+      owner,
+      standardInput: "pipe",
+      workingDirectory: "/",
+      ...override,
+    });
+    try {
+      const layer = makePosixSourceCandidateLayer({
+        identity: fixture.identity,
+        nodeExecutablePath: fixture.nodeExecutablePath,
+      });
+      const observed = await Effect.runPromise(
+        Effect.scoped(
+          ProcessResourceManager.use((manager) =>
+            Effect.gen(function* () {
+              const attempt = (
+                owner: ProcessResourceLaunchRequest["owner"],
+                override: Partial<ProcessResourceLaunchRequest> = {},
+              ) =>
+                Effect.result(
+                  Effect.scoped(
+                    manager.spawn(securityRequest(owner, override)),
+                  ),
+                );
+              const wrongOwner = yield* attempt({
+                commandId: "command_git",
+                kind: "git-inspection",
+              });
+              yield* Effect.forEach(
+                [
+                  { arguments_: ["-v", "-i"] },
+                  { environment: { ["LANG"]: "C" } },
+                  { standardInput: "ignore" as const },
+                  { workingDirectory: "/private/tmp" },
+                ],
+                (override) => attempt(secretStoreOwner, override),
+              );
+              yield* attempt({ ...secretStoreOwner, commandId: "command_x" });
+              const reachedHelperBefore = yield* Effect.promise(() =>
+                exists(fixture.helperMarker),
+              );
+              yield* attempt(secretStoreOwner);
+              return { reachedHelperBefore, wrongOwner };
+            }),
+          ),
+        ).pipe(Effect.provide(layer)),
+      );
+
+      expect(observed.wrongOwner).toMatchObject({
+        _tag: "Failure",
+        failure: {
+          message:
+            "The requested executable is not admitted by the vouch policy.",
+        },
+      });
+      expect(observed.reachedHelperBefore).toBe(false);
+      expect(await exists(fixture.helperMarker)).toBe(true);
+    } finally {
+      await rm(fixture.root, { force: true, recursive: true });
+    }
+  });
+
   it.each([
     [
       "stale helper digest",

@@ -14,12 +14,28 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection } from "@maiaos/protocol";
-import { Effect, Option, Redacted } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  PlatformError,
+  Redacted,
+} from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { gatewayKeyRef, type SecretRef } from "../../secret-store/index.js";
+import {
+  CONTRACT_CONNECTIONS,
+  describeSecretStoreContract,
+} from "../../testing/secret-store-contract.js";
 
 import {
   GATEWAY_KEY_FILE_NAME,
+  makeGatewayFileSecretStore,
   readGatewayAccess,
   readGatewayKey,
   storeGatewayKey,
@@ -39,8 +55,12 @@ afterEach(async () => {
   await rm(directory, { force: true, recursive: true });
 });
 
+const platform = Layer.mergeAll(NodeFileSystem.layer, NodeCrypto.layer);
+
 const store = (key: string) =>
-  Effect.runPromise(storeGatewayKey(root, Redacted.make(key)));
+  Effect.runPromise(
+    storeGatewayKey(root, Redacted.make(key)).pipe(Effect.provide(platform)),
+  );
 const read = () =>
   Effect.runPromise(readGatewayKey(root).pipe(Effect.map(Redacted.value)));
 
@@ -165,10 +185,89 @@ describe("gateway key custody", () => {
   });
 });
 
+const contractAccounts = Effect.acquireRelease(
+  Effect.promise(async () => {
+    const accounts = await mkdtemp(join(tmpdir(), "maia-secret-contract-"));
+    await Promise.all(
+      CONTRACT_CONNECTIONS.map((id) =>
+        mkdir(join(accounts, id), { mode: 0o700 }),
+      ),
+    );
+    return accounts;
+  }),
+  (accounts) =>
+    Effect.promise(() => rm(accounts, { force: true, recursive: true })),
+);
+
+describeSecretStoreContract(
+  "owner-only file",
+  contractAccounts.pipe(
+    Effect.flatMap(makeGatewayFileSecretStore),
+    Effect.provide(platform),
+  ),
+);
+
+const secrets = () =>
+  Effect.runPromise(
+    makeGatewayFileSecretStore(directory).pipe(Effect.provide(platform)),
+  );
+
+const refusingLinks = Layer.effect(
+  FileSystem.FileSystem,
+  FileSystem.FileSystem.use((real) =>
+    Effect.succeed<FileSystem.FileSystem>({
+      ...real,
+      link: (_from, to) =>
+        Effect.fail(
+          PlatformError.systemError({
+            _tag: "PermissionDenied",
+            method: "link",
+            module: "FileSystem",
+            pathOrDescriptor: to,
+          }),
+        ),
+    }),
+  ),
+);
+describe("file secret store", () => {
+  it("refuses a name other than the gateway key and an id that leaves the accounts directory", async () => {
+    const references: readonly SecretRef[] = [
+      { id: "connection_gw", name: "github-app-key", scope: "connection" },
+      { id: "../escape", name: "gateway-key", scope: "connection" },
+    ];
+    const files = await secrets();
+    await Promise.all(
+      references.map((reference) =>
+        expect(Effect.runPromise(files.get(reference))).rejects.toMatchObject({
+          code: "storage_failed",
+        }),
+      ),
+    );
+  });
+
+  it("writes through the file system the composition supplies", async () => {
+    const error = await Effect.runPromise(
+      makeGatewayFileSecretStore(directory).pipe(
+        Effect.flatMap((files) =>
+          Effect.flip(
+            files.put(gatewayKeyRef("connection_gw"), Redacted.make(KEY)),
+          ),
+        ),
+        Effect.provide(Layer.provideMerge(refusingLinks, platform)),
+      ),
+    );
+
+    expect(error.code).toBe("storage_failed");
+    expect(await readdir(root)).toEqual([]);
+  });
+});
+
 describe("gateway access", () => {
   it("reads the base URL and key of a gateway and nothing for a vendor account", async () => {
     await store(KEY);
-    const access = await Effect.runPromise(readGatewayAccess(gateway(root)));
+    const access = await Effect.runPromise(
+      readGatewayAccess(await secrets(), gateway(root)),
+    );
     expect(Option.map(access, (found) => found.baseUrl)).toEqual(
       Option.some("https://gateway.example.com"),
     );
@@ -182,13 +281,19 @@ describe("gateway access", () => {
     };
     const { gateway: _url, ...vendorRecord } = vendor;
     await expect(
-      Effect.runPromise(readGatewayAccess(vendorRecord)),
+      Effect.runPromise(readGatewayAccess(undefined, vendorRecord)),
     ).resolves.toEqual(Option.none());
   });
 
   it("fails closed for a gateway whose key was never stored", async () => {
     await expect(
-      Effect.runPromise(readGatewayAccess(gateway(root))),
+      Effect.runPromise(readGatewayAccess(await secrets(), gateway(root))),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
+  });
+
+  it("fails closed for a gateway when the Node has no secret store", async () => {
+    await expect(
+      Effect.runPromise(readGatewayAccess(undefined, gateway(root))),
+    ).rejects.toMatchObject({ code: "command_not_implemented" });
   });
 });

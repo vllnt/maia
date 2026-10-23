@@ -779,6 +779,9 @@ const workerMcpTest = <TValue, TError>(
     Effect.provide(NodePath.layer),
   );
 
+// Each test spawns the built worker MCP: under 1 s idle, over 5 s under gate load.
+const WORKER_MCP_HANG_GUARD_MS = 20_000;
+
 it.effect(
   "the built worker MCP uses its own Session through SQLite and loopback, then refuses a revoked credential",
   () =>
@@ -819,6 +822,7 @@ it.effect(
         expect(yield* mcp.close).toBe(0);
       }),
     ),
+  WORKER_MCP_HANG_GUARD_MS,
 );
 
 it.effect(
@@ -912,6 +916,7 @@ it.effect(
         expect(yield* expired.close).toBe(0);
       }),
     ),
+  WORKER_MCP_HANG_GUARD_MS,
 );
 
 it.effect(
@@ -948,4 +953,5 @@ it.effect(
         expect(yield* mcp.close).toBe(0);
       }),
     ),
+  WORKER_MCP_HANG_GUARD_MS,
 );

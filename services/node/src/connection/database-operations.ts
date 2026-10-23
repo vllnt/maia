@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import type {
@@ -118,6 +119,10 @@ export type ConnectionDatabaseInput = {
 };
 
 const newConnectionId = () => `connection_${randomUUID().replaceAll("-", "")}`;
+
+/** The one place that names where a profile keeps its account roots. */
+export const connectionAccountsDirectory = (stateDirectory: string): string =>
+  join(stateDirectory, "accounts");
 
 type StoreInput = Required<ConnectionDatabaseInput>;
 

@@ -153,9 +153,12 @@ Credentials must never appear in:
 - command arguments, a managed worker's environment, stdout, crash
   diagnostics or core dumps.
 
-Today there is no managed secret store: model-provider credentials are plain
-JSON in the owner-only `auth.json` (plus the per-Session Pi RPC copy above),
-and worker-account credentials stay in vendor custody. Desktop voice also
+Today the only managed store is a **Source candidate**: gateway keys on a macOS
+profile that opted in ([D-139](../decisions.md#d-139)). A gateway key still
+enters a Claude Code or Codex worker's environment at launch, the one place
+this list does not hold for it. Model-provider
+credentials are plain JSON in the owner-only `auth.json` (plus the per-Session
+Pi RPC copy above), and worker-account credentials stay in vendor custody. Desktop voice also
 accepts `AI_GATEWAY_API_KEY` from the Desktop process environment and reads
 `auth.json` without the Node's file checks.
 

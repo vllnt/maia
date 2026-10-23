@@ -2,8 +2,6 @@ import { constants, type Stats } from "node:fs";
 import { type FileHandle, lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 
-import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
-import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection } from "@maiaos/protocol";
 import {
   Clock,
@@ -20,6 +18,11 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import {
+  gatewayKeyRef,
+  type SecretRef,
+  type SecretStoreService,
+} from "../../secret-store/index.js";
 
 /**
  * Custody of a gateway API key: one owner-private file in the Connection's
@@ -31,6 +34,7 @@ import {
  */
 export const GATEWAY_KEY_FILE_NAME = "gateway-key";
 const MAXIMUM_KEY_FILE_BYTES = 8 * 1024;
+const MAXIMUM_KEY_BYTES = 4096;
 const keyPattern = /^[!-~]{8,4096}$/u;
 const noFollow = process.platform === "win32" ? 0 : constants.O_NOFOLLOW;
 const createFlags =
@@ -238,17 +242,76 @@ const linkNewKey = Effect.fn("GatewayKey.link")(function* (
  * Stores the key unless the Connection already holds a valid one, so a
  * retried creation never replaces the first key. Returns what it did.
  */
-export const storeGatewayKey = Effect.fn("GatewayKey.store")(
-  function* (root: string, key: Redacted.Redacted) {
-    yield* requirePrivateRoot(root, storeFailure);
-    const fileSystem = yield* FileSystem.FileSystem;
-    yield* removeStaleTemporaries(fileSystem, root);
-    const stored = yield* linkNewKey(root, key);
-    yield* readSettledKey(root);
-    return stored ? ("stored" as const) : ("kept" as const);
-  },
-  Effect.provide([NodeFileSystem.layer, NodeCrypto.layer]),
-);
+export const storeGatewayKey = Effect.fn("GatewayKey.store")(function* (
+  root: string,
+  key: Redacted.Redacted,
+) {
+  yield* requirePrivateRoot(root, storeFailure);
+  const fileSystem = yield* FileSystem.FileSystem;
+  yield* removeStaleTemporaries(fileSystem, root);
+  const stored = yield* linkNewKey(root, key);
+  yield* readSettledKey(root);
+  return stored ? ("stored" as const) : ("kept" as const);
+});
+
+const SAFE_CONNECTION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u;
+
+const rootOf = (
+  accountsDirectory: string,
+  ref: SecretRef,
+): Effect.Effect<string, NodeRuntimeError> =>
+  ref.scope === "connection" &&
+  ref.name === GATEWAY_KEY_FILE_NAME &&
+  SAFE_CONNECTION_ID.test(ref.id)
+    ? Effect.succeed(join(accountsDirectory, ref.id))
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "storage_failed",
+          "The owner-only file store holds gateway keys only.",
+        ),
+      );
+
+const putKey = (
+  accountsDirectory: string,
+  ref: SecretRef,
+  value: Redacted.Redacted,
+) =>
+  Redacted.value(value).length > MAXIMUM_KEY_BYTES
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          `The gateway API key is over the ${String(MAXIMUM_KEY_BYTES)}-byte limit of the owner-only file store.`,
+        ),
+      )
+    : rootOf(accountsDirectory, ref).pipe(
+        Effect.flatMap((root) => storeGatewayKey(root, value)),
+      );
+
+/**
+ * This file custody as a `SecretStore`: each Connection's key sits in the
+ * Connection's own root under `accountsDirectory`, as it always has. It
+ * refuses any name but the gateway key, any id that could leave that
+ * directory and any key over the size bound, before it writes. The caller
+ * supplies the file system and the random source, and the store keeps them.
+ */
+export const makeGatewayFileSecretStore = (
+  accountsDirectory: string,
+): Effect.Effect<
+  SecretStoreService,
+  never,
+  Crypto.Crypto | FileSystem.FileSystem
+> =>
+  Effect.context<Crypto.Crypto | FileSystem.FileSystem>().pipe(
+    Effect.map((services): SecretStoreService => ({
+      get: (ref) =>
+        rootOf(accountsDirectory, ref).pipe(Effect.flatMap(readGatewayKey)),
+      maximumBytes: MAXIMUM_KEY_BYTES,
+      put: (ref, value) =>
+        putKey(accountsDirectory, ref, value).pipe(
+          Effect.provideContext(services),
+        ),
+    })),
+  );
 
 /** Where a gateway Connection sends requests, with its key read now. */
 export type GatewayAccess = {
@@ -258,13 +321,15 @@ export type GatewayAccess = {
 
 /**
  * The gateway a Connection names with its stored key; none for a vendor
- * account. An incomplete record or an unreadable key fails closed.
+ * account. An incomplete record, a Node with no secret store or an
+ * unreadable key fails closed.
  */
 export const readGatewayAccess = (
+  secrets: SecretStoreService | undefined,
   connection: Connection,
 ): Effect.Effect<Option.Option<GatewayAccess>, NodeRuntimeError> => {
   if (connection.executor !== "gateway") return Effect.succeedNone;
-  const { configRoot, gateway } = connection;
+  const { configRoot, connectionId, gateway } = connection;
   if (gateway === undefined || configRoot.kind !== "maia-managed")
     return Effect.fail(
       makeNodeRuntimeError(
@@ -272,7 +337,14 @@ export const readGatewayAccess = (
         "The gateway connection record is incomplete.",
       ),
     );
-  return readGatewayKey(configRoot.path).pipe(
-    Effect.map((key) => Option.some({ baseUrl: gateway.baseUrl, key })),
-  );
+  if (secrets === undefined)
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "This Node has no secret store for gateway keys.",
+      ),
+    );
+  return secrets
+    .get(gatewayKeyRef(connectionId))
+    .pipe(Effect.map((key) => Option.some({ baseUrl: gateway.baseUrl, key })));
 };

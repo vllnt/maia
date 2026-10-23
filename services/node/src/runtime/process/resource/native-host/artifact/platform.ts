@@ -1,5 +1,10 @@
 import type { ProcessHostTargetTriple } from "../protocol/index.js";
 
+type SystemTool = {
+  readonly adapterVersion: string;
+  readonly path: string;
+};
+
 /**
  * One row per operating system Maia Node runs workers on. Every row speaks the
  * same process-host protocol; the row says which native helper the Node pairs
@@ -15,11 +20,10 @@ export type NativeHostPlatform = {
   readonly containment: "cooperative" | "hard";
   /** Spawns the helper with the approved target on fd 4 (POSIX hosts). */
   readonly posixHelper: boolean;
+  /** The macOS `security` tool, the one helper the Keychain secret store runs. */
+  readonly securityTool?: SystemTool;
   /** The system Git that repository inspection runs, with its adapter version. */
-  readonly systemGit?: {
-    readonly adapterVersion: string;
-    readonly path: string;
-  };
+  readonly systemGit?: SystemTool;
   /** The helper binary target the Node embeds and verifies at startup. */
   readonly targetTriple: ProcessHostTargetTriple;
   /** A person can approve Codex and Claude Code executables, and Maia launches them. */
@@ -35,6 +39,10 @@ const platforms: readonly (NativeHostPlatform & {
     containment: "cooperative",
     platform: "darwin",
     posixHelper: true,
+    securityTool: {
+      adapterVersion: "apple-security-v1",
+      path: "/usr/bin/security",
+    },
     systemGit: { adapterVersion: "apple-system-git-v1", path: "/usr/bin/git" },
     targetTriple: "darwin-arm64",
     vendorIntegrations: true,

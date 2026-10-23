@@ -34,18 +34,19 @@ import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeApprovalService } from "../../approval/index.js";
-import { storeGatewayKey } from "../../connection/gateway/index.js";
 import {
   failureDetailOf,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import { gatewayKeyRef } from "../../secret-store/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import {
   type FakeGateway,
   startFakeGateway,
 } from "../../testing/fake-gateway.js";
+import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import {
   insertSession,
   openPortLeaseDatabase,
@@ -898,14 +899,14 @@ const gatewaySetup = async (
   state: "disabled" | "enabled",
 ) => {
   const { dependencies, harness } = await setup("gateway");
-  const accountRoot = join(harness.root, "account");
-  await mkdir(accountRoot, { mode: 0o700 });
+  const connectionId = "connection_gateway";
+  const secrets = makeMemorySecretStore();
   await Effect.runPromise(
-    storeGatewayKey(accountRoot, Redacted.make(GATEWAY_KEY)),
+    secrets.put(gatewayKeyRef(connectionId), Redacted.make(GATEWAY_KEY)),
   );
   const record: Connection = {
     ...connection(harness.root),
-    connectionId: "connection_gateway",
+    connectionId,
     executor: "gateway",
     gateway: { baseUrl: fake.baseUrl },
     state,
@@ -914,7 +915,7 @@ const gatewaySetup = async (
     activation: {
       ...activation(harness.root),
       executor: {
-        connectionId: "connection_gateway",
+        connectionId,
         kind: "codex-cli",
         model: "openai/gpt-5",
       },
@@ -927,6 +928,7 @@ const gatewaySetup = async (
           executable: process.execPath,
           prefixArguments: [gatewayDriverPath, harness.log],
         }),
+      secrets,
     } satisfies CodexExecutorDependencies,
     harness,
   };
@@ -1463,9 +1465,9 @@ describe("Codex Session on a gateway Connection", () => {
       "MAIA_SESSION_CREDENTIAL",
     ]);
     expect(launch.argv.join(" ")).not.toContain(GATEWAY_KEY);
-    expect(await filesContaining(context.harness.root, GATEWAY_KEY)).toEqual([
-      join("account", "gateway-key"),
-    ]);
+    expect(await filesContaining(context.harness.root, GATEWAY_KEY)).toEqual(
+      [],
+    );
     expect(context.harness.limits).toEqual([]);
   });
 

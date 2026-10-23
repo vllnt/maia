@@ -670,15 +670,32 @@ pool, but owner bootstrap, managed admin authorization, revocation and exact
 Project and capability grants are. Repository preparation credentials need the
 same secret handling even when no model provider is involved.
 
-**Secrets.** There is no managed secret store today; current storage and the
-places credentials must never appear are in
-[providers](./providers/architecture.md#secrets). The target
-([decision](./decisions.md#d-010)) is one `SecretStore` Effect service,
+**Secrets.** Current storage and the places credentials must never appear
+are in [providers](./providers/architecture.md#secrets). The target
+([decision](./decisions.md#d-122)) is one `SecretStore` Effect service,
 macOS Keychain first, with a separately qualified Linux backend before the
 master VPS or MN1. Locked, unavailable or reset storage is a typed blocking
-state; managed mode has no plaintext or environment fallback. A worker
-receives a short-lived credential for one Connection and one activation
-through its inherited private channel, never the store locator or a reusable
+state; managed mode has no plaintext or environment fallback.
+
+**Source candidate** ([D-139](./decisions.md#d-139)): on macOS a fresh profile
+with no Connection can set `MAIA_SECRET_STORE=managed` once, and its gateway
+keys then live in the login keychain through `/usr/bin/security`. The Node
+records the choice in `secret-store.json` in the profile's state directory
+before the first key, and later starts follow it: no downgrade to local files,
+and no conversion of a populated profile. Keys over 2048 bytes are refused
+before the Connection exists. If the keychain is missing or reset, a call
+fails with a repair message and no retry; a locked keychain does the same in
+a background session, while a GUI session holds the call at an unlock prompt
+until the 10 s deadline and reports a retryable timeout. Enter the key again with
+`maia login gateway` under a new name. Deleting `secret-store.json` is not
+recovery: it orphans the stored keys. Anyone who can run `/usr/bin/security`
+as the same macOS user can read these keys, so this is OS-account custody,
+not isolation from other processes of that user. A Claude Code or Codex worker
+still receives the key in its environment at launch, so this slice protects
+the key at rest, not from that worker. Migration, rotation, removal,
+administrator credentials and the Linux backend are **Planned**. So is a
+short-lived credential for one Connection and one activation, passed to a worker
+through its inherited private channel and never the store locator or a reusable
 refresh token unless the adapter strictly requires it.
 
 **Connections.** Today a Connection is a named vendor account with state, slot

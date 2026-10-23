@@ -341,7 +341,9 @@ authorizations (D-060, D-129).
   chooses. Hard containment applies where the platform proves it. macOS
   exceptions are cooperative tiers for exact vouched official binaries
   (`cooperative_multi_pgid` for Codex and Claude Code, `vouched_runtime` for
-  Git), each stating its assumptions and lack of survivor guarantee. Managed
+  Git and, for the `secret-store` owner alone, `/usr/bin/security`
+  ([D-139](#d-139))), each stating its assumptions and lack of survivor
+  guarantee. Managed
   execution stays read-only, and unsandboxed tools run only in explicit local
   foreground mode, until a qualified OS containment adapter passes escape and
   fault qualification (architecture register, 2026-09-02).
@@ -3364,7 +3366,9 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Rejected:** owner-only files on servers indefinitely; an external vault
   or cloud key service as a requirement for self-hosters.
 - **Consequences:** E2a has no pending decision and lands before MN1 and the
-  factory's new servers.
+  factory's new servers. Its macOS gateway slice is a **Source candidate**
+  ([D-139](#d-139)); E2a and Linux MN1 stay incomplete until the Linux
+  backend qualifies.
 - **Links:** [roadmap](../ROADMAP.md#phase-1--enterprise-foundation),
   [D-010](#d-010).
 
@@ -3825,6 +3829,70 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [principals](./maia-node/architecture.md#principals),
   [first-owner bootstrap](./team-workspaces-and-control-nodes.md#first-owner-bootstrap),
   [CLI reference](./reference/cli.md).
+
+<a id="d-139"></a>
+
+## D-139 The first managed SecretStore slice stores gateway keys in the macOS Keychain on fresh profiles (2026-10-23) — status: accepted
+
+- **Decision:** E2a starts with one slice, labelled **Source candidate**. One
+  `SecretStore` Effect service has three backends: memory for tests, today's
+  owner-private files and the macOS Keychain through `/usr/bin/security -i`.
+  `put` creates and never replaces; the service has no generic delete or
+  replace. A profile chooses managed storage once, with
+  `MAIA_SECRET_STORE=managed`, on macOS, while it holds no Connection. The
+  Node writes `secret-store.json` (backend, exact keychain path, store
+  identity) durably before the first secret, and every later start follows
+  it, syncing the directory first. The write runs in the caller's scope under
+  the profile lock, closes its descriptor before it removes the temporary
+  file it created, and has no deadline of its own: a stalled file system
+  stalls start-up just as it stalls the lock and the database. An interrupt
+  reaches the steps between native calls, never a write, sync or link
+  already submitted, so the lock never frees under a pending call. One that
+  lands after the link leaves a real marker, which the next start syncs
+  before it exposes the store. One
+  no-follow, non-blocking open reads the marker: a link,
+  a FIFO, a directory or an oversize file in its place fails closed. Gateway
+  key writes and both launch consumers go through the service, which the Node
+  provides as a Layer under the profile lock. A duplicate add reads and
+  validates the retained item before it reports `kept` and never overwrites a
+  valid first writer. Each `put` first runs `show-keychain-info` on the named
+  keychain: in a GUI login session `security` stores an item in the default
+  keychain, and exits 0, when the named file no longer exists. The
+  process manager admits `/usr/bin/security` for the new `secret-store` owner
+  in the `vouched_runtime` tier only in its fixed envelope: arguments exactly
+  `-i`, an empty environment, piped stdin, working directory `/` and a
+  `secret_store_<uuid>` command ID. It refuses any other owner, argument,
+  environment or path at admission, and the runner stays private to the
+  secret-store scope (amends [D-018](#d-018)).
+- **Why:** an independent review of the E2a design approved a macOS-first
+  slice and rejected splitting activation from migration safety. This slice
+  needs no migration because it refuses populated profiles.
+- **Rejected:** `-U` upserts and any in-place replace; secrets on argv or in
+  the environment; converting a populated profile at startup; a downgrade to
+  local files when the keychain is reset; one size limit for both modes
+  (local keeps 4096 bytes, managed holds 2048 and checks it before the
+  Connection record exists).
+- **Consequences:** the Keychain trusts `/usr/bin/security`, so any process
+  that can run it as the same macOS user can read an item. This is OS-account
+  custody ([D-013](#d-013)), not isolation from workers or other processes of
+  that user. The claim is no intentional argv, environment or log persistence
+  by the Node's secret-store path, not crash-report or memory-dump immunity.
+  The key still enters a Claude Code or Codex worker's environment at launch
+  (`harness/gateway/launch.ts`, [D-071](#d-071)), so managed custody keeps it
+  at rest in the keychain, not away from a worker. A lost or reset keychain is
+  `recovery-required` for each affected key: reads fail with a repair message
+  and no retry, and the owner enters the key again under a new Connection
+  name. A locked keychain fails at once as locked in a background session; a
+  GUI login session holds the call at an unlock prompt until the 10 s
+  deadline, then reports a retryable timeout that names the lock. Deleting
+  the marker is not recovery: it orphans the stored keys and
+  `managed` is refused on a profile that has a Connection. An unreadable
+  marker fails closed. A profile-level recovery state, administrator and CA
+  custody, rotation, removal, migration and the Linux backend stay
+  **Planned**.
+- **Links:** [operations](./operations.md#identity-enrollment-and-secrets),
+  [Node rules](../services/node/AGENTS.md#processes-and-containment),
+  [D-122](#d-122).
 
 <a id="d-140"></a>
 

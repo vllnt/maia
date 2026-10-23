@@ -224,6 +224,61 @@ describeDarwin("darwin vouched target policy", () => {
     });
   });
 
+  it("admits the security tool only for the secret-store owner in the vouched tier", async () => {
+    const path = await sparseExecutable("security", 4096);
+    const sha256 = await digest(path);
+    const security: DarwinVouchedTargetExpectation = {
+      ...expectation(path, sha256),
+      adapter: "security",
+      ownerKinds: ["secret-store"],
+    };
+    const secretRequest: RegisteredProcessResourceLaunchRequest = {
+      ...request(path),
+      owner: { commandId: "command_secret_store", kind: "secret-store" },
+      selectedTier: "vouched_runtime",
+    };
+    const denied = (
+      launch: RegisteredProcessResourceLaunchRequest,
+      target: DarwinVouchedTargetExpectation,
+    ) =>
+      Effect.result(openDarwinVouchedTarget(launch, [target])).pipe(
+        Effect.map(({ _tag }) => _tag),
+      );
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const target = yield* openDarwinVouchedTarget(secretRequest, [
+            security,
+          ]);
+          return {
+            adapter: target.adapter,
+            denied: yield* Effect.all([
+              denied(request(path), security),
+              denied(
+                { ...secretRequest, selectedTier: "cooperative_multi_pgid" },
+                security,
+              ),
+              denied(secretRequest, { ...security, adapter: "git" }),
+              denied(secretRequest, {
+                ...security,
+                ownerKinds: ["git-inspection"],
+              }),
+              denied(
+                { ...secretRequest, executable: `${path}-other` },
+                security,
+              ),
+            ]),
+          };
+        }),
+      ),
+    );
+
+    expect(result).toEqual({
+      adapter: "security",
+      denied: ["Failure", "Failure", "Failure", "Failure", "Failure"],
+    });
+  });
+
   g2ReleaseOnly(
     "hashes an exact Codex-sized class without retaining the whole executable",
     async () => {

@@ -1,9 +1,19 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { Effect, Semaphore } from "effect";
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { Effect, Redacted, Semaphore } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -12,6 +22,7 @@ import {
   LATEST_SCHEMA_VERSION,
 } from "../storage/schema/index.js";
 import { type FakeGateway, startFakeGateway } from "../testing/fake-gateway.js";
+import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 
 import { executeConnectionRequest } from "./application.js";
 import type { ConnectionRequest } from "./contract.js";
@@ -19,6 +30,7 @@ import { makeConnectionDatabaseOperations } from "./database-operations.js";
 import {
   GATEWAY_KEY_FILE_NAME,
   gatewayHttpClientLayer,
+  makeGatewayFileSecretStore,
   makeGatewayModelsService,
 } from "./gateway/index.js";
 
@@ -66,6 +78,11 @@ const makeServices = async () => {
     database: operations,
     gatewayModels,
     profile: "fixture",
+    secrets: await Effect.runPromise(
+      makeGatewayFileSecretStore(accountsDirectory()).pipe(
+        Effect.provide([NodeFileSystem.layer, NodeCrypto.layer]),
+      ),
+    ),
     sqlite: database,
   };
 };
@@ -129,13 +146,62 @@ describe("connection.gateway.create", () => {
     await expect(
       run(services, createGateway("https://gateway.example.com")),
     ).rejects.toMatchObject({ code: "storage_failed" });
+    expect(allRows(services.sqlite)).toContain("command_gateway");
+    expect(allRows(services.sqlite)).not.toContain(KEY);
     await chmod(root, 0o700);
     await expect(
       run(services, createGateway("https://gateway.example.com")),
     ).resolves.toMatchObject({ delivery: "duplicate", keyCustody: "stored" });
+    expect(allRows(services.sqlite)).not.toContain(KEY);
     expect(await readFile(join(root, GATEWAY_KEY_FILE_NAME), "utf8")).toBe(
       `${KEY}\n`,
     );
+  });
+
+  it("stores the key through the Node's secret store, not in the accounts directory", async () => {
+    const memory = makeMemorySecretStore();
+    const services = { ...(await makeServices()), secrets: memory };
+    await run(services, createGateway("https://gateway.example.com"));
+    await expect(
+      Effect.runPromise(
+        memory.get({
+          id: "connection_1",
+          name: "gateway-key",
+          scope: "connection",
+        }),
+      ).then(Redacted.value),
+    ).resolves.toBe(KEY);
+    expect(await readdir(accountsDirectory())).toEqual(["connection_1"]);
+    expect(await readdir(join(accountsDirectory(), "connection_1"))).toEqual(
+      [],
+    );
+  });
+
+  it("refuses a key over the store's limit before it creates the record", async () => {
+    const services = {
+      ...(await makeServices()),
+      secrets: { ...makeMemorySecretStore(), maximumBytes: KEY.length - 1 },
+    };
+    await expect(
+      run(services, createGateway("https://gateway.example.com")),
+    ).rejects.toMatchObject({
+      code: "configuration_invalid",
+      message: expect.stringContaining(`${String(KEY.length - 1)}-byte`),
+    });
+    expect(allRows(services.sqlite)).toBe("");
+  });
+
+  it("creates nothing on a Node without a secret store", async () => {
+    const { secrets: _secrets, ...services } = await makeServices();
+    await expect(
+      Effect.runPromise(
+        executeConnectionRequest(
+          services,
+          createGateway("https://gateway.example.com"),
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "command_not_implemented" });
+    expect(allRows(services.sqlite)).toBe("");
   });
 
   it("refuses vendor sign-in and usage on a gateway", async () => {

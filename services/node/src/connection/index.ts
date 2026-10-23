@@ -4,6 +4,7 @@ export {
 } from "./application.js";
 export { type ConnectionRequest, isConnectionRequest } from "./contract.js";
 export {
+  connectionAccountsDirectory,
   type ConnectionDatabaseOperations,
   makeConnectionDatabaseOperations,
   type SystemSetupOperations,
@@ -12,6 +13,7 @@ export {
   type GatewayAccess,
   gatewayHttpClientLayer,
   type GatewayModelsService,
+  makeGatewayFileSecretStore,
   makeGatewayModelsService,
   readGatewayAccess,
 } from "./gateway/index.js";

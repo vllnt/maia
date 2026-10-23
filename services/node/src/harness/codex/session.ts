@@ -18,6 +18,7 @@ import {
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
 import {
   MAIA_WORKER_SKILL,
@@ -113,6 +114,8 @@ export type CodexExecutorDependencies = {
     },
     NodeRuntimeError
   >;
+  /** Where a launch finds a gateway Connection's key; a gateway Session fails closed without it. */
+  readonly secrets?: SecretStoreService;
   /**
    * The Session-bound credential a launch mints, as launch variables; a
    * failure fails the launch, so no worker starts without its own.
@@ -165,6 +168,7 @@ const requireCodexConnection = Effect.fn("CodexSession.requireConnection")(
         ),
       );
     const gateway = yield* resolveGatewayLaunch(
+      input.dependencies.secrets,
       connection,
       input.activation.executor.model,
     );

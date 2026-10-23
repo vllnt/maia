@@ -567,9 +567,12 @@ void test("checks both native process hosts on their own operating systems", () 
   );
   assert.match(
     /** @type {string} */ (
-      workflowStep(macos, "Run process-resource tests").run
+      workflowStep(
+        macos,
+        "Run process-resource and Keychain secret-store tests",
+      ).run
     ),
-    /vitest run src\/runtime\/process\/resource/u,
+    /vitest run src\/runtime\/process\/resource src\/secret-store$/u,
   );
 });
 

@@ -82,6 +82,13 @@ const validExecutionCommandOwner = (owner: ProcessResourceOwner): boolean =>
   owner.sessionId === undefined &&
   owner.terminalId === undefined;
 
+const validSecretStoreOwner = (owner: ProcessResourceOwner): boolean =>
+  owner.commandId !== undefined &&
+  owner.sessionId === undefined &&
+  owner.taskId === undefined &&
+  owner.terminalId === undefined &&
+  owner.workspaceId === undefined;
+
 const ownerIdentifiersValid = (owner: ProcessResourceOwner): boolean =>
   identifierValues(owner).every(
     (value) =>
@@ -113,6 +120,8 @@ const validOwner = (owner: ProcessResourceOwner): boolean => {
       return validPiOwner(owner, false);
     case "pi-rpc-session":
       return validPiOwner(owner, true);
+    case "secret-store":
+      return validSecretStoreOwner(owner);
   }
 };
 
@@ -226,6 +235,28 @@ const validInteractiveTerminalPolicy = (
     validInteractiveEnvironment(request.environment)
   );
 };
+
+const SECRET_STORE_TOOL = "/usr/bin/security";
+
+const SECRET_STORE_COMMAND_ID =
+  /^secret_store_[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u;
+
+/**
+ * The secret-store owner runs one fixed launch: `security -i` with piped
+ * input, no environment and a command identity the store generates. Any
+ * other arguments, environment or tool never reach the Keychain.
+ */
+const validSecretStorePolicy = (
+  request: ProcessResourceLaunchRequest,
+): boolean =>
+  request.owner.kind !== "secret-store" ||
+  (request.executable === SECRET_STORE_TOOL &&
+    request.arguments_.length === 1 &&
+    request.arguments_[0] === "-i" &&
+    Object.keys(request.environment).length === 0 &&
+    request.standardInput === "pipe" &&
+    request.workingDirectory === "/" &&
+    SECRET_STORE_COMMAND_ID.test(request.owner.commandId ?? ""));
 
 const snapshotRepositoryAuthority = (
   value: unknown,
@@ -389,6 +420,7 @@ const validateNormalizedLaunch = (
     validRepositoryAuthority(request);
   return validOwner(request.owner) &&
     validInteractiveTerminalPolicy(request) &&
+    validSecretStorePolicy(request) &&
     repositoryAuthorityValid
     ? undefined
     : invalidLaunch("The managed process owner is invalid.");
@@ -553,7 +585,8 @@ const isProcessOwnerKind = (
   value === "interactive-terminal" ||
   value === "pi-managed-session" ||
   value === "pi-rpc-probe" ||
-  value === "pi-rpc-session";
+  value === "pi-rpc-session" ||
+  value === "secret-store";
 
 const freezeSnapshotOwner = (
   kind: ProcessResourceOwner["kind"],

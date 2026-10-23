@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -87,6 +86,7 @@ import {
   receiptResultFromCommand,
 } from "../../command-receipt/storage/index.js";
 import {
+  connectionAccountsDirectory,
   type ConnectionDatabaseOperations,
   makeConnectionDatabaseOperations,
 } from "../../connection/index.js";
@@ -2066,7 +2066,7 @@ const makeContextOperations = (
   ...makeDiscoveryDatabaseOperations(database, semaphore),
   ...makeInteractionDatabaseOperations(database, semaphore),
   ...makeConnectionDatabaseOperations({
-    accountsDirectory: join(paths.stateDirectory, "accounts"),
+    accountsDirectory: connectionAccountsDirectory(paths.stateDirectory),
     database,
     semaphore,
   }),

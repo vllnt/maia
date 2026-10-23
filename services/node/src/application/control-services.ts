@@ -33,6 +33,7 @@ import type { ProviderPoolService } from "../provider/index.js";
 import type { RemoteNodeJobs } from "../remote/registry/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
+import type { SecretStoreService } from "../secret-store/index.js";
 import type { SessionWorktreeService } from "../session/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 import type { TeamWorkspaceBootstrapService } from "../team-workspace/index.js";
@@ -84,6 +85,8 @@ export type ControlServices = {
   /** Remote installs and removals this Node runs; absent where it runs none. */
   readonly remoteNodes?: RemoteNodeJobs;
   readonly runtimeDirectory: string;
+  /** Gateway key custody; absent in Nodes built without a secret store. */
+  readonly secrets?: SecretStoreService;
   readonly sessionWorktrees?: SessionWorktreeService;
   readonly stateDirectory?: string;
   readonly status?: Effect.Effect<LocalNodeStatusResult, NodeRuntimeError>;

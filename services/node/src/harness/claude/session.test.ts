@@ -1,7 +1,6 @@
 import { realpathSync } from "node:fs";
 import {
   link,
-  mkdir,
   mkdtemp,
   readdir,
   readFile,
@@ -26,9 +25,9 @@ import type { Connection, SessionStreamRecord, Turn } from "@maiaos/protocol";
 import { Effect, FileSystem, Redacted, Semaphore } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { storeGatewayKey } from "../../connection/gateway/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import { gatewayKeyRef } from "../../secret-store/index.js";
 import {
   makeSessionStreamDatabaseOperations,
   makeSessionStreamHub,
@@ -38,6 +37,7 @@ import {
   type FakeGateway,
   startFakeGateway,
 } from "../../testing/fake-gateway.js";
+import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
@@ -801,10 +801,12 @@ const gatewaySetup = async (
   state: "disabled" | "enabled",
 ) => {
   const context = await setup({ driver: gatewayDriverPath });
-  const accountRoot = join(context.root, "account");
-  await mkdir(accountRoot, { mode: 0o700 });
+  const secrets = makeMemorySecretStore();
   await Effect.runPromise(
-    storeGatewayKey(accountRoot, Redacted.make(GATEWAY_KEY)),
+    secrets.put(
+      gatewayKeyRef("connection_gateway"),
+      Redacted.make(GATEWAY_KEY),
+    ),
   );
   const record: Connection = {
     ...connection(context.root),
@@ -826,6 +828,7 @@ const gatewaySetup = async (
       Effect.sync(() => {
         usage.push(input);
       }),
+    secrets,
   };
   const gatewayActivation: ExecutorSessionActivationInput = {
     ...activation(context.root),
@@ -1033,9 +1036,7 @@ describe("Claude Code Session on a gateway Connection", () => {
       ),
     );
     expect(launch.argv.join(" ")).not.toContain(GATEWAY_KEY);
-    expect(await filesContaining(context.root, GATEWAY_KEY)).toEqual([
-      join("account", "gateway-key"),
-    ]);
+    expect(await filesContaining(context.root, GATEWAY_KEY)).toEqual([]);
     expect(context.limits).toEqual([]);
     expect(context.usage).toEqual([]);
   });

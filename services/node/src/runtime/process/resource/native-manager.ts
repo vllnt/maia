@@ -220,6 +220,7 @@ const cooperativeTierFor = (
   switch (request.owner.kind) {
     case "execution-command":
     case "git-inspection":
+    case "secret-store":
       return "vouched_runtime";
     case "interactive-terminal":
       return "local_user_interactive_terminal";

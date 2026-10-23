@@ -32,32 +32,59 @@ const unsupportedSourceCandidate = (
     `The ${identity.targetTriple} process-resource source candidate is unavailable.`,
   );
 
-type SystemGit = NonNullable<NativeHostPlatform["systemGit"]>;
+type SystemTool = NonNullable<NativeHostPlatform["systemGit"]>;
 
-/** The system Git of the embedded helper's platform, which must be a POSIX one. */
-const requirePosixSystemGit = (
+type SystemTools = {
+  readonly git: SystemTool;
+  readonly security?: SystemTool;
+};
+
+/** The system tools of the embedded helper's platform, which must be a POSIX one. */
+const requirePosixSystemTools = (
   identity: NativeProcessHostReleaseIdentity,
-): Effect.Effect<SystemGit, NodeRuntimeError> => {
+): Effect.Effect<SystemTools, NodeRuntimeError> => {
   const platform = nativeHostPlatformForTarget(identity.targetTriple, {
     architecture: process.arch,
     platform: process.platform,
   });
   return platform?.posixHelper === true && platform.systemGit !== undefined
-    ? Effect.succeed(platform.systemGit)
+    ? Effect.succeed({
+        git: platform.systemGit,
+        security: platform.securityTool,
+      })
     : Effect.fail(unsupportedSourceCandidate(identity));
 };
 
-const inspectSystemGit = Effect.fn("PosixSourceCandidate.inspectSystemGit")(
+type SystemToolPolicy = Pick<
+  DarwinVouchedTargetExpectation,
+  "adapter" | "ownerKinds" | "sandboxPolicyRevision"
+>;
+
+const gitPolicy: SystemToolPolicy = {
+  adapter: "git",
+  ownerKinds: ["git-inspection"],
+  sandboxPolicyRevision: "git-read-only-inspection-v1",
+};
+
+const securityPolicy: SystemToolPolicy = {
+  adapter: "security",
+  ownerKinds: ["secret-store"],
+  sandboxPolicyRevision: "security-keychain-v1",
+};
+
+const inspectSystemTool = Effect.fn("PosixSourceCandidate.inspectSystemTool")(
   function* (
-    git: SystemGit,
+    tool: SystemTool,
+    policy: SystemToolPolicy,
   ): Effect.fn.Return<DarwinVouchedTargetExpectation, NodeRuntimeError> {
-    const identity = yield* inspectDarwinVouchedTarget(git.path, "git");
+    const identity = yield* inspectDarwinVouchedTarget(
+      tool.path,
+      policy.adapter,
+    );
     return {
-      adapter: "git",
-      adapterVersion: git.adapterVersion,
+      ...policy,
+      adapterVersion: tool.adapterVersion,
       executablePath: identity.path,
-      ownerKinds: ["git-inspection"],
-      sandboxPolicyRevision: "git-read-only-inspection-v1",
       sha256: identity.sha256,
       vouchPolicyRevision: "adr-009-e2-v1",
     };
@@ -76,9 +103,10 @@ const artifactExpectation = (
 
 /**
  * Process resources for the POSIX helpers (macOS and Linux). Layer acquisition
- * verifies the helper next to the Node and the platform's system Git target;
- * every other target stays fail-closed, and higher-level composition owns the
- * vendors' separate durable authorization.
+ * verifies the helper next to the Node, the platform's system Git target and,
+ * on macOS, `/usr/bin/security` for the secret-store owner alone; every other
+ * target stays fail-closed, and higher-level composition owns the vendors'
+ * separate durable authorization.
  */
 export const makePosixSourceCandidateLayer = (
   input: PosixSourceCandidateInput,
@@ -86,12 +114,14 @@ export const makePosixSourceCandidateLayer = (
   const artifact = artifactExpectation(input);
   return Layer.unwrap(
     Effect.gen(function* () {
-      const systemGit = yield* requirePosixSystemGit(input.identity);
+      const tools = yield* requirePosixSystemTools(input.identity);
       yield* Effect.scoped(openNativeProcessHostArtifact(artifact));
-      const git = yield* inspectSystemGit(systemGit);
+      const targets = [yield* inspectSystemTool(tools.git, gitPolicy)];
+      if (tools.security !== undefined)
+        targets.push(yield* inspectSystemTool(tools.security, securityPolicy));
       return ProcessResourceManager.configuredNativeLayer({
         artifact,
-        bootstrap: makePosixNativeProcessHostBootstrap({ targets: [git] }),
+        bootstrap: makePosixNativeProcessHostBootstrap({ targets }),
       });
     }),
   );
