@@ -17,4 +17,4 @@ export {
   SESSION_STREAM_LIVE_COALESCE_MILLISECONDS,
 } from "./policy.js";
 export type { SessionItemSink, SessionStreamPosition } from "./state.js";
-export { utf8Suffix } from "./text.js";
+export { utf8Prefix, utf8Suffix } from "./text.js";

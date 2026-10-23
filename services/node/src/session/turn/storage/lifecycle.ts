@@ -20,6 +20,7 @@ import {
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
 } from "../../storage/record/index.js";
+import { utf8Prefix } from "../../stream/index.js";
 
 import {
   decodeTurnRow,
@@ -30,7 +31,6 @@ import {
   turnSelect,
 } from "./record.js";
 
-const utf8 = new TextEncoder();
 const TURN_FAILURE_SOURCE_STATES = [
   "queued",
   "dispatching",
@@ -311,14 +311,6 @@ export const markTurnRunning = (
   });
 };
 
-const requireResponseWithinBound = (responseText: string): void => {
-  if (utf8.encode(responseText).byteLength <= MAX_TURN_RESPONSE_BYTES) return;
-  throw makeNodeRuntimeError(
-    "storage_corrupt",
-    "The completed turn response exceeds the protocol byte limit.",
-  );
-};
-
 const turnCompletionPayload = (input: CompleteTurnInput, row: TurnRow) => ({
   outputDigest: createHash("sha256").update(input.responseText).digest("hex"),
   ...(input.tokenUsage === undefined ? {} : { tokenUsage: input.tokenUsage }),
@@ -364,15 +356,18 @@ export const completeTurn = (
   input: CompleteTurnInput,
   recordedAt: string,
 ): Turn => {
-  requireResponseWithinBound(input.responseText);
   const row = requireState(database, input.turnId, ["running"]);
   const tokenUsageJson = completionTokenUsageJson(input, row);
   return appendTurnEvent(database, {
+    // The digest covers the full response; the row keeps what fits the bound.
     eventPayload: turnCompletionPayload(input, row),
     eventType: "turn.completed",
     mutateTurn: ({ nextRevision, nextSessionRevision }) => {
       updateCompletedTurn(database, {
-        input,
+        input: {
+          ...input,
+          responseText: utf8Prefix(input.responseText, MAX_TURN_RESPONSE_BYTES),
+        },
         nextRevision,
         nextSessionRevision,
         recordedAt,

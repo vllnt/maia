@@ -1,6 +1,6 @@
 import { it as effectIt } from "@effect/vitest";
 import type { SessionStreamRecord, Turn } from "@maiaos/protocol";
-import { Deferred, Effect, Fiber, type Scope, Semaphore } from "effect";
+import { Deferred, Effect, Fiber, Logger, type Scope, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
@@ -204,28 +204,67 @@ describe("shared Session conversation scheduler", () => {
     ]);
   });
 
-  it("fails a turn that settles without assistant text", async () => {
-    const result = await Effect.runPromise(
+  it("forwards the items of a turn with no text, completes it and logs one content-free warning", async () => {
+    const tool = { kind: "tool_call", name: "Read" } as const;
+    const logs: unknown[] = [];
+    const logger = Logger.make(({ message }) => {
+      logs.push(message);
+    });
+    const callbacks = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const state = yield* harness;
-          const runtime = yield* service(() =>
-            Effect.succeed(
-              conversation((input) =>
-                Effect.succeed({
-                  requestId: input.requestId,
-                  settled: Effect.succeed({ responseText: "" }),
-                }),
-              ),
-            ),
-          );
-          yield* runtime.activateSession(activation(state, "turn.failed"));
+          const runtime =
+            yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+              {
+                executableVersion: "0.153.4",
+                openConversation: ({ items }) =>
+                  Effect.succeed(
+                    conversation((input) =>
+                      Effect.sync(() => {
+                        items?.itemStarted({ item: tool, key: "tool_1" });
+                        items?.itemCompleted({
+                          item: tool,
+                          key: "tool_1",
+                          status: "completed",
+                        });
+                      }).pipe(
+                        Effect.as({
+                          requestId: input.requestId,
+                          settled: Effect.succeed({ responseText: "" }),
+                        }),
+                      ),
+                    ),
+                  ),
+                runtimeName: "test_executor",
+              },
+              {
+                requestIdFor: (turnId) => `executor.${turnId}`,
+                streams: recordingStreams(state),
+              },
+            );
+          yield* runtime.activateSession(activation(state, "stream.turn."));
           yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
           return state.callbacks;
         }),
-      ),
+      ).pipe(Effect.provide(Logger.layer([logger]))),
     );
-    expect(result).toContain("turn.failed:protocol_invalid:outcome-unknown");
+    expect(callbacks.slice(-5)).toEqual([
+      "stream.item.started:tool_1",
+      "stream.item.completed:tool_1",
+      "turn.started:executor.turn_executor",
+      "turn.completed:",
+      "stream.turn.completed",
+    ]);
+    expect(logs).toEqual([
+      [
+        "maia.node.test_executor_turn_completed_without_text",
+        new Map<string, unknown>([
+          ["sessionId", "session_executor"],
+          ["turnId", "turn_executor"],
+        ]),
+      ],
+    ]);
   });
 
   it.each([
@@ -896,10 +935,10 @@ describe("shared Session conversation scheduler", () => {
       status: "completed",
     },
     {
-      label: "no answer",
-      recorded: "turn.failed:protocol_invalid:outcome-unknown",
+      label: "no text",
+      recorded: "turn.completed:",
       responseText: "",
-      status: "failed",
+      status: "completed",
     },
   ] as const)(
     "streams a turn that settles with $label after the ledger records it",

@@ -284,27 +284,42 @@ const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
   return live;
 });
 
+/** A turn may end without text after using tools, so this logs and never fails it. */
+const warnTurnWithoutText = (
+  context: TurnContext,
+  live: LiveTurn,
+  settlement: ConversationSettlement,
+) =>
+  settlement.responseText.length > 0
+    ? Effect.void
+    : Effect.logWarning(
+        `maia.node.${context.state.runtimeName}_turn_completed_without_text`,
+        new Map<string, unknown>([
+          ["sessionId", context.activation.sessionId],
+          ["turnId", live.turn.id],
+          ...(settlement.tokenUsage === undefined
+            ? []
+            : ([
+                ["modelCallCount", settlement.tokenUsage.modelCallCount],
+                ["tokenUsage", settlement.tokenUsage],
+              ] as const)),
+        ]),
+      );
+
 const persistSettlement = (
   context: TurnContext,
   live: LiveTurn,
   settlement: ConversationSettlement,
 ) =>
-  settlement.responseText.length === 0
-    ? failTurn(
-        context.activation,
-        live.turn,
-        makeNodeRuntimeError(
-          "frame_invalid",
-          "The runtime prompt settled without assistant text.",
-        ),
-      )
-    : context.activation.turns.onCompleted({
-        responseText: settlement.responseText,
-        ...(settlement.tokenUsage === undefined
-          ? {}
-          : { tokenUsage: settlement.tokenUsage }),
-        turnId: live.turn.id,
-      });
+  context.activation.turns
+    .onCompleted({
+      responseText: settlement.responseText,
+      ...(settlement.tokenUsage === undefined
+        ? {}
+        : { tokenUsage: settlement.tokenUsage }),
+      turnId: live.turn.id,
+    })
+    .pipe(Effect.tap(() => warnTurnWithoutText(context, live, settlement)));
 
 const streamTurn = (
   holder: { readonly ingest?: SessionStreamIngest },
@@ -340,9 +355,7 @@ const recordedTurnStatus = (
 ): SessionTurnStatus | undefined => {
   if (Exit.isFailure(exit))
     return Cause.hasInterruptsOnly(exit.cause) ? undefined : "failed";
-  return Result.isSuccess(settled) && settled.success.responseText.length > 0
-    ? "completed"
-    : "failed";
+  return Result.isSuccess(settled) ? "completed" : "failed";
 };
 
 const settleTurn = Effect.fn("Conversation.settleTurn")(function* (

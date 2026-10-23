@@ -94,10 +94,19 @@ const adaptConversation = (
       Effect.map((run) => ({
         requestId: run.requestId,
         settled: run.settled.pipe(
-          Effect.map((settlement) => ({
-            responseText: assistantResponseText(settlement),
-          })),
           Effect.mapError(toNodeError),
+          // Pi runs without tools here, so no text is a failed exchange.
+          Effect.flatMap((settlement) => {
+            const responseText = assistantResponseText(settlement);
+            return responseText.length === 0
+              ? Effect.fail(
+                  makeNodeRuntimeError(
+                    "frame_invalid",
+                    "The Pi RPC prompt settled without assistant text.",
+                  ),
+                )
+              : Effect.succeed({ responseText });
+          }),
         ),
       })),
       Effect.mapError(toNodeError),

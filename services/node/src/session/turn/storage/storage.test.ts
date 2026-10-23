@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import { MAX_TURN_RESPONSE_BYTES } from "@maiaos/protocol";
@@ -539,7 +540,7 @@ describe("durable session turns", () => {
     ).not.toThrow();
   });
 
-  it("rejects an oversized response before commit and at the SQLite boundary", () => {
+  it("stores an oversized response cut at the byte bound and refuses one past it at the SQLite boundary", () => {
     const turn = send(database, {
       commandId: "command_turn_oversized_response",
       expectedRevision: "3",
@@ -551,16 +552,28 @@ describe("durable session turns", () => {
       { runtimeTurnId: "runtime_turn_oversized", turnId: turn.id },
       "2026-08-10T08:00:06.000Z",
     );
-    const oversized = "x".repeat(MAX_TURN_RESPONSE_BYTES + 1);
+    // 32,769 bytes: the bound falls inside the last two-byte character.
+    const oversized = `x${"é".repeat(MAX_TURN_RESPONSE_BYTES / 2)}`;
 
-    expect(() =>
-      completeTurn(
-        database,
-        { responseText: oversized, turnId: turn.id },
-        "2026-08-10T08:00:07.000Z",
-      ),
-    ).toThrow(expect.objectContaining({ code: "storage_corrupt" }));
-    expect(showTurn(database, turn.id).turn.state).toBe("running");
+    const completed = completeTurn(
+      database,
+      { responseText: oversized, turnId: turn.id },
+      "2026-08-10T08:00:07.000Z",
+    );
+
+    expect(completed).toMatchObject({
+      responseText: `x${"é".repeat(MAX_TURN_RESPONSE_BYTES / 2 - 1)}`,
+      state: "completed",
+    });
+    const event = database
+      .prepare(
+        `SELECT payload_json AS payload FROM domain_events
+         WHERE event_type = 'turn.completed'`,
+      )
+      .get() as { readonly payload: string };
+    expect(JSON.parse(event.payload)).toMatchObject({
+      outputDigest: createHash("sha256").update(oversized).digest("hex"),
+    });
     expect(() =>
       database
         .prepare(
