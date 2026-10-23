@@ -5,6 +5,7 @@ import test from "node:test";
 import { RELEASE_PACKAGES } from "./npm-packages.mjs";
 import {
   awaitServed,
+  missNote,
   movesLatestForward,
   movesTagsOverOidc,
   pollMilliseconds,
@@ -316,6 +317,23 @@ void test("lets a command or read take at most its cap and the time left", () =>
       /budget ran out before publishing it\./u,
     );
   });
+});
+
+void test("notes how npm's CDN answers a path it does not serve, once per change", () => {
+  const path = "@maiaos%2fcli/0.1.0-nightly.1";
+  const hit = new globalThis.Headers([
+    ["age", "412"],
+    ["cf-cache-status", "HIT"],
+  ]);
+  assert.equal(
+    missNote(undefined, path, hit),
+    `npm does not serve ${path} yet (CDN HIT, age 412 s).`,
+  );
+  assert.equal(missNote("HIT", path, hit), "");
+  assert.equal(
+    missNote("HIT", path, new globalThis.Headers()),
+    `npm does not serve ${path} yet (CDN none, age none s).`,
+  );
 });
 
 void test("reports how long npm took to serve a published version", async () => {

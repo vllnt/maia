@@ -137,6 +137,31 @@ const isRecord = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
+ * The line to log when npm does not serve `path`, or "" when its CDN answers
+ * as it did last time. A cached miss that outlives a publish shows as a hit
+ * whose age keeps growing.
+ * @param {string | undefined} previous the cache status last seen for `path`
+ * @param {string} path @param {Readonly<{ get: (name: string) => string | null }>} headers
+ */
+export const missNote = (previous, path, headers) => {
+  const status = headers.get("cf-cache-status") ?? "none";
+  return status === previous
+    ? ""
+    : `npm does not serve ${path} yet (CDN ${status}, age ${headers.get("age") ?? "none"} s).`;
+};
+
+/** @type {Map<string, string>} */
+const cacheStatusSeen = new Map();
+
+/** @param {string} path @param {Readonly<{ get: (name: string) => string | null }>} headers */
+const noteMiss = (path, headers) => {
+  const line = missNote(cacheStatusSeen.get(path), path, headers);
+  if (line === "") return;
+  cacheStatusSeen.set(path, headers.get("cf-cache-status") ?? "none");
+  process.stdout.write(`${line}\n`);
+};
+
+/**
  * Registry JSON from the per-version and dist-tag endpoints, which answer
  * fresh right after a publish; the full package document can lag minutes
  * behind its CDN cache. Undefined when the registry holds no such document.
@@ -146,7 +171,10 @@ const registryJson = async (path, timeoutMilliseconds) => {
   const response = await globalThis.fetch(new URL(path, registry), {
     signal: globalThis.AbortSignal.timeout(timeoutMilliseconds),
   });
-  if (response.status === 404) return;
+  if (response.status === 404) {
+    noteMiss(path, response.headers);
+    return;
+  }
   if (!response.ok) {
     throw new Error(`npm answered ${String(response.status)} for ${path}.`);
   }
