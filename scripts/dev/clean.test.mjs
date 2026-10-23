@@ -20,6 +20,7 @@ import {
   parseCleanArguments,
   planWorktrees,
 } from "./clean.mjs";
+import { labDirectories, planLab, writeLab } from "./lab/record.mjs";
 import { createWorktree } from "./worktree.mjs";
 
 /**
@@ -181,6 +182,70 @@ void test("removes only clean, stopped dev worktrees whose work landed", (contex
     root,
   });
   assert.equal(reasonsByName(inside.keep).merged, "you are in it");
+});
+
+/** @param {string} root @param {string} temporary */
+const twoNodeLab = (root, temporary) =>
+  planLab({ count: 2, root, suffix: () => "abcdef", tmpdir: temporary });
+
+/**
+ * A worktree whose work landed in main, with a two-Node lab record; the
+ * second Node's runtime directory exists, so a test can start that Node.
+ * @param {import("node:test").TestContext} context
+ */
+const stageLabbed = (context) => {
+  const sandbox = createSandbox();
+  context.after(() => {
+    rmSync(sandbox.sandbox, { force: true, recursive: true });
+  });
+  const { root } = sandbox;
+  const path = sandbox.create("labbed");
+  commitFile(path, "labbed.txt");
+  git(root, ["merge", "--quiet", "--ff-only", "wt/labbed"]);
+  const lab = twoNodeLab(path, sandbox.sandbox);
+  writeLab(path, lab);
+  const runtime =
+    lab.nodes.map((node) => labDirectories(node, lab).runtime).at(1) ?? "";
+  mkdirSync(runtime, { recursive: true });
+  return {
+    path,
+    plan: () =>
+      planWorktrees({
+        base: "main",
+        cwd: root,
+        locate: () => join(sandbox.sandbox, "stopped"),
+        root,
+      }),
+    runtime,
+  };
+};
+
+void test("keeps a landed worktree while a lab Node runs", (context) => {
+  const { plan, runtime } = stageLabbed(context);
+  writeFileSync(
+    join(runtime, "connection.json"),
+    JSON.stringify({ pid: process.pid }),
+  );
+  const busy = plan();
+  assert.deepEqual(reasonsByName(busy.keep), { labbed: "lab Node 2 running" });
+  assert.deepEqual(reasonsByName(busy.remove), {});
+});
+
+void test("removes a landed worktree once its lab Nodes stopped", (context) => {
+  const { plan } = stageLabbed(context);
+  const idle = plan();
+  assert.deepEqual(reasonsByName(idle.keep), {});
+  assert.deepEqual(reasonsByName(idle.remove), {
+    labbed: "wt/labbed is in main",
+  });
+});
+
+void test("keeps a landed worktree whose lab record fails to parse", (context) => {
+  const { path, plan } = stageLabbed(context);
+  writeFileSync(join(path, ".cache", "dev", "lab", "lab.json"), "not json");
+  assert.deepEqual(reasonsByName(plan().keep), {
+    labbed: "lab Node record unknown",
+  });
 });
 
 void test("tells a merge from a squash with the same patch", (context) => {

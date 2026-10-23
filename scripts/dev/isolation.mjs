@@ -5,10 +5,11 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
 
 import { hashedPortSlot, isPortSlot, portBlock } from "./ports.mjs";
@@ -202,26 +203,34 @@ const effectiveUserIdentity = () =>
     ? String(process.getuid())
     : userInfo().username;
 
-/** @param {Readonly<NodeJS.ProcessEnv>} environment */
+/**
+ * The Node's runtime root: under the TMPDIR of its environment, which the lab
+ * records at startup, or else of this process.
+ * @param {Readonly<NodeJS.ProcessEnv>} environment
+ */
 const runtimeRoot = (environment) => {
   const runtimeDirectory = environment.XDG_RUNTIME_DIR;
+  const temporary = environment.TMPDIR;
   return process.platform === "linux" &&
     runtimeDirectory !== undefined &&
     isAbsolute(runtimeDirectory)
     ? join(runtimeDirectory, "maia")
-    : join(tmpdir(), `maia-${effectiveUserIdentity()}`);
+    : join(
+        temporary !== undefined && isAbsolute(temporary) ? temporary : tmpdir(),
+        `maia-${effectiveUserIdentity()}`,
+      );
 };
 
-/** @param {Readonly<NodeJS.ProcessEnv>} environment */
-const stateRoot = (environment) => {
+/** @param {Readonly<NodeJS.ProcessEnv>} environment @param {string} home */
+const stateRoot = (environment, home) => {
   if (process.platform === "darwin") {
-    return join(homedir(), "Library", "Application Support", "Maia");
+    return join(home, "Library", "Application Support", "Maia");
   }
   const stateHome = environment.XDG_STATE_HOME;
   return join(
     stateHome !== undefined && isAbsolute(stateHome)
       ? stateHome
-      : join(homedir(), ".local", "state"),
+      : join(home, ".local", "state"),
     "maia",
   );
 };
@@ -229,12 +238,14 @@ const stateRoot = (environment) => {
 /**
  * Mirrors resolveLocalNodeProfileLocation in packages/protocol and
  * defaultStateRoot in services/node/src/runtime/profile-paths.ts for macOS
- * and Linux; isolation.test.mjs checks the shared parts against them.
+ * and Linux; isolation.test.mjs checks the shared parts against them. A Node
+ * started with another HOME (the dogfood lab) keeps its state under that home.
  * @param {string} profile
  * @param {Readonly<NodeJS.ProcessEnv>} environment
+ * @param {string} [home]
  * @returns {ProfileDirectories}
  */
-export const profileDirectories = (profile, environment) => {
+export const profileDirectories = (profile, environment, home = homedir()) => {
   if (process.platform !== "darwin" && process.platform !== "linux") {
     throw new Error("Dev worktree isolation supports macOS and Linux.");
   }
@@ -242,7 +253,7 @@ export const profileDirectories = (profile, environment) => {
     .update(`${effectiveUserIdentity()}:${profile}`)
     .digest("hex")
     .slice(0, 16);
-  const state = stateRoot(environment);
+  const state = stateRoot(environment, home);
   return {
     hash,
     observability: join(state, "observability", hash),
@@ -252,7 +263,7 @@ export const profileDirectories = (profile, environment) => {
 };
 
 /** @param {number} pid */
-const processIsAlive = (pid) => {
+export const processIsAlive = (pid) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -293,8 +304,9 @@ const descriptorPid = (descriptor) => {
  */
 export const nodeState = (runtimeDirectory) => {
   const descriptor = join(runtimeDirectory, "connection.json");
+  const metadata = lstatSync(descriptor, { throwIfNoEntry: false });
   const pid =
-    existsSync(descriptor) && !lstatSync(descriptor).isSymbolicLink()
+    metadata !== undefined && !metadata.isSymbolicLink()
       ? descriptorPid(descriptor)
       : undefined;
   if (pid !== undefined && processIsAlive(pid)) {
@@ -303,4 +315,25 @@ export const nodeState = (runtimeDirectory) => {
   return existsSync(join(runtimeDirectory, "instance.lock"))
     ? { state: "unknown" }
     : { state: "stopped" };
+};
+
+/**
+ * A removable directory must be a real directory owned by this user and named
+ * after the profile hash.
+ * @param {string} path @param {string} hash
+ */
+export const isOwnedProfileDirectory = (path, hash) => {
+  if (!existsSync(path) || basename(path) !== hash) return false;
+  const metadata = lstatSync(path);
+  return (
+    metadata.isDirectory() &&
+    !metadata.isSymbolicLink() &&
+    (typeof process.getuid !== "function" || metadata.uid === process.getuid())
+  );
+};
+
+/** @param {string} path @param {string} directory */
+export const isInside = (path, directory) => {
+  const relation = relative(realpathSync(directory), realpathSync(path));
+  return !relation.startsWith("..") && !isAbsolute(relation);
 };

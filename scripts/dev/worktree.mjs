@@ -1,22 +1,8 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-} from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import {
-  basename,
-  dirname,
-  isAbsolute,
-  join,
-  relative,
-  resolve,
-} from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 
 import { describeInstallation, ensureHooks } from "../hooks/install.mjs";
@@ -34,11 +20,14 @@ import {
   assertWorktreeName,
   createProfileName,
   developmentProfilePattern,
+  isInside,
+  isOwnedProfileDirectory,
   nodeState,
   profileDirectories,
   readIsolation,
   writeIsolation,
 } from "./isolation.mjs";
+import { busyLabNode, labLock, labRuntimeDirectories } from "./lab/record.mjs";
 import { freePortSlot, hashedPortSlot, portBlock } from "./ports.mjs";
 
 /**
@@ -276,38 +265,50 @@ export const createWorktree = (options) => {
 };
 
 /**
- * A removable directory must be a real directory owned by this user and named
- * after the profile hash.
- * @param {string} path @param {string} hash
- */
-const isOwnedProfileDirectory = (path, hash) => {
-  if (!existsSync(path) || basename(path) !== hash) return false;
-  const metadata = lstatSync(path);
-  return (
-    metadata.isDirectory() &&
-    !metadata.isSymbolicLink() &&
-    (typeof process.getuid !== "function" || metadata.uid === process.getuid())
-  );
-};
-
-/**
- * Deletes the dev profile's Node state, observability and runtime
- * directories, which live outside the worktree until the single-home layout
- * moves them into MAIA_HOME.
- * @param {ProfileDirectories} directories
+ * Deletes a dev profile's Node state, observability and runtime directories
+ * (a lab Node's runtime directory too), which live outside the worktree until
+ * the single-home layout moves them into MAIA_HOME.
+ * @param {ReadonlyArray<ProfileDirectories>} directories
  */
 const removeProfileState = (directories) =>
-  [directories.state, directories.observability, directories.runtime]
-    .filter((path) => isOwnedProfileDirectory(path, directories.hash))
+  directories
+    .flatMap((entry) =>
+      [entry.state, entry.observability, entry.runtime].filter((path) =>
+        isOwnedProfileDirectory(path, entry.hash),
+      ),
+    )
     .map((path) => {
       rmSync(path, { force: true, recursive: true });
       return path;
     });
 
-/** @param {string} path @param {string} directory */
-export const isInside = (path, directory) => {
-  const relation = relative(realpathSync(directory), realpathSync(path));
-  return !relation.startsWith("..") && !isAbsolute(relation);
+/**
+ * A lab Node that runs, or stays unknown without `--force`, blocks removal.
+ * @param {Readonly<{ force: boolean; isolation: Isolation; path: string }>} input
+ */
+const assertLabStopped = ({ force, isolation, path }) => {
+  const lab = busyLabNode(path);
+  if (lab?.state === "running" || (lab !== undefined && !force)) {
+    const forced =
+      lab.state === "running" ? "" : ", or pass --force after a crash";
+    throw new Error(
+      `The lab Node ${lab.name} of ${isolation.profile} is ${lab.state}; run pnpm dev:lab down in ${path} first${forced}.`,
+    );
+  }
+};
+
+/** @param {string} path @param {boolean} force */
+const assertCommitted = (path, force) => {
+  const changes = gitChecked(path, [
+    "status",
+    "--porcelain",
+    "--untracked-files=normal",
+  ]);
+  if (changes.length > 0 && !force) {
+    throw new Error(
+      `${path} has uncommitted changes; commit them or pass --force to discard them.`,
+    );
+  }
 };
 
 /**
@@ -328,31 +329,16 @@ const assertRemovable = ({ directories, force, isolation, path }) => {
       `The dev Node lock for ${isolation.profile} remains (starting or crashed); stop the Node or pass --force.`,
     );
   }
-  if (
-    gitChecked(path, ["status", "--porcelain", "--untracked-files=normal"])
-      .length > 0 &&
-    !force
-  ) {
-    throw new Error(
-      `${path} has uncommitted changes; commit them or pass --force to discard them.`,
-    );
-  }
+  assertLabStopped({ force, isolation, path });
+  assertCommitted(path, force);
 };
 
 /**
- * @param {Readonly<{
- *   force: boolean;
- *   locate?: (profile: string) => ProfileDirectories;
- *   name: string;
- *   root: string;
- * }>} options
+ * The linked dev worktree of that name, with its isolation.
+ * @param {string} root @param {string} name
+ * @returns {WorktreeEntry & Readonly<{ isolation: Isolation }>}
  */
-export const removeWorktree = ({
-  force,
-  locate = (profile) => profileDirectories(profile, process.env),
-  name,
-  root,
-}) => {
+const requireDevelopmentWorktree = (root, name) => {
   assertWorktreeName(name);
   const entry = listWorktrees(root)
     .slice(1)
@@ -366,10 +352,40 @@ export const removeWorktree = ({
   if (!developmentProfilePattern.test(isolation.profile)) {
     throw new Error(`${path} has no dev profile; remove it with git worktree.`);
   }
-  const directories = locate(isolation.profile);
-  assertRemovable({ directories, force, isolation, path });
-  gitChecked(root, ["worktree", "remove", "--force", path]);
-  return { branch, path, removed: removeProfileState(directories) };
+  return { ...(branch === undefined ? {} : { branch }), isolation, path };
+};
+
+/**
+ * Removes a dev worktree under its lab lock, so no `pnpm dev:lab up` starts a
+ * Node between the stopped check and the removal.
+ * @param {Readonly<{
+ *   force: boolean;
+ *   locate?: (profile: string) => ProfileDirectories;
+ *   name: string;
+ *   root: string;
+ * }>} options
+ */
+export const removeWorktree = ({
+  force,
+  locate = (profile) => profileDirectories(profile, process.env),
+  name,
+  root,
+}) => {
+  const { branch, isolation, path } = requireDevelopmentWorktree(root, name);
+  const release = labLock(path);
+  try {
+    const directories = locate(isolation.profile);
+    assertRemovable({ directories, force, isolation, path });
+    const labRuntimes = labRuntimeDirectories(path);
+    gitChecked(root, ["worktree", "remove", "--force", path]);
+    return {
+      branch,
+      path,
+      removed: removeProfileState([directories, ...labRuntimes]),
+    };
+  } finally {
+    release();
+  }
 };
 
 /** @typedef {Readonly<{ base?: string; branch?: string; path?: string }>} CreateFlags */

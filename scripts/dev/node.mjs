@@ -26,7 +26,7 @@ import {
 
 /** @typedef {import("./isolation.mjs").Isolation} Isolation */
 
-/** @param {string} root @param {Isolation} isolation */
+/** @param {string} root @param {Readonly<{ profile: string }>} isolation */
 export const developmentNodeArguments = (root, isolation) => [
   join(root, "services", "node", "dist", "bin", "maia-node.mjs"),
   "--desktop",
@@ -46,7 +46,7 @@ export const requireIsolation = (root) => {
 };
 
 /** @param {string} root */
-const buildNode = (root) => {
+export const buildNode = (root) => {
   const result = spawnSync(
     join(root, "node_modules", ".bin", "turbo"),
     ["run", "build", "--filter=@maiaos/node", "--output-logs=errors-only"],

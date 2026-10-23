@@ -1990,6 +1990,15 @@ audit` fails on high and critical advisories without a recorded exception; the
   the body carries it; a warning past the unit-of-work size; gate files
   protected through the owner's policy (D-124) and repository settings
   (rulesets, code owners).
+- **DX8 Dogfood lab (source candidate, D-133).** `pnpm dev:lab` runs one to
+  four isolated Nodes with Codex and Claude Code through a gateway Connection
+  to the owner's local model proxy, with a capped, read-only live smoke and
+  evidence ([details](./docs/development.md#dogfood-lab)). Codex passes the
+  live smoke; the Claude Code case stays blocked while the current release
+  exceeds the 256 MiB executable bound of its integration plan, until the
+  owner changes the bound or supplies a smaller executable. Planned next: a
+  scenario with real work in a fixture repository (phase 2) and stress runs on
+  an offline fake gateway (phase 3).
 
 Order: DX4's alert triage first, before new feature slices (D-126); DX1, DX3 and
 DX7 with PD0; DX2 and DX6 with M0; DX5 with TQ1–TQ2. Acceptance: an agent's

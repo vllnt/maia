@@ -19,7 +19,8 @@ D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115); telemetry and
 voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089, D-109);
 packaging and code quality (D-057–D-059, D-061–D-068, D-102, D-113, D-117,
-D-125, D-126, D-130, D-131, D-135); execution authorizations (D-060, D-129).
+D-125, D-126, D-130, D-131, D-133, D-135); execution authorizations (D-060,
+D-129).
 
 <a id="d-001"></a>
 
@@ -3578,6 +3579,50 @@ PATH` until a person installed one by hand. Shipping it in the release
   modified branch; a protected environment on the trusted publishers would
   close that (planned).
 - **Links:** [release](./release.md#publishing-canary-and-nightly).
+
+<a id="d-133"></a>
+
+## D-133 A local lab drives Nodes through a gateway Connection to the owner's model proxy (2026-10-23) — status: accepted
+
+- **Decision:** `pnpm dev:lab` runs one to four detached Nodes from a dev
+  worktree, each with its own profile, `HOME` and share of the worktree's
+  ports. Their model calls use a gateway Connection to a local model proxy the
+  owner chooses in local environment variables. Live calls are opt-in,
+  read-only and capped at one turn per executor. Stress runs use an offline
+  fake gateway (phase 3).
+- **Why:** dogfooding Codex and Claude Code through Maia needs several real
+  Nodes beside the owner's own, without touching that Node's state, accounts or
+  default profile.
+- **Rejected:** `MAIA_NODE_TEST_RUNTIME_ROOT` (test mode turns vendor
+  integrations off); a lab-owned proxy or key store; a hostname or key path in
+  a committed file.
+- **Consequences:** the key lives in each lab Node's custody file, reaches it
+  through standard input, and goes with `down --purge`. It never appears in
+  argv, logs or evidence, or in the environment of the lab launcher, the CLI or
+  the build tools. The one exception is the vendor executor a Node starts for a
+  Session: it gets the key in its own environment, as the gateway Connection
+  defines (`MAIA_GATEWAY_API_KEY` for Codex, `ANTHROPIC_AUTH_TOKEN` for Claude
+  Code). `HOME` isolates Node state until RL3 gives each profile its own home.
+  `up` records the `TMPDIR` it starts the Nodes under, and every lab command,
+  `dev:worktree remove` and `dev:clean` use it. One lock orders `up`, `down`
+  and those removals, and is never taken over: a stale lock is removed by hand.
+  `dev:worktree remove` and `dev:clean` refuse while a lab Node runs. `down`
+  stops a Node through the authenticated SDK shutdown request, using the SDK
+  already built and never building, and waits for it to exit. The lab refuses a
+  symbolic link on the way to any folder it creates or hands to a Node and
+  anywhere under a Node's `HOME` or `MAIA_HOME`, at creation and before every
+  launch. It skips a Node that already runs, and allows only the helper links
+  Codex makes in a Session's Codex home under the Node's state folder
+  (`tmp/arg0-macos/codex-arg0<random>/apply_patch` or `applypatch`, as Codex
+  0.163.0 makes them on macOS) to the `codex` executable the Node resolves from
+  its `PATH`. A process of the same user that swaps a link stays out of scope
+  for the whole window from preflight onward, between the scan and the launch
+  as much as after it; helper links are trusted as Codex's own.
+  The smoke makes no gateway call of its own and registers its fixture under a
+  fixed command ID, so the Project is the generated fixture. The lab does not
+  list the proxy's models: a proxy may name a model differently from what a
+  client sends, so the turn tests it.
+- **Links:** [development](./development.md#dogfood-lab), [D-042](#d-042).
 
 <a id="d-135"></a>
 

@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
@@ -204,6 +204,25 @@ void test("derives the profile hash and runtime directory like the protocol", as
   const directories = profileDirectories(profile, process.env);
   assert.equal(directories.hash, Reflect.get(expected, "profileHash"));
   assert.equal(directories.runtime, Reflect.get(expected, "runtimeDirectory"));
+});
+
+void test("keeps a profile's state under the HOME it is given and its runtime under TMPDIR", () => {
+  const environment = { ["TMPDIR"]: tmpdir() };
+  const own = profileDirectories(profile, environment, "/lab/home");
+  const usual = profileDirectories(profile, environment);
+  assert.ok(own.state.startsWith("/lab/home/"));
+  assert.ok(own.observability.startsWith("/lab/home/"));
+  assert.equal(own.hash, usual.hash);
+  assert.equal(own.runtime, usual.runtime);
+  assert.notEqual(own.state, usual.state);
+  assert.equal(basename(own.state), own.hash);
+});
+
+void test("keeps a profile's runtime under the TMPDIR it is given, and ignores a relative one", () => {
+  const given = profileDirectories(profile, { ["TMPDIR"]: "/lab/tmp" });
+  assert.ok(given.runtime.startsWith("/lab/tmp/maia-"));
+  const relative = profileDirectories(profile, { ["TMPDIR"]: "relative/tmp" });
+  assert.equal(relative.runtime, profileDirectories(profile, {}).runtime);
 });
 
 void test("derives the state directories like the Node", () => {

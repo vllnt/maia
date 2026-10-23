@@ -7,8 +7,9 @@ import process from "node:process";
 import { runRepositoryGit } from "../lib/process.mjs";
 
 import { isDirectRun, repositoryRoot } from "./environment.mjs";
-import { nodeState, profileDirectories } from "./isolation.mjs";
-import { isInside, listWorktrees, removeWorktree } from "./worktree.mjs";
+import { isInside, nodeState, profileDirectories } from "./isolation.mjs";
+import { busyLabNode } from "./lab/record.mjs";
+import { listWorktrees, removeWorktree } from "./worktree.mjs";
 
 /**
  * `pnpm dev:clean` clears finished local work and frees disk. It removes each
@@ -18,11 +19,15 @@ import { isInside, listWorktrees, removeWorktree } from "./worktree.mjs";
  * records of worktree directories deleted by hand; `--builds` adds the
  * ignored build outputs of this checkout. It fetches `origin`, prints the
  * plan, and removes nothing without `--yes`. It keeps a worktree that holds
- * uncommitted work, ignored files no build restores (such as `.env`), or a
- * running dev Node. It never touches the Turborepo cache, which prunes itself
- * (turbo.json `cacheMaxAge`, `cacheMaxSize`).
+ * uncommitted work, ignored files no build restores (such as `.env`), a
+ * running dev Node, or a dogfood lab Node that has not stopped. It never
+ * touches the Turborepo cache, which prunes itself (turbo.json `cacheMaxAge`,
+ * `cacheMaxSize`).
  */
 
+/** @typedef {import("./isolation.mjs").ProfileDirectories} ProfileDirectories */
+/** @typedef {import("./lab/record.mjs").Lab} Lab */
+/** @typedef {import("./lab/record.mjs").LabNode} LabNode */
 /** @typedef {import("./worktree.mjs").WorktreeEntry} WorktreeEntry */
 /** @typedef {Readonly<{ apply: boolean; base: string; builds: boolean }>} CleanOptions */
 /** @typedef {Readonly<{ entry: WorktreeEntry; reason: string }>} WorktreeVerdict */
@@ -190,6 +195,8 @@ const keepReason = ({ base, cwd, entry, locate, root }) => {
   if (localWork !== undefined) return localWork;
   const node = nodeState(locate(isolation.profile));
   if (node.state !== "stopped") return `dev Node ${node.state}`;
+  const lab = busyLabNode(path);
+  if (lab !== undefined) return `lab Node ${lab.name} ${lab.state}`;
   if (!hasCommits(root, branch)) return "no commits yet";
   return landedIn(root, branch, base) === undefined
     ? `${branch} is not in ${base}`

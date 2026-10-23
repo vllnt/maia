@@ -190,11 +190,12 @@ derives its block from its path. `pnpm dev:worktree list` and
 The Node's HTTP API listens on an ephemeral port it publishes in its runtime
 directory. `next dev` and Expo pick the next free port themselves.
 
-`remove` refuses while the worktree's Node runs, while its lock remains (pass
-`--force` after a crash), or while it has uncommitted changes (`--force`
-discards them). It deletes the worktree and the profile's Node data (today in
-the OS state directory under the profile hash; see
-[one home](./release.md#one-home-maia)). It keeps the branch.
+`remove` refuses while the worktree's Node or a [lab](#dogfood-lab) Node runs,
+while a lock remains (pass `--force` after a crash), or while the worktree has
+uncommitted changes (`--force` discards them). It deletes the worktree and the
+Node data of its profile and its lab Nodes (today in the OS state directory
+under the profile hash; see [one home](./release.md#one-home-maia)). It keeps
+the branch.
 
 The main checkout keeps its own `.cache/turbo`. To share the cache with your
 dev worktrees, replace that directory with a link to the shared one.
@@ -213,8 +214,8 @@ nothing), along with its branch, its dev Node data and its `.cache`
 (the worktree's `MAIA_HOME` included), and Git's records of worktree
 directories deleted by hand. It keeps a worktree on another branch (one
 checked out with `--branch`), with uncommitted changes, with ignored files no
-build restores (such as `.env`), with a running or starting dev Node, with no
-commits yet, or with work not in `origin/main`, and says why;
+build restores (such as `.env`), with a running or starting dev or lab Node,
+with no commits yet, or with work not in `origin/main`, and says why;
 `pnpm dev:worktree remove <name>` removes such a worktree by hand. It never
 touches the main checkout's `node_modules` or the Turborepo cache.
 
@@ -225,6 +226,87 @@ project on the machine uses.
 
 Agents building the roadmap in parallel follow the unit-of-work, lane and
 shared-file rules in [Maia builds Maia](./self-hosting.md#working-in-parallel).
+
+## Dogfood lab
+
+`pnpm dev:lab` runs one to four real Nodes beside your own, to try Maia with
+Codex and Claude Code through a gateway Connection to a local model proxy
+([D-133](./decisions.md#d-133)). It refuses the main checkout: run it in a dev
+worktree.
+
+```sh
+pnpm dev:lab up [--nodes <1..4>]       # build (cached), start detached Nodes, wait until ready
+pnpm dev:lab status                    # per Node: state, pid, profile, ports, loopback check, log, environment
+pnpm dev:lab connect [--yes]           # preview; --yes adds the gateway Connection and approves the integrations
+pnpm dev:lab scenario smoke --live     # per Node: one read-only Session and one turn per executor
+pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them to exit; --purge deletes the lab's data
+```
+
+- **Configuration** is four variables in your shell, never in a file:
+  `MAIA_LAB_GATEWAY_URL`, `MAIA_LAB_GATEWAY_KEY_COMMAND` (an absolute path to
+  an executable file you own, mode 0700 or stricter, that prints the key),
+  `MAIA_LAB_CODEX_MODEL` and `MAIA_LAB_CLAUDE_MODEL`. Only `connect` and
+  `scenario` need them, and the lab drops all four from its own environment
+  once it has read them. The lab runs the key command with no shell and pipes
+  its output to the CLI's standard input, so the key reaches the Node's
+  custody file and nothing else. The key command gets the environment list
+  below without `HOME`. While `connect --yes` runs, the gateway URL shows in
+  the login command's arguments, because the CLI takes it nowhere else. No
+  other command prints the URL.
+- **Isolation:** each Node has its own profile (`dev-lab-<n>-<random>`), `HOME`
+  and `MAIA_HOME` under `.cache/dev/lab/<n>`, and a disjoint share of the
+  worktree's Session ports. Those shares split the whole range that
+  `pnpm dev:node` uses in the same worktree, so run one or the other. A Node's
+  state follows `$HOME` until [one home](./release.md#one-home-maia) (RL3), so
+  your `~/.maia`, `~/.codex` and `~/.claude` stay untouched. A Node and the
+  CLI get only `PATH`, `LANG`, `LC_ALL`, `TMPDIR`, `USER`, `LOGNAME` and `TERM`
+  from your environment, plus their own `HOME`, `MAIA_HOME` and
+  `MAIA_PORT_RANGE`. Every Node listens on loopback; `status` checks it and
+  exits 1 on a listener elsewhere. `up` refuses a `TMPDIR` so long that a
+  Node's socket path would pass the 100-byte limit.
+- **Links:** the lab refuses a symbolic link on the way to any folder it
+  creates or hands to a Node (the checkout's `.cache` and `.artifacts`
+  included) and anywhere under a Node's `HOME` or `MAIA_HOME`, when it creates
+  the folder and before every launch. The scan does not follow links, skips a
+  Node that already runs, and allows one shape, seen on macOS with Codex
+  0.163.0: `apply_patch` or `applypatch` in `tmp/arg0-macos/codex-arg0<random>/`
+  of a Session's Codex home (`<state>/harness/codex/<session>/home`), linked to
+  the `codex` executable the Node resolves from its `PATH` (the first
+  `codex` entry, which must be an executable file). The manifest, the results
+  and the Node log refuse a link at the file itself. A process of your own user
+  that swaps a link is out of scope for the whole window from preflight onward,
+  between the scan and the launch as much as after it, and helper links are
+  trusted as Codex's own.
+- **State of the lab:** `.cache/dev/lab/lab.json` records each profile and the
+  `TMPDIR` `up` started the Nodes under. Every lab command, `dev:worktree
+remove` and `dev:clean` find a Node's files through that record, so they
+  find the Node whatever `TMPDIR` the caller has. One lock,
+  `.cache/dev/lab.lock`, orders `up`, `down`, `dev:worktree remove` and the
+  removals of `dev:clean`. A lock is never taken over: a live holder stops the
+  next command with a message, and the lock of a command that crashed is
+  reported as stale with the one command that removes it (`rm -r` on the lock
+  directory, once no lab command runs).
+- **By hand:** `status` prints the `HOME`, `MAIA_HOME`, `MAIA_PROFILE` and
+  `TMPDIR` of each Node. Run the built CLI
+  (`node apps/cli/dist/development/cli.js --profile <profile> ...`) with that
+  environment, from the Node's folder under `.cache/dev/lab`.
+- **Smoke** is capped at one turn per executor on each Node, in a fixture
+  repository, and never writes. It makes no call of its own to the gateway:
+  every call is a Session the Node starts. It records IDs, durations and token
+  usage (or `unavailable` with the reason) in `.artifacts/lab/<run>`, never the
+  key, the host or the key command's path. A case is `passed`, `failed` or
+  `blocked` (integration not approved, proxy unreachable, provider refusal or
+  outage); the command exits 1 unless every case passed. The fixture registers
+  under a command ID that belongs to the Node, so the Project is always the
+  generated fixture.
+- **Teardown:** `down` asks each running Node to shut down through the SDK
+  that `up` built, which first checks the Node's process identity, then waits
+  for the process to exit. It never builds, so a build error cannot keep a Node
+  running; with no built SDK it stops with a message. A Node whose lock has no
+  live descriptor stays untouched and is
+  reported. `--purge` also deletes the key's custody file with the lab root and
+  the Nodes' runtime directories. `dev:worktree remove` and `dev:clean` refuse
+  while a lab Node runs, or while a lab command holds the lock.
 
 ## Dev deployment
 

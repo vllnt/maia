@@ -23,6 +23,7 @@
     "dev:cli": "node scripts/dev/install-cli.mjs",
     "dev:doctor": "node scripts/dev/doctor.mjs",
     "dev:desktop": "pnpm --filter @maiaos/desktop dev",
+    "dev:lab": "node scripts/dev/lab/lab.mjs",
     "dev:node": "node scripts/dev/node.mjs",
     "dev:remote": "node scripts/dev/remote-deploy.mjs",
     "dev:setup": "node scripts/dev/setup.mjs",

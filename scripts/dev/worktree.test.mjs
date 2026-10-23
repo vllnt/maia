@@ -20,6 +20,7 @@ import { gitFixtureInjectedEnvironmentEntries } from "../lib/git-fixture-environ
 import { runIsolatedGit } from "../lib/process.mjs";
 
 import { readIsolation } from "./isolation.mjs";
+import { labDirectories, labLock, planLab, writeLab } from "./lab/record.mjs";
 import { hashedPortSlot, portSlotCount } from "./ports.mjs";
 import {
   createWorktree,
@@ -280,6 +281,130 @@ void test("keeps a worktree whose dev Node runs or may run", () => {
     assert.equal(removeAlpha(sandbox, true).path, created.path);
   } finally {
     process.chdir(cwd);
+    sandbox.cleanup();
+  }
+});
+
+/** @param {string} directory */
+const lockedAt = (directory) => join(directory, "instance.lock");
+
+/** @param {string} root @param {string} temporary */
+const twoNodeLab = (root, temporary) =>
+  planLab({ count: 2, root, suffix: () => "abcdef", tmpdir: temporary });
+
+/**
+ * An `alpha` worktree with a two-Node lab record and a runtime directory per
+ * lab Node under the sandbox; `remove` judges it as `dev:worktree remove` does.
+ * @param {Readonly<{ create: (name: string) => Readonly<{ path: string }>; directories: import("./isolation.mjs").ProfileDirectories; root: string; sandbox: string }>} sandbox
+ */
+const stageLab = (sandbox) => {
+  const created = sandbox.create("alpha");
+  const { path: root } = created;
+  const lab = twoNodeLab(root, sandbox.sandbox);
+  writeLab(root, lab);
+  const runtimes = lab.nodes.map((node) => labDirectories(node, lab).runtime);
+  runtimes.forEach((path) => {
+    mkdirSync(path, { recursive: true });
+  });
+  return {
+    created,
+    /** @param {boolean} force */
+    remove: (force) =>
+      removeWorktree({
+        force,
+        locate: () => sandbox.directories,
+        name: "alpha",
+        root: sandbox.root,
+      }),
+    runtimes,
+  };
+};
+
+void test("keeps a worktree whose lab Node runs, even with --force", () => {
+  const sandbox = createSandbox();
+  try {
+    const { created, remove, runtimes } = stageLab(sandbox);
+    writeFileSync(
+      join(runtimes[1] ?? "", "connection.json"),
+      JSON.stringify({ pid: process.pid }),
+    );
+    assert.throws(() => remove(true), /lab Node 2 .* is running/u);
+    assert.equal(existsSync(created.path), true);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("keeps a worktree whose lab Node may be starting, unless forced", () => {
+  const sandbox = createSandbox();
+  try {
+    const { created, remove, runtimes } = stageLab(sandbox);
+    mkdirSync(lockedAt(runtimes[1] ?? ""));
+    assert.throws(() => remove(false), /lab Node 2 .* is unknown/u);
+    assert.equal(existsSync(created.path), true);
+    assert.equal(remove(true).path, created.path);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("keeps a worktree whose second lab Node runs while the first is unknown, even with --force", () => {
+  const sandbox = createSandbox();
+  try {
+    const { created, remove, runtimes } = stageLab(sandbox);
+    mkdirSync(lockedAt(runtimes[0] ?? ""));
+    writeFileSync(
+      join(runtimes[1] ?? "", "connection.json"),
+      JSON.stringify({ pid: process.pid }),
+    );
+    assert.throws(() => remove(true), /lab Node 2 .* is running/u);
+    assert.equal(existsSync(created.path), true);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("removes the runtime directory of every lab Node with a stopped worktree", () => {
+  const sandbox = createSandbox();
+  try {
+    const { created, remove, runtimes } = stageLab(sandbox);
+    const result = remove(false);
+    runtimes.forEach((path) => {
+      assert.ok(result.removed.includes(path), path);
+      assert.equal(existsSync(path), false, path);
+    });
+    assert.equal(existsSync(created.path), false);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("keeps a worktree while a lab command holds the lab lock", () => {
+  const sandbox = createSandbox();
+  try {
+    const { created, remove } = stageLab(sandbox);
+    const release = labLock(created.path);
+    assert.throws(() => remove(true), /Another lab command holds/u);
+    assert.equal(existsSync(created.path), true);
+    release();
+    assert.equal(remove(false).path, created.path);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("a lab record that fails to parse keeps the worktree without --force", () => {
+  const sandbox = createSandbox();
+  try {
+    const created = sandbox.create("alpha");
+    mkdirSync(join(created.path, ".cache", "dev", "lab"), { recursive: true });
+    writeFileSync(join(created.path, ".cache", "dev", "lab", "lab.json"), "{");
+    assert.throws(
+      () => removeAlpha(sandbox, false),
+      /lab Node record .* unknown/u,
+    );
+    assert.equal(removeAlpha(sandbox, true).path, created.path);
+  } finally {
     sandbox.cleanup();
   }
 });
