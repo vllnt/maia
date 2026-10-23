@@ -5,6 +5,8 @@ import type {
   ProjectRenamePreviewResult,
 } from "@maiaos/sdk";
 
+import { cell } from "../../command-line/index.js";
+
 export type ProjectMetadataResult =
   | ProjectCreateConfirmResult
   | ProjectCreatePreviewResult
@@ -23,10 +25,6 @@ export const isProjectMetadataResult = (result: {
   result.command === "project.create.confirm" ||
   result.command === "project.rename.preview" ||
   result.command === "project.rename.confirm";
-
-const cell = (value: string) =>
-  // eslint-disable-next-line no-control-regex -- Human labels cannot emit terminal control bytes.
-  value.replaceAll(/[\u0000-\u001F\u007F-\u009F]/gu, " ");
 
 export const formatProjectMetadataResult = ({
   result,

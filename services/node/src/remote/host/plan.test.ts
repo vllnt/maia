@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { supportedFacts } from "../testing/facts.js";
 
+import { currentManifest } from "./assessment.js";
 import type { HostFacts } from "./facts.js";
 import { type InstallManifest, writeInstallManifest } from "./manifest.js";
 import {
@@ -78,6 +79,44 @@ describe("install plan", () => {
     expect(releaseIdFor(artifacts("0.0.0", "a", "e"))).not.toBe(
       releaseIdFor(artifacts()),
     );
+  });
+
+  it("reads back the manifest for the nightly and canary the pipeline publishes", () => {
+    // The npm dist-tags nightly and canary on 2026-10-23.
+    const nightly = ready(
+      supportedFacts({ root }),
+      artifacts("0.1.0-nightly.20261023.14"),
+    );
+    const canary = ready(
+      installed(nightly.manifest),
+      artifacts("0.1.0-canary.2", "e"),
+    );
+    expect(canary.manifest.active).toMatch(/^0\.1\.0-canary\.2-[0-9a-f]{12}$/u);
+    expect(canary.manifest.previous).toMatch(
+      /^0\.1\.0-nightly\.20261023\.14-[0-9a-f]{12}$/u,
+    );
+    expect(currentManifest(installed(canary.manifest))).toEqual(
+      canary.manifest,
+    );
+  });
+
+  it("upgrades a manifest saved in another key order and compares against its probed bytes", () => {
+    const saved =
+      ' { "unit": "maia-node-dev-s10.service", "schema": "maia.remote-install/v1", "releases": [ { "runtime": "node-cccccccccccc", "id": "0.0.0-aaaaaaaaaaaa" } ], "profile": "dev-s10", "createdRoot": true, "active": "0.0.0-aaaaaaaaaaaa", "note": "kept by hand" } ';
+    const plan = ready(
+      supportedFacts({
+        manifest: saved,
+        root,
+        rootState: "maia",
+        runtimes: ["node-cccccccccccc"],
+        versions: ["0.0.0-aaaaaaaaaaaa"],
+      }),
+      artifacts("0.1.0"),
+    );
+    expect(plan.mode).toBe("upgrade");
+    expect(plan.manifest.previous).toBe("0.0.0-aaaaaaaaaaaa");
+    expect(plan.lock.probedManifest).toBe(saved);
+    expect(writeInstallManifest(plan.manifest)).not.toContain("kept by hand");
   });
 
   it("stages the CLI with a bin/maia launcher first on the unit's PATH", () => {

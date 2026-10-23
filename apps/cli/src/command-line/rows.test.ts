@@ -3,7 +3,15 @@ import test from "node:test";
 
 import { isControlCharacter } from "@maiaos/sdk";
 
-import { cell, formatRows, isTerminalControl, withNextPage } from "./rows.js";
+import { INVISIBLE } from "../testing/fixtures/index.js";
+
+import {
+  block,
+  cell,
+  formatRows,
+  isTerminalControl,
+  withNextPage,
+} from "./rows.js";
 
 void test("a table aligns tab-separated cells under a header with two spaces and no borders", () => {
   assert.equal(
@@ -40,4 +48,15 @@ void test("a cell blanks exactly the characters the protocol refuses in one line
     [],
   );
   assert.equal(cell("bidi\u202Eevil\u200Dok"), "bidi\uFFFDevil\u200Dok");
+});
+
+void test("a cell replaces tabs and line breaks, and a block keeps them", () => {
+  assert.equal(
+    cell(`a\tb\nc${INVISIBLE}`),
+    "a\uFFFDb\uFFFDc\uFFFD\uFFFD\uFFFD\uFFFD",
+  );
+  assert.equal(
+    block(`a\tb\nc\r${INVISIBLE}`),
+    "a\tb\nc\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD",
+  );
 });

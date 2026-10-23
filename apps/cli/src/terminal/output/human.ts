@@ -15,6 +15,7 @@ import {
   cell,
   type CliIo,
   formatRows,
+  jsonLine,
   writeNodeResult,
 } from "../../command-line/index.js";
 import type { CliNodeResult } from "../../local-node/index.js";
@@ -164,7 +165,7 @@ export const formatTerminalResult = (result: CliTerminalResult): string => {
     case "terminal.create":
       return "accepted" in result.result && !result.result.accepted
         ? `${result.result.terminalId}\t${result.result.state}\t${result.result.unavailability.code}\n`
-        : `${JSON.stringify(result.result)}\n`;
+        : jsonLine(result.result);
     case "terminal.close":
     case "terminal.controller.acquire":
     case "terminal.controller.release":
@@ -173,7 +174,7 @@ export const formatTerminalResult = (result: CliTerminalResult): string => {
     case "terminal.input.write":
     case "terminal.resize":
     case "terminal.signal":
-      return `${JSON.stringify(result.result)}\n`;
+      return jsonLine(result.result);
     case "terminal.events":
       return formatTerminalEvents(result);
     case "terminal.list":

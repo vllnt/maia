@@ -4,6 +4,7 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  jsonLine,
   parseOptions,
   readTwoPhaseMode,
   reportError,
@@ -38,7 +39,10 @@ const write = <TValue>(
   if (!response.ok) return reportError(response.error, context);
   context.io.stdout(
     context.json
-      ? `${JSON.stringify({ ok: true, result: { command: output.command, result: response.value } })}\n`
+      ? jsonLine({
+          ok: true,
+          result: { command: output.command, result: response.value },
+        })
       : output.format(response.value),
   );
   return 0;

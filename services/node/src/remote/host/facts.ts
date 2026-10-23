@@ -4,11 +4,13 @@ import {
   parseExecutorFacts,
   renderExecutorProbeLines,
 } from "./executors.js";
+import { readInstallManifest } from "./manifest.js";
 import {
   hasControlCharacter,
   isPlainAbsolutePath,
   PATH_SEGMENT_PATTERN,
   RELEASE_ID_PATTERN,
+  RUNTIME_ID_PATTERN,
   shellQuote,
 } from "./quote.js";
 import {
@@ -22,8 +24,6 @@ import {
   plainPath,
   PROBE_TOOLS,
   systemdState,
-  unitName,
-  userName,
 } from "./shapes.js";
 
 /** The first line of every install file Maia writes outside its root. */
@@ -58,8 +58,10 @@ export type HostFacts = {
   readonly landlockAbi?: number;
   readonly landlockLsm: "no" | "unknown" | "yes";
   readonly linger: string;
-  readonly maiaUnits: readonly string[];
-  /** The raw single-line `install.json`, when the root holds one. */
+  /**
+   * The raw single-line `install.json`, when it has the form Maia writes.
+   * Private to the install's compare-and-set; no output shows it.
+   */
   readonly manifest?: string;
   readonly missingTools: readonly string[];
   readonly os: string;
@@ -70,16 +72,12 @@ export type HostFacts = {
   readonly systemdVersion?: number;
   readonly uid: number;
   readonly unit: {
-    readonly active: string;
     readonly file: UnitFileState;
-    readonly load: string;
-    readonly name: string;
     /** A Maia unit's PATH, which holds the executor directories it pinned. */
     readonly path?: string;
     /** A Maia unit's `WorkingDirectory=`: the root and profile it serves. */
     readonly workingDirectory?: string;
   };
-  readonly user: string;
   readonly versions: readonly string[];
 };
 
@@ -138,7 +136,6 @@ const PLATFORM_LINES = [
   'p kernel "$(uname -r 2>/dev/null || echo unknown)"',
   "uid=$(id -u)",
   'p uid "$uid"',
-  'p user "$(id -un)"',
   'p home "$HOME"',
   `p distro "$(sed -n 's/^PRETTY_NAME=//p' /etc/os-release 2>/dev/null | tr -d '"' | head -n 1)"`,
 ];
@@ -159,14 +156,10 @@ const SERVICE_LINES = [
   'p linger "$(loginctl show-user "$uid" -p Linger --value 2>/dev/null | head -n 1)"',
   `missing=""; for tool in ${PROBE_TOOLS.join(" ")}; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done`,
   'p missing_tools "${missing# }"',
-  `p maia_units "$(systemctl --user list-units --all --plain --no-legend 'maia*' 2>/dev/null | awk '{ print $1 }' | tr '\\n' ' ')"`,
 ];
 
 const unitLines = (unit: string): readonly string[] => [
   `unit=${shellQuote(unit)}`,
-  'p unit_name "$unit"',
-  'p unit_load "$(systemctl --user show -p LoadState --value "$unit" 2>/dev/null | head -n 1)"',
-  'p unit_active "$(systemctl --user show -p ActiveState --value "$unit" 2>/dev/null | head -n 1)"',
   'unit_path="$HOME/.config/systemd/user/$unit"',
   `if [ -L "$unit_path" ]; then p unit_file foreign; elif [ -e "$unit_path" ]; then if head -n 1 "$unit_path" | grep -qxF ${shellQuote(MANAGED_HEADER)}; then p unit_file maia; p unit_working_directory "$(sed -n 's/^WorkingDirectory=//p' "$unit_path" | head -n 1)"; p unit_path_env "$(sed -n 's/^Environment=PATH=//p' "$unit_path" | head -n 1)"; else p unit_file foreign; fi; else p unit_file absent; fi`,
 ];
@@ -208,6 +201,12 @@ export const renderProbeScript = (input: {
     ...ROOT_LINES,
   ].join("\n");
 
+/** A value holds no terminal control; the manifest line may hold the tab and carriage return JSON allows between tokens. */
+const isPlainValue = (key: string, value: string): boolean =>
+  !hasControlCharacter(
+    key === "manifest" ? value.replaceAll(/[\t\r]/gu, "") : value,
+  );
+
 const addLine = (
   values: Map<string, string> | string,
   line: string,
@@ -218,7 +217,7 @@ const addLine = (
   const key = line.slice(0, separator);
   const value = line.slice(separator + 1);
   const limit = key === "manifest" ? MAX_MANIFEST_LENGTH : MAX_VALUE_LENGTH;
-  if (values.has(key) || value.length > limit || hasControlCharacter(value)) {
+  if (values.has(key) || value.length > limit || !isPlainValue(key, value)) {
     return "The probe printed a repeated or invalid value.";
   }
   return values.set(key, value);
@@ -237,8 +236,10 @@ const words = (value: string | undefined): readonly string[] =>
 const integer = (value: string | undefined): number | undefined =>
   value !== undefined && /^\d{1,15}$/u.test(value) ? Number(value) : undefined;
 
-const plainNames = (value: string | undefined): readonly string[] =>
-  words(value).filter((name) => RELEASE_ID_PATTERN.test(name));
+const namesMatching = (
+  value: string | undefined,
+  pattern: RegExp,
+): readonly string[] => words(value).filter((name) => pattern.test(name));
 
 const landlockLsm = (value: string | undefined): HostFacts["landlockLsm"] =>
   value === "yes" || value === "no" ? value : "unknown";
@@ -280,10 +281,7 @@ const unitFacts = (
   const workingDirectory = values.get("unit_working_directory") ?? "";
   const path = values.get("unit_path_env");
   return {
-    active: values.get("unit_active") ?? "unknown",
     file,
-    load: values.get("unit_load") ?? "unknown",
-    name: unitName(values.get("unit_name") ?? ""),
     ...(file === "maia" && path !== undefined && path !== "" ? { path } : {}),
     ...(file === "maia" && isPlainAbsolutePath(workingDirectory)
       ? { workingDirectory }
@@ -301,18 +299,17 @@ const requiredFacts = (values: ReadonlyMap<string, string>) => ({
   kernel: kernelRelease(values.get("kernel") ?? "unknown"),
   landlockLsm: landlockLsm(values.get("landlock_lsm")),
   linger: lingerState(values.get("linger") ?? "unknown"),
-  maiaUnits: words(values.get("maia_units")),
   missingTools: missingTools(words(values.get("missing_tools"))),
   os: osName(values.get("os") ?? "unknown"),
-  runtimes: plainNames(values.get("runtimes")),
+  runtimes: namesMatching(values.get("runtimes"), RUNTIME_ID_PATTERN),
   systemdUser: systemdState(values.get("systemd_user") ?? ""),
-  user: userName(values.get("user") ?? ""),
-  versions: plainNames(values.get("versions")),
+  versions: namesMatching(values.get("versions"), RELEASE_ID_PATTERN),
 });
 
 /**
- * The manifest Maia wrote is one line; the facts omit any other shape, so it
- * never decodes and the install stops on `manifest_invalid`.
+ * The probe prints the manifest's first line. The facts keep that text when
+ * it decodes; otherwise the install stops on `manifest_invalid`. The text
+ * serves the compare-and-set alone.
  */
 const manifestField = (
   values: ReadonlyMap<string, string>,
@@ -321,7 +318,8 @@ const manifestField = (
   const manifest = values.get("manifest");
   return rootState === "maia" &&
     manifest !== undefined &&
-    values.get("manifest_lines") === "1"
+    values.get("manifest_lines") === "1" &&
+    readInstallManifest(manifest) !== undefined
     ? { manifest }
     : {};
 };

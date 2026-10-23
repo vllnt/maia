@@ -3,6 +3,8 @@ import test from "node:test";
 
 import type { SessionEventsListResult } from "@maiaos/sdk";
 
+import { FORGED, leaksForged } from "../../testing/fixtures/index.js";
+
 import { formatFailure, formatSessionEvents } from "./failure.js";
 
 const event = {
@@ -30,6 +32,16 @@ void test("prints a failure's reason and keeps control characters off the termin
       "outcome-unknown",
     ),
     "outcome-unknown: authentication_failed: Codex did not confirm it stopped the turn.\n",
+  );
+});
+
+void test("a failure message cannot start a line or leave a bidirectional or tag character", () => {
+  const failure = { code: "connection_failed", message: FORGED };
+  assert.equal(leaksForged(formatFailure(failure)), false);
+  assert.equal(
+    formatFailure(failure).split("\n").length,
+    2,
+    "one line and its terminator",
   );
 });
 

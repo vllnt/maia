@@ -105,11 +105,26 @@ type State = {
 const protocolInvalid = (message: string) =>
   new BridgeError({ message, reason: "protocol_invalid" });
 
+/** Maia's words for why a bridge has no Node; the frame's own `message` is the host's text and reaches no caller. */
+const unavailableMessage = (
+  reason: Extract<BridgeServerFrame, { type: "unavailable" }>["reason"],
+): string => {
+  switch (reason) {
+    case "credential_unavailable":
+      return "The bridge could not read the Node's local credential.";
+    case "node_unavailable":
+      return "No ready Maia Node answers behind the bridge.";
+  }
+};
+
 const acceptHello = (state: State, frame: BridgeServerFrame) => {
   if (frame.type === "unavailable") {
     return Deferred.fail(
       state.hello,
-      new BridgeError({ message: frame.message, reason: "node_unavailable" }),
+      new BridgeError({
+        message: unavailableMessage(frame.reason),
+        reason: "node_unavailable",
+      }),
     );
   }
   const status =

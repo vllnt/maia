@@ -55,12 +55,20 @@ const pair = (line: string): readonly [string, string] => {
 export const keyValues = (stdout: string): ReadonlyMap<string, string> =>
   new Map(stdout.split("\n").map(pair));
 
-/** Every value a step printed for a repeated key, such as `removed`. */
-export const listedValues = (stdout: string, key: string): readonly string[] =>
+/**
+ * Every value a step printed for a repeated key, such as `removed`, that the
+ * plan named; the filter ignores any other text from the host.
+ */
+export const listedValues = (
+  stdout: string,
+  key: string,
+  allowed: ReadonlySet<string>,
+): readonly string[] =>
   stdout
     .split("\n")
     .filter((line) => line.startsWith(`${key}=`))
-    .map((line) => line.slice(key.length + 1));
+    .map((line) => line.slice(key.length + 1))
+    .filter((value) => allowed.has(value));
 
 const commandFailure = (step: string) => (error: RemoteCommandError) =>
   new RemoteInstallError({
@@ -283,7 +291,6 @@ export type ServiceState = {
   readonly activeState: string;
   readonly mainPid: number;
   readonly restarts: number;
-  readonly subState: string;
 };
 
 const readServiceState = (unitName: string) =>
@@ -294,7 +301,6 @@ const readServiceState = (unitName: string) =>
         activeState: values.get("ActiveState") ?? "unknown",
         mainPid: Number(values.get("MainPID") ?? "0") || 0,
         restarts: Number(values.get("NRestarts") ?? "0") || 0,
-        subState: values.get("SubState") ?? "unknown",
       };
     }),
   );
@@ -347,7 +353,7 @@ const attemptReady = (service: ServiceDefinition, version: string) =>
     }
     if (state.activeState !== "active" || state.mainPid === 0) {
       return yield* Effect.fail(
-        notReady({ message: `${service.unitName} is ${state.activeState}.` }),
+        notReady({ message: `${service.unitName} is not active yet.` }),
       );
     }
     const hello = yield* greet(service.launcherPath);
@@ -355,7 +361,7 @@ const attemptReady = (service: ServiceDefinition, version: string) =>
       return yield* Effect.fail(
         new RemoteInstallError({
           code: "not_ready",
-          message: `The bridge serves maia-node ${hello.version}, not ${version}.`,
+          message: `The bridge does not serve maia-node ${version}.`,
         }),
       );
     }

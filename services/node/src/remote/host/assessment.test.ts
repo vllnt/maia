@@ -60,18 +60,7 @@ describe("host assessment", () => {
     ["the home itself", { root: "/home/ubuntu" }, "root_invalid"],
     ["a foreign root", { rootState: "foreign" }, "root_foreign"],
     ["a symlinked root", { rootState: "symlink" }, "root_foreign"],
-    [
-      "a foreign unit file",
-      {
-        unit: {
-          active: "inactive",
-          file: "foreign",
-          load: "loaded",
-          name: "maia-node-dev-s10.service",
-        },
-      },
-      "unit_foreign",
-    ],
+    ["a foreign unit file", { unit: { file: "foreign" } }, "unit_foreign"],
     [
       "an unreadable manifest",
       { manifest: "{", rootState: "maia" },
@@ -86,6 +75,16 @@ describe("host assessment", () => {
     expect(codes(supportedFacts(overrides))).toEqual([code]);
   });
 
+  it("names a recovery for a manifest Maia will not read", () => {
+    const blockers = assessHost(
+      supportedFacts({ manifest: "{", rootState: "maia" }),
+      "dev-s10",
+    );
+    expect(blockers.map((blocker) => blocker.remedy)).toEqual([
+      "Restore install.json from a backup you have checked. Otherwise install into another --root with another --profile, then stop and remove the old unit and root yourself.",
+    ]);
+  });
+
   it("infers Landlock from the LSM list on 6.12+ when the ABI is unknown", () => {
     const { landlockAbi: _known, ...facts } = supportedFacts();
     expect(codes(facts)).toEqual([]);
@@ -96,19 +95,61 @@ describe("host assessment", () => {
 
   it("names the manual step for lingering instead of changing it", () => {
     const [blocker] = assessHost(supportedFacts({ linger: "no" }), "dev-s10");
+    expect(blocker).toMatchObject({
+      message:
+        "Lingering is off for the remote user, so the user service would stop with the last SSH session.",
+      remedy: "An administrator runs: sudo loginctl enable-linger 1000",
+    });
+  });
+
+  it("points at the command that shows the whole kernel release", () => {
+    const [blocker] = assessHost(
+      supportedFacts({ kernel: "5.15.0" }),
+      "dev-s10",
+    );
     expect(blocker?.remedy).toBe(
-      "An administrator runs: sudo loginctl enable-linger ubuntu",
+      "Upgrade the kernel to 6.12 or later. Maia shows the leading version digits; run `uname -r` on the host for the full release.",
+    );
+  });
+
+  it("names neither a user nor a profile of the host", () => {
+    const blockers = assessHost(
+      supportedFacts({
+        delegatedOwner: 0,
+        linger: "no",
+        manifest: manifest("other"),
+        rootState: "maia",
+        systemdUser: "offline",
+      }),
+      "dev-s10",
+    );
+    expect(blockers.map((blocker) => blocker.code)).toEqual([
+      "cgroup_delegation_unavailable",
+      "systemd_user_unavailable",
+      "linger_disabled",
+      "profile_mismatch",
+    ]);
+    expect(blockers.map((blocker) => blocker.message)).toEqual([
+      "The user manager of the remote user has no delegated cpu, memory and pids controllers.",
+      "No systemd user manager answers for the remote user (state: offline).",
+      "Lingering is off for the remote user, so the user service would stop with the last SSH session.",
+      "/home/ubuntu/.maia-dev/s10-probe holds another profile; one root serves one profile.",
+    ]);
+  });
+
+  it("names the unit by the profile the request asks for", () => {
+    const [blocker] = assessHost(
+      supportedFacts({ unit: { file: "foreign" } }),
+      "dev-s10",
+    );
+    expect(blocker?.message).toBe(
+      "~/.config/systemd/user/maia-node-dev-s10.service exists and Maia does not manage it.",
     );
   });
 
   it("never plans over a unit that serves another root of the same profile", () => {
     const facts = supportedFacts();
-    const unit = {
-      ...facts.unit,
-      active: "active",
-      file: "maia" as const,
-      load: "loaded",
-    };
+    const unit = { ...facts.unit, file: "maia" as const };
     expect(
       codes({
         ...facts,

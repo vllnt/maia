@@ -18,10 +18,12 @@ import {
   type InstallReport,
   probeHost,
   readReleaseArtifacts,
+  type ReadyReport,
   type RemoteInstallError,
   rollbackRemoteNode,
   uninstallRemoteNode,
 } from "./install/index.js";
+import { factsSummary, planSummary } from "./registry/index.js";
 
 const EXIT_OK = 0;
 const EXIT_USAGE = 64;
@@ -77,8 +79,11 @@ const blockerLines = (blockers: readonly Blocker[]): string =>
     )
     .join("\n");
 
-const supportedLine = (host: string, facts: HostFacts): string =>
-  `${host} can run a contained Maia Node (${facts.distro || facts.os}, Linux ${facts.kernel}, Landlock ABI ${String(facts.landlockAbi ?? "unknown")}).\n`;
+const UNKNOWN_DISTRIBUTION_HINT =
+  "Maia names only distributions it knows; run `cat /etc/os-release` on the host to see yours.";
+
+export const supportedLine = (host: string, facts: HostFacts): string =>
+  `${host} can run a contained Maia Node (${facts.distro || facts.os}, Linux ${facts.kernel}, Landlock ABI ${String(facts.landlockAbi ?? "unknown")}).\n${facts.distro === "" ? `${UNKNOWN_DISTRIBUTION_HINT}\n` : ""}`;
 
 type ProbeCommand = RemoteTarget & {
   readonly release?: string;
@@ -129,10 +134,19 @@ export const probeReply = (command: ProbeCommand): ReplyEffect =>
           ? supportedLine(command.host, result.facts)
           : `${command.host} cannot run a contained Maia Node:\n${blockerLines(result.blockers)}\n`,
         result: {
+          blockers: result.blockers,
           command: "remote.probe",
+          facts: factsSummary(result.facts),
           host: command.host,
+          ...(result.plan === undefined
+            ? {}
+            : {
+                plan: planSummary({
+                  keep: DEFAULT_KEEP_RELEASES,
+                  plan: result.plan,
+                }),
+              }),
           supported,
-          ...result,
         },
       };
     }),
@@ -161,6 +175,29 @@ const installSummary = (host: string, report: InstallReport): string => {
   ].join("\n");
 };
 
+/** What the host's Node reported once ready: the process and its containment. */
+const readySummary = (ready: ReadyReport) => ({
+  containment: ready.hello.status.processResources.capability.mode,
+  pid: ready.hello.status.pid,
+});
+
+/** The install's outcome: summaries and counts, never the probed manifest or the host's reports. */
+export const installResult = (
+  host: string,
+  keep: number,
+  report: InstallReport,
+) => ({
+  changed: report.changed,
+  command: "remote.install",
+  facts: factsSummary(report.facts),
+  host,
+  plan: planSummary({ keep, plan: report.plan }),
+  pruned: report.pruned,
+  ready: readySummary(report.ready),
+  restarted: report.restarted,
+  timings: report.timings,
+});
+
 export const installReply = (
   command: RemoteTarget & {
     readonly keep: number;
@@ -186,7 +223,7 @@ export const installReply = (
     Effect.map((report) => ({
       code: EXIT_OK,
       human: installSummary(command.host, report),
-      result: { command: "remote.install", host: command.host, ...report },
+      result: installResult(command.host, command.keep, report),
     })),
   );
 
@@ -195,7 +232,14 @@ export const rollbackReply = (command: RemoteTarget): ReplyEffect =>
     Effect.map((report) => ({
       code: EXIT_OK,
       human: `Rolled ${command.host} back from ${report.from} to ${report.to}; pid ${String(report.ready.hello.status.pid)} ready in ${seconds(report.readyMs)}.\n`,
-      result: { command: "remote.rollback", host: command.host, ...report },
+      result: {
+        command: "remote.rollback",
+        from: report.from,
+        host: command.host,
+        ready: readySummary(report.ready),
+        readyMs: report.readyMs,
+        to: report.to,
+      },
     })),
   );
 
@@ -250,7 +294,7 @@ const failureJson = (error: RemoteInstallError, code: number): string =>
     ok: false,
     ...(error.blockers === undefined ? {} : { blockers: error.blockers }),
     ...(error.detail === undefined ? {} : { detail: error.detail }),
-    ...(error.facts === undefined ? {} : { facts: error.facts }),
+    ...(error.facts === undefined ? {} : { facts: factsSummary(error.facts) }),
     ...(error.remedy === undefined ? {} : { remedy: error.remedy }),
   });
 

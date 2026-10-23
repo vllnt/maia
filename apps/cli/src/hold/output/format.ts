@@ -7,7 +7,7 @@ import type {
   HoldTarget,
 } from "@maiaos/sdk";
 
-import { formatRows } from "../../command-line/index.js";
+import { cell, formatRows } from "../../command-line/index.js";
 
 export type HoldResult =
   | HoldListResult
@@ -24,12 +24,6 @@ export type CliHoldResult = {
 export const isHoldResult = (result: {
   readonly command: string;
 }): result is CliHoldResult => result.command.startsWith("hold.");
-
-const cell = (value: string) =>
-  Array.from(value, (character) => {
-    const point = character.codePointAt(0) ?? 0;
-    return point < 32 || (point >= 127 && point <= 159) ? " " : character;
-  }).join("");
 
 const targetList = (targets: readonly HoldTarget[]) =>
   targets.map((target) => `${target.kind}:${target.id}`).join(",");

@@ -26,6 +26,7 @@ import {
   isPlainAbsolutePath,
   PATH_SEGMENT_PATTERN,
   RELEASE_ID_PATTERN,
+  RUNTIME_ID_PATTERN,
   shellQuote,
 } from "./quote.js";
 import {
@@ -238,8 +239,13 @@ export const renderLockScript = (
 export const renderUnlockScript = (step: LockedStep): string =>
   [...prologue(step.root), ...lockLines(step.nonce), RELEASE_LOCK].join("\n");
 
+const ID_PATTERNS: Readonly<Record<Kind, RegExp>> = {
+  runtime: RUNTIME_ID_PATTERN,
+  versions: RELEASE_ID_PATTERN,
+};
+
 const releaseDirectory = (kind: Kind, id: string, prefix = ""): string => {
-  if (!RELEASE_ID_PATTERN.test(id)) throw new TypeError("Invalid release id.");
+  if (!ID_PATTERNS[kind].test(id)) throw new TypeError("Invalid release id.");
   return `"$root"/${kind}/${prefix}${id}`;
 };
 
@@ -542,7 +548,7 @@ export const renderActivateScript = (
 export const renderServiceStateScript = (unitName: string): string =>
   [
     "set -u",
-    `systemctl --user show -p ActiveState -p SubState -p MainPID -p NRestarts ${shellQuote(unitName)}`,
+    `systemctl --user show -p ActiveState -p MainPID -p NRestarts ${shellQuote(unitName)}`,
   ].join("\n");
 
 /** Runs the bridge launcher; its standard streams carry the bridge. */
@@ -618,11 +624,35 @@ const keepManifest = (manifest: InstallManifest): readonly string[] =>
     unit: manifest.unit,
   });
 
+/** What Maia itself creates in a root; any other entry is the host's. */
+export const MAIA_ROOT_ENTRIES: readonly string[] = [
+  "install.json",
+  "profiles",
+  "runtime",
+  "versions",
+];
+
+/**
+ * What stays in the root: Maia's own entries by name, and the number of every
+ * other entry, whatever its name holds (spaces, dots, a line break).
+ */
+const listRemaining: readonly string[] = [
+  'if [ -d "$root" ]; then',
+  "  kept=''; other=0",
+  '  for entry in "$root"/* "$root"/.[!.]* "$root"/..?*; do',
+  '    [ -e "$entry" ] || [ -L "$entry" ] || continue',
+  "    name=${entry##*/}",
+  `    case "$name" in ${MAIA_ROOT_ENTRIES.join("|")}) kept="$kept $name" ;; *) other=$((other + 1)) ;; esac`,
+  "  done",
+  `  printf 'remaining=%s\\nother=%s\\n' "$kept" "$other"`,
+  "fi",
+];
+
 const removeRoot = (manifest: InstallManifest): readonly string[] => [
   ...(manifest.createdRoot
     ? [`if rmdir "$root" 2>/dev/null; then printf 'removed=%s\\n' "$root"; fi`]
     : []),
-  `if [ -d "$root" ]; then printf 'remaining=%s\\n' "$(ls -A "$root" | tr '\\n' ' ')"; fi`,
+  ...listRemaining,
 ];
 
 /**

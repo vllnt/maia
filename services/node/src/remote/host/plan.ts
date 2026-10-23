@@ -14,7 +14,7 @@ import {
   MANIFEST_SCHEMA,
   MAX_MANIFEST_RELEASES,
 } from "./manifest.js";
-import { PROFILE_PATTERN, RELEASE_ID_PATTERN } from "./quote.js";
+import { MAIA_VERSION_PATTERN, PROFILE_PATTERN, unitNameFor } from "./quote.js";
 
 export const PLAN_SCHEMA = "maia.remote-install-plan/v1";
 export const DEFAULT_KEEP_RELEASES = 3;
@@ -146,9 +146,6 @@ export type InstallPlan = {
 export type PlanOutcome =
   | { readonly _tag: "Blocked"; readonly blockers: readonly Blocker[] }
   | { readonly _tag: "Ready"; readonly plan: InstallPlan };
-
-export const unitNameFor = (profile: string): string =>
-  `maia-node-${profile}.service`;
 
 const sha256 = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
@@ -444,7 +441,7 @@ const requestBlockers = (
   Number.isInteger(request.keepReleases) &&
   request.keepReleases >= MIN_KEEP_RELEASES &&
   request.keepReleases <= MAX_KEEP_RELEASES &&
-  RELEASE_ID_PATTERN.test(`${artifacts.maiaVersion}-0`)
+  MAIA_VERSION_PATTERN.test(artifacts.maiaVersion)
     ? []
     : [
         {

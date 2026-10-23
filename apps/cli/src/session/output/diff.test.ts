@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import {
+  FORGED,
+  INVISIBLE,
+  leaksForged,
+} from "../../testing/fixtures/index.js";
+
 import { formatSessionDiff } from "./diff.js";
 
 const result = {
@@ -46,4 +52,20 @@ void test("prints the patch without terminal control sequences and marks a cut",
   assert.equal(output.includes("\u001B"), false);
   assert.equal(output.includes("\u0007"), false);
   assert.match(output, /\+�\]0;owned�line\n\[patch truncated\]\n$/u);
+});
+
+void test("a path cannot start a line, and a patch loses invisible controls but keeps its lines", () => {
+  const forgedPath = formatSessionDiff({
+    ...result,
+    files: [{ deletions: 0, insertions: 1, path: FORGED, status: "modified" }],
+  });
+  assert.equal(leaksForged(forgedPath), false);
+  assert.equal(
+    formatSessionDiff({
+      ...result,
+      files: [],
+      patch: `+a${INVISIBLE}b\n+c\td\n`,
+    }).endsWith("\n+a����b\n+c\td\n"),
+    true,
+  );
 });

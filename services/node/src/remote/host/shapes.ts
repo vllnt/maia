@@ -1,4 +1,4 @@
-import { isPlainAbsolutePath, UNIT_NAME_PATTERN } from "./quote.js";
+import { isPlainAbsolutePath } from "./quote.js";
 
 /**
  * Checks for the free-text facts a probe prints. A fact that fits no shape
@@ -76,12 +76,13 @@ const LINGER_STATES = new Set(["", "no", "unknown", "yes"]);
 
 const KERNEL_RELEASE = /^\d{1,4}\.\d{1,4}(?:\.\d{1,5})?/u;
 
-/** A name from `PRETTY_NAME` that Maia knows, with its numeric version. */
+/**
+ * A name from `PRETTY_NAME` that Maia knows, with its numeric version (up to
+ * four components of eight digits, as in `2023.0.20230308`). The version must
+ * end at a space or the end of the text, so a longer one reads as no version.
+ */
 const DISTRIBUTION =
-  /^(?:Alpine Linux|AlmaLinux|Amazon Linux|Arch Linux|CentOS Linux|CentOS Stream|Debian GNU\/Linux|Fedora Linux|Kali GNU\/Linux|Linux Mint|NixOS|openSUSE Leap|openSUSE Tumbleweed|Oracle Linux Server|Raspbian GNU\/Linux|Red Hat Enterprise Linux|Rocky Linux|SUSE Linux Enterprise Server|Ubuntu)(?: v?\d{1,4}(?:\.\d{1,4}){0,2})?/u;
-
-/** The default name pattern of shadow-utils. */
-const USER_NAME = /^[a-z_][a-z0-9_-]{0,31}$/u;
+  /^(?:Alpine Linux|AlmaLinux|Amazon Linux|Arch Linux|CentOS Linux|CentOS Stream|Debian GNU\/Linux|Fedora Linux|Kali GNU\/Linux|Linux Mint|NixOS|openSUSE Leap|openSUSE Tumbleweed|Oracle Linux Server|Raspbian GNU\/Linux|Red Hat Enterprise Linux|Rocky Linux|SUSE Linux Enterprise Server|Ubuntu)(?: v?\d{1,8}(?:\.\d{1,8}){0,3})?(?![\w.])/u;
 
 const oneOf = (names: ReadonlySet<string>, value: string): string =>
   names.has(value) ? value : NOT_SHOWN;
@@ -104,12 +105,6 @@ export const kernelRelease = (value: string): string =>
 /** A known distribution name and version; anything else reads as unknown. */
 export const distribution = (value: string): string =>
   DISTRIBUTION.exec(value)?.[0] ?? "";
-
-export const userName = (value: string): string =>
-  USER_NAME.test(value) ? value : NOT_SHOWN;
-
-export const unitName = (value: string): string =>
-  value === "" || UNIT_NAME_PATTERN.test(value) ? value : NOT_SHOWN;
 
 /** A plain absolute path; empty stays empty (no such mount). */
 export const optionalPath = (value: string): string =>

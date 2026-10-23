@@ -1,0 +1,54 @@
+import { createHash } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const sha256 = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
+const writeAgentPackage = async (directory: string): Promise<void> => {
+  const agent = join(directory, "node_modules/@maiaos/agent");
+  await mkdir(join(agent, "dist/managed-worker"), { recursive: true });
+  await writeFile(
+    join(agent, "package.json"),
+    JSON.stringify({
+      exports: Object.fromEntries([
+        ["./managed-worker", "./dist/managed-worker/main.js"],
+      ]),
+      name: "@maiaos/agent",
+      type: "module",
+    }),
+  );
+  await writeFile(join(agent, "README.md"), "agent\n");
+  await writeFile(join(agent, "dist/managed-worker/main.js"), "export {};\n");
+};
+
+/** A minimal linux-x64 stage: bundle, CLI, helper, manifest and the agent package. */
+export const writeReleaseStage = async (directory: string): Promise<string> => {
+  await writeAgentPackage(directory);
+  const bundle = "console.log('bundle');\n";
+  const helper = "helper\n";
+  await writeFile(join(directory, "maia-node.mjs"), bundle);
+  await writeFile(join(directory, "maia.mjs"), "console.log('cli');\n");
+  await writeFile(join(directory, "maia-process-host-linux-x64"), helper);
+  const manifest = join(directory, "maia-node.release.json");
+  await writeFile(
+    manifest,
+    JSON.stringify({
+      application: {
+        name: "@maiaos/node",
+        path: "maia-node.mjs",
+        sha256: sha256(bundle),
+        version: "0.0.0",
+      },
+      artifacts: [
+        {
+          path: "maia-process-host-linux-x64",
+          role: "native-helper",
+          sha256: sha256(helper),
+        },
+      ],
+      schemaVersion: "maia.release-manifest/v1",
+    }),
+  );
+  return manifest;
+};

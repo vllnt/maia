@@ -1,20 +1,6 @@
 import type { SessionDiffResult } from "@maiaos/sdk";
 
-/** Control characters other than tab and line feed never reach the terminal. */
-const isUnsafeControl = (character: string): boolean => {
-  const point = character.codePointAt(0) ?? 0;
-  return (
-    (point <= 31 && point !== 9 && point !== 10) ||
-    (point >= 127 && point <= 159) ||
-    point === 8232 ||
-    point === 8233
-  );
-};
-
-const safeText = (value: string): string =>
-  Array.from(value, (character) =>
-    isUnsafeControl(character) ? "�" : character,
-  ).join("");
+import { block, cell } from "../../command-line/index.js";
 
 const counts = (file: SessionDiffResult["files"][number]): string =>
   file.insertions === undefined || file.deletions === undefined
@@ -25,7 +11,7 @@ const fileLine = (file: SessionDiffResult["files"][number]): string =>
   [
     file.status,
     counts(file),
-    safeText(
+    cell(
       file.previousPath === undefined
         ? file.path
         : `${file.previousPath} -> ${file.path}`,
@@ -45,6 +31,6 @@ export const formatSessionDiff = (result: SessionDiffResult): string => {
   const patch =
     result.patch === undefined
       ? ""
-      : `${safeText(result.patch)}${result.patchTruncated === true ? "[patch truncated]\n" : ""}`;
+      : `${block(result.patch)}${result.patchTruncated === true ? "[patch truncated]\n" : ""}`;
   return `${lines.join("\n")}\n${patch}`;
 };

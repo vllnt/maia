@@ -11,6 +11,8 @@ import type {
   CliArgumentError,
   PromptOptions,
 } from "./input/index.js";
+import { jsonLine } from "./json.js";
+import { cell } from "./rows.js";
 
 const EXIT_DATA_NOT_FOUND = 66;
 const EXIT_USAGE = 64;
@@ -106,7 +108,7 @@ export const writeSuccess = <TResult extends CliCommandOutput>(
       ...(resolved.length === 0 ? {} : { resolved }),
       result,
     };
-    io.stdout(`${JSON.stringify(output)}\n`);
+    io.stdout(jsonLine(output));
     return;
   }
   io.stdout(human(result));
@@ -138,12 +140,12 @@ const writeError = (error: ProtocolError, context: ErrorContext): void => {
       ...(recovery === undefined ? {} : { recovery }),
       ...hint,
     };
-    io.stderr(`${JSON.stringify(output)}\n`);
+    io.stderr(jsonLine(output));
     return;
   }
   const usage = formatUsageHint(error, hint);
   const recoveryHint = recovery === undefined ? "" : formatRecovery(recovery);
-  io.stderr(`maia: ${error.message}\n${recoveryHint}${usage}`);
+  io.stderr(`maia: ${cell(error.message)}\n${recoveryHint}${usage}`);
 };
 
 /**

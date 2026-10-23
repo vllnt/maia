@@ -14,6 +14,7 @@ import {
   type CliServices,
   type CommandContext,
   type CommandEffect,
+  jsonLine,
   parseOptions,
   reportError,
   requirePositionals,
@@ -76,7 +77,7 @@ const writeFrame = (attachment: Attachment, frame: SessionAttachFrame) =>
   }).pipe(
     Effect.map((text) => {
       const { io, json } = attachment.context;
-      if (json) io.stdout(`${JSON.stringify(frame)}\n`);
+      if (json) io.stdout(jsonLine(frame));
       else if (text.length > 0) io.stdout(text);
     }),
   );

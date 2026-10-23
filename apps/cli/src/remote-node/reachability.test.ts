@@ -221,3 +221,54 @@ void test("a Node that greets as another profile is unreachable, never trusted",
   const [observed] = await observe([registeredNode("a")], ssh);
   assert.equal(observed?.reachability.state, "unreachable");
 });
+
+void test("a greeting with a version Maia did not build shows none of its text", async () => {
+  const ssh = fakeSsh([
+    ["ubuntu@a", { kind: "ready", version: `0.1.0-${SECRET}` }],
+  ]);
+  const [observed] = await observe(
+    [registeredNode("a", { maiaVersion: VERSION })],
+    ssh,
+  );
+  const output = JSON.stringify(observed?.reachability);
+  assert.equal(observed?.reachability.state, "unreachable");
+  assert.equal(/SECRET123|\/home\/maia|token=/u.test(output), false);
+});
+
+void test("an unavailable bridge shows Maia's words for its reason, never the host's message", async () => {
+  const ssh = fakeSsh([
+    [
+      "ubuntu@a",
+      {
+        kind: "unavailable",
+        message: `no Node: ${SECRET}`,
+        reason: "node_unavailable",
+      },
+    ],
+    [
+      "ubuntu@b",
+      {
+        kind: "unavailable",
+        message: `no key: ${SECRET}`,
+        reason: "credential_unavailable",
+      },
+    ],
+  ]);
+  const observed = await observe(
+    [registeredNode("a"), registeredNode("b")],
+    ssh,
+  );
+  assert.deepEqual(
+    observed.map((node) => node.reachability),
+    [
+      {
+        reason: "No ready Maia Node answers behind the bridge.",
+        state: "unreachable",
+      },
+      {
+        reason: "The bridge could not read the Node's local credential.",
+        state: "unreachable",
+      },
+    ],
+  );
+});

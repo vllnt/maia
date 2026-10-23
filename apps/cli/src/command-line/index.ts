@@ -26,7 +26,7 @@ export {
   tokenizeArguments,
   unknownCommand,
 } from "./input/index.js";
-export { decodeJsonText } from "./json.js";
+export { decodeJsonText, jsonLine } from "./json.js";
 export {
   type CliCommandOutput,
   type CliErrorOutput,
@@ -39,7 +39,7 @@ export {
   writeNodeResult,
   writeSuccess,
 } from "./output.js";
-export { cell, formatRows, tab, withNextPage } from "./rows.js";
+export { block, cell, formatRows, tab, withNextPage } from "./rows.js";
 export {
   askToConfirm,
   canPrompt,

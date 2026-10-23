@@ -3932,13 +3932,38 @@ PATH` until a person installed one by hand. Shipping it in the release
   validated paths, the protocol results the bridge returns and host facts that
   fit a shape Maia knows. A host fact is a name from a closed set (OS,
   architecture, systemd state, linger, probed tools), the leading version
-  digits (kernel), a known distribution name with its numeric version, or a
-  value that passes its own validator (user name, unit name, profile name,
-  path). A fact that fits no shape shows as `<not shown>` (an unknown
-  distribution reads as unknown) and reaches no blocker, preview, stored plan
-  or job record. A user or profile name that fits its validator shows as
-  printed: Maia cannot tell it from a secret of the same shape. The interactive
-  sign-in shows its own `ssh -t` session. The probe follows
+  digits (kernel), a known distribution name with its numeric version (up to
+  four components, as in `2023.0.20230308`), a release or runtime ID in the
+  format Maia generates, or a validated path. A fact that fits no shape shows
+  as `<not shown>` (an unknown distribution reads as unknown) and reaches no
+  blocker, preview, stored plan or job record. Maia does not read the host's
+  user name, unit states or unit list: a blocker says "the remote user" and
+  "another profile", and names the numeric UID where `loginctl` needs one. An
+  install manifest counts when it decodes by content (key order, whitespace
+  and added keys do not matter, and an older Maia's manifest keeps working);
+  one that does not decode reads as `manifest_invalid`, and the probed text
+  serves the compare-and-set alone. `remote probe --json`, `remote install --json` and a
+  blocked failure print one summary of the facts (`RemoteNodeHostFacts`),
+  never the raw facts; the same two commands and `remote rollback --json`
+  print the plan as its stored summary and the Node's readiness as a process
+  ID and a containment mode, never the probed manifest text. A removal shows only when the plan named it, a leftover
+  in the root that Maia did not create shows as a count, and a version
+  mismatch shows a fixed sentence with the version Maia expected. The
+  bridge's greeting is untrusted: its `version` must be one Maia builds, and
+  an `unavailable` frame shows Maia's sentence for its `reason`, never its
+  `message`. Outside the guarantee stay the free-text fields of a registered
+  Node's protocol results, which the protocol bounds by length alone (listed
+  in [operations](./operations.md#remote-node-install)); the Node that makes a result
+  words them. A protocol error's `message` is protocol prose in the same
+  way: it may carry host words, never a terminal command, so human output
+  replaces every terminal control in it and every CLI `--json` line escapes
+  them. One CLI function does the replacing for the human formatters
+  (`cell` for a line or a cell, `block` for a patch or a reply that keeps its
+  tabs and line breaks on purpose). A formatter applies `cell` to each field
+  it prints, so a `cell` field cannot end its line or start a cell; a `block`
+  field can still hold both. Human `session attach` is outside this until its
+  follow-up. The
+  interactive sign-in shows its own `ssh -t` session. The probe follows
   the same rule: it names an executor failure by one ID from a closed set,
   Maia words it, and an offending path appears only when it is a plain
   absolute path; an invalid probe line gets one fixed sentence that names no

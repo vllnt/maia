@@ -5,15 +5,21 @@ import type {
   RemoteNodeRecord,
 } from "@maiaos/sdk";
 
-import { formatRows } from "../command-line/index.js";
+import { cell, formatRows } from "../command-line/index.js";
 
 import type { Reachability } from "./reachability.js";
 
-/** C0, DEL and C1 controls but tab and newline, and the bidirectional controls. */
-const CONTROL = /[^\P{Cc}\t\n]|[‎‏‪-‮⁦-⁩]/gu;
+type Blocker = Extract<
+  RemoteNodeInstallPreviewResult,
+  { state: "blocked" }
+>["blockers"][number];
 
-/** Host-supplied text never moves the terminal: every control but tab and newline becomes `?`. */
-const printable = (text: string): string => text.replaceAll(CONTROL, "?");
+/**
+ * Lines a person reads. Each line passes through `cell`, so text a host chose
+ * never ends its line, starts another or moves the cursor.
+ */
+const textLines = (lines: readonly string[]): string =>
+  `${lines.map(cell).join("\n")}\n`;
 
 const mebibytes = (bytes: number): string =>
   `${(bytes / 1_048_576).toFixed(1)} MiB`;
@@ -39,7 +45,7 @@ const readyPlan = (
   preview: Extract<RemoteNodeInstallPreviewResult, { state: "ready" }>,
 ): string => {
   const { name, plan } = preview;
-  return [
+  return textLines([
     `Plan (${plan.mode}) for ${name}: maia-node ${plan.maiaVersion}, release ${plan.releaseId}, upload ${mebibytes(plan.uploadBytes)}`,
     `  root     ${plan.root}  profile ${plan.profile}  unit ${plan.unitName}`,
     `  bridge   ${plan.launcherPath}`,
@@ -50,42 +56,54 @@ const readyPlan = (
     ...(plan.prune.releases.length === 0
       ? []
       : [`  prune    ${plan.prune.releases.join(", ")}`]),
-    "",
-  ].join("\n");
+  ]);
 };
+
+const blockerLines = ({
+  code,
+  message,
+  remedy,
+}: Blocker): readonly string[] => [
+  `  - ${code}: ${message}`,
+  ...(remedy === undefined ? [] : [`    ${remedy}`]),
+];
 
 export const planText = (preview: RemoteNodeInstallPreviewResult): string => {
-  if (preview.state === "ready") return printable(readyPlan(preview));
+  if (preview.state === "ready") return readyPlan(preview);
   if (preview.state === "probing") return "Still probing.\n";
-  return printable(
-    [
-      `The host cannot run a contained Maia Node (${preview.facts.distro || preview.facts.os}, Linux ${preview.facts.kernel}):`,
-      ...preview.blockers.map(
-        (blocker) =>
-          `  - ${blocker.code}: ${blocker.message}${blocker.remedy === undefined ? "" : `\n    ${blocker.remedy}`}`,
-      ),
-      "",
-    ].join("\n"),
-  );
+  return textLines([
+    `The host cannot run a contained Maia Node (${preview.facts.distro || preview.facts.os}, Linux ${preview.facts.kernel}):`,
+    ...preview.blockers.flatMap(blockerLines),
+  ]);
 };
 
-const errorLine = (node: RemoteNodeRecord): string =>
-  node.error === undefined
-    ? ""
-    : `\n  ${node.error.code}: ${node.error.message}`;
+const stateLines = (node: RemoteNodeRecord): readonly string[] => [
+  `${node.name} is ${node.state}.`,
+  ...(node.error === undefined
+    ? []
+    : [`  ${node.error.code}: ${node.error.message}`]),
+];
 
 export const installedText = (node: RemoteNodeRecord): string =>
-  printable(
+  textLines(
     node.state === "ready"
-      ? `${node.name} is ready: maia-node ${node.maiaVersion ?? "?"} on ${node.host}.\nNext: maia --node ${node.name} status\n`
-      : `${node.name} is ${node.state}.${errorLine(node)}\n`,
+      ? [
+          `${node.name} is ready: maia-node ${node.maiaVersion ?? "?"} on ${node.host}.`,
+          `Next: maia --node ${node.name} status`,
+        ]
+      : stateLines(node),
   );
 
 export const removedText = (node: RemoteNodeRecord): string =>
-  printable(
+  textLines(
     node.state === "removed"
-      ? `${node.name} is removed from ${node.host}.${node.remaining === undefined || node.remaining.length === 0 ? "" : `\n  Kept on the host: ${node.remaining.join(", ")}`}\n`
-      : `${node.name} is ${node.state}.${errorLine(node)}\n`,
+      ? [
+          `${node.name} is removed from ${node.host}.`,
+          ...(node.remaining === undefined || node.remaining.length === 0
+            ? []
+            : [`  Kept on the host: ${node.remaining.join(", ")}`]),
+        ]
+      : stateLines(node),
   );
 
 const reachabilityText = (reachability: Reachability): string =>
@@ -122,17 +140,17 @@ const listRow = (
     node.maiaVersion ?? "-",
     ...loadCells(node.reachability),
     reachabilityText(node.reachability),
-  ].join("\t");
+  ]
+    .map(cell)
+    .join("\t");
 
 export const listText = (
   nodes: readonly (RemoteNodeRecord & {
     readonly reachability: Reachability;
   })[],
 ): string =>
-  printable(
-    formatRows(nodes, listRow, {
-      empty:
-        "No remote Nodes. Add one with: maia node install <host> --release <file> --node-runtime <file>",
-      headers: LIST_HEADERS,
-    }),
-  );
+  formatRows(nodes, listRow, {
+    empty:
+      "No remote Nodes. Add one with: maia node install <host> --release <file> --node-runtime <file>",
+    headers: LIST_HEADERS,
+  });

@@ -1,7 +1,48 @@
-import { describe, expect, it } from "vitest";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
+import { Effect, Layer } from "effect";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { RemoteCommand } from "./command/index.js";
 import { RemoteInstallError } from "./install/index.js";
-import { writeFailure } from "./output.js";
+import { probeReply, supportedLine, writeFailure } from "./output.js";
+import { supportedFacts, VPS_PROBE_OUTPUT } from "./testing/facts.js";
+import {
+  makeTestHome,
+  platformLayer,
+  removeTestHome,
+  type TestHome,
+} from "./testing/host.js";
+import { writeReleaseStage } from "./testing/release.js";
+
+const SECRET = "sk-live-SECRET";
+
+/** What `factsSummary` shows of the recorded VPS probe. */
+const VPS_SUMMARY = {
+  arch: "x86_64",
+  distro: "Ubuntu 25.10",
+  home: "/home/ubuntu",
+  kernel: "6.17.0",
+  landlockAbi: 7,
+  linger: "yes",
+  os: "Linux",
+  root: "/home/ubuntu/.maia-dev/s10-probe",
+  rootState: "absent",
+  systemdVersion: 257,
+  user: "1000",
+};
+
+/** A host whose every script prints `stdout`. */
+const hostPrinting = (stdout: string) =>
+  Layer.succeed(
+    RemoteCommand,
+    RemoteCommand.of({
+      run: () => Effect.succeed({ exitCode: 0, stderr: "", stdout }),
+      spawn: () => Effect.die("The test host spawns nothing."),
+      target: "vps",
+    }),
+  );
 
 const capture = () => {
   const written: string[] = [];
@@ -24,6 +65,15 @@ const failure = new RemoteInstallError({
   message: "maia-node-dev.service failed to start.",
   remedy:
     "maia-node-dev.service stays enabled; maia-node remote rollback vps --root /home/u/.maia --profile dev returns to 0.0.0-0123456789ab.",
+});
+
+describe("the supported host line", () => {
+  it("points at /etc/os-release only for a distribution Maia does not name", () => {
+    expect(supportedLine("vps", supportedFacts())).not.toContain("os-release");
+    expect(supportedLine("vps", supportedFacts({ distro: "" }))).toContain(
+      "run `cat /etc/os-release` on the host",
+    );
+  });
 });
 
 describe("remote command failures", () => {
@@ -53,6 +103,108 @@ describe("remote command failures", () => {
       error: { code: "not_ready", retryable: true },
       ok: false,
       remedy: failure.remedy,
+    });
+  });
+
+  it("prints the summary of the host facts in a blocked failure, never the facts", () => {
+    const base = supportedFacts();
+    const blocked = new RemoteInstallError({
+      code: "blocked",
+      facts: {
+        ...base,
+        cgroupMagic: SECRET,
+        delegatedControllers: [SECRET],
+        executors: {
+          ...base.executors,
+          systemNames: { ["/usr/bin"]: [SECRET] },
+        },
+        manifest: SECRET,
+        missingTools: [SECRET],
+        unit: { file: "maia", path: SECRET },
+      },
+      message: "vps cannot run a contained Maia Node.",
+    });
+    const { io, written } = capture();
+    writeFailure(io, true, blocked);
+    const line = written.join("");
+    expect(line).not.toContain(SECRET);
+    expect(JSON.parse(line).facts).toEqual(VPS_SUMMARY);
+  });
+});
+
+describe("remote probe", () => {
+  let staged: TestHome;
+  let release: string;
+  let runtime: string;
+  beforeAll(async () => {
+    staged = await makeTestHome();
+    const stage = join(staged.home, "stage");
+    await mkdir(stage);
+    release = await writeReleaseStage(stage);
+    runtime = join(staged.home, "runtime-node");
+    await writeFile(runtime, "runtime\n");
+  });
+  afterAll(async () => {
+    await removeTestHome(staged);
+  });
+
+  it("prints the plan as a summary, never the manifest it probed or a local path", async () => {
+    const manifest = JSON.stringify({
+      active: "0.0.0-0123456789ab",
+      createdRoot: true,
+      note: SECRET,
+      profile: "dev-s10",
+      releases: [{ id: "0.0.0-0123456789ab", runtime: "node-0123456789ab" }],
+      schema: "maia.remote-install/v1",
+      unit: "maia-node-dev-s10.service",
+    });
+    const installed = VPS_PROBE_OUTPUT.replace(
+      "root_state=absent",
+      `root_state=maia\nmanifest=${manifest}\nmanifest_lines=1`,
+    )
+      .replace("versions=", "versions=0.0.0-0123456789ab")
+      .replace("runtimes=", "runtimes=node-0123456789ab");
+    const reply = await Effect.runPromise(
+      probeReply({
+        host: "vps",
+        json: true,
+        profile: "dev-s10",
+        release,
+        root: { kind: "home", segments: [".maia-dev", "s10-probe"] },
+        rootText: "~/.maia-dev/s10-probe",
+        runtime,
+      }).pipe(
+        Effect.provide(Layer.merge(hostPrinting(installed), platformLayer)),
+      ),
+    );
+    const printed = JSON.stringify(reply.result);
+    expect(printed).not.toContain(SECRET);
+    expect(printed).not.toContain("probedManifest");
+    expect(printed).not.toContain(staged.home);
+    expect(reply.result).toHaveProperty("plan.mode", "upgrade");
+    expect(reply.result).toHaveProperty("plan.previousRelease");
+  });
+
+  it("prints the summary of the host facts as JSON, never the facts", async () => {
+    const reply = await Effect.runPromise(
+      probeReply({
+        host: "vps",
+        json: true,
+        profile: "dev-s10",
+        root: { kind: "home", segments: [".maia-dev", "s10-probe"] },
+        rootText: "~/.maia-dev/s10-probe",
+      }).pipe(
+        Effect.provide(
+          Layer.merge(hostPrinting(VPS_PROBE_OUTPUT), platformLayer),
+        ),
+      ),
+    );
+    expect(reply.result).toEqual({
+      blockers: [],
+      command: "remote.probe",
+      facts: VPS_SUMMARY,
+      host: "vps",
+      supported: true,
     });
   });
 });

@@ -46,9 +46,15 @@ describe("step output", () => {
   it("reads key=value lines and repeated keys", () => {
     const stdout = "changed=1\nremoved=versions/a\nremoved=runtime/b\nnoise\n";
     expect(keyValues(stdout).get("changed")).toBe("1");
-    expect(listedValues(stdout, "removed")).toEqual([
+    expect(
+      listedValues(stdout, "removed", new Set(["versions/a", "runtime/b"])),
+    ).toEqual(["versions/a", "runtime/b"]);
+  });
+
+  it("lists only the values a step was asked to print", () => {
+    const stdout = `removed=versions/a\nremoved=${SECRET}\nremoved=runtime/b\n`;
+    expect(listedValues(stdout, "removed", new Set(["versions/a"]))).toEqual([
       "versions/a",
-      "runtime/b",
     ]);
   });
 
@@ -396,7 +402,7 @@ describe("readiness over the bridge", () => {
         );
         expect(wrongVersion).toMatchObject({
           code: "not_ready",
-          message: `The bridge serves maia-node ${hello.version}, not 9.9.9.`,
+          message: "The bridge does not serve maia-node 9.9.9.",
         });
         const outcome = yield* Effect.result(
           awaitNodeReady(service, hello.version).pipe(

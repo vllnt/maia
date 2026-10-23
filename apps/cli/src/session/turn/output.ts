@@ -6,6 +6,7 @@ import type {
   TurnWaitResult,
 } from "@maiaos/sdk";
 
+import { block } from "../../command-line/index.js";
 import { formatFailure } from "../output/index.js";
 
 export type CliTurnMutation = {
@@ -49,16 +50,6 @@ export type CliTurnWait = {
 
 const tab = (values: readonly unknown[]): string => values.join("\t");
 
-/** Text a person reads: a replacement mark stands in for each control character but line breaks and tabs. */
-const printable = (text: string): string =>
-  Array.from(text, (character) => {
-    const point = character.codePointAt(0) ?? 0;
-    return (point < 32 && character !== "\n" && character !== "\t") ||
-      (point >= 127 && point <= 159)
-      ? "�"
-      : character;
-  }).join("");
-
 export const formatTurnMutation = ({ result }: CliTurnMutation): string =>
   `${result.turnId}\t${result.state}\t${result.revision}\n`;
 
@@ -69,7 +60,7 @@ const formatUsage = (usage: TurnTokenUsage | undefined): string =>
     : `tokens: input ${String(usage.inputTokens)} (cached ${String(usage.cachedInputTokens)}), output ${String(usage.outputTokens)} (reasoning ${String(usage.reasoningOutputTokens)}), total ${String(usage.totalTokens)}${usage.modelCallCount === undefined ? "" : `, model calls ${String(usage.modelCallCount)}`}\n`;
 
 const formatContent = (turn: TurnShowResult["turn"]): string =>
-  `input:\n${printable(turn.input.text)}\n${turn.state === "completed" ? `response:\n${printable(turn.responseText)}\n` : ""}`;
+  `input:\n${block(turn.input.text)}\n${turn.state === "completed" ? `response:\n${block(turn.responseText)}\n` : ""}`;
 
 const shownContent = (result: CliTurnShow["result"]): string =>
   result.contentIncluded ? formatContent(result.turn) : "";

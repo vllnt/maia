@@ -3,6 +3,7 @@ import { Option, Schema } from "effect";
 import {
   PROFILE_PATTERN,
   RELEASE_ID_PATTERN,
+  RUNTIME_ID_PATTERN,
   UNIT_NAME_PATTERN,
 } from "./quote.js";
 
@@ -13,7 +14,7 @@ const releaseId = Schema.String.check(Schema.isPattern(RELEASE_ID_PATTERN));
 
 const installedRelease = Schema.Struct({
   id: releaseId,
-  runtime: releaseId,
+  runtime: Schema.String.check(Schema.isPattern(RUNTIME_ID_PATTERN)),
 });
 
 /**
@@ -45,10 +46,15 @@ const encodeManifest = Schema.encodeSync(
   Schema.fromJsonString(installManifestSchema),
 );
 
-/** A manifest the probe read, or undefined when it does not decode. */
-export const readInstallManifest = (raw: string): InstallManifest | undefined =>
-  Option.getOrUndefined(decodeManifest(raw));
-
 /** One line of JSON, as the probe reads it back. */
 export const writeInstallManifest = (manifest: InstallManifest): string =>
   encodeManifest(manifest);
+
+/**
+ * A manifest the probe read, or undefined when it does not decode. It reads
+ * by content: key order, whitespace and added keys do not matter, and the
+ * result holds the schema's fields alone. The probed text stays private to
+ * the compare-and-set.
+ */
+export const readInstallManifest = (raw: string): InstallManifest | undefined =>
+  Option.getOrUndefined(decodeManifest(raw));

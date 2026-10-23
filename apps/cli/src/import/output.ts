@@ -7,16 +7,12 @@ import type {
   SessionHistoryReadResult,
 } from "@maiaos/sdk";
 
+import { cell } from "../command-line/index.js";
+
 /**
  * Compact text for people and model coordinators: one line per item, tab
- * separated, control characters blanked. `--json` keeps the full result.
+ * separated, control characters replaced. `--json` keeps the full result.
  */
-const cell = (value: string) =>
-  Array.from(value, (character) => {
-    const point = character.codePointAt(0) ?? 0;
-    return point < 32 || (point >= 127 && point <= 159) ? " " : character;
-  }).join("");
-
 const line = (...cells: readonly string[]) => `${cells.map(cell).join("\t")}\n`;
 
 const nativeName = (

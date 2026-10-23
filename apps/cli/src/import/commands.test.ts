@@ -259,7 +259,7 @@ void test("session adopt previews and session history reads a native target", as
   ]);
   assert.equal(
     read.output.stdout.join(""),
-    "#0\tuser\tFix it\n#1\ttool:Bash\tBash ls\nnext\t--offset 2\n",
+    "#0\tuser\tFix�it\n#1\ttool:Bash\tBash ls\nnext\t--offset 2\n",
   );
 });
 

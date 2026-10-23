@@ -29,7 +29,7 @@ void test("container text keeps one line per container and blanks control bytes"
   assert.equal(isContainerResult({ command: "project.list" }), false);
   assert.equal(
     formatContainerResult(output),
-    "CONTAINER     NAME          REVISION\ncontainer_01  Personal [2J  1\n",
+    "CONTAINER     NAME          REVISION\ncontainer_01  Personal�[2J  1\n",
   );
 });
 
@@ -67,7 +67,7 @@ void test("container index text lists each container, its Project count and each
   };
   assert.equal(
     formatContainerResult({ command: result.method, result }),
-    "container_01\tPersonal\t2 Projects\n\tproject_01\tNotes\t/work/no tes\n\tproject_02\tDraft\ncontainer_02\tEmpty\t1 Project\n",
+    "container_01\tPersonal\t2 Projects\n\tproject_01\tNotes\t/work/no�tes\n\tproject_02\tDraft\ncontainer_02\tEmpty\t1 Project\n",
   );
   assert.equal(
     formatContainerResult({

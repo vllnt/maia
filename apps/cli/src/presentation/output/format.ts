@@ -5,6 +5,8 @@ import type {
   PresentationSessionListResult,
 } from "@maiaos/sdk";
 
+import { cell } from "../../command-line/index.js";
+
 export type PresentationResult =
   | PresentationCatalogResult
   | PresentationDirectoryResult
@@ -22,8 +24,7 @@ export const isPresentationResult = (result: {
   result.command === "presentation.project-list.show" ||
   result.command === "presentation.session-list.show";
 
-const cell = (value: string) =>
-  JSON.stringify(value).replaceAll(/\p{Control}/gu, " ");
+const quoted = (value: string) => cell(JSON.stringify(value));
 const page = (
   result: Exclude<PresentationResult, PresentationCatalogResult>,
 ) => {
@@ -44,7 +45,7 @@ const page = (
         ? "Projects"
         : "Workspace directory",
     rows: items
-      .map((item) => `${item.id}\t${cell(item.name)}\t${item.revision}\n`)
+      .map((item) => `${item.id}\t${quoted(item.name)}\t${item.revision}\n`)
       .join(""),
   };
 };
@@ -54,5 +55,5 @@ export const formatPresentationResult = ({
   if (result.method === "presentation.catalog.show")
     return `${result.catalogVersion}\t${result.catalogDigest}\toperator-local\n`;
   const { heading, rows } = page(result);
-  return `${heading} (operator-local)\n${rows}${result.resources.nextCursor === undefined ? "" : `Next: ${cell(result.resources.nextCursor)}\n`}`;
+  return `${heading} (operator-local)\n${rows}${result.resources.nextCursor === undefined ? "" : `Next: ${quoted(result.resources.nextCursor)}\n`}`;
 };

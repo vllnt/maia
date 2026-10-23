@@ -350,4 +350,25 @@ describe("SSH stdio bridge frames", () => {
       }).success,
     ).toBe(false);
   });
+
+  it.each([
+    ["a local build", "0.0.0", true],
+    ["a stable number", "0.1.0", true],
+    ["a nightly", "0.1.0-nightly.20261023.14", true],
+    ["a canary", "0.1.0-canary.2", true],
+    ["a label no pipeline adds", "0.1.0-SECRET.1", false],
+    ["a canary with a label", "0.1.0-canary.SECRET", false],
+    ["a nightly without its sequence", "0.1.0-nightly.20261023", false],
+    ["text with a line break", "0.1.0\nSECRET", false],
+    ["an empty version", "", false],
+  ])("greets with a version Maia builds: %s", (_label, version, accepted) => {
+    expect(
+      bridgeServerFrameSchema.safeParse({
+        protocol: BRIDGE_PROTOCOL,
+        status: { pid: 1 },
+        type: "ready",
+        version,
+      }).success,
+    ).toBe(accepted);
+  });
 });

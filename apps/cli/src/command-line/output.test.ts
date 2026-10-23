@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { type CliIo, reportError } from "./output.js";
+import { type CliIo, reportError, writeSuccess } from "./output.js";
 
 const createIo = () => {
   const stderr: string[] = [];
@@ -51,6 +51,58 @@ void test("prints a usage error's usage lines and hint for a person", () => {
     capture.stderr.join(""),
     "maia: The command takes 1 positional argument.\nUsage:\n  maia session show <session-id>\nRun 'maia session show --help' for details.\n",
   );
+});
+
+/** Clear screen, a C1 control sequence introducer, NEXT LINE, a right-to-left override and a line separator. */
+const HOSTILE = [
+  "bridge said ",
+  String.fromCodePoint(27),
+  "[2J",
+  String.fromCodePoint(155),
+  "31m",
+  String.fromCodePoint(133),
+  String.fromCodePoint(8238),
+  "evil",
+  String.fromCodePoint(8232),
+  "done",
+].join("");
+
+/** Any control, format or separator character, apart from the line breaks the CLI writes itself. */
+const holdsControl = (text: string): boolean =>
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text.replaceAll("\n", ""));
+
+void test("a person never reads a terminal control in a protocol error's message", () => {
+  const capture = createIo();
+  reportError(
+    { ...invalid, message: HOSTILE },
+    { io: capture.io, json: false },
+  );
+  const printed = capture.stderr.join("");
+  assert.equal(holdsControl(printed), false);
+  assert.match(
+    printed,
+    /^maia: bridge said .\[2J.31m..evil.done\nRun 'maia --help' for usage\.\n$/u,
+  );
+});
+
+void test("a JSON error and a JSON result escape every terminal control and decode to the same value", () => {
+  const capture = createIo();
+  const error = { ...invalid, message: HOSTILE };
+  reportError(error, { io: capture.io, json: true });
+  writeSuccess(
+    { command: "remote.probe", text: HOSTILE },
+    { io: capture.io, json: true },
+    () => "",
+  );
+  assert.equal(
+    holdsControl([...capture.stderr, ...capture.stdout].join("")),
+    false,
+  );
+  assert.deepEqual(JSON.parse(capture.stderr.join("")), { error, ok: false });
+  assert.deepEqual(JSON.parse(capture.stdout.join("")), {
+    ok: true,
+    result: { command: "remote.probe", text: HOSTILE },
+  });
 });
 
 void test("keeps the root pointer when no command is known", () => {

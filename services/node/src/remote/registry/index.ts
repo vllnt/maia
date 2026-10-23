@@ -9,3 +9,4 @@ export {
   type RemoteNodeJobs,
 } from "./jobs.js";
 export { makeRemoteNodeStore, type RemoteNodeStore } from "./store.js";
+export { factsSummary, planSummary } from "./summary.js";

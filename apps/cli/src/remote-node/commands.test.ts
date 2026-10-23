@@ -5,6 +5,7 @@ import type { Connection } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+import { FORGED, leaksForged } from "../testing/fixtures/index.js";
 import {
   type ScriptedAnswer,
   scriptedConnection,
@@ -263,6 +264,90 @@ void test("node add needs a person or --yes, and a blocked host changes nothing"
   );
   assert.equal(blocked.code, 69);
   assert.match(blocked.stdout, /linger_disabled: Lingering is off/u);
+});
+
+void test("text a host chose cannot start a line, a cell or an escape in human output", async () => {
+  const facts = {
+    arch: "x86_64",
+    distro: "Ubuntu 25.10",
+    home: "/home/u",
+    kernel: "6.17.0",
+    linger: "no",
+    os: "Linux",
+    root: "/home/u/.maia",
+    rootState: "absent",
+    user: "u",
+  };
+  const blockedPreview = {
+    blockers: [
+      { code: "linger_disabled", message: FORGED, remedy: FORGED },
+      { code: "tools_missing", message: FORGED },
+    ],
+    commandId: "command_01",
+    facts,
+    method: "node.remote.install.preview",
+    state: "blocked",
+  };
+  const unavailable = {
+    executor: "claude-code",
+    reason: FORGED,
+    source: "discovered",
+    state: "unavailable",
+  };
+  const failed = {
+    ...record,
+    error: { code: "not_ready", message: FORGED },
+    maiaVersion: FORGED,
+    state: "install_failed",
+  };
+  const outputs = await Promise.all([
+    runCli(
+      ADD,
+      scriptedNode([["node.remote.install.preview", [blockedPreview]]]),
+    ),
+    runCli(
+      [...ADD, "--yes"],
+      scriptedNode([
+        [
+          "node.remote.install.preview",
+          [{ ...ready, plan: { ...ready.plan, executors: [unavailable] } }],
+        ],
+        [
+          "node.remote.install.confirm",
+          [{ ...confirmed("install_failed"), node: failed }],
+        ],
+      ]),
+    ),
+    runCli(
+      ["node", "list"],
+      scriptedNode([
+        ["node.remote.list", [{ method: "node.remote.list", nodes: [failed] }]],
+      ]),
+    ),
+  ]);
+  outputs.forEach((output) => {
+    assert.equal(leaksForged(output.stdout + output.stderr), false);
+  });
+  const [blockedText, installText, listing] = outputs.map(
+    (output) => output.stdout,
+  );
+  const shown = /before�APPROVED�operator�{2}\[2J�{4}after/u;
+  assert.match(
+    blockedText ?? "",
+    new RegExp(`linger_disabled: ${shown.source}`, "u"),
+  );
+  assert.match(
+    installText ?? "",
+    new RegExp(`unavailable: ${shown.source}`, "u"),
+  );
+  assert.match(
+    installText ?? "",
+    new RegExp(`not_ready: ${shown.source}`, "u"),
+  );
+  assert.match(
+    listing ?? "",
+    new RegExp(`install_failed +${shown.source}`, "u"),
+  );
 });
 
 void test("node list reports a Node that is not ready as not checked", async () => {

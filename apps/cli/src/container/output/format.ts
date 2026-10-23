@@ -8,7 +8,7 @@ import type {
   ContainerShowResult,
 } from "@maiaos/sdk";
 
-import { formatRows } from "../../command-line/index.js";
+import { cell, formatRows } from "../../command-line/index.js";
 
 export type ContainerResult =
   | ContainerCreateConfirmResult
@@ -27,10 +27,6 @@ export type CliContainerResult = {
 export const isContainerResult = (result: {
   readonly command: string;
 }): result is CliContainerResult => result.command.startsWith("container.");
-
-const cell = (value: string) =>
-  // eslint-disable-next-line no-control-regex -- Human labels cannot emit terminal control bytes.
-  value.replaceAll(/[\u0000-\u001F\u007F-\u009F]/gu, " ");
 
 const projectCount = (count: number) =>
   `${String(count)} ${count === 1 ? "Project" : "Projects"}`;

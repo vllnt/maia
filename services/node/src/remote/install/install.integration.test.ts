@@ -27,6 +27,7 @@ import {
   planRollback,
   renderActivateScript,
   renderUploadScript,
+  unreadableManifest,
 } from "../host/index.js";
 import { supportedFacts } from "../testing/facts.js";
 import {
@@ -43,7 +44,7 @@ import {
   uploadRelease,
   verifyRelease,
 } from "./install.js";
-import { uninstallRemoteNode } from "./lifecycle.js";
+import { rollbackRemoteNode, uninstallRemoteNode } from "./lifecycle.js";
 import { probeHost, runStep, uploadFile, withInstallLock } from "./steps.js";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -414,6 +415,25 @@ describe("remote install steps on a local host", () => {
     );
   });
 
+  it("takes the lock for a manifest written with a tab and a carriage return", async () => {
+    const path = join(rootPath(), "install.json");
+    const original = await readFile(path, "utf8");
+    const spaced = `${JSON.stringify(JSON.parse(original), undefined, "\t").replaceAll("\n", "")}\r\n`;
+    await writeFile(path, spaced);
+    try {
+      const facts = await run(factsNow());
+      expect(facts.manifest).toBe(spaced.slice(0, -1));
+      await run(
+        withInstallLock(
+          { probedManifest: facts.manifest ?? "", root: facts.root },
+          () => Effect.void,
+        ),
+      );
+    } finally {
+      await writeFile(path, original);
+    }
+  });
+
   it("lists a dropped release until pruning removes it", async () => {
     const third = await run(planFor(helperC));
     expect(third.manifest.previous).toBe(first.release.id);
@@ -542,7 +562,7 @@ describe("remote install steps on a local host", () => {
     const other = join(home.home, "maia-other");
     await writeFile(
       other,
-      'console.log(JSON.stringify({ ok: true, result: { command: "version", name: "maia", version: "9.9.9" } }));\n',
+      'console.log(JSON.stringify({ ok: true, result: { command: "version", name: "maia", version: "sk-live-SECRET" } }));\n',
     );
     const plan = await run(planFor(helperA, other));
     const error = await run(
@@ -553,8 +573,9 @@ describe("remote install steps on a local host", () => {
       ).pipe(Effect.flip),
     );
     expect(error.message).toBe(
-      `The installed bin/maia reports 9.9.9, not ${maiaVersion}.`,
+      `The installed bin/maia does not report version ${maiaVersion}.`,
     );
+    expect(JSON.stringify(error)).not.toContain("SECRET");
   });
 
   it("removes nothing while systemd does not answer or the unit still runs", async () => {
@@ -615,11 +636,44 @@ describe("remote install steps on a local host", () => {
     await rename(moved, versions);
   });
 
+  it("names the same recovery when rollback and uninstall cannot read install.json", async () => {
+    const path = join(rootPath(), "install.json");
+    const original = await readFile(path, "utf8");
+    const versions = await readdir(join(rootPath(), "versions"));
+    await writeFile(path, "{\n");
+    try {
+      const errors = await Promise.all([
+        run(
+          rollbackRemoteNode({ profile: PROFILE, root: ROOT }).pipe(
+            Effect.flip,
+          ),
+        ),
+        run(
+          uninstallRemoteNode({
+            profile: PROFILE,
+            purge: false,
+            root: ROOT,
+          }).pipe(Effect.flip),
+        ),
+      ]);
+      const { remedy } = unreadableManifest(errors[0].facts?.root ?? "");
+      expect(remedy).toContain("--profile");
+      expect(errors.map((error) => [error.code, error.remedy])).toEqual([
+        ["not_installed", remedy],
+        ["not_installed", remedy],
+      ]);
+      expect(await readdir(join(rootPath(), "versions"))).toEqual(versions);
+    } finally {
+      await writeFile(path, original);
+    }
+  });
+
   it("uninstalls what it installed and keeps the state and foreign files", async () => {
     const state = join(rootPath(), "profiles", PROFILE, "state", "maia");
     await mkdir(state, { recursive: true });
     await writeFile(join(state, "maia.sqlite"), "db");
     await writeFile(join(rootPath(), "auth.json"), "{}");
+    await writeFile(join(rootPath(), "backup notes.txt"), "kept");
     await resetSystemctlLog();
     const report = await run(
       uninstallRemoteNode({ profile: PROFILE, purge: false, root: ROOT }),
@@ -632,7 +686,7 @@ describe("remote install steps on a local host", () => {
       ]),
     );
     expect(report.remaining.toSorted()).toEqual([
-      "auth.json",
+      "2 other items",
       "install.json",
       "profiles",
     ]);
@@ -663,11 +717,12 @@ describe("remote install steps on a local host", () => {
       uninstallRemoteNode({ profile: PROFILE, purge: true, root: ROOT }),
     );
     expect(report.removed).toContain(plan.service.workingDirectory);
-    expect(report.remaining).toEqual(["auth.json"]);
+    expect(report.remaining).toEqual(["2 other items"]);
   });
 
   it("refuses to follow a symbolic link the manifest names", async () => {
     await rm(join(rootPath(), "auth.json"));
+    await rm(join(rootPath(), "backup notes.txt"));
     const outside = join(home.home, "outside");
     await mkdir(outside, { recursive: true });
     await writeFile(join(outside, "keep"), "keep");

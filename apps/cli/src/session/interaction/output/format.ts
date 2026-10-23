@@ -6,6 +6,8 @@ import type {
   InteractionShowResult,
 } from "@maiaos/sdk";
 
+import { jsonLine } from "../../../command-line/index.js";
+
 export type InteractionResult =
   | InteractionCancelResult
   | InteractionCreateResult
@@ -23,4 +25,4 @@ export const isInteractionResult = (result: {
 export const formatInteractionResult = ({
   result,
 }: CliInteractionResult): string =>
-  `Recorded only; does not authorize any operation.\n${JSON.stringify(result)}\n`;
+  `Recorded only; does not authorize any operation.\n${jsonLine(result)}`;

@@ -39,11 +39,22 @@ export const bridgeRequestFrameEffectSchema = Schema.Struct({
   type: Schema.Literal("request"),
 });
 
+/**
+ * A maia-node version Maia builds: the numbers of a local build (`0.0.0`) or a
+ * stable release, with the `-nightly.YYYYMMDD.N` or `-canary.N` the release
+ * pipeline adds. A client prints it, so no other text passes.
+ */
+const bridgeVersionSchema = Schema.String.check(
+  Schema.isPattern(
+    /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-nightly\.\d{8}\.\d{1,6}|-canary\.\d{1,6})?$/u,
+  ),
+);
+
 export const bridgeReadyFrameEffectSchema = Schema.Struct({
   protocol: Schema.Literal(BRIDGE_PROTOCOL),
   status: objectSchema,
   type: Schema.Literal("ready"),
-  version: Schema.String.check(Schema.isBetweenLength(1, 64)),
+  version: bridgeVersionSchema,
 });
 
 export const bridgeUnavailableFrameEffectSchema = Schema.Struct({

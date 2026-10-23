@@ -4,6 +4,7 @@ export {
   type Blocker,
   type BlockerCode,
   currentManifest,
+  unreadableManifest,
 } from "./assessment.js";
 export {
   type ExecutableOverrides,
@@ -43,7 +44,6 @@ export {
   serviceDefinition,
   type ServiceLocation,
   serviceLocation,
-  unitNameFor,
 } from "./plan.js";
 export {
   bootstrapArguments,
@@ -53,10 +53,12 @@ export {
   PROFILE_PATTERN,
   remoteCommandWords,
   SSH_HOST_PATTERN,
+  unitNameFor,
   withoutTerminalControls,
 } from "./quote.js";
 export {
   type LockedStep,
+  MAIA_ROOT_ENTRIES,
   refusalReason,
   REMOTE_DIAGNOSTIC_PREFIX,
   REMOTE_REFUSAL_EXIT,

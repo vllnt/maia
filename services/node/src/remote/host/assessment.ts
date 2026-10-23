@@ -1,6 +1,6 @@
 import type { HostFacts } from "./facts.js";
 import { type InstallManifest, readInstallManifest } from "./manifest.js";
-import { isPlainAbsolutePath } from "./quote.js";
+import { isPlainAbsolutePath, unitNameFor } from "./quote.js";
 
 /** The Node's Unix-domain socket bound, as the profile locator enforces it. */
 const MAX_SOCKET_PATH_BYTES = 100;
@@ -48,6 +48,19 @@ const blocker = (
 
 const when = (failed: boolean, item: Blocker): readonly Blocker[] =>
   failed ? [item] : [];
+
+/**
+ * An `install.json` that exists but does not decode. Install, probe, rollback
+ * and uninstall all say this: a backup first, else a new root under a new
+ * profile, because the old unit holds its profile name until you remove the unit.
+ */
+export const unreadableManifest = (
+  root: string,
+): { readonly message: string; readonly remedy: string } => ({
+  message: `${root}/install.json does not decode; Maia will not guess what it installed.`,
+  remedy:
+    "Restore install.json from a backup you have checked. Otherwise install into another --root with another --profile, then stop and remove the old unit and root yourself.",
+});
 
 const kernelAtLeast = (kernel: string): boolean => {
   const match = /^(\d+)\.(\d+)/u.exec(kernel);
@@ -99,7 +112,7 @@ const landlockBlockers = (facts: HostFacts): readonly Blocker[] =>
         blocker(
           "kernel_too_old",
           `Hard containment needs Linux 6.12 or later for Landlock signal scoping; this host runs ${facts.kernel}.`,
-          "Upgrade the kernel to 6.12 or later.",
+          "Upgrade the kernel to 6.12 or later. Maia shows the leading version digits; run `uname -r` on the host for the full release.",
         ),
       ];
 
@@ -129,7 +142,7 @@ const cgroupBlockers = (facts: HostFacts): readonly Blocker[] => [
     delegationMissing(facts),
     blocker(
       "cgroup_delegation_unavailable",
-      `The user manager of ${facts.user} has no delegated cpu, memory and pids controllers.`,
+      "The user manager of the remote user has no delegated cpu, memory and pids controllers.",
       "An administrator delegates cpu, memory and pids to user managers (systemd user@.service Delegate=); Maia leaves it as it is.",
     ),
   ),
@@ -147,7 +160,7 @@ const systemdBlockers = (facts: HostFacts): readonly Blocker[] => [
     !SUPPORTED_SYSTEMD_STATES.has(facts.systemdUser),
     blocker(
       "systemd_user_unavailable",
-      `No systemd user manager answers for ${facts.user} (state: ${facts.systemdUser || "none"}).`,
+      `No systemd user manager answers for the remote user (state: ${facts.systemdUser || "none"}).`,
     ),
   ),
 ];
@@ -157,8 +170,8 @@ const sessionBlockers = (facts: HostFacts): readonly Blocker[] => [
     facts.linger !== "yes",
     blocker(
       "linger_disabled",
-      `Lingering is off for ${facts.user}, so the user service would stop with the last SSH session.`,
-      `An administrator runs: sudo loginctl enable-linger ${facts.user}`,
+      "Lingering is off for the remote user, so the user service would stop with the last SSH session.",
+      `An administrator runs: sudo loginctl enable-linger ${String(facts.uid)}`,
     ),
   ),
   ...when(
@@ -216,7 +229,7 @@ const unitBlockers = (
     facts.unit.file === "foreign",
     blocker(
       "unit_foreign",
-      `~/.config/systemd/user/${facts.unit.name} exists and Maia does not manage it.`,
+      `~/.config/systemd/user/${unitNameFor(profile)} exists and Maia does not manage it.`,
     ),
   ),
   ...when(
@@ -224,7 +237,7 @@ const unitBlockers = (
       facts.unit.workingDirectory !== `${facts.root}/profiles/${profile}`,
     blocker(
       "unit_foreign",
-      `~/.config/systemd/user/${facts.unit.name} serves another Maia root (${facts.unit.workingDirectory ?? "unknown"}); one profile name serves one root.`,
+      `~/.config/systemd/user/${unitNameFor(profile)} serves another Maia root (${facts.unit.workingDirectory ?? "unknown"}); one profile name serves one root.`,
       "Choose another --profile, or uninstall the other root's Node first.",
     ),
   ),
@@ -235,19 +248,17 @@ const manifestBlockers = (
   profile: string,
 ): readonly Blocker[] => {
   const manifest = currentManifest(facts);
+  const unreadable = unreadableManifest(facts.root);
   return [
     ...when(
       facts.rootState === "maia" && manifest === undefined,
-      blocker(
-        "manifest_invalid",
-        `${facts.root}/install.json does not decode; Maia will not guess what it installed.`,
-      ),
+      blocker("manifest_invalid", unreadable.message, unreadable.remedy),
     ),
     ...when(
       manifest !== undefined && manifest.profile !== profile,
       blocker(
         "profile_mismatch",
-        `${facts.root} holds profile ${manifest?.profile ?? ""}; one root serves one profile.`,
+        `${facts.root} holds another profile; one root serves one profile.`,
       ),
     ),
     ...unitBlockers(facts, profile),

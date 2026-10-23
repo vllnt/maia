@@ -214,8 +214,26 @@ pin fails with one ID from a fixed set that Maia words (a path shows only when
 it is a plain absolute path), and an invalid probe line gets one fixed sentence.
 Checked facts still appear in previews, output and job records: validated
 paths, protocol results and host facts that fit a shape Maia knows (the kernel
-shows as `major.minor[.patch]`, a distribution as a known name and version). A
-host fact that fits no such shape shows as `<not shown>`.
+shows as `major.minor[.patch]`, a distribution as a known name and version, the
+user as its numeric UID). A host fact that fits no such shape shows as
+`<not shown>`; for an unknown distribution or a kernel suffix Maia names
+`cat /etc/os-release` or `uname -r` to run on the host. `remote probe --json`,
+`remote install --json` and `remote rollback --json` print a summary of these
+facts, of the plan and of the Node's readiness (process ID and containment),
+never the raw probe values, the manifest text the probe read or a local path,
+and a removal or leftover from the host shows only as the plan named it or as
+a count. The guarantee covers text a remote host or `ssh` printed, and the
+bridge's greeting (see the SSH stdio bridge below). It does not cover the
+free-text fields of a registered Node's protocol results, which the protocol
+bounds by length alone: a blocker's `message` and `remedy`, an executor's
+`reason`, the host facts `arch`, `distro`, `home`, `kernel`, `linger`, `os`,
+`root` and `user`, the plan's `maiaVersion` and `path`, and a Node record's
+`error.message`, `maiaVersion` and `remaining` entries. A protocol error's
+`message` is protocol prose too, a bridge `failure` frame's included: it may
+carry words a host chose, and Maia treats it as prose, never as a command for
+the terminal. The Node that makes a result words them, human output replaces
+every terminal control in them, and every `--json` line escapes DEL, C1,
+separator and format controls.
 `maia --node <name> login` is the other exception: it runs the vendor sign-in
 on your terminal and shows that `ssh` session's own output. Every remote script
 travels base64 behind one fixed `sh -c` bootstrap, so no host, path or value
@@ -232,7 +250,7 @@ them.
   lingering; free disk; the tools the scripts use; and what the root and unit
   path already hold. A host that fails any check gets every reason at once
   and nothing is written. Maia changes no host setting: for lingering it
-  names the administrator's step, `sudo loginctl enable-linger <user>`.
+  names the administrator's step, `sudo loginctl enable-linger <uid>`.
 - **Plan** is deterministic for the same facts and artifacts. The release
   directory `versions/<version>-<sha12>/` is content-addressed and holds the
   bundle, the linux-x64 process host, the `@maiaos/agent` managed-worker
@@ -247,6 +265,15 @@ them.
   name: a unit whose `WorkingDirectory=` names another root stops the plan
   and every script), the bridge launcher
   `profiles/<profile>/bridge`, and `install.json` lists what Maia installed.
+  Maia reads `install.json` by content, so key order, whitespace on its one
+  line and added keys do not matter, and an older Maia's file keeps working.
+  A file that does not decode (not JSON, a missing field, an ID Maia did not
+  generate, or more than one line) stops install and probe with
+  `manifest_invalid`, and rollback and uninstall with `not_installed`, and all
+  four name one recovery: restore it from a backup you have checked, or
+  install into another `--root` with another `--profile` (the old unit keeps
+  its profile name and serves one root), then stop and remove the old unit and
+  root yourself.
   `--keep` (2 to 8, default 3) retains the newest releases, the active and
   previous ones always. A release a failed install listed but never placed
   is pruned with the next install, and a plan that would list more than 16
@@ -324,7 +351,10 @@ MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT` (the bridge launcher and
 `maia-node bridge --profile <profile>` with the unit's environment. It
 discovers the host's Node like any local client (descriptor, owner-checked
 credential, `node.status` identity proof), greets with a `ready` frame
-holding that status, and relays the Node API's own envelopes, one JSON object
+holding that status and a `version` that is `X.Y.Z` (`0.0.0` for a local
+build), `X.Y.Z-nightly.YYYYMMDD.N` or `X.Y.Z-canary.N`; any other version
+closes the bridge as an invalid frame, and an `unavailable` frame shows
+Maia's sentence for its `reason`, never its `message`. The bridge relays the Node API's own envelopes, one JSON object
 per line, over the loopback HTTP transport. The bearer stays on the host and
 nothing listens beyond the Node's loopback port. It admits 8 requests in
 flight and 1 MiB plus 64 KiB per frame; a malformed or oversized frame closes

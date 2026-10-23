@@ -6,6 +6,7 @@ import {
   currentManifest,
   type HostFacts,
   type InstallManifest,
+  MAIA_ROOT_ENTRIES,
   planRollback,
   releaseVersionOf,
   renderActivateScript,
@@ -13,6 +14,7 @@ import {
   type RootSpec,
   type ServiceDefinition,
   serviceLocation,
+  unreadableManifest,
 } from "../host/index.js";
 
 import { RemoteInstallError } from "./error.js";
@@ -44,8 +46,22 @@ type Installed = {
   readonly manifest: InstallManifest;
 };
 
-const notInstalled = (facts: HostFacts, message: string) =>
-  new RemoteInstallError({ code: "not_installed", facts, message });
+const notInstalled = (facts: HostFacts, message: string, remedy?: string) =>
+  new RemoteInstallError({
+    code: "not_installed",
+    facts,
+    message,
+    ...(remedy === undefined ? {} : { remedy }),
+  });
+
+/** An `install.json` Maia cannot read is not an absent install: it says how to recover. */
+const noReadableInstall = (facts: HostFacts) => {
+  if (facts.rootState !== "maia") {
+    return notInstalled(facts, `${facts.root} holds no readable Maia install.`);
+  }
+  const { message, remedy } = unreadableManifest(facts.root);
+  return notInstalled(facts, message, remedy);
+};
 
 const requireUsableRoot = (facts: HostFacts) => {
   const blockers = assessRoot(facts);
@@ -73,17 +89,13 @@ const probeInstalled = (input: {
     Effect.flatMap(requireUsableRoot),
     Effect.flatMap((facts) => {
       const manifest = currentManifest(facts);
-      if (manifest === undefined) {
-        return Effect.fail(
-          notInstalled(facts, `${facts.root} holds no readable Maia install.`),
-        );
-      }
+      if (manifest === undefined) return Effect.fail(noReadableInstall(facts));
       return manifest.profile === input.profile
         ? Effect.succeed({ facts, manifest })
         : Effect.fail(
             notInstalled(
               facts,
-              `${facts.root} holds profile ${manifest.profile}, not ${input.profile}.`,
+              `${facts.root} holds another profile than ${input.profile}.`,
             ),
           );
     }),
@@ -150,12 +162,46 @@ export const rollbackRemoteNode = (input: {
     };
   });
 
-const uninstallReport = (stdout: string): UninstallReport => ({
-  remaining: (keyValues(stdout).get("remaining") ?? "")
+const otherItems = (count: number): readonly string[] => {
+  if (count === 0) return [];
+  return [count === 1 ? "1 other item" : `${String(count)} other items`];
+};
+
+/** The count the script printed, or none when the host printed anything else. */
+const countOf = (text: string | undefined): number =>
+  text !== undefined && /^\d{1,6}$/u.test(text) ? Number(text) : 0;
+
+/**
+ * The removals the plan named, and what stays in the root: Maia's own entries
+ * by name, every other entry as one count, because the host chose those names.
+ */
+export const uninstallReport = (
+  stdout: string,
+  planned: ReadonlySet<string>,
+): UninstallReport => {
+  const values = keyValues(stdout);
+  const kept = (values.get("remaining") ?? "")
     .split(" ")
-    .filter((entry) => entry.length > 0),
-  removed: listedValues(stdout, "removed"),
-});
+    .filter((entry) => MAIA_ROOT_ENTRIES.includes(entry));
+  return {
+    remaining: [...kept, ...otherItems(countOf(values.get("other")))],
+    removed: listedValues(stdout, "removed", planned),
+  };
+};
+
+/** What the uninstall script may print as `removed=`: the unit, the profile, the root and the listed releases. */
+const plannedRemovals = (
+  facts: HostFacts,
+  manifest: InstallManifest,
+  location: ReturnType<typeof serviceLocation>,
+): ReadonlySet<string> =>
+  new Set([
+    location.unitPath,
+    location.workingDirectory,
+    facts.root,
+    ...manifest.releases.map((release) => `versions/${release.id}`),
+    ...manifest.releases.map((release) => `runtime/${release.runtime}`),
+  ]);
 
 /**
  * Stops and disables the unit and removes what the manifest lists, nothing
@@ -187,5 +233,8 @@ export const uninstallRemoteNode = (input: {
         }),
       ),
     );
-    return uninstallReport(result.stdout);
+    return uninstallReport(
+      result.stdout,
+      plannedRemovals(facts, manifest, location),
+    );
   });

@@ -27,6 +27,6 @@ void test("Project preview text omits the proof and blanks control bytes in the 
   assert.equal(isProjectMetadataResult({ command: "project.list" }), false);
   assert.equal(
     formatProjectMetadataResult(output),
-    "container_01\tproject_01\t1\tMaia [2J\t2026-08-21T00:02:00.000Z\n",
+    "container_01\tproject_01\t1\tMaia�[2J\t2026-08-21T00:02:00.000Z\n",
   );
 });

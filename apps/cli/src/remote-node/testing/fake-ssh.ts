@@ -10,7 +10,7 @@ import * as Stream from "effect/Stream";
 
 import { NODE_STATUS } from "../../testing/node-status.js";
 
-/** What a host does when `ssh` reaches it: greet as a Node, refuse, or stay silent. */
+/** What a host does when `ssh` reaches it: greet as a Node, report no Node, refuse, or stay silent. */
 export type FakeHost =
   | {
       readonly kind: "ready";
@@ -18,7 +18,12 @@ export type FakeHost =
       readonly version: string;
     }
   | { readonly kind: "refuse"; readonly stderr: readonly string[] | string }
-  | { readonly kind: "silent" };
+  | { readonly kind: "silent" }
+  | {
+      readonly kind: "unavailable";
+      readonly message: string;
+      readonly reason: "credential_unavailable" | "node_unavailable";
+    };
 
 export type SpawnedSsh = {
   readonly args: readonly string[];
@@ -31,20 +36,33 @@ export type SpawnedSsh = {
 
 const encoder = new TextEncoder();
 
+const frameLine = (frame: object): Uint8Array =>
+  encoder.encode(`${JSON.stringify(frame)}\n`);
+
 const greeting = (host: Extract<FakeHost, { kind: "ready" }>): Uint8Array =>
-  encoder.encode(
-    `${JSON.stringify({
-      protocol: "maia.node.stdio/v1",
-      status: host.status ?? NODE_STATUS,
-      type: "ready",
-      version: host.version,
-    })}\n`,
-  );
+  frameLine({
+    protocol: "maia.node.stdio/v1",
+    status: host.status ?? NODE_STATUS,
+    type: "ready",
+    version: host.version,
+  });
+
+const unavailableFrame = (
+  host: Extract<FakeHost, { kind: "unavailable" }>,
+): Uint8Array =>
+  frameLine({
+    message: host.message,
+    protocol: "maia.node.stdio/v1",
+    reason: host.reason,
+    type: "unavailable",
+  });
 
 /** A Node's bridge stays open after it greets; a refusal ends the output after ssh printed why. */
 const stdoutOf = (host: FakeHost) => {
   if (host.kind === "ready")
     return Stream.concat(Stream.make(greeting(host)), Stream.never);
+  if (host.kind === "unavailable")
+    return Stream.concat(Stream.make(unavailableFrame(host)), Stream.never);
   return host.kind === "silent"
     ? Stream.never
     : Stream.unwrap(Effect.yieldNow.pipe(Effect.as(Stream.empty)));

@@ -6,6 +6,8 @@ import {
   PRESENTATION_CATALOG_VERSION,
 } from "@maiaos/sdk";
 
+import { FORGED, leaksForged } from "../../testing/fixtures/index.js";
+
 import { formatPresentationResult, isPresentationResult } from "./format.js";
 
 void test("formats an empty directory honestly and rejects non-presentation tags", () => {
@@ -108,8 +110,8 @@ void test("formats authored Session IDs, state, revision and pagination without 
   );
 });
 
-void test("human labels cannot emit terminal control characters", () => {
-  const text = formatPresentationResult({
+const directoryNamed = (name: string) =>
+  formatPresentationResult({
     command: "presentation.workspace-directory.show",
     result: {
       authority: "operator-local",
@@ -124,7 +126,7 @@ void test("human labels cannot emit terminal control characters", () => {
           {
             createdAt: "2026-09-20T00:00:00.000Z",
             id: "container_one",
-            name: "one\u001B[2J\u009B\nsecond",
+            name,
             revision: "1",
             schemaVersion: "maia.container/v1",
             updatedAt: "2026-09-20T00:00:00.000Z",
@@ -150,7 +152,10 @@ void test("human labels cannot emit terminal control characters", () => {
       viewId: "view_one",
     },
   });
+void test("human labels cannot emit terminal control characters", () => {
+  const text = directoryNamed("one\u001B[2J\u009B\nsecond");
   assert.equal(text.includes("\u001B"), false);
   assert.equal(text.includes("\u009B"), false);
   assert.equal(text.includes("\nsecond"), false);
+  assert.equal(leaksForged(directoryNamed(FORGED)), false);
 });

@@ -1,25 +1,13 @@
 import type { SessionEventsListResult } from "@maiaos/sdk";
 
-import { formatRows } from "../../command-line/index.js";
+import { cell, formatRows } from "../../command-line/index.js";
 
 type Failure = { readonly code: string; readonly message: string };
 type SessionEvent = SessionEventsListResult["items"][number];
 
-const isTerminalControl = (character: string): boolean => {
-  const point = character.codePointAt(0) ?? 0;
-  return (
-    point <= 31 ||
-    (point >= 127 && point <= 159) ||
-    point === 8232 ||
-    point === 8233
-  );
-};
-
 /** A failure's code and message on one terminal-safe line. */
 export const formatFailureCell = (failure: Failure): string =>
-  `${failure.code}: ${Array.from(failure.message, (character) =>
-    isTerminalControl(character) ? "�" : character,
-  ).join("")}`;
+  cell(`${failure.code}: ${failure.message}`);
 
 /**
  * Why a Session or turn failed, or gave up on a turn whose outcome stays
@@ -40,7 +28,7 @@ const eventFailure = (event: SessionEvent): string => {
   )
     return "";
   const failure = "failure" in payload ? payload.failure : undefined;
-  return `\t${payload.reason}${failure === undefined ? "" : `\t${formatFailureCell(failure)}`}`;
+  return `\t${cell(payload.reason)}${failure === undefined ? "" : `\t${formatFailureCell(failure)}`}`;
 };
 
 /** A table of events; a failure event adds its reason and detail. */

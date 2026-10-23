@@ -18,11 +18,26 @@ export const PROFILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 export const UNIT_NAME_PATTERN =
   /^maia-node-[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.service$/u;
 
+export const unitNameFor = (profile: string): string =>
+  `maia-node-${profile}.service`;
+
 /** One path segment Maia creates or names on the host. */
 export const PATH_SEGMENT_PATTERN: RegExp = SEGMENT_PATTERN;
 
-/** A version or runtime directory name. */
-export const RELEASE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
+/**
+ * A Maia release version: the numbers of a local build (`0.0.0`) or of a
+ * stable release, `0.1.0-canary.2` or `0.1.0-nightly.20261023.1`, the forms
+ * `scripts/release/version.mjs` produces and nothing else.
+ */
+export const MAIA_VERSION_PATTERN =
+  /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-nightly\.\d{8}\.\d{1,6}|-canary\.\d{1,6})?$/u;
+
+/** A version directory, as `releaseIdFor` names it: the version, a dash, 12 hex digits. */
+export const RELEASE_ID_PATTERN =
+  /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-nightly\.\d{8}\.\d{1,6}|-canary\.\d{1,6})?-[a-f0-9]{12}$/u;
+
+/** A runtime directory, as `runtimeIdFor` names it. */
+export const RUNTIME_ID_PATTERN = /^node-[a-f0-9]{12}$/u;
 
 /** C0 (below 32), DEL (127) and C1 (128-159): controls a terminal may act on. */
 /** U+200E, U+200F, U+202A-U+202E and U+2066-U+2069. */

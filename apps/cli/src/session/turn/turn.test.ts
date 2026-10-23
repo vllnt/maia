@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import type { CliIo } from "../../index.js";
 import { makeCliNodeOperations } from "../../local-node/index.js";
 import { makeTestCli, runWithCliServices } from "../../testing/cli.js";
+import { INVISIBLE } from "../../testing/fixtures/index.js";
 import {
   absentNodeConnector,
   scriptedConnection,
@@ -219,5 +220,30 @@ void test("turn show prints a turn's tokens with its model calls, when counted",
   assert.equal(
     show(tokenUsage),
     "turn_a\tcompleted\t4\tsession_a\ntokens: input 240 (cached 40), output 10 (reasoning 2), total 250\n",
+  );
+});
+
+void test("turn show keeps the lines of its text and replaces invisible controls", () => {
+  const at = "2026-09-30T08:00:00.000Z";
+  assert.equal(
+    formatTurnShow({
+      command: "turn.show",
+      result: {
+        contentIncluded: true,
+        method: "turn.show",
+        turn: {
+          createdAt: at,
+          id: "turn_a",
+          input: { text: `a${INVISIBLE}b\tc\nd`, type: "text" },
+          revision: "1",
+          schemaVersion: 1,
+          sessionId: "session_a",
+          sessionRevision: "4",
+          state: "queued",
+          updatedAt: at,
+        },
+      },
+    }),
+    "turn_a\tqueued\t1\tsession_a\ninput:\na����b\tc\nd\n",
   );
 });

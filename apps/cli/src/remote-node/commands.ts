@@ -23,6 +23,7 @@ import {
   type CommandContext,
   type CommandEffect,
   confirmParameters,
+  jsonLine,
   missingArgument,
   type ParsedOptions,
   parseOptions,
@@ -206,7 +207,7 @@ const write = (
   text: string,
 ) => {
   context.io.stdout(
-    context.json ? `${JSON.stringify({ ok: true, result: output })}\n` : text,
+    context.json ? jsonLine({ ok: true, result: output }) : text,
   );
 };
 

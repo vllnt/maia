@@ -18,11 +18,20 @@ export const isTerminalControl = (character: string): boolean => {
   );
 };
 
-/** One table cell a terminal shows as text: a replacement mark stands in for each control character. */
-export const cell = (value: string): string =>
+const replaceControls = (value: string, kept: string): string =>
   Array.from(value, (character) =>
-    isTerminalControl(character) ? "�" : character,
+    !kept.includes(character) && isTerminalControl(character) ? "�" : character,
   ).join("");
+
+/**
+ * One cell or line a terminal shows as text: a replacement mark stands in for
+ * each control character, line breaks and tabs included, so text a host or a
+ * peer chose never starts a line or a cell of its own.
+ */
+export const cell = (value: string): string => replaceControls(value, "");
+
+/** Text with line breaks, such as a patch or a reply: it keeps its tabs and line breaks and swaps every other control for a replacement mark. */
+export const block = (value: string): string => replaceControls(value, "\t\n");
 
 /** One row: tab-separated cells. */
 export const tab = (values: readonly unknown[]): string => values.join("\t");

@@ -40,7 +40,7 @@ export const factsSummary = (facts: HostFacts): RemoteNodeHostFacts => {
     ...(facts.systemdVersion === undefined
       ? {}
       : { systemdVersion: facts.systemdVersion }),
-    user: text(facts.user, 64),
+    user: String(facts.uid),
   };
 };
 

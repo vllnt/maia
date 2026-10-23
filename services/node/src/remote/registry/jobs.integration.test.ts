@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,6 +15,7 @@ import {
   removeTestHome,
   type TestHome,
 } from "../testing/host.js";
+import { writeReleaseStage } from "../testing/release.js";
 
 import { executeRemoteNodeRequest } from "./application.js";
 import type { RemoteNodeRequest } from "./contract.js";
@@ -28,56 +28,8 @@ const LOCAL_KEYS = new Set([
   "root_state",
   "versions",
   "runtimes",
-  "unit_name",
   "unit_file",
 ]);
-
-const sha256 = (text: string) =>
-  createHash("sha256").update(text).digest("hex");
-
-/** A minimal linux-x64 stage: bundle, CLI, helper, manifest and the agent package. */
-const writeStage = async (directory: string): Promise<string> => {
-  const agent = join(directory, "node_modules/@maiaos/agent");
-  await mkdir(join(agent, "dist/managed-worker"), { recursive: true });
-  await writeFile(
-    join(agent, "package.json"),
-    JSON.stringify({
-      exports: Object.fromEntries([
-        ["./managed-worker", "./dist/managed-worker/main.js"],
-      ]),
-      name: "@maiaos/agent",
-      type: "module",
-    }),
-  );
-  await writeFile(join(agent, "README.md"), "agent\n");
-  await writeFile(join(agent, "dist/managed-worker/main.js"), "export {};\n");
-  const bundle = "console.log('bundle');\n";
-  const helper = "helper\n";
-  await writeFile(join(directory, "maia-node.mjs"), bundle);
-  await writeFile(join(directory, "maia.mjs"), "console.log('cli');\n");
-  await writeFile(join(directory, "maia-process-host-linux-x64"), helper);
-  const manifest = join(directory, "maia-node.release.json");
-  await writeFile(
-    manifest,
-    JSON.stringify({
-      application: {
-        name: "@maiaos/node",
-        path: "maia-node.mjs",
-        sha256: sha256(bundle),
-        version: "0.0.0",
-      },
-      artifacts: [
-        {
-          path: "maia-process-host-linux-x64",
-          role: "native-helper",
-          sha256: sha256(helper),
-        },
-      ],
-      schemaVersion: "maia.release-manifest/v1",
-    }),
-  );
-  return manifest;
-};
 
 let home: TestHome;
 let release: string;
@@ -85,7 +37,7 @@ beforeAll(async () => {
   home = await makeTestHome();
   const stage = join(home.home, "stage");
   await mkdir(stage);
-  release = await writeStage(stage);
+  release = await writeReleaseStage(stage);
 });
 afterAll(async () => {
   await removeTestHome(home);
@@ -133,6 +85,8 @@ const unchanged = (stdout: string) => stdout;
 const linuxHost = hostAnswering(unchanged);
 
 const SECRET = "sk-live-SECRET";
+/** A prerelease label that fits the old version pattern but no form Maia generates. */
+const LABEL = "SECRETLABEL";
 
 /** An edit that replaces the value a probe line prints. */
 const replacing = (key: string, value: string) => (stdout: string) =>
@@ -336,20 +290,24 @@ describe("remote install jobs", () => {
           store,
         });
         const services = { jobs, profile: "dev-test", store };
-        const previewWith = (key: string) =>
+        /** A root of its own: previews of one target share a probe, so one edit would answer them all. */
+        const previewWith = (
+          [name, change]: readonly [string, typeof unchanged],
+          index: number,
+        ) =>
           Effect.suspend(() => {
-            edit = replacing(key, SECRET);
+            edit = change;
             return executeRemoteNodeRequest(services, {
               method: "node.remote.install.preview",
               parameters: {
-                commandId: `command_fact_${key}`,
+                commandId: `command_fact_${name}`,
                 host: "local",
                 keep: 3,
-                name: `fact-${key}`,
+                name: `fact-${name}`,
                 nodeRuntime: runtime,
                 profile: "dev-test",
                 release,
-                root: "~/.maia",
+                root: `~/.maia-${String(index)}`,
                 waitMs: 4000,
               },
             });
@@ -359,20 +317,61 @@ describe("remote install jobs", () => {
           "arch",
           "kernel",
           "distro",
-          "user",
           "systemd_user",
           "linger",
           "cgroup_outside_sys",
           "missing_tools",
-          "unit_name",
+          "versions",
+          "runtimes",
         ];
-        const previews = yield* Effect.forEach(keys, previewWith);
+        const installed = (manifest: object) =>
+          replacing(
+            "root_state",
+            `maia\nmanifest=${JSON.stringify(manifest)}\nmanifest_lines=1`,
+          );
+        const labelled = `0.1.0-${LABEL}.1-0123456789ab`;
+        const manifest = {
+          active: "0.0.0-0123456789ab",
+          createdRoot: true,
+          profile: "dev-test",
+          releases: [
+            { id: "0.0.0-0123456789ab", runtime: "node-0123456789ab" },
+          ],
+          schema: "maia.remote-install/v1",
+          unit: "maia-node-dev-test.service",
+        };
+        const cases: readonly (readonly [string, typeof unchanged])[] = [
+          ...keys.map((key): readonly [string, typeof unchanged] => [
+            key,
+            replacing(key, SECRET),
+          ]),
+          ["manifest_release", installed({ ...manifest, active: SECRET })],
+          [
+            "manifest_label",
+            installed({
+              ...manifest,
+              active: labelled,
+              releases: [{ id: labelled, runtime: "node-0123456789ab" }],
+            }),
+          ],
+          ["manifest_extra", installed({ ...manifest, note: SECRET })],
+        ];
+        const previews = yield* Effect.forEach(cases, previewWith);
         const shown = JSON.stringify(previews);
         const stored = JSON.stringify(
           database.prepare("SELECT plan_json FROM remote_node_previews").all(),
         );
+        const answers = JSON.parse(shown) as readonly {
+          readonly blockers?: readonly { readonly code: string }[];
+        }[];
+        expect(
+          answers
+            .slice(-3)
+            .map((answer) => answer.blockers?.map((b) => b.code)),
+        ).toEqual([["manifest_invalid"], ["manifest_invalid"], undefined]);
         expect(shown).not.toContain(SECRET);
         expect(stored).not.toContain(SECRET);
+        expect(shown + stored).not.toContain(LABEL);
         expect(shown).toContain("<not shown>");
       }).pipe(Effect.scoped),
     60_000,

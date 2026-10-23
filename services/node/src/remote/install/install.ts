@@ -149,7 +149,7 @@ export const verifyRelease = (plan: InstallPlan, nonce: string) =>
         : Effect.fail(
             new RemoteInstallError({
               code: "step_failed",
-              message: `The installed ${mismatch[0] ?? ""} reports ${mismatch[1] ?? "no version"}, not ${expected}.`,
+              message: `The installed ${mismatch[0] ?? ""} does not report version ${expected}.`,
             }),
           );
     }),
@@ -182,7 +182,16 @@ export const activateRelease = (plan: InstallPlan, nonce: string) =>
 /** Removes the releases the plan drops and upload leftovers; returns what went. */
 export const pruneReleases = (plan: InstallPlan, nonce: string) =>
   runStep("Prune", renderPruneScript({ nonce, plan, root: plan.root })).pipe(
-    Effect.map((result) => listedValues(result.stdout, "removed")),
+    Effect.map((result) =>
+      listedValues(
+        result.stdout,
+        "removed",
+        new Set([
+          ...plan.prune.releases.map((id) => `versions/${id}`),
+          ...plan.prune.runtimes.map((id) => `runtime/${id}`),
+        ]),
+      ),
+    ),
   );
 
 /** How to recover from a release that runs but never became ready. */
