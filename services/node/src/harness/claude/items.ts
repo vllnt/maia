@@ -177,15 +177,84 @@ const usageItem = (result: ResultMessage): SessionItem => ({
   ...modelCalls(result),
 });
 
-const resultError = (result: ResultMessage): string | undefined => {
-  if (result.subtype === "success")
-    return result.is_error ? result.result : undefined;
-  const errors: unknown = Reflect.get(result, "errors");
-  const texts = Array.isArray(errors)
-    ? errors.filter((error): error is string => typeof error === "string")
-    : [];
-  return texts.length === 0 ? result.subtype : texts.join("\n");
-};
+const ACCOUNT_REFUSED =
+  "Claude refused the account: check its sign-in, plan and billing.";
+const INVALID_REQUEST = "Claude's API refused the request as invalid.";
+const OVERLOADED = "Claude's API is overloaded or unavailable.";
+const RATE_LIMITED = "Claude's API rate limit was reached.";
+const UNRECOGNISED = "Claude reported an error Maia does not recognise.";
+
+/**
+ * Claude's API error classes, by the SDK's name or the HTTP status, in
+ * Maia's words. Claude's own error text can echo a key, so no item keeps it.
+ */
+const API_ERRORS = new Map<unknown, string>([
+  [400, INVALID_REQUEST],
+  [401, ACCOUNT_REFUSED],
+  [402, ACCOUNT_REFUSED],
+  [403, ACCOUNT_REFUSED],
+  [404, INVALID_REQUEST],
+  [413, INVALID_REQUEST],
+  [429, RATE_LIMITED],
+  [500, OVERLOADED],
+  [502, OVERLOADED],
+  [503, OVERLOADED],
+  [504, OVERLOADED],
+  [529, OVERLOADED],
+  ["account_on_hold", ACCOUNT_REFUSED],
+  ["authentication_failed", ACCOUNT_REFUSED],
+  ["billing_error", ACCOUNT_REFUSED],
+  ["cloud_credential_error", ACCOUNT_REFUSED],
+  ["invalid_request", INVALID_REQUEST],
+  ["model_not_found", INVALID_REQUEST],
+  ["oauth_org_not_allowed", ACCOUNT_REFUSED],
+  ["overloaded", OVERLOADED],
+  ["rate_limit", RATE_LIMITED],
+  ["server_error", OVERLOADED],
+  ["verification_required", ACCOUNT_REFUSED],
+]);
+
+/** A result's error subtype in Maia's words. */
+const RESULT_ERRORS = new Map<unknown, string>([
+  ["error_during_execution", "Claude Code failed during the turn."],
+  ["error_max_budget_usd", "Claude reached the turn's budget."],
+  [
+    "error_max_structured_output_retries",
+    "Claude could not produce the required structured output.",
+  ],
+  ["error_max_turns", "Claude reached the turn's limit of model calls."],
+]);
+
+/** A retry count of at most three digits; `?` for any other value. */
+const retryCount = (value: unknown) =>
+  typeof value === "number" &&
+  Number.isInteger(value) &&
+  value >= 0 &&
+  value <= 999
+    ? String(value)
+    : "?";
+
+const retryError = (message: Extract<SDKMessage, { type: "system" }>) =>
+  `${
+    API_ERRORS.get(Reflect.get(message, "error")) ??
+    API_ERRORS.get(Reflect.get(message, "error_status")) ??
+    UNRECOGNISED
+  } Retry ${retryCount(Reflect.get(message, "attempt"))} of ${retryCount(Reflect.get(message, "max_retries"))}.`;
+
+/**
+ * The turn's error: the result's own HTTP status or subtype first, then the
+ * API error an answer of the turn stood in for.
+ */
+const resultError = (
+  result: ResultMessage,
+  apiError: unknown,
+): string | undefined =>
+  result.subtype === "success" && !result.is_error
+    ? undefined
+    : (API_ERRORS.get(Reflect.get(result, "api_error_status")) ??
+      RESULT_ERRORS.get(result.subtype) ??
+      API_ERRORS.get(apiError) ??
+      UNRECOGNISED);
 
 const extension = (
   itemType: string,
@@ -221,6 +290,8 @@ const ANSWER: SessionItem = { kind: "message", role: "assistant", text: "" };
  * frames. It drops a frame it cannot read: the stream never affects a turn.
  */
 export class ClaudeItemStream {
+  /** The SDK's class of the API error an answer of this turn stood in for. */
+  #apiError: unknown;
   #blocks = new Map<number, OpenBlock>();
   readonly #declined = new Set<string>();
   #errors = 0;
@@ -299,11 +370,7 @@ export class ClaudeItemStream {
   }
 
   #system(message: Extract<SDKMessage, { type: "system" }>): void {
-    if (message.subtype === "api_retry")
-      this.#error(
-        `Claude API ${message.error} error; retry ${String(message.attempt)} of ${String(message.max_retries)}.`,
-        true,
-      );
+    if (message.subtype === "api_retry") this.#error(retryError(message), true);
     if (message.subtype === "permission_denied")
       this.#declined.add(message.tool_use_id);
   }
@@ -314,7 +381,10 @@ export class ClaudeItemStream {
    * answer is no answer: the result reports it.
    */
   #assistant(message: AssistantMessage): void {
-    if (message.error !== undefined) return;
+    if (message.error !== undefined) {
+      this.#apiError = message.error;
+      return;
+    }
     message.message.content.forEach((block, index) => {
       if (block.type === "tool_use") {
         const item = toolItem(block.name, block.input);
@@ -448,10 +518,13 @@ export class ClaudeItemStream {
   }
 
   #result(result: ResultMessage): void {
-    const error = this.#interrupted ? undefined : resultError(result);
+    const error = this.#interrupted
+      ? undefined
+      : resultError(result, this.#apiError);
     if (error !== undefined) this.#error(error, false);
     this.#results += 1;
     this.#once(`claude.usage.${String(this.#results)}`, usageItem(result));
+    this.#apiError = undefined;
     this.#blocks = new Map();
     this.#declined.clear();
     this.#interrupted = false;

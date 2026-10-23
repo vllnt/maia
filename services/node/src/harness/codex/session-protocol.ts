@@ -76,19 +76,26 @@ const versionAtLeast = (version: string): boolean => {
   return patch >= minimumPatch;
 };
 
+/**
+ * Codex's version from its user agent, at most five digits a part: the
+ * version reaches failures and stored runs, so it never carries a long run
+ * of vendor digits.
+ */
+const VERSION = /^maia_node\/(\d{1,5}\.\d{1,5}\.\d{1,5})(?!\d)/u;
+
 export const requireSupportedCodexVersion = (
   result: unknown,
 ): Effect.Effect<string, NodeRuntimeError> => {
   const userAgent = decodeWith(initializeSchema)(result)?.userAgent;
-  const version = /^maia_node\/(\d+\.\d+\.\d+)/u.exec(userAgent ?? "")?.[1];
+  const version = VERSION.exec(userAgent ?? "")?.[1];
   if (version === undefined)
-    return Effect.fail(invalid("Codex did not report its version."));
+    return Effect.fail(invalid("Codex reported no version Maia can read."));
   return versionAtLeast(version)
     ? Effect.succeed(version)
     : Effect.fail(
         makeNodeRuntimeError(
           "configuration_invalid",
-          `Codex ${version} is older than the qualified app-server protocol.`,
+          `Codex is older than ${MINIMUM_CODEX_SESSION_VERSION.join(".")}, the oldest app-server protocol Maia qualified.`,
         ),
       );
 };
@@ -194,12 +201,21 @@ const statusFailureCode = (status: number): CodexFailureCode | undefined => {
   return status >= 500 ? "provider_unavailable" : undefined;
 };
 
+/** An HTTP status, never another number Codex sends in its place. */
+const realHttpStatus = (value: null | number | undefined) =>
+  typeof value === "number" &&
+  Number.isInteger(value) &&
+  value >= 100 &&
+  value <= 599
+    ? value
+    : undefined;
+
 /** `{ httpConnectionFailed: { httpStatusCode: 401 } }` and its kin. */
 const variantFailure = (info: unknown) => {
   const variants = decodeWith(httpStatusSchema)(info);
   const [name, detail] = Object.entries(variants ?? {})[0] ?? [];
   if (name === undefined || !connectionVariants.has(name)) return;
-  const status = detail?.httpStatusCode ?? undefined;
+  const status = realHttpStatus(detail?.httpStatusCode);
   return {
     code:
       (status === undefined ? undefined : statusFailureCode(status)) ??

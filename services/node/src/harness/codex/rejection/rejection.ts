@@ -59,16 +59,16 @@ const rejectionCause = (message: string) =>
     ? "sandbox_helper"
     : "unrecognised";
 
+/** What failed by cause class, and what to check for it, in Maia's words. */
 const rejectionFailure = (
   method: string,
   cause: ReturnType<typeof rejectionCause>,
 ): FailureDetail => ({
   code: codexRejectionCode(method),
-  message: `Codex rejected ${method}. ${
+  message:
     cause === "sandbox_helper"
-      ? "Its sandbox helper failed on this host. See the Node log."
-      : "Maia keeps no copy of Codex's message."
-  }`,
+      ? `Codex rejected ${method}. Its sandbox helper (bubblewrap) failed on this host: check that bwrap is installed and allowed to create user namespaces, and that Maia is up to date.`
+      : `Codex rejected ${method} for a reason Maia does not recognise, and Maia keeps no copy of Codex's message: run 'maia doctor' to check Codex's account, executable and worker.`,
 });
 
 /**

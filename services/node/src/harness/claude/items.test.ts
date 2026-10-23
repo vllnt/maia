@@ -130,7 +130,7 @@ const deltaText = (records: readonly SessionStreamRecord[], itemId: string) =>
 const SCENARIOS = ["declined", "failure", "interrupt", "message", "tools"];
 
 describe("Claude Agent SDK item adapter (synthetic fixtures)", () => {
-  it("shapes each fixture after the pinned Agent SDK without personal data", async () => {
+  it("records each fixture's provenance: synthetic, and the Agent SDK version it was written for", async () => {
     const recordings = await Promise.all(SCENARIOS.map(loadFixture));
     expect(recordings.map((recording) => recording.header)).toEqual(
       SCENARIOS.map((scenario) => ({
@@ -305,12 +305,12 @@ describe("Claude Agent SDK item adapter (synthetic fixtures)", () => {
     ).toEqual([
       {
         kind: "error",
-        message: "Claude API overloaded error; retry 1 of 10.",
+        message: "Claude's API is overloaded or unavailable. Retry 1 of 10.",
         retrying: true,
       },
       {
         kind: "error",
-        message: "API Error: 500 Internal server error",
+        message: "Claude's API is overloaded or unavailable.",
         retrying: false,
       },
     ]);
@@ -522,6 +522,123 @@ const resultWith = (entries: readonly (readonly [string, unknown])[]) =>
     ["type", "result"],
     ...entries,
   ]) as unknown as Extract<SDKMessage, { type: "result" }>;
+
+/** A synthetic credential with no label or known prefix in front of it. */
+const UNLABELLED_CREDENTIAL = "Qz7mP2xK9vL4nR8tW3yB6cJ1";
+
+const sdkMessage = (entries: readonly (readonly [string, unknown])[]) =>
+  Object.fromEntries(entries) as unknown as SDKMessage;
+
+/** An answer standing in for a rate-limit error, its text echoing the key. */
+const rateLimitedAnswer = sdkMessage([
+  ["error", "rate_limit"],
+  [
+    "message",
+    {
+      content: [{ text: `Invalid key ${UNLABELLED_CREDENTIAL}`, type: "text" }],
+    },
+  ],
+  ["type", "assistant"],
+  ["uuid", "assistant_1"],
+]);
+
+/**
+ * Claude errors whose vendor-written fields echo the credential or carry a
+ * count out of bounds.
+ */
+const ECHOING_ERRORS = [
+  sdkMessage([
+    ["attempt", 1],
+    ["error", `bad ${UNLABELLED_CREDENTIAL}`],
+    ["error_status", 529],
+    ["max_retries", 10],
+    ["subtype", "api_retry"],
+    ["type", "system"],
+  ]),
+  sdkMessage([
+    ["attempt", UNLABELLED_CREDENTIAL],
+    ["error", "rate_limit"],
+    ["max_retries", Number.MAX_SAFE_INTEGER],
+    ["subtype", "api_retry"],
+    ["type", "system"],
+  ]),
+  sdkMessage([
+    ["attempt", -1],
+    ["error", "rate_limit"],
+    ["max_retries", 1.5],
+    ["subtype", "api_retry"],
+    ["type", "system"],
+  ]),
+  rateLimitedAnswer,
+  resultWith([
+    ["api_error_status", 401],
+    ["is_error", true],
+    ["result", `Invalid API key ${UNLABELLED_CREDENTIAL}`],
+  ]),
+  rateLimitedAnswer,
+  resultWith([
+    ["errors", [`upstream said ${UNLABELLED_CREDENTIAL}`]],
+    ["subtype", "error_during_execution"],
+  ]),
+  resultWith([
+    ["api_error_status", UNLABELLED_CREDENTIAL],
+    ["subtype", `error_${UNLABELLED_CREDENTIAL}`],
+  ]),
+];
+
+describe("Claude error items", () => {
+  it("say in Maia's words what failed and keep no part of Claude's text", async () => {
+    const { durable, viewed } = await streamTurn((items) =>
+      Effect.sync(() => {
+        const stream = new ClaudeItemStream(items);
+        ECHOING_ERRORS.forEach((message) => {
+          stream.observe(message);
+        });
+        return "failed" as const;
+      }),
+    );
+    expect(
+      completedItems(viewed).flatMap((record) =>
+        record.item.kind === "error" ? [record.item] : [],
+      ),
+    ).toEqual([
+      {
+        kind: "error",
+        message: "Claude's API is overloaded or unavailable. Retry 1 of 10.",
+        retrying: true,
+      },
+      {
+        kind: "error",
+        message: "Claude's API rate limit was reached. Retry ? of ?.",
+        retrying: true,
+      },
+      {
+        kind: "error",
+        message: "Claude's API rate limit was reached. Retry ? of ?.",
+        retrying: true,
+      },
+      {
+        kind: "error",
+        message:
+          "Claude refused the account: check its sign-in, plan and billing.",
+        retrying: false,
+      },
+      {
+        kind: "error",
+        message: "Claude Code failed during the turn.",
+        retrying: false,
+      },
+      {
+        kind: "error",
+        message: "Claude reported an error Maia does not recognise.",
+        retrying: false,
+      },
+    ]);
+    expect(JSON.stringify([durable, viewed])).not.toContain(
+      UNLABELLED_CREDENTIAL,
+    );
+  });
+});
 
 const reportedUsage = Object.fromEntries([
   ["cache_read_input_tokens", 4],

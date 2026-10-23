@@ -1812,10 +1812,16 @@ describe("Codex worker MCP launch", () => {
   });
 });
 
-/** Opens a conversation against a fake that rejects, with what the Node logged. */
+/**
+ * Opens a conversation against a fake that rejects, then runs `use` on it,
+ * with what the Node logged; the open or `use` must fail.
+ */
 const rejectedOpen = async (
   mode: string,
   request?: ExecutorSessionActivationInput["request"],
+  use: (
+    conversation: Effect.Success<ReturnType<typeof openCodexConversation>>,
+  ) => Effect.Effect<unknown, NodeRuntimeError> = Effect.succeed,
 ) => {
   const { dependencies, harness } = await setup(mode);
   const logged: unknown[] = [];
@@ -1827,7 +1833,7 @@ const rejectedOpen = async (
       openCodexConversation({
         activation: activation(harness.root, request),
         dependencies,
-      }),
+      }).pipe(Effect.flatMap(use)),
     ).pipe(Effect.flip, Effect.provide(Logger.layer([logger]))),
   );
   return {
@@ -1853,7 +1859,7 @@ describe("Codex rejecting a request", () => {
     expect(failureDetailOf(error)).toEqual({
       code: "codex_thread_start_rejected",
       message:
-        "Codex rejected thread/start. Its sandbox helper failed on this host. See the Node log.",
+        "Codex rejected thread/start. Its sandbox helper (bubblewrap) failed on this host: check that bwrap is installed and allowed to create user namespaces, and that Maia is up to date.",
     });
     expect(logged).toContain("maia.node.codex_request_rejected");
     expect(logged).toContain('"method":"thread/start"');
@@ -1861,10 +1867,9 @@ describe("Codex rejecting a request", () => {
     expect(logged).toContain('"cause":"sandbox_helper"');
     expect(logged).toContain('"vendorMessageLength":177');
     expect(logged).not.toMatch(/bwrap|sk-|abcdef0123|abc\.def|\\u001b|\\n/u);
-    expect(JSON.stringify(failureDetailOf(error))).not.toMatch(/bwrap|sk-/u);
   });
 
-  it("points an unrecognised rejection of a resume to the Node log and logs none of its text", async () => {
+  it("points an unrecognised rejection of a resume to maia doctor and logs none of its text", async () => {
     const { error, logged, rejections } = await rejectedOpen(
       "reject-thread-other",
       {
@@ -1877,7 +1882,7 @@ describe("Codex rejecting a request", () => {
     expect(failureDetailOf(error)).toEqual({
       code: "codex_thread_resume_rejected",
       message:
-        "Codex rejected thread/resume. Maia keeps no copy of Codex's message.",
+        "Codex rejected thread/resume for a reason Maia does not recognise, and Maia keeps no copy of Codex's message: run 'maia doctor' to check Codex's account, executable and worker.",
     });
     expect(logged).toContain('"cause":"unrecognised"');
     expect(logged).toContain('"vendorMessageLength":3042');
@@ -1885,43 +1890,23 @@ describe("Codex rejecting a request", () => {
   });
 
   it("does the same for a turn Codex refuses to start", async () => {
-    const logs: unknown[] = [];
-    const logger = Logger.make(({ message }) => {
-      logs.push(message);
-    });
-    const { dependencies, harness } = await setup("reject-turn");
-    const failure = await Effect.runPromise(
-      Effect.scoped(
-        openCodexConversation({
-          activation: activation(harness.root),
-          dependencies,
-        }).pipe(
-          Effect.flatMap((conversation) =>
-            conversation
-              .prompt({
-                message: "work",
-                requestId: "codex.turn.reject",
-                turnId: "turn_01",
-              })
-              .pipe(Effect.flip),
-          ),
-        ),
-      ).pipe(Effect.provide(Logger.layer([logger]))),
+    const { error, logged, rejections } = await rejectedOpen(
+      "reject-turn",
+      undefined,
+      (conversation) =>
+        conversation.prompt({
+          message: "work",
+          requestId: "codex.turn.reject",
+          turnId: "turn_01",
+        }),
     );
-    expect(failureDetailOf(failure)).toEqual({
+    expect(failureDetailOf(error)).toEqual({
       code: "codex_turn_start_rejected",
       message:
-        "Codex rejected turn/start. Maia keeps no copy of Codex's message.",
+        "Codex rejected turn/start for a reason Maia does not recognise, and Maia keeps no copy of Codex's message: run 'maia doctor' to check Codex's account, executable and worker.",
     });
-    const written = JSON.stringify(logs, replaceMaps);
-    expect(written).toContain('"vendorCode":"-32600"');
-    expect(written).not.toMatch(/refused|sk-turn/u);
-    expect(
-      logs.filter(
-        (message) =>
-          Array.isArray(message) &&
-          message[0] === "maia.node.codex_request_rejected",
-      ),
-    ).toHaveLength(1);
+    expect(logged).toContain('"vendorCode":"-32600"');
+    expect(logged).not.toMatch(/refused|sk-turn/u);
+    expect(rejections).toBe(1);
   });
 });

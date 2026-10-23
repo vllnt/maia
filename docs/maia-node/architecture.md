@@ -736,6 +736,8 @@ re-exports it unchanged.
   becomes the user `message`, and each result adds a `usage` item (input
   counts cache reads and writes, as Codex does) and an `error` item unless
   Maia interrupted the turn; API retries are `error` items with `retrying`.
+  An `error` item names the API error class, HTTP status or result subtype in
+  a fixed sentence and never keeps Claude's text, which can echo a key.
   Claude may return its full thinking, so a thinking block becomes a
   `reasoning` item reading `Thinking…` with the text's length in its
   extension, live and durable; its text, signatures and redacted thinking

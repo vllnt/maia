@@ -542,9 +542,11 @@ fixes it, before it records anything.
 When Codex answers a request with a JSON-RPC error, such as `thread/start`
 (`bwrap: Failed to make / slave: Operation not permitted`), the failure code
 names the method (`codex_thread_start_rejected`, `codex_thread_resume_rejected`,
-`codex_turn_start_rejected`) and the sentence says the cause class where Maia
-recognises it (a bwrap or sandbox exec failure: the sandbox helper failed on
-this host) and otherwise that Maia keeps no copy of Codex's message. The Node
+`codex_turn_start_rejected`) and the sentence says the cause class and what
+to check: for a bwrap or sandbox exec failure, that bwrap is installed and
+may create user namespaces and that Maia is up to date
+([decision](../decisions.md#d-110)); for any other cause, which Maia does not
+recognise and keeps no copy of, `maia doctor`. The Node
 log gets `maia.node.codex_request_rejected` (a warning; debug level for the
 optional rate-limit read) with the method, the cause class, the code when it
 is in JSON-RPC's reserved range (`other` otherwise, `none` without one) and
