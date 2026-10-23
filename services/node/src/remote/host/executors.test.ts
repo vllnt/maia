@@ -1,9 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import {
   parseExecutorFacts,
@@ -93,9 +99,9 @@ describe("executor pins", () => {
     expect(plan.pathDirectories).toEqual(["/home/u/tools"]);
     const unsafe = planExecutors(
       factsFrom({
-        ["exe_claude"]: "discovered;bad;;;;;;not found",
+        ["exe_claude"]: "discovered;bad;;;;;;notFound",
         ["exe_codex"]:
-          "override;bad;/home/u/shared/codex;;;;;/home/u/shared is writable by its group or others, or not canonical",
+          "override;bad;/home/u/shared/codex;;;;;unsafeDirectory;/home/u/shared",
       }),
       runtime,
     );
@@ -104,8 +110,9 @@ describe("executor pins", () => {
       "unavailable",
     ]);
     expect(unsafe.executors[0]?.reason).toBe(
-      "/home/u/shared is writable by its group or others, or not canonical",
+      "/home/u/shared is writable by a shared group or others, or not canonical",
     );
+    expect(unsafe.executors[1]?.reason).toBe("not found");
     expect(unsafe.pathDirectories).toEqual([]);
   });
 
@@ -114,7 +121,7 @@ describe("executor pins", () => {
       factsFrom({
         ["exe_claude"]: `discovered;ok;/usr/bin/claude;/usr/bin/claude;${sha("c")};none;claude;`,
         ["exe_codex"]: `discovered;ok;${NVM}/bin/codex;${NVM}/bin/codex.js;${sha("a")};env:node;codex,node;`,
-        ["exenode_codex"]: `bad;${NVM}/bin/node;;;${NVM}/bin/node is writable by others or owned by another user`,
+        ["exenode_codex"]: `bad;${NVM}/bin/node;;;unsafeFile;${NVM}/bin/node`,
         ["system_names"]: "/usr/local/bin: /usr/bin:claude /bin:",
       }),
       runtime,
@@ -135,9 +142,10 @@ describe("executor pins", () => {
       runtime,
     );
     expect(plan.executors[0]).toMatchObject({
-      reason: "/home/u/my bin/codex has characters a unit cannot hold",
+      reason: "A path it needs has characters a unit cannot hold",
       state: "unavailable",
     });
+    expect(plan.executors[0]).not.toHaveProperty("path");
   });
 
   it("recovers the pinned directories from a unit PATH", () => {
@@ -168,7 +176,7 @@ describe("executor pins", () => {
     const refused = planExecutors(
       factsFrom({
         ["exe_claude"]:
-          "discovered;bad;/home/u/.local/bin/claude;;;;;/home/u/.local/bin is writable by a shared group or others, or not canonical",
+          "discovered;bad;/home/u/.local/bin/claude;;;;;unsafeDirectory;/home/u/.local/bin",
       }),
       runtime,
     );
@@ -181,6 +189,129 @@ describe("executor pins", () => {
       state: "unavailable",
     });
     expect(refused.pathDirectories).toEqual([]);
+  });
+});
+
+const SECRET = "sk-live-SECRET";
+const UNRECOGNIZED = "the probe reported a failure Maia does not recognize";
+const UNSAFE_NODE = `${NVM}/bin/node`;
+const NODE_SCRIPT = {
+  ["exe_codex"]: `discovered;ok;${NVM}/bin/codex;${NVM}/bin/codex.js;${sha("a")};env:node;codex,node;`,
+};
+const INTERPRETER_SCRIPT = {
+  ["exe_codex"]: `discovered;ok;/opt/c/codex;/opt/c/codex.js;${sha("a")};abs:/opt/py/python;codex;`,
+};
+
+const FAILURES = [
+  ["notAbsolute", "", "not an absolute path"],
+  ["notFound", "", "not found"],
+  ["tooManyLinks", "", "more than 8 symbolic links"],
+  [
+    "unsafeDirectory",
+    "/home/u/shared",
+    "/home/u/shared is writable by a shared group or others, or not canonical",
+  ],
+  [
+    "unsafeFile",
+    "/home/u/bin/claude",
+    "/home/u/bin/claude is writable by others or owned by another user",
+  ],
+  [
+    "notExecutable",
+    "/home/u/bin/claude",
+    "/home/u/bin/claude is not an executable file",
+  ],
+  [
+    "unreadableLink",
+    "/home/u/bin/claude",
+    "/home/u/bin/claude is an unreadable link",
+  ],
+  [
+    "unresolvableLink",
+    "/home/u/bin/target",
+    "/home/u/bin/target cannot be resolved",
+  ],
+] as const;
+
+describe("executor failures in the probe's words", () => {
+  it.each(FAILURES)("words %s locally", (id, at, reason) => {
+    const plan = planExecutors(
+      factsFrom({
+        ["exe_claude"]: `discovered;bad;/home/u/bin/claude;;;;;${id};${at}`,
+      }),
+      runtime,
+    );
+    expect(plan.executors[1]).toEqual({
+      executor: "claude-code",
+      path: "/home/u/bin/claude",
+      reason,
+      source: "discovered",
+      state: "unavailable",
+    });
+  });
+
+  it.each([
+    [
+      "a reason the probe did not take from the table",
+      { ["exe_claude"]: `discovered;bad;/home/u/bin/claude;;;;;${SECRET}` },
+      UNRECOGNIZED,
+    ],
+    [
+      "a failure ID with text after it",
+      { ["exe_claude"]: `discovered;bad;;;;;;notFound;${SECRET}` },
+      "not found",
+    ],
+    [
+      "an offending path that is not a path",
+      {
+        ["exe_claude"]: `discovered;bad;/home/u/bin/claude;;;;;unsafeDirectory;${SECRET}`,
+      },
+      "A path it needs is writable by a shared group or others, or not canonical",
+    ],
+    [
+      "an offending path with a separator inside",
+      {
+        ["exe_claude"]: `discovered;bad;/home/u/bin/claude;;;;;unsafeDirectory;/home/u;${SECRET}`,
+      },
+      "A path it needs is writable by a shared group or others, or not canonical",
+    ],
+    [
+      "a binary path that is not a path",
+      { ["exe_claude"]: `discovered;bad;${SECRET};;;;;notFound` },
+      "not found",
+    ],
+    [
+      "an accepted binary whose paths are not paths",
+      {
+        ["exe_claude"]: `discovered;ok;${SECRET};${SECRET};${sha("c")};none;claude;`,
+      },
+      "A path it needs has characters a unit cannot hold",
+    ],
+    [
+      "a node interpreter that failed with free text",
+      { ...NODE_SCRIPT, ["exenode_codex"]: `bad;${UNSAFE_NODE};;;${SECRET}` },
+      `its node interpreter is unsafe: ${UNRECOGNIZED}`,
+    ],
+    [
+      "a node interpreter accepted with paths that are not paths",
+      {
+        ...NODE_SCRIPT,
+        ["exenode_codex"]: `ok;${SECRET};${SECRET};${sha("b")};`,
+      },
+      "its node interpreter is unsafe: A path it needs has characters a unit cannot hold",
+    ],
+    [
+      "a shebang interpreter that failed with free text",
+      {
+        ...INTERPRETER_SCRIPT,
+        ["exeint_codex"]: `bad;/opt/py/python;;;${SECRET}`,
+      },
+      `its interpreter /opt/py/python is unsafe: ${UNRECOGNIZED}`,
+    ],
+  ])("keeps %s out of the plan", (_label, lines, reason) => {
+    const plan = planExecutors(factsFrom(lines), runtime);
+    expect(JSON.stringify(plan)).not.toContain(SECRET);
+    expect(plan.executors.map((executor) => executor.reason)).toContain(reason);
   });
 });
 
@@ -222,5 +353,65 @@ describe("the probe's w_ok", () => {
     expect(check(0o777, "own")).not.toBe(0);
     expect(check(0o757, "own")).not.toBe(0);
     rmSync(root, { force: true, recursive: true });
+  });
+});
+
+/** The `key=value` lines the probe functions print for `calls`. */
+const probeLines = (calls: string): ReadonlyMap<string, string> => {
+  const { stdout } = runShell(
+    ['p() { printf "%s=%s\\n" "$1" "$2"; }', probeFunctions(), calls].join(
+      "\n",
+    ),
+  );
+  return new Map(
+    stdout
+      .split("\n")
+      .filter((line) => line.includes("="))
+      .map((line) => [
+        line.slice(0, line.indexOf("=")),
+        line.slice(line.indexOf("=") + 1),
+      ]),
+  );
+};
+
+describe("the probe's failure lines", () => {
+  const directory = mkdtempSync(join("/tmp", "maia-probe-exe-"));
+  afterAll(() => {
+    rmSync(directory, { force: true, recursive: true });
+  });
+
+  it("print a closed ID and the offending path, never prose", () => {
+    const missing = join(directory, "missing");
+    const plain = join(directory, "claude");
+    writeFileSync(plain, "#!/bin/sh\n", { mode: 0o600 });
+    const lines = probeLines(
+      [
+        `probe_exe claude '${missing}'`,
+        `probe_exe codex '${plain}'`,
+        "pin_line exeint_codex relative/bin",
+      ].join("\n"),
+    );
+    expect(lines.get("exe_claude")).toBe(
+      `override;bad;${missing};;;;;notFound`,
+    );
+    expect(lines.get("exe_codex")).toBe(
+      `override;bad;${plain};;;;;notExecutable;${plain}`,
+    );
+    expect(lines.get("exeint_codex")).toBe("bad;relative/bin;;;notAbsolute;");
+    const plan = planExecutors(parseExecutorFacts(lines), runtime);
+    expect(plan.executors.map((executor) => executor.reason)).toEqual([
+      `${plain} is not an executable file`,
+      "not found",
+    ]);
+  });
+
+  it("use only the IDs the parser words", () => {
+    const script = renderExecutorProbeLines({}).join("\n");
+    const printed = new Set([
+      "notFound",
+      ...[...script.matchAll(/why=(\w+)/gu)].map((match) => match[1]),
+    ]);
+    expect([...printed].sort()).toEqual(FAILURES.map(([id]) => id).sort());
+    expect(script).not.toMatch(/why="[^"]/u);
   });
 });

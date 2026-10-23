@@ -1,6 +1,10 @@
 import { Option, Schema } from "effect";
 
-import { PROFILE_PATTERN, RELEASE_ID_PATTERN } from "./quote.js";
+import {
+  PROFILE_PATTERN,
+  RELEASE_ID_PATTERN,
+  UNIT_NAME_PATTERN,
+} from "./quote.js";
 
 export const MANIFEST_SCHEMA = "maia.remote-install/v1";
 export const MAX_MANIFEST_RELEASES = 16;
@@ -28,9 +32,7 @@ export const installManifestSchema = Schema.Struct({
     Schema.isMaxLength(MAX_MANIFEST_RELEASES),
   ),
   schema: Schema.Literal(MANIFEST_SCHEMA),
-  unit: Schema.String.check(
-    Schema.isPattern(/^maia-node-[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.service$/u),
-  ),
+  unit: Schema.String.check(Schema.isPattern(UNIT_NAME_PATTERN)),
 });
 
 export type InstallManifest = typeof installManifestSchema.Type;

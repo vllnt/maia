@@ -3923,11 +3923,21 @@ PATH` until a person installed one by hand. Shipping it in the release
   a shell's own error or a forged line can select a fixed sentence and never
   add text. A readiness failure names the `journalctl` command the operator
   runs and shows no log line: the Node's journal can carry a credential its
-  scrubbing misses. Structured, validated facts stay in previews, output and
-  job records: paths, host facts and the protocol results the bridge returns.
-  The interactive sign-in shows its own `ssh -t` session. The probe's
-  free-text executor reasons and its invalid-key error still carry remote
-  text; a follow-up closes them. The local Node
+  scrubbing misses. Checked facts stay in previews, output and job records:
+  validated paths, the protocol results the bridge returns and host facts that
+  fit a shape Maia knows. A host fact is a name from a closed set (OS,
+  architecture, systemd state, linger, probed tools), the leading version
+  digits (kernel), a known distribution name with its numeric version, or a
+  value that passes its own validator (user name, unit name, profile name,
+  path). A fact that fits no shape shows as `<not shown>` (an unknown
+  distribution reads as unknown) and reaches no blocker, preview, stored plan
+  or job record. A user or profile name that fits its validator shows as
+  printed: Maia cannot tell it from a secret of the same shape. The interactive
+  sign-in shows its own `ssh -t` session. The probe follows
+  the same rule: it names an executor failure by one ID from a closed set,
+  Maia words it, and an offending path appears only when it is a plain
+  absolute path; an invalid probe line gets one fixed sentence that names no
+  key. The local Node
   carries no host credential, and each remote Node's credential stays on its
   host. The owner approved an interim `--host` and `fleet status` design on
   2026-10-23; this entry narrows it to the registry and transport that exist.

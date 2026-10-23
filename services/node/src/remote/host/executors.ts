@@ -51,9 +51,44 @@ export type Shebang =
   | { readonly kind: "none" }
   | { readonly kind: "other" };
 
-type Checked<TValue> =
-  | { readonly error: string; readonly ok: false; readonly path?: string }
-  | ({ readonly ok: true } & TValue);
+/**
+ * Why a probed file failed, as the closed IDs the probe prints. Maia words
+ * each locally; `{path}` is the offending path when it validates. Nothing
+ * else the probe prints reaches a reason.
+ */
+const FAILURES = {
+  notAbsolute: "not an absolute path",
+  notExecutable: "{path} is not an executable file",
+  notFound: "not found",
+  notProbed: "not probed",
+  tooManyLinks: "more than 8 symbolic links",
+  unplain: "{path} has characters a unit cannot hold",
+  unreadableLink: "{path} is an unreadable link",
+  unrecognized: "the probe reported a failure Maia does not recognize",
+  unresolvableLink: "{path} cannot be resolved",
+  unsafeDirectory:
+    "{path} is writable by a shared group or others, or not canonical",
+  unsafeFile: "{path} is writable by others or owned by another user",
+} as const;
+
+type FailureId = keyof typeof FAILURES;
+
+type Failure = { readonly at?: string; readonly id: FailureId };
+
+const failureText = ({ at, id }: Failure): string =>
+  FAILURES[id].replace("{path}", () => at ?? "A path it needs");
+
+const failureIdOf = (text: string): FailureId =>
+  Object.keys(FAILURES).find((id): id is FailureId => id === text) ??
+  "unrecognized";
+
+type Refused = {
+  readonly cause: Failure;
+  readonly ok: false;
+  readonly path?: string;
+};
+
+type Checked<TValue> = Refused | ({ readonly ok: true } & TValue);
 
 /** What the probe reported for one executor, before the plan judges it. */
 export type ExecutableFacts = {
@@ -100,20 +135,20 @@ const PROBE_FUNCTIONS = [
   'safe_dir() { [ "$(readlink -f -- "$1" 2>/dev/null)" = "$1" ] || return 1; sd=$1; while :; do w_ok "$sd" || return 1; [ "$sd" = / ] && return 0; sd=$(dirname -- "$sd"); done; }',
   [
     "pin_file() {",
-    '  pf=$1; n=0; why=""; real=""; sha=""',
-    '  case $pf in /*) ;; *) why="not an absolute path"; return 1;; esac',
+    '  pf=$1; n=0; why=""; at=""; real=""; sha=""',
+    "  case $pf in /*) ;; *) why=notAbsolute; return 1;; esac",
     '  while [ -L "$pf" ]; do',
-    '    n=$((n + 1)); [ "$n" -le 8 ] || { why="more than 8 symbolic links"; return 1; }',
+    '    n=$((n + 1)); [ "$n" -le 8 ] || { why=tooManyLinks; return 1; }',
     '    pd=$(dirname -- "$pf")',
-    '    safe_dir "$pd" || { why="$pd is writable by a shared group or others, or not canonical"; return 1; }',
-    '    t=$(readlink -- "$pf") || { why="$pf is an unreadable link"; return 1; }',
+    '    safe_dir "$pd" || { why=unsafeDirectory; at=$pd; return 1; }',
+    '    t=$(readlink -- "$pf") || { why=unreadableLink; at=$pf; return 1; }',
     '    case $t in /*) ;; *) t="$pd/$t";; esac',
-    '    pf=$(realpath -s -m -- "$t" 2>/dev/null) || { why="$t cannot be resolved"; return 1; }',
+    '    pf=$(realpath -s -m -- "$t" 2>/dev/null) || { why=unresolvableLink; at=$t; return 1; }',
     "  done",
-    '  [ -f "$pf" ] && [ -x "$pf" ] || { why="$pf is not an executable file"; return 1; }',
+    '  [ -f "$pf" ] && [ -x "$pf" ] || { why=notExecutable; at=$pf; return 1; }',
     '  pd=$(dirname -- "$pf")',
-    '  safe_dir "$pd" || { why="$pd is writable by a shared group or others, or not canonical"; return 1; }',
-    '  w_ok "$pf" || { why="$pf is writable by others or owned by another user"; return 1; }',
+    '  safe_dir "$pd" || { why=unsafeDirectory; at=$pd; return 1; }',
+    '  w_ok "$pf" || { why=unsafeFile; at=$pf; return 1; }',
     '  real=$pf; sha=$(sha256sum -- "$pf" | cut -d " " -f 1)',
     "}",
   ].join("\n"),
@@ -131,7 +166,7 @@ const PROBE_FUNCTIONS = [
   'names_in() { nl=""; for nn in codex claude node; do [ -f "$1/$nn" ] && [ -x "$1/$nn" ] && nl="$nl,$nn"; done; echo "${nl#,}"; }',
   [
     "pin_line() {",
-    '  if pin_file "$2"; then p "$1" "ok;$2;$real;$sha;"; else p "$1" "bad;$2;;;$why"; fi',
+    '  if pin_file "$2"; then p "$1" "ok;$2;$real;$sha;"; else p "$1" "bad;$2;;;$why;$at"; fi',
     "}",
   ].join("\n"),
   [
@@ -147,8 +182,8 @@ const PROBE_FUNCTIONS = [
     "      done",
     "    fi",
     "  fi",
-    '  if [ -z "$found" ] || [ ! -e "$found" ]; then p "exe_$key" "$source;bad;$found;;;;;not found"; return; fi',
-    '  if ! pin_file "$found"; then p "exe_$key" "$source;bad;$found;;;;;$why"; return; fi',
+    '  if [ -z "$found" ] || [ ! -e "$found" ]; then p "exe_$key" "$source;bad;$found;;;;;notFound"; return; fi',
+    '  if ! pin_file "$found"; then p "exe_$key" "$source;bad;$found;;;;;$why;$at"; return; fi',
     '  fd=$(dirname -- "$found"); sb=$(shebang "$real")',
     '  p "exe_$key" "$source;ok;$found;$real;$sha;$sb;$(names_in "$fd");"',
     '  [ -f "$fd/node" ] && [ -x "$fd/node" ] && pin_line "exenode_$key" "$fd/node"',
@@ -205,20 +240,27 @@ const parseShebang = (text: string): Shebang => {
   return text === "none" ? { kind: "none" } : { kind: "other" };
 };
 
+const plainPath = (path: string): { readonly path?: string } =>
+  isPlainAbsolutePath(path) ? { path } : {};
+
+/** A failure from the probe's ID and paths; a path that is not plain leaves no trace. */
+const failed = (id: FailureId, at: string, path: string): Refused => ({
+  cause: { id, ...(isPlainAbsolutePath(at) ? { at } : {}) },
+  ok: false,
+  ...plainPath(path),
+});
+
 const parsePinned = (
   line: string | undefined,
 ): Checked<ProbedFile> | undefined => {
   if (line === undefined) return undefined;
-  const [state = "", path = "", real = "", sha = "", ...rest] = line.split(";");
+  const [state = "", path = "", real = "", sha = "", id = "", ...at] =
+    line.split(";");
   const file = plainFile(path, real, sha);
   if (state === "ok" && file !== undefined) return { ok: true, ...file };
-  return {
-    error: reason(
-      rest.join(";") || `${path} has characters a unit cannot hold`,
-    ),
-    ok: false,
-    ...(path === "" ? {} : { path }),
-  };
+  return state === "ok"
+    ? failed("unplain", path, path)
+    : failed(failureIdOf(id), at.join(";"), path);
 };
 
 const NAMES = new Set(["claude", "codex", "node"]);
@@ -227,16 +269,13 @@ const binaryFailure = (
   line: string | undefined,
   path: string,
   rest: readonly string[],
-): ExecutableFacts["binary"] => ({
-  error: reason(
-    rest.join(";") ||
-      (line === undefined
-        ? "not probed"
-        : `${path} has characters a unit cannot hold`),
-  ),
-  ok: false,
-  ...(path === "" ? {} : { path }),
-});
+): ExecutableFacts["binary"] => {
+  const [id = "", ...at] = rest;
+  if (line === undefined) return failed("notProbed", "", path);
+  return line.split(";")[1] === "ok"
+    ? failed("unplain", path, path)
+    : failed(failureIdOf(id), at.join(";"), path);
+};
 
 const parseBinary = (
   line: string | undefined,
@@ -380,7 +419,7 @@ const nodeInterpreter = (
   const node = owner?.node;
   if (node?.ok === true) return { path: node.path, sha256: node.sha256 };
   return node?.ok === false
-    ? `its node interpreter is unsafe: ${node.error}`
+    ? `its node interpreter is unsafe: ${failureText(node.cause)}`
     : "Maia found no node interpreter to pin for it";
 };
 
@@ -396,13 +435,17 @@ const interpreterFor = (
   const interpreter = candidate.facts.interpreter;
   if (interpreter?.ok === true)
     return { path: interpreter.path, sha256: interpreter.sha256 };
-  return `its interpreter ${binary.shebang.path} is unsafe: ${interpreter?.ok === false ? interpreter.error : "not checked"}`;
+  return `its interpreter ${binary.shebang.path} is unsafe: ${interpreter?.ok === false ? failureText(interpreter.cause) : "not checked"}`;
 };
 
 const pin = (candidate: Candidate, context: PinContext): PinnedExecutor => {
   const binary = candidate.facts.binary;
   if (!binary?.ok)
-    return unavailable(candidate, binary?.error ?? "not probed", binary?.path);
+    return unavailable(
+      candidate,
+      failureText(binary?.cause ?? { id: "notProbed" }),
+      binary?.path,
+    );
   const first = firstWith(context, candidate.command);
   if (first !== directoryOf(binary.path))
     return unavailable(

@@ -109,23 +109,38 @@ const linuxProbe = (local: string): string => {
     .join("\n");
 };
 
-/** The local shell as a host, its probe answering as the recorded Linux host. */
-const linuxHost = Layer.effect(
-  RemoteCommand,
-  Effect.gen(function* () {
-    const local = yield* RemoteCommand;
-    return RemoteCommand.of({
-      ...local,
-      run: (script, options) =>
-        script.includes("p probe maia.remote-probe/v1")
-          ? Effect.map(local.run(script, options), (result) => ({
-              ...result,
-              stdout: linuxProbe(result.stdout),
-            }))
-          : local.run(script, options),
-    });
-  }),
-);
+/** The local shell as a host, its probe answering as the recorded Linux host, then `edit`. */
+const hostAnswering = (edit: (stdout: string) => string) =>
+  Layer.effect(
+    RemoteCommand,
+    Effect.gen(function* () {
+      const local = yield* RemoteCommand;
+      return RemoteCommand.of({
+        ...local,
+        run: (script, options) =>
+          script.includes("p probe maia.remote-probe/v1")
+            ? Effect.map(local.run(script, options), (result) => ({
+                ...result,
+                stdout: edit(linuxProbe(result.stdout)),
+              }))
+            : local.run(script, options),
+      });
+    }),
+  );
+
+const unchanged = (stdout: string) => stdout;
+
+const linuxHost = hostAnswering(unchanged);
+
+const SECRET = "sk-live-SECRET";
+
+/** An edit that replaces the value a probe line prints. */
+const replacing = (key: string, value: string) => (stdout: string) =>
+  stdout.replace(new RegExp(`^${key}=.*$`, "mu"), `${key}=${value}`);
+
+/** An edit that adds probe lines before the answer ends. */
+const printing = (lines: string) => (stdout: string) =>
+  stdout.replace("end=1\n", `${lines}\nend=1\n`);
 
 const codeOf = (effect: Effect.Effect<unknown, { readonly code: string }>) =>
   Effect.flip(effect).pipe(
@@ -213,6 +228,152 @@ describe("remote install jobs", () => {
           ),
         ).toBe("storage_conflict");
         expect(hostCalls).toHaveLength(2);
+      }).pipe(Effect.scoped),
+    60_000,
+  );
+
+  it.live(
+    "show and store no text a probe prints that Maia did not word",
+    () =>
+      Effect.gen(function* () {
+        let edit = printing(
+          `exe_claude=discovered;bad;/home/u/bin/claude;;;;;${SECRET}`,
+        );
+        const runtime = join(home.home, "runtime-probe-text");
+        yield* Effect.promise(() => writeFile(runtime, "runtime C\n"));
+        const database = openPortLeaseDatabase();
+        const store = makeRemoteNodeStore({
+          database,
+          semaphore: yield* Semaphore.make(1),
+        });
+        const jobs = yield* makeRemoteNodeJobs({
+          hostLayer: () =>
+            hostAnswering((stdout) => edit(stdout)).pipe(
+              Layer.provide(localRemoteCommand(home.environment)),
+            ),
+          platform: platformLayer,
+          store,
+        });
+        const services = { jobs, profile: "dev-test", store };
+        const parameters = {
+          commandId: "command_probe_text",
+          host: "local",
+          keep: 3,
+          name: "probe-text",
+          nodeRuntime: runtime,
+          profile: "dev-test",
+          release,
+          root: "~/.maia",
+          waitMs: 4000,
+        };
+        const preview = yield* executeRemoteNodeRequest(services, {
+          method: "node.remote.install.preview",
+          parameters,
+        });
+        if (
+          preview.method !== "node.remote.install.preview" ||
+          preview.state !== "ready"
+        )
+          return yield* Effect.die(new Error(JSON.stringify(preview)));
+        const word = "the probe reported a failure Maia does not recognize";
+        expect(JSON.stringify(preview)).toContain(word);
+        expect(JSON.stringify(preview)).not.toContain(SECRET);
+        const plans = JSON.stringify(
+          database.prepare("SELECT plan_json FROM remote_node_previews").all(),
+        );
+        expect(plans).toContain(word);
+        expect(plans).not.toContain(SECRET);
+        edit = printing(`${SECRET}=a\n${SECRET}=b`);
+        const settled = yield* executeRemoteNodeRequest(services, {
+          method: "node.remote.install.confirm",
+          parameters: {
+            ...parameters,
+            inputDigest: preview.inputDigest,
+            planDigest: preview.planDigest,
+            proof: preview.proof,
+          },
+        }).pipe(
+          Effect.repeat({
+            schedule: Schedule.spaced(Duration.millis(100)),
+            until: (result) =>
+              "node" in result && result.node.state !== "installing",
+          }),
+        );
+        expect("node" in settled && settled.node).toMatchObject({
+          error: { code: "probe_failed" },
+          state: "install_failed",
+        });
+        const records = JSON.stringify([
+          settled,
+          database.prepare("SELECT * FROM remote_nodes").all(),
+        ]);
+        expect(records).toContain(
+          "The probe printed a repeated or invalid value.",
+        );
+        expect(records).not.toContain(SECRET);
+      }).pipe(Effect.scoped),
+    60_000,
+  );
+
+  it.live(
+    "show and store no host fact that fits no known shape",
+    () =>
+      Effect.gen(function* () {
+        let edit = unchanged;
+        const runtime = join(home.home, "runtime-probe-facts");
+        yield* Effect.promise(() => writeFile(runtime, "runtime D\n"));
+        const database = openPortLeaseDatabase();
+        const store = makeRemoteNodeStore({
+          database,
+          semaphore: yield* Semaphore.make(1),
+        });
+        const jobs = yield* makeRemoteNodeJobs({
+          hostLayer: () =>
+            hostAnswering((stdout) => edit(stdout)).pipe(
+              Layer.provide(localRemoteCommand(home.environment)),
+            ),
+          platform: platformLayer,
+          store,
+        });
+        const services = { jobs, profile: "dev-test", store };
+        const previewWith = (key: string) =>
+          Effect.suspend(() => {
+            edit = replacing(key, SECRET);
+            return executeRemoteNodeRequest(services, {
+              method: "node.remote.install.preview",
+              parameters: {
+                commandId: `command_fact_${key}`,
+                host: "local",
+                keep: 3,
+                name: `fact-${key}`,
+                nodeRuntime: runtime,
+                profile: "dev-test",
+                release,
+                root: "~/.maia",
+                waitMs: 4000,
+              },
+            });
+          });
+        const keys = [
+          "os",
+          "arch",
+          "kernel",
+          "distro",
+          "user",
+          "systemd_user",
+          "linger",
+          "cgroup_outside_sys",
+          "missing_tools",
+          "unit_name",
+        ];
+        const previews = yield* Effect.forEach(keys, previewWith);
+        const shown = JSON.stringify(previews);
+        const stored = JSON.stringify(
+          database.prepare("SELECT plan_json FROM remote_node_previews").all(),
+        );
+        expect(shown).not.toContain(SECRET);
+        expect(stored).not.toContain(SECRET);
+        expect(shown).toContain("<not shown>");
       }).pipe(Effect.scoped),
     60_000,
   );

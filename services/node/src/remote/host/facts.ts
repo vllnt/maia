@@ -6,10 +6,25 @@ import {
 } from "./executors.js";
 import {
   hasControlCharacter,
+  isPlainAbsolutePath,
   PATH_SEGMENT_PATTERN,
   RELEASE_ID_PATTERN,
   shellQuote,
 } from "./quote.js";
+import {
+  architecture,
+  distribution,
+  kernelRelease,
+  lingerState,
+  missingTools,
+  optionalPath,
+  osName,
+  plainPath,
+  PROBE_TOOLS,
+  systemdState,
+  unitName,
+  userName,
+} from "./shapes.js";
 
 /** The first line of every install file Maia writes outside its root. */
 export const MANAGED_HEADER = "# Managed by Maia (maia.remote-install/v1)";
@@ -142,7 +157,7 @@ const SERVICE_LINES = [
   `p systemd_version "$(systemctl --version 2>/dev/null | sed -n '1s/^systemd \\([0-9][0-9]*\\).*/\\1/p')"`,
   'p systemd_user "$(systemctl --user is-system-running 2>/dev/null | head -n 1)"',
   'p linger "$(loginctl show-user "$uid" -p Linger --value 2>/dev/null | head -n 1)"',
-  'missing=""; for tool in base64 sha256sum mkdir mv rm rmdir cat chmod cmp cut grep head ls tar tr systemctl; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done',
+  `missing=""; for tool in ${PROBE_TOOLS.join(" ")}; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done`,
   'p missing_tools "${missing# }"',
   `p maia_units "$(systemctl --user list-units --all --plain --no-legend 'maia*' 2>/dev/null | awk '{ print $1 }' | tr '\\n' ' ')"`,
 ];
@@ -204,7 +219,7 @@ const addLine = (
   const value = line.slice(separator + 1);
   const limit = key === "manifest" ? MAX_MANIFEST_LENGTH : MAX_VALUE_LENGTH;
   if (values.has(key) || value.length > limit || hasControlCharacter(value)) {
-    return `The probe printed an invalid value for ${key}.`;
+    return "The probe printed a repeated or invalid value.";
   }
   return values.set(key, value);
 };
@@ -262,35 +277,36 @@ const unitFacts = (
   values: ReadonlyMap<string, string>,
   file: UnitFileState,
 ): HostFacts["unit"] => {
-  const workingDirectory = values.get("unit_working_directory");
+  const workingDirectory = values.get("unit_working_directory") ?? "";
   const path = values.get("unit_path_env");
   return {
     active: values.get("unit_active") ?? "unknown",
     file,
     load: values.get("unit_load") ?? "unknown",
-    name: values.get("unit_name") ?? "",
+    name: unitName(values.get("unit_name") ?? ""),
     ...(file === "maia" && path !== undefined && path !== "" ? { path } : {}),
-    ...(file === "maia" && workingDirectory !== undefined
+    ...(file === "maia" && isPlainAbsolutePath(workingDirectory)
       ? { workingDirectory }
       : {}),
   };
 };
 
+/** The free-text facts, each checked against a shape Maia knows (see `shapes.ts`). */
 const requiredFacts = (values: ReadonlyMap<string, string>) => ({
-  arch: values.get("arch") ?? "unknown",
+  arch: architecture(values.get("arch") ?? "unknown"),
   cgroupMagic: values.get("cgroup_magic") ?? "unknown",
-  cgroupOutsideSys: values.get("cgroup_outside_sys") ?? "",
-  distro: values.get("distro") ?? "",
+  cgroupOutsideSys: optionalPath(values.get("cgroup_outside_sys") ?? ""),
+  distro: distribution(values.get("distro") ?? ""),
   executors: parseExecutorFacts(values),
-  kernel: values.get("kernel") ?? "unknown",
+  kernel: kernelRelease(values.get("kernel") ?? "unknown"),
   landlockLsm: landlockLsm(values.get("landlock_lsm")),
-  linger: values.get("linger") ?? "unknown",
+  linger: lingerState(values.get("linger") ?? "unknown"),
   maiaUnits: words(values.get("maia_units")),
-  missingTools: words(values.get("missing_tools")),
-  os: values.get("os") ?? "unknown",
+  missingTools: missingTools(words(values.get("missing_tools"))),
+  os: osName(values.get("os") ?? "unknown"),
   runtimes: plainNames(values.get("runtimes")),
-  systemdUser: values.get("systemd_user") ?? "",
-  user: values.get("user") ?? "",
+  systemdUser: systemdState(values.get("systemd_user") ?? ""),
+  user: userName(values.get("user") ?? ""),
   versions: plainNames(values.get("versions")),
 });
 
@@ -330,8 +346,8 @@ const buildFacts = (values: ReadonlyMap<string, string>): ProbeParseResult => {
       ...requiredFacts(values),
       ...optionalFacts(values),
       ...manifestField(values, rootState),
-      home,
-      root,
+      home: plainPath(home),
+      root: plainPath(root),
       rootState,
       uid,
       unit: unitFacts(values, unitFile),

@@ -14,6 +14,10 @@ export const SSH_HOST_PATTERN: RegExp = REMOTE_NODE_SSH_HOST_PATTERN;
 /** A Maia profile name, as `maia-node --profile` accepts it. */
 export const PROFILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 
+/** The user unit of one Maia profile. */
+export const UNIT_NAME_PATTERN =
+  /^maia-node-[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.service$/u;
+
 /** One path segment Maia creates or names on the host. */
 export const PATH_SEGMENT_PATTERN: RegExp = SEGMENT_PATTERN;
 

@@ -208,9 +208,13 @@ A failed install step shows no raw command diagnostic from the host: a Maia
 script names why it refused by one ID from a fixed set and Maia words that
 reason. A Node that does not become ready names the command that shows its
 journal (`ssh <host> journalctl --user -u <unit> -n 50`); Maia never reads or
-relays that journal. Structured, validated facts (paths, host facts, protocol
-results) still appear in previews, output and job records, and the probe's
-free-text executor reasons are a known gap that a follow-up closes.
+relays that journal. The probe follows the same rule: an executor it cannot
+pin fails with one ID from a fixed set that Maia words (a path shows only when
+it is a plain absolute path), and an invalid probe line gets one fixed sentence.
+Checked facts still appear in previews, output and job records: validated
+paths, protocol results and host facts that fit a shape Maia knows (the kernel
+shows as `major.minor[.patch]`, a distribution as a known name and version). A
+host fact that fits no such shape shows as `<not shown>`.
 `maia --node <name> login` is the other exception: it runs the vendor sign-in
 on your terminal and shows that `ssh` session's own output. Every remote script
 travels base64 behind one fixed `sh -c` bootstrap, so no host, path or value

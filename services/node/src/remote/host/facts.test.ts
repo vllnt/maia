@@ -12,6 +12,7 @@ import { parseProbeOutput, parseRootSpec, renderProbeScript } from "./facts.js";
 import { bootstrapArguments } from "./quote.js";
 
 const homes: string[] = [];
+const SECRET = "sk-live-SECRET";
 
 afterEach(async () => {
   await Promise.all(
@@ -29,7 +30,7 @@ describe("probe output", () => {
         delegatedControllers: ["cpu", "memory", "pids"],
         delegatedOwner: 1000,
         diskAvailableBytes: 85_734_260 * 1024,
-        kernel: "6.17.0-41-generic",
+        kernel: "6.17.0",
         landlockAbi: 7,
         linger: "yes",
         maiaUnits: ["maia-dev-linux-test.service", "maia-dev-node.service"],
@@ -95,6 +96,117 @@ describe("probe output", () => {
     ["no output", ""],
   ])("fails closed on %s", (_label, output) => {
     expect(parseProbeOutput(output).ok).toBe(false);
+  });
+
+  it.each([
+    ["a repeated key", `${SECRET}=a\n${SECRET}=b\n`],
+    ["an over-long value", `${SECRET}=${"x".repeat(10_000)}\n`],
+    ["a control character", `${SECRET}=a\u001Bb\n`],
+    ["a line without a separator", `${SECRET}\n`],
+  ])("never repeats the text of %s", (_label, extra) => {
+    const result = parseProbeOutput(
+      VPS_PROBE_OUTPUT.replace("end=1\n", `${extra}end=1\n`),
+    );
+    expect(result.ok).toBe(false);
+    expect(JSON.stringify(result)).not.toContain(SECRET);
+    expect(result).toEqual({
+      message: expect.stringMatching(/^The probe printed an? [a-z ]+\.$/u),
+      ok: false,
+    });
+  });
+});
+
+const withLine = (key: string, value: string, output = VPS_PROBE_OUTPUT) =>
+  output.replace(new RegExp(`^${key}=.*$`, "mu"), `${key}=${value}`);
+
+const MAIA_UNIT = withLine(
+  "unit_file",
+  `maia\nunit_working_directory=${SECRET}`,
+);
+
+describe("free-text probe facts", () => {
+  it.each([
+    ["os", withLine("os", SECRET), "unsupported_os"],
+    ["arch", withLine("arch", SECRET), "unsupported_architecture"],
+    ["kernel", withLine("kernel", SECRET), "kernel_too_old"],
+    ["distro", withLine("distro", SECRET), undefined],
+    [
+      "user",
+      withLine("linger", "no", withLine("user", SECRET)),
+      "linger_disabled",
+    ],
+    [
+      "systemd state",
+      withLine("systemd_user", SECRET),
+      "systemd_user_unavailable",
+    ],
+    ["linger", withLine("linger", SECRET), "linger_disabled"],
+    [
+      "cgroup mount",
+      withLine("cgroup_outside_sys", SECRET),
+      "cgroupfs_outside_sys",
+    ],
+    ["missing tools", withLine("missing_tools", SECRET), "tools_missing"],
+    [
+      "unit name",
+      withLine("unit_file", "foreign", withLine("unit_name", SECRET)),
+      "unit_foreign",
+    ],
+    ["unit working directory", MAIA_UNIT, "unit_foreign"],
+    ["home", withLine("home", `/home/${SECRET} x`), "root_invalid"],
+    ["root", withLine("root", `/home/${SECRET} x/.maia`), "root_invalid"],
+  ])("never repeats a %s that fits no known shape", (_label, output, code) => {
+    const result = parseProbeOutput(output);
+    if (!result.ok) throw new TypeError(result.message);
+    const blockers = assessHost(result.facts, "dev-s10");
+    expect(JSON.stringify([result.facts, blockers])).not.toContain(SECRET);
+    expect(blockers.map((blocker) => blocker.code)).toEqual(
+      code === undefined ? [] : [code],
+    );
+  });
+
+  it("keeps what the recorded hosts print", () => {
+    const vps = parseProbeOutput(VPS_PROBE_OUTPUT);
+    expect(vps.ok && vps.facts).toMatchObject({
+      arch: "x86_64",
+      distro: "Ubuntu 25.10",
+      kernel: "6.17.0",
+      linger: "yes",
+      os: "Linux",
+      user: "ubuntu",
+    });
+    const mac = parseProbeOutput(MACOS_PROBE_OUTPUT);
+    expect(mac.ok && mac.facts).toMatchObject({
+      arch: "arm64",
+      distro: "",
+      kernel: "27.2.0",
+      os: "Darwin",
+    });
+  });
+
+  it.each([
+    ["Ubuntu 22.04.4 LTS", "Ubuntu 22.04.4"],
+    ["Debian GNU/Linux 12 (bookworm)", "Debian GNU/Linux 12"],
+    ["Alpine Linux v3.19", "Alpine Linux v3.19"],
+    ["Arch Linux", "Arch Linux"],
+    [`Ubuntu ${SECRET}`, "Ubuntu"],
+    [SECRET, ""],
+  ])("reads the distribution %j as %j", (printed, shown) => {
+    const result = parseProbeOutput(withLine("distro", printed));
+    expect(result.ok && result.facts.distro).toBe(shown);
+  });
+
+  it("does not repeat the profile of a manifest that does not decode", () => {
+    const manifest = JSON.stringify({ profile: `${SECRET} x` });
+    const result = parseProbeOutput(
+      withLine("root_state", `maia\nmanifest=${manifest}\nmanifest_lines=1`),
+    );
+    if (!result.ok) throw new TypeError(result.message);
+    const blockers = assessHost(result.facts, "dev-s10");
+    expect(blockers.map((blocker) => blocker.code)).toEqual([
+      "manifest_invalid",
+    ]);
+    expect(JSON.stringify(blockers)).not.toContain(SECRET);
   });
 });
 
