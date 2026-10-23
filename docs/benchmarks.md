@@ -139,6 +139,12 @@ S12a's measurement: 100 samples each, on an Apple M4 Pro (12 cores, Node
 The idle row is the median and range of six alternating runs each; the spread
 between runs is wider than the difference.
 
+The latency bound belongs to this benchmark alone: wall time also counts the
+moments the machine gives the process no CPU, which a loaded machine stretches
+to seconds. `pnpm test` proves the wake itself instead: its live observation
+test freezes the Effect clock, so the heartbeat cannot fire, and requires every
+commit to reach an idle subscriber.
+
 ### Suite `coverage`
 
 | Metric                          | Measures                                                      | Owner          | Unit    | Better | Noise | Warn       | Fail |

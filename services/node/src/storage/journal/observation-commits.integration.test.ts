@@ -25,11 +25,12 @@ import {
   type Scope,
   Stream,
 } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { NodeApiServer } from "../../runtime/node-api/index.js";
-import { NodeDatabase } from "../database/index.js";
+import { NodeDatabase, type NodeDatabaseResource } from "../database/index.js";
 
 const token = "b".repeat(43);
 const instanceId = "instance_live_lane";
@@ -38,15 +39,17 @@ const aggregateId = "session_live";
 const benchmark = process.env.MAIA_OBSERVATION_BENCHMARK === "1";
 
 // The benchmark measures the acceptance shape: idle gaps of 0-3 s, and 60 s
-// of idle CPU with the Node API's full observation capacity subscribed. The
-// default run keeps the same path with shorter gaps so the suite stays fast.
+// of idle CPU with the Node API's full observation capacity subscribed.
 const settings = {
   idleCpuSeconds: 60,
-  maxIdleMs: benchmark ? 3000 : 250,
-  samples: benchmark ? 100 : 20,
+  maxIdleMs: 3000,
+  samples: 100,
   seed: 20_261_001,
   subscribers: 8,
 };
+
+const wakeCommits = 20;
+const HANG_GUARD = Duration.seconds(30);
 
 // Seeded gaps keep runs comparable before and after a change (mulberry32).
 const seededRandom = (seed: number): (() => number) => {
@@ -75,6 +78,23 @@ const summarize = (samples: readonly number[]) => {
   };
 };
 
+const withIdleReads = (
+  database: NodeDatabaseResource,
+  idleReads: Queue.Queue<string>,
+): NodeDatabaseResource => ({
+  ...database,
+  listObservationRecords: (input) =>
+    database
+      .listObservationRecords(input)
+      .pipe(
+        Effect.tap((records) =>
+          records.length === 0
+            ? Queue.offer(idleReads, input.afterCursor)
+            : Effect.void,
+        ),
+      ),
+});
+
 const acquireLiveNode = Effect.gen(function* () {
   const filesystem = yield* FileSystem.FileSystem;
   const root = yield* filesystem.makeTempDirectoryScoped({
@@ -95,9 +115,10 @@ const acquireLiveNode = Effect.gen(function* () {
     }),
     (resource) => resource.release.pipe(Effect.ignore),
   );
+  const idleReads = yield* Queue.unbounded<string>();
   const server = yield* (yield* NodeApiServer).acquire({
     cursorSigningKey: Buffer.alloc(32, 23),
-    database,
+    database: withIdleReads(database, idleReads),
     executeRequest: () =>
       Effect.fail(
         makeNodeRuntimeError("internal_error", "Unexpected fixture operation."),
@@ -107,20 +128,36 @@ const acquireLiveNode = Effect.gen(function* () {
     requestForce: Effect.void,
     requestStop: Effect.void,
   });
-  return { database, origin: server.origin };
+  return { database, idleReads, origin: server.origin };
 });
 type LiveNode = Effect.Success<typeof acquireLiveNode>;
 
+const liveNode = <TValue, TError>(
+  use: (live: LiveNode) => Effect.Effect<TValue, TError, Scope.Scope>,
+) =>
+  acquireLiveNode.pipe(
+    Effect.flatMap(use),
+    Effect.scoped,
+    Effect.provide(NodeApiServer.layer),
+    Effect.provide(NodeDatabase.layer),
+    Effect.provide(NodeFileSystem.layer),
+  );
+
 const runLive = <TValue, TError>(
+  use: (live: LiveNode) => Effect.Effect<TValue, TError, Scope.Scope>,
+) => Effect.runPromise(liveNode(use));
+
+const hangGuard = TestClock.withLive(Effect.sleep(HANG_GUARD)).pipe(
+  Effect.andThen(Effect.fail(new Error("The frozen-clock wake test hung."))),
+);
+
+const runFrozenLive = <TValue, TError>(
   use: (live: LiveNode) => Effect.Effect<TValue, TError, Scope.Scope>,
 ) =>
   Effect.runPromise(
-    acquireLiveNode.pipe(
-      Effect.flatMap(use),
-      Effect.scoped,
-      Effect.provide(NodeApiServer.layer),
-      Effect.provide(NodeDatabase.layer),
-      Effect.provide(NodeFileSystem.layer),
+    liveNode(use).pipe(
+      Effect.raceFirst(hangGuard),
+      Effect.provide(TestClock.layer()),
     ),
   );
 
@@ -239,6 +276,38 @@ const recordArrivals =
           Effect.asVoid,
         )
       : Effect.void;
+
+const awaitIdleRead = (live: LiveNode, afterCursor: string) =>
+  Queue.take(live.idleReads).pipe(
+    Effect.repeat({ until: (cursor) => cursor === afterCursor }),
+  );
+
+const wakeSample = (input: {
+  readonly arrivals: Queue.Queue<Arrival>;
+  readonly live: LiveNode;
+  readonly revision: number;
+}) =>
+  Effect.gen(function* () {
+    yield* awaitIdleRead(input.live, String(input.revision - 1));
+    const committed = yield* commitEvent(input.live, input.revision);
+    const arrival = yield* Queue.take(input.arrivals);
+    expect(arrival.eventCursor).toBe(committed.eventCursor);
+  });
+
+const wakeIdleSubscriber = (live: LiveNode) =>
+  Effect.gen(function* () {
+    const arrivals = yield* Queue.unbounded<Arrival>();
+    yield* startSubscriber(
+      live,
+      "observation_live_wake",
+      recordArrivals(arrivals),
+    );
+    yield* Effect.forEach(
+      range(wakeCommits),
+      (revision) => wakeSample({ arrivals, live, revision }),
+      { discard: true },
+    );
+  });
 
 // One sample: an idle gap, a commit, and the time until the subscriber has it.
 const sampleLatency = (input: {
@@ -436,26 +505,24 @@ const writeBenchmarkReport = (name: string, report: Record<string, unknown>) =>
 
 describe("Node API live observation lane", () => {
   it(
-    "delivers a commit made after an idle gap well before the heartbeat",
+    "wakes an idle subscriber at each commit while the frozen clock holds back the heartbeat",
+    () => runFrozenLive(wakeIdleSubscriber),
+    60_000,
+  );
+
+  it.runIf(benchmark)(
+    "delivers a commit made after an idle gap within the latency budget",
     () =>
       runLive((live) =>
         Effect.gen(function* () {
           const latency = yield* measureLatency(live);
-          if (benchmark) {
-            yield* writeBenchmarkReport("observation-live-latency.json", {
-              latency,
-            });
-            expect(latency.p95Ms).toBeLessThan(50);
-            return;
-          }
-          // The old idle re-check waited for the 5 s heartbeat; any sample
-          // near it means a waiting reader slept through the commit.
-          expect(latency.maxMs).toBeLessThan(
-            NODE_API_OBSERVATION_HEARTBEAT_MS / 5,
-          );
+          yield* writeBenchmarkReport("observation-live-latency.json", {
+            latency,
+          });
+          expect(latency.p95Ms).toBeLessThan(50);
         }),
       ),
-    benchmark ? 20 * 60_000 : 60_000,
+    20 * 60_000,
   );
 
   it.runIf(benchmark)(
