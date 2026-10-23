@@ -55,6 +55,7 @@ const NODE_BIN_PATH = fileURLToPath(
 const CLI_BIN_PATH = fileURLToPath(
   new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
+/** A hang guard for every wait on a child process: a boot takes 0.2 s idle, and a starved one has passed 2 s. */
 const PROCESS_DEADLINE_MS = 8000;
 const PROCESS_MAX_OUTPUT_BYTES = 64 * 1024;
 const REAL_PROCESS_TEST_TIMEOUT_MS = 15_000;
@@ -234,7 +235,7 @@ const waitForStreamText = (input: WaitForStreamTextInput): Promise<void> =>
       input.child.on("exit", onExit);
       inspect();
     }),
-    3000,
+    PROCESS_DEADLINE_MS,
     `process output ${input.expected}`,
   );
 
@@ -352,7 +353,7 @@ const waitForRuntimeDirectoryCreation = async (
         };
         inspect();
       }),
-      2000,
+      PROCESS_DEADLINE_MS,
       "runtime directory creation",
     );
   } finally {
@@ -393,7 +394,7 @@ const waitForFileCreation = async (
         };
         inspect();
       }),
-      2000,
+      PROCESS_DEADLINE_MS,
       "startup barrier creation",
     );
   } finally {
@@ -1172,7 +1173,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     const stderr = collectStream(contender, "stderr");
     const code = await withDeadline(
       waitForExit(contender),
-      5000,
+      PROCESS_DEADLINE_MS,
       "Desktop-owned contender exit",
     );
     expect(code).toBe(75);
@@ -1524,7 +1525,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
         );
         yield* Effect.sync(() => node.child.stdin?.end());
         const code = yield* Effect.promise(() => waitForExit(node.child)).pipe(
-          Effect.timeout("5 seconds"),
+          Effect.timeout(PROCESS_DEADLINE_MS),
         );
         expect(code).toBe(0);
         yield* Effect.promise(() =>
@@ -1561,7 +1562,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
         yield* Effect.sync(() => child.stdin?.end());
         expect(
           yield* Effect.promise(() => waitForExit(child)).pipe(
-            Effect.timeout("5 seconds"),
+            Effect.timeout(PROCESS_DEADLINE_MS),
           ),
         ).toBe(0);
         yield* Effect.promise(() =>

@@ -216,6 +216,31 @@ static int flood_output(void) {
   return 0;
 }
 
+/* Writes the byte count (48 KiB unless given) and ends at once: the host sees
+ * the exit with output unread. */
+static int burst_output(const char *count) {
+  char output[4096];
+  size_t remaining = 48U * 1024U;
+  if (count != NULL) {
+    char *end = NULL;
+    errno = 0;
+    const unsigned long value = strtoul(count, &end, 10);
+    if (errno != 0 || end == count || *end != '\0' || value == 0UL) {
+      return 12;
+    }
+    remaining = (size_t)value;
+  }
+  memset(output, 'x', sizeof(output));
+  while (remaining > 0U) {
+    const size_t block = remaining < sizeof(output) ? remaining : sizeof(output);
+    if (write(STDOUT_FILENO, output, block) != (ssize_t)block) {
+      return 13;
+    }
+    remaining -= block;
+  }
+  return 0;
+}
+
 static int parse_pid(const char *text, pid_t *pid) {
   char *end = NULL;
   errno = 0;
@@ -696,6 +721,9 @@ int main(int argument_count, char **arguments) {
   }
   if (strcmp(arguments[1], "flood") == 0) {
     return flood_output();
+  }
+  if (strcmp(arguments[1], "burst") == 0 && argument_count <= 3) {
+    return burst_output(argument_count == 3 ? arguments[2] : NULL);
   }
   if (strcmp(arguments[1], "allocate") == 0 && argument_count == 3) {
     return allocate(arguments[2]);

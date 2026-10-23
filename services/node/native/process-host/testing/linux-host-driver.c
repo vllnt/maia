@@ -41,6 +41,10 @@ typedef struct {
   size_t length;
   char stdout_text[4096];
   size_t stdout_length;
+  /* Every stdout byte received, kept or not. */
+  size_t stdout_bytes;
+  /* An output frame arrived after the exit or failed frame. */
+  bool output_after_terminal;
   uint16_t prepared_target;
   uint16_t prepared_tier;
   bool started;
@@ -60,6 +64,8 @@ typedef struct {
   uint32_t processes;
   uint64_t wall_milliseconds;
   bool pipe_input;
+  /* 0 keeps the default of 16 KiB. */
+  uint32_t chunk_bytes;
 } limits;
 
 static int fail(const char *message) {
@@ -147,7 +153,8 @@ static int send_launch(driver *state, const char *target,
   put_u16(payload, &length, 1U);
   put_string(payload, &length, "PATH", true);
   put_string(payload, &length, "/usr/bin:/bin", false);
-  put_u32(payload, &length, 16384U);
+  put_u32(payload, &length,
+          bounds->chunk_bytes != 0U ? bounds->chunk_bytes : 16384U);
   put_u32(payload, &length, 65536U);
   put_u32(payload, &length, 262144U);
   return send_frame(state, MAIA_MESSAGE_LAUNCH, payload, length);
@@ -155,6 +162,13 @@ static int send_launch(driver *state, const char *target,
 
 static void handle_frame(driver *state, uint16_t type, const uint8_t *payload,
                          uint32_t length) {
+  if (type == MAIA_MESSAGE_STDOUT_DATA || type == MAIA_MESSAGE_STDERR_DATA) {
+    state->output_after_terminal =
+        state->output_after_terminal || state->exited || state->failed;
+  }
+  if (type == MAIA_MESSAGE_STDOUT_DATA) {
+    state->stdout_bytes += length;
+  }
   if (type == MAIA_MESSAGE_PREPARED && length >= 4U) {
     state->prepared_target = maia_read_u16(payload);
     state->prepared_tier = maia_read_u16(payload + 2U);
@@ -440,6 +454,37 @@ static int scenario_exit(driver *state, const char *target, const char *work) {
   if (!state->exited || state->exit_kind != 1U || state->exit_code != 0U ||
       strstr(state->stdout_text, "stdout") == NULL || !file_exists(marker)) {
     return fail("marker exit, output or file");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A target that writes and ends at once leaves output in its pipe when the
+ * helper sees it exit. Every byte must reach the Node ahead of the exit frame.
+ */
+static int scenario_burst(driver *state, const char *target, const char *work,
+                          uint32_t chunk_bytes, size_t written) {
+  char count[32];
+  (void)snprintf(count, sizeof(count), "%zu", written);
+  const char *const arguments[] = {"burst", count};
+  limits bounds = roomy;
+  bounds.chunk_bytes = chunk_bytes;
+  if (send_launch(state, target, arguments, 2U, work, &bounds) != 0 ||
+      start(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("burst run");
+  }
+  if (!state->exited || state->exit_kind != 1U || state->exit_code != 0U) {
+    (void)fprintf(stderr, "failure=%s\n", state->failure);
+    return fail("burst exit");
+  }
+  if (state->stdout_bytes != written) {
+    (void)fprintf(stderr, "stdout bytes: %zu of %zu\n", state->stdout_bytes,
+                  written);
+    return fail("the exit reported a truncated stream");
+  }
+  if (state->output_after_terminal) {
+    return fail("output followed the exit frame");
   }
   return expect_clean(state) != 0 ? 1 : finish(state, 0);
 }
@@ -1203,6 +1248,10 @@ int main(int argument_count, char **arguments) {
     result = fail("spawn helper");
   } else if (strcmp(scenario, "exit") == 0) {
     result = scenario_exit(state, target, work);
+  } else if (strcmp(scenario, "burst") == 0) {
+    result = scenario_burst(state, target, work, 0U, 48U * 1024U);
+  } else if (strcmp(scenario, "burst-small-chunks") == 0) {
+    result = scenario_burst(state, target, work, 1U, 1024U);
   } else if (strcmp(scenario, "descriptors") == 0) {
     result = scenario_descriptors(state, target, work);
   } else if (strcmp(scenario, "terminate") == 0) {

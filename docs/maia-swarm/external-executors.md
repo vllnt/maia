@@ -827,7 +827,7 @@ confines each target before it runs:
   Linux the profile also grants read access to Codex's own program, which
   its sandbox starts again inside bubblewrap.
 
-`services/node/native/process-host/testing/run-linux-host-checks.sh` runs 27
+`services/node/native/process-host/testing/run-linux-host-checks.sh` runs 32
 lifecycle scenarios on the release and AddressSanitizer builds, six of them
 for the `vendor-sandbox` mode: bubblewrap (`/usr/bin/bwrap`, skipped where it
 is not installed) fails to start its sandbox by default and runs in that

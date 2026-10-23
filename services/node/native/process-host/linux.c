@@ -172,7 +172,6 @@ typedef struct {
   bool containment_lost;
   /* The target closed its input; later input frames are discarded. */
   bool input_dropped;
-  bool output_saturated;
   bool kill_requested;
   int target_status;
   uint64_t helper_started_milliseconds;
@@ -2150,14 +2149,12 @@ static int maia_read_target_output(maia_host *host, int *descriptor,
   const size_t capacity = host->launch.maximum_data_chunk_bytes;
   const ssize_t bytes = read(*descriptor, buffer, capacity);
   if (bytes > 0) {
-    if (host->output_saturated) {
+    /* The exit or failure frame ended the Node's output: nothing follows it. */
+    if (host->terminal_sent) {
       return 0;
     }
     if (maia_queue_data(host, message_type, buffer, (uint32_t)bytes) != 0) {
-      host->output_saturated = true;
-      if (!host->terminal_sent) {
-        (void)maia_queue_failure(host, 5U, 6U, "output_saturated");
-      }
+      (void)maia_queue_failure(host, 5U, 6U, "output_saturated");
       maia_terminate(host);
     }
     return 0;
@@ -2217,6 +2214,30 @@ static bool maia_target_exec_failed(const maia_host *host) {
   return bytes == 1;
 }
 
+/*
+ * The exit frame ends the Node's output, which puts the output the target
+ * wrote before it. A target that has exited wrote all of it already: queue the
+ * bytes its pipes hold now. Output a descendant writes after that snapshot is
+ * the cutoff: the exit frame ends the stream, and the host drops what follows.
+ * A read that fails or a queue that fills reports a failure instead of an
+ * exit, which keeps the Node from taking a truncated stream for a complete one.
+ */
+static void maia_queue_output_before_exit(maia_host *host) {
+  maia_drain_result result = maia_drain_output(
+      &host->outbound, host->nonce, &host->launch, host->target_stdout,
+      MAIA_MESSAGE_STDOUT_DATA, STDOUT_FILENO, false);
+  if (result == MAIA_DRAIN_COMPLETE) {
+    result = maia_drain_output(&host->outbound, host->nonce, &host->launch,
+                               host->target_stderr, MAIA_MESSAGE_STDERR_DATA,
+                               STDOUT_FILENO, false);
+  }
+  if (result == MAIA_DRAIN_SATURATED) {
+    (void)maia_queue_failure(host, 5U, 6U, "output_saturated");
+  } else if (result == MAIA_DRAIN_INCOMPLETE) {
+    (void)maia_queue_failure(host, 5U, 7U, "output_incomplete");
+  }
+}
+
 static void maia_observe_target_exit(maia_host *host) {
   if (host->target <= 0 || host->target_reaped) {
     return;
@@ -2237,7 +2258,10 @@ static void maia_observe_target_exit(maia_host *host) {
     if (maia_target_exec_failed(host)) {
       (void)maia_queue_failure(host, 2U, 1U, "target_exec_failed");
     } else {
-      (void)maia_queue_exit(host);
+      maia_queue_output_before_exit(host);
+      if (!host->terminal_sent) {
+        (void)maia_queue_exit(host);
+      }
     }
   }
   maia_close_descriptor(&host->target_exec_status);

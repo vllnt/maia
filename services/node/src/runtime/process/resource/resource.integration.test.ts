@@ -43,7 +43,6 @@ import {
   executablePids,
   fileExists,
   fixture,
-  fixtureWaitMilliseconds,
   g2ReleaseManifestInput,
   launchBody,
   managerLayer,
@@ -52,7 +51,6 @@ import {
   nativeCodexDriverSource,
   noSignal,
   pidExists,
-  readPids,
   request,
   sha256Hex,
   shellSingleQuote,
@@ -61,12 +59,16 @@ import {
   terminalManagerLayer,
   terminalManagerRequest,
   terminateManaged,
-  waitFor,
   waitForActiveCount,
   waitForSettledSnapshot,
   waitForTargetProcessCount,
   withinTestDeadline,
 } from "../../../testing/darwin-native-host.js";
+import {
+  fixtureWaitMilliseconds,
+  readPids,
+  waitFor,
+} from "../../../testing/fixture-wait.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 
 import {
@@ -203,12 +205,6 @@ const readCodexAuthorization = (databasePath: string) => {
 };
 
 describeDarwin("darwin-arm64 native process host", () => {
-  it("closes output after a partial STARTED frame without corrupting queue accounting", async () => {
-    const result = await execFilePromise(fixture.outboundQueueFixturePath, []);
-    expect(result.stdout).toBe("");
-    expect(result.stderr).toBe("");
-  });
-
   it("runs the Git fixture and a durably authorized Codex probe through the native manager", async () => {
     const root = await realpath(
       await mkdtemp(join(fixture.root, "consumer-repository-")),
@@ -655,7 +651,6 @@ describeDarwin("darwin-arm64 native process host", () => {
               request: request(["tree", pidFile]),
               targetTriple: "darwin-arm64",
             });
-            yield* waitFor(() => fileExists(pidFile));
             const pids = yield* readPids(pidFile);
             const cleanup = yield* process_.terminate;
             const exit = yield* process_.exit;
@@ -683,7 +678,6 @@ describeDarwin("darwin-arm64 native process host", () => {
             const process_ = yield* manager.spawn(
               managerRequest(["tree", pidFile]),
             );
-            yield* waitFor(() => fileExists(pidFile));
             const pids = yield* readPids(pidFile);
             const activeBefore = yield* manager.activeCount;
             const snapshot = yield* process_.latestSnapshot;
@@ -982,7 +976,6 @@ describeDarwin("darwin-arm64 native process host", () => {
                 request: request(["escape", escapedPidFile]),
                 targetTriple: "darwin-arm64",
               });
-              yield* waitFor(() => fileExists(escapedPidFile));
               escapedPid = (yield* readPids(escapedPidFile))[0];
               return {
                 cleanup: yield* process_.cleanup,
@@ -1035,7 +1028,6 @@ describeDarwin("darwin-arm64 native process host", () => {
               const process_ = yield* manager.spawn(
                 managerRequest(["escape", escapedPidFile]),
               );
-              yield* waitFor(() => fileExists(escapedPidFile));
               escapedPid = (yield* readPids(escapedPidFile))[0];
               const exit = yield* process_.exit;
               const snapshot = yield* waitForSettledSnapshot(process_);
@@ -1104,7 +1096,6 @@ describeDarwin("darwin-arm64 native process host", () => {
                   workspaceId: "workspace_multi_pgid_codex",
                 },
               });
-              yield* waitFor(() => fileExists(escapedPidFile));
               escapedPid = (yield* readPids(escapedPidFile))[0];
               const snapshot = yield* waitForTargetProcessCount(process_, 2);
               const cleanup = yield* terminateManaged(process_);
@@ -1642,7 +1633,6 @@ describeDarwin("darwin-arm64 native process host", () => {
             }),
           );
           yield* withinTestDeadline("STARTED", Deferred.await(started));
-          yield* waitFor(() => fileExists(pidFile));
           const pids = yield* readPids(pidFile);
           yield* transport.closeInput;
           const proof = yield* withinTestDeadline(
@@ -1724,6 +1714,51 @@ describeDarwin("darwin-arm64 native process host", () => {
       }),
     );
   });
+
+  // The target writes its bytes and ends at once; the host reads one chunk a
+  // round, and observes the exit with most of that output still in the pipe.
+  // A 1 byte chunk needs more reads than the outbound queue holds chunks.
+  it.each([
+    { chunkBytes: 1024, written: 48 * 1024 },
+    { chunkBytes: 1, written: 1024 },
+  ])(
+    "delivers every byte a target wrote before it exited ahead of its exit ($written bytes in $chunkBytes byte chunks)",
+    async ({ chunkBytes, written }) => {
+      const result = await Effect.runPromise(
+        Effect.scoped(
+          NativeProcessHostAdapter.use((adapter) =>
+            Effect.gen(function* () {
+              const process_ = yield* adapter.launch({
+                registerPrepared: () =>
+                  Effect.succeed({ treeId: "darwin_native_burst" }),
+                request: request(["burst", String(written)], {
+                  streamLimits: {
+                    maximumDataChunkBytes: chunkBytes,
+                    maximumPendingInputBytes: 64 * 1024,
+                    maximumPendingOutputBytes: 256 * 1024,
+                  },
+                }),
+                targetTriple: "darwin-arm64",
+              });
+              const stdout = yield* collectText(process_.standardOutput).pipe(
+                Effect.forkChild,
+              );
+              return {
+                cleanup: yield* process_.cleanup,
+                exit: yield* process_.exit,
+                stdoutBytes: (yield* Fiber.join(stdout)).length,
+              };
+            }),
+          ),
+        ).pipe(Effect.provide(adapterLayer()), Effect.timeout("5 seconds")),
+      );
+      expect(result).toEqual({
+        cleanup: { proof: "cooperative_group_complete", state: "clean" },
+        exit: { code: 0, signal: noSignal, state: "exited" },
+        stdoutBytes: written,
+      });
+    },
+  );
 
   it("bounds output pressure and terminates the producer", async () => {
     const result = await Effect.runPromise(

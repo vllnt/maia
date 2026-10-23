@@ -21,11 +21,10 @@ import {
   fixture,
   launchBody,
   pidExists,
-  readPids,
   request,
   supportsDarwinHost,
-  waitFor,
 } from "../../../../testing/darwin-native-host.js";
+import { readPids, waitFor } from "../../../../testing/fixture-wait.js";
 import type {
   ProcessResourceManagerService,
   RegisteredProcessResourceLaunchRequest,
@@ -256,7 +255,6 @@ describeDarwin("darwin-arm64 host after its Node dies", () => {
     );
     const pids: number[] = [started.hostPid];
     try {
-      await Effect.runPromise(waitFor(() => fileExists(escapedPidFile)));
       pids.push(...(await Effect.runPromise(readPids(escapedPidFile))));
       await started.killNode();
       // Recovery waits out the 5-second grace, past the host's 3-second
@@ -295,5 +293,66 @@ describeDarwin("darwin-arm64 host after its Node dies", () => {
       await started.control.close();
       killSurvivors([started.hostPid]);
     }
+  });
+});
+
+// Each check drives one internal of the C host with no real target and exits 0.
+describeDarwin("darwin-arm64 host internals", () => {
+  it("closes output after a partial STARTED frame without corrupting queue accounting", async () => {
+    const result = await execFilePromise(fixture.outboundQueueFixturePath, []);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toBe("");
+  });
+
+  it.each([
+    {
+      check: "cleanup-deadline",
+      title:
+        "ends the stream with a failed frame when cleanup passes its deadline without a terminal frame",
+    },
+    {
+      check: "terminal-output-held-slave",
+      title:
+        "reports every byte a terminal holds when a process still holds its slave open",
+    },
+    {
+      check: "terminal-unread-input",
+      title:
+        "reports no failure for terminal input the target never read when it wrote no output",
+    },
+    {
+      check: "terminal-closed-slave",
+      title:
+        "reports no failure for a terminal whose slave closed with nothing pending",
+    },
+    {
+      check: "drain-read-interrupted-7",
+      title:
+        "reads all output and reports the exit when signals interrupt a read seven times",
+    },
+    {
+      check: "drain-read-interrupted-8",
+      title:
+        "reports an incomplete output failure and no exit when signals interrupt a read eight times",
+    },
+    {
+      check: "drain-write-interrupted-8",
+      title:
+        "delivers all output when signals interrupt one flush eight times and the retry succeeds",
+    },
+    {
+      check: "drain-write-interrupted-16",
+      title:
+        "reports a saturated output failure and no exit when signals interrupt both flushes eight times",
+    },
+    {
+      check: "flush-interrupted",
+      title:
+        "gives up a flush after eight interruptions and keeps the frame queued for the next one",
+    },
+  ])("$title", async ({ check }) => {
+    const result = await execFilePromise(fixture.hostTestFixturePath, [check]);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toBe("");
   });
 });

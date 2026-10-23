@@ -59,8 +59,9 @@ fi
 # older kernel the helper must refuse every launch, and that is what runs.
 abi="$("$build/driver" landlock-abi)"
 if ((abi >= 6)); then
-  scenarios=(exit descriptors terminate control-eof memory cpu wall processes
-    malformed helper-death replaced exec-failed breakout read-denial
+  scenarios=(exit burst burst-small-chunks descriptors terminate control-eof
+    memory cpu wall processes malformed helper-death replaced exec-failed
+    breakout read-denial
     read-denial-invalid read-denial-unnormalized read-denial-shared neighbors
     input-closed threads no-delegation bubblewrap-refused vendor-sandbox
     vendor-scoped vendor-limits vendor-invalid vendor-denials

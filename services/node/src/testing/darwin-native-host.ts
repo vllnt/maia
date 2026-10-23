@@ -29,6 +29,12 @@ import {
   nativeProcessHostAdapterLayer,
 } from "../runtime/process/resource/native-host/index.js";
 
+import {
+  fixturePollInterval,
+  fixtureWaitMilliseconds,
+  waitFor,
+} from "./fixture-wait.js";
+
 export const execFilePromise = promisify(execFile);
 export const packageRoot = resolve(import.meta.dirname, "../..");
 export const repositoryRoot = resolve(packageRoot, "../..");
@@ -40,8 +46,6 @@ export const g2CodexExecutableInput =
 export const supportsDarwinHost =
   process.platform === "darwin" && process.arch === "arm64";
 export const noSignal: null = JSON.parse("null");
-export const fixturePollInterval = "25 millis";
-export const fixtureWaitMilliseconds = 5000;
 export const maximumG2ExecutablePathBytes = 4096;
 export const sha256Hex = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
@@ -130,6 +134,7 @@ setInterval(() => undefined, 1000);
 export type BuiltNativeFixture = {
   readonly artifact: NativeProcessHostArtifactExpectation;
   readonly hostPath: string;
+  readonly hostTestFixturePath: string;
   readonly outboundQueueFixturePath: string;
   readonly releaseArtifact: boolean;
   readonly root: string;
@@ -204,6 +209,7 @@ export const readG2ReleaseArtifact = async (
 
 type BuiltFixturePaths = {
   readonly hostPath: string;
+  readonly hostTestFixturePath: string;
   readonly outboundQueueFixturePath: string;
   readonly targetPath: string;
 };
@@ -216,24 +222,23 @@ const buildFixturePaths = async (
     release?.hostPath ?? join(root, "maia-process-host-darwin-arm64");
   const targetPath = join(root, "maia-vouched-target");
   const outboundQueueFixturePath = join(root, "maia-outbound-queue-test");
-  if (release === undefined) {
-    await execFilePromise(process.execPath, [
-      buildScript,
-      "--output",
-      hostPath,
-    ]);
-  }
+  const hostTestFixturePath = join(root, "maia-darwin-host-test");
   await execFilePromise(process.execPath, [
     buildScript,
+    ...(release === undefined ? ["--output", hostPath] : []),
     "--fixture-output",
     targetPath,
-  ]);
-  await execFilePromise(process.execPath, [
-    buildScript,
     "--queue-fixture-output",
     outboundQueueFixturePath,
+    "--host-test-output",
+    hostTestFixturePath,
   ]);
-  return { hostPath, outboundQueueFixturePath, targetPath };
+  return {
+    hostPath,
+    hostTestFixturePath,
+    outboundQueueFixturePath,
+    targetPath,
+  };
 };
 
 const fixtureArtifact = async (
@@ -283,6 +288,7 @@ export const buildFixture = async (): Promise<BuiltNativeFixture> => {
   return {
     artifact: await fixtureArtifact(root, release, paths.hostPath),
     hostPath: paths.hostPath,
+    hostTestFixturePath: paths.hostTestFixturePath,
     outboundQueueFixturePath: paths.outboundQueueFixturePath,
     releaseArtifact: release !== undefined,
     root,
@@ -444,27 +450,6 @@ export const collectText = (
     Effect.map((chunks) => Buffer.concat([...chunks]).toString("utf8")),
   );
 
-export const waitFor = Effect.fn("DarwinNativeHostTest.waitFor")(function* (
-  predicate: () => boolean | Promise<boolean>,
-) {
-  const deadline = (yield* Clock.currentTimeMillis) + fixtureWaitMilliseconds;
-  const poll = (): Effect.Effect<void, NodeRuntimeError> =>
-    Effect.gen(function* () {
-      if (yield* Effect.promise(() => Promise.resolve(predicate()))) return;
-      if ((yield* Clock.currentTimeMillis) >= deadline) {
-        return yield* Effect.fail(
-          makeNodeRuntimeError(
-            "deadline_exceeded",
-            "The native-host test fixture missed its deadline.",
-          ),
-        );
-      }
-      yield* Effect.sleep(fixturePollInterval);
-      return yield* poll();
-    });
-  return yield* poll();
-});
-
 export const waitForActiveCount = Effect.fn(
   "DarwinNativeHostTest.waitForActiveCount",
 )(function* (manager: ProcessResourceManagerService, expected: number) {
@@ -592,15 +577,6 @@ export const stopFixturePid = Effect.fn("DarwinNativeHostTest.stopFixturePid")(
   },
 );
 
-export const readPids = (path: string): Effect.Effect<readonly number[]> =>
-  Effect.promise(async () => {
-    const content = await readFile(path, "utf8");
-    return content
-      .trim()
-      .split("\n")
-      .map((value) => Number.parseInt(value, 10));
-  });
-
 export const adapterLayer = () =>
   nativeProcessHostAdapterLayer({
     artifact: fixture.artifact,
@@ -724,8 +700,31 @@ beforeAll(async () => {
   if (supportsDarwinHost) fixture = await buildFixture();
 });
 
+/**
+ * A failed test can leave its host or an escaped descendant running: the host
+ * outlives its Node while a descendant lives. Kill whatever still runs from
+ * the fixture directory before it goes.
+ */
+const killFixtureProcesses = async (root: string): Promise<void> => {
+  const { stdout } = await execFilePromise("/bin/ps", [
+    "-axo",
+    "pid=,command=",
+  ]);
+  stdout
+    .split("\n")
+    .filter((line) => line.includes(root))
+    .forEach((line) => {
+      try {
+        process.kill(Number.parseInt(line.trim(), 10), "SIGKILL");
+      } catch {
+        // The process ended on its own.
+      }
+    });
+};
+
 afterAll(async () => {
   if (fixture !== undefined) {
+    await killFixtureProcesses(fixture.root);
     await rm(fixture.root, { force: true, recursive: true });
   }
 });

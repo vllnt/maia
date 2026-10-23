@@ -15,6 +15,7 @@
 #endif
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
 #include <unistd.h>
 #endif
 
@@ -270,7 +271,15 @@ int maia_queue_cancel_unwritten_type(maia_outbound_queue *queue,
 }
 
 #if !defined(_WIN32)
+/*
+ * A read or a write that signals keep interrupting ends after this many
+ * attempts, so the host loop never waits on one call. A write that gives up
+ * leaves its frame queued, as a descriptor that is not ready does.
+ */
+#define MAIA_INTERRUPT_ATTEMPTS 8
+
 int maia_queue_flush(maia_outbound_queue *queue, int descriptor) {
+  int interrupted = 0;
   while (queue->head != NULL) {
     size_t length = 0U;
     const uint8_t *bytes = maia_queue_head(queue, &length);
@@ -279,14 +288,65 @@ int maia_queue_flush(maia_outbound_queue *queue, int descriptor) {
       if (maia_queue_advance(queue, (size_t)result) != 0) {
         return -1;
       }
+      interrupted = 0;
       continue;
     }
     if (result < 0 && errno == EINTR) {
+      interrupted += 1;
+      if (interrupted >= MAIA_INTERRUPT_ATTEMPTS) {
+        return 0;
+      }
       continue;
     }
     return result < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) ? 0 : -1;
   }
   return 1;
+}
+
+maia_drain_result maia_drain_output(maia_outbound_queue *queue,
+                                    const uint8_t nonce[MAIA_NONCE_BYTES],
+                                    const maia_launch *launch, int descriptor,
+                                    uint16_t type, int output_descriptor,
+                                    bool terminal) {
+  int available = 0;
+  if (descriptor < 0) {
+    return MAIA_DRAIN_COMPLETE;
+  }
+  /* FIONREAD on a terminal master counts the input its slave has not read. */
+  if (ioctl(descriptor, terminal ? TIOCOUTQ : FIONREAD, &available) != 0 ||
+      available < 0) {
+    return MAIA_DRAIN_INCOMPLETE;
+  }
+  size_t remaining = (size_t)available;
+  while (remaining > 0U) {
+    uint8_t buffer[MAIA_MAX_DATA_BYTES];
+    size_t capacity = launch->maximum_data_chunk_bytes;
+    capacity = capacity > sizeof(buffer) ? sizeof(buffer) : capacity;
+    capacity = remaining < capacity ? remaining : capacity;
+    ssize_t bytes = -1;
+    for (int attempt = 0; attempt < MAIA_INTERRUPT_ATTEMPTS; attempt += 1) {
+      bytes = read(descriptor, buffer, capacity);
+      if (bytes >= 0 || errno != EINTR) {
+        break;
+      }
+    }
+    if (bytes <= 0) {
+      return MAIA_DRAIN_INCOMPLETE;
+    }
+    remaining -= (size_t)bytes;
+    int queued = maia_queue_frame(queue, type, nonce, buffer, (uint32_t)bytes,
+                                  true, launch->maximum_pending_output_bytes);
+    if (queued != 0) {
+      (void)maia_queue_flush(queue, output_descriptor);
+      queued = maia_queue_frame(queue, type, nonce, buffer, (uint32_t)bytes,
+                                true, launch->maximum_pending_output_bytes);
+    }
+    if (queued != 0) {
+      return MAIA_DRAIN_SATURATED;
+    }
+    (void)maia_queue_flush(queue, output_descriptor);
+  }
+  return MAIA_DRAIN_COMPLETE;
 }
 #endif
 

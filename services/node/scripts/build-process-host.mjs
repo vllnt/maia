@@ -221,8 +221,11 @@ export const buildDarwinProcessHostFixture = async (outputPath) => {
   };
 };
 
-/** @param {string} outputPath */
-export const buildDarwinOutboundQueueFixture = async (outputPath) => {
+/**
+ * @param {string} outputPath
+ * @param {readonly string[]} sources Paths under native/process-host.
+ */
+const buildDarwinCTest = async (outputPath, sources) => {
   requireDarwinArm64();
   const resolvedOutput = resolve(outputPath);
   await mkdir(dirname(resolvedOutput), { mode: 0o700, recursive: true });
@@ -231,13 +234,9 @@ export const buildDarwinOutboundQueueFixture = async (outputPath) => {
     compilerPath: compiler.compilerPath,
     outputPath: resolvedOutput,
     sdkPath: compiler.sdkPath,
-    sources: [
-      resolve(packageDirectory, "native/process-host/common.c"),
-      resolve(
-        packageDirectory,
-        "native/process-host/testing/outbound-queue-test.c",
-      ),
-    ],
+    sources: sources.map((source) =>
+      resolve(packageDirectory, "native/process-host", source),
+    ),
   });
   run(compiler.compilerPath, flags);
   await chmod(resolvedOutput, 0o700);
@@ -246,6 +245,17 @@ export const buildDarwinOutboundQueueFixture = async (outputPath) => {
     sha256: await sha256(resolvedOutput),
   };
 };
+
+/** @param {string} outputPath */
+export const buildDarwinOutboundQueueFixture = (outputPath) =>
+  buildDarwinCTest(outputPath, ["common.c", "testing/outbound-queue-test.c"]);
+
+/**
+ * The host test includes common.c and darwin.c itself, to script their I/O.
+ * @param {string} outputPath
+ */
+export const buildDarwinHostTestFixture = (outputPath) =>
+  buildDarwinCTest(outputPath, ["testing/darwin-host-test.c"]);
 
 const isMain =
   argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(argv[1]);
@@ -273,5 +283,13 @@ if (isMain) {
       throw new Error("--queue-fixture-output requires a path.");
     }
     await buildDarwinOutboundQueueFixture(output);
+  }
+  const hostTestOutputArgumentIndex = argv.indexOf("--host-test-output");
+  if (hostTestOutputArgumentIndex >= 0) {
+    const output = argv[hostTestOutputArgumentIndex + 1];
+    if (output === undefined) {
+      throw new Error("--host-test-output requires a path.");
+    }
+    await buildDarwinHostTestFixture(output);
   }
 }

@@ -206,6 +206,24 @@ int maia_queue_cancel_unwritten_type_or_close(maia_outbound_queue *queue,
                                               uint16_t type,
                                               int descriptor);
 int maia_queue_flush(maia_outbound_queue *queue, int descriptor);
+
+typedef enum {
+  MAIA_DRAIN_COMPLETE,
+  MAIA_DRAIN_SATURATED,
+  MAIA_DRAIN_INCOMPLETE,
+} maia_drain_result;
+/*
+ * Queues the bytes `descriptor` holds now as data frames of `type`, flushing
+ * to `output_descriptor` so only a slow reader fills the queue. It reads no
+ * more than it found: output written later is for the caller to cut off.
+ * A terminal master counts the output it holds with TIOCOUTQ (`terminal`),
+ * where a pipe uses FIONREAD.
+ */
+maia_drain_result maia_drain_output(maia_outbound_queue *queue,
+                                    const uint8_t nonce[MAIA_NONCE_BYTES],
+                                    const maia_launch *launch, int descriptor,
+                                    uint16_t type, int output_descriptor,
+                                    bool terminal);
 #endif
 
 int maia_parse_launch(const uint8_t *payload, size_t payload_length,

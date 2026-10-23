@@ -130,6 +130,7 @@ const turnReceiptCount = (swarm: Swarm) =>
     (page) => page.items.length,
   );
 
+// Each test drives 21 dispatches through a real SQLite file: about 2 s idle, 6 to 9 s under gate load.
 describe("Run ledger acceptance over executor Sessions", () => {
   it("runs a 20-task graph to completion on Codex and Claude Code Sessions", async () => {
     const outcome = await withSwarm((swarm) =>
@@ -178,7 +179,7 @@ describe("Run ledger acceptance over executor Sessions", () => {
         ),
       ).size,
     ).toBe(4);
-  });
+  }, 20_000);
 
   it("rebuilds a restarted coordinator from the ledger alone, a lost dispatch included", async () => {
     const outcome = await withSwarm((swarm) =>
@@ -227,7 +228,7 @@ describe("Run ledger acceptance over executor Sessions", () => {
     expect(outcome.first.dispatches + 1 + outcome.second.dispatches).toBe(21);
     expect(outcome.first.settlements + outcome.second.settlements).toBe(21);
     expect(outcome.turnReceipts).toBe(21);
-  });
+  }, 20_000);
 
   it("rebuilds a coordinator that restarts before its first dispatch", async () => {
     const outcome = await withSwarm((swarm) =>
@@ -249,7 +250,7 @@ describe("Run ledger acceptance over executor Sessions", () => {
     );
     expect(outcome.run.state).toBe("succeeded");
     expect(outcome.tally).toEqual({ dispatches: 21, settlements: 21 });
-  });
+  }, 20_000);
 });
 
 /** Dispatches the first ready Task to an idle Session and keeps the request alone. */
