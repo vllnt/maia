@@ -23,7 +23,10 @@ import {
 import { checkoutPorts, readIsolation } from "./isolation.mjs";
 
 /**
+ * An `advisory` check that does not pass prints WARN and leaves the exit code
+ * alone.
  * @typedef {Readonly<{
+ *   advisory: boolean;
  *   detail: string;
  *   fix: string;
  *   name: string;
@@ -39,8 +42,9 @@ import { checkoutPorts, readIsolation } from "./isolation.mjs";
  * }>} DesktopRustToolchain
  */
 
-/** @param {Readonly<{ detail?: string; fix: string; name: string; passed: boolean }>} value */
-const check = ({ detail = "", fix, name, passed }) => ({
+/** @param {Readonly<{ advisory?: boolean; detail?: string; fix: string; name: string; passed: boolean }>} value */
+const check = ({ advisory = false, detail = "", fix, name, passed }) => ({
+  advisory,
   detail,
   fix,
   name,
@@ -282,6 +286,54 @@ const checkHooks = (root) => {
   ];
 };
 
+/**
+ * A Git configuration value for the repository at `root`, or "" when unset.
+ * @param {Readonly<{ isolatedGit: boolean; root: string }>} where
+ * @param {ReadonlyArray<string>} arguments_
+ */
+const configValue = ({ isolatedGit, root }, arguments_) => {
+  const result = runCommand({
+    arguments: ["config", "--get", ...arguments_],
+    command: "git",
+    cwd: root,
+    isolatedGit,
+  });
+  return result.status === 0 ? result.stdout.trim() : "";
+};
+
+/**
+ * The repository refuses unsigned pushes (D-135), so a clone that does not
+ * sign learns it at its first push. SSH signing needs a key from
+ * `user.signingkey` or `gpg.ssh.defaultKeyCommand`; GPG and X.509 pick one
+ * on their own.
+ * @param {Readonly<{ isolatedGit?: boolean; root: string }>} input
+ * @returns {CheckResult}
+ */
+export const checkCommitSigning = ({ isolatedGit = false, root }) => {
+  const config = (/** @type {ReadonlyArray<string>} */ arguments_) =>
+    configValue({ isolatedGit, root }, arguments_);
+  const hasSshKey = ["user.signingkey", "gpg.ssh.defaultKeyCommand"].some(
+    (name) => config([name]) !== "",
+  );
+  const missing = [
+    ...(config(["--type=bool", "commit.gpgsign"]) === "true"
+      ? []
+      : ["commit.gpgsign is not true"]),
+    ...(config(["gpg.format"]) === "ssh" && !hasSshKey
+      ? [
+          "gpg.format is ssh but no user.signingkey or gpg.ssh.defaultKeyCommand",
+        ]
+      : []),
+  ];
+  return check({
+    advisory: true,
+    detail: missing.join(", "),
+    fix: "Every commit must be signed. Run git config commit.gpgsign true, and set a key: git config user.signingkey <key> (for an SSH key also git config gpg.format ssh). Add --global to cover every clone.",
+    name: "commit signing",
+    passed: missing.length === 0,
+  });
+};
+
 /** @param {string} root */
 const checkGeneratedPaths = (root) => {
   const paths = [
@@ -340,19 +392,27 @@ export const diagnoseRepository = ({ root = repositoryRoot } = {}) => [
     passed: existsSync(resolve(root, "node_modules", ".modules.yaml")),
   }),
   ...checkHooks(root),
+  checkCommitSigning({ root }),
   checkGeneratedPaths(root),
   checkMaiaCliPath(root),
   checkIsolation(root),
 ];
 
+/** @param {CheckResult} result */
+const label = ({ advisory, passed }) => {
+  if (passed) return "PASS";
+  return advisory ? "WARN" : "FAIL";
+};
+
 /** @param {ReadonlyArray<CheckResult>} results */
-const report = (results) => {
-  results.forEach(({ detail, fix, name, passed }) => {
+export const report = (results) => {
+  results.forEach((result) => {
+    const { detail, fix, name, passed } = result;
     const suffix = detail.length > 0 ? ` (${detail})` : "";
-    console.info(`${passed ? "PASS" : "FAIL"} ${name}${suffix}`);
+    console.info(`${label(result)} ${name}${suffix}`);
     if (!passed) console.error(`  ${fix}`);
   });
-  return results.every(({ passed }) => passed);
+  return results.every(({ advisory, passed }) => passed || advisory);
 };
 
 if (isDirectRun(import.meta.url)) {

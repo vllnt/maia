@@ -10,7 +10,7 @@ Install Node 24.22.1 (`.node-version`) and pnpm 11.20.0, then:
 
 ```sh
 pnpm dev:setup    # frozen install, Desktop Rust toolchain, Git hooks
-pnpm dev:doctor   # checks the toolchain, hooks, CLI shim and dev isolation
+pnpm dev:doctor   # checks the toolchain, hooks, commit signing, CLI shim and dev isolation
 pnpm dev:cli      # optional: installs ~/.local/bin/maia for this checkout
 ```
 
@@ -65,6 +65,16 @@ directory that predates the hand-over (for example a bare clone's leftover
 | `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                                                                                    | under 0.1 s                                                                                                                  |
 | `pre-push`   | `pnpm check:changed`: what CI checks for the change, tests included, and the growth budget. A push that fast-forwards a branch the remote has checks only what changed since the remote's commit. A push of deletions or tags skips it. | 4 s documentation; 2.5 min a CLI change (it runs the Node tests too); 3 min a root or `scripts/` change, on a 12-core laptop |
 
+- **Signatures:** every commit must be signed; the repository refuses unsigned
+  pushes ([D-135](./decisions.md#d-135)). Before the gate, pre-push stops a
+  push whose new commits have no signature header and prints the fix (GitHub
+  verifies the signature itself), and `pnpm dev:doctor` warns when this clone
+  does not sign. It reads an update's range as `remote..local` and a new
+  branch's as what the destination remote's tracking branches lack. A ref
+  whose range this clone cannot establish (the remote's commit is missing, or
+  nothing tracks the remote) or that adds over 10,000 commits or 64 MiB of
+  them gets a "not checked" note, and GitHub enforces it. `--no-verify` does not help: GitHub
+  rejects the push.
 - **Prettier** checks what is staged and never rewrites files: rewriting and
   re-staging would also stage the hunks you left out with `git add -p`. A
   failure prints the command to run: `prettier --write` then `git add`, or

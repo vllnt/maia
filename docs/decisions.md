@@ -19,7 +19,7 @@ D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115); telemetry and
 voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089, D-109);
 packaging and code quality (D-057–D-059, D-061–D-068, D-102, D-113, D-117,
-D-125, D-126, D-130, D-131); execution authorizations (D-060, D-129).
+D-125, D-126, D-130, D-131, D-135); execution authorizations (D-060, D-129).
 
 <a id="d-001"></a>
 
@@ -3578,3 +3578,20 @@ PATH` until a person installed one by hand. Shipping it in the release
   modified branch; a protected environment on the trusted publishers would
   close that (planned).
 - **Links:** [release](./release.md#publishing-canary-and-nightly).
+
+<a id="d-135"></a>
+
+## D-135 Repository integrity: signed commits on every branch; `main` cannot be deleted or force-pushed (2026-10-23) — status: accepted
+
+- **Decision (owner):** every commit on every branch has a verified signature,
+  and `main` can be neither deleted nor force-pushed. Two GitHub rulesets
+  enforce this with no bypass (25688154, 25688193); the pre-push hook and
+  `pnpm dev:doctor` give early feedback.
+- **Why:** supply-chain integrity: what reaches the repository is attributable
+  to a key, and `main`'s history stays whole.
+- **Consequences:** agents and CI that create commits must sign them (GitHub
+  signs its squash merges). The hook checks that a signature exists; GitHub
+  verifies it. The older organization ruleset (24652061) has the same deletion
+  and force-push rules but lets organization admins bypass them.
+- **Links:** [development](./development.md#git-hooks), [D-125](#d-125),
+  [D-131](#d-131).

@@ -9,13 +9,17 @@ import { runRepositoryGit } from "../lib/process.mjs";
 import { runHook, timeStep } from "./hook.mjs";
 
 /**
- * Before a push, runs the fast gate (`pnpm check:changed`): format, the lint,
- * documentation and growth policies, and, for the packages the change can
- * affect, lint, typecheck, build and test through the Turborepo cache. CI
- * runs the same checks, so a push it would fail stops here. A push of
- * deletions, tags or nothing skips the gate. A push that fast-forwards a
- * branch the remote already has checks what changed since the remote's
- * commit, which passed this gate on its own push.
+ * Before a push, stops at once when a pushed commit has no signature (the
+ * repository refuses them, D-135). A ref whose new commits this clone cannot
+ * establish, or that number over 10,000, gets a "not checked" note and
+ * GitHub enforces it. Then it runs the fast gate
+ * (`pnpm check:changed`): format, the lint, documentation and growth
+ * policies, and, for the packages the change can affect, lint, typecheck,
+ * build and test through the Turborepo cache. CI runs the same checks, so a
+ * push it would fail stops here. A push of deletions, tags or nothing skips
+ * both. A push that fast-forwards a branch the remote already has runs the
+ * gate on what changed since the remote's commit, which passed it on its own
+ * push.
  */
 
 /**
@@ -91,6 +95,187 @@ export const pushedSince = (updates, root) => {
 };
 
 /**
+ * @typedef {Readonly<{ sha: string; subject: string }>} UnsignedCommit
+ */
+
+/**
+ * @typedef {Readonly<{
+ *   notChecked: ReadonlyArray<string>;
+ *   unsigned: ReadonlyArray<UnsignedCommit>;
+ * }>} SignatureScan
+ */
+
+/**
+ * What a scan needs besides the pushed refs: the repository, the remote Git
+ * names to the hook, and the most new commits and bytes it reads from a ref.
+ * @typedef {Readonly<{
+ *   bufferBytes?: number;
+ *   limit?: number;
+ *   remote: string | undefined;
+ *   root: string;
+ * }>} ScanContext
+ */
+
+/** A signed commit's raw header block holds a `gpgsig` header. */
+const signatureHeader = /^gpgsig(?:-sha256)? /mu;
+const maximumBufferBytes = 64 * 1024 * 1024;
+const defaultMaximumCommits = 10_000;
+const listedCommits = 5;
+
+/**
+ * `git rev-list --header` prints each commit as its raw header block, then
+ * its message indented four spaces, so a message line never reads as a header.
+ * @param {string} record
+ * @returns {UnsignedCommit | undefined}
+ */
+const unsignedCommit = (record) => {
+  const split = record.indexOf("\n\n");
+  const header = split === -1 ? record : record.slice(0, split);
+  if (signatureHeader.test(header)) return;
+  const message = split === -1 ? "" : record.slice(split + 2);
+  return {
+    sha: header.split("\n", 1)[0] ?? "",
+    subject: (message.split("\n", 1)[0] ?? "").trim(),
+  };
+};
+
+/**
+ * The `rev-list` range of the commits one pushed ref adds, or the reason this
+ * clone cannot establish it. GitHub judges an update's whole range,
+ * `remoteSha..localSha`, so no other branch excuses a commit in it. A new
+ * branch adds what the destination remote's tracking branches do not reach;
+ * another remote's branches, or none of the destination's, say nothing about
+ * what it has.
+ * @param {RefUpdate} push @param {ScanContext} context
+ * @returns {Readonly<{ range: ReadonlyArray<string> }> | Readonly<{ reason: string }>}
+ */
+const addedRange = ({ localSha, remoteRef, remoteSha }, { remote, root }) => {
+  if (remoteSha !== undefined && !zeroSha.test(remoteSha)) {
+    return git(root, ["cat-file", "-e", `${remoteSha}^{commit}`]).status === 0
+      ? { range: [localSha, "--not", remoteSha] }
+      : {
+          reason: `${remoteRef}: this clone lacks the remote's commit ${remoteSha.slice(0, 8)}`,
+        };
+  }
+  if (
+    remote === undefined ||
+    git(root, ["for-each-ref", "--count=1", `refs/remotes/${remote}`])
+      .stdout === ""
+  ) {
+    return {
+      reason: `${remoteRef}: this clone has no remote-tracking branches to tell what the new branch adds`,
+    };
+  }
+  return { range: [localSha, "--not", `--remotes=${remote}`] };
+};
+
+/**
+ * The raw records of a range, or undefined when they overflow the buffer.
+ * @param {ReadonlyArray<string>} range
+ * @param {Readonly<{ bufferBytes: number; limit: number; root: string }>} read
+ * @returns {ReadonlyArray<string> | undefined}
+ */
+const rangeRecords = (range, { bufferBytes, limit, root }) => {
+  try {
+    const result = runRepositoryGit({
+      arguments: [
+        "rev-list",
+        "--header",
+        `--max-count=${String(limit + 1)}`,
+        ...range,
+      ],
+      cwd: root,
+      maximumBufferBytes: bufferBytes,
+    });
+    if (result.status !== 0) {
+      throw new Error(`git rev-list failed: ${result.stderr.trim()}`);
+    }
+    return result.stdout.split("\0").filter((record) => record !== "");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOBUFS") {
+      return;
+    }
+    throw error;
+  }
+};
+
+/**
+ * Reads at most `limit` commits of one ref's range in a single walk.
+ * @param {RefUpdate} push @param {ScanContext} context
+ * @returns {Readonly<{ notChecked?: string; unsigned: ReadonlyArray<UnsignedCommit> }>}
+ */
+const scanRef = (push, context) => {
+  const {
+    bufferBytes = maximumBufferBytes,
+    limit = defaultMaximumCommits,
+    root,
+  } = context;
+  const added = addedRange(push, context);
+  if ("reason" in added) return { notChecked: added.reason, unsigned: [] };
+  const records = rangeRecords(added.range, { bufferBytes, limit, root });
+  if (records === undefined) {
+    return {
+      notChecked: `${push.remoteRef}: its new commits overflow the read buffer`,
+      unsigned: [],
+    };
+  }
+  return records.length > limit
+    ? {
+        notChecked: `${push.remoteRef}: more than ${String(limit)} new commits`,
+        unsigned: [],
+      }
+    : { unsigned: records.flatMap((record) => unsignedCommit(record) ?? []) };
+};
+
+/**
+ * The unsigned commits a push adds, and the refs whose range this clone could
+ * not establish or that were too long to read. Whether a signature is valid is
+ * GitHub's to say: this checks that one is present, because verifying it
+ * locally needs an allowed-signers file the repository does not manage.
+ * @param {ReadonlyArray<RefUpdate>} updates @param {ScanContext} context
+ * @returns {SignatureScan}
+ */
+export const scanPush = (updates, context) => {
+  const scans = commitPushes(updates).map((push) => scanRef(push, context));
+  return {
+    notChecked: scans.flatMap(({ notChecked }) => notChecked ?? []),
+    unsigned: [
+      ...new Map(
+        scans
+          .flatMap(({ unsigned }) => unsigned)
+          .map((commit) => [commit.sha, commit]),
+      ).values(),
+    ],
+  };
+};
+
+/**
+ * The signature step's outcome for a push.
+ * @param {ReadonlyArray<RefUpdate>} updates @param {ScanContext} context
+ * @returns {Readonly<{ fix?: string; notes: ReadonlyArray<string>; problems: ReadonlyArray<string> }>}
+ */
+export const checkSignatures = (updates, context) => {
+  const { notChecked, unsigned } = scanPush(updates, context);
+  const notes = notChecked.map(
+    (reason) => `not checked, GitHub still enforces signatures: ${reason}`,
+  );
+  if (unsigned.length === 0) return { notes, problems: [] };
+  return {
+    fix: "turn signing on once (git config commit.gpgsign true, git config user.signingkey <key>, and for an SSH key git config gpg.format ssh), then sign the commits: git commit --amend -S --no-edit for the last one, or git rebase --exec 'git commit --amend --no-edit -S' <base> for several; push again",
+    notes,
+    problems: [
+      `${String(unsigned.length)} commit(s) in this push have no signature, and the repository refuses them:`,
+      ...unsigned
+        .slice(0, listedCommits)
+        .map(({ sha, subject }) => `${sha.slice(0, 8)} ${subject}`),
+      ...(unsigned.length > listedCommits
+        ? [`and ${String(unsigned.length - listedCommits)} more`]
+        : []),
+    ],
+  };
+};
+
+/**
  * Whether to run the gate. A read error runs it: an unknown push must not
  * pass unchecked.
  * @param {string | Error} input
@@ -120,6 +305,22 @@ export const unlocatedEnvironment = (environment) =>
     ),
   );
 
+/**
+ * @param {ReadonlyArray<RefUpdate> | undefined} updates
+ * @param {string} root @param {string | undefined} remote
+ */
+const signatureStep = (updates, root, remote) =>
+  timeStep("Commit signatures", () =>
+    Promise.resolve(
+      updates === undefined
+        ? {
+            notes: ["not checked: Git's list of pushed refs could not be read"],
+            problems: [],
+          }
+        : checkSignatures(updates, { remote, root }),
+    ),
+  );
+
 /** @param {string | undefined} since */
 const fastGateStep = (since) =>
   timeStep("Fast gate (pnpm check:changed)", () => {
@@ -140,22 +341,43 @@ const fastGateStep = (since) =>
     );
   });
 
-/** @type {import("./run.mjs").HookRunner} */
-export const runPrePush = () =>
-  runHook("pre-push", async () => {
-    const input = readStandardInput();
-    if (!gateNeeded(input)) {
-      return { steps: [], summary: "nothing to check (deletions or tags)" };
-    }
-    const since =
-      input instanceof Error
-        ? undefined
-        : pushedSince(parseRefUpdates(input), repositoryRoot);
-    return {
-      steps: [await fastGateStep(since)],
-      summary:
-        since === undefined
-          ? "fast gate passed"
-          : `fast gate passed for the changes since ${since.slice(0, 8)}`,
-    };
-  });
+/**
+ * The hook's decisions apart from its inputs: signatures first, and a
+ * refusal returns before the (slow) gate runs.
+ * @param {Readonly<{
+ *   gate: (since: string | undefined) => Promise<import("./hook.mjs").StepResult>;
+ *   input: string | Error;
+ *   remote: string | undefined;
+ *   root: string;
+ * }>} context
+ * @returns {Promise<import("./hook.mjs").HookOutcome>}
+ */
+export const prePushOutcome = async ({ gate, input, remote, root }) => {
+  if (!gateNeeded(input)) {
+    return { steps: [], summary: "nothing to check (deletions or tags)" };
+  }
+  const updates = input instanceof Error ? undefined : parseRefUpdates(input);
+  const signatures = await signatureStep(updates, root, remote);
+  if (signatures.problems.length > 0) {
+    return { steps: [signatures], summary: "unsigned commits" };
+  }
+  const since = updates === undefined ? undefined : pushedSince(updates, root);
+  return {
+    steps: [signatures, await gate(since)],
+    summary:
+      since === undefined
+        ? "signatures and fast gate passed"
+        : `signatures and fast gate passed for the changes since ${since.slice(0, 8)}`,
+  };
+};
+
+/** Git passes the remote's name (or URL) first. @type {import("./run.mjs").HookRunner} */
+export const runPrePush = ([remote]) =>
+  runHook("pre-push", () =>
+    prePushOutcome({
+      gate: fastGateStep,
+      input: readStandardInput(),
+      remote,
+      root: repositoryRoot,
+    }),
+  );
