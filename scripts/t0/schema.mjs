@@ -100,6 +100,7 @@ export const PUBLIC_PACKAGE_BINARIES = /** @type {const} */ ([
 
 export const NODE_PACKAGE_EXECUTABLE_FILES = /** @type {const} */ ([
   "dist/bin/maia-process-host-darwin-arm64",
+  "dist/bin/maia-process-host-linux-x64",
 ]);
 
 export const INTENDED_UNCREATED_PACKAGE = /** @type {const} */ ({

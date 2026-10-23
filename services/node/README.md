@@ -11,9 +11,14 @@ receipts for swarms of AI coding agents.
 ## Requirements
 
 - Node.js 24.22.1.
-- macOS on Apple silicon for the published builds, which ship the darwin-arm64
-  process host; Linux x64 runs from a source checkout. Windows is unsupported
+- macOS on Apple silicon or Linux x64, the platforms whose process host the
+  published builds ship (Linux is a source candidate). Windows is unsupported
   and fails with `platform_unsupported`.
+- On Linux, set pnpm's `packageImportMethod` to `clone-or-copy` before you
+  install: the Node refuses a process host with a second hard link, which pnpm
+  makes on ext4. Worker containment also needs a delegated cgroup v2 subtree
+  and Linux 6.12 or later
+  ([operations](https://github.com/vllnt/maia/blob/main/docs/operations.md)).
 - Claude Code or the Codex CLI, for workers.
 
 ## Install

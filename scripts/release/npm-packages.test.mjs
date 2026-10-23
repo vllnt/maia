@@ -18,11 +18,14 @@ import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 
+import { NODE_PACKAGE_EXECUTABLE_FILES } from "../t0/schema.mjs";
+
 import {
   ambientCredentials,
   assertPublicMarkdown,
   expectedPackedEntryPoints,
   inspectNpmTarball,
+  NODE_PROCESS_HOST_FILES,
   prepareNpmPackages,
   RELEASE_PACKAGES,
   verifyNpmTarballs,
@@ -37,6 +40,7 @@ const nightlyVersion = "0.1.0-nightly.20261022.3";
 const sdkPackage = "@maiaos/sdk";
 const protocolPackage = "@maiaos/protocol";
 const nodePackage = "@maiaos/node";
+const processHostTargets = ["darwin-arm64", "linux-x64"];
 /** @param {(root: string) => void} run */
 const withTemporary = (run) => {
   const root = mkdtempSync(join(tmpdir(), "maia-npm-packages-"));
@@ -212,11 +216,13 @@ const writeNodeFixtureFiles = (distributionDirectory) => {
   const binaryDirectory = join(distributionDirectory, "bin");
   mkdirSync(binaryDirectory);
   const nodeBinary = join(binaryDirectory, "maia-node.mjs");
-  const helper = join(binaryDirectory, "maia-process-host-darwin-arm64");
   writeFileSync(nodeBinary, "#!/usr/bin/env node\n", "utf8");
-  writeFileSync(helper, "helper\n", "utf8");
   chmodSync(nodeBinary, 0o755);
-  chmodSync(helper, 0o755);
+  processHostTargets.forEach((target) => {
+    const helper = join(binaryDirectory, `maia-process-host-${target}`);
+    writeFileSync(helper, "helper\n", "utf8");
+    chmodSync(helper, 0o755);
+  });
 };
 
 /** @param {string} distributionDirectory */
@@ -728,23 +734,65 @@ void test("rejects common public Markdown credential forms", () => {
   });
 });
 
-void test("rejects a non-executable required archive entry", () => {
+/** @param {string} target @param {(helper: string) => void} change @param {RegExp} message */
+const assertNodeArchiveRejected = (target, change, message) => {
   withTemporary((directory) => {
     makeCanaryTarballs(directory, (id) =>
-      id === "@maiaos/node"
+      id === nodePackage
         ? (packageDirectory) => {
-            chmodSync(
-              join(packageDirectory, "dist/bin/maia-process-host-darwin-arm64"),
-              0o644,
+            change(
+              join(packageDirectory, `dist/bin/maia-process-host-${target}`),
             );
           }
         : undefined,
     );
     assert.throws(
       () => verifyNpmTarballs({ directory, version: canaryVersion }),
-      /is not mode 755/u,
+      message,
     );
   });
+};
+
+processHostTargets.forEach((target) => {
+  void test(`rejects a non-executable ${target} process host`, () => {
+    assertNodeArchiveRejected(
+      target,
+      (helper) => {
+        chmodSync(helper, 0o644);
+      },
+      new RegExp(`maia-process-host-${target} is not mode 755`, "u"),
+    );
+  });
+
+  void test(`rejects a Node archive without the ${target} process host`, () => {
+    assertNodeArchiveRejected(
+      target,
+      (helper) => {
+        rmSync(helper);
+      },
+      new RegExp(
+        `missing required file package/dist/bin/maia-process-host-${target}`,
+        "u",
+      ),
+    );
+  });
+});
+
+void test("lists every packed process host as an executable file of the Node package", () => {
+  const manifest = readJson(join(repositoryRoot, "services/node/package.json"));
+  assert.deepEqual(
+    manifest.publishConfig,
+    { access: "public", executableFiles: [...NODE_PROCESS_HOST_FILES] },
+    "services/node/package.json publishConfig",
+  );
+  assert.deepEqual(
+    NODE_PROCESS_HOST_FILES,
+    processHostTargets.map((target) => `dist/bin/maia-process-host-${target}`),
+  );
+  assert.deepEqual(
+    [...NODE_PACKAGE_EXECUTABLE_FILES],
+    [...NODE_PROCESS_HOST_FILES],
+  );
 });
 
 void test("rejects library files in the executable-only Node archive", () => {

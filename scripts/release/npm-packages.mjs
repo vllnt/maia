@@ -41,6 +41,19 @@ export const RELEASE_PACKAGES = Object.freeze([
   Object.freeze({ directory: "apps/cli", id: "@maiaos/cli" }),
 ]);
 
+/**
+ * The process hosts the Node tarball carries, each executable:
+ * `publishConfig.executableFiles` lists them, and verify refuses a tarball
+ * that lacks one or packs it without the executable bit.
+ */
+export const NODE_PROCESS_HOST_FILES = Object.freeze([
+  "dist/bin/maia-process-host-darwin-arm64",
+  "dist/bin/maia-process-host-linux-x64",
+]);
+const nodeProcessHostTargets = NODE_PROCESS_HOST_FILES.map(
+  (file) => `./${file}`,
+);
+
 const ambientCredential =
   /^(?:NPM_TOKEN|NODE_AUTH_TOKEN|npm_config_.*(?:auth|authtoken|otp|password|token))$/iu;
 
@@ -926,9 +939,7 @@ const requiredPackedTargets = (manifest, expectedId) => {
     ...declaredPackageTargets(manifest.exports),
     ...declaredPackageTargets(manifest.bin),
   ];
-  if (expectedId === "@maiaos/node") {
-    targets.push("./dist/bin/maia-process-host-darwin-arm64");
-  }
+  if (expectedId === "@maiaos/node") targets.push(...nodeProcessHostTargets);
   if (expectedId === "@maiaos/cli") {
     targets.push(
       "./guidance/maia-cli/SKILL.md",
@@ -942,7 +953,7 @@ const requiredPackedTargets = (manifest, expectedId) => {
 const executablePackedTargets = (manifest, expectedId) => {
   const binTargets = new Set(declaredPackageTargets(manifest.bin));
   if (expectedId === "@maiaos/node") {
-    binTargets.add("./dist/bin/maia-process-host-darwin-arm64");
+    nodeProcessHostTargets.forEach((target) => binTargets.add(target));
   }
   return binTargets;
 };

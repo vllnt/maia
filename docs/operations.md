@@ -345,8 +345,10 @@ Stage `maia-node.mjs`, `maia-node.release.json`,
 `maia-process-host-linux-x64`, `maia.mjs` (from `apps/cli/dist/bin`, built
 from the same checkout) and `node_modules/@maiaos/agent` (its
 `package.json`, `README.md` and `dist`) in one directory, and pass a
-Node.js 24.22.1 linux-x64 binary as `--node-runtime`. RL0's
-`@maiaos/node-linux-x64` package replaces this step.
+Node.js 24.22.1 linux-x64 binary as `--node-runtime`. The `@maiaos/node`
+tarball of a nightly or canary carries this helper too
+([D-134](./decisions.md#d-134), a source candidate); the manual step stays
+until RL3 installs from it.
 
 ## SQLite contract
 

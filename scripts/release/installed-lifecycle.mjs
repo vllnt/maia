@@ -250,7 +250,9 @@ export const emitInstallProject = (root, directory) => {
 };
 
 /**
- * A pnpm project that depends on, and overrides, every release package.
+ * A pnpm project that depends on, and overrides, every release package. It
+ * clones or copies files: pnpm hard-links them on ext4, and the Node refuses
+ * a process host with a second hard link.
  * @param {string} root @param {Record<string, string>} dependencies
  */
 export const writeInstallProject = (root, dependencies) => {
@@ -264,7 +266,7 @@ export const writeInstallProject = (root, dependencies) => {
   );
   writeFileSync(
     join(root, "pnpm-workspace.yaml"),
-    `overrides:\n${overrides.join("")}`,
+    `packageImportMethod: clone-or-copy\noverrides:\n${overrides.join("")}`,
   );
 };
 

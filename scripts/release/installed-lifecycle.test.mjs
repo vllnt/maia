@@ -174,6 +174,19 @@ void test("pins every release package, and their links, to its tarball", (contex
   );
 });
 
+void test("installs by clone or copy, never a hard link the Node refuses", (context) => {
+  const work = mkdtempSync(join(tmpdir(), "maia-import-"));
+  context.after(() => {
+    rmSync(work, { force: true, recursive: true });
+  });
+  const root = join(work, "project");
+  writeInstallProject(root, { ["@maiaos/protocol"]: "file:/protocol.tgz" });
+  assert.match(
+    readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"),
+    /^packageImportMethod: clone-or-copy$/mu,
+  );
+});
+
 /**
  * @typedef {{ directory: string; specs: Record<string, string> }} ArtifactFixture
  */

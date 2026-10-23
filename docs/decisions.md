@@ -16,11 +16,11 @@ D-122, D-123); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136); agent, context and retention
 (D-035–D-038, D-069, D-128); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
-hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115); telemetry and
-voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089, D-109);
-packaging and code quality (D-057–D-059, D-061–D-068, D-102, D-113, D-117,
-D-125, D-126, D-130, D-131, D-133, D-135); execution authorizations (D-060,
-D-129).
+hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134);
+telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
+D-089, D-109); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
+D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135); execution
+authorizations (D-060, D-129).
 
 <a id="d-001"></a>
 
@@ -3639,6 +3639,37 @@ PATH` until a person installed one by hand. Shipping it in the release
   or a listening port, matched by process ID and start time) fails the run but
   is no metric.
 - **Links:** [development](./development.md#dogfood-lab), [D-042](#d-042).
+
+<a id="d-134"></a>
+
+## D-134 One `@maiaos/node` tarball carries the darwin-arm64 and linux-x64 process hosts (2026-10-23) — status: accepted
+
+- **Decision:** `@maiaos/node` stays one universal tarball. It packs the
+  `darwin-arm64` and `linux-x64` process hosts, and the Node starts with the
+  one for its platform from the list embedded at build time; a platform with
+  no entry fails closed. `publish.yml` compiles the Linux host on GitHub-hosted
+  `ubuntu-24.04` from the release commit, the macOS build embeds it, and the
+  tarballs install and start the Node on macOS and on Linux before anything
+  publishes. Linux ships through nightly and canary only; [D-132](#d-132)
+  still blocks stable and next.
+- **Why:** it adds no package name and leaves the package count unchanged, and
+  one workflow run builds both hosts from one commit, so the bundle embeds
+  digests of hosts that match its sources.
+- **Rejected:** a package per platform with optional dependencies (new names,
+  new trusted publishers, and a host built apart from the bundle that embeds
+  its digest); publishing the Linux host without starting the Node on Linux.
+- **Consequences:** `npm-packages.mjs verify` refuses a Node tarball that lacks
+  either host or packs one without mode 755, and the build refuses a Linux
+  host recorded against another commit. The Linux check proves installation,
+  startup, authenticated status and shutdown; it launches no worker. Positive
+  containment evidence needs the native-host suite on a kernel with Landlock
+  ABI 6 or later; below that, the suite proves only the refusal. The install
+  check clones or copies files, because the Node refuses a host with a second
+  hard link. The Linux host is still unsigned and not release-qualified. Linux
+  stays a source candidate until a nightly with it installs on Linux. Amends
+  [D-132](#d-132) with two jobs and no looser rule.
+- **Links:** [release](./release.md#publishing-canary-and-nightly),
+  [Linux host](#d-019), [operations](./operations.md#remote-node-install).
 
 <a id="d-135"></a>
 

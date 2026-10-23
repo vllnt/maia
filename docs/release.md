@@ -44,8 +44,8 @@ change, not a setting.
 
 ## Versions and channels
 
-All public packages (`@maiaos/protocol`, `sdk`, `agent`, `node`, `cli`, the
-platform packages below) and the desktop app share one version.
+All public packages (`@maiaos/protocol`, `sdk`, `agent`, `node`, `cli`) and the
+desktop app share one version.
 
 - `version.txt` holds the last stable release (`0.0.0` today; nothing is
   released).
@@ -93,9 +93,9 @@ nightly are a source candidate, see
 planned):
 
 1. Resolve the exact commit and require a green `main` CI run on it.
-2. Build once per platform: `darwin-arm64` on macOS and `linux-x64` on Linux,
-   each with its own native process host. Pack every package and record its
-   digest.
+2. Build once: the `linux-x64` process host on Linux, then the packages and the
+   `darwin-arm64` process host on macOS, which embeds both. Pack every package
+   and record its digest.
 3. Test the tarballs, not the workspace: a clean install and an
    upgrade-from-published-versions run on macOS and Linux (install, start the
    Node as a service, handshake, run a worker on a fixture, drain, update, check
@@ -105,17 +105,18 @@ planned):
 5. Verify the registry serves the same integrity, then create the tag, the
    GitHub release and the changelog.
 
-**Platform packages.** The Node embeds the digest of its native helper at build
-time, so each platform gets its own package (`@maiaos/node-darwin-arm64`,
-`@maiaos/node-linux-x64`) holding the Node bundle and helper built together.
-`@maiaos/node` and `@maiaos/cli` depend on them as optional dependencies and
-select the one for the running OS, as esbuild does.
+**One Node package.** The Node embeds the digest of each native helper at build
+time, so `@maiaos/node` is one tarball that carries the `darwin-arm64` and
+`linux-x64` helpers built from the same commit. The Node starts with the helper
+for its platform; a platform with none fails closed
+([D-134](./decisions.md#d-134)).
 
 ## Publishing canary and nightly
 
 Source candidate ([D-132](./decisions.md#d-132)).
-`.github/workflows/publish.yml` plans the version on a green commit, builds
-and tests the tarballs once on macOS, publishes those bytes through OIDC,
+`.github/workflows/publish.yml` plans the version on a green commit, compiles
+the Linux process host on Ubuntu, builds the tarballs once on macOS, installs
+and starts them on macOS and on Linux, publishes those bytes through OIDC,
 installs them back from npm, tags a GitHub pre-release and, for a nightly,
 then moves `latest`. Stable and next versions are refused at every step.
 

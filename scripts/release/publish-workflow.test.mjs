@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
 
@@ -100,10 +100,31 @@ void test("never lets a run that publishes nothing replace a queued one", () => 
   );
 });
 
+/** @param {string} job @param {RegExp} pattern */
+const stepRunning = (job, pattern) => {
+  const step = stepsOf(job).find(({ run }) => pattern.test(String(run)));
+  assert.ok(step, `${job} runs ${String(pattern)}`);
+  return step;
+};
+
+/** @param {string} job @param {string} action */
+const stepUsing = (job, action) => {
+  const step = stepsOf(job).find(({ uses }) =>
+    String(uses).startsWith(`actions/${action}@`),
+  );
+  assert.ok(step, `${job} uses actions/${action}`);
+  return step;
+};
+
+/** @param {string} job @param {Record<string, unknown>} step */
+const stepPosition = (job, step) => stepsOf(job).indexOf(step);
+
 void test("builds once, tests the tarballs, then publishes those bytes", () => {
   assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), [
     "plan",
+    "linux-host",
     "build",
+    "test-linux",
     "publish",
     "verify",
     "release",
@@ -122,6 +143,112 @@ void test("builds once, tests the tarballs, then publishes those bytes", () => {
       stepIndex("publish", /publish-npm\.mjs publish/u),
   );
   assert.equal(workflowJob("publish").if, "inputs.dry-run != true");
+  assert.deepEqual(workflowJob("publish").needs, [
+    "plan",
+    "build",
+    "test-linux",
+  ]);
+});
+
+void test("compiles the Linux process host from the release commit on a hosted runner", () => {
+  const job = workflowJob("linux-host");
+  assert.equal(job["runs-on"], "ubuntu-24.04");
+  assert.equal(job.needs, "plan");
+  assert.equal(job.if, "needs.plan.outputs.publish == 'true'");
+  const compile = stepRunning("linux-host", /build-linux-process-host\.mjs/u);
+  assert.match(
+    String(compile.run),
+    /^node services\/node\/scripts\/build-linux-process-host\.mjs --output services\/node\/dist\/bin\/maia-process-host-linux-x64$/u,
+  );
+  assert.deepEqual(compile.env, {
+    ["MAIA_SOURCE_REVISION"]: "${{ env.RELEASE_SHA }}",
+  });
+  const upload = requireRecord(stepUsing("linux-host", "upload-artifact").with);
+  assert.equal(upload.name, "linux-process-host");
+  assert.equal(upload["if-no-files-found"], "error");
+  assert.equal(
+    upload.path,
+    "services/node/dist/bin/maia-process-host-linux-x64\nservices/node/dist/bin/maia-process-host-linux-x64.build.json\n",
+  );
+});
+
+void test("embeds that process host in the macOS build, pinned to the release commit", () => {
+  assert.deepEqual(workflowJob("build").needs, ["plan", "linux-host"]);
+  const download = stepUsing("build", "download-artifact");
+  assert.deepEqual(download.with, {
+    name: "linux-process-host",
+    path: ".artifacts/linux-process-host",
+  });
+  const compile = stepRunning("build", /pnpm --filter @maiaos\/node\.\.\./u);
+  assert.ok(stepPosition("build", download) < stepPosition("build", compile));
+  assert.deepEqual(compile.env, {
+    ["MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST"]:
+      "${{ github.workspace }}/.artifacts/linux-process-host/maia-process-host-linux-x64",
+    ["MAIA_RELEASE_VERSION"]: "${{ needs.plan.outputs.version }}",
+    ["MAIA_SOURCE_REVISION"]: "${{ env.RELEASE_SHA }}",
+  });
+});
+
+void test("tests the packed tarballs on Linux before anything publishes", () => {
+  const job = workflowJob("test-linux");
+  assert.equal(job["runs-on"], "ubuntu-24.04");
+  assert.deepEqual(job.needs, ["plan", "build"]);
+  assert.deepEqual(
+    requireRecord(stepUsing("test-linux", "download-artifact").with),
+    {
+      name: "npm-${{ needs.plan.outputs.version }}",
+      path: ".artifacts/npm",
+    },
+  );
+  assert.ok(
+    stepIndex("test-linux", /sha256sum --check --strict SHA256SUMS/u) <
+      stepIndex("test-linux", /installed-lifecycle\.mjs/u),
+  );
+  assert.match(
+    commandsOf("test-linux").join("\n"),
+    /installed-lifecycle\.mjs --version "\$VERSION" --directory "\$ARTIFACTS" --lifecycle$/u,
+  );
+});
+
+void test("hands the compiled helper to the build under the path it was compiled at", () => {
+  const upload = requireRecord(stepUsing("linux-host", "upload-artifact").with);
+  const [helper] = String(upload.path).split("\n");
+  const download = requireRecord(stepUsing("build", "download-artifact").with);
+  assert.match(
+    String(stepRunning("linux-host", /build-linux-process-host/u).run),
+    new RegExp(`--output ${String(helper)}$`, "u"),
+  );
+  assert.equal(
+    requireRecord(stepRunning("build", /pnpm --filter/u).env)
+      .MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST,
+    [
+      "${{ github.workspace }}",
+      String(download.path),
+      basename(String(helper)),
+    ].join("/"),
+  );
+});
+
+void test("lets nothing skip or ignore the Linux test", () => {
+  const job = workflowJob("test-linux");
+  assert.equal(job.if, undefined);
+  assert.equal(job["continue-on-error"], undefined);
+  stepsOf("test-linux").forEach((step) => {
+    assert.equal(step.if, undefined);
+    assert.equal(step["continue-on-error"], undefined);
+  });
+});
+
+void test("pins every action to a full commit", () => {
+  const actions = Object.keys(requireRecord(workflow.jobs)).flatMap((name) =>
+    stepsOf(name)
+      .map(({ uses }) => uses)
+      .filter((uses) => uses !== undefined),
+  );
+  assert.ok(actions.length > 0);
+  actions.forEach((uses) => {
+    assert.match(String(uses), /^[\w-]+\/[\w-]+@[0-9a-f]{40}$/u);
+  });
 });
 
 void test("covers the tarballs and the install lockfile by one digest list, after the lifecycle wrote it", () => {
@@ -195,12 +322,14 @@ void test("publishes through OIDC with no stored credential", () => {
       ["id-token"]: "write",
     });
   });
-  ["plan", "build", "verify", "release"].forEach((name) => {
-    assert.doesNotMatch(
-      JSON.stringify(workflowJob(name).permissions ?? {}),
-      /id-token/u,
-    );
-  });
+  ["plan", "linux-host", "build", "test-linux", "verify", "release"].forEach(
+    (name) => {
+      assert.doesNotMatch(
+        JSON.stringify(workflowJob(name).permissions ?? {}),
+        /id-token/u,
+      );
+    },
+  );
   assert.deepEqual(workflowJob("release").permissions, { contents: "write" });
   assert.deepEqual(workflow.permissions, { contents: "read" });
 });
@@ -234,7 +363,15 @@ void test("uses pnpm everywhere but the two OIDC registry writes", () => {
 });
 
 void test("checks out the planned commit in every job that runs code", () => {
-  ["plan", "build", "publish", "verify", "promote"].forEach((name) => {
+  [
+    "plan",
+    "linux-host",
+    "build",
+    "test-linux",
+    "publish",
+    "verify",
+    "promote",
+  ].forEach((name) => {
     const checkout = requireRecord(stepsOf(name)[0]?.with);
     assert.equal(checkout.ref, "${{ env.RELEASE_SHA }}");
     assert.equal(checkout["persist-credentials"], false);

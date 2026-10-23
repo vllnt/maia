@@ -36,7 +36,8 @@
   "publishConfig": {
     "access": "public",
     "executableFiles": [
-      "dist/bin/maia-process-host-darwin-arm64"
+      "dist/bin/maia-process-host-darwin-arm64",
+      "dist/bin/maia-process-host-linux-x64"
     ]
   },
   "engines": {
