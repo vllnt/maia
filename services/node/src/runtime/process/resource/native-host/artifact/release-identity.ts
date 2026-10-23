@@ -1,13 +1,15 @@
+import { Schema } from "effect";
+
 import {
   PROCESS_HOST_PROTOCOL_VERSION,
   type ProcessHostTargetTriple,
 } from "../protocol/index.js";
 
-declare const MAIA_NODE_PROCESS_HOST_BASENAME: string | undefined;
-declare const MAIA_NODE_PROCESS_HOST_PROTOCOL_VERSION: number | undefined;
-declare const MAIA_NODE_PROCESS_HOST_SHA256: string | undefined;
-declare const MAIA_NODE_PROCESS_HOST_TARGET_TRIPLE: string | undefined;
+import { nativeHostPlatformFor } from "./platform.js";
 
+declare const MAIA_NODE_PROCESS_HOSTS: string | undefined;
+
+const processHostsDefine = "MAIA_NODE_PROCESS_HOSTS";
 const sha256Pattern = /^[0-9a-f]{64}$/u;
 const targetTriples = new Set<ProcessHostTargetTriple>([
   "darwin-arm64",
@@ -18,6 +20,14 @@ const targetTriples = new Set<ProcessHostTargetTriple>([
 const expectedBasename = (targetTriple: string): string =>
   `maia-process-host-${targetTriple}${targetTriple === "win32-x64" ? ".exe" : ""}`;
 
+const knownTargetTriple = (
+  value: string,
+): ProcessHostTargetTriple | undefined =>
+  [...targetTriples].find((targetTriple) => targetTriple === value);
+
+const invalidIdentity = (): TypeError =>
+  new TypeError("The embedded native process-host identity is invalid.");
+
 export type NativeProcessHostReleaseIdentity = {
   readonly basename: string;
   readonly protocolVersion: number;
@@ -26,74 +36,147 @@ export type NativeProcessHostReleaseIdentity = {
 };
 
 type EmbeddedIdentity = {
-  readonly basename?: string;
-  readonly protocolVersion?: number;
-  readonly sha256?: string;
-  readonly targetTriple?: string;
+  readonly basename: string;
+  readonly protocolVersion: number;
+  readonly sha256: string;
+  readonly targetTriple: string;
 };
 
+/** Checks one helper's identity against the protocol, its target and its digest. */
 export const validateNativeProcessHostReleaseIdentity = (
   input: EmbeddedIdentity,
-): NativeProcessHostReleaseIdentity | undefined => {
-  const values = [
-    input.basename,
-    input.protocolVersion,
-    input.sha256,
-    input.targetTriple,
-  ];
-  if (values.every((value) => value === undefined)) return undefined;
+): NativeProcessHostReleaseIdentity => {
+  const { basename, protocolVersion, sha256 } = input;
+  const targetTriple = knownTargetTriple(input.targetTriple);
   if (
-    input.basename === undefined ||
-    input.protocolVersion !== PROCESS_HOST_PROTOCOL_VERSION ||
-    input.sha256 === undefined ||
-    input.targetTriple === undefined ||
-    input.basename !== expectedBasename(input.targetTriple) ||
-    !sha256Pattern.test(input.sha256) ||
-    !targetTriples.has(input.targetTriple as ProcessHostTargetTriple)
+    protocolVersion !== PROCESS_HOST_PROTOCOL_VERSION ||
+    targetTriple === undefined ||
+    basename !== expectedBasename(targetTriple) ||
+    !sha256Pattern.test(sha256)
   ) {
-    throw new TypeError(
-      "The embedded native process-host identity is invalid.",
-    );
+    throw invalidIdentity();
   }
-  return {
-    basename: input.basename,
-    protocolVersion: input.protocolVersion,
-    sha256: input.sha256,
-    targetTriple: input.targetTriple as ProcessHostTargetTriple,
-  };
+  return { basename, protocolVersion, sha256, targetTriple };
 };
 
-export const NATIVE_PROCESS_HOST_EMBEDDED_DEFINE_IDENTIFIERS = [
-  "MAIA_NODE_PROCESS_HOST_BASENAME",
-  "MAIA_NODE_PROCESS_HOST_PROTOCOL_VERSION",
-  "MAIA_NODE_PROCESS_HOST_SHA256",
-  "MAIA_NODE_PROCESS_HOST_TARGET_TRIPLE",
-] as const;
+const hostRowsSchema = Schema.Array(
+  Schema.Struct({
+    basename: Schema.String,
+    protocolVersion: Schema.Number,
+    sha256: Schema.String,
+    target: Schema.String,
+  }),
+);
 
-const embeddedDefine = (value: number | string | undefined): string =>
+const decodeHostRows = Schema.decodeUnknownSync(
+  Schema.fromJsonString(hostRowsSchema),
+  { onExcessProperty: "error" },
+);
+
+const decodeRows = (json: string): ReturnType<typeof decodeHostRows> => {
+  try {
+    return decodeHostRows(json);
+  } catch {
+    throw invalidIdentity();
+  }
+};
+
+/**
+ * Reads the build's helper list: one validated identity per target, none
+ * twice. A list that is empty, malformed or has a bad row is invalid.
+ */
+export const parseNativeProcessHosts = (
+  json: string,
+): readonly NativeProcessHostReleaseIdentity[] => {
+  const identities = decodeRows(json).map((row) =>
+    validateNativeProcessHostReleaseIdentity({
+      basename: row.basename,
+      protocolVersion: row.protocolVersion,
+      sha256: row.sha256,
+      targetTriple: row.target,
+    }),
+  );
+  const targets = new Set(identities.map(({ targetTriple }) => targetTriple));
+  if (identities.length === 0 || targets.size !== identities.length) {
+    throw invalidIdentity();
+  }
+  return identities;
+};
+
+/**
+ * The JSON a build embeds as `MAIA_NODE_PROCESS_HOSTS`, sorted by target, or
+ * `undefined` when the build carries no helper. The runtime parser checks the
+ * list first, so a bad list fails the build, not the install.
+ */
+export const serializeNativeProcessHosts = (
+  identities: readonly EmbeddedIdentity[],
+): string | undefined => {
+  if (identities.length === 0) return undefined;
+  const json = JSON.stringify(
+    identities
+      .toSorted((left, right) =>
+        left.targetTriple.localeCompare(right.targetTriple),
+      )
+      .map(({ basename, protocolVersion, sha256, targetTriple }) => ({
+        basename,
+        protocolVersion,
+        sha256,
+        target: targetTriple,
+      })),
+  );
+  parseNativeProcessHosts(json);
+  return json;
+};
+
+const embeddedDefine = (value: string | undefined): string =>
   JSON.stringify(value) ?? "undefined";
 
+/** The esbuild defines that bind a bundle's helper list; no list binds `undefined`. */
 export const embeddedNativeProcessHostDefines = (
-  identity?: NativeProcessHostReleaseIdentity,
-): Readonly<Record<string, string>> =>
-  Object.fromEntries(
-    NATIVE_PROCESS_HOST_EMBEDDED_DEFINE_IDENTIFIERS.map((identifier, index) => [
-      identifier,
-      embeddedDefine(
-        [
-          identity?.basename,
-          identity?.protocolVersion,
-          identity?.sha256,
-          identity?.targetTriple,
-        ][index],
-      ),
-    ]),
-  );
+  identities: readonly NativeProcessHostReleaseIdentity[] = [],
+): Readonly<Record<string, string>> => ({
+  [processHostsDefine]: embeddedDefine(serializeNativeProcessHosts(identities)),
+});
 
-export const readEmbeddedNativeProcessHostReleaseIdentity = () =>
-  validateNativeProcessHostReleaseIdentity({
-    basename: MAIA_NODE_PROCESS_HOST_BASENAME,
-    protocolVersion: MAIA_NODE_PROCESS_HOST_PROTOCOL_VERSION,
-    sha256: MAIA_NODE_PROCESS_HOST_SHA256,
-    targetTriple: MAIA_NODE_PROCESS_HOST_TARGET_TRIPLE,
-  });
+/**
+ * The helper that matches an operating system and CPU. A build that ships none
+ * for it throws, so the Node refuses to start there.
+ */
+export const selectNativeProcessHost = (
+  identities: readonly NativeProcessHostReleaseIdentity[],
+  runtime: {
+    readonly architecture: string;
+    readonly platform: NodeJS.Platform;
+  },
+): NativeProcessHostReleaseIdentity => {
+  const targetTriple = nativeHostPlatformFor(
+    runtime.platform,
+    runtime.architecture,
+  )?.targetTriple;
+  const selected = identities.find(
+    (identity) => identity.targetTriple === targetTriple,
+  );
+  if (selected === undefined) {
+    const shipped = identities.map((identity) => identity.targetTriple);
+    throw new TypeError(
+      `No native process host shipped for ${runtime.platform}-${runtime.architecture}; this build carries ${shipped.join(", ")}.`,
+    );
+  }
+  return selected;
+};
+
+/**
+ * The embedded helper for the running platform, or `undefined` when the build
+ * carries no helper at all.
+ */
+export const readEmbeddedNativeProcessHostReleaseIdentity = ():
+  NativeProcessHostReleaseIdentity | undefined =>
+  MAIA_NODE_PROCESS_HOSTS === undefined
+    ? undefined
+    : selectNativeProcessHost(
+        parseNativeProcessHosts(MAIA_NODE_PROCESS_HOSTS),
+        {
+          architecture: process.arch,
+          platform: process.platform,
+        },
+      );

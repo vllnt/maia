@@ -1,5 +1,5 @@
 import { arch, platform } from "node:os";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
@@ -11,6 +11,7 @@ import {
   inspectManagedPiWorkerArtifact,
   releaseIdentityOf,
 } from "../dist/runtime/process/resource/launch/managed-pi-artifact.js";
+import { serializeNativeProcessHosts } from "../dist/runtime/process/resource/native-host/artifact/release-identity.js";
 
 import {
   buildLinuxProcessHost,
@@ -19,6 +20,7 @@ import {
 } from "./build-linux-process-host.mjs";
 import { buildDarwinProcessHost } from "./build-process-host.mjs";
 import { buildWindowsProcessHost } from "./build-windows-process-host.mjs";
+import { planNativeProcessHosts } from "./native-host-plan.mjs";
 
 const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
 const repositoryRoot = resolve(packageDirectory, "../..");
@@ -37,83 +39,79 @@ const localNativeTarget = () => {
 };
 /**
  * A linux-x64 helper compiled on a Linux host; with it, any checkout bundles
- * a linux-x64 Node for `maia-node remote install` (docs/operations.md).
+ * a linux-x64 Node for `maia-node remote install` (docs/operations.md). The
+ * bundle then carries it beside the host this machine compiles.
  */
 const prebuiltLinuxProcessHost =
   process.env.MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST;
-const nativeTarget =
-  prebuiltLinuxProcessHost === undefined ? localNativeTarget() : "linux-x64";
-const processHostBasename =
-  nativeTarget === undefined
-    ? undefined
-    : `maia-process-host-${nativeTarget}${nativeTarget === "win32-x64" ? ".exe" : ""}`;
-const processHostPath = resolve(
-  packageDirectory,
-  "dist/bin",
-  processHostBasename ?? "maia-process-host-unavailable",
-);
 const missingNpmReleaseEvidence = [
   "npm-node-package-closure",
   "npm-node-tarball-integrity",
   "npm-registry-provenance",
   "npm-clean-install-boundary",
 ];
-const missingDarwinReleaseEvidence = [
-  "macos-hardened-runtime-helper-signature",
-];
-const missingLinuxReleaseEvidence = ["linux-helper-release-signature"];
-const missingWindowsReleaseEvidence = [
-  "windows-application-authenticode-signature",
-  "windows-helper-authenticode-signature",
-  "windows-installer-authenticode-signature",
-  "windows-trusted-timestamp",
-  "protected-install-boundary",
-  "windows-real-boundary-hostile-matrix",
-  "windows-msvc-runtime-license-review",
-];
-const buildNativeProcessHost = async () => {
-  if (prebuiltLinuxProcessHost !== undefined) {
-    return placePrebuiltLinuxProcessHost(
-      prebuiltLinuxProcessHost,
-      processHostPath,
-    );
-  }
-  if (nativeTarget === "darwin-arm64") {
-    return buildDarwinProcessHost(processHostPath);
-  }
-  if (nativeTarget === "win32-x64") {
-    return buildWindowsProcessHost(processHostPath);
-  }
-  if (nativeTarget === "linux-x64") {
-    return buildLinuxProcessHost(processHostPath);
-  }
-  return;
+const nativeTargets = {
+  ["darwin-arm64"]: {
+    build: buildDarwinProcessHost,
+    missingReleaseEvidence: ["macos-hardened-runtime-helper-signature"],
+    runtimeNotice:
+      "No third-party compiler or runtime payload is bundled; the helper dynamically links only the Apple platform libraries recorded above.",
+  },
+  ["linux-x64"]: {
+    build: buildLinuxProcessHost,
+    missingReleaseEvidence: ["linux-helper-release-signature"],
+    runtimeNotice:
+      "No third-party compiler or runtime payload is bundled; the helper dynamically links only the system C library recorded above.",
+  },
+  ["win32-x64"]: {
+    build: buildWindowsProcessHost,
+    missingReleaseEvidence: [
+      "windows-application-authenticode-signature",
+      "windows-helper-authenticode-signature",
+      "windows-installer-authenticode-signature",
+      "windows-trusted-timestamp",
+      "protected-install-boundary",
+      "windows-real-boundary-hostile-matrix",
+      "windows-msvc-runtime-license-review",
+    ],
+    runtimeNotice:
+      "The source-only Windows candidate is linked with the static MSVC runtime; its redistribution/license review, signatures, protected installation, and real-boundary matrix remain explicitly unqualified. Dynamic system libraries are recorded above.",
+  },
 };
-const nativeBuildMetadata = await buildNativeProcessHost();
-const nativeMissingReleaseEvidence = {
-  ["darwin-arm64"]: missingDarwinReleaseEvidence,
-  ["linux-x64"]: missingLinuxReleaseEvidence,
-  ["win32-x64"]: missingWindowsReleaseEvidence,
-}[nativeTarget ?? "darwin-arm64"];
-const nativeRuntimeNotice = {
-  ["darwin-arm64"]:
-    "No third-party compiler or runtime payload is bundled; the helper dynamically links only the Apple platform libraries recorded above.",
-  ["linux-x64"]:
-    "No third-party compiler or runtime payload is bundled; the helper dynamically links only the system C library recorded above.",
-  ["win32-x64"]:
-    "The source-only Windows candidate is linked with the static MSVC runtime; its redistribution/license review, signatures, protected installation, and real-boundary matrix remain explicitly unqualified. Dynamic system libraries are recorded above.",
+/** @param {import("./native-host-plan.mjs").NativeHostBuild} planned */
+const buildNativeProcessHost = async ({ prebuiltPath, target }) => {
+  const artifactPath = resolve(
+    packageDirectory,
+    "dist/bin",
+    `maia-process-host-${target}${target === "win32-x64" ? ".exe" : ""}`,
+  );
+  const { build, missingReleaseEvidence, runtimeNotice } =
+    nativeTargets[target];
+  const metadata =
+    prebuiltPath === undefined
+      ? await build(artifactPath)
+      : await placePrebuiltLinuxProcessHost(prebuiltPath, artifactPath);
+  return {
+    artifact: {
+      artifactPath,
+      buildMetadataPath: `${artifactPath}.build.json`,
+      missingReleaseEvidence,
+      runtimeNotice,
+    },
+    identity: {
+      basename: basename(metadata.artifact.path),
+      protocolVersion: metadata.protocolVersion,
+      sha256: metadata.artifact.sha256,
+      targetTriple: metadata.targetTriple,
+    },
+  };
 };
-const nativeArtifacts =
-  nativeBuildMetadata === undefined
-    ? []
-    : [
-        {
-          artifactPath: processHostPath,
-          buildMetadataPath: `${processHostPath}.build.json`,
-          missingReleaseEvidence: nativeMissingReleaseEvidence,
-          runtimeNotice: nativeRuntimeNotice[nativeTarget ?? "darwin-arm64"],
-        },
-      ];
+const nativeHosts = await Promise.all(
+  planNativeProcessHosts({
+    localTarget: localNativeTarget(),
+    prebuiltLinuxProcessHost,
+  }).map(buildNativeProcessHost),
+);
 
 await buildStandaloneExecutable({
   artifactName: "maia-node",
@@ -121,15 +119,9 @@ await buildStandaloneExecutable({
   displayName: "Maia Node",
   embeddedDefineValues: Object.fromEntries([
     [
-      "MAIA_NODE_PROCESS_HOST_BASENAME",
-      nativeBuildMetadata?.artifact.path.split("/").at(-1),
+      "MAIA_NODE_PROCESS_HOSTS",
+      serializeNativeProcessHosts(nativeHosts.map(({ identity }) => identity)),
     ],
-    [
-      "MAIA_NODE_PROCESS_HOST_PROTOCOL_VERSION",
-      nativeBuildMetadata?.protocolVersion,
-    ],
-    ["MAIA_NODE_PROCESS_HOST_SHA256", nativeBuildMetadata?.artifact.sha256],
-    ["MAIA_NODE_PROCESS_HOST_TARGET_TRIPLE", nativeBuildMetadata?.targetTriple],
     [
       "MAIA_NODE_MANAGED_PI_WORKER_CLOSURE_SHA256",
       managedWorkerReleaseIdentity.packageClosureSha256,
@@ -153,7 +145,7 @@ await buildStandaloneExecutable({
   generatorPath: "services/node/scripts/build-executable.mjs",
   legacyArtifacts: ["maia-node.js", "maia-node.js.map"],
   missingReleaseEvidence: missingNpmReleaseEvidence,
-  nativeArtifacts,
+  nativeArtifacts: nativeHosts.map(({ artifact }) => artifact),
   packageDirectory,
   packageVersionOverride: npmPackageVersionOverrideFromEnvironment(process.env),
   releaseManifestName: "maia-node.release.json",

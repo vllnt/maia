@@ -13,6 +13,11 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { argv, env } from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
+import {
+  pinnedSourceRevision,
+  resolveSourceRevision,
+} from "./source-revision.mjs";
+
 const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
 const repositoryRoot = resolve(packageDirectory, "../..");
 const nativeDirectory = resolve(packageDirectory, "native/process-host");
@@ -30,7 +35,6 @@ const readelfPath = "/usr/bin/readelf";
 const getconfPath = "/usr/bin/getconf";
 const systemHeadersPath = "/usr/include";
 const gitPath = "/usr/bin/git";
-const sourceRevisionPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 
 /** @param {string} executable @param {readonly string[]} arguments_ */
 const run = (executable, arguments_) => {
@@ -145,16 +149,8 @@ const sourceFileDigests = async () =>
     await Promise.all(provenancePaths.map((path) => sourceFileDigest(path))),
   );
 
-const sourceRevision = () => {
-  const revision =
-    env.GITHUB_SHA !== undefined && sourceRevisionPattern.test(env.GITHUB_SHA)
-      ? env.GITHUB_SHA
-      : run(gitPath, ["rev-parse", "HEAD"]);
-  if (!sourceRevisionPattern.test(revision)) {
-    throw new Error("The native process-host source revision is invalid.");
-  }
-  return revision;
-};
+const sourceRevision = () =>
+  resolveSourceRevision(env, () => run(gitPath, ["rev-parse", "HEAD"]));
 
 /**
  * @param {string} resolvedOutput
@@ -214,24 +210,17 @@ export const buildLinuxProcessHost = async (outputPath) => {
  * @typedef {Readonly<{
  *   artifact: Readonly<{ path: string; sha256: string }>;
  *   protocolVersion: number;
+ *   source?: Readonly<{ revision?: string }>;
  *   targetTriple: string;
  * }>} PrebuiltMetadata
  */
 
 /**
- * Places a helper compiled on a linux-x64 host (`--output` at the same
- * repository path) so another machine can bundle a linux-x64 Node for a
- * remote install. The binary must match the digest in its build metadata;
- * the bundle step then checks the sources against the metadata too.
- * @param {string} sourcePath @param {string} outputPath
- * @returns {Promise<PrebuiltMetadata>}
+ * @param {PrebuiltMetadata} metadata
+ * @param {string} sourcePath
+ * @param {string} resolvedOutput
  */
-export const placePrebuiltLinuxProcessHost = async (sourcePath, outputPath) => {
-  const resolvedOutput = resolve(outputPath);
-  /** @type {PrebuiltMetadata} */
-  const metadata = JSON.parse(
-    await readFile(`${sourcePath}.build.json`, "utf8"),
-  );
+const assertPrebuiltIdentity = async (metadata, sourcePath, resolvedOutput) => {
   if (
     metadata.targetTriple !== "linux-x64" ||
     metadata.protocolVersion !== 3 ||
@@ -242,6 +231,31 @@ export const placePrebuiltLinuxProcessHost = async (sourcePath, outputPath) => {
       "The prebuilt Linux process host does not match its build metadata or output path.",
     );
   }
+  const pinned = pinnedSourceRevision(env);
+  if (pinned !== undefined && metadata.source?.revision !== pinned) {
+    throw new Error(
+      `The prebuilt Linux process host was not built from the pinned release revision ${pinned}.`,
+    );
+  }
+};
+
+/**
+ * Places a helper compiled on a linux-x64 host (`--output` at the same
+ * repository path) so another machine can bundle a linux-x64 Node for a
+ * remote install. The binary must match the digest in its build metadata, and
+ * a release that pins `MAIA_SOURCE_REVISION` rejects a helper that another
+ * commit produced; the bundle step then checks the sources against the
+ * metadata too.
+ * @param {string} sourcePath @param {string} outputPath
+ * @returns {Promise<PrebuiltMetadata>}
+ */
+export const placePrebuiltLinuxProcessHost = async (sourcePath, outputPath) => {
+  const resolvedOutput = resolve(outputPath);
+  /** @type {PrebuiltMetadata} */
+  const metadata = JSON.parse(
+    await readFile(`${sourcePath}.build.json`, "utf8"),
+  );
+  await assertPrebuiltIdentity(metadata, sourcePath, resolvedOutput);
   await mkdir(dirname(resolvedOutput), { mode: 0o700, recursive: true });
   await copyFile(sourcePath, resolvedOutput);
   await chmod(resolvedOutput, 0o700);

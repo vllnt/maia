@@ -18,9 +18,11 @@ import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
   assertInstalledVersions,
+  expectedProcessResourceMode,
   installedReleasePaths,
   parseLifecycleJson,
   releaseDependencies,
+  verifyReadyStatus,
   writeInstallProject,
 } from "./installed-lifecycle.mjs";
 import { RELEASE_PACKAGES } from "./npm-packages.mjs";
@@ -178,4 +180,117 @@ void test("checks every installed package and the maia it runs", (context) => {
   assert.throws(() => {
     assertInstalledVersions(root, version);
   }, /@maiaos\/protocol installed 0\.1\.0-canary\.9/u);
+});
+
+const darwinArm64 = { architecture: "arm64", platform: "darwin" };
+const linuxX64 = { architecture: "x64", platform: "linux" };
+
+/**
+ * What `maia status --json` prints for a Node, with the fields the check reads.
+ * @param {Record<string, unknown>} result
+ */
+const statusOutput = (result) => ({
+  status: 0,
+  stderr: "",
+  stdout: JSON.stringify({ ok: true, result }),
+});
+
+/** @param {string} [mode] */
+const readyStatus = (mode) =>
+  statusOutput({
+    lifecycle: "ready",
+    processResources: { capability: { mode } },
+  });
+
+/**
+ * @param {{ status: number; stderr: string; stdout: string }} result
+ * @param {{ architecture: string; platform: string }} runtime
+ * @param {RegExp} pattern
+ */
+const assertRejected = (result, runtime, pattern) => {
+  assert.throws(() => {
+    verifyReadyStatus(result, runtime);
+  }, pattern);
+};
+
+void test("expects the process-resource mode each platform's host provides", () => {
+  assert.equal(expectedProcessResourceMode(darwinArm64), "macos_cooperative");
+  assert.equal(expectedProcessResourceMode(linuxX64), "hard_containment");
+});
+
+void test("refuses a platform with no process host", () => {
+  [
+    { architecture: "x64", platform: "darwin" },
+    { architecture: "arm64", platform: "linux" },
+    { architecture: "x64", platform: "win32" },
+  ].forEach((runtime) => {
+    assert.throws(
+      () => expectedProcessResourceMode(runtime),
+      new RegExp(
+        `no process host for ${runtime.platform}-${runtime.architecture}`,
+        "u",
+      ),
+    );
+    assertRejected(
+      readyStatus("hard_containment"),
+      runtime,
+      /no process host/u,
+    );
+  });
+});
+
+void test("accepts a ready status whose mode is the platform's", () => {
+  verifyReadyStatus(readyStatus("macos_cooperative"), darwinArm64);
+  verifyReadyStatus(readyStatus("hard_containment"), linuxX64);
+});
+
+void test("rejects a ready status with another platform's mode", () => {
+  assertRejected(
+    readyStatus("hard_containment"),
+    darwinArm64,
+    /mode hard_containment, not macos_cooperative/u,
+  );
+  assertRejected(
+    readyStatus("macos_cooperative"),
+    linuxX64,
+    /mode macos_cooperative, not hard_containment/u,
+  );
+});
+
+void test("rejects a ready status whose process resources are unavailable", () => {
+  [darwinArm64, linuxX64].forEach((runtime) => {
+    assertRejected(
+      readyStatus("unavailable"),
+      runtime,
+      /mode unavailable, not (?:macos_cooperative|hard_containment)/u,
+    );
+  });
+});
+
+void test("rejects a ready status that reports no mode", () => {
+  assertRejected(
+    readyStatus(),
+    linuxX64,
+    /mode undefined, not hard_containment/u,
+  );
+  assertRejected(
+    statusOutput({ lifecycle: "ready" }),
+    linuxX64,
+    /process resources must be an object/u,
+  );
+  assertRejected(
+    statusOutput({ lifecycle: "ready", processResources: {} }),
+    linuxX64,
+    /capability must be an object/u,
+  );
+});
+
+void test("rejects a status that is not a ready, authenticated node", () => {
+  const notReady = statusOutput({
+    lifecycle: "draining",
+    processResources: { capability: { mode: "hard_containment" } },
+  });
+  const failed = { ...readyStatus("hard_containment"), status: 1 };
+  assertRejected(notReady, linuxX64, /did not authenticate to the ready node/u);
+  assertRejected(failed, linuxX64, /did not authenticate to the ready node/u);
 });

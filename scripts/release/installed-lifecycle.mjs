@@ -337,8 +337,38 @@ const connectInstalledSdk = async (sdkPath) => {
   return connect();
 };
 
-/** @param {CommandResult} result */
-const verifyReadyStatus = (result) => {
+/**
+ * The process-resource mode a ready Node reports on each platform it ships a
+ * process host for: macOS bounds trees cooperatively, Linux in the kernel
+ * (cgroup v2).
+ */
+const processResourceModes = new Map([
+  ["darwin-arm64", "macos_cooperative"],
+  ["linux-x64", "hard_containment"],
+]);
+
+/**
+ * Refuses a platform with no process host, so a release never passes the
+ * lifecycle check where its Node cannot contain a process tree.
+ * @param {Readonly<{ architecture: string; platform: string }>} runtime
+ */
+export const expectedProcessResourceMode = ({ architecture, platform }) => {
+  const mode = processResourceModes.get(`${platform}-${architecture}`);
+  if (mode === undefined) {
+    throw new Error(
+      `The installed lifecycle check has no process host for ${platform}-${architecture}.`,
+    );
+  }
+  return mode;
+};
+
+/**
+ * Checks that the installed CLI reached a ready Node and that the Node's
+ * process resources run in the mode its platform's host provides.
+ * @param {CommandResult} result
+ * @param {Readonly<{ architecture: string; platform: string }>} runtime
+ */
+export const verifyReadyStatus = (result, runtime) => {
   const envelope = parseLifecycleJson(result.stdout, "maia status");
   const status = requireObject(envelope.result, "maia status result");
   if (
@@ -348,6 +378,20 @@ const verifyReadyStatus = (result) => {
   ) {
     throw new Error(
       "Installed CLI status did not authenticate to the ready node.",
+    );
+  }
+  const expected = expectedProcessResourceMode(runtime);
+  const resources = requireObject(
+    status.processResources,
+    "maia status process resources",
+  );
+  const capability = requireObject(
+    resources.capability,
+    "maia status process-resource capability",
+  );
+  if (capability.mode !== expected) {
+    throw new Error(
+      `Installed CLI status reported process-resource mode ${String(capability.mode)}, not ${expected}.`,
     );
   }
 };
@@ -388,7 +432,10 @@ const verifyInstalledLifecycle = async (root) => {
   const running = startInstalledNode(paths);
   try {
     await withinDeadline(running.ready, "maia-node readiness");
-    verifyReadyStatus(runCli(paths.cli, ["status", "--json"], paths.root));
+    verifyReadyStatus(runCli(paths.cli, ["status", "--json"], paths.root), {
+      architecture: process.arch,
+      platform: process.platform,
+    });
     await shutdownInstalledNode(await connectInstalledSdk(paths.sdk));
     const exit = /** @type {ProcessExit} */ (
       await withinDeadline(running.exit, "maia-node shutdown")

@@ -404,10 +404,10 @@ export const buildTurnSourceCandidateTestCli = (
   outfile: string,
 ): Promise<void> => buildTestExecutable(TEST_CLI_ENTRY_PATH, outfile);
 
-const nativeProcessHostIdentity = async (): Promise<
-  NativeProcessHostReleaseIdentity | undefined
+const nativeProcessHostIdentities = async (): Promise<
+  readonly NativeProcessHostReleaseIdentity[]
 > => {
-  if (process.platform !== "darwin" || process.arch !== "arm64") return;
+  if (process.platform !== "darwin" || process.arch !== "arm64") return [];
   const hostBasename = "maia-process-host-darwin-arm64";
   const metadataPath = join(
     dirname(BUILT_SESSION_NODE_BIN_PATH),
@@ -424,15 +424,14 @@ const nativeProcessHostIdentity = async (): Promise<
   ) {
     throw new TypeError("The built native process-host metadata is invalid.");
   }
-  const identity = validateNativeProcessHostReleaseIdentity({
-    basename: basename(parsed.artifact.path),
-    protocolVersion: parsed.protocolVersion,
-    sha256: parsed.artifact.sha256,
-    targetTriple: parsed.targetTriple,
-  });
-  if (identity === undefined)
-    throw new TypeError("The built native process-host identity is missing.");
-  return identity;
+  return [
+    validateNativeProcessHostReleaseIdentity({
+      basename: basename(parsed.artifact.path),
+      protocolVersion: parsed.protocolVersion,
+      sha256: parsed.artifact.sha256,
+      targetTriple: parsed.targetTriple,
+    }),
+  ];
 };
 
 const removeCreatedTemporaryQuietly = async (path: string): Promise<void> => {
@@ -485,23 +484,21 @@ const populateTurnSourceCandidateTestExecutables = async (
 }> => {
   const cliBinPath = join(root, "maia-turn-test.mjs");
   const nodeBinPath = join(root, "maia-node-turn-test.mjs");
-  const identity = await nativeProcessHostIdentity();
+  const identities = await nativeProcessHostIdentities();
   const managedPiIdentity = managedPiWorkerTestIdentity();
   await Promise.all([
     buildTurnSourceCandidateTestCli(cliBinPath),
     copyManagedPiWorkerTestPackage(root),
     buildTestExecutable(TEST_NODE_ENTRY_PATH, nodeBinPath, {
       ...embeddedManagedPiWorkerDefines(managedPiIdentity),
-      ...embeddedNativeProcessHostDefines(identity),
+      ...embeddedNativeProcessHostDefines(identities),
     }),
-    ...(identity === undefined
-      ? []
-      : [
-          copyFile(
-            join(dirname(BUILT_SESSION_NODE_BIN_PATH), identity.basename),
-            join(root, identity.basename),
-          ),
-        ]),
+    ...identities.map(({ basename: hostBasename }) =>
+      copyFile(
+        join(dirname(BUILT_SESSION_NODE_BIN_PATH), hostBasename),
+        join(root, hostBasename),
+      ),
+    ),
   ]);
   return { cliBinPath, nodeBinPath, root };
 };

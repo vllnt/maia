@@ -6,6 +6,8 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { argv, env } from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
+import { resolveSourceRevision } from "./source-revision.mjs";
+
 const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
 const repositoryRoot = resolve(packageDirectory, "../..");
 const sourcePaths = [
@@ -20,7 +22,6 @@ const nativeBuildSchemaVersion = "maia.native-process-host-build/v1";
 const gitPath = "/usr/bin/git";
 const otoolPath = "/usr/bin/otool";
 const xcrunPath = "/usr/bin/xcrun";
-const sourceRevisionPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 
 /**
  * @typedef {{ compilerPath: string; sdkPath: string; sdkVersion: string }}
@@ -134,16 +135,8 @@ const sourceFileDigests = async () =>
     await Promise.all(provenancePaths.map((path) => sourceFileDigest(path))),
   );
 
-const sourceRevision = () => {
-  const revision =
-    env.GITHUB_SHA !== undefined && sourceRevisionPattern.test(env.GITHUB_SHA)
-      ? env.GITHUB_SHA
-      : run(gitPath, ["rev-parse", "HEAD"]);
-  if (!sourceRevisionPattern.test(revision)) {
-    throw new Error("The native process-host source revision is invalid.");
-  }
-  return revision;
-};
+const sourceRevision = () =>
+  resolveSourceRevision(env, () => run(gitPath, ["rev-parse", "HEAD"]));
 
 /** @param {CompilerIdentity} compiler @param {readonly string[]} flags @param {string} resolvedOutput */
 const compilerEvidence = (compiler, flags, resolvedOutput) => ({

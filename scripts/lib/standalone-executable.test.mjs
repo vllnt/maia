@@ -298,6 +298,38 @@ const makeWindowsNativeArtifact = (root) => {
   };
 };
 
+/** @param {string} root */
+const makeLinuxNativeArtifact = (root) => {
+  const sourceDirectory = join(root, "native", "process-host");
+  const artifactPath = join(root, "dist", "bin", "maia-process-host-linux-x64");
+  const buildMetadataPath = `${artifactPath}.build.json`;
+  const artifactBody = "linux native artifact fixture\n";
+  const sourceBody = "int main(void) { return 0; }\n";
+  const metadata = nativeBuildMetadata(artifactBody, sourceBody, 3);
+  mkdirSync(join(root, "dist", "bin"), { recursive: true });
+  mkdirSync(sourceDirectory, { recursive: true });
+  writeFileSync(artifactPath, artifactBody);
+  writeFileSync(join(sourceDirectory, "common.c"), sourceBody);
+  writeFileSync(
+    buildMetadataPath,
+    `${JSON.stringify({
+      ...metadata,
+      artifact: {
+        ...metadata.artifact,
+        path: "dist/bin/maia-process-host-linux-x64",
+      },
+      runtimeDependencies: ["libc.so.6"],
+      targetTriple: "linux-x64",
+    })}\n`,
+  );
+  return {
+    artifactPath,
+    buildMetadataPath,
+    missingReleaseEvidence: ["linux-helper-release-signature"],
+    runtimeNotice: "Only the system C library is linked.",
+  };
+};
+
 /** @param {string} output */
 const readNativeComponent = (output) => {
   const sbom = /** @type {Record<string, unknown>} */ (
@@ -684,6 +716,61 @@ void test("binds one native helper into SBOM, notices, and the root release mani
       releaseManifestName: "tool-test.release.json",
     });
     assertNativeReleaseEvidence(root);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+/** @param {string} output */
+const readNativeComponentNames = (output) => {
+  const sbom =
+    /** @type {{ components: Array<{ name: string; type: string }> }} */ (
+      JSON.parse(readFileSync(join(output, "tool-test.cdx.json"), "utf8"))
+    );
+  return sbom.components
+    .filter(({ type }) => type === "file")
+    .map(({ name }) => name);
+};
+
+/** @param {string} root */
+const assertDarwinAndLinuxEvidence = (root) => {
+  const output = join(root, "dist", "bin");
+  const manifest = verifyBuiltReleaseManifest(root);
+  assert.equal(manifest.nativeArtifactCount, 2);
+  assert.deepEqual(
+    manifest.nativeArtifacts.map(({ targetTriple }) => targetTriple),
+    ["darwin-arm64", "linux-x64"],
+  );
+  assert.equal(manifest.artifactCount, 9);
+  assert.deepEqual(manifest.missingReleaseEvidence, [
+    "linux-helper-release-signature",
+    "macos-hardened-runtime-helper-signature",
+  ]);
+  assert.deepEqual(readNativeComponentNames(output), [
+    "maia-process-host-darwin-arm64",
+    "maia-process-host-linux-x64",
+  ]);
+  assert.match(
+    readFileSync(join(output, "tool-test.NOTICES.txt"), "utf8"),
+    /Artifact: dist\/bin\/maia-process-host-darwin-arm64\nTarget: darwin-arm64\n[\s\S]*libSystem[\s\S]*Artifact: dist\/bin\/maia-process-host-linux-x64\nTarget: linux-x64\n[\s\S]*libc\.so\.6/u,
+  );
+};
+
+void test("binds a darwin and a linux helper into one sorted manifest, SBOM and notices", async () => {
+  const root = makeProject("1.0.0");
+  try {
+    // Linux first: the release sorts by target, not by the order given.
+    const linuxArtifact = makeLinuxNativeArtifact(root);
+    const darwinArtifact = makeNativeArtifact(
+      root,
+      ["macos-hardened-runtime-helper-signature"],
+      3,
+    );
+    await buildProject(root, {
+      nativeArtifacts: [linuxArtifact, darwinArtifact],
+      releaseManifestName: "tool-test.release.json",
+    });
+    assertDarwinAndLinuxEvidence(root);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }

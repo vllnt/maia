@@ -312,14 +312,19 @@ host (`MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST`) is checked against its own
 `.build.json` alone, which proves its content, not who built it, and the
 Turbo cache keys on that path, not the binary's content.
 
-**Linux artifacts from macOS.** The bundle embeds the process host's digest,
-so compile the host on a linux-x64 machine and bundle against it:
+**Linux artifacts from macOS.** The bundle embeds the digest of each process
+host it carries and starts with the one for its platform, so compile the Linux
+host on a linux-x64 machine and bundle against it. The bundle carries it
+beside the host this machine compiles, and `MAIA_SOURCE_REVISION` pins the
+commit both hosts must come from:
 
 ```sh
-# on Linux, with services/node/native/process-host and the build script copied
-GITHUB_SHA=<commit> node services/node/scripts/build-linux-process-host.mjs \
+# on Linux, with services/node/native/process-host and the build script
+# (services/node/scripts/build-linux-process-host.mjs, source-revision.mjs) copied
+MAIA_SOURCE_REVISION=<commit> node services/node/scripts/build-linux-process-host.mjs \
   --output services/node/dist/bin/maia-process-host-linux-x64
 # here, with that binary and its .build.json copied back
+MAIA_SOURCE_REVISION=<commit> \
 MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST=<dir>/maia-process-host-linux-x64 \
   pnpm --filter @maiaos/node build
 ```

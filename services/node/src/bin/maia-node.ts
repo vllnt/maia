@@ -5,8 +5,13 @@ import { fileURLToPath } from "node:url";
 import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
 import { Cause, Effect, Exit, Runtime } from "effect";
 
-import { runDesktopNode, runNodeCli } from "../index.js";
+import {
+  runDesktopNode,
+  type RunDesktopNodeOptions,
+  runNodeCli,
+} from "../index.js";
 import { withConfiguredDesktopParent } from "../runtime/desktop-parent/index.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { readEmbeddedNativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
 
 declare const MAIA_NODE_NODE_VERSION: string;
@@ -42,6 +47,34 @@ const runtimeRootOverride =
 const portLeaseRange = process.env.MAIA_PORT_RANGE;
 
 /**
+ * Starting the Node needs this platform's process host, and no other command
+ * does. A build that ships none for the platform fails closed here, with a
+ * message that names the platform, while `--version`, `--help`, `bridge` and
+ * `remote` keep working.
+ */
+const startDesktopWithProcessHost = (options: RunDesktopNodeOptions) =>
+  Effect.try({
+    catch: (cause) =>
+      makeNodeRuntimeError(
+        "transport_failed",
+        cause instanceof Error ? cause.message : String(cause),
+      ),
+    try: readEmbeddedNativeProcessHostReleaseIdentity,
+  }).pipe(
+    Effect.flatMap((nativeProcessHostIdentity) =>
+      runDesktopNode({
+        ...options,
+        ...(nativeProcessHostIdentity === undefined
+          ? {}
+          : {
+              nativeProcessHostIdentity,
+              nodeExecutablePath: fileURLToPath(import.meta.url),
+            }),
+      }),
+    ),
+  );
+
+/**
  * A signal or a closed Desktop parent interrupts the main fiber and the Node
  * drains. A drain that finished is a clean stop, so it exits 0 (systemd logs
  * no failure for a restart); any other failure keeps Effect's exit code.
@@ -58,20 +91,12 @@ const teardown: Runtime.Teardown = (exit, onExit) => {
 
 const runtime = readEmbeddedRuntime();
 if (process.versions.node === runtime.nodeVersion) {
-  const nativeProcessHostIdentity =
-    readEmbeddedNativeProcessHostReleaseIdentity();
   const main = runNodeCli(process.argv.slice(2), {
     dependencies: {
       startDesktop: (options) =>
-        runDesktopNode(options).pipe(withConfiguredDesktopParent),
+        startDesktopWithProcessHost(options).pipe(withConfiguredDesktopParent),
     },
     io,
-    ...(nativeProcessHostIdentity === undefined
-      ? {}
-      : {
-          nativeProcessHostIdentity,
-          nodeExecutablePath: fileURLToPath(import.meta.url),
-        }),
     ...(portLeaseRange === undefined ? {} : { portLeaseRange }),
     ...(runtimeRootOverride === undefined ? {} : { runtimeRootOverride }),
     version: runtime.version,
