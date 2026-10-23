@@ -51,7 +51,7 @@ const inspectSystemGit = Effect.fn("PosixSourceCandidate.inspectSystemGit")(
   function* (
     git: SystemGit,
   ): Effect.fn.Return<DarwinVouchedTargetExpectation, NodeRuntimeError> {
-    const identity = yield* inspectDarwinVouchedTarget(git.path);
+    const identity = yield* inspectDarwinVouchedTarget(git.path, "git");
     return {
       adapter: "git",
       adapterVersion: git.adapterVersion,

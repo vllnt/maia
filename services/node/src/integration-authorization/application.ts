@@ -210,6 +210,7 @@ const inspectResolvedCodex = Effect.fn(
     return yield* Effect.fail(integrationUnavailable("Codex"));
   const identity = yield* inspectDarwinVouchedTarget(
     resolution.executable.path,
+    "codex",
   );
   if (
     identity.device !== resolution.executable.device ||
@@ -230,6 +231,7 @@ const inspectClaudeCodeSnapshot = Effect.fn(
     return yield* Effect.fail(integrationUnavailable("Claude Code"));
   return yield* inspectDarwinVouchedTarget(
     yield* snapshotClaudeCodeExecutable(source),
+    "claude-code",
   );
 });
 

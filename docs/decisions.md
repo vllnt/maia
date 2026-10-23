@@ -12,7 +12,7 @@ decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
-D-122, D-123); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
+D-122, D-123, D-145); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136); agent, context and retention
 (D-035–D-038, D-069, D-128); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
@@ -3169,7 +3169,8 @@ PATH` until a person installed one by hand. Shipping it in the release
   apply and every launch, and Codex's npm entry script `bin/codex.js` is
   the target the install pins; a looser rule for the Node than the probe.
 - **Consequences:** the 256 MiB bound stays; pinning the native binary is
-  refused with a message that names the entry script. The vouch covers that
+  refused with a message that names the entry script ([D-145](#d-145) lifts
+  the bound for harness CLIs, Codex included). The vouch covers that
   script alone, not the native binary it starts or the Node.js interpreter.
   Like D-085, the rule reads only the local account files and the mode bits,
   not directory-service members or ACLs, and skips a line whose gid is not
@@ -3944,6 +3945,31 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [Remote Nodes](./reference/cli.md#remote-nodes),
   [remote install](./operations.md#remote-node-install),
   [D-080](#d-080).
+
+<a id="d-145"></a>
+
+## D-145 A harness CLI is vouched at any size; Maia's own targets keep 256 MiB (2026-10-23) — status: accepted
+
+- **Decision (owner direction, 23 October 2026):** amends [D-111](#d-111).
+  The vouch policy no longer bounds the size of a harness executable: the
+  `claude-code` and `codex` adapters admit a file of any size at plan, apply
+  and every launch, and the Claude Code snapshot copies any size. Git, the
+  terminal and Pi's interpreter keep the 256 MiB bound. The snapshot streams
+  the file in 1 MiB chunks, reads exactly the size the opened file reports,
+  and refuses a short read or a file whose device, inode, size, mtime or
+  ctime changed during the hash or the copy.
+- **Why:** Maia uses the harness installed on the machine, whatever size its
+  vendor ships. Claude Code 2.1.309 is 275,923,296 bytes, so the bound
+  refused its integration plan.
+- **Rejected:** a higher bound such as 512 MiB (a later release crosses it
+  again); hashing once at snapshot time and trusting the snapshot afterwards
+  (a launch would no longer check the digest it runs).
+- **Consequences:** plan, apply and each launch hash the whole harness binary,
+  so their cost grows with it. A Codex executable over 256 MiB is no longer
+  refused; an npm install still pins `bin/codex.js`. `darwin-g2-evidence.mjs`
+  keeps its own 256 MiB check on the G2 evidence targets.
+- **Links:** [D-111](#d-111),
+  [vendor executors](./maia-swarm/external-executors.md#codex-executor).
 
 <a id="d-148"></a>
 

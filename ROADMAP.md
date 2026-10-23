@@ -1999,9 +1999,9 @@ audit` fails on high and critical advisories without a recorded exception; the
   four isolated Nodes with Codex and Claude Code through a gateway Connection
   to the owner's local model proxy, with a capped, read-only live smoke and
   evidence ([details](./docs/development.md#dogfood-lab)). Codex passes the
-  live smoke; the Claude Code case stays blocked while the current release
-  exceeds the 256 MiB executable bound of its integration plan, until the
-  owner changes the bound or supplies a smaller executable. Phase 3 (source
+  live smoke. The Claude Code case was blocked by the 256 MiB executable
+  bound, which D-145 lifts for harness CLIs; its live smoke has not been
+  rerun since. Phase 3 (source
   candidate): `pnpm dev:lab scenario stress` runs a bounded Codex load on an
   offline loopback fake gateway, injects 5xx, malformed and stalled streams,
   records latency, throughput, Node memory and CPU as a `maia.metrics/v1`

@@ -200,7 +200,7 @@
       "services/node/src/harness/pi-rpc/probe.ts": 13,
       "services/node/src/harness/pi-rpc/session-open.ts": 13,
       "services/node/src/harness/pi-rpc/settings-file.ts": 3,
-      "services/node/src/integration-authorization/claude-code-executable.ts": 45,
+      "services/node/src/integration-authorization/claude-code-executable.ts": 40,
       "services/node/src/provider/pool-store.ts": 17,
       "services/node/src/runtime/connection-descriptor.ts": 26,
       "services/node/src/runtime/instance-lock.ts": 76,

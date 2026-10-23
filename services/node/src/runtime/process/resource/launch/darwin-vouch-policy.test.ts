@@ -77,6 +77,15 @@ const expectation = (
   vouchPolicyRevision: "test-vouch-v1",
 });
 
+const claudeExpectation = (
+  executablePath: string,
+  sha256: string,
+): DarwinVouchedTargetExpectation => ({
+  ...expectation(executablePath, sha256),
+  adapter: "claude-code",
+  ownerKinds: ["claude-code-session"],
+});
+
 const piRpcExpectation = (
   executablePath: string,
   sha256: string,
@@ -112,6 +121,18 @@ const request = (
     maximumPendingOutputBytes: 256 * 1024,
   },
   workingDirectory: tmpdir(),
+});
+
+const claudeSessionRequest = (
+  executable: string,
+): RegisteredProcessResourceLaunchRequest => ({
+  ...request(executable),
+  owner: {
+    commandId: "command_claude_vouch",
+    kind: "claude-code-session",
+    sessionId: "session_claude_vouch",
+    workspaceId: "workspace_claude_vouch",
+  },
 });
 
 afterEach(async () => {
@@ -158,21 +179,8 @@ describeDarwin("darwin vouched target policy", () => {
 
   it("admits Claude Code only for its Session owner in the multi-PGID tier", async () => {
     const path = await sparseExecutable("claude", 4096);
-    const sha256 = await digest(path);
-    const claude: DarwinVouchedTargetExpectation = {
-      ...expectation(path, sha256),
-      adapter: "claude-code",
-      ownerKinds: ["claude-code-session"],
-    };
-    const claudeRequest: RegisteredProcessResourceLaunchRequest = {
-      ...request(path),
-      owner: {
-        commandId: "command_claude_vouch",
-        kind: "claude-code-session",
-        sessionId: "session_claude_vouch",
-        workspaceId: "workspace_claude_vouch",
-      },
-    };
+    const claude = claudeExpectation(path, await digest(path));
+    const claudeRequest = claudeSessionRequest(path);
     const result = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
@@ -274,35 +282,64 @@ describeDarwin("darwin vouched target policy", () => {
     });
   });
 
-  it("rejects a target above the explicit 256 MiB admission bound", async () => {
-    const path = await sparseExecutable(
-      "codex-oversize-fixture",
-      maximumAdmittedBytes + 1,
-    );
+  it("vouches a harness CLI over 256 MiB at plan, apply and launch, and refuses any other target over it", async () => {
+    const path = await sparseExecutable("claude", maximumAdmittedBytes + 1);
+    const sizeBytes = String(maximumAdmittedBytes + 1);
     const result = await Effect.runPromise(
       Effect.scoped(
-        Effect.result(
-          openDarwinVouchedTarget(request(path), [
-            expectation(path, "0".repeat(64)),
-          ]),
-        ),
+        Effect.gen(function* () {
+          const [planned, codex] = yield* Effect.all([
+            inspectDarwinVouchedTarget(path, "claude-code"),
+            inspectDarwinVouchedTarget(path, "codex"),
+          ]);
+          const approved = claudeExpectation(path, planned.sha256);
+          const applied =
+            yield* retainDarwinVouchedAuthorizationTarget(approved);
+          yield* Effect.sync(() => {
+            verifyRetainedDarwinVouchedTargetPath(applied);
+          });
+          const launched = yield* openDarwinVouchedTarget(
+            claudeSessionRequest(path),
+            [approved],
+          );
+          const others = yield* Effect.all([
+            Effect.flip(inspectDarwinVouchedTarget(path, "git")),
+            Effect.flip(inspectDarwinVouchedTarget(path, "terminal")),
+            Effect.flip(
+              retainDarwinVouchedAuthorizationTarget(
+                piRpcExpectation(path, "0".repeat(64)),
+              ),
+            ),
+          ]);
+          return {
+            harnesses: [
+              planned.sizeBytes,
+              codex.sizeBytes,
+              String(applied.identity.size),
+              String(launched.identity.size),
+            ],
+            others,
+          };
+        }),
       ),
     );
+    const refusal = {
+      code: "configuration_invalid",
+      message: `The vouch policy refuses ${path}: ${sizeBytes} bytes, over the 256 MiB limit.`,
+    };
 
-    expect(result).toMatchObject({
-      _tag: "Failure",
-      failure: {
-        code: "configuration_invalid",
-        message: expect.stringContaining(
-          `${path}: ${String(maximumAdmittedBytes + 1)} bytes, over the 256 MiB limit; fix: approve the entry script (Codex: bin/codex.js).`,
-        ) as unknown,
-      },
-    });
-  });
+    expect(result.harnesses).toEqual([
+      sizeBytes,
+      sizeBytes,
+      sizeBytes,
+      sizeBytes,
+    ]);
+    expect(result.others).toMatchObject([refusal, refusal, refusal]);
+  }, 60_000);
 });
 
 const inspected = (path: string) =>
-  Effect.runPromise(Effect.result(inspectDarwinVouchedTarget(path)));
+  Effect.runPromise(Effect.result(inspectDarwinVouchedTarget(path, "codex")));
 
 const withMode = async (
   mode: number,

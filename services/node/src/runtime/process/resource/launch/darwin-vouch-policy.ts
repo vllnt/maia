@@ -21,11 +21,7 @@ import {
   readPosixUser,
 } from "./private-group.js";
 
-/**
- * Hashing runs at plan, apply and every launch, so the bound stays at 256 MiB:
- * Codex's npm entry script (`bin/codex.js`) is the pinned target, not its
- * 285 MB native binary.
- */
+/** Bounds the targets Maia ships or picks: Git, the terminal, Pi's interpreter. */
 const maximumVouchedTargetBytes = 256 * 1024 * 1024;
 const targetDigestChunkBytes = 64 * 1024;
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/u;
@@ -34,6 +30,18 @@ const POSIX_PERMISSIONS = 0o7777;
 
 export type DarwinVouchedAdapter =
   "claude-code" | "codex" | "git" | "pi-rpc" | "terminal";
+
+/** The policy vouches a harness CLI at whatever size its vendor ships (D-145). */
+const harnessAdapters: ReadonlySet<DarwinVouchedAdapter> = new Set([
+  "claude-code",
+  "codex",
+]);
+
+/** The file a check names in its refusal, and the adapter that launches it. */
+type VouchedTarget = {
+  readonly adapter: DarwinVouchedAdapter;
+  readonly path: string;
+};
 
 /** Owner kinds each authorization-backed adapter may launch; none for others. */
 const authorizationOwnerKinds = (
@@ -124,15 +132,18 @@ const octalMode = (metadata: BigIntStats): string =>
 
 /** A file the policy cannot hash and launch, whoever owns it. */
 const shapeProblem = (
-  path: string,
+  { adapter, path }: VouchedTarget,
   metadata: BigIntStats,
 ): string | undefined => {
   if (metadata.isSymbolicLink())
     return `${path}: a symbolic link; fix: approve the file it points to.`;
   if (!metadata.isFile()) return `${path}: not a regular file.`;
   if (metadata.size === 0n) return `${path}: an empty file.`;
-  if (metadata.size > BigInt(maximumVouchedTargetBytes))
-    return `${path}: ${metadata.size.toString()} bytes, over the 256 MiB limit; fix: approve the entry script (Codex: bin/codex.js).`;
+  if (
+    !harnessAdapters.has(adapter) &&
+    metadata.size > BigInt(maximumVouchedTargetBytes)
+  )
+    return `${path}: ${metadata.size.toString()} bytes, over the 256 MiB limit.`;
   return undefined;
 };
 
@@ -142,12 +153,13 @@ const shapeProblem = (
  * 256-byte failure detail keeps it.
  */
 const metadataProblem = (
-  path: string,
+  target: VouchedTarget,
   metadata: BigIntStats,
   user: PosixUser,
 ): string | undefined => {
-  const shape = shapeProblem(path, metadata);
+  const shape = shapeProblem(target, metadata);
   if (shape !== undefined) return shape;
+  const { path } = target;
   const mode = octalMode(metadata);
   const problem = ownershipProblem(
     {
@@ -170,11 +182,11 @@ const metadataProblem = (
 
 /** Refuses an unsafe file with `configuration_invalid`: the person fixes the host. */
 const requireSafeMetadata = (
-  path: string,
+  target: VouchedTarget,
   metadata: BigIntStats,
   user: PosixUser,
 ): void => {
-  const problem = metadataProblem(path, metadata, user);
+  const problem = metadataProblem(target, metadata, user);
   if (problem !== undefined)
     throw makeNodeRuntimeError(
       "configuration_invalid",
@@ -260,6 +272,7 @@ const expectationFor = (
 };
 
 type TargetIdentityVerification = {
+  readonly adapter: DarwinVouchedAdapter;
   readonly currentMetadata: BigIntStats;
   readonly digest: Buffer;
   readonly expectedDigest: string;
@@ -272,7 +285,7 @@ type TargetIdentityVerification = {
 const validateTargetIdentity = (
   input: TargetIdentityVerification,
 ): TargetIdentity => {
-  requireSafeMetadata(input.path, input.openedMetadata, input.user);
+  requireSafeMetadata(input, input.openedMetadata, input.user);
   const identity = identityOf(input.openedMetadata);
   if (
     !sameIdentity(input.pathMetadata, identity) ||
@@ -292,6 +305,7 @@ const readTargetIdentity = async (input: {
   readonly user: PosixUser;
 }): Promise<TargetIdentity> =>
   validateTargetIdentity({
+    adapter: input.expectation.adapter,
     currentMetadata: await lstat(input.expectation.executablePath, {
       bigint: true,
     }),
@@ -362,6 +376,7 @@ const inspectedTargetIdentity = (
 });
 
 const inspectOpenedTargetCandidate = async (input: {
+  readonly adapter: DarwinVouchedAdapter;
   readonly handle: FileHandle;
   readonly path: string;
   readonly pathMetadata: BigIntStats;
@@ -369,7 +384,7 @@ const inspectOpenedTargetCandidate = async (input: {
   readonly user: PosixUser;
 }): Promise<DarwinVouchedTargetIdentity> => {
   const openedMetadata = await input.handle.stat({ bigint: true });
-  requireSafeMetadata(input.path, openedMetadata, input.user);
+  requireSafeMetadata(input, openedMetadata, input.user);
   const identity = identityOf(openedMetadata);
   if (!sameIdentity(input.pathMetadata, identity)) throw vouchError();
   const digest = await readTargetDigest(
@@ -382,18 +397,19 @@ const inspectOpenedTargetCandidate = async (input: {
 };
 
 const inspectTargetCandidate = async (
-  path: string,
+  target: VouchedTarget,
   user: PosixUser,
   signal: AbortSignal,
 ): Promise<DarwinVouchedTargetIdentity> => {
+  const { path } = target;
   if (!isAbsolute(path) || resolve(path) !== path) throw vouchError();
   const pathMetadata = await lstat(path, { bigint: true });
-  requireSafeMetadata(path, pathMetadata, user);
+  requireSafeMetadata(target, pathMetadata, user);
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     return await inspectOpenedTargetCandidate({
+      ...target,
       handle,
-      path,
       pathMetadata,
       signal,
       user,
@@ -402,6 +418,13 @@ const inspectTargetCandidate = async (
     await handle.close();
   }
 };
+
+const expectedTarget = (
+  expectation: DarwinVouchedTargetExpectation,
+): VouchedTarget => ({
+  adapter: expectation.adapter,
+  path: expectation.executablePath,
+});
 
 const inspectTarget = async (
   expectation: DarwinVouchedTargetExpectation,
@@ -414,7 +437,7 @@ const inspectTarget = async (
   const pathMetadata = await lstat(expectation.executablePath, {
     bigint: true,
   });
-  requireSafeMetadata(expectation.executablePath, pathMetadata, user);
+  requireSafeMetadata(expectedTarget(expectation), pathMetadata, user);
   const handle = await open(
     expectation.executablePath,
     constants.O_RDONLY | constants.O_NOFOLLOW,
@@ -454,6 +477,7 @@ export const inspectDarwinVouchedTarget = Effect.fn(
   "DarwinVouch.inspectTarget",
 )(function* (
   path: string,
+  adapter: DarwinVouchedAdapter,
 ): Effect.fn.Return<DarwinVouchedTargetIdentity, NodeRuntimeError> {
   const user = yield* readPosixUser;
   return yield* Effect.tryPromise({
@@ -463,7 +487,7 @@ export const inspectDarwinVouchedTarget = Effect.fn(
         "transport_failed",
         "The requested executable is not admitted by the vouch policy.",
       ),
-    try: (signal) => inspectTargetCandidate(path, user, signal),
+    try: (signal) => inspectTargetCandidate({ adapter, path }, user, signal),
   });
 });
 
@@ -532,7 +556,7 @@ export const verifyRetainedDarwinVouchedTargetPath = (
     ) {
       throw vouchError();
     }
-    requireSafeMetadata(lease.path, openedMetadata, lease.user);
+    requireSafeMetadata(lease, openedMetadata, lease.user);
   } catch (error) {
     throw asNodeRuntimeError(
       error,

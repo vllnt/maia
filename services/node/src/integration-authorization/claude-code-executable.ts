@@ -31,7 +31,6 @@ export type ClaudeCodeExecutableSource = {
 };
 
 const executableName = "claude";
-const maximumExecutableBytes = 256 * 1024 * 1024;
 const copyChunkBytes = 1024 * 1024;
 const privateDirectoryMode = 0o700;
 const snapshotMode = 0o500;
@@ -104,13 +103,7 @@ const resolveClaudeExecutable = async (pathValue: string): Promise<string> => {
   if (searchPath.state === "invalid") throw unavailable();
   const resolved = await realpath(await findOnPath(searchPath.directories));
   const metadata = await stat(resolved, { bigint: true });
-  if (
-    !metadata.isFile() ||
-    metadata.size <= 0n ||
-    metadata.size > BigInt(maximumExecutableBytes)
-  ) {
-    throw unavailable();
-  }
+  if (!metadata.isFile() || metadata.size <= 0n) throw unavailable();
   await access(resolved, constants.X_OK);
   await requireNativeBinaryHeader(resolved);
   return resolved;
@@ -120,21 +113,24 @@ type CopyStreams = {
   readonly hash: Hash;
   readonly input: FileHandle;
   readonly output?: FileHandle;
+  /** The size the opened input reported; a pass reads up to it and stops. */
+  readonly size: number;
 };
 
+/** A read that returns nothing before `size` means the file shrank. */
 const pumpChunks = async (
   streams: CopyStreams,
   buffer: Buffer,
   position = 0,
 ): Promise<string> => {
+  if (position === streams.size) return streams.hash.digest("hex");
   const { bytesRead } = await streams.input.read(
     buffer,
     0,
-    buffer.byteLength,
+    Math.min(buffer.byteLength, streams.size - position),
     position,
   );
-  if (bytesRead === 0) return streams.hash.digest("hex");
-  if (position + bytesRead > maximumExecutableBytes) throw unavailable();
+  if (bytesRead === 0) throw unavailable();
   const chunk = buffer.subarray(0, bytesRead);
   streams.hash.update(chunk);
   if (streams.output !== undefined) {
@@ -144,17 +140,39 @@ const pumpChunks = async (
   return pumpChunks(streams, buffer, position + bytesRead);
 };
 
-/** Hashes a file, and copies the hashed bytes when the caller passes an output. */
+const sameFileState = (before: BigIntStats, after: BigIntStats): boolean =>
+  before.dev === after.dev &&
+  before.ino === after.ino &&
+  before.size === after.size &&
+  before.mtimeNs === after.mtimeNs &&
+  before.ctimeNs === after.ctimeNs;
+
+/**
+ * Hashes a file, and copies the hashed bytes when the caller passes an output.
+ * Reads stop at the size the opened file reported; a file that grows, shrinks
+ * or is rewritten meanwhile fails the call.
+ */
 const digestFile = async (
   path: string,
   output?: FileHandle,
 ): Promise<string> => {
   const input = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
-    return await pumpChunks(
-      { hash: createHash("sha256"), input, ...(output ? { output } : {}) },
+    const before = await input.stat({ bigint: true });
+    if (!before.isFile() || before.size <= 0n) throw unavailable();
+    const digest = await pumpChunks(
+      {
+        hash: createHash("sha256"),
+        input,
+        ...(output ? { output } : {}),
+        size: Number(before.size),
+      },
       Buffer.allocUnsafe(copyChunkBytes),
     );
+    if (!sameFileState(before, await input.stat({ bigint: true }))) {
+      throw unavailable();
+    }
+    return digest;
   } finally {
     await input.close();
   }
@@ -227,23 +245,16 @@ const writeSnapshot = async (target: SnapshotTarget): Promise<void> => {
   }
 };
 
-const snapshotResolvedExecutable = async (
-  stateDirectory: string,
-  source: string,
-): Promise<string> => {
-  const sha256 = await digestFile(source);
-  const integrations = join(stateDirectory, "integrations");
-  const vendorDirectory = join(integrations, "claude-code");
-  const directory = join(vendorDirectory, sha256);
-  await ensurePrivateDirectory(integrations);
-  await ensurePrivateDirectory(vendorDirectory);
-  await ensurePrivateDirectory(directory);
-  const snapshot = join(directory, executableName);
-  if (!(await reusableSnapshot(snapshot, sha256))) {
-    await writeSnapshot({ directory, sha256, source });
-  }
-  return snapshot;
-};
+const storageStep = <TResult>(attempt: () => Promise<TResult>) =>
+  Effect.tryPromise({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "The approved Claude Code executable could not be snapshotted.",
+      ),
+    try: attempt,
+  });
 
 /**
  * Resolves `claude` on the node's PATH and returns the path of its private,
@@ -266,13 +277,20 @@ export const snapshotClaudeCodeExecutable = Effect.fn(
       asNodeRuntimeError(error, "resource_not_found", unavailable().message),
     try: () => resolveClaudeExecutable(source.pathValue),
   });
-  return yield* Effect.tryPromise({
-    catch: (error) =>
-      asNodeRuntimeError(
-        error,
-        "storage_failed",
-        "The approved Claude Code executable could not be snapshotted.",
-      ),
-    try: () => snapshotResolvedExecutable(source.stateDirectory, resolved),
-  });
+  const sha256 = yield* storageStep(() => digestFile(resolved));
+  const integrations = join(source.stateDirectory, "integrations");
+  const vendorDirectory = join(integrations, "claude-code");
+  const directory = join(vendorDirectory, sha256);
+  yield* Effect.forEach(
+    [integrations, vendorDirectory, directory],
+    (path) => storageStep(() => ensurePrivateDirectory(path)),
+    { discard: true },
+  );
+  const snapshot = join(directory, executableName);
+  if (!(yield* storageStep(() => reusableSnapshot(snapshot, sha256)))) {
+    yield* storageStep(() =>
+      writeSnapshot({ directory, sha256, source: resolved }),
+    );
+  }
+  return snapshot;
 });

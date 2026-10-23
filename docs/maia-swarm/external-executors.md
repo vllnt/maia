@@ -105,8 +105,8 @@ no subscription and records no usage or limit window.
   `maia integration apply codex --plan <plan-id>`. The vouch policy checks
   the resolved file (for an npm install, `bin/codex.js`) at plan, apply and
   every launch: owned by the Node's user or root, writable by nobody else
-  but the user's private group (Ubuntu's 775 default), one link, executable
-  and at most 256 MiB. Codex's 285 MB native binary is over that bound, so
+  but the user's private group (Ubuntu's 775 default), one link and
+  executable, at any size ([D-145](../decisions.md#d-145)). For an npm install
   the entry script is the target; the vouch does not cover the native binary
   the script starts. A refused file fails with
   `configuration_invalid` naming the path, its mode and the fix
