@@ -382,6 +382,11 @@ Implemented today ([policy](../services/node/src/storage/schema/policy.ts),
   main file next to a `-wal` is `unreadable` without being opened, because
   SQLite would delete that log. It runs no integrity or ownership check, so
   `readable` does not promise a clean start (**Source candidate**);
+- `maia-node release use` gates a switch on this check: it runs the target
+  build's `state check` and switches only when the verdict is `absent` or
+  `readable` and the build declares `startGuard: true`, which says it checks
+  its own start ([release](./release.md#install-and-switch-builds-on-one-machine),
+  **Source candidate**);
 - before a schema migration: WAL checkpoint (a reader that blocks it fails the
   start with a retryable `storage_failed` instead of a stale backup), copy to
   `migration-backups/`, verify the copy, migrate, verify again.

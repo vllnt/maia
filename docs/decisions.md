@@ -3681,6 +3681,68 @@ PATH` until a person installed one by hand. Shipping it in the release
   [CLI reference](./reference/cli.md#first-owner-bootstrap),
   [contracts](./reference/contracts.md#first-owner-bootstrap-operations).
 
+<a id="d-137"></a>
+
+## D-137 One machine installs exact builds side by side and switches between them offline (2026-10-23) — status: accepted
+
+- **Decision:** `maia-node release install|use|status` are offline commands of
+  the Node executable, next to `state check`. On darwin-arm64, one machine:
+  - `install` takes an exact nightly or canary version, or a channel name that
+    npm resolves to one, and builds `versions/<v>/` in the Maia home from the
+    release's digest-checked tarballs and the install project CI tested (its
+    lockfile and pnpm version) with that pnpm, in a home of its own
+    (`pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile`). An
+    installed version never changes again. Stable and next stay refused (D-132).
+    The files come from the repository's release asset endpoint; the one
+    redirect GitHub answers with is followed only to its download hosts and
+    without the token.
+  - `use` switches the selected version for one explicit, stopped profile. It
+    previews by default and applies with `--yes` or the digest of the exact
+    plan. The target build runs its own `state check` first, and only `absent`
+    or `readable` switch; `migrates`, `newer`, `diverged` and `unreadable`
+    refuse and name the verdict. The build must also declare the start guard
+    in that check. A home serves one profile: the first `use` binds it in
+    `current`, and a switch or a start for another profile refuses until a later
+    slice adds a rebind.
+  - The install lock and the profile's instance lock serialize every change.
+    A running Node gives `node_running` (exit 75). One atomic rename of the
+    `current` pointer commits a switch. The launcher in `bin/` checks the file
+    before it runs a build, and every Node that runs from a `versions/<v>` tree
+    re-checks under the profile lock, from the resolved location of its own
+    bundle and whatever the environment says, that it is the selected version
+    for the bound profile.
+- **Why:** dogfooding moves one machine between nightly and canary and back.
+  A build must not open data it cannot read, and the tree that runs must be
+  the tree CI tested.
+- **Rejected:** a symlink for `current` (the pinned interpreter and the
+  previous version need the same atomic write); installing registry specs at
+  install time (a tree nobody tested); database restore or migration inside a
+  switch (RL4, with backups); moving the home or the state layout (RL3); a
+  protocol operation (these commands run without a Node, so they are not part
+  of the operation registry); a signature check (no signing identity yet,
+  RL5).
+- **Consequences:** a release without the `maia-install.json` asset cannot be
+  installed, and a build that does not declare the start guard cannot be
+  switched to. One home serves one profile until a rebind exists. The
+  commands launch pnpm through the Effect spawner, as `remote` launches ssh,
+  not through the Node's process manager ([D-018](#d-018)): they run without a
+  Node, and the manager admits runtime workers by platform tier. The evidence
+  that an earlier install has stopped is the process list (`pgrep -f` for the
+  `--dir` argument), so a descendant that drops the argument is not covered.
+  Durability rests on the order of the flushes, which tests check, and on
+  Node asking macOS for `F_FULLFSYNC`; no physical power-loss test backs it.
+  A process of the same OS user that rewrites the Maia home between two steps
+  of a command is outside what the installer defends against; it refuses the
+  inconsistent state it can detect.
+  The owner may require the manager instead. The release digests rest on
+  read access to the GitHub release until RL5 signs
+  them. Hostile code running as the same user is out of scope. Planned, not
+  built: database restore, switches that migrate, pruning, home relocation,
+  `maia update` (RL4), Linux, auto-update and remote hosts.
+- **Links:** [release](./release.md#install-and-switch-builds-on-one-machine),
+  [operations](./operations.md#sqlite-contract), [D-132](#d-132),
+  [D-042](#d-042).
+
 <a id="d-138"></a>
 
 ## D-138 `actor_local_user` is a legacy local transport actor; administrator actions name the authenticated User, client and Device (2026-10-23) — status: accepted

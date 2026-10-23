@@ -1,0 +1,474 @@
+import { join } from "node:path";
+
+import { Config, DateTime, Effect, FileSystem, Option, Schema } from "effect";
+import * as ChildProcess from "effect/process/ChildProcess";
+
+import {
+  acquireProcessOwnedLock,
+  makeNodeRuntimeError,
+  ProfilePaths,
+} from "../runtime/index.js";
+
+import { runProcess } from "./child-process.js";
+import {
+  bundleIn,
+  channelOfVersion,
+  compareVersions,
+  encodeSelection,
+  installableVersion,
+  launcherScript,
+  quoted,
+  refuse,
+  type ReleaseLayout,
+  type ReleaseProgram,
+  type Selection,
+  versionDirectory,
+} from "./layout.js";
+import { type InstallRecord, sha256Hex } from "./records.js";
+import {
+  ensureDirectory,
+  ensureHome,
+  nonce,
+  readStatus,
+  type ReleaseStatus,
+  replaceAtomically,
+  sweepTemporaries,
+  withInstallLock,
+} from "./store.js";
+
+const PLAN_SCHEMA = "maia.release-plan/v1";
+const STATE_CHECK_DEADLINE = "30 seconds";
+
+const NOT_SWITCHABLE = {
+  diverged:
+    "its migration history differs from the target's; run the build that wrote it",
+  migrates:
+    "the target would migrate it, and release use does not migrate or restore data yet",
+  newer: "it is newer than the target can read",
+  unreadable: "the target cannot read it",
+} as const;
+
+export type UseConfirmation =
+  | { readonly digest: string; readonly kind: "digest" }
+  | { readonly kind: "none" }
+  | { readonly kind: "yes" };
+
+export type UseInput = {
+  readonly confirmation: UseConfirmation;
+  /** The Node.js binary the launcher will pin; the one running this command. */
+  readonly interpreter: string;
+  readonly layout: ReleaseLayout;
+  readonly profile: string;
+  readonly runtimeRootOverride?: string;
+  /** An exact version, `nightly`, `canary` or `previous`. */
+  readonly target: string;
+};
+
+export type UsePlan = {
+  readonly artifacts: Pick<InstallRecord, "projectSha256" | "tarballs">;
+  readonly digest: string;
+  readonly from?: string;
+  readonly interpreter: string;
+  readonly profile: string;
+  readonly state: {
+    readonly fingerprint: string;
+    readonly schemaVersion?: number;
+    readonly verdict: "absent" | "readable";
+  };
+  readonly to: string;
+  /** True when the selection already is this version and interpreter. */
+  readonly unchanged: boolean;
+};
+
+type PlanBody = Omit<UsePlan, "digest" | "unchanged">;
+
+export type UseResult = { readonly applied: boolean; readonly plan: UsePlan };
+
+const resolveTarget = (target: string, status: ReleaseStatus) =>
+  Effect.gen(function* () {
+    if (target === "previous") {
+      return (
+        status.selection?.previous ??
+        (yield* Effect.fail(
+          refuse("No previous version is recorded; select a version first."),
+        ))
+      );
+    }
+    if (target === "nightly" || target === "canary") {
+      const newest = status.installed
+        .map(({ version }) => version)
+        .filter((version) => channelOfVersion(version) === target)
+        .toSorted(compareVersions)
+        .at(-1);
+      return (
+        newest ??
+        (yield* Effect.fail(
+          refuse(
+            `No ${target} build is installed; run 'maia-node release install ${target}'.`,
+          ),
+        ))
+      );
+    }
+    return yield* installableVersion(target);
+  });
+
+const stateCheckSchema = Schema.Struct({
+  ok: Schema.Literal(true),
+  result: Schema.Struct({
+    command: Schema.Literal("state.check"),
+    profiles: Schema.Tuple([
+      Schema.Struct({
+        database: Schema.Struct({
+          present: Schema.Boolean,
+          schemaVersion: Schema.optional(Schema.Number),
+          verdict: Schema.Literals([
+            "absent",
+            "diverged",
+            "migrates",
+            "newer",
+            "readable",
+            "unreadable",
+          ]),
+        }),
+        profile: Schema.String,
+      }),
+    ]),
+    schema: Schema.Literal("maia.state-check/v1"),
+    startGuard: Schema.optional(Schema.Literal(true)),
+    version: Schema.String,
+  }),
+});
+/** Reads the `--json` output of a build's `state check`. */
+export const decodeStateCheckOutput = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(stateCheckSchema),
+);
+
+const childEnvironment = (runtimeRootOverride: string | undefined) =>
+  Config.option(Config.String("HOME")).pipe(
+    Effect.orDie,
+    Effect.map((configured) => ({
+      ...Option.match(configured, {
+        onNone: () => ({}),
+        onSome: (home) => ({ ["HOME"]: home }),
+      }),
+      ...(runtimeRootOverride === undefined
+        ? {}
+        : {
+            ["MAIA_NODE_TEST_MODE"]: "1",
+            ["MAIA_NODE_TEST_RUNTIME_ROOT"]: runtimeRootOverride,
+          }),
+    })),
+  );
+
+const runTargetStateCheck = (input: UseInput, version: string) =>
+  Effect.gen(function* () {
+    return yield* runProcess(
+      `maia-node ${version} state check`,
+      ChildProcess.make(
+        input.interpreter,
+        [
+          bundleIn(versionDirectory(input.layout, version), "maia-node"),
+          "state",
+          "check",
+          "--profile",
+          input.profile,
+          "--json",
+        ],
+        {
+          env: yield* childEnvironment(input.runtimeRootOverride),
+          extendEnv: false,
+          stderr: "pipe",
+          stdin: "ignore",
+          stdout: "pipe",
+        },
+      ),
+      STATE_CHECK_DEADLINE,
+    );
+  });
+
+/** The database verdict of a check that names this build and profile, declares the start guard and allows a switch. */
+const readableDatabase = (
+  input: UseInput,
+  version: string,
+  checked: typeof stateCheckSchema.Type,
+) => {
+  const [profile] = checked.result.profiles;
+  if (checked.result.version !== version || profile.profile !== input.profile) {
+    return Effect.fail(
+      refuse(
+        `The build in versions/${version} reports ${quoted(checked.result.version)}; it is not the installed release.`,
+      ),
+    );
+  }
+  if (checked.result.startGuard !== true) {
+    return Effect.fail(
+      refuse(
+        `Build ${version} does not declare the start guard, so it would not stop itself when another version is selected. Use a newer build.`,
+      ),
+    );
+  }
+  const { schemaVersion, verdict } = profile.database;
+  return verdict === "absent" || verdict === "readable"
+    ? Effect.succeed({
+        verdict,
+        ...(schemaVersion === undefined ? {} : { schemaVersion }),
+      })
+    : Effect.fail(refuseVerdict(verdict, input.profile, version));
+};
+
+/** Asks the target build, not this one, whether it can read the profile's data. */
+const readableState = (input: UseInput, version: string) =>
+  Effect.gen(function* () {
+    const result = yield* runTargetStateCheck(input, version);
+    const checked = yield* decodeStateCheckOutput(result.stdout).pipe(
+      Effect.mapError(() =>
+        refuse(
+          `Build ${version} could not check profile ${input.profile}${result.exitCode === 0 ? "" : ` (exit ${String(result.exitCode)})`}: ${quoted(result.stderr.trim().split("\n")[0] ?? "")}. A build without 'state check' cannot be switched to.`,
+        ),
+      ),
+    );
+    return yield* readableDatabase(input, version, checked);
+  });
+
+const fingerprintOf = (
+  input: UseInput,
+  database: { readonly schemaVersion?: number; readonly verdict: string },
+) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* ProfilePaths.use((paths) =>
+      paths.locateDatabase({
+        profile: input.profile,
+        ...(input.runtimeRootOverride === undefined
+          ? {}
+          : { runtimeRootOverride: input.runtimeRootOverride }),
+      }),
+    ).pipe(Effect.provide(ProfilePaths.layer));
+    const info = yield* fileSystem.stat(path).pipe(Effect.option);
+    return sha256Hex(
+      JSON.stringify({
+        mtimeMs: Option.flatMap(info, (found) => found.mtime).pipe(
+          Option.map((date) => date.getTime()),
+          Option.getOrUndefined,
+        ),
+        schemaVersion: database.schemaVersion,
+        size: Option.map(info, (found) => String(found.size)).pipe(
+          Option.getOrUndefined,
+        ),
+        verdict: database.verdict,
+      }),
+    );
+  });
+
+const digestOf = (plan: PlanBody): string =>
+  sha256Hex(
+    JSON.stringify({
+      artifacts: plan.artifacts,
+      from: plan.from,
+      interpreter: plan.interpreter,
+      profile: plan.profile,
+      schema: PLAN_SCHEMA,
+      state: plan.state,
+      to: plan.to,
+    }),
+  );
+
+const refuseVerdict = (
+  verdict: keyof typeof NOT_SWITCHABLE,
+  profile: string,
+  version: string,
+) =>
+  refuse(
+    `Profile ${profile} is ${verdict} for ${version}: ${NOT_SWITCHABLE[verdict]}. Nothing was changed.`,
+  );
+
+/** The home serves the profile its first selection named; no other profile switches it. */
+const requireBoundProfile = (
+  selection: Selection | undefined,
+  profile: string,
+) =>
+  selection === undefined || selection.profile === profile
+    ? Effect.void
+    : Effect.fail(
+        refuse(
+          `This Maia home serves profile ${quoted(selection.profile)}; it cannot switch profile ${quoted(profile)}. Nothing was changed.`,
+        ),
+      );
+
+const requireInstalled = (status: ReleaseStatus, version: string) => {
+  const record = status.installed.find((found) => found.version === version);
+  return record === undefined
+    ? Effect.fail(
+        refuse(
+          `Version ${version} is not installed; run 'maia-node release install ${version}'.`,
+        ),
+      )
+    : Effect.succeed(record);
+};
+
+const artifactsOf = (record: InstallRecord) => ({
+  projectSha256: record.projectSha256,
+  tarballs: record.tarballs.toSorted((left, right) =>
+    left.name.localeCompare(right.name),
+  ),
+});
+
+/** The plan for this switch, computed from the files and the target build as they are now. */
+const planFor = (input: UseInput) =>
+  Effect.gen(function* () {
+    const status = yield* readStatus(input.layout);
+    const { selection } = status;
+    yield* requireBoundProfile(selection, input.profile);
+    const to = yield* resolveTarget(input.target, status);
+    const record = yield* requireInstalled(status, to);
+    const database = yield* readableState(input, to);
+    const body = {
+      artifacts: artifactsOf(record),
+      ...(selection === undefined ? {} : { from: selection.current }),
+      interpreter: input.interpreter,
+      profile: input.profile,
+      state: {
+        fingerprint: yield* fingerprintOf(input, database),
+        ...database,
+      },
+      to,
+    } satisfies PlanBody;
+    const unchanged =
+      selection?.current === to && selection.interpreter === input.interpreter;
+    return {
+      plan: { ...body, digest: digestOf(body), unchanged } satisfies UsePlan,
+      selection,
+    };
+  });
+
+const ensureBinDirectory = (layout: ReleaseLayout) =>
+  ensureDirectory(layout.binDirectory, { label: "bin/", privateMode: true });
+
+const PROGRAM_NAMES = [
+  "maia",
+  "maia-node",
+] as const satisfies readonly ReleaseProgram[];
+
+/** The launchers do not name a version, so writing them again is safe and repairs a missing one. */
+const writeLaunchers = (layout: ReleaseLayout) =>
+  Effect.gen(function* () {
+    yield* ensureBinDirectory(layout);
+    yield* Effect.forEach(
+      PROGRAM_NAMES,
+      (program) => {
+        const path = join(layout.binDirectory, program);
+        return sweepTemporaries(path).pipe(
+          Effect.andThen(
+            replaceAtomically(path, launcherScript(layout, program), 0o755),
+          ),
+        );
+      },
+      { discard: true },
+    );
+  });
+
+/** The launchers first, then the selection: the rename of `current` is the commit point. */
+const commit = (
+  input: UseInput,
+  plan: UsePlan,
+  selection: Selection | undefined,
+) =>
+  Effect.gen(function* () {
+    const { layout } = input;
+    yield* sweepTemporaries(layout.pointer);
+    yield* writeLaunchers(layout);
+    if (plan.unchanged) return;
+    const previous =
+      selection !== undefined && selection.current !== plan.to
+        ? selection.current
+        : selection?.previous;
+    yield* replaceAtomically(
+      layout.pointer,
+      encodeSelection({
+        current: plan.to,
+        interpreter: plan.interpreter,
+        ...(previous === undefined ? {} : { previous }),
+        profile: plan.profile,
+      }),
+      0o644,
+    );
+  });
+
+const acquireProfileLock = (input: UseInput) =>
+  Effect.gen(function* () {
+    const paths = yield* ProfilePaths.use((profilePaths) =>
+      profilePaths.resolve({
+        profile: input.profile,
+        ...(input.runtimeRootOverride === undefined
+          ? {}
+          : { runtimeRootOverride: input.runtimeRootOverride }),
+      }),
+    ).pipe(Effect.provide(ProfilePaths.layer));
+    const startedAt = DateTime.formatIso(yield* DateTime.now);
+    return yield* acquireProcessOwnedLock(paths.lockPath, {
+      instanceId: `${String(process.pid)}-${yield* nonce}`,
+      pid: process.pid,
+      startedAt,
+    }).pipe(
+      Effect.mapError((error) =>
+        error.code === "already_running"
+          ? makeNodeRuntimeError(
+              "node_running",
+              `A Maia Node is running on profile ${input.profile}; stop it, then run this again. Nothing was changed.`,
+              true,
+            )
+          : error,
+      ),
+    );
+  });
+
+const withProfileLock = <TSuccess, TError, TServices>(
+  input: UseInput,
+  body: Effect.Effect<TSuccess, TError, TServices>,
+) =>
+  Effect.acquireUseRelease(
+    acquireProfileLock(input),
+    () => body,
+    (lock) => lock.release.pipe(Effect.ignore),
+  );
+
+const confirmed = (confirmation: UseConfirmation, plan: UsePlan) =>
+  confirmation.kind === "yes" ||
+  (confirmation.kind === "digest" && confirmation.digest === plan.digest);
+
+/**
+ * Previews, or with a confirmation applies, a switch of the selected version.
+ * The target build must read the profile's data without changing it
+ * (`absent` or `readable`). Applying takes the install lock and then the
+ * profile's instance lock, so a running Node stops it, recomputes the plan
+ * under both locks, and refuses a confirmation bound to another plan.
+ */
+export const useRelease = (input: UseInput) =>
+  Effect.gen(function* () {
+    if (input.confirmation.kind === "none") {
+      const { plan } = yield* planFor(input);
+      return { applied: false, plan } satisfies UseResult;
+    }
+    const status = yield* readStatus(input.layout);
+    yield* requireBoundProfile(status.selection, input.profile);
+    yield* resolveTarget(input.target, status);
+    yield* ensureHome(input.layout);
+    return yield* withInstallLock(
+      input.layout,
+      withProfileLock(
+        input,
+        Effect.gen(function* () {
+          const { plan, selection } = yield* planFor(input);
+          if (!confirmed(input.confirmation, plan)) {
+            return yield* Effect.fail(
+              refuse(
+                "The plan changed since it was previewed (a version, the profile's data or the target's files). Preview it again.",
+              ),
+            );
+          }
+          yield* commit(input, plan, selection);
+          return { applied: !plan.unchanged, plan } satisfies UseResult;
+        }),
+      ),
+    );
+  });

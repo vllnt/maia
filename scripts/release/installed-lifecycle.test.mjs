@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -10,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
@@ -18,10 +19,14 @@ import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
   assertInstalledVersions,
+  emitInstallProject,
   expectedProcessResourceMode,
+  INSTALL_PROJECT,
   installedReleasePaths,
   parseLifecycleJson,
   releaseDependencies,
+  stageTarballs,
+  tarballSpec,
   verifyReadyStatus,
   writeInstallProject,
 } from "./installed-lifecycle.mjs";
@@ -29,6 +34,7 @@ import { RELEASE_PACKAGES } from "./npm-packages.mjs";
 
 /**
  * @typedef {{ bin?: Record<string, string>; exports?: Record<string, { import?: string }> }} PackageManifest
+ * @typedef {{ files: { lockfile: string; packageJson: string; workspace: string }; format: string; pnpm: string }} InstallProject
  */
 
 /** @param {string} root @param {string} name @param {string} path */
@@ -130,6 +136,10 @@ const pnpm = (work, cwd, arguments_) => {
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
 };
 
+/** @param {string} cwd */
+const pnpmVersion = (cwd) =>
+  spawnSync("pnpm", ["--version"], { cwd, encoding: "utf8" }).stdout.trim();
+
 /**
  * Packs a fixture `@maiaos/<name>` into `work` and returns its tarball.
  * @param {string} work @param {string} name @param {Record<string, string>} dependencies
@@ -159,6 +169,112 @@ void test("pins every release package, and their links, to its tarball", (contex
   });
   pnpm(work, root, ["install", "--offline", "--ignore-scripts"]);
   const installedSdk = realpathSync(packageFile(root, "sdk", "."));
+  assert.ok(
+    existsSync(join(dirname(installedSdk), "protocol", "package.json")),
+  );
+});
+
+/**
+ * @typedef {{ directory: string; specs: Record<string, string> }} ArtifactFixture
+ */
+
+/**
+ * Packs the two fixture packages into an artifacts folder, as the build job
+ * leaves its tarballs, and names the specs that point at them.
+ * @param {string} work
+ * @returns {ArtifactFixture}
+ */
+const artifactFixture = (work) => {
+  const directory = join(work, "artifacts");
+  mkdirSync(directory);
+  [
+    packFixture(work, "protocol", {}),
+    packFixture(work, "sdk", { ["@maiaos/protocol"]: "1.0.0" }),
+  ].forEach((tarball) => {
+    copyFileSync(tarball, join(directory, basename(tarball)));
+  });
+  const specs = Object.fromEntries(
+    ["protocol", "sdk"].map((name) => [
+      `@maiaos/${name}`,
+      tarballSpec(`maiaos-${name}-1.0.0.tgz`),
+    ]),
+  );
+  return { directory, specs };
+};
+
+/**
+ * @param {string} path
+ * @param {ArtifactFixture} fixture
+ */
+const stagedProject = (path, fixture) => {
+  writeInstallProject(path, fixture.specs);
+  stageTarballs(path, fixture.directory);
+};
+
+/** @param {ArtifactFixture} fixture */
+const emittedProject = (fixture) =>
+  /** @type {InstallProject} */ (
+    parseLifecycleJson(
+      readFileSync(join(fixture.directory, INSTALL_PROJECT), "utf8"),
+      INSTALL_PROJECT,
+    )
+  );
+
+/**
+ * Installs the fixture on a path other than the one that wrote the project,
+ * from the three files the project asset carries, frozen, and returns the
+ * project root.
+ * @param {string} work
+ * @param {ArtifactFixture} fixture
+ */
+const installFrozenElsewhere = (work, fixture) => {
+  const project = join(work, "elsewhere", "project");
+  const { files } = emittedProject(fixture);
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, "package.json"), files.packageJson);
+  writeFileSync(join(project, "pnpm-workspace.yaml"), files.workspace);
+  writeFileSync(join(project, "pnpm-lock.yaml"), files.lockfile);
+  stageTarballs(project, fixture.directory);
+  pnpm(work, project, [
+    "install",
+    "--frozen-lockfile",
+    "--offline",
+    "--ignore-scripts",
+  ]);
+  return project;
+};
+
+/** @param {string} work @param {string} lockfile */
+const assertPortableLockfile = (work, lockfile) => {
+  assert.match(lockfile, /file:tarballs\/maiaos-sdk-1\.0\.0\.tgz/u);
+  assert.match(lockfile, /integrity: sha512-/u);
+  assert.equal(lockfile.includes(work), false, "no absolute path");
+};
+
+void test("emits one install project that freezes the same tree elsewhere under the pnpm that tested it", (context) => {
+  const work = mkdtempSync(join(tmpdir(), "maia-lock-"));
+  context.after(() => {
+    rmSync(work, { force: true, recursive: true });
+  });
+  const fixture = artifactFixture(work);
+  const first = join(work, "first");
+  stagedProject(first, fixture);
+  pnpm(work, first, ["install", "--offline", "--ignore-scripts"]);
+  emitInstallProject(first, fixture.directory);
+  const emitted = emittedProject(fixture);
+  assert.equal(emitted.format, "maia.release-project/v1");
+  assert.equal(emitted.pnpm, pnpmVersion(first));
+  assert.equal(
+    emitted.files.packageJson,
+    readFileSync(join(first, "package.json"), "utf8"),
+  );
+  assert.equal(
+    emitted.files.workspace,
+    readFileSync(join(first, "pnpm-workspace.yaml"), "utf8"),
+  );
+  assertPortableLockfile(work, emitted.files.lockfile);
+  const project = installFrozenElsewhere(work, fixture);
+  const installedSdk = realpathSync(packageFile(project, "sdk", "."));
   assert.ok(
     existsSync(join(dirname(installedSdk), "protocol", "package.json")),
   );

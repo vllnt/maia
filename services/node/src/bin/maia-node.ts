@@ -2,6 +2,7 @@
 
 import { fileURLToPath } from "node:url";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
 import { Cause, Effect, Exit, Runtime } from "effect";
 
@@ -10,6 +11,7 @@ import {
   type RunDesktopNodeOptions,
   runNodeCli,
 } from "../index.js";
+import { guardManagedStart } from "../release/index.js";
 import { withConfiguredDesktopParent } from "../runtime/desktop-parent/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { readEmbeddedNativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
@@ -30,6 +32,8 @@ const readEmbeddedRuntime = () => {
   };
 };
 
+const runtime = readEmbeddedRuntime();
+
 const io = {
   stderr(text: string) {
     process.stderr.write(text);
@@ -45,6 +49,8 @@ const runtimeRootOverride =
     : undefined;
 
 const portLeaseRange = process.env.MAIA_PORT_RANGE;
+
+const modulePath = fileURLToPath(import.meta.url);
 
 /**
  * Starting the Node needs this platform's process host, and no other command
@@ -64,11 +70,17 @@ const startDesktopWithProcessHost = (options: RunDesktopNodeOptions) =>
     Effect.flatMap((nativeProcessHostIdentity) =>
       runDesktopNode({
         ...options,
+        afterProfileLock: (profile) =>
+          guardManagedStart({
+            modulePath,
+            profile,
+            running: runtime.version,
+          }).pipe(Effect.provide(NodeFileSystem.layer)),
         ...(nativeProcessHostIdentity === undefined
           ? {}
           : {
               nativeProcessHostIdentity,
-              nodeExecutablePath: fileURLToPath(import.meta.url),
+              nodeExecutablePath: modulePath,
             }),
       }),
     ),
@@ -89,7 +101,6 @@ const teardown: Runtime.Teardown = (exit, onExit) => {
   Runtime.defaultTeardown(exit, onExit);
 };
 
-const runtime = readEmbeddedRuntime();
 if (process.versions.node === runtime.nodeVersion) {
   const main = runNodeCli(process.argv.slice(2), {
     dependencies: {

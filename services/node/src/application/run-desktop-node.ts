@@ -204,6 +204,14 @@ export type DesktopNodeIo = {
 };
 
 export type RunDesktopNodeOptions = {
+  /**
+   * Runs once the Node holds the profile's instance lock and before it
+   * serves anything, with the profile it starts. A failure stops the start and
+   * releases the lock.
+   */
+  readonly afterProfileLock?: (
+    profile: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** Read the first-owner bootstrap confirmation from inherited file descriptor 3. */
   readonly bootstrapChannel?: true;
   readonly definitions?: AgentDefinitionResolver["Service"];
@@ -1615,6 +1623,9 @@ const acquireProfileLock = Effect.fn("DesktopNode.acquireProfileLock")(
       ),
       (resource) => releaseProfileLock(resource, gate, input.options.io),
     );
+    if (input.options.afterProfileLock !== undefined) {
+      yield* input.options.afterProfileLock(input.paths.profile);
+    }
   },
 );
 

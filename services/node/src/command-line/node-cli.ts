@@ -1,6 +1,5 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { ProtocolError } from "@maiaos/protocol";
-import { LOCAL_NODE_MAX_PROFILE_LENGTH } from "@maiaos/protocol/node-profile";
 import { Effect, type Layer } from "effect";
 
 import {
@@ -20,6 +19,17 @@ import {
 } from "../runtime/errors/index.js";
 import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
 
+import { INVALID_PROFILE_MESSAGE, isProfileName } from "./profile-name.js";
+import {
+  formatRelease,
+  type NodeReleaseResult,
+  parseReleaseCommandLine,
+  RELEASE_USAGE,
+  type ReleaseCommandLine,
+  type ReleaseServices,
+  releaseServicesLayer,
+  runReleaseCommand,
+} from "./release-command.js";
 import {
   checkState,
   formatStateCheck,
@@ -42,7 +52,13 @@ export type NodeHelpResult = {
   readonly command: "help";
   readonly commands: readonly {
     readonly name:
-      "bridge" | "desktop" | "help" | "remote" | "state" | "version";
+      | "bridge"
+      | "desktop"
+      | "help"
+      | "release"
+      | "remote"
+      | "state"
+      | "version";
     readonly summary: string;
   }[];
   readonly name: "maia-node";
@@ -57,7 +73,7 @@ export type NodeVersionResult = {
 };
 
 export type NodeCliSuccessResult =
-  NodeHelpResult | NodeStateCheckResult | NodeVersionResult;
+  NodeHelpResult | NodeReleaseResult | NodeStateCheckResult | NodeVersionResult;
 
 export type NodeCliSuccessOutput = {
   readonly ok: true;
@@ -82,6 +98,12 @@ export type RunNodeCliOptions = {
   readonly nodeExecutablePath?: string;
   /** The raw `MAIA_PORT_RANGE` value; the Node validates it at start. */
   readonly portLeaseRange?: string;
+  /** The Maia home `release` commands manage; `MAIA_HOME`, else `~/.maia`. */
+  readonly releaseHome?: string;
+  /** The `<os>-<arch>` `release install` checks; the running machine when absent. */
+  readonly releasePlatform?: string;
+  /** Files, child processes and downloads for `release`. */
+  readonly releaseServices?: Layer.Layer<ReleaseServices>;
   /** Child processes, files and standard streams for `bridge` and `remote`. */
   readonly remotePlatform?: Layer.Layer<RemotePlatform>;
   readonly runtimeRootOverride?: string;
@@ -108,7 +130,6 @@ type ParsedArguments =
 
 const BOOTSTRAP_CHANNEL_OPTION = "--bootstrap-channel";
 const HELP_ALIASES = new Set(["help", "--help", "-h"]);
-const PROFILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 const VERSION_ALIASES = new Set(["version", "--version", "-v"]);
 
 const HELP_USAGE = [
@@ -118,6 +139,7 @@ const HELP_USAGE = [
   "maia-node [--json] version",
   "maia-node [--json] --desktop [--profile <name>] [--bootstrap-channel]",
   "maia-node state check [--profile <name>] [--json]",
+  ...RELEASE_USAGE,
   ...REMOTE_USAGE,
 ] as const;
 
@@ -133,6 +155,11 @@ const HELP_COMMANDS = [
       "Run the authenticated desktop-local node sidecar with an optional runtime profile (not configuration).",
   },
   { name: "help", summary: "Show the implemented command surface." },
+  {
+    name: "release",
+    summary:
+      "Install exact nightly or canary builds side by side, list them, and switch the selected one for a stopped profile (source candidate).",
+  },
   {
     name: "remote",
     summary:
@@ -182,9 +209,9 @@ planned and unavailable.
 
 const formatHuman = (result: NodeCliSuccessResult): string => {
   if (result.command === "help") return formatHumanHelp(result);
-  return result.command === "state.check"
-    ? formatStateCheck(result)
-    : `${result.version}\n`;
+  if (result.command === "state.check") return formatStateCheck(result);
+  if (result.command === "version") return `${result.version}\n`;
+  return formatRelease(result);
 };
 
 const writeSuccess = (
@@ -240,13 +267,7 @@ const validateArguments = (
 };
 
 const invalidProfileError = (): ProtocolError =>
-  argumentError(
-    `Profile names must be 1-${String(LOCAL_NODE_MAX_PROFILE_LENGTH)} ASCII characters, start with an alphanumeric character, and contain only alphanumeric characters, '.', '_', or '-'.`,
-  );
-
-const isProfileName = (profile: string): boolean =>
-  profile.length <= LOCAL_NODE_MAX_PROFILE_LENGTH &&
-  PROFILE_PATTERN.test(profile);
+  argumentError(INVALID_PROFILE_MESSAGE);
 
 const parseStateCheck = (
   arguments_: readonly string[],
@@ -435,6 +456,48 @@ const runStateCheck = (
     ),
   );
 
+const runParsedRelease = (
+  parsed: ReleaseCommandLine,
+  options: RunNodeCliOptions,
+): Effect.Effect<number> =>
+  runReleaseCommand(parsed, {
+    ...(options.releaseHome === undefined ? {} : { home: options.releaseHome }),
+    ...(options.releasePlatform === undefined
+      ? {}
+      : { platform: options.releasePlatform }),
+    ...(options.runtimeRootOverride === undefined
+      ? {}
+      : { runtimeRootOverride: options.runtimeRootOverride }),
+  }).pipe(
+    Effect.provide(options.releaseServices ?? releaseServicesLayer),
+    Effect.map((result) => {
+      writeSuccess(result, parsed.json, options.io);
+      return 0;
+    }),
+    Effect.catch((error) =>
+      Effect.sync(() =>
+        reportError({
+          error: toProtocolError(error),
+          exitCode: error.retryable ? EXIT_TEMPORARY_FAILURE : EXIT_SOFTWARE,
+          io: options.io,
+          json: parsed.json,
+        }),
+      ),
+    ),
+  );
+
+const runRelease = (
+  arguments_: readonly string[],
+  options: RunNodeCliOptions,
+): Effect.Effect<number> => {
+  const parsed = parseReleaseCommandLine(arguments_);
+  if (typeof parsed !== "string") return runParsedRelease(parsed, options);
+  const json = arguments_.includes("--json");
+  return Effect.sync(() =>
+    reportError({ error: argumentError(parsed), io: options.io, json }),
+  );
+};
+
 const runParsedCommand = (
   parsed: ParsedArguments,
   options: RunNodeCliOptions,
@@ -491,6 +554,7 @@ export const runNodeCli = (
       }),
     );
   }
+  if (arguments_[0] === "release") return runRelease(arguments_, options);
   const parsed = parseArguments(arguments_);
   if (isProtocolError(parsed)) {
     return Effect.sync(() =>

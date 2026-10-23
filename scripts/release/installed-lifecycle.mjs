@@ -2,9 +2,11 @@ import { Buffer } from "node:buffer";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -29,6 +31,9 @@ const installRetries = 16;
 const installRetryMilliseconds = 20_000;
 const maximumOutputBytes = 64 * 1024;
 const unavailableExitCode = 69;
+
+/** The release asset that freezes the tree `maia-node release install` builds. */
+export const INSTALL_PROJECT = "maia-install.json";
 
 /**
  * Installs a release the way a user does, into an empty project with no npm
@@ -174,10 +179,18 @@ const isolateHome = (home) => {
 };
 
 /**
- * Every public package at the release version, from its packed tarball in
- * `directory` when there is one: the install-check project depends on these,
- * and the same map overrides the packages' dependencies on each other, so a
+ * The dependency spec of a tarball in the project's `tarballs/` folder: a path
+ * relative to the project, so the lockfile holds nothing of this machine.
+ * @param {string} file
+ */
+export const tarballSpec = (file) => `file:tarballs/${file}`;
+
+/**
+ * Every public package at the release version, from its packed tarball when
+ * there is a `directory`: the install-check project depends on these, and
+ * the same map overrides the packages' dependencies on each other, so a
  * tarball install never asks npm for a version it does not hold yet.
+ * `stageTarballs` puts the tarballs where `tarballSpec` points.
  * @param {Readonly<{ directory: string | undefined; version: string }>} input
  * @returns {Record<string, string>}
  */
@@ -187,9 +200,54 @@ export const releaseDependencies = ({ directory, version }) =>
       ? RELEASE_PACKAGES.map(({ id }) => [id, version])
       : verifyNpmTarballs({ directory, version }).map(({ file, id }) => [
           id,
-          `file:${join(resolve(directory), file)}`,
+          tarballSpec(file),
         ]),
   );
+
+/**
+ * Copies the packed tarballs of `directory` into the project's `tarballs/`.
+ * @param {string} root @param {string} directory
+ */
+export const stageTarballs = (root, directory) => {
+  mkdirSync(join(root, "tarballs"));
+  readdirSync(directory)
+    .filter((name) => name.endsWith(".tgz"))
+    .forEach((name) => {
+      copyFileSync(join(directory, name), join(root, "tarballs", name));
+    });
+};
+
+/**
+ * Writes the release asset that freezes the install: the three files of the
+ * project pnpm resolved, which hold nothing of this machine, and the pnpm
+ * version that ran. The Node's installer writes these files as they are and
+ * runs that pnpm with `--frozen-lockfile`, so it installs the tree this
+ * check ran.
+ * @param {string} root @param {string} directory
+ */
+export const emitInstallProject = (root, directory) => {
+  const version = spawnSync("pnpm", ["--version"], {
+    cwd: root,
+    encoding: "utf8",
+    env: process.env,
+    shell: false,
+  });
+  if (version.status !== 0) throw new Error("pnpm --version failed.");
+  const read = (/** @type {string} */ name) =>
+    readFileSync(join(root, name), "utf8");
+  writeFileSync(
+    join(directory, INSTALL_PROJECT),
+    `${JSON.stringify({
+      files: {
+        lockfile: read("pnpm-lock.yaml"),
+        packageJson: read("package.json"),
+        workspace: read("pnpm-workspace.yaml"),
+      },
+      format: "maia.release-project/v1",
+      pnpm: version.stdout.trim(),
+    })}\n`,
+  );
+};
 
 /**
  * A pnpm project that depends on, and overrides, every release package.
@@ -234,6 +292,7 @@ const pnpmInstall = async (root, retries) => {
 /**
  * Installs the release with pnpm into a new project, from the packed
  * tarballs in `directory` or else from npm, and returns the project root.
+ * An install from tarballs also leaves its lockfile in `directory`.
  * @param {Readonly<{ directory: string | undefined; version: string }>} input
  */
 const installRelease = async (input) => {
@@ -241,7 +300,9 @@ const installRelease = async (input) => {
   isolateHome(home);
   const root = join(home, "project");
   writeInstallProject(root, releaseDependencies(input));
+  if (input.directory !== undefined) stageTarballs(root, input.directory);
   await pnpmInstall(root, input.directory === undefined ? installRetries : 0);
+  if (input.directory !== undefined) emitInstallProject(root, input.directory);
   return root;
 };
 

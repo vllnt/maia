@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
 
@@ -112,6 +122,20 @@ void test("builds once, tests the tarballs, then publishes those bytes", () => {
       stepIndex("publish", /publish-npm\.mjs publish/u),
   );
   assert.equal(workflowJob("publish").if, "inputs.dry-run != true");
+});
+
+void test("covers the tarballs and the install lockfile by one digest list, after the lifecycle wrote it", () => {
+  assert.ok(
+    stepIndex("build", /installed-lifecycle\.mjs [^\n]*--lifecycle/u) <
+      stepIndex(
+        "build",
+        /shasum -a 256 -- \*\.tgz maia-install\.json > SHA256SUMS/u,
+      ),
+  );
+  assert.doesNotMatch(
+    commandsOf("build").join("\n"),
+    /shasum -a 256 -- \*\.tgz > SHA256SUMS/u,
+  );
 });
 
 void test("bounds every publish step so its setup and the script's budget fit the job", () => {
@@ -232,4 +256,151 @@ void test("splits local check into a quality graph and package tests", () => {
     /turbo run lint typecheck build --concurrency=8/u,
   );
   assert.doesNotMatch(check, /pnpm lint && pnpm typecheck/u);
+});
+
+const FAKE_GH = `#!/bin/sh
+echo "$*" >> "$FAKE_LOG"
+store="$FAKE_RELEASE/assets"
+case "$1 $2" in
+  "release view") [ -f "$FAKE_RELEASE/exists" ]; exit ;;
+  "release download")
+    while [ $# -gt 0 ]; do
+      case $1 in --pattern) pattern=$2 ;; --dir) directory=$2 ;; esac
+      shift
+    done
+    [ -f "$store/$pattern" ] && cp "$store/$pattern" "$directory/$pattern"
+    exit ;;
+  "release upload" | "release create")
+    shift 3
+    clobber=0
+    for argument in "$@"; do [ "$argument" = --clobber ] && clobber=1; done
+    for argument in "$@"; do
+      [ -f "$argument" ] || continue
+      name=$(basename "$argument")
+      [ -f "$store/$name" ] && [ $clobber = 0 ] && { echo "asset exists" >&2; exit 1; }
+      cp "$argument" "$store/$name"
+    done ;;
+esac
+exit 0
+`;
+
+const RELEASE_VERSION = "0.1.0-nightly.20261023.9";
+const LOCAL_ASSETS = {
+  [`maiaos-cli-${RELEASE_VERSION}.tgz`]: "cli",
+  [`maiaos-node-${RELEASE_VERSION}.tgz`]: "node",
+  ["maia-install.json"]: "lock",
+  ["SHA256SUMS"]: "sums",
+};
+
+/** @param {string} directory @param {Record<string, string>} files */
+const writeFiles = (directory, files) => {
+  mkdirSync(directory, { recursive: true });
+  Object.entries(files).forEach(([name, content]) => {
+    writeFileSync(join(directory, name), content);
+  });
+};
+
+/**
+ * Lays out a build's artifacts, the assets already published (none when the
+ * release does not exist yet) and the fake `gh` that serves them.
+ * @param {string} work @param {Record<string, string> | undefined} published
+ */
+const prepareRelease = (work, published) => {
+  writeFiles(join(work, "artifacts"), LOCAL_ASSETS);
+  writeFiles(join(work, "release", "assets"), published ?? {});
+  if (published !== undefined)
+    writeFileSync(join(work, "release", "exists"), "");
+  writeFiles(join(work, "bin"), {});
+  writeFileSync(join(work, "bin", "gh"), FAKE_GH, { mode: 0o755 });
+};
+
+/** @param {string} work */
+const readOutcome = (work) => {
+  const assets = join(work, "release", "assets");
+  return {
+    kept: Object.fromEntries(
+      readdirSync(assets).map((name) => [
+        name,
+        readFileSync(join(assets, name), "utf8"),
+      ]),
+    ),
+    log: readFileSync(join(work, "log"), "utf8").split("\n"),
+  };
+};
+
+/** @param {string} work */
+const releaseStepEnvironment = (work) => ({
+  ["ARTIFACTS"]: join(work, "artifacts"),
+  ["FAKE_LOG"]: join(work, "log"),
+  ["FAKE_RELEASE"]: join(work, "release"),
+  ["GITHUB_REPOSITORY"]: "vllnt/maia",
+  ["PATH"]: `${join(work, "bin")}:/usr/bin:/bin`,
+  ["RELEASE_SHA"]: "0".repeat(40),
+  ["VERSION"]: RELEASE_VERSION,
+});
+
+/**
+ * Runs the release job's tag step against a fake `gh` that keeps the
+ * published assets in a folder.
+ * @param {{ published?: Record<string, string> }} input
+ */
+const runReleaseStep = (input) => {
+  const work = mkdtempSync(join(tmpdir(), "maia-release-step-"));
+  try {
+    const step = stepsOf("release").find((found) =>
+      String(found.name).startsWith("Create the tag"),
+    );
+    assert.equal(typeof step?.run, "string");
+    prepareRelease(work, input.published);
+    const result = spawnSync("sh", ["-c", String(step?.run)], {
+      encoding: "utf8",
+      env: releaseStepEnvironment(work),
+    });
+    return {
+      ...readOutcome(work),
+      status: result.status,
+      stderr: result.stderr,
+    };
+  } finally {
+    rmSync(work, { force: true, recursive: true });
+  }
+};
+
+void test("attaches only the missing assets to an existing release and replaces none", () => {
+  const published = {
+    [`maiaos-cli-${RELEASE_VERSION}.tgz`]: "cli",
+    ["SHA256SUMS"]: "sums",
+  };
+  const result = runReleaseStep({ published });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(Object.keys(result.kept).sort(), [
+    "SHA256SUMS",
+    "maia-install.json",
+    `maiaos-cli-${RELEASE_VERSION}.tgz`,
+    `maiaos-node-${RELEASE_VERSION}.tgz`,
+  ]);
+  assert.equal(
+    result.log.some((line) => line.includes("--clobber")),
+    false,
+  );
+  assert.ok(result.log.some((line) => line.startsWith("release edit")));
+});
+
+void test("refuses to replace a published asset whose bytes differ, and uploads nothing", () => {
+  const published = { [`maiaos-cli-${RELEASE_VERSION}.tgz`]: "other bytes" };
+  const result = runReleaseStep({ published });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /differs/u);
+  assert.deepEqual(result.kept, published);
+  assert.equal(
+    result.log.some((line) => /^release (upload|edit)/u.test(line)),
+    false,
+  );
+});
+
+void test("creates the release with every asset when none exists", () => {
+  const result = runReleaseStep({});
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.log.some((line) => line.startsWith("release create")));
+  assert.deepEqual(result.kept, LOCAL_ASSETS);
 });

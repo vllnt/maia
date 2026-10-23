@@ -6,7 +6,9 @@ Status: design for the distribution stages RL0–RL5 in the
 Implemented: `version.txt` (`0.0.0`) and the pull request and `main` pipeline
 under [CI/CD](#cicd). Source candidate until its first nightly publishes:
 [publishing canary and nightly](#publishing-canary-and-nightly) from
-`.github/workflows/publish.yml`. Everything else is planned.
+`.github/workflows/publish.yml`, and
+[installing and switching builds on one machine](#install-and-switch-builds-on-one-machine).
+Everything else is planned.
 
 Maia runs on other people's machines next to their work, so a release that
 breaks an existing install is worse than a late one. Stable and next stay
@@ -129,7 +131,118 @@ pnpm add -g @maiaos/cli@nightly @maiaos/node@nightly   # or @canary, or an exact
   `pnpm dist-tag add @maiaos/<package>@<good version> latest` for each
   package, deprecate the bad version, and ship the fix as the next nightly.
 - **A failed run:** use **Re-run failed jobs** to keep its version; it skips
-  bytes npm already holds and fails on different ones.
+  bytes npm already holds and fails on different ones. A GitHub release that
+  already exists keeps its files the same way: the job compares the sha256 of
+  each asset with the build, fails on a difference before it uploads anything,
+  and attaches only the assets that are missing. It never replaces a
+  published asset, because an installed version must stay the bytes people
+  verified.
+
+## Install and switch builds on one machine
+
+Source candidate ([D-137](./decisions.md#d-137)); darwin-arm64 only. Offline
+commands of the Node executable, next to `state check`. They need no running
+Node and use the Maia home (`MAIA_HOME`, else `~/.maia`).
+
+```sh
+maia-node release install nightly              # or canary, or an exact 0.1.0-nightly.* / 0.1.0-canary.* version
+maia-node release use nightly --profile default          # preview: names the plan and a digest
+maia-node release use nightly --profile default --yes    # apply, or --confirm <digest> of the preview
+maia-node release status                       # installed, selected and previous versions
+```
+
+```text
+~/.maia/
+  versions/<v>/            one install per version; complete once .maia-installed.json exists
+  versions/.staging-*/     one install in progress; the journal inside names it
+  current                  selected version, pinned Node.js, the profile, previous version (one file)
+  bin/maia, bin/maia-node  launchers: check the pointer, run the selected version
+  locks/install.lock       one install or switch at a time
+```
+
+- **Verified, frozen.** The build job's lifecycle check writes one install
+  project next to the tarballs (`maia-install.json`: the project's
+  `package.json`, workspace file and lockfile, and the pnpm version that ran),
+  and `SHA256SUMS` covers it. The install fetches the files, checks every
+  digest, writes the project as it is, and runs that pnpm version (it refuses
+  any other) with a frozen lockfile, no install scripts and no pnpm hook. pnpm
+  gets a home, cache and settings inside the staging directory and npm's
+  registry, so a registry override, a global pnpm hook or a token in the
+  user's own pnpm configuration never reaches the install. A hard-linked
+  process host fails the install.
+- **Download.** Release files come from the asset endpoint of `vllnt/maia`:
+  the address the release lists must be that endpoint and a number, with no
+  query, fragment or further path. GitHub answers with one redirect. The
+  command follows it only to HTTPS on `release-assets.githubusercontent.com`,
+  `objects.githubusercontent.com` or `github-releases.githubusercontent.com`,
+  with no credentials and no port but the default, and sends it no `GH_TOKEN`.
+  An explicit `:443` is normalized away, so the request goes to the address
+  without it. Any other address, a second redirect, or a redirect of the
+  release lookup stops the command with nothing downloaded.
+- **Switch rule.** The target's own `state check` must say `absent` or
+  `readable`, and must declare the start guard (the `startGuard` field). `use`
+  never migrates, backs up or restores data. `bin/` must be a private
+  directory of the user and no link, as the rest of the home is.
+- **One profile.** A home serves one profile for now. The first `use` binds it
+  and `current` records it. A `use` for another profile is refused, in a
+  preview and when applying, and `status` shows the bound profile. Rebinding a
+  home to another profile is a later slice.
+- **Locks and commit.** `use` takes the install lock, then the profile's
+  instance lock. A running Node stops it (`node_running`, exit 75, nothing
+  changed). Renaming `current` commits; the plan is rebuilt under both locks
+  and a confirmation bound to another plan is refused.
+- **Start guard.** A Node that runs from a `versions/<v>` tree of a home
+  reads that home's `current` again once it holds the profile lock, and stops
+  unless it is the selected version and the profile is the bound one. The Node
+  finds its home from the resolved location of its own bundle (links and
+  relative paths followed), not from the environment, so a start that skips the
+  launcher, goes through a link or clears a variable meets the same check. When
+  the path holds more than one `versions/<version>` directory, the one with the
+  installer's record is the home, and the innermost if several have one. A
+  nearer one whose home has a `current` entry but no record is a damaged home
+  (a link counts, even one that leads nowhere), and the start refuses rather
+  than trust an outer record. A Node outside such a tree (a checkout, a global
+  install) is not selected by anything and starts as before.
+- **Durable.** The install flushes (fsync) every file and folder of the
+  finished tree and its record, then renames the tree into place and flushes
+  `versions/`. Each folder the command creates gets its parent flushed too. The
+  command walks the tree folder by folder, not with one recursive listing that
+  skips a folder it cannot stat. A link is neither entered nor flushed (its
+  folder's flush covers it, and following it would leave the tree), and an entry
+  that cannot be listed, inspected, opened or flushed stops the install before
+  the rename, so nothing is published. Tests
+  check this order with a recording file system and with injected failures;
+  Node 24.22.1 asks macOS for `F_FULLFSYNC`. No physical power-loss test has
+  qualified it.
+- **Recovery** needs no journal replay. A crash leaves the old or the new
+  `current` whole, plus a staging directory or a temporary file that the next
+  `install` or `use` removes. The journal reaches its place by a flushed
+  temporary and a rename, so a staging directory holds the whole journal, the
+  temporary of one that never finished, or nothing. A directory in `versions/`
+  without its record, a pointer or journal of an unknown format, or a symbolic
+  link in the home stops the command with the cause; it removes only what the
+  install itself recorded, and of the temporaries only the names it generates.
+- **A dead installer does not stop its pnpm.** The install passes the real
+  path of its staging directory to pnpm as `--dir`. The next `install`
+  resolves the home to its real path once, before it takes the lock, so a home
+  reached through a link (`/tmp` for `/private/tmp`) matches, and the checks of
+  a leftover staging directory, the process check and its removal all name the
+  same directory. It clears the directory only after `pgrep` shows no process
+  with that argument. A pnpm that still runs, or a process list the command
+  cannot read, stops it with nothing changed. This covers pnpm and any shim
+  that passes the argument on, not a descendant that drops it.
+- **Limits.** The Node.js binary that ran `release use` is pinned. A build
+  that does not declare the start guard in its `state check` cannot be
+  selected, so a build older than this change stays installed and unused.
+  Release files are
+  trusted as far as read access to the GitHub release (RL5 adds signatures),
+  and code running as the same user is out of scope: a process of the same OS
+  user that rewrites the Maia home between two steps of a command is outside
+  what the installer defends against. It refuses the inconsistent state it can
+  detect. Not built, **Planned**:
+  database restore, switches that migrate, serving a second profile from one
+  home, pruning, moving the home, `maia update` (RL4), Linux, auto-update,
+  remote hosts.
 
 ## One home: `~/.maia`
 
@@ -250,7 +363,9 @@ Planned for RL4.
 ## Channels on one machine (planned)
 
 RL3 and RL4. One machine moves between channels and exact versions, and back.
-Switching moves a pointer and never deletes data.
+Switching moves a pointer and never deletes data. The first slice, a manual
+switch that refuses data it cannot read, is
+[built](#install-and-switch-builds-on-one-machine).
 
 - `maia channel set nightly|canary` follows a channel from the next update;
   `maia update --version <exact>` installs one build; `maia rollback` returns

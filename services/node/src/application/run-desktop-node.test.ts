@@ -24,7 +24,10 @@ import { afterEach, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 15_000 });
 
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/native-host/protocol/index.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
@@ -367,6 +370,75 @@ skipWindows(
         previousFixture,
       );
       restoreEnvironment("MAIA_NODE_TEST_RECONCILE_FAILURE", previousFailure);
+    }
+  },
+);
+
+skipWindows(
+  "runs the after-lock check while the profile lock is held and stops the start when it fails",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "m-al-"));
+    roots.add(root);
+    const location = resolveCurrentLocalNodeProfileLocation({
+      profile: "default",
+      runtimeRootOverride: root,
+    });
+    const previousMode = process.env.MAIA_NODE_TEST_MODE;
+    const previousFixture =
+      process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE;
+    process.env.MAIA_NODE_TEST_MODE = "1";
+    process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
+    let stdout = "";
+    let lockHeldDuringCheck = false;
+    let checkedProfile = "";
+    const program = runDesktopNode({
+      afterProfileLock: (profile) =>
+        Effect.promise(() =>
+          access(location.lockPath).then(() => {
+            lockHeldDuringCheck = true;
+            checkedProfile = profile;
+          }),
+        ).pipe(
+          Effect.andThen(
+            Effect.fail(
+              makeNodeRuntimeError(
+                "release_refused",
+                "Another version is selected.",
+                true,
+              ),
+            ),
+          ),
+        ),
+      io: {
+        stderr: noOperation,
+        stdout: (text) => {
+          stdout += text;
+        },
+      },
+      profile: "default",
+      runtimeRootOverride: root,
+      version: "0.0.0-test",
+    });
+
+    try {
+      const failure = await Effect.runPromise(program.pipe(Effect.flip));
+      expect(failure).toMatchObject({
+        code: "release_refused",
+        retryable: true,
+      });
+      expect(lockHeldDuringCheck).toBe(true);
+      expect(checkedProfile).toBe("default");
+      expect(stdout).toBe("");
+      await expectMissing(location.endpointAddress);
+      await expectMissing(location.connectionDescriptorPath);
+      await expectMissing(location.lockPath);
+      await expectNoListener(location.endpointAddress);
+    } finally {
+      restoreEnvironment("MAIA_NODE_TEST_MODE", previousMode);
+      restoreEnvironment(
+        "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
+        previousFixture,
+      );
     }
   },
 );

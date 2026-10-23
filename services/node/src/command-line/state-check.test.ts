@@ -107,6 +107,7 @@ const expectedJson = (
     profiles: [{ database, profile }],
     reads: { schemaVersion: LATEST_SCHEMA_VERSION },
     schema: "maia.state-check/v1",
+    startGuard: true,
     version: VERSION,
   },
 });

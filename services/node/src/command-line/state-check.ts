@@ -23,6 +23,12 @@ export type NodeStateCheckResult = {
   }[];
   readonly reads: { readonly schemaVersion: number };
   readonly schema: typeof STATE_CHECK_SCHEMA;
+  /**
+   * Declares that this build checks its own start: from an installed tree it
+   * runs as the selected version for the profile the home serves, and stops
+   * otherwise. `release use` refuses a build that lacks this declaration.
+   */
+  readonly startGuard: true;
   readonly version: string;
 };
 
@@ -60,6 +66,7 @@ const resultFor = (
   ],
   reads: { schemaVersion: LATEST_SCHEMA_VERSION },
   schema: STATE_CHECK_SCHEMA,
+  startGuard: true,
   version: options.version,
 });
 

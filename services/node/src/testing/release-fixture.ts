@@ -1,0 +1,303 @@
+import { createHash } from "node:crypto";
+import { dirname, join } from "node:path";
+
+import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import * as NodePath from "@effect/platform-node-shared/NodePath";
+import {
+  ConfigProvider,
+  Effect,
+  FileSystem,
+  Layer,
+  type PlatformError,
+} from "effect";
+import * as ChildProcess from "effect/process/ChildProcess";
+import {
+  type ChildProcessHandle,
+  ChildProcessSpawner,
+  make as makeSpawner,
+} from "effect/process/ChildProcessSpawner";
+
+import {
+  layoutOf,
+  type ReleaseLayout,
+  ReleaseSource,
+} from "../release/index.js";
+
+export const NIGHTLY_1 = "0.1.0-nightly.20261023.1";
+export const NIGHTLY_2 = "0.1.0-nightly.20261023.2";
+export const CANARY_2 = "0.1.0-canary.2";
+
+const PACKAGES = ["protocol", "sdk", "agent", "node", "cli"] as const;
+
+export type FakeAssets = ReadonlyMap<string, Uint8Array>;
+
+const sha256 = (bytes: string | Uint8Array) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/** The pnpm version the fake `pnpm` reports and a release names by default. */
+export const FAKE_PNPM_VERSION = "11.20.0";
+
+const projectAsset = (version: string, pnpm: string): string => {
+  const specs = Object.fromEntries(
+    PACKAGES.map((name) => [
+      `@maiaos/${name}`,
+      `file:tarballs/maiaos-${name}-${version}.tgz`,
+    ]),
+  );
+  return JSON.stringify({
+    files: {
+      lockfile: `lock for ${version}\n`,
+      packageJson: `${JSON.stringify({ dependencies: specs, name: "maia-install-check", private: true, version: "0.0.0" })}\n`,
+      workspace: `overrides:\n${Object.entries(specs)
+        .map(([id, spec]) => `  "${id}": "${spec}"\n`)
+        .join("")}`,
+    },
+    format: "maia.release-project/v1",
+    pnpm,
+  });
+};
+
+/**
+ * The files a release holds: five tarballs, the install project and the list
+ * of their digests. `pnpm` is the version the project names.
+ */
+export const fakeAssets = (
+  version: string,
+  pnpm: string = FAKE_PNPM_VERSION,
+): Map<string, Uint8Array> => {
+  const files = new Map<string, Uint8Array>(
+    PACKAGES.map((name) => [
+      `maiaos-${name}-${version}.tgz`,
+      Buffer.from(`tarball ${name} ${version}`),
+    ]),
+  );
+  files.set("maia-install.json", Buffer.from(projectAsset(version, pnpm)));
+  const sums = [...files]
+    .map(([name, bytes]) => `${sha256(bytes)}  ${name}\n`)
+    .join("");
+  files.set("SHA256SUMS", Buffer.from(sums));
+  return files;
+};
+
+export type SourceCalls = string[];
+
+/** A source that serves these releases and dist-tags and records each request. */
+export const fakeSource = (
+  releases: ReadonlyMap<string, FakeAssets>,
+  tags: Readonly<Record<string, string>>,
+  calls: SourceCalls = [],
+) =>
+  Layer.succeed(
+    ReleaseSource,
+    ReleaseSource.of({
+      fetchAsset: (version, name) => {
+        calls.push(`asset ${version} ${name}`);
+        const bytes = releases.get(version)?.get(name);
+        return bytes === undefined
+          ? Effect.die(new Error(`No fake asset ${name} for ${version}`))
+          : Effect.succeed(bytes);
+      },
+      resolveChannel: (channel) => {
+        calls.push(`channel ${channel}`);
+        const version = tags[channel];
+        return version === undefined
+          ? Effect.die(new Error(`No fake tag ${channel}`))
+          : Effect.succeed(version);
+      },
+    }),
+  );
+
+const FAKE_BUNDLE = `import { readFileSync } from "node:fs";
+import { join } from "node:path";
+const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+const [command, subcommand, , profile] = process.argv.slice(2);
+if (command === "--version") {
+  process.stdout.write(manifest.version + "\\n");
+} else if (command === "state" && subcommand === "check") {
+  let verdict = "absent";
+  let schemaVersion;
+  let declared = true;
+  try {
+    const [found, schema] = readFileSync(join(process.env.MAIA_NODE_TEST_RUNTIME_ROOT, "verdict"), "utf8").trim().split(" ");
+    verdict = found;
+    schemaVersion = schema === undefined ? undefined : Number(schema);
+  } catch {}
+  if (verdict === "unguarded") {
+    verdict = "absent";
+    declared = false;
+  }
+  if (verdict === "legacy") {
+    process.stderr.write(JSON.stringify({ error: { code: "command_not_implemented", message: "Command 'state' is not implemented.", retryable: false }, ok: false }) + "\\n");
+    process.exit(64);
+  }
+  const database = { present: verdict !== "absent", verdict };
+  if (schemaVersion !== undefined) database.schemaVersion = schemaVersion;
+  const result = { command: "state.check", profiles: [{ database, profile }], reads: { schemaVersion: 1 }, schema: "maia.state-check/v1", version: manifest.version };
+  if (declared) result.startGuard = true;
+  process.stdout.write(JSON.stringify({ ok: true, result }) + "\\n");
+} else {
+  process.stderr.write(JSON.stringify({ error: { code: "command_not_implemented", message: "Command is not implemented.", retryable: false }, ok: false }) + "\\n");
+  process.exitCode = 64;
+}
+`;
+
+export type PnpmBehavior = "fail" | "hard-link-helper" | "link-outside" | "ok";
+
+const fakePnpmScript = (input: {
+  readonly behavior: PnpmBehavior;
+  readonly bundle: string;
+  readonly log: string;
+}) => `#!/bin/sh
+{ printf 'args:'; printf ' %s' "$@"; printf '\\n'; printf 'cwd:%s\\n' "$PWD"; env | sort | sed 's/^/env:/'; } >> '${input.log}'
+[ "$*" = "--version" ] && { echo '${FAKE_PNPM_VERSION}'; exit 0; }
+case "$*" in "install --frozen-lockfile --ignore-scripts"*) ;; *) exit 2 ;; esac
+[ '${input.behavior}' = fail ] && { echo "ERR_PNPM_LOCKFILE_CONFIG_MISMATCH" >&2; exit 1; }
+version=$(sed -n 's/^lock for \\(.*\\)$/\\1/p' pnpm-lock.yaml | head -1)
+for name in protocol sdk agent node cli; do
+  mkdir -p "node_modules/@maiaos/$name/dist/bin"
+  printf '{"version":"%s"}\\n' "$version" > "node_modules/@maiaos/$name/package.json"
+done
+cp '${input.bundle}' node_modules/@maiaos/node/dist/bin/maia-node.mjs
+cp '${input.bundle}' node_modules/@maiaos/cli/dist/bin/maia.mjs
+helper=node_modules/@maiaos/node/dist/bin/maia-process-host-darwin-arm64
+printf 'helper' > "$helper"
+[ '${input.behavior}' = hard-link-helper ] && ln "$helper" "$helper.link"
+outside='${dirname(input.log)}/outside'
+[ '${input.behavior}' = link-outside ] && mkdir -p "$outside" && mv node_modules/@maiaos/node "$outside/node" && ln -s "$outside/node" node_modules/@maiaos/node
+exit 0
+`;
+
+export type ReleaseWorld = {
+  /** The user's home as the code under test sees it: the one pnpm must not use. */
+  readonly ambientHome: string;
+  readonly binDirectory: string;
+  readonly configuration: Layer.Layer<never>;
+  readonly home: string;
+  readonly layout: ReleaseLayout;
+  readonly log: string;
+  readonly runtimeRoot: string;
+};
+
+const writeFakeTools = (base: string, binDirectory: string, log: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const bundle = join(base, "bundle.mjs");
+    yield* fileSystem.writeFileString(bundle, FAKE_BUNDLE);
+    yield* fileSystem.writeFileString(log, "");
+    return (behavior: PnpmBehavior) =>
+      fileSystem.writeFileString(
+        join(binDirectory, "pnpm"),
+        fakePnpmScript({ behavior, bundle, log }),
+        { mode: 0o755 },
+      );
+  });
+
+/**
+ * A temporary Maia home beside a runtime root and a `pnpm` that pretends to
+ * install: it checks its arguments, logs its environment and lays down the
+ * same tree a frozen install of the release does.
+ */
+export const releaseWorld = (behavior: PnpmBehavior = "ok") =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const base = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: "maia-rel-",
+    });
+    const home = join(base, "home");
+    const binDirectory = join(base, "fake-bin");
+    const runtimeRoot = join(base, "rt");
+    yield* Effect.forEach([home, binDirectory, runtimeRoot], (path) =>
+      fileSystem.makeDirectory(path, { mode: 0o700 }),
+    );
+    const log = join(base, "pnpm.log");
+    yield* (yield* writeFakeTools(base, binDirectory, log))(behavior);
+    return {
+      ambientHome: base,
+      binDirectory,
+      configuration: ConfigProvider.layer(
+        ConfigProvider.fromEnv({
+          env: { ["HOME"]: base, ["PATH"]: `${binDirectory}:/usr/bin:/bin` },
+        }),
+      ),
+      home,
+      layout: layoutOf(home),
+      log,
+      runtimeRoot,
+    } satisfies ReleaseWorld;
+  });
+
+/** The real child processes the release code runs on in tests. */
+export const spawnerLayer = NodeChildProcessSpawner.layer.pipe(
+  Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+);
+
+/**
+ * A process that looks like a pnpm install in `directory`: it names the
+ * directory in `--dir`, as the installer does, and runs until a test stops it
+ * or its scope closes.
+ */
+export const runningInstallIn = (directory: string) =>
+  ChildProcessSpawner.use((spawner) =>
+    spawner.spawn(
+      ChildProcess.make("sh", ["-c", "sleep 60; :", "sh", "--dir", directory], {
+        stderr: "ignore",
+        stdin: "ignore",
+        stdout: "ignore",
+      }),
+    ),
+  );
+
+/** Stops a process and waits until it has gone. */
+export const stopProcess = (handle: ChildProcessHandle) =>
+  handle.kill().pipe(Effect.andThen(handle.exitCode), Effect.ignore);
+
+/** The real child processes, except that `pgrep` fails as it does when the process list is unreadable. */
+export const spawnerWithoutProcessList = Layer.effect(
+  ChildProcessSpawner,
+  Effect.gen(function* () {
+    const real = yield* ChildProcessSpawner;
+    return makeSpawner((command) =>
+      real.spawn(
+        command._tag === "StandardCommand" &&
+          command.command === "/usr/bin/pgrep"
+          ? ChildProcess.make("sh", ["-c", "exit 3"])
+          : command,
+      ),
+    );
+  }),
+).pipe(Layer.provide(spawnerLayer));
+
+/** The real child processes, except that `beforeProbe` runs as `pgrep` starts, between a check and what follows it. */
+export const spawnerProbing = (
+  beforeProbe: Effect.Effect<void, PlatformError.PlatformError>,
+) =>
+  Layer.effect(
+    ChildProcessSpawner,
+    Effect.gen(function* () {
+      const real = yield* ChildProcessSpawner;
+      return makeSpawner((command) =>
+        (command._tag === "StandardCommand" &&
+        command.command === "/usr/bin/pgrep"
+          ? beforeProbe
+          : Effect.void
+        ).pipe(Effect.andThen(real.spawn(command))),
+      );
+    }),
+  ).pipe(Layer.provide(spawnerLayer));
+
+/** The real file system and child processes the release code runs on in tests. */
+export const platformLayer = Layer.mergeAll(NodeFileSystem.layer, spawnerLayer);
+
+/** Sets what the fake build in a profile's runtime root says `state check` finds. */
+export const setVerdict = (
+  world: ReleaseWorld,
+  verdict: string,
+  schemaVersion?: number,
+) =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    fileSystem.writeFileString(
+      join(world.runtimeRoot, "verdict"),
+      `${verdict}${schemaVersion === undefined ? "" : ` ${String(schemaVersion)}`}\n`,
+    ),
+  );

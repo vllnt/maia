@@ -178,7 +178,7 @@ describe("maia-node remote and bridge commands", () => {
     expectInvalidWithoutStartup([...arguments_, "--json"]);
   });
 
-  it("lists the bridge and remote commands in help", () => {
+  it("lists the bridge, release and remote commands in help", () => {
     const harness = createHarness();
 
     expect(harness.execute(["--json", "--help"])).toBe(0);
@@ -191,6 +191,7 @@ describe("maia-node remote and bridge commands", () => {
       "bridge",
       "desktop",
       "help",
+      "release",
       "remote",
       "state",
       "version",
