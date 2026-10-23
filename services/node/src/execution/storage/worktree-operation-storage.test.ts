@@ -25,6 +25,7 @@ import {
   prepareExecutionWorktreeRemove,
   readExecutionWorktreeOperation,
   reconcileDispatchingExecutionWorktrees,
+  reconcileExecutionWorktreeOperation,
   settleExecutionWorktreeOperation,
   showExecutionWorktreeStatus,
 } from "./worktree-operation-storage.js";
@@ -69,8 +70,13 @@ const createParameters = (commandId: string) => ({
   repositoryId: "repository_worktree",
 });
 
-const prepareCreate = (database: DatabaseSync, commandId: string) =>
+const prepareCreate = (
+  database: DatabaseSync,
+  commandId: string,
+  actorId?: string,
+) =>
   prepareExecutionWorktreeCreate(database, {
+    ...(actorId === undefined ? {} : { actorId }),
     parameters: createParameters(commandId),
     recordedAt,
     requestDigest: digest(createParameters(commandId)),
@@ -151,6 +157,62 @@ describe("execution worktree storage", () => {
       operation: { id: prepared.operation.id, state: "prepared" },
       receipt: { receiptId: prepared.receipt.receiptId },
       workspace: { id: prepared.workspace.id },
+    });
+    database.close();
+  });
+
+  it("receipts a create and its reconciliation to the actor that asked, the operator by default", () => {
+    const database = makeDatabase();
+    const operator = prepareCreate(database, "command_worktree_operator");
+    expect(operator.receipt.actorId).toBe("actor_local_user");
+
+    const child = prepareCreate(
+      database,
+      "command_worktree_child",
+      "actor_session_parent",
+    );
+    expect(child.receipt.actorId).toBe("actor_session_parent");
+    expect(
+      prepareCreate(database, "command_worktree_child", "actor_session_parent"),
+    ).toMatchObject({
+      delivery: "duplicate",
+      receipt: { actorId: "actor_session_parent" },
+    });
+
+    claimPreparedExecutionWorktreeOperation(
+      database,
+      child.operation.id,
+      "2026-08-22T00:00:01.000Z",
+    );
+    reconcileDispatchingExecutionWorktrees(
+      database,
+      "2026-08-22T00:00:02.000Z",
+    );
+    const parameters = {
+      commandId: "command_worktree_child_reconcile",
+      expectedOperationRevision: readExecutionWorktreeOperation(
+        database,
+        child.operation.id,
+      ).revision,
+      operationId: child.operation.id,
+    };
+    const reconcile = {
+      actorId: "actor_session_parent",
+      parameters,
+      recordedAt: "2026-08-22T00:00:03.000Z",
+      requestDigest: digest(parameters),
+    };
+    expect(
+      reconcileExecutionWorktreeOperation(database, reconcile),
+    ).toMatchObject({
+      delivery: "new",
+      receipt: { actorId: "actor_session_parent" },
+    });
+    expect(
+      reconcileExecutionWorktreeOperation(database, reconcile),
+    ).toMatchObject({
+      delivery: "duplicate",
+      receipt: { actorId: "actor_session_parent" },
     });
     database.close();
   });

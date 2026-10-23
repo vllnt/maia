@@ -804,8 +804,10 @@ const guardedDispatch = <
 const create = Effect.fn("ExecutionWorktree.create")(function* (
   services: WorktreeServices,
   parameters: ExecutionWorktreeCreateParameters,
+  actorId?: string,
 ) {
   const prepared = yield* services.database.prepareExecutionWorktreeCreate({
+    ...(actorId === undefined ? {} : { actorId }),
     parameters,
     requestDigest: executionWorktreeCreateRequestDigest(parameters),
   });
@@ -1121,12 +1123,14 @@ const reconcileSettlement = (
 const reconcile = Effect.fn("ExecutionWorktree.reconcile")(function* (
   services: WorktreeServices,
   parameters: ExecutionWorktreeReconcileParameters,
+  actorId?: string,
 ): Effect.fn.Return<ExecutionWorktreeReconcileResult, NodeRuntimeError> {
   const launch = yield* services.database.readExecutionWorktreeLaunch(
     parameters.operationId,
   );
   const observation = yield* reconcileSettlement(services, launch);
   return yield* services.database.reconcileExecutionWorktreeOperation({
+    ...(actorId === undefined ? {} : { actorId }),
     parameters,
     requestDigest: executionWorktreeReconcileRequestDigest(parameters),
     ...(Option.isNone(observation) ? {} : { settlement: observation.value }),
@@ -1144,10 +1148,11 @@ export const makeExecutionWorktreeGitAdapter = (
   const services = worktreeServices(input);
   return ExecutionWorktreeGitAdapter.of({
     checkpoint: (parameters) => checkpoint(services, parameters),
-    create: (parameters) => create(services, parameters),
+    create: (parameters, actorId) => create(services, parameters, actorId),
     import: (parameters) => importExisting(services, parameters),
     planRemove: (workspaceId) => planRemove(services, workspaceId),
-    reconcile: (parameters) => reconcile(services, parameters),
+    reconcile: (parameters, actorId) =>
+      reconcile(services, parameters, actorId),
     remove: (parameters) => remove(services, parameters),
     showCheckpoint: (checkpointId) =>
       services.database.showExecutionWorktreeCheckpoint(checkpointId),
@@ -1164,8 +1169,10 @@ export class ExecutionWorktreeGitAdapter extends Context.Service<
       ExecutionWorktreeCheckpointCreateResult,
       NodeRuntimeError
     >;
+    /** Receipts name `actorId`, the operator when absent. */
     readonly create: (
       parameters: ExecutionWorktreeCreateParameters,
+      actorId?: string,
     ) => Effect.Effect<ExecutionWorktreeCreateResult, NodeRuntimeError>;
     readonly import: (
       parameters: ExecutionWorktreeImportParameters,
@@ -1173,8 +1180,10 @@ export class ExecutionWorktreeGitAdapter extends Context.Service<
     readonly planRemove: (
       workspaceId: string,
     ) => Effect.Effect<ExecutionWorktreeRemovePlanResult, NodeRuntimeError>;
+    /** Receipts name `actorId`, the operator when absent. */
     readonly reconcile: (
       parameters: ExecutionWorktreeReconcileParameters,
+      actorId?: string,
     ) => Effect.Effect<ExecutionWorktreeReconcileResult, NodeRuntimeError>;
     readonly remove: (
       parameters: ExecutionWorktreeRemoveApplyParameters,

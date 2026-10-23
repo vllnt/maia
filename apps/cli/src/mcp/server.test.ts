@@ -8,6 +8,10 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  INVOCATION_CONTEXT_SCHEMA_VERSION,
+  workerToolDefinitions,
+} from "@maiaos/sdk";
+import {
   type Cause,
   Effect,
   Layer,
@@ -25,6 +29,7 @@ import {
   answeringTransport,
   scriptedConnection,
   scriptedConnector,
+  scriptedTransport,
 } from "../testing/scripted-node.js";
 
 import {
@@ -198,6 +203,105 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     assert.equal(invalid.isError, true);
     assert.match(JSON.stringify(invalid.content), /invalid_argument/u);
   }));
+
+/** A Session's MCP server over a scripted Node whose `context.show` names `role` (or fails). */
+const listSessionTools = (role?: "orchestrator" | "worker") => {
+  const sessionNode = makeCliNodeOperations({
+    connector: scriptedConnector(
+      scriptedConnection(
+        scriptedTransport((payload) =>
+          Predicate.hasProperty(payload, "method") &&
+          payload.method === "context.show" &&
+          role !== undefined
+            ? {
+                ok: true,
+                result: {
+                  actorId: "actor_session_a",
+                  allowedActions: ["context.show"],
+                  attachmentUsed: false,
+                  contextRevision: "1",
+                  credential: "session",
+                  expiresAt: "2026-10-23T14:00:00.000Z",
+                  issuedAt: "2026-10-23T12:00:00.000Z",
+                  method: "context.show",
+                  principal: { id: "session_a", kind: "session" },
+                  related: {
+                    sessionId: "session_a",
+                    workspaceId: "workspace_a",
+                  },
+                  role,
+                  schemaVersion: INVOCATION_CONTEXT_SCHEMA_VERSION,
+                },
+              }
+            : {
+                error: {
+                  code: "role_denied",
+                  message: "Not allowed.",
+                  retryable: false,
+                },
+                ok: false,
+              },
+        ),
+      ),
+    ),
+    discoveryOptions: {},
+  });
+  return runWithCliServices(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { layer, wire } = yield* makeWire;
+        yield* Effect.forkScoped(
+          Layer.launch(
+            coordinatorMcpLayer(sessionNode, "0.0.0-test", true).pipe(
+              Layer.provide(layer),
+            ),
+          ),
+        );
+        yield* initialize(wire);
+        const listed = resultOf(
+          yield* request(wire, { id: 2, method: "tools/list", params: {} }),
+        );
+        return (Array.isArray(listed.tools) ? listed.tools : []).map(
+          (tool: unknown) =>
+            Predicate.hasProperty(tool, "name") ? String(tool.name) : "",
+        );
+      }),
+    ).pipe(Effect.timeout("10 seconds")),
+  );
+};
+
+const CHILD_TOOLS = [
+  "session_create",
+  "session_show",
+  "session_start",
+  "session_stop",
+  "turn_send",
+  "turn_show",
+];
+
+void test("a Session's MCP server lists the child tools for the orchestrator role only", async () => {
+  const orchestrator = await listSessionTools("orchestrator");
+  const worker = await listSessionTools("worker");
+  const unknown = await listSessionTools();
+  CHILD_TOOLS.forEach((name) => {
+    assert.ok(orchestrator.includes(name), `orchestrator lacks ${name}`);
+    assert.ok(!worker.includes(name), `worker has ${name}`);
+    assert.ok(!unknown.includes(name), `unresolved role has ${name}`);
+  });
+  assert.deepEqual(
+    worker.toSorted(),
+    workerToolDefinitions()
+      .map(({ name }) => name)
+      .toSorted(),
+  );
+  assert.deepEqual(unknown.toSorted(), worker.toSorted());
+  assert.deepEqual(
+    orchestrator.toSorted(),
+    workerToolDefinitions("orchestrator")
+      .map(({ name }) => name)
+      .toSorted(),
+  );
+});
 
 void test("closing standard input ends the server with exit code 0", () =>
   runWithCliServices(

@@ -33,6 +33,7 @@ import {
   type ConversationPromptRun,
   type ExecutorEffort,
   type ExecutorSessionActivationInput,
+  injectsWorkerTools,
   type SessionConversation,
   type WorkerApprovalOutcome,
   type WorkerApprovals,
@@ -368,15 +369,14 @@ const prepareQuery = Effect.fn("ClaudeSession.prepareQuery")(function* (
     sessionUuid: sessionUuidFor(input.activation),
     turns: turnsFor(input),
   };
-  const workerMcp =
-    input.activation.access === "write"
-      ? yield* prepareWorkerMcp({
-          credential: launch.environment,
-          environment: input.dependencies.environment,
-          temporaryDirectory: claudeSessionTemporaryDirectory(input.activation),
-          worktree: input.activation.workingDirectory,
-        })
-      : undefined;
+  const workerMcp = injectsWorkerTools(input.activation)
+    ? yield* prepareWorkerMcp({
+        credential: launch.environment,
+        environment: input.dependencies.environment,
+        temporaryDirectory: claudeSessionTemporaryDirectory(input.activation),
+        worktree: input.activation.workingDirectory,
+      })
+    : undefined;
   return {
     ...launch,
     connection,

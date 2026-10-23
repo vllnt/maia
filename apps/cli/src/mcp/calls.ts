@@ -433,9 +433,9 @@ export const COORDINATOR_CALLS: ReadonlyMap<
 ]);
 
 /**
- * The worker surface follows the protocol role table, including the calls a
- * Session credential makes and the coordinator does not: its context read and
- * its mailbox.
+ * The calls of every Session role follow the protocol role table, including
+ * the context read and the mailbox. The orchestrator's tools are a superset of
+ * the worker's; the server lists the ones of the credential's own role.
  */
 export const WORKER_CALLS: ReadonlyMap<
   LocalNodeRequestMethod,
@@ -475,7 +475,7 @@ export const WORKER_CALLS: ReadonlyMap<
     ),
   );
   return new Map(
-    workerToolDefinitions().map(({ operation }) => {
+    workerToolDefinitions("orchestrator").map(({ operation }) => {
       const call = available.get(operation);
       if (call === undefined)
         throw new Error(`No worker SDK call for ${operation}.`);

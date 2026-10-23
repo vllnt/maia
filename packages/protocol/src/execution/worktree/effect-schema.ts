@@ -153,6 +153,15 @@ type WorktreeMutationProjection = {
   readonly workspace: { readonly id: string; readonly kind: string };
 };
 
+/**
+ * Creating a worktree names the operator, or the Session that asked for its
+ * coding child (`actor_<session-id>`). Import and removal name the operator.
+ */
+const worktreeCreateActor = (actorId: string, method: string): boolean =>
+  actorId === "actor_local_user" ||
+  (method === "execution.worktree.create" &&
+    actorId.startsWith("actor_session_"));
+
 const worktreeMutationReceiptMatches = (
   result: WorktreeMutationProjection,
 ): boolean =>
@@ -164,7 +173,7 @@ const worktreeMutationReceiptMatches = (
   result.checkout.workspaceId === result.workspace.id &&
   result.operation.kind ===
     (result.method === "execution.worktree.create" ? "create" : "import") &&
-  result.receipt.actorId === "actor_local_user" &&
+  worktreeCreateActor(result.receipt.actorId, result.method) &&
   result.receipt.aggregateRevision === result.operation.workspaceRevision &&
   result.receipt.commandId === result.operation.commandId &&
   result.receipt.method === result.method &&
@@ -239,7 +248,8 @@ export const executionWorktreeReconcileResultEffectSchema = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (result) =>
-      result.receipt.actorId === "actor_local_user" &&
+      (result.receipt.actorId === "actor_local_user" ||
+        result.receipt.actorId.startsWith("actor_session_")) &&
       result.receipt.method === result.method &&
       result.receipt.target.id === result.operation.workspaceId &&
       result.receipt.target.type === "workspace",

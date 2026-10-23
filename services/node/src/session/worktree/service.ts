@@ -27,9 +27,13 @@ import { pruneAfter, pruneDue } from "./prune.js";
 
 /** The Node-owned lifecycle of coding Session worktrees. */
 export type SessionWorktreeService = {
-  /** Creates the worktree Workspace a coding Session will run in. */
+  /**
+   * Creates the worktree Workspace a coding Session will run in; its receipts
+   * name `actorId`, the operator when absent.
+   */
   readonly create: (
     parameters: CodingSessionParameters,
+    actorId?: string,
   ) => Effect.Effect<CreateSessionWorktree, NodeRuntimeError>;
   readonly diff: (
     parameters: SessionDiffParameters,
@@ -76,7 +80,8 @@ const runPruning = (input: SessionWorktreeServiceInput): Effect.Effect<never> =>
 export const makeSessionWorktreeService = (
   input: SessionWorktreeServiceInput,
 ): SessionWorktreeService => ({
-  create: (parameters) => createSessionWorktree(input, parameters),
+  create: (parameters, actorId) =>
+    createSessionWorktree(input, parameters, actorId),
   diff: (parameters) => diffSessionWorktree(input, parameters),
   prepare: (sessionId) => prepareSessionWorktree(input, sessionId),
   pruneAfter: pruneAfter(input),

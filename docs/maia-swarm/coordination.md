@@ -182,7 +182,8 @@ a shared message board reached with one shared credential
   Without this, roles mean nothing. Maia adds no secret broker
   ([decision](../decisions.md#d-031)).
 - **Bounded fan-out.** The Node enforces, per Project, Session depth (1 by
-  default: an operator's Session has depth 1, its child depth 2), live
+  default: an operator's Session has depth 1, its child depth 2; never past
+  2 levels, whatever the Project sets, [D-151](../decisions.md#d-151)), live
   children per parent Session (8), messages a Session sends per minute (60)
   and leases a Session holds (8), inside the write that creates, sends or
   leases (S18b, source candidate). Each limit trips with its own code:

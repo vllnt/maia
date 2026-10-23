@@ -240,6 +240,43 @@ describe("worker MCP projection", () => {
     ).toEqual({ additionalProperties: false, type: "object" });
   });
 
+  it("advertises an orchestrator its children's tools, each limited to its own children", () => {
+    const tools = workerToolDefinitions("orchestrator");
+    expect(tools.map(({ operation }) => operation)).toEqual(
+      SESSION_ROLE_OPERATIONS.orchestrator,
+    );
+    const names = tools.map(({ name }) => name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "session_create",
+        "session_show",
+        "session_start",
+        "session_stop",
+        "turn_send",
+        "turn_show",
+      ]),
+    );
+    expect(names).not.toContain("session_archive");
+    expect(names).not.toContain("approval_respond");
+    [
+      "session_show",
+      "session_start",
+      "session_stop",
+      "turn_send",
+      "turn_show",
+    ].forEach((name) => {
+      expect(tools.find((tool) => tool.name === name)?.description).toContain(
+        "your own child Sessions only",
+      );
+    });
+    expect(workerToolDefinitions().map(({ name }) => name)).not.toContain(
+      "turn_send",
+    );
+    tools.forEach((tool) => {
+      expect(tool.inputSchema.additionalProperties).toBe(false);
+    });
+  });
+
   it("gives a Session its mailbox tools, never the coordinator principal, and no way to name the sender", () => {
     const mailbox = [
       "session.inbox.ack",

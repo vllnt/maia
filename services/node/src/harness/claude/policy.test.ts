@@ -246,8 +246,15 @@ it("admits only explicitly configured worker MCP tool names, never other servers
   expect(
     guardToolUse({
       ...base,
-      access: "read",
+      mcpTools: [],
       tool: "mcp__maia_worker__context_show",
     }).allowed,
   ).toBe(false);
+  expect(
+    guardToolUse({
+      ...base,
+      access: "read",
+      tool: "mcp__maia_worker__context_show",
+    }).allowed,
+  ).toBe(true);
 });

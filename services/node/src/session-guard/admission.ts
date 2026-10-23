@@ -14,6 +14,9 @@ import { sessionGuardLimits } from "./limits.js";
 /** States in which a Session is over and no longer counts as a live child. */
 const ENDED_STATES = "('failed', 'stopped')";
 
+/** D-151: a Session tree is two levels deep at most, whatever a Project's depth guard allows. */
+const MAX_SESSION_TREE_DEPTH = 2;
+
 export type SessionLineage = {
   readonly depth: number;
   readonly parentSessionId?: string;
@@ -140,10 +143,11 @@ export const requireChildAdmission = (
   const parent = readSessionLineage(database, input.parentSessionId);
   const limits = sessionGuardLimits(database, input.parentSessionId);
   const depth = parent.depth + 1;
-  if (depth > limits.maxDepth)
+  const maxDepth = Math.min(limits.maxDepth, MAX_SESSION_TREE_DEPTH);
+  if (depth > maxDepth)
     throw guardTripped(
       "maxDepth",
-      `The Session depth limit is ${String(limits.maxDepth)}; a child of this Session would have depth ${String(depth)}.`,
+      `The Session depth limit is ${String(maxDepth)}; a child of this Session would have depth ${String(depth)}.`,
       false,
     );
   const live = liveChildren(database, input.parentSessionId);

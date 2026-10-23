@@ -11,6 +11,7 @@ import {
   executionWorktreeCreateParametersSchema,
   executionWorktreeCreateResultSchema,
   executionWorktreeImportParametersSchema,
+  executionWorktreeImportResultSchema,
   executionWorktreeRemovePlanResultSchema,
   executionWorktreeStatusResultSchema,
   LOCAL_WORKTREE_PROFILE_ID,
@@ -184,6 +185,24 @@ describe("execution worktree candidate contract", () => {
         false,
       );
     });
+  });
+
+  it("names the Session that asked for its coding child, on creation only", () => {
+    const session = { ...receipt, actorId: "actor_session_parent" };
+    expect(
+      executionWorktreeCreateResultSchema.safeParse({
+        ...createResult,
+        receipt: session,
+      }).success,
+    ).toBe(true);
+    expect(
+      executionWorktreeImportResultSchema.safeParse({
+        ...createResult,
+        method: "execution.worktree.import",
+        operation: { ...operation, kind: "import" },
+        receipt: { ...session, method: "execution.worktree.import" },
+      }).success,
+    ).toBe(false);
   });
 
   it("requires profile-correlated trusted-worktree status", () => {

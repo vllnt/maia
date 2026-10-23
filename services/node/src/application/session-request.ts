@@ -7,6 +7,7 @@ import {
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_ROLE_OPERATIONS,
   type SessionCreateResult,
+  type TurnShowResult,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -29,11 +30,29 @@ import {
 } from "../session/application/index.js";
 import type { SessionMailboxDatabaseOperations } from "../session/index.js";
 import type { SessionPrincipal } from "../session-credential/index.js";
+import type { SessionLineage } from "../session-guard/index.js";
 
 type ChildCreateRequest = Extract<
   SessionControlRequest,
   { readonly method: "session.create" }
 >;
+
+/** What an orchestrator does to a Session it already has, aimed at its own children. */
+export type ChildDriveRequest = Extract<
+  SessionControlRequest,
+  {
+    readonly method:
+      "session.show" | "session.start" | "session.stop" | "turn.send";
+  }
+>;
+
+const isChildDriveRequest = (
+  request: SessionControlRequest,
+): request is ChildDriveRequest =>
+  request.method === "session.show" ||
+  request.method === "session.start" ||
+  request.method === "session.stop" ||
+  request.method === "turn.send";
 
 /** What a Session principal's operations reach; each one stays within the Session's scope. */
 export type SessionPrincipalServices = {
@@ -41,12 +60,23 @@ export type SessionPrincipalServices = {
     request: ChildCreateRequest,
     creator: SessionCreator,
   ) => Effect.Effect<SessionCreateResult, NodeRuntimeError>;
+  /** Runs the operation as `actorId`, so its receipt names the Session. */
+  readonly driveChild: (
+    request: ChildDriveRequest,
+    actorId: string,
+  ) => Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError>;
   readonly mailbox: SessionMailboxDatabaseOperations;
   readonly portLeases?: PortLeaseService;
+  readonly readLineage: (
+    sessionId: string,
+  ) => Effect.Effect<SessionLineage, NodeRuntimeError>;
   readonly sessions: SessionListServices;
   readonly showProjectGuard: (
     projectId: string,
   ) => Effect.Effect<ProjectGuardShowResult, NodeRuntimeError>;
+  readonly showTurn: (
+    turnId: string,
+  ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
 };
 
 /** Receipts name the Session that acted, never the operator. */
@@ -112,26 +142,70 @@ const executePortLease = (
       );
 
 /**
- * A child stays in its parent's Workspace and reads it; a person creates
- * every coding Session, with its own writable worktree.
+ * A child stays in its parent's Workspace; with a base ref the Node gives it
+ * its own writable worktree there. The depth and live-children guards and the
+ * Connection's Session cap still bound it (D-151).
  */
 const createChild = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
   request: ChildCreateRequest,
-) => {
-  if (request.parameters.worktree !== undefined)
-    return roleDenied(
-      principal,
-      "cannot create a coding Session; a person creates one with a base ref.",
-    );
-  return request.parameters.workspaceId === principal.workspaceId
+) =>
+  request.parameters.workspaceId === principal.workspaceId
     ? services.createChild(request, {
         actorId: sessionActorId(principal),
         parentSessionId: principal.sessionId,
       })
     : roleDenied(principal, "creates children in its own Workspace only.");
-};
+
+/**
+ * Passes for a direct child of the principal. A Session that is not its
+ * child, or does not exist, is `role_denied` alike, so a refusal reveals
+ * nothing about other Sessions.
+ */
+const requireOwnChild = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  sessionId: string,
+) =>
+  services
+    .readLineage(sessionId)
+    .pipe(
+      Effect.flatMap(({ parentSessionId }) =>
+        parentSessionId === principal.sessionId
+          ? Effect.void
+          : roleDenied(principal, "reaches its own child Sessions only."),
+      ),
+    );
+
+/** An orchestrator shows, starts, steers and stops its own children and no other Session. */
+const driveChild = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: ChildDriveRequest,
+) =>
+  requireOwnChild(services, principal, request.parameters.sessionId).pipe(
+    Effect.andThen(services.driveChild(request, sessionActorId(principal))),
+  );
+
+/**
+ * A turn belongs to its Session, so reading it takes that Session to be the
+ * principal's child. An unknown turn is `role_denied` too, like an unknown child.
+ */
+const showChildTurn = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  turnId: string,
+) =>
+  services.showTurn(turnId).pipe(
+    Effect.catchIf(
+      (error) => error.code === "resource_not_found",
+      () => roleDenied(principal, "reaches its own child Sessions only."),
+    ),
+    Effect.tap((shown) =>
+      requireOwnChild(services, principal, shown.turn.sessionId),
+    ),
+  );
 
 const listProjectSessions = (
   services: SessionPrincipalServices,
@@ -151,6 +225,18 @@ const listProjectSessions = (
     projectId,
   });
 };
+
+const showOwnProjectGuard = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Extract<
+    SessionControlRequest,
+    { readonly method: "project.guard.show" }
+  >,
+) =>
+  request.parameters.projectId === principal.projectId
+    ? services.showProjectGuard(principal.projectId)
+    : roleDenied(principal, "reads its own Project's guards only.");
 
 /**
  * Runs one operation the role gate admitted, as the Session: its own
@@ -178,10 +264,12 @@ export const executeSessionPrincipalRequest = (
   if (isPortLeaseRequest(request))
     return executePortLease(services, principal, request);
   if (request.method === "project.guard.show")
-    return request.parameters.projectId === principal.projectId
-      ? services.showProjectGuard(principal.projectId)
-      : roleDenied(principal, "reads its own Project's guards only.");
+    return showOwnProjectGuard(services, principal, request);
   if (request.method === "session.create")
     return createChild(services, principal, request);
+  if (isChildDriveRequest(request))
+    return driveChild(services, principal, request);
+  if (request.method === "turn.show")
+    return showChildTurn(services, principal, request.parameters.turnId);
   return roleDenied(principal, `does not allow ${request.method}.`);
 };

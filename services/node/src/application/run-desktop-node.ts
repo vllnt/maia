@@ -206,11 +206,15 @@ import {
 
 import {
   executeChildSessionCreate,
+  executeChildSessionDrive,
   executeLocalControlRequest,
   type LocalControlCommandContext,
 } from "./control-request.js";
 import { executeRoutinePrincipalRequest } from "./routine-request.js";
-import { executeSessionPrincipalRequest } from "./session-request.js";
+import {
+  executeSessionPrincipalRequest,
+  type SessionPrincipalServices,
+} from "./session-request.js";
 import { acquireTeamWorkspaceBootstrap } from "./team-workspace.js";
 
 export type DesktopNodeIo = {
@@ -774,6 +778,25 @@ const sessionListServices = (resources: NodeApiResources) => ({
   pi: resources.pi,
 });
 
+const sessionPrincipalServices = (
+  resources: NodeApiResources,
+): SessionPrincipalServices => ({
+  createChild: (child, creator) =>
+    executeChildSessionCreate(controlServices(resources), child, creator).pipe(
+      Effect.provideService(RepositoryInspector, resources.inspector),
+    ),
+  driveChild: (child, actorId) =>
+    executeChildSessionDrive(controlServices(resources), child, actorId).pipe(
+      Effect.provideService(RepositoryInspector, resources.inspector),
+    ),
+  mailbox: resources.database,
+  portLeases: resources.portLeases,
+  readLineage: resources.database.readSessionLineage,
+  sessions: sessionListServices(resources),
+  showProjectGuard: resources.database.showProjectGuard,
+  showTurn: resources.database.showTurn,
+});
+
 /**
  * Requests a Session authenticates with its own credential: the role gate,
  * then the operation scoped to that Session, under the same inspector.
@@ -782,20 +805,7 @@ const makeSessionRequestExecutor = (resources: NodeApiResources) =>
   makeSessionCredentialRequestExecutor({
     execute: (principal, request) =>
       executeSessionPrincipalRequest(
-        {
-          createChild: (child, creator) =>
-            executeChildSessionCreate(
-              controlServices(resources),
-              child,
-              creator,
-            ).pipe(
-              Effect.provideService(RepositoryInspector, resources.inspector),
-            ),
-          mailbox: resources.database,
-          portLeases: resources.portLeases,
-          sessions: sessionListServices(resources),
-          showProjectGuard: resources.database.showProjectGuard,
-        },
+        sessionPrincipalServices(resources),
         principal,
         request,
       ),

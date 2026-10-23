@@ -11,7 +11,10 @@ import type {
   SessionWorktreeSource,
 } from "../storage/index.js";
 
-import { readSessionWorktreeConfig } from "./config.js";
+import {
+  readSessionWorktreeConfig,
+  type SessionWorktreeConfig,
+} from "./config.js";
 import {
   derivedCommandId,
   gitFor,
@@ -59,6 +62,18 @@ const worktreeNotCreated = (failure: string | undefined): NodeRuntimeError =>
         `The coding Session worktree was not created: ${failure}.`,
       );
 
+const requireCreated = (
+  operation: ExecutionWorktreeOperation,
+  workspaceId: string,
+): Effect.Effect<string, NodeRuntimeError> =>
+  operation.state === "succeeded"
+    ? Effect.succeed(workspaceId)
+    : Effect.fail(
+        worktreeNotCreated(
+          operation.state === "failed" ? operation.failure : undefined,
+        ),
+      );
+
 /**
  * The worktree owner reconciles an unknown worktree outcome (of an earlier
  * attempt of this command, or of this one) at once: an exact worktree at the
@@ -68,19 +83,22 @@ const worktreeNotCreated = (failure: string | undefined): NodeRuntimeError =>
 const reconcileUnknown = (
   input: SessionWorktreeServiceInput,
   operation: ExecutionWorktreeOperation,
-  commandId: string,
+  request: { readonly actorId?: string; readonly commandId: string },
 ): Effect.Effect<ExecutionWorktreeOperation, NodeRuntimeError> =>
   operation.state === "outcome_unknown"
     ? input.worktrees
-        .reconcile({
-          commandId: derivedCommandId(
-            "command_worktree_reconcile",
-            commandId,
-            operation.revision,
-          ),
-          expectedOperationRevision: operation.revision,
-          operationId: operation.id,
-        })
+        .reconcile(
+          {
+            commandId: derivedCommandId(
+              "command_worktree_reconcile",
+              request.commandId,
+              operation.revision,
+            ),
+            expectedOperationRevision: operation.revision,
+            operationId: operation.id,
+          },
+          request.actorId,
+        )
         .pipe(Effect.map((reconciled) => reconciled.operation))
     : Effect.succeed(operation);
 
@@ -89,28 +107,29 @@ const createWorktreeWorkspace = Effect.fn("SessionWorktree.createWorkspace")(
   function* (
     input: SessionWorktreeServiceInput,
     source: SessionWorktreeSource,
-    request: { readonly baseRevision: string; readonly commandId: string },
+    request: {
+      readonly actorId?: string;
+      readonly baseRevision: string;
+      readonly commandId: string;
+    },
   ) {
-    const created = yield* input.worktrees.create({
-      baseRevision: request.baseRevision,
-      commandId: derivedCommandId("command_worktree", request.commandId),
-      expectedProjectRevision: source.projectRevision,
-      kind: "git-worktree",
-      projectId: source.projectId,
-      repositoryId: source.repositoryId,
-    });
-    const { workspace } = created;
+    const created = yield* input.worktrees.create(
+      {
+        baseRevision: request.baseRevision,
+        commandId: derivedCommandId("command_worktree", request.commandId),
+        expectedProjectRevision: source.projectRevision,
+        kind: "git-worktree",
+        projectId: source.projectId,
+        repositoryId: source.repositoryId,
+      },
+      request.actorId,
+    );
     const operation = yield* reconcileUnknown(
       input,
       created.operation,
-      request.commandId,
+      request,
     );
-    if (operation.state === "succeeded") return workspace.id;
-    return yield* Effect.fail(
-      worktreeNotCreated(
-        operation.state === "failed" ? operation.failure : undefined,
-      ),
-    );
+    return yield* requireCreated(operation, created.workspace.id);
   },
 );
 
@@ -164,6 +183,28 @@ const copyInto = (
     Effect.provideService(FileSystem.FileSystem, input.fileSystem),
   );
 
+const createdWorktree = (
+  parameters: CodingSessionParameters,
+  created: {
+    readonly baseRevision: string;
+    readonly branch: string;
+    readonly config: SessionWorktreeConfig;
+    readonly workspaceId: string;
+  },
+) =>
+  ({
+    baseRef: parameters.worktree.baseRef,
+    baseRevision: created.baseRevision,
+    branch: created.branch,
+    copiedPaths: created.config.copy,
+    ...(created.config.setup === undefined
+      ? {}
+      : { setupCommand: created.config.setup }),
+    sourceWorkspaceId: parameters.workspaceId,
+    workerSkills: created.config.workerSkills,
+    workspaceId: created.workspaceId,
+  }) satisfies CreateSessionWorktree;
+
 /**
  * Creates the worktree Workspace a coding Session runs in: the base ref
  * resolves in the registered repository, every listed git-ignored file is
@@ -174,31 +215,28 @@ export const createSessionWorktree = Effect.fn("SessionWorktree.create")(
   function* (
     input: SessionWorktreeServiceInput,
     parameters: CodingSessionParameters,
+    actorId?: string,
   ) {
     const source = yield* readVerifiedSource(input, parameters.workspaceId);
     const git = gitFor(input, { commandId: parameters.commandId });
     const config = yield* readSessionWorktreeConfig(source.rootPath);
     const sources = yield* readCopySources(git, source.rootPath, config.copy);
-    const { baseRef } = parameters.worktree;
     const baseRevision = yield* resolveCheckedBase(git, source.rootPath, {
-      baseRef,
+      baseRef: parameters.worktree.baseRef,
       copy: config.copy,
     });
     const workspaceId = yield* createWorktreeWorkspace(input, source, {
+      actorId,
       baseRevision,
       commandId: parameters.commandId,
     });
     const worktree = yield* requireLiveWorktree(input, workspaceId);
     yield* copyInto(input, worktree.rootPath, sources);
-    return {
-      baseRef,
+    return createdWorktree(parameters, {
       baseRevision,
       branch: worktree.branch,
-      copiedPaths: config.copy,
-      ...(config.setup === undefined ? {} : { setupCommand: config.setup }),
-      sourceWorkspaceId: parameters.workspaceId,
-      workerSkills: config.workerSkills,
+      config,
       workspaceId,
-    } satisfies CreateSessionWorktree;
+    });
   },
 );

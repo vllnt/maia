@@ -594,6 +594,7 @@ const insertPreparedWorktree = (input: PreparedWorktreeWrite): void => {
 };
 
 const replayWorktreeMutation = (input: {
+  readonly actorId?: string;
   readonly commandId: string;
   readonly database: DatabaseSync;
   readonly method: "execution.worktree.create" | "execution.worktree.import";
@@ -601,7 +602,7 @@ const replayWorktreeMutation = (input: {
 }):
   ExecutionWorktreeCreateResult | ExecutionWorktreeImportResult | undefined => {
   const existing = findPersistedCommand(input.database, {
-    actorId: ACTOR_ID,
+    actorId: input.actorId ?? ACTOR_ID,
     commandId: input.commandId,
     method: input.method,
     requestDigest: input.requestDigest,
@@ -631,6 +632,7 @@ const requireImportedIdentity = (
 };
 
 type PrepareMutationInput = {
+  readonly actorId?: string;
   readonly authority: ReturnType<typeof requireRepositoryAuthority>;
   readonly baseRevision: string;
   readonly branch: string;
@@ -660,7 +662,7 @@ const worktreeMutationCommand = (
   input: PrepareMutationInput,
   ids: PreparedIds,
 ) => ({
-  actorId: ACTOR_ID,
+  actorId: input.actorId ?? ACTOR_ID,
   aggregateId: ids.workspaceId,
   aggregateType: WORKSPACE_AGGREGATE,
   commandId: input.commandId,
@@ -714,6 +716,8 @@ const prepareWorktreeMutation = (
 };
 
 type PrepareCreateInput = {
+  /** Who the receipt names; the operator when absent. */
+  readonly actorId?: string;
   readonly parameters: ExecutionWorktreeCreateParameters;
   readonly recordedAt: string;
   readonly requestDigest: string;
@@ -727,6 +731,7 @@ const createMutationInput = (
   const authority = requireRepositoryAuthority(database, parameters);
   const workspaceId = newId("workspace");
   return {
+    actorId: input.actorId,
     authority,
     baseRevision: parameters.baseRevision,
     branch: `maia/${workspaceId}`,
@@ -754,6 +759,7 @@ export const prepareExecutionWorktreeCreate = (
     rawInput.parameters,
   );
   const replay = replayWorktreeMutation({
+    actorId: rawInput.actorId,
     commandId: parameters.commandId,
     database,
     method: "execution.worktree.create",
@@ -1800,6 +1806,7 @@ export const prepareExecutionWorktreeRemove = (
 };
 
 type ReconcileWorktreeInput = {
+  readonly actorId?: string;
   readonly parameters: ExecutionWorktreeReconcileParameters;
   readonly recordedAt: string;
   readonly requestDigest: string;
@@ -1827,13 +1834,13 @@ const reconcileResultFromCommand = (
 const replayReconciliation = (
   database: DatabaseSync,
   parameters: ExecutionWorktreeReconcileParameters,
-  requestDigest: string,
+  rawInput: ReconcileWorktreeInput,
 ): ExecutionWorktreeReconcileResult | undefined => {
   const existing = findPersistedCommand(database, {
-    actorId: ACTOR_ID,
+    actorId: rawInput.actorId ?? ACTOR_ID,
     commandId: parameters.commandId,
     method: "execution.worktree.reconcile",
-    requestDigest,
+    requestDigest: rawInput.requestDigest,
   });
   return existing === undefined
     ? undefined
@@ -1862,12 +1869,13 @@ const requireReconcileTarget = (
 };
 
 const reconciliationCommand = (input: {
+  readonly actorId: string;
   readonly current: ExecutionWorktreeOperation;
   readonly parameters: ExecutionWorktreeReconcileParameters;
   readonly requestDigest: string;
   readonly workspaceRevision: bigint;
 }) => ({
-  actorId: ACTOR_ID,
+  actorId: input.actorId,
   aggregateId: input.current.workspaceId,
   aggregateType: WORKSPACE_AGGREGATE,
   commandId: input.parameters.commandId,
@@ -1977,6 +1985,7 @@ const commitReconciliation = (
   commitCommandWithReceiptMutation({
     database: input.database,
     input: reconciliationCommand({
+      actorId: input.rawInput.actorId ?? ACTOR_ID,
       current: input.current,
       parameters: input.parameters,
       requestDigest: input.rawInput.requestDigest,
@@ -1999,11 +2008,7 @@ export const reconcileExecutionWorktreeOperation = (
   const parameters = executionWorktreeReconcileParametersSchema.parse(
     rawInput.parameters,
   );
-  const replay = replayReconciliation(
-    database,
-    parameters,
-    rawInput.requestDigest,
-  );
+  const replay = replayReconciliation(database, parameters, rawInput);
   if (replay !== undefined) return replay;
   const current = requireReconcileTarget(database, parameters);
   const result = commitReconciliation({

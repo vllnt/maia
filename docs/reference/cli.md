@@ -751,8 +751,9 @@ list` appends the reason and detail to `session.runtime.failed` and
   `--input-stdin --dry-run` previews and `--confirm-stdin` confirms; it enables
   no bound worker.
 - `maia mcp --worker` requires the Session credential and loopback origin,
-  never discovers an operator profile, and exposes exactly the worker role's
-  tools. Either Session variable also selects this surface for plain
+  never discovers an operator profile, and exposes exactly the tools of its
+  credential's role (an orchestrator's add its child tools; an unreadable role
+  gets the worker's). Either Session variable also selects this surface for plain
   `maia mcp`; incomplete variables fail closed. Coding vendor workers receive
   this server in launch configuration outside their tool sandbox.
 - `maia mcp` serves the coordinator tools of the protocol registry over
@@ -866,8 +867,15 @@ Session-bound worker credentials and fan-out guards (S18).
 - A Session's role comes from `session create --role`. With its own
   credential (see [Global grammar](#global-grammar)) a `worker` reaches
   `context.show`, `node.status` and its own port leases; an `orchestrator`
-  also reaches `project.guard.show` and `session.create` in its Workspace.
-  Anything else fails with `role_denied` (exit 77).
+  also reaches `project.guard.show` and `session.create` in its Workspace,
+  and `session.show`, `session.start`, `turn.send`, `turn.show` and
+  `session.stop` on its own child Sessions, at most 2 levels deep
+  ([D-151](../decisions.md#d-151)). `turn.show` reads a turn through its
+  Session's link. The Node checks the child link per request: a Session that
+  is not its child fails with `role_denied` like anything else (exit 77). A
+  Connection's Session cap still bounds children: the one past it fails
+  `saturated`. A coding child (`--base-ref`) gets its worktree only after the
+  guards admit it, and its worktree receipts name the parent Session.
 
 #### Emergency holds
 

@@ -85,9 +85,15 @@ export type PiManagedRuntimeService = {
   >;
   /**
    * Ends the live runtime of one Session and answers whether it ended within
-   * the stop deadline; absent where the runtime cannot stop one Session.
+   * the stop deadline; absent where the runtime cannot stop one Session. It
+   * selects the Session's activation first, then ends that activation if
+   * `confirm` answers true, so a check made after a newer activation
+   * started cannot end the newer one.
    */
-  readonly stopSession?: (sessionId: string) => Effect.Effect<boolean>;
+  readonly stopSession?: (
+    sessionId: string,
+    confirm?: Effect.Effect<boolean, NodeRuntimeError>,
+  ) => Effect.Effect<boolean, NodeRuntimeError>;
   readonly wakeSession: (
     sessionId: string,
   ) => Effect.Effect<void, NodeRuntimeError>;

@@ -55,11 +55,13 @@ import {
 import {
   createSessionRequest,
   endStoppedSessionRuntime,
+  executeChildSessionRequest,
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
   type SessionCreator,
   type SessionMailboxRequest,
 } from "../session/application/index.js";
+import { sendTurnRequest } from "../session/turn/application/index.js";
 import {
   executeProjectGuardRequest,
   isProjectGuardRequest,
@@ -81,7 +83,9 @@ import {
   executeSessionControlRequest,
   isDescribedControlRequest,
   sessionRequestServices,
+  turnRequestServices,
 } from "./feature-handlers.js";
+import type { ChildDriveRequest } from "./session-request.js";
 
 export type {
   ControlServices,
@@ -200,6 +204,32 @@ export const executeChildSessionCreate = Effect.fn(
     sessionRequestServices(services, inspector),
     request,
     creator,
+  );
+});
+
+/** A parent Session shows, starts, steers or stops its own child (D-151); receipts name the parent. */
+export const executeChildSessionDrive = Effect.fn(
+  "LocalControl.executeChildSessionDrive",
+)(function* (
+  services: ControlServices,
+  request: ChildDriveRequest,
+  actorId: string,
+): Effect.fn.Return<
+  LocalNodeSuccessResult,
+  NodeRuntimeError,
+  RepositoryInspector
+> {
+  if (request.method === "turn.send")
+    return yield* sendTurnRequest(
+      turnRequestServices(services),
+      request,
+      actorId,
+    );
+  const inspector = yield* RepositoryInspector;
+  return yield* executeChildSessionRequest(
+    sessionRequestServices(services, inspector),
+    request,
+    actorId,
   );
 });
 

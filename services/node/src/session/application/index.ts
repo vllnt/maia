@@ -19,6 +19,7 @@ export {
 export {
   createSessionRequest,
   endStoppedSessionRuntime,
+  executeChildSessionRequest,
   executeSessionRequest,
   type SessionCreator,
   type SessionRequestServices,

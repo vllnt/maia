@@ -14,8 +14,9 @@ unexpired (24 h); the launch scope revokes its own credential when it
 closes, a relaunch replaces it and Node start revokes all. A `worker` reaches
 `node.status`, `context.show` and its own `port.lease.*`; an `orchestrator`
 also `project.guard.show` for its own Project and `session.create` of
-children in its own Workspace; anything else is `role_denied` (HTTP 403)
-before any handler. On Linux the helper denies worker trees file reads
+children in its own Workspace (and, since [D-151](../decisions.md#d-151),
+`session.show`, `session.start`, `turn.send`, `turn.show` and `session.stop` on its own
+children); anything else is `role_denied` (HTTP 403) before any handler. On Linux the helper denies worker trees file reads
 beneath the runtime directory and the auth file: the hostile target's seven
 paths (direct, hard link, symbolic link, O_PATH reopen, rename out,
 `/proc/self/root`) all fail, mask 0, while the `origin/main` helper lets all

@@ -4,7 +4,10 @@ import {
 } from "../feature/index.js";
 import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
 import { DEFAULT_SESSION_LIST_PAGE_SIZE } from "../session/index.js";
-import { SESSION_ROLE_OPERATIONS } from "../session-guard/index.js";
+import {
+  SESSION_ROLE_OPERATIONS,
+  type SessionRole,
+} from "../session-guard/index.js";
 
 import {
   inputSchemaFor,
@@ -119,7 +122,35 @@ const sessionMailboxToolDefinitions = (): readonly WorkerToolDefinition[] => {
   });
 };
 
-export const workerToolDefinitions = (): readonly WorkerToolDefinition[] => {
+/** Operations an orchestrator aims at its own child Sessions, never at others. */
+const CHILD_SCOPED_OPERATIONS: ReadonlySet<LocalNodeRequestMethod> = new Set([
+  "session.create",
+  "session.show",
+  "session.start",
+  "session.stop",
+  "turn.send",
+  "turn.show",
+]);
+
+/** A tool as a Session role sees it: the reach of Project and child operations is part of its text. */
+const sessionTool = (tool: WorkerToolDefinition): WorkerToolDefinition => {
+  if (tool.operation === "session.list")
+    return {
+      ...tool,
+      description: `List Sessions in this worker's Project only. First page: omit afterCursor; next page: afterCursor set to the result nextCursor. limit defaults to ${String(DEFAULT_SESSION_LIST_PAGE_SIZE)}.`,
+    };
+  return CHILD_SCOPED_OPERATIONS.has(tool.operation)
+    ? {
+        ...tool,
+        description: `${tool.description} Reaches your own child Sessions only.`,
+      }
+    : tool;
+};
+
+/** The tools of a Session credential's role; every Session's MCP server is the `worker` one. */
+export const workerToolDefinitions = (
+  role: SessionRole = "worker",
+): readonly WorkerToolDefinition[] => {
   const definitions: readonly WorkerToolDefinition[] = [
     ...coordinatorToolDefinitions(),
     ...sessionMailboxToolDefinitions(),
@@ -136,14 +167,9 @@ export const workerToolDefinitions = (): readonly WorkerToolDefinition[] => {
     operation: "context.show",
     readOnly: true,
   });
-  return SESSION_ROLE_OPERATIONS.worker.map((operation) => {
+  return SESSION_ROLE_OPERATIONS[role].map((operation) => {
     const tool = tools.get(operation);
     if (tool === undefined) throw new Error(`No worker tool for ${operation}.`);
-    return operation === "session.list"
-      ? {
-          ...tool,
-          description: `List Sessions in this worker's Project only. First page: omit afterCursor; next page: afterCursor set to the result nextCursor. limit defaults to ${String(DEFAULT_SESSION_LIST_PAGE_SIZE)}.`,
-        }
-      : tool;
+    return sessionTool(tool);
   });
 };

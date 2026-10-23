@@ -135,7 +135,7 @@ export type ConversationRuntimeService<
   readonly observeSessions: Effect.Effect<readonly RuntimeSessionObservation[]>;
   /** Absent where the runtime is always usable once enabled. */
   readonly requireUsable?: Effect.Effect<void, NodeRuntimeError>;
-  readonly stopSession: (sessionId: string) => Effect.Effect<boolean>;
+  readonly stopSession: NonNullable<PiManagedRuntimeService["stopSession"]>;
 };
 
 type OpenConversation = (
@@ -606,21 +606,29 @@ const STOP_TEARDOWN_DEADLINE = Duration.seconds(3);
 
 /**
  * Ends a live Session's runtime: interrupting its activation fiber closes the
- * conversation scope, which terminates the runtime process tree. Answers
- * whether the runtime ended; a slower teardown continues after the deadline
- * so a stuck finalizer never holds the caller's request.
+ * conversation scope, which terminates the runtime process tree. The fiber is
+ * selected before `confirm` runs and `confirm` answering false leaves it
+ * running. Answers whether the runtime ended; a slower teardown continues
+ * after the deadline so a stuck finalizer never holds the caller's request.
  */
 const stopSession = (
   state: SchedulerState,
   sessionId: string,
-): Effect.Effect<boolean> =>
+  confirm: Effect.Effect<boolean, NodeRuntimeError> = Effect.succeed(true),
+): Effect.Effect<boolean, NodeRuntimeError> =>
   Effect.suspend(() => {
     const fiber = state.activations.get(sessionId);
     return fiber === undefined
       ? Effect.succeed(true)
-      : Fiber.interrupt(fiber).pipe(
-          Effect.timeoutOption(STOP_TEARDOWN_DEADLINE),
-          Effect.map(Option.isSome),
+      : confirm.pipe(
+          Effect.flatMap((confirmed) =>
+            confirmed
+              ? Fiber.interrupt(fiber).pipe(
+                  Effect.timeoutOption(STOP_TEARDOWN_DEADLINE),
+                  Effect.map(Option.isSome),
+                )
+              : Effect.succeed(true),
+          ),
         );
   });
 
@@ -755,7 +763,7 @@ const serviceFor = <TActivation extends ConversationActivation>(
   interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
   observeSessions: observeSessions(state),
   requireUsable: application.requireUsable ?? Effect.void,
-  stopSession: (sessionId) => stopSession(state, sessionId),
+  stopSession: (sessionId, confirm) => stopSession(state, sessionId, confirm),
   wakeSession: (sessionId) => wake(state.wakeups, sessionId),
 });
 

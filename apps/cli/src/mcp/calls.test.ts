@@ -184,11 +184,17 @@ void test("a worker's maia mcp acts as its Session: a call outside its role is a
   }
 });
 
-void test("every worker tool has exactly one SDK call and no coordinator extras", () => {
+void test("every worker and orchestrator tool has exactly one SDK call and no coordinator extras", () => {
   assert.deepEqual(
     [...WORKER_CALLS.keys()].toSorted(),
-    workerToolDefinitions()
+    workerToolDefinitions("orchestrator")
       .map(({ operation }) => operation)
       .toSorted(),
   );
+  const orchestrator = new Set(
+    workerToolDefinitions("orchestrator").map(({ operation }) => operation),
+  );
+  workerToolDefinitions().forEach(({ operation }) => {
+    assert.ok(orchestrator.has(operation));
+  });
 });

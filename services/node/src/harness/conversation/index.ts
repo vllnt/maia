@@ -3,13 +3,14 @@ export type {
   WorkerApprovalOutcome,
   WorkerApprovals,
 } from "./approvals.js";
-export type {
-  ExecutorEffort,
-  ExecutorKind,
-  ExecutorRuntimes,
-  ExecutorRuntimeService,
-  ExecutorSelection,
-  ExecutorSessionActivationInput,
+export {
+  type ExecutorEffort,
+  type ExecutorKind,
+  type ExecutorRuntimes,
+  type ExecutorRuntimeService,
+  type ExecutorSelection,
+  type ExecutorSessionActivationInput,
+  injectsWorkerTools,
 } from "./executor.js";
 export {
   type ConversationActivity,

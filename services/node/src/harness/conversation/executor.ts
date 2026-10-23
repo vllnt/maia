@@ -1,4 +1,4 @@
-import type { Session } from "@maiaos/protocol";
+import type { Session, SessionRole } from "@maiaos/protocol";
 
 import type {
   ConversationActivation,
@@ -30,7 +30,18 @@ export type ExecutorSelection = {
 export type ExecutorSessionActivationInput = ConversationActivation & {
   readonly access: "read" | "write";
   readonly executor: ExecutorSelection;
+  /** An absent role is a worker. */
+  readonly role?: SessionRole;
 };
+
+/**
+ * Maia's worker MCP server and Skill go to a coding Session and to an
+ * orchestrator, whatever its access; the sandbox still follows `access`.
+ */
+export const injectsWorkerTools = (
+  activation: Pick<ExecutorSessionActivationInput, "access" | "role">,
+): boolean =>
+  activation.access === "write" || activation.role === "orchestrator";
 
 export type ExecutorRuntimeService =
   ConversationRuntimeService<ExecutorSessionActivationInput>;

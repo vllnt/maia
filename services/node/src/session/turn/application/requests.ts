@@ -192,7 +192,7 @@ export const wakeQueuedTurn = Effect.fn("Turn.wakeQueued")(
  */
 export const selectSessionTurnRuntime = selectTurnRuntime;
 
-/** Sends a turn as `actorId`: the operator unless an in-process caller acts as another principal. */
+/** Sends a turn as `actorId`: the operator, or a parent Session steering its child (D-151). */
 export const sendTurnRequest = Effect.fn("Turn.send")(function* (
   services: TurnRequestServices,
   request: Extract<TurnRequest, { readonly method: "turn.send" }>,
@@ -434,7 +434,7 @@ export const executeTurnRequest = Effect.fn("Turn.executeRequest")(function* (
     case "turn.interrupt":
       return yield* interruptTurnRequest(services, request);
     case "turn.send":
-      return yield* sendTurnRequest(services, request);
+      return yield* sendTurnRequest(services, request, LOCAL_USER_ACTOR_ID);
     case "turn.show": {
       const result = yield* services.database.showTurn(
         request.parameters.turnId,

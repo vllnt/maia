@@ -132,12 +132,15 @@ Status: source candidate (S22, [decision](../decisions.md#d-087)). Every
 coding Session (S5) gets the
 `maia-worker` Skill before each launch, whatever its Connection
 (Maia-managed, system default or gateway); reading Sessions have no shell, so
-they get none. The reviewed copy is
+they get none, except an orchestrator, which gets the Skill whatever its
+access: Claude as the launch plugin, Codex as developer instructions, and no
+worktree copy. The reviewed copy is
 [`plugins/maia/worker-skills/maia-worker/SKILL.md`](../../plugins/maia/worker-skills/maia-worker/SKILL.md)
-(at most 1,536 bytes), outside the orchestrator plugin's `skills` folder so the
-user's own harness never loads it. The Node embeds the same bytes, a test
-keeps them equal, and another checks its MCP tool names against the worker
-role table.
+(at most 1,792 bytes), outside the orchestrator plugin's `skills` folder so the
+user's own harness never loads it. It ends with a short orchestrator-only
+paragraph ([D-151](../decisions.md#d-151)); a worker's MCP server lists no
+child tools. The Node embeds the same bytes, a test keeps them equal, and
+another checks its MCP tool names against the worker role table.
 
 - **Codex:** the Node writes
   `<worktree>/.agents/skills/maia-worker/SKILL.md` (the folder Pi and Cursor
@@ -208,10 +211,14 @@ Why these routes (observed on 3 October 2026, without a model turn):
 ## Worker MCP at launch
 
 Status: source candidate (S18c, [decision](../decisions.md#d-095)). Coding
-Sessions receive the `maia_worker` stdio server in their vendor launch config,
-independently of the Project's Skill opt-out. The Skill teaches MCP tools;
-the vendor launches the server outside its tool sandbox, keeping sandbox
-filesystem and network restrictions unchanged.
+Sessions and orchestrator Sessions, whatever their access, receive the
+`maia_worker` stdio server in their vendor launch config, independently of the
+Project's Skill opt-out ([D-151](../decisions.md#d-151)). A reading
+orchestrator keeps its read-only profile: only the MCP server and the Skill
+are added, never a write tool or a sandbox change. A reading worker gets
+neither. The Skill teaches MCP tools; the vendor launches the server outside
+its tool sandbox, keeping sandbox filesystem and network restrictions
+unchanged.
 
 - The Node resolves `maia` on its absolute PATH; a remote Node's unit PATH
   starts with its release's `bin/`, whose `maia` runs the CLI built with that

@@ -1,6 +1,7 @@
 import {
   type FailureDetail,
   HOLD_ADMISSION_ERROR_CODE,
+  type SessionRole,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -21,6 +22,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import { sessionRuntimePolicy } from "../runtime/index.js";
 import type { SessionRuntimeActivation } from "../storage/index.js";
 
@@ -228,6 +230,11 @@ const executorUnavailable = () =>
     "The Session executor runtime is not enabled by this node.",
   );
 
+/** A reading orchestrator has no worktree to prepare and gets the worker Skill alone. */
+const workerSkillOnly: ActivationPreparation = {
+  skills: [{ digest: MAIA_WORKER_SKILL.digest, name: MAIA_WORKER_SKILL.name }],
+};
+
 /**
  * A coding Session prepares its own worktree inside the activation fiber; a
  * Node without the worktree service fails it closed rather than launching a
@@ -236,10 +243,14 @@ const executorUnavailable = () =>
 const worktreePreparation = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
+  role: SessionRole,
 ): {
   readonly prepare?: Effect.Effect<ActivationPreparation, NodeRuntimeError>;
 } => {
-  if (activation.access === "read") return {};
+  if (activation.access === "read")
+    return role === "orchestrator"
+      ? { prepare: Effect.succeed(workerSkillOnly) }
+      : {};
   return {
     prepare:
       services.worktrees?.prepare(activation.sessionId) ??
@@ -251,6 +262,17 @@ const worktreePreparation = (
       ),
   };
 };
+
+/** The Session's role, and what its launch prepares before the runtime opens. */
+const launchPreparation = Effect.fn("Session.launchPreparation")(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) {
+  const { role } = yield* services.database.readSessionLineage(
+    activation.sessionId,
+  );
+  return { role, ...worktreePreparation(services, activation, role) };
+});
 
 const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   function* (
@@ -272,7 +294,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
         services.runtime.stateDirectory ?? services.runtime.runtimeDirectory,
       onFailed: makeActivationFailureCallback(services, activation),
       onStarted: makeActivationStartedCallback(services, activation),
-      ...worktreePreparation(services, activation),
+      ...(yield* launchPreparation(services, activation)),
       request,
       sessionId: activation.sessionId,
       turns: makePiTurnOperations(services, activation),

@@ -587,6 +587,83 @@ describe("shared Session conversation scheduler", () => {
       ),
   );
 
+  effectIt.effect(
+    "leaves an activation running when its stop is no longer confirmed",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const closed: string[] = [];
+          const runtime = yield* service(() =>
+            Effect.gen(function* () {
+              yield* Effect.addFinalizer(() =>
+                Effect.sync(() => closed.push("closed")),
+              );
+              return conversation(() => Effect.never);
+            }),
+          );
+          yield* runtime.activateSession(
+            activation(state, "activation.started"),
+          );
+          yield* Deferred.await(state.done);
+          const kept = yield* runtime.stopSession(
+            "session_executor",
+            Effect.succeed(false),
+          );
+          const keptClosed = [...closed];
+          yield* runtime.stopSession("session_executor");
+          expect({ closed, kept, keptClosed }).toEqual({
+            closed: ["closed"],
+            kept: true,
+            keptClosed: [],
+          });
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "ends the activation it selected, not one scheduled while it confirms",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* harness;
+          const second = yield* harness;
+          const closed: string[] = [];
+          const opened: string[] = [];
+          const runtime = yield* service(() =>
+            Effect.gen(function* () {
+              const label = `activation_${String(opened.length + 1)}`;
+              opened.push(label);
+              yield* Effect.addFinalizer(() =>
+                Effect.sync(() => closed.push(label)),
+              );
+              return conversation(() => Effect.never);
+            }),
+          );
+          yield* runtime.activateSession(
+            activation(first, "activation.started"),
+          );
+          yield* Deferred.await(first.done);
+          const replaced = runtime
+            .stopSession("session_executor")
+            .pipe(
+              Effect.andThen(
+                runtime.activateSession(
+                  activation(second, "activation.started"),
+                ),
+              ),
+              Effect.andThen(Deferred.await(second.done)),
+              Effect.as(true),
+            );
+          yield* runtime.stopSession("session_executor", replaced);
+          expect({ closed, opened }).toEqual({
+            closed: ["activation_1"],
+            opened: ["activation_1", "activation_2"],
+          });
+        }),
+      ),
+  );
+
   it("sends the runtime interrupt before waiting for settlement", async () => {
     const result = await Effect.runPromise(
       Effect.scoped(

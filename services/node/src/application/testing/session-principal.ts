@@ -11,6 +11,11 @@ import {
 } from "@maiaos/protocol";
 import { Effect, Exit, Scope } from "effect";
 
+import type {
+  ActivationPreparation,
+  ExecutorRuntimes,
+  ExecutorSessionActivationInput,
+} from "../../harness/conversation/index.js";
 import {
   makePortLeaseService,
   type PortProbe,
@@ -18,8 +23,10 @@ import {
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
 import type { RoutinePrincipal } from "../../routine/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeSessionCredentialRequestExecutor } from "../../runtime/node-api/request/index.js";
 import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/index.js";
+import type { SessionWorktreeService } from "../../session/worktree/index.js";
 import { makeSessionCredentials } from "../../session-credential/index.js";
 import {
   NodeDatabase,
@@ -28,13 +35,17 @@ import {
 import {
   type ControlServices,
   executeChildSessionCreate,
+  executeChildSessionDrive,
   executeLocalControlRequest,
 } from "../control-request.js";
 import {
   executeRoutinePrincipalRequest,
   type RoutineScheduledRequest,
 } from "../routine-request.js";
-import { executeSessionPrincipalRequest } from "../session-request.js";
+import {
+  executeSessionPrincipalRequest,
+  type SessionPrincipalServices,
+} from "../session-request.js";
 
 const inaccessible = (): never => {
   throw new Error("Session principal dispatch touched an unrelated service.");
@@ -81,11 +92,122 @@ const registerProject = (database: NodeDatabaseResource, ordinal = 1n) => {
 export const registerOtherWorkspace = (database: NodeDatabaseResource) =>
   Effect.map(registerProject(database, 2n), (other) => other.workspace.id);
 
+/** The launch a fake runtime reports at once, through the Node's own start callback. */
+const reportStarted = (activation: {
+  readonly onStarted: (binding: {
+    readonly executableVersion: string;
+    readonly runtimeSessionId: string;
+    readonly runtimeThreadId: string;
+  }) => Effect.Effect<void, NodeRuntimeError>;
+  readonly sessionId: string;
+}) =>
+  activation.onStarted({
+    executableVersion: "0.0.0-test",
+    runtimeSessionId: `runtime_${activation.sessionId}`,
+    runtimeThreadId: `thread_${activation.sessionId}`,
+  });
+
+type Confirm = Effect.Effect<boolean, NodeRuntimeError>;
+
+type Launch = { role?: string; sessionId: string; skills: string[] };
+
+/** Runs the preparation as a runtime would, records the launch with the Skills it injected, and reports it started. */
+const recordLaunch =
+  (launched: Launch[]) =>
+  (
+    activation: Parameters<typeof reportStarted>[0] &
+      Pick<ExecutorSessionActivationInput, "prepare" | "role">,
+  ) =>
+    (
+      activation.prepare ??
+      Effect.succeed<ActivationPreparation>({ skills: [] })
+    ).pipe(
+      Effect.tap(({ skills }) =>
+        Effect.sync(() => {
+          launched.push({
+            ...(activation.role === undefined ? {} : { role: activation.role }),
+            sessionId: activation.sessionId,
+            skills: skills.map(({ name }) => name),
+          });
+        }),
+      ),
+      Effect.andThen(reportStarted(activation)),
+    );
+
+/**
+ * A vendor runtime that launches nothing: it reports each Session started and
+ * records each launch, stop and wake. A stop selects its activation, runs
+ * `hooks.afterSelect`, then confirms, as the scheduler does.
+ */
+const makeFakeExecutors = () => {
+  const launched: Launch[] = [];
+  const stopped: string[] = [];
+  const woken: string[] = [];
+  const hooks = {
+    afterSelect: Effect.void as Effect.Effect<void, NodeRuntimeError>,
+  };
+  const runtime = {
+    activateSession: recordLaunch(launched),
+    interruptRunningTurn: () => Effect.die("A child test never interrupts."),
+    observeSessions: Effect.succeed([]),
+    stopSession: (sessionId: string, confirm: Confirm = Effect.succeed(true)) =>
+      hooks.afterSelect.pipe(
+        Effect.andThen(confirm),
+        Effect.map((confirmed) => {
+          if (confirmed) stopped.push(sessionId);
+          return true;
+        }),
+      ),
+    wakeSession: (sessionId: string) =>
+      Effect.sync(() => {
+        woken.push(sessionId);
+      }),
+  };
+  const executors: ExecutorRuntimes = (kind) =>
+    kind === "codex-cli" ? runtime : undefined;
+  return { executors, hooks, launched, stopped, woken };
+};
+
+/** A worktree service that records the actor of each create; it yields mid-create, or waits on the command's `holds` entry, so concurrent requests interleave. */
+const makeFakeWorktrees = (workspaceId: string) => {
+  const created: { actorId?: string; commandId: string }[] = [];
+  const holds = new Map<string, Effect.Effect<void>>();
+  const unused = () => Effect.die("A child test never uses this.");
+  const service: SessionWorktreeService = {
+    create: (parameters, actorId) =>
+      (holds.get(parameters.commandId) ?? Effect.yieldNow).pipe(
+        Effect.map(() => {
+          created.push({ actorId, commandId: parameters.commandId });
+          return {
+            baseRef: parameters.worktree.baseRef,
+            baseRevision: "e".repeat(40),
+            branch: `maia/${workspaceId}`,
+            copiedPaths: [],
+            sourceWorkspaceId: parameters.workspaceId,
+            workerSkills: false,
+            workspaceId,
+          };
+        }),
+      ),
+    diff: unused,
+    prepare: () => Effect.succeed({ skills: [] }),
+    pruneAfter: Effect.succeed(""),
+    pruneDue: Effect.succeed(0),
+    runPruning: Effect.never,
+    snapshot: unused,
+  };
+  return { created, holds, service };
+};
+
 const controlServices = (
   database: NodeDatabaseResource,
   root: string,
-  portLeases: ControlServices["portLeases"],
+  provided: Pick<
+    ControlServices,
+    "executors" | "portLeases" | "sessionWorktrees"
+  >,
 ): ControlServices => ({
+  ...provided,
   get codex(): never {
     return inaccessible();
   },
@@ -100,13 +222,33 @@ const controlServices = (
   get monitor(): never {
     return inaccessible();
   },
-  ...(portLeases === undefined ? {} : { portLeases }),
   profile: "test",
   runtimeDirectory: root,
   get terminal(): never {
     return inaccessible();
   },
 });
+
+/** The control services over the fake vendor runtime and worktrees, with what each recorded. */
+const makeFakeServices = (input: {
+  readonly database: NodeDatabaseResource;
+  readonly portLeases: NonNullable<ControlServices["portLeases"]>;
+  readonly root: string;
+  readonly workspaceId: string;
+}) => {
+  const { executors, ...recorded } = makeFakeExecutors();
+  const worktrees = makeFakeWorktrees(input.workspaceId);
+  const services = controlServices(input.database, input.root, {
+    executors,
+    portLeases: input.portLeases,
+    sessionWorktrees: worktrees.service,
+  });
+  return {
+    executors: recorded,
+    services,
+    worktrees: { created: worktrees.created, holds: worktrees.holds },
+  };
+};
 
 const status = localNodeStatusResultSchema.parse({
   instanceId: "instance_s18",
@@ -180,29 +322,39 @@ const makeTestCredentials = (database: NodeDatabaseResource) =>
 
 type Credentials = Effect.Success<ReturnType<typeof makeSessionCredentials>>;
 
-/** The executor the Node API runs for a Session credential, over these services. */
-const sessionExecutor = (input: {
+type ExecutorInput = {
   readonly credentials: Credentials;
   readonly database: NodeDatabaseResource;
   readonly portLeases: NonNullable<ControlServices["portLeases"]>;
   readonly services: ControlServices;
-}) =>
+};
+
+const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
+  createChild: (child, creator) =>
+    executeChildSessionCreate(input.services, child, creator).pipe(
+      Effect.provideService(RepositoryInspector, inspector),
+    ),
+  driveChild: (child, actorId) =>
+    executeChildSessionDrive(input.services, child, actorId).pipe(
+      Effect.provideService(RepositoryInspector, inspector),
+    ),
+  mailbox: input.database,
+  portLeases: input.portLeases,
+  readLineage: input.database.readSessionLineage,
+  sessions: {
+    attention: input.database.runLedger.attention,
+    listSessions: input.database.listSessions,
+  },
+  showProjectGuard: input.database.showProjectGuard,
+  showTurn: input.database.showTurn,
+});
+
+/** The executor the Node API runs for a Session credential, over these services. */
+const sessionExecutor = (input: ExecutorInput) =>
   makeSessionCredentialRequestExecutor({
     execute: (principal, request) =>
       executeSessionPrincipalRequest(
-        {
-          createChild: (child, creator) =>
-            executeChildSessionCreate(input.services, child, creator).pipe(
-              Effect.provideService(RepositoryInspector, inspector),
-            ),
-          mailbox: input.database,
-          portLeases: input.portLeases,
-          sessions: {
-            attention: input.database.runLedger.attention,
-            listSessions: input.database.listSessions,
-          },
-          showProjectGuard: input.database.showProjectGuard,
-        },
+        principalServices(input),
         principal,
         request,
       ),
@@ -259,12 +411,32 @@ const sessionHelpers = (input: HelperInput) => ({
   },
 });
 
-/** The operator's control dispatch and a routine's scheduler dispatch over these services. */
-const dispatchers = (services: ControlServices) => ({
+/** What the operator does: dispatch control requests, run a routine's scheduled request and create an executor Connection with a Session cap. */
+const operatorHelpers = (
+  database: NodeDatabaseResource,
+  services: ControlServices,
+) => ({
   asRoutine: (principal: RoutinePrincipal, request: RoutineScheduledRequest) =>
     executeRoutinePrincipalRequest(services, principal, request).pipe(
       Effect.provideService(RepositoryInspector, inspector),
     ),
+  connection: (maxConcurrentSessions: number) =>
+    database
+      .executeConnectionRequest("actor_local_user", {
+        method: "connection.create",
+        parameters: {
+          commandId: "command_s18_connection",
+          configRootKind: "maia-managed",
+          executor: "codex-cli",
+          maxConcurrentSessions,
+          name: "coder",
+        },
+      })
+      .pipe(
+        Effect.map((result) =>
+          "connection" in result ? result.connection.connectionId : "",
+        ),
+      ),
   operator: (request: Parameters<typeof executeLocalControlRequest>[1]) =>
     executeLocalControlRequest(services, request, "correlation_s18").pipe(
       Effect.provideService(RepositoryInspector, inspector),
@@ -275,6 +447,8 @@ const dispatchers = (services: ControlServices) => ({
  * A real Node database, credentials and lease service, with the operator's
  * control dispatch and the Session executor the Node API uses. `run` moves
  * a Session to `running` the way its launch would, on a second connection.
+ * `executors` records the Sessions the fake vendor runtime launched (with
+ * their role and injected Skills), stopped and woke.
  */
 export const sessionPrincipalFixture = Effect.gen(function* () {
   const root = yield* acquireRoot;
@@ -282,7 +456,9 @@ export const sessionPrincipalFixture = Effect.gen(function* () {
   const raw = yield* acquireRaw(root);
   const registered = yield* registerProject(database);
   const portLeases = yield* makeTestLeases(database);
-  const services = controlServices(database, root, portLeases);
+  const workspaceId = registered.workspace.id;
+  const fakes = makeFakeServices({ database, portLeases, root, workspaceId });
+  const { executors, services, worktrees } = fakes;
   const { active, credentials } = yield* makeTestCredentials(database);
   yield* credentials.publishOrigin("http://127.0.0.1:41999");
   const execute = sessionExecutor({
@@ -293,12 +469,14 @@ export const sessionPrincipalFixture = Effect.gen(function* () {
   });
   return {
     ...sessionHelpers({ active, credentials, execute, raw }),
-    ...dispatchers(services),
+    ...operatorHelpers(database, services),
     credentials,
     database,
+    executors,
     projectId: registered.project.id,
     raw,
     sessionExecutor: execute,
-    workspaceId: registered.workspace.id,
+    workspaceId,
+    worktrees,
   };
 }).pipe(Effect.provide(NodeDatabase.layer));

@@ -118,8 +118,10 @@ const workerOperations = [
 /**
  * The operations a Session-bound credential reaches, per role; the Node
  * scopes each to the Session itself (its own leases and mailbox, its own
- * Project's guards and Session list, messages and children in its own
- * Workspace). Everything else is `role_denied`.
+ * Project's guards and Session list, messages in its own Workspace) and, for
+ * an orchestrator, to its own child Sessions (D-151): it creates, starts,
+ * steers, shows and stops those, and reads their turns, and no other
+ * Session. Everything else is `role_denied`.
  */
 export const SESSION_ROLE_OPERATIONS: Readonly<
   Record<SessionRole, readonly LocalNodeRequestMethod[]>
@@ -128,6 +130,11 @@ export const SESSION_ROLE_OPERATIONS: Readonly<
     ...workerOperations,
     "project.guard.show",
     "session.create",
+    "session.show",
+    "session.start",
+    "session.stop",
+    "turn.send",
+    "turn.show",
   ] as const satisfies readonly LocalNodeRequestMethod[]),
   worker: Object.freeze(workerOperations),
 });

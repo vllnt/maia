@@ -52,7 +52,10 @@ import {
   executeSessionRequest,
   type SessionRequestServices,
 } from "../session/application/index.js";
-import { executeTurnRequest } from "../session/turn/application/index.js";
+import {
+  executeTurnRequest,
+  type TurnRequestServices,
+} from "../session/turn/application/index.js";
 import { executeProjectGuardRequest } from "../session-guard/index.js";
 import { executeTeamWorkspaceRequest } from "../team-workspace/index.js";
 import {
@@ -153,7 +156,9 @@ export const executeSessionControlRequest = Effect.fn(
   );
 });
 
-export const turnRequestServices = (services: ControlServices) => ({
+export const turnRequestServices = (
+  services: ControlServices,
+): TurnRequestServices => ({
   database: services.database,
   ...(services.executors === undefined
     ? {}

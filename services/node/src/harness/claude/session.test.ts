@@ -722,6 +722,79 @@ describe("Claude Code Session conversation", () => {
     ).rejects.toMatchObject({ code: "configuration_invalid" });
   });
 
+  it("gives a read-only orchestrator the worker MCP and Skill, and a read-only worker neither", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+    const query = context.dependencies.query;
+    const open = (
+      role: "orchestrator" | "worker",
+      preparation: ActivationPreparation,
+    ) =>
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: { ...activation(context.root), role },
+            dependencies: {
+              ...context.dependencies,
+              query: (request) => {
+                seen.push(request.options);
+                return query(request);
+              },
+            },
+            preparation,
+          }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        ),
+      ).then(() => seen.at(-1));
+    const injected: ActivationPreparation = {
+      skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
+    };
+    const decide = async (
+      options: (typeof seen)[number] | undefined,
+      tool: string,
+    ) => {
+      const guard = options?.hooks?.PreToolUse?.[0]?.hooks[0];
+      return JSON.stringify(
+        await guard?.(
+          Object.fromEntries([
+            ["cwd", directory],
+            ["hook_event_name", "PreToolUse"],
+            ["session_id", "s"],
+            ["tool_input", {}],
+            ["tool_name", tool],
+            ["tool_use_id", "t"],
+            ["transcript_path", ""],
+          ]) as Parameters<NonNullable<typeof guard>>[0],
+          undefined,
+          { signal: new AbortController().signal },
+        ),
+      );
+    };
+    const mcpTool = `mcp__${WORKER_MCP_SERVER}__context_show`;
+
+    const orchestrator = await open("orchestrator", injected);
+    expect(orchestrator?.tools).toEqual(["Glob", "Grep", "Read", "Skill"]);
+    expect(orchestrator?.allowedTools).toEqual([
+      ...(orchestrator?.tools as string[]),
+      ...WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`),
+    ]);
+    expect(Object.keys(orchestrator?.mcpServers ?? {})).toEqual([
+      WORKER_MCP_SERVER,
+    ]);
+    expect(orchestrator?.skills).toEqual(["maia:maia-worker"]);
+    expect(orchestrator?.sandbox).toBeUndefined();
+    expect(await decide(orchestrator, mcpTool)).toBe(
+      JSON.stringify({ continue: true }),
+    );
+    expect(await decide(orchestrator, "Write")).toContain('"deny"');
+
+    const worker = await open("worker", { skills: [] });
+    expect(worker?.tools).toEqual(["Glob", "Grep", "Read"]);
+    expect(worker?.allowedTools).toEqual(["Glob", "Grep", "Read"]);
+    expect(worker?.mcpServers).toEqual({});
+    expect(worker?.plugins).toBeUndefined();
+    expect(await decide(worker, mcpTool)).toContain('"deny"');
+  });
+
   it("closes an idle Session whose message stream is still waiting", async () => {
     const { value } = await run({
       script: { subscriptionType: "Claude Max" },

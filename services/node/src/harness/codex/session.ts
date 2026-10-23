@@ -30,6 +30,7 @@ import {
   type ConversationPromptRun,
   type ConversationSettlement,
   type ExecutorSessionActivationInput,
+  injectsWorkerTools,
   type SessionConversation,
   type WorkerApprovalOutcome,
   type WorkerApprovals,
@@ -777,12 +778,12 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
     }),
   );
 
-/** The injected worker Skill's instructions for a coding worker, then its Agent's. */
+/** The injected worker Skill's instructions for a coding worker or an orchestrator, then its Agent's. */
 const workerInstructions = (
   input: OpenInput,
 ): Pick<CodexWorkerProfile, "instructions"> =>
   codexInstructions([
-    input.activation.access === "write" &&
+    injectsWorkerTools(input.activation) &&
     workerSkillInjected(input.preparation?.skills ?? [])
       ? MAIA_WORKER_SKILL.instructions
       : undefined,
@@ -935,7 +936,7 @@ const workerMcpFor = Effect.fn("CodexSession.workerMcp")(function* (
   credential: Readonly<Record<string, string>>,
   mcpServers: readonly string[],
 ) {
-  if (input.activation.access !== "write") return;
+  if (!injectsWorkerTools(input.activation)) return;
   if (mcpServers.includes(WORKER_MCP_SERVER))
     return yield* Effect.fail(
       makeNodeRuntimeError(

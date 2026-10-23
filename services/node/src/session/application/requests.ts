@@ -171,19 +171,20 @@ const requireWorktrees = (
     ? Effect.fail(codingSessionsUnavailable())
     : Effect.succeed(services.worktrees);
 
-/** A coding Session first gets its own worktree Workspace from the Node. */
+/** A coding Session first gets its own worktree Workspace from the Node, receipted to its creator. */
 const codingWorktree = (
   services: SessionRequestServices,
   parameters: Extract<
     SessionRequest,
     { readonly method: "session.create" }
   >["parameters"],
+  actorId: string,
 ) => {
   const worktree = parameters.worktree;
   if (worktree === undefined) return Effect.void;
   return requireWorktrees(services).pipe(
     Effect.flatMap((worktrees) =>
-      worktrees.create({ ...parameters, worktree }),
+      worktrees.create({ ...parameters, worktree }, actorId),
     ),
   );
 };
@@ -279,10 +280,73 @@ const requireUsableExecutor = Effect.fn("Session.requireUsableExecutor")(
   },
 );
 
+/** Creates the Session after its coding worktree, when it asks for one. */
+const createWithWorktree = Effect.fn("Session.createWithWorktree")(function* (
+  services: SessionRequestServices,
+  input: Omit<Parameters<NodeDatabaseResource["createSession"]>[0], "worktree">,
+) {
+  const worktree = yield* codingWorktree(
+    services,
+    input.parameters,
+    input.actorId,
+  );
+  return yield* services.database.createSession({
+    ...input,
+    ...(worktree === undefined ? {} : { worktree }),
+  });
+});
+
+type CreationCommand = {
+  readonly creator: SessionCreator;
+  readonly requestDigest: string;
+};
+
+/** What an earlier attempt of this create command receipted, when one did. */
+const receiptedCreation = Effect.fn("Session.receiptedCreation")(function* (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.create" }>,
+  command: CreationCommand,
+) {
+  const { commandId } = request.parameters;
+  const existing = yield* services.database.findCommand({
+    actorId: command.creator.actorId,
+    commandId,
+    method: request.method,
+    requestDigest: command.requestDigest,
+  });
+  return existing === undefined
+    ? undefined
+    : yield* decodePersistedSessionCreation(commandId, existing);
+});
+
+type ChildCreation = CreationCommand & {
+  readonly create: ReturnType<typeof createWithWorktree>;
+  readonly parentSessionId: string;
+};
+
+/**
+ * A child's worktree is work its guards may still refuse. Under its parent's
+ * lock, a racing duplicate takes the receipt, then the guards decide.
+ */
+const createChild = Effect.fn("Session.createChild")(function* (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.create" }>,
+  child: ChildCreation,
+) {
+  const receipted = yield* receiptedCreation(services, request, child);
+  if (receipted !== undefined) return receipted;
+  yield* services.database.checkChildAdmission({
+    parentSessionId: child.parentSessionId,
+    role: request.parameters.role ?? "worker",
+    workspaceId: request.parameters.workspaceId,
+  });
+  return yield* child.create;
+});
+
 const persistSessionCreation = Effect.fn("Session.persistCreation")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
-  command: { readonly creator: SessionCreator; readonly requestDigest: string },
+  command: CreationCommand,
 ) {
   const { parameters } = request;
   const agent = yield* namedAgent(services, parameters.agentId);
@@ -291,8 +355,7 @@ const persistSessionCreation = Effect.fn("Session.persistCreation")(function* (
     services,
     parameters.definitionRef,
   );
-  const worktree = yield* codingWorktree(services, parameters);
-  return yield* services.database.createSession({
+  const create = createWithWorktree(services, {
     ...(Option.isNone(agent)
       ? {}
       : { checkedAgentRevision: agent.value.revision }),
@@ -300,8 +363,14 @@ const persistSessionCreation = Effect.fn("Session.persistCreation")(function* (
     ...command.creator,
     parameters,
     requestDigest: command.requestDigest,
-    ...(worktree === undefined ? {} : { worktree }),
   });
+  const { parentSessionId } = command.creator;
+  if (parentSessionId === undefined || parameters.worktree === undefined)
+    return yield* create;
+  return yield* services.database.serializeChildCreation(
+    parentSessionId,
+    createChild(services, request, { ...command, create, parentSessionId }),
+  );
 });
 
 export const createSessionRequest = Effect.fn("Session.create")(function* (
@@ -309,20 +378,15 @@ export const createSessionRequest = Effect.fn("Session.create")(function* (
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
   creator: SessionCreator = OPERATOR_CREATOR,
 ) {
-  const { database } = services;
-  const { commandId } = request.parameters;
   const requestDigest = sessionCreateRequestDigest(
     request.parameters,
     creator.parentSessionId,
   );
-  const existing = yield* database.findCommand({
-    actorId: creator.actorId,
-    commandId,
-    method: request.method,
+  const receipted = yield* receiptedCreation(services, request, {
+    creator,
     requestDigest,
   });
-  if (existing !== undefined)
-    return yield* decodePersistedSessionCreation(commandId, existing);
+  if (receipted !== undefined) return receipted;
   return yield* persistSessionCreation(services, request, {
     creator,
     requestDigest,
@@ -493,10 +557,34 @@ const runtimeFor = (
     : services.executors?.(session.executor.kind);
 
 /**
+ * Ends the live runtime of a Session whose durable stop already committed, as
+ * an emergency hold does; answers whether the runtime ended in time. The
+ * runtime selects its activation, then this confirms the Session is still
+ * stopped. A Session a person resumed since keeps the runtime of its newer
+ * activation.
+ */
+export const endStoppedSessionRuntime = Effect.fn("Session.endStoppedRuntime")(
+  function* (
+    services: Pick<SessionRequestServices, "database" | "executors" | "pi">,
+    sessionId: string,
+  ) {
+    const { session } = yield* services.database.showSession(sessionId);
+    const stop = runtimeFor(services, session)?.stopSession;
+    if (stop === undefined) return true;
+    const stillStopped = services.database
+      .showSession(sessionId)
+      .pipe(Effect.map((shown) => shown.session.state === "stopped"));
+    return yield* stop(session.id, stillStopped);
+  },
+);
+
+/**
  * Stops a Session: the durable stop commits before the live runtime ends,
  * so a crash between the two still leaves the Session stopped. A runtime
  * callback landing in that window finds a stopped activation and settled
- * turns, which `failSessionActivation` and the turn CAS writers ignore.
+ * turns, which `failSessionActivation` and the turn CAS writers ignore. A
+ * retried stop replays its receipt and ends the runtime while the Session is
+ * still stopped, so it never kills a Session resumed since.
  */
 export const stopSessionRequest = Effect.fn("Session.stop")(function* (
   services: SessionRequestServices,
@@ -511,27 +599,9 @@ export const stopSessionRequest = Effect.fn("Session.stop")(function* (
       request.parameters,
     ),
   });
-  const stop = runtimeFor(services, result.session)?.stopSession;
-  if (stop !== undefined) yield* stop(result.session.id);
+  yield* endStoppedSessionRuntime(services, result.session.id);
   return result;
 });
-
-/**
- * Ends the live runtime of a Session whose durable stop already committed, as
- * an emergency hold does; answers whether the runtime ended in time. A Session
- * that is no longer stopped, because a person resumed it, keeps its runtime.
- */
-export const endStoppedSessionRuntime = Effect.fn("Session.endStoppedRuntime")(
-  function* (
-    services: Pick<SessionRequestServices, "database" | "executors" | "pi">,
-    sessionId: string,
-  ) {
-    const { session } = yield* services.database.showSession(sessionId);
-    if (session.state !== "stopped") return true;
-    const stop = runtimeFor(services, session)?.stopSession;
-    return stop === undefined ? true : yield* stop(session.id);
-  },
-);
 
 const RESUMABLE_SESSION_STATES = new Set<Session["state"]>([
   "failed",
@@ -541,7 +611,10 @@ const RESUMABLE_SESSION_STATES = new Set<Session["state"]>([
 /**
  * A stopped or failed Session owns no live runtime, so any fiber still
  * tearing down is stale: interrupting joins that teardown before resume
- * commits, and the resumed activation never races its predecessor.
+ * commits, and the resumed activation never races its predecessor. The
+ * runtime selects its activation, then this confirms the Session is still
+ * resumable, so a duplicate resume that lost the race keeps the winner's
+ * runtime.
  */
 const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
   services: SessionRequestServices,
@@ -550,7 +623,13 @@ const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
   const { session } = yield* services.database.showSession(sessionId);
   if (!RESUMABLE_SESSION_STATES.has(session.state)) return;
   const stop = runtimeFor(services, session)?.stopSession;
-  const ended = stop === undefined ? true : yield* stop(session.id);
+  const stillResumable = services.database
+    .showSession(sessionId)
+    .pipe(
+      Effect.map((shown) => RESUMABLE_SESSION_STATES.has(shown.session.state)),
+    );
+  const ended =
+    stop === undefined ? true : yield* stop(session.id, stillResumable);
   if (!ended)
     return yield* Effect.fail(
       makeNodeRuntimeError(
@@ -689,3 +768,22 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
     }
   },
 );
+
+/** What a parent Session does to its own child (D-151); the receipt names the parent. */
+export const executeChildSessionRequest = (
+  services: SessionRequestServices,
+  request: Extract<
+    SessionRequest,
+    { readonly method: "session.show" | "session.start" | "session.stop" }
+  >,
+  actorId: string,
+): Effect.Effect<SessionResult, NodeRuntimeError> => {
+  switch (request.method) {
+    case "session.show":
+      return services.database.showSession(request.parameters.sessionId);
+    case "session.start":
+      return startSessionRequest(services, request, actorId);
+    case "session.stop":
+      return stopSessionRequest(services, request, actorId);
+  }
+};

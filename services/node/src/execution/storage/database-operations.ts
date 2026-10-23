@@ -136,6 +136,8 @@ export type ExecutionDatabaseOperations = {
     NodeRuntimeError
   >;
   readonly prepareExecutionWorktreeCreate: (input: {
+    /** Who the receipt names; the operator when absent. */
+    readonly actorId?: string;
     readonly parameters: ExecutionWorktreeCreateParameters;
     readonly requestDigest: string;
   }) => Effect.Effect<ExecutionWorktreeCreateResult, NodeRuntimeError>;
@@ -171,6 +173,8 @@ export type ExecutionDatabaseOperations = {
     workspaceId: string,
   ) => Effect.Effect<WorkspaceFolderBindIdentity, NodeRuntimeError>;
   readonly reconcileExecutionWorktreeOperation: (input: {
+    /** Who the receipt names; the operator when absent. */
+    readonly actorId?: string;
     readonly parameters: ExecutionWorktreeReconcileParameters;
     readonly requestDigest: string;
     readonly settlement?: Extract<

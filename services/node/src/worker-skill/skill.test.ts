@@ -15,7 +15,7 @@ const reviewedCopy = fileURLToPath(
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "9733c3d1c781dc381600ffc2a95a432047a3be06979f7f957f21e03d1147aa55";
+  "5f49bcfaf8b483e0b12a64b60dc889500342f4dfb3a37ed127a5b881b08c148f";
 
 describe("the maia-worker Skill", () => {
   it("is the reviewed plugin copy, byte for byte, with its SHA-256 digest", () => {
@@ -39,6 +39,23 @@ describe("the maia-worker Skill", () => {
     expect(MAIA_WORKER_SKILL.instructions).toMatch(/widen the sandbox\.$/u);
     // Printable ASCII and newlines: JSON quoting is then a valid TOML string.
     expect(MAIA_WORKER_SKILL.instructions).toMatch(/^[\n\u0020-\u007E]*$/u);
+  });
+
+  it("teaches an orchestrator its own-child tools and bounds, and a worker none", () => {
+    const { markdown } = MAIA_WORKER_SKILL;
+    [
+      "session_create",
+      "session_start",
+      "turn_send",
+      "turn_show",
+      "session_stop",
+    ].forEach((tool) => {
+      expect(markdown).toContain(`\`${tool}\``);
+    });
+    expect(markdown).toMatch(/Orchestrator only/u);
+    expect(markdown).toMatch(/own\s+children, 2 levels deep at most/u);
+    expect(markdown).toMatch(/`saturated`, wait; do not loop/u);
+    expect(markdown).toMatch(/A worker does not create or steer Sessions/u);
   });
 
   it("names its folder and stays within the 2 KiB budget", () => {

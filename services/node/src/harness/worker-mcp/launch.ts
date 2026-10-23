@@ -24,7 +24,10 @@ import { type Hop, locate, type Location } from "./location.js";
 
 /** Reserved to Maia's launch configuration, never a user MCP server. */
 export const WORKER_MCP_SERVER = "maia_worker";
-export const WORKER_MCP_TOOLS = workerToolDefinitions().map(({ name }) => name);
+/** What the vendor may call: the widest role's tools. The server lists those of its credential's role (D-151). */
+export const WORKER_MCP_TOOLS = workerToolDefinitions("orchestrator").map(
+  ({ name }) => name,
+);
 export const WORKER_MCP_ENVIRONMENT = [
   SESSION_CREDENTIAL_VARIABLE,
   SESSION_NODE_ORIGIN_VARIABLE,

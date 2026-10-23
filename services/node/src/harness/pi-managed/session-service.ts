@@ -849,20 +849,29 @@ const STOP_TEARDOWN_DEADLINE = Duration.seconds(3);
 
 /**
  * Ends one live Session's worker: interrupting its activation fiber closes
- * the activation scope, which ends the worker and releases its lease. Answers
- * whether it ended in time; a slower teardown continues after the deadline.
+ * the activation scope, which ends the worker and releases its lease. It
+ * selects the fiber first, then runs `confirm`; a false answer leaves the
+ * fiber running. Answers whether it ended in time; a slower teardown continues
+ * after the deadline.
  */
 const stopSession = (
   state: SchedulerState,
   sessionId: string,
-): Effect.Effect<boolean> =>
+  confirm: Effect.Effect<boolean, NodeRuntimeErrorType> = Effect.succeed(true),
+): Effect.Effect<boolean, NodeRuntimeErrorType> =>
   Effect.suspend(() => {
     const fiber = state.activations.get(sessionId);
     return fiber === undefined
       ? Effect.succeed(true)
-      : Fiber.interrupt(fiber).pipe(
-          Effect.timeoutOption(STOP_TEARDOWN_DEADLINE),
-          Effect.map(Option.isSome),
+      : confirm.pipe(
+          Effect.flatMap((confirmed) =>
+            confirmed
+              ? Fiber.interrupt(fiber).pipe(
+                  Effect.timeoutOption(STOP_TEARDOWN_DEADLINE),
+                  Effect.map(Option.isSome),
+                )
+              : Effect.succeed(true),
+          ),
         );
   });
 
@@ -1022,7 +1031,7 @@ export const makePiManagedRuntimeService = Effect.fn(
   return {
     activateSession: (activation) => schedule(state, activation),
     interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
-    stopSession: (sessionId) => stopSession(state, sessionId),
+    stopSession: (sessionId, confirm) => stopSession(state, sessionId, confirm),
     wakeSession: (sessionId) => wake(state.wakeups, sessionId),
   };
 });

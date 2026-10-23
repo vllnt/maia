@@ -243,7 +243,16 @@ reaches the Node only with its own credential, never the operator's bearer.
   `project.guard.show` for its own Project and `session.create` of children
   in its own Workspace, within the [fan-out guards](./coordination.md#safety)
   (a child may itself be an orchestrator, so nesting stops at `maxDepth`,
-  1 by default). Anything else is `role_denied` (HTTP 403). Session requests
+  1 by default, and never passes 2 levels), and `session.show`,
+  `session.start`, `turn.send`, `turn.show` and `session.stop` on its own
+  children only ([D-151](../decisions.md#d-151)): the Node reads the child
+  link on each request (a turn's link is its Session's), and any other
+  Session is `role_denied`. A coding child's worktree is created after the
+  guards admit the child, one child creation at a time per parent (a racing
+  duplicate gets its receipt), and its receipts name the parent Session. A
+  retried `session.stop` replays its receipt and ends the runtime it selected
+  only while the Session is still stopped. Anything else is
+  `role_denied` (HTTP 403). Session requests
   share a pool of 4 in-flight requests, apart from the operator's, and fail
   `saturated` beyond it. Receipts name the Session as
   `actor_<session-id>`. The CLI and `maia mcp` use the credential when
@@ -284,10 +293,11 @@ reaches the Node only with its own credential, never the operator's bearer.
   stops it (Codex `maia-read` denies reads outside the worktree; Claude's
   guard covers Read, Grep and Glob only). Its own credential still bounds
   what it can do through the Node, but the operator's bearer is readable.
-- Coding Sessions reach the Node through the launch-configured
-  `maia_worker` MCP server (S18c). The vendor starts `maia mcp --worker`
-  outside its tool sandbox with the Session environment. Reading Sessions
-  still have no MCP server. See [worker MCP at launch](../maia-node/harness-configuration.md#worker-mcp-at-launch).
+- Coding Sessions and orchestrator Sessions reach the Node through the
+  launch-configured `maia_worker` MCP server (S18c). The vendor starts
+  `maia mcp --worker` outside its tool sandbox with the Session environment.
+  A reading worker has no MCP server; a reading orchestrator has one and
+  stays read-only ([D-151](../decisions.md#d-151)). See [worker MCP at launch](../maia-node/harness-configuration.md#worker-mcp-at-launch).
 
 ## Coding Sessions
 
@@ -430,8 +440,9 @@ A coding Session (S5) writes code in a worktree of its own
   `.git` file itself, but refuses one that no longer points back to its Git
   directory before it checks the worktree; pruning runs only after the
   archive stopped the worker.
-- Only a person creates a coding Session: a Session's own credential that
-  asks for `worktree` fails `role_denied`.
+- A person creates a coding Session, or an orchestrator creates one as its
+  own child ([D-151](../decisions.md#d-151)): the fan-out guards and the
+  Connection's Session cap bound it either way.
 - Integration (rebase, tests, merge, pull request) stays with a person.
 
 - Before each launch the Node injects the `maia-worker` Skill: into

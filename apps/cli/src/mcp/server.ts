@@ -1,6 +1,7 @@
 import * as NodeStdio from "@effect/platform-node-shared/NodeStdio";
 import {
   coordinatorToolDefinitions,
+  type SessionRole,
   type WorkerToolDefinition,
   workerToolDefinitions,
 } from "@maiaos/sdk";
@@ -13,6 +14,7 @@ import {
   Fiber,
   Layer,
   Logger,
+  Predicate,
 } from "effect";
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 import type { Stdio } from "effect/Stdio";
@@ -75,12 +77,36 @@ const callFor = (
     : Effect.succeed(call);
 };
 
-const registerTools = (node: CliNodeOperations, worker: boolean) =>
+/**
+ * The Session credential's own role, read from the Node. Anything but a clear
+ * `orchestrator` answer is the worker role, so a failed read never widens the tools.
+ */
+const sessionRole = (
+  node: CliNodeOperations,
+): Effect.Effect<SessionRole, never, Crypto.Crypto> => {
+  const show = WORKER_CALLS.get("context.show");
+  return show === undefined
+    ? Effect.succeed("worker")
+    : show(node, {}).pipe(
+        Effect.map((result) =>
+          result.ok &&
+          Predicate.hasProperty(result.value, "role") &&
+          result.value.role === "orchestrator"
+            ? "orchestrator"
+            : "worker",
+        ),
+      );
+};
+
+const registerTools = (
+  node: CliNodeOperations,
+  definitions: readonly WorkerToolDefinition[],
+) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     const crypto = yield* Crypto.Crypto;
     yield* Effect.forEach(
-      worker ? workerToolDefinitions() : coordinatorToolDefinitions(),
+      definitions,
       (definition) =>
         Effect.flatMap(callFor(definition), (call) =>
           server.addTool({
@@ -97,19 +123,32 @@ const registerTools = (node: CliNodeOperations, worker: boolean) =>
     );
   });
 
-/** The coordinator MCP server over any `Stdio`; `maia mcp` provides the process's own. */
+/**
+ * The coordinator MCP server over any `Stdio`; `maia mcp` provides the process's own.
+ * A worker asks the Node for its role before the server starts, so the first
+ * `tools/list` never races that round trip.
+ */
 export const coordinatorMcpLayer = (
   node: CliNodeOperations,
   version: string,
   worker = false,
 ): Layer.Layer<never, Cause.IllegalArgumentError, Crypto.Crypto | Stdio> =>
-  Layer.effectDiscard(registerTools(node, worker)).pipe(
-    Layer.provide(
-      McpServer.layerStdio({
-        name: "maia",
-        protocols: [McpProtocol.v2025_06_18],
-        version,
-      }),
+  Layer.unwrap(
+    (worker
+      ? Effect.map(sessionRole(node), workerToolDefinitions)
+      : Effect.succeed(coordinatorToolDefinitions())
+    ).pipe(
+      Effect.map((definitions) =>
+        Layer.effectDiscard(registerTools(node, definitions)).pipe(
+          Layer.provide(
+            McpServer.layerStdio({
+              name: "maia",
+              protocols: [McpProtocol.v2025_06_18],
+              version,
+            }),
+          ),
+        ),
+      ),
     ),
   );
 
