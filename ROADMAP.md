@@ -177,7 +177,7 @@ One short serialized window fixes that:
 | Containment and harnesses   | S13, S47a, S12c for Pi after S23; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23, S25, S31–S41; S47e, S47f, S47d; R11                                       | SH2, cutover |
 | Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                | SH2, cutover |
 | Observability and control   | T0–T3, S56, S15, S20, S70, S12r, S16; S59, R8a; S74; the rest of R8, T4–T7                                                                                                    | SH2, cutover |
-| Release and fleet           | RL0–RL3; RL2's handshake, RL4, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                                  | SH3, cutover |
+| Release and fleet           | RL0–RL3; RL2's handshake, RL4, RL8, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                             | SH3, cutover |
 | Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                         | Every lane   |
 | Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                            | Enterprise   |
 | Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                             | Phase 3, 5   |
@@ -221,7 +221,8 @@ Entry conditions hold and no owner decision is pending:
   containment (macOS after R2; its OpenShell sandbox with S47c)
   ([harnesses](#executor-harnesses-and-agent-workflow)).
 - **Secrets:** E2a (D-122).
-- **Release:** RL0–RL3 ([distribution](#distribution-channels-cicd-updates-and-compatibility)).
+- **Release:** RL0–RL3; RL8's security mark, daily scan and runbook
+  ([distribution](#distribution-channels-cicd-updates-and-compatibility)).
 - **Agent gates:** DX4's Dependabot alert triage before new feature slices
   (D-126), then DX1, DX3 and DX7 with PD0
   ([DX](#dx--agent-developer-experience-and-ci-gates)).
@@ -252,6 +253,10 @@ October 2026).
 | Extension manifest, first-party location and signing (D-114)                     | S73, S61b                           |
 | One egress mechanism for outbound calls (D-071 per connector)                    | S72, outbound webhooks              |
 | Executor approvals (S31, S33, S34); account pool decisions (S43); M0e            | Those slices                        |
+| Advisory feed host, signing key and its custody (own key or release signing)     | RL8 feed and verification           |
+| Default security auto-apply policy                                               | RL8 auto-update                     |
+| Revocation's reach: warn, refuse to start, or stop a running Node                | RL8 revocation                      |
+| Third-party release-age exclusions (D-016, D-065): keep or make exact            | DEP3                                |
 
 ### Self-hosting — SH0–SH3
 
@@ -398,8 +403,9 @@ Client projections and the personal agent, each after its CLI path:
 
 - **RL0–RL3** next, **RL4** after them, **RL5** after the owner's signing
   identities, **RL6** seamless updates after RL4 and S70, **RL7** Windows CLI
-  and SDK after RL3–RL4, Windows Desktop after DP2a and its design, self-managed
-  deployment recipes after S58 and RL4 ([Maia Cloud](#project4)); [release and
+  and SDK after RL3–RL4, Windows Desktop after DP2a and its design, **RL8**
+  security releases after RL4, self-managed deployment recipes after S58 and
+  RL4 ([Maia Cloud](#project4)); [release and
   dogfood gates](#release-and-dogfood-gates) apply to every release.
 
 **Later:** S21, S43, agent discovery and messaging between organizations (never
@@ -1900,6 +1906,16 @@ mechanical check, not a document.
   plugins as dev dependencies where their presets are used (root `turbo`; client
   `react`; site `nextjs`). Measured: a `nodejs`-only consumer 407 → 167
   packages, the root 377 → 176.
+- **DEP3 — dependency selection policy / Dependent on DEP1.** Node built-ins
+  and existing official capabilities come first. Acceptance: the allow-list
+  DEP1 checks records, per entry, an owner, a reason, a review date and the
+  decision entry that admitted it; a check fails on a direct dependency outside
+  it, on an expired review date (renew with a reason, or remove) and on a
+  release-age exclusion outside Maia's own scopes unless it names one exact
+  version, a reason and an expiry (the third-party entries wait for their
+  decision); M0's `health` suite gains `dependencies.closure` per published
+  package (direct plus transitive packages) with a ceiling at the measured
+  value that only shrinks.
 - **TQ0 — test baseline / In progress.** Measure line and branch coverage per
   package, inventory mocks of owned code, and list timing-sensitive tests.
   Acceptance: published numbers per package; every flaky test named with its
@@ -2706,6 +2722,7 @@ canary and nightly builds; stable and next stay blocked until the owner lifts
 | RL5   | Desktop: signed Tauri updater with one feed per channel, Node update from the app                                                                                                                                                                                                                                                                                          | Dependent on RL1 and the owner's signing identities and public release host |
 | RL6   | Seamless updates: `auto` no longer needs an idle Node; the update pauses work (S70), switches, verifies and resumes it, or rolls back and resumes; maintenance windows; pools one Node at a time from a canary; new harness versions after a person's approval. [Design](./docs/release.md#seamless-updates-planned)                                                       | Dependent on RL4 and S70; pools on MN4 and S66                              |
 | RL7   | Windows CLI and SDK, connecting to a Node on macOS, Linux or WSL2; Windows Desktop only after a remote-only bootstrap, transport, credential custody and a reviewed Windows confirmation dialog exist, failing closed until then as Linux does; no native Windows Node host in v1                                                                                          | CLI and SDK after RL3–RL4; Desktop after DP2a and that design               |
+| RL8   | Security releases: a `security` mark (severity, advisory ID), installable on every supported channel within hours; a signed advisory and revocation feed the Node and CLI verify, cache and enforce; receipted auto-update under owner policy, staged across a fleet; compromised-dependency runbook and daily scan. [Design](./docs/release.md#security-releases-planned) | CI half now; Node and CLI after RL4; fleet after MN1 and RL6                |
 
 ### Maia Cloud
 

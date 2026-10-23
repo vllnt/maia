@@ -175,7 +175,9 @@ RL3 moves them into this layout:
 - **A service runs an exact version.** The LaunchAgent or systemd unit names
   `versions/<v>/bin/maia node serve --profile <name>`, never `current`, so a CLI
   update never changes a running Node's version. Only `maia update` moves a
-  Node, through the steps under [Updates](#updates).
+  Node, through the steps under [Updates](#updates). With RL8 the unit starts
+  through the home's launcher, still pinned to `<v>`, so it can refuse a
+  revoked version ([security releases](#security-releases-planned)).
 - **Retention.** Keep `current`, every profile's active, previous and pending
   versions, and any version a live process runs; remove the rest after a
   successful update, under the install lock. A Node.js runtime goes when no kept
@@ -339,6 +341,69 @@ an unresolved effect is never handed off; a pool rollout never has two Nodes
 updating at once and stops at the first failure; clients within the skew
 policy keep working across the restart; a harness update without a person's
 approval never runs.
+
+## Security releases (planned)
+
+RL8. A fix for a vulnerability or a compromised dependency reaches every
+install within hours, on the channels that exist ([D-132](./decisions.md#d-132)).
+The Node owns update authority; protocol entries come first, then the SDK,
+Node and CLI.
+
+- **Mark.** The release plan marks a release `security` with a severity and an
+  advisory ID (the GitHub advisory of [`SECURITY.md`](../SECURITY.md)). It
+  publishes its tested bytes, skips the soak, the weekly limit and the 3-day
+  stable wait but never a gate, and is installable and announced on every
+  channel within 4 hours of the merge (`release.security.install.h`). Nightly
+  and canary now; next and stable once D-132 lifts, the fixed build promoted,
+  never rebuilt.
+- **Feed.** One signed document per channel: a sequence number, an expiry, each
+  fixed version with its package digests and each **revoked** version with its
+  advisory ID. The protocol owns the schema; the Node and the CLI share one
+  verifier.
+  - A bad signature rejects the whole feed (no update, no revocation). A feed
+    expires 72 hours after signing; CI re-signs it daily.
+  - The Node keeps the highest accepted sequence and every revocation it has
+    seen in its state, outside the cache; a restore or an older copy never
+    lowers them, and a lower sequence is rejected.
+  - Past its expiry the feed is `advisory_stale`: urgent in `node.status` and
+    every CLI command, every known revocation still enforced, and never the
+    source of an update target; whether work continues is the owner's policy.
+  - Policy makes a revoked version warn or refuse to start. Every start goes
+    through the home's launcher (`bin/maia`, outside `versions/`), which checks
+    the feed before it runs the exact version: RL3's service unit names the
+    launcher pinned to `<v>`, never the version's own binary. Stopping a
+    revoked Node that is already running comes from that launcher or the
+    Control Node through the OS supervisor, never from the revoked code; its
+    reach is an owner decision.
+  - Limit: this stops a vulnerable version, or a compromised one before it
+    runs. Code that already ran as the profile's OS user can change anything
+    that user owns, the launcher included; recovering from that is the
+    runbook's job, not the feed's.
+- **Update.** The Node refreshes the feed on start and hourly with jitter; the
+  CLI on any command when its copy is older.
+  - An organization or Workspace owner sets the security policy (`auto`,
+    `notify`, `off`) through preview, confirmation and receipt (D-124).
+  - `auto` runs the [Updates](#updates) apply steps (RL6's once shipped):
+    drain, switch, verify, roll back on failure, receipt. Otherwise the update
+    is urgent in `node.status` and every CLI command, whatever
+    `MAIA_NO_UPDATE_NOTIFIER` says.
+  - A Control Node updates its fleet by exact Node ID, never `all`: a canary
+    Node, then waves, stopping at the first failure; an S20 hold pauses it
+    (MN1, MN4, S66). `fleet.security.patched.h` measures feed publication to
+    the last enrolled Node on a fixed version.
+- **Compromised dependency.** A runbook as code under `scripts/release/` lists
+  the Maia versions whose SBOM holds an affected package version, pins or
+  replaces it, cuts a security release and drafts the revocation, which a
+  person confirms before the feed is signed; a dry run on a seeded fixture
+  names exactly the affected versions. A daily CI job checks the lockfile and
+  each shipped SBOM against a public vulnerability database (GitHub-native
+  features and `pnpm audit`, DX4) and opens the runbook on a new high or
+  critical finding; no new hosted service without the owner's approval.
+- **Install path.** CI, the installer (RL3) and `maia update` keep a frozen
+  lockfile, `--ignore-scripts`, integrity checks and the 7-day release age for
+  third-party packages; a check fails if any path drops one. Exclusions follow
+  D-016 and D-065 until the owner decides DEP3's stricter form: Maia's own
+  scopes, or one exact version with a reason and an expiry.
 
 ## Compatibility handshake
 
