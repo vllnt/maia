@@ -458,8 +458,10 @@ maia node restore verify <backup-path>
 - Restore verification is read-only. Restore needs a stopped Node, an empty
   target, exact confirmation, a compatible binary, all required keys and full
   integrity checks. It restores into a new directory, starts in
-  reconciliation-only mode, fences all prior assignments, reconciles external
-  effects and switches the endpoint only after the operator applies the plan.
+  reconciliation-only mode, fences all prior assignments, marks every enrolled
+  Execution Node `recovery-required` until a fresh enrollment, reconciles
+  external effects and switches the endpoint only after the operator applies the
+  plan.
   It never overwrites the source.
 
 | Failure                    | RPO            | RTO        |
@@ -478,8 +480,9 @@ backup and restore at every phase.
 Planned (MN0–MN5). Remote capacity is a reduced composition of the existing
 Maia Node executable, not a new daemon or a second Control Node; the
 [Node composition](./maia-node/architecture.md#execution-only-composition-target)
-owns what it runs. MN0 freezes an explicit, exclusive startup mode and its CLI
-help before implementation. Execution-only mode refuses to open the Control
+owns what it runs. MN0 defines no startup mode and no CLI help: the slice that
+adds the execution-only mode (MN1 or MN2) freezes its exclusive startup grammar
+and help with its own tests. Execution-only mode refuses to open the Control
 database or business handlers. Its OS service manager supervises only its own
 exact process group, never a matching name or an arbitrary PID.
 
@@ -504,21 +507,58 @@ execution/<control-node-id>/<execution-node-id>/
   private runtime directory.
 - The process connects outbound to the pinned Control Node over the existing
   HTTP operation and WebSocket observation contracts on qualified tailnet mTLS.
-  It exposes no inbound worker-control API. MN0 defines the
-  machine-authenticated assignment projection and exact reads,
-  acknowledgements, renewals and evidence operations on that transport.
-  Notifications are not launch authority; reconnect reconciles assignment,
+  It exposes no inbound worker-control API. MN0 freezes the assignment, lease
+  and evidence schemas, their bounds and the transport requirements; the
+  machine-authenticated reads, acknowledgements, renewals and evidence
+  operations arrive in their later slices (MN1 and MN2), each with its own
+  protocol entry and tests. Notifications are not launch authority; reconnect reconciles assignment,
   lease, worker incarnation and outstanding effects before any start.
 - MN0 also fixes spool count, byte and age limits, acknowledgement and
-  truncation rules, lease TTL and skew budget, and monotonic local disconnect
-  deadlines. Heartbeats use the five-second, four-miss placement policy.
+  truncation rules, lease TTL bounds and the clock error budget, and monotonic
+  local deadlines anchored to the request the Node sent, with Control enforcing
+  the same duration by its own monotonic deadline
+  ([bounds and semantics](./reference/contracts.md#machine-principal-lease-and-evidence-mn0)).
+  Heartbeats use the five-second, four-miss placement policy.
 - Lease loss forces a bounded local stop; a Control-side fence does not prove
   that an unreachable process stopped. Exhausted evidence storage stops new
   admission and triggers a bounded safe interruption or explicit uncertainty,
   never silent record loss. Local checkpoints cannot renew a lease or authorize
   a relaunch.
 - Process-tree cleanup, abrupt reboot, spool corruption or loss, and Control
-  restore must pass host-specific tests before qualification.
+  restore must pass host-specific tests before qualification. Restoring either
+  side is an administrator recovery that ends in a fresh enrollment
+  ([restore and rollback](./reference/contracts.md#restore-and-rollback)).
+
+### Host qualification matrix (MN0)
+
+Four questions about a host, answered separately. An answer to one never
+implies another, and none is stronger than its evidence. Every remote host is
+**Planned** until MN2 supplies the multi-host transport and L2 evidence
+([DF-03](./clients/portfolio-dogfood.md#df-03--local-environment-authority-and-containment),
+[DF-08](./clients/portfolio-dogfood.md#df-08--local-plus-two-remote-hosts)).
+
+1. **OS and architecture** (what Maia packages, per [release](./release.md)):
+   `darwin-arm64` and `linux-x64` are the platforms the release document
+   lists. `win32-x64` appears in D-019 and the native process-host build
+   scripts, but no release lists it, so it is unsupported until one does.
+2. **Containment tier** ([D-019](./decisions.md#d-019), source candidate):
+   `linux-x64` has a hard tier (cgroup v2, Landlock, seccomp; Linux 6.12+ and a
+   delegated cgroup v2 parent). `darwin-arm64` has cooperative tiers only, which
+   assume non-malicious software and are not OS containment. The tier bounds a
+   process tree, not what the user's account can read.
+3. **Managed read-only qualification** (`managed-read-only`, no process tools):
+   **no host is qualified.** D-019 does not qualify it: the tier says nothing
+   about environment-root enforcement, secret-read denial or evidence spooling.
+   A host qualifies after multi-host transport, DF-03 symlink, path-swap,
+   outside-root and secret-read denials, and the process-tree cleanup, abrupt
+   reboot, spool loss and Control restore tests above, on that host.
+4. **Coding qualification** (remote builds, tests, writes): **no host is
+   qualified**, and none can be until a named per-OS containment adapter passes
+   filesystem, process, network, resource, secret and escape tests with
+   clean-host evidence and its own decision entry
+   ([architecture](./maia-node/architecture.md#execution-profiles)). D-019's own
+   consequence applies: a hostile worker can still read the user's files, so it
+   is not enough alone.
 
 ## Identity, enrollment, and secrets
 

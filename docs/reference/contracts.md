@@ -59,7 +59,11 @@ for persisted data; the compatibility matrix and release notes.
   refuses the Session-authenticated `session.list`; and Session titles
   (`MAX_SESSION_TITLE_LENGTH`) with `session.rename`, `session.renamed` and
   `reference.resolve` (`MIN_REFERENCE_PREFIX_LENGTH`,
-  `MAX_REFERENCE_CANDIDATES`). An error that carries a key its reader does not
+  `MAX_REFERENCE_CANDIDATES`); and the `machine` kind of the `context.show`
+  principal with its `machine` block (`MachinePrincipal`,
+  `maia.invocation-context/v1` unchanged because no Node emits it before MN1
+  enrollment: an older reader refuses a machine projection, which no deployed
+  Node sends). An error that carries a key its reader does not
   know is rejected as invalid, and a bridge failure frame then keeps only the
   bridge's own code.
 - Mixed-version order: deploy a backward-readable Node; migrate durable
@@ -925,6 +929,244 @@ error | ack
   reported in the next batch and Node emits an authoritative gap.
 - Stdout is protocol-only. Stderr is a bounded crash and bootstrap fallback, not
   the live feed.
+
+## Machine principal, lease and evidence (MN0)
+
+Status: **Source candidate** schemas in `packages/protocol/src/machine-principal/`
+and `packages/protocol/src/machine-lease/`; every schema rejects unknown fields.
+No operation, transport or Node handler uses them yet: MN1 (enrollment) and MN2
+(placement) add those. They keep what a remote Execution Node may be told and
+may report apart from how that is transported.
+
+### Bounds
+
+A bound is **sourced** from the named document or **new policy**: a value MN0
+chooses and MN1/MN2 may change only with a decision and a matching fixture.
+
+| Bound                                   | Value                | Basis                                                                                      |
+| --------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------ |
+| Heartbeat interval                      | 5 s                  | Sourced: [swarm heartbeats](../maia-swarm/architecture.md), [operations](../operations.md) |
+| Heartbeat misses that stop placement    | 4                    | Sourced: same                                                                              |
+| Pairing challenge; rotation start       | 5 min; 50% of TTL    | Sourced: [operations](../operations.md#identity-enrollment-and-secrets); MN1 owns them     |
+| Lease grant TTL (minimum; maximum)      | 27 s; 30 s           | New policy; the minimum is the least that keeps the credited window below                  |
+| Clock error budget                      | 2 s                  | New policy; covers monotonic rate error and timer granularity, never wall-clock offset     |
+| Maximum request round trip              | 5 s                  | New policy (one heartbeat interval)                                                        |
+| Bounded stop after the local deadline   | 10 s                 | New policy (the graceful-interrupt window of the worker protocol)                          |
+| Spool records; bytes; oldest unacked    | 10,000; 64 MiB; 24 h | New policy                                                                                 |
+| Grants per principal; capabilities each | 16; 8                | New policy; the largest `context.show` projection stays under its 16 KiB cap               |
+| Capability code; identifier length      | 32; 122 characters   | New policy; 122 keeps `actor_<id>` within the 128-character identifier limit               |
+
+The credited window `minimum TTL - round trip - clock error budget` (27 - 5 - 2
+= 20 s) equals `heartbeat interval x misses` (20 s): every accepted grant leaves
+the Node a local lease of at least the span four missed heartbeats cover. The
+schema refuses a grant outside the minimum and maximum TTL, and a test pins the
+relation. Lease timestamps carry at most millisecond precision, the precision
+the TTL arithmetic compares. There is no reassignment bound: no constant lets a
+replacement launch.
+
+### Assignment identity
+
+`MachineAssignment` names the exact Control Node and registration incarnation,
+the Project, the Execution Environment (`environmentId`, which holds the
+existing `workspace_*` identity until the
+[naming migration](#workspace-and-execution-environment-naming)),
+`environmentRevision` and `environmentDigest`. The tuple `(controlNodeId,
+environmentId, environmentRevision)` names one immutable definition: a change
+makes a new revision, and a revision's digest never changes.
+`environmentDigest` is the `sha256:` digest of that revision's canonical
+definition, the provenance a Node checks. The Node starts the assignment only
+when the environment it prepared, or received through authorized, digest-checked
+artifact transfer, has exactly that digest; otherwise it refuses and reports.
+The definition format and its canonical encoding belong to MN2's preparation
+operation. MN0 fixes only that the digest names an immutable revision and is
+compared by equality.
+
+### Lease semantics
+
+1. A grant's duration is `expiresAt - issuedAt`, with
+   `minimum TTL <= duration <= maximum TTL`. A grant (`MachineLeaseGrant`) also
+   carries an increasing `renewalSequence`, the `revocationRevision`, a
+   cumulative spool `acknowledgedThrough` and the `requestId` of the Node
+   request it answers. The timestamps represent the duration; no party compares
+   them with a wall clock to decide expiry.
+2. The deadline is anchored to the request. A one-way timestamp cannot separate
+   clock offset from delay: a Node 10 s behind, hearing a grant 12 s late, sees
+   it as 2 s old and would end its lease 8 s after Control's. So the Node asks
+   for every grant, acquire and renew alike, with a `requestId` it has never used
+   before and never reuses. It takes a monotonic reading when it first sends the
+   request and another when the grant arrives. It refuses a grant that answers no
+   outstanding request, or took longer than the maximum round trip; a refusal
+   leaves the earlier deadline as it was. Control issues the grant after the Node
+   sent the request, so `send + duration` never falls after Control's expiry,
+   given item 4.
+3. The local deadline is `first-send reading + duration - clock error budget`. A
+   retry of an unanswered request keeps its `requestId` and its original
+   first-send reading, so a later retry never moves the anchor later: Control may
+   answer the retry with the grant it issued to the first send, and a deadline
+   anchored to the retry would outlive that grant. The Node refuses a grant whose
+   remaining lifetime (`deadline - receive reading`) is not positive; within the
+   round-trip bound the minimum TTL leaves at least 20 s.
+4. Control enforces durations with its own suspend-aware monotonic clock, never
+   by comparing a timestamp with its wall clock. For each assignment it keeps one
+   horizon: the latest `issue reading + duration` over the last grant a `running`
+   report confirmed (item 9) and every grant issued since, because the Node may
+   hold any of them. A later, shorter grant never lowers the horizon: a 30 s
+   grant issued at t=0 and a 27 s renewal issued at t=0.5 whose response is lost
+   leave the horizon at t=30, not t=27.5, while the Node may still run to t=28.
+   A confirming report drops the grants it replaced. If Control has no monotonic
+   source that counts across suspend, it issues no grant.
+   A discontinuity is a Control restart, a resume, or a wall and monotonic
+   disagreement beyond the clock error budget. At one, Control sets every
+   horizon to `now + maximum TTL`, which is late for any grant it issued before,
+   whatever its duration, and raises a placement barrier on every assignment. A
+   barrier clears only when an authenticated `running` report confirms a grant
+   issued after the discontinuity (item 9). A step in Control's wall clock
+   therefore never makes expiry earlier: a wall clock stepped 10 s forward would
+   expire the 30 s lease issued at t=1 at t=21 while the Node runs to t=28, and
+   the monotonic horizon stays at t=31 until the disagreement is detected, when
+   it moves later and blocks placement.
+5. The Node fails closed where it cannot establish those bounds. Its monotonic
+   source must keep counting while the host is suspended; with no such source, or
+   after a restart between send and receive, it refuses the grant and admits no
+   work.
+6. Suspend and resume. Wall-clock time serves the Node only as a tripwire: when
+   the wall clock and the monotonic clock disagree by more than the clock error
+   budget since the last accepted grant, or the host reports a resume, the Node
+   treats the lease as expired at once. It admits no new work and starts the
+   bounded stop of item 8. A later grant makes a lease valid again but never
+   cancels a stop already begun or revives a stopped worker.
+7. It applies a grant only when `(leaseEpoch, renewalSequence)` is greater than
+   the last applied pair for that assignment, and `revocationRevision` is not
+   below its own high-water mark. A replay, the same `requestId` and the same
+   pair delivered again, is acknowledged and changes nothing: it never
+   recomputes or extends a deadline. An equal pair under a different `requestId`,
+   or a lower pair, is refused. The report names the grant it applied by
+   `appliedRequestId` and `appliedRenewalSequence`. The schema parses each grant
+   alone, so this ordering is the Node's and Control's state to enforce.
+8. At the local deadline the supervisor admits no new work and starts a bounded
+   stop: `phase: "stopping"`, then `"stopped"` once process-tree cleanup is
+   confirmed, within the stop bound. Failing that it keeps reporting
+   `stopping`, and the assignment stays `uncertain`.
+9. Placement depends on lease validity as well as on heartbeats. The Control
+   Node places new work on a Node only while fewer than four consecutive
+   heartbeats are missed, Control's horizon (item 4) has not been reached, no
+   placement barrier stands, no revocation or fence applies, and the Node's last
+   authenticated report is `running` and confirms the newest grant issued for
+   that assignment. A report confirms a grant when its `appliedRequestId`,
+   `appliedRenewalSequence`, assignment and lease epoch equal that grant's.
+   Issuing a grant proves nothing about the Node: a lost response, or a report
+   that names an older request or sequence, leaves placement blocked until a
+   later report confirms the newest grant. A heartbeat shows the Node is
+   reachable, not that its lease holds. Neither missed heartbeats nor a
+   Control-side fence prove the process stopped.
+10. A replacement launches only after cleanup reconciliation (the Node reports
+    `stopped` for that assignment and epoch) or an explicit expiry reconciliation
+    that MN2 defines with an overlapping-execution test. Expiry alone never
+    authorizes a launch, because execution can continue after Control's expiry:
+    with the request sent at t=0, the grant issued at t=1 and a 30 s duration,
+    the Node's deadline is t=28 (2 s budget), Control's expiry is t=31, and the
+    bounded stop may run to t=38. A local checkpoint never renews a lease.
+
+Fixtures, all pending MN2 because they need a stateful Node and Control
+([manifest](../clients/portfolio-dogfood.md#mn0-l0-manifest-df-03-and-df-08)):
+`lease-delayed-delivery` (the 10 s behind, 12 s late example),
+`lease-unmatched-grant`, `lease-retry-anchor` (a retry keeps the first-send
+reading), `lease-replay` (no deadline change), `lease-renewal-order`,
+`lease-control-clock-step` (a 10 s step in Control's wall clock never makes
+expiry earlier: expiry defers and placement is blocked),
+`lease-shorter-renewal-lost` (a lost 27 s renewal after a 30 s grant leaves the
+horizon at the 30 s grant's; a discontinuity waits the full maximum TTL),
+`lease-grant-response-lost` (a fresh grant after a discontinuity whose response
+is lost, beside an old `running` report, keeps placement blocked),
+`lease-stale-report` (a `running` report naming an older request or sequence
+does not confirm the newest grant), `lease-suspend-resume` and
+`lease-placement-validity`.
+
+### Evidence and spool semantics
+
+- Each record has a per-source `sequence`, contiguous from 1, so a cumulative
+  acknowledgement (`acknowledgedThrough`) is unambiguous. It and the Node's
+  `truncatedThrough` obey `truncated <= acknowledged <= last`. A Node removes
+  only acknowledged records, and no age rule removes an unacknowledged one.
+- The Node holds exactly the records after `truncatedThrough`, so a status
+  reports `retainedRecords = lastSequence - truncatedThrough`. Records and bytes
+  are both zero or both positive, and `oldestUnacknowledgedAgeMs` is 0 once
+  `acknowledgedThrough = lastSequence`. A status that says otherwise reports
+  unacknowledged writes with no retained evidence and is invalid.
+- Reaching the record, byte or oldest-unacknowledged-age bound sets
+  `admission: "stopped"`: the supervisor admits no new work and either
+  interrupts safely within a bound or reports explicit uncertainty. A status
+  that reaches a bound while open, or exceeds the record or byte quota, is
+  invalid. No value represents a silently dropped record.
+
+### Identity generations
+
+| Generation                                              | Minted by, when                | Changes on                                                                                         | Detects                                         |
+| ------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Durable Control identity (`controlNodeId`)              | First-owner bootstrap          | Never; a restore keeps it. The stored `node_epoch` is the bootstrap process's, not the current one | A grant or certificate for another Control Node |
+| Process epoch (`instanceId`; Node's `processEpoch`)     | Each process start             | Every restart                                                                                      | Stale cursors, bearer and in-flight deliveries  |
+| Registration incarnation                                | Control Node at enrollment     | Re-enrollment, never rotation                                                                      | A wiped Node re-enrolled under the same Node ID |
+| Credential/revocation generation (`revocationRevision`) | Control Node, per registration | Rotation, grant change, revocation                                                                 | A stale certificate or grant                    |
+| Worker incarnation                                      | Execution Node, per start      | Every worker start                                                                                 | Late events from a previous worker              |
+| Lease epoch and renewal sequence                        | Control Node                   | Acquire, handoff, renewal                                                                          | A stale writer                                  |
+
+### Restore and rollback
+
+From one side, ordinary lag and a rollback look alike, and a restore of both
+sides looks like neither. The rule therefore never depends on detecting a
+restore.
+
+- **Stale credential (ordinary lag).** After a rotation, grant change or
+  revocation, a Node that was offline holds a lower `revocationRevision` than the
+  Control Node. That proves nothing about a restore. The Control Node compares
+  every presented certificate and grant with its current record and refuses a
+  stale one; the Node recovers by rotation or renewal, or by a fresh enrollment
+  after a revocation.
+- **Proven rollback.** Only a contradiction proves one: a Node reporting an
+  `observedRevocationRevision` above the Control Node's record (the Control Node
+  was restored), or a `lastSequence` below an acknowledgement the Control Node
+  already recorded (the Node lost evidence). Either marks the registration
+  `recovery-required`: no grant, renewal or machine credential is admitted for it
+  until administrator recovery ends in a fresh enrollment, with a new
+  registration incarnation and certificate.
+- **Restore is administrator recovery.** Restoring a Control Node or an
+  Execution Node from a backup is never transparent. The restore procedure
+  ([operations](../operations.md#backup-restore-and-disaster-recovery)), not
+  detection, marks every registration of a restored Control Node
+  `recovery-required` and makes a restored Execution Node discard its
+  enrollment, spool and high-water store; each ends in a fresh enrollment. That
+  holds when no contradiction exists: with both sides restored to the same point,
+  a certificate revoked after the backup would otherwise be valid again. Copying
+  state back outside that procedure is not detected and is outside the guarantee.
+- **No transparent recovery.** It would need a trusted recovery generation held
+  outside the restored state. None exists, so none is offered; MN1 may add one
+  only with E2a's secret store and a decision.
+
+Fixtures, all pending MN1 because they need enrollment and a restore procedure:
+`restore-ordinary-lag`, `restore-unilateral` (Control alone, and Node alone),
+`restore-matching` and `restore-revoked-credential`
+([manifest](../clients/portfolio-dogfood.md#mn0-l0-manifest-df-03-and-df-08)).
+
+### MN1 gap inventory
+
+What MN1 (enroll, inspect, rotate and revoke an exact Node) still needs. Nothing
+below is built, and no operation ID is reserved for it.
+
+| Need                        | Exists today                                                                                                                                                                                                                            | Missing before MN1 can ship                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operations                  | `context.show` (client, session and machine projection); `team-workspace.bootstrap.preview` and `.apply` (human-only, release-disabled); `node.remote.*` (SSH install of a remote Node, [D-080](../decisions.md#d-080), not enrollment) | Challenge, enroll, inspect, rotate and revoke for one exact Node, plus the machine reads, lease renewal, report and evidence operations. Each is incomplete until its protocol entry, SDK method, Node handler, receipt policy, contract tests and CLI projection agree.                                                                                             |
+| Managed administrator       | A first owner, a User, Device and client row, and a bearer that resolves to none of them ([specification](../team-workspaces-and-control-nodes.md#first-owner-bootstrap))                                                               | A verified administrator credential on a running Node. The bearer is transport authentication, and the inherited descriptor of [D-136](../decisions.md#d-136) exists only while the CLI starts the Node, so neither can confirm an enrollment. E2a's managed secret store comes first (ROADMAP), then the managed client credential and the bearer-to-owner mapping. |
+| Pairing and key binding     | The documented target: a one-use, five-minute challenge and a Node-generated key pair ([operations](../operations.md#identity-enrollment-and-secrets))                                                                                  | The challenge format and storage (digest only), proof of possession of the Node's key, the certificate authority and its key custody (E2a), and how tailnet identity evidence is checked and recorded, as evidence and never as authentication.                                                                                                                      |
+| Pre-credential admission    | A loopback listener that authenticates a bearer before it reads a body                                                                                                                                                                  | A tailnet listener that admits a joining Node with no credential yet: one route, bounded body and attempt counts, replay and expiry denial, no Funnel, and a decision on mTLS termination.                                                                                                                                                                           |
+| Certificate lifecycle       | Targets only: rotation from 50% of the TTL, immediate revocation that fences assignments and streams                                                                                                                                    | The certificate TTL, the per-request revocation check against `revocationRevision`, and the order in which a revocation fences leases, streams and the spool.                                                                                                                                                                                                        |
+| Restore                     | The fail-closed restore rule above                                                                                                                                                                                                      | The `recovery-required` registration state and the administrator recovery that ends in a fresh enrollment, the restore procedure that marks every registration, and the durable high-water store on the Execution Node that yields the contradiction signals.                                                                                                        |
+| Machine transport admission | A `machine` projection that no transport mints                                                                                                                                                                                          | The machine operation set and its allow-list, so `allowedActions` stops being empty, and the transport that resolves a certificate to a principal.                                                                                                                                                                                                                   |
+
+Owner decisions still open: the operation grammar (`execution-node.*` with
+preview, confirmation and receipt, or a CLI-drafted plan); how the administrator
+credential reaches a running Node, or whether a maintenance-window enrollment
+that restarts the Node with a fresh inherited descriptor is acceptable meanwhile;
+the certificate TTL; and the new-policy values in the table above.
 
 ## Artifact and data lifecycle
 

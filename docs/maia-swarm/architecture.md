@@ -705,7 +705,7 @@ and send bounded authenticated observations. Team invitations, voice and
 multi-Control UI are not capacity prerequisites.
 
 - **Registration.** `NodeRegistrationV1` carries Node and device identity,
-  certificate fingerprint, registration epoch, OS and architecture, worker and
+  certificate fingerprint, registration incarnation, OS and architecture, worker and
   protocol versions, a possibly empty inventory of prepared environments with
   exact `workspace_*` identity evidence, execution-profile digests, CPU and
   memory capacity, load, heartbeat sequence and expiry. A Node with no

@@ -14,6 +14,7 @@ import {
   coordinatorToolDefinitions,
   createLocalNodeClient,
   type LocalNodeClient,
+  type MachinePrincipal,
   MAIA_PROTOCOL_VERSION,
   MaiaClientError,
   type ReceiptListCursor,
@@ -2062,6 +2063,53 @@ void test("rejects a current-context projection that infers a Session principal"
     client.showCurrentContext(
       {},
       { messageId: "request_context_show_invalid" },
+    ),
+    isClientError("invalid_response"),
+  );
+});
+
+const contextClientFor = (result: unknown) =>
+  createLocalNodeClient({
+    request(envelope) {
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_context_show_machine",
+        payload: { ok: true, result },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+
+void test("DF-08 L0 decodes a machine current-context projection and refuses one that borrows user authority", async () => {
+  const machine: MachinePrincipal = {
+    audience: "node_control",
+    certificateFingerprint: `sha256:${"b".repeat(64)}`,
+    grants: [{ capabilities: ["assignment.read"], projectId: "project_01" }],
+    registrationIncarnation: "registration_01",
+    revocationRevision: "3",
+  };
+  const projection = {
+    actorId: "actor_node_remote",
+    allowedActions: [],
+    attachmentUsed: false,
+    contextRevision: "1",
+    machine,
+    method: "context.show",
+    principal: { id: "node_remote", kind: "machine" },
+    schemaVersion: "maia.invocation-context/v1",
+  } as const;
+  assert.deepEqual(
+    await contextClientFor(projection).showCurrentContext(
+      {},
+      { messageId: "request_context_show_machine" },
+    ),
+    projection,
+  );
+  await assert.rejects(
+    contextClientFor({ ...projection, role: "worker" }).showCurrentContext(
+      {},
+      { messageId: "request_context_show_machine_role" },
     ),
     isClientError("invalid_response"),
   );

@@ -488,6 +488,7 @@ export type {
   LocalNodeRequestMethod,
   LocalNodeShutdownResult,
   LocalNodeStatusResult,
+  MachinePrincipal,
   MonitorBootstrapCreateResult,
   NodeApiObservationFrame,
   OrchestrationAggregate,

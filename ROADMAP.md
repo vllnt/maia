@@ -2430,8 +2430,8 @@ flowchart TD
   authorized Projects. Paths and source files are not implicitly replicated.
   Prepare exact checkouts/directories and digest-verified authorized artifacts.
 - Use five-second heartbeats/four-miss placement stop as the existing target.
-  MN0 freezes lease TTL, skew bounds, local monotonic expiry enforcement, spool
-  quotas and recovery evidence. A lost heartbeat stops placement, not proves
+  MN0 freezes lease TTL bounds, the clock error budget, local monotonic expiry
+  anchored to the request, spool quotas and recovery evidence. A lost heartbeat stops placement, not proves
   cancellation. Revocation fences writes; unreachable external effects remain
   uncertain. Reconcile lost acknowledgements before replaying starts.
 - Handoff is plan → drain → fence → prepare → assign → reconcile, not live process
@@ -2448,14 +2448,24 @@ flowchart TD
   Record separate read-only-pool and coding-pool verdicts; the former never passes
   the latter's user journey.
 
-| Stage   | Required deliverable                                                                                                                                                   | Entry / exit                                                                                     |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| **MN0** | Registry/SDK machine principal, runtime/channel/storage contract, administrator bootstrap dependency, operation gap inventory, schema/bounds and supported host matrix | No runtime launch; contract and denial tests; DF-03/08 fixtures                                  |
-| **MN1** | Enroll, inspect, rotate, revoke exact Node                                                                                                                             | MN0 + qualified identity/transport/secrets; replay/expiry/foreign-domain denial                  |
-| **MN2** | Prepare an exact environment and place one read-only worker                                                                                                            | MN1 + qualified profile; resource reservation and idempotent launch; no implicit write authority |
-| **MN3** | Observe, steer/cancel, transfer artifacts and reconcile receipts                                                                                                       | MN2; cursors, stale fences, lost acknowledgements and slow-observer tests                        |
-| **MN4** | Two-server pool plus local capacity; drain/handoff/recovery                                                                                                            | MN3; capacity races, partition/reboot, unknown effects and nonduplication; DF-08/10              |
-| **MN5** | Project/client/voice projections of actual placement and readiness                                                                                                     | MN3/R1 and relevant R7/R9 portions; manual parity, no inferred health                            |
+| Stage   | Required deliverable                                                                                                                                                                              | Entry / exit                                                                                     |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| **MN0** | Registry/SDK machine principal, runtime/channel/storage contract (startup grammar: MN1/MN2), administrator bootstrap dependency, operation gap inventory, schema/bounds and supported host matrix | No runtime launch; contract and denial tests; DF-03/08 fixtures                                  |
+| **MN1** | Enroll, inspect, rotate, revoke exact Node                                                                                                                                                        | MN0 + qualified identity/transport/secrets; replay/expiry/foreign-domain denial                  |
+| **MN2** | Prepare an exact environment and place one read-only worker                                                                                                                                       | MN1 + qualified profile; resource reservation and idempotent launch; no implicit write authority |
+| **MN3** | Observe, steer/cancel, transfer artifacts and reconcile receipts                                                                                                                                  | MN2; cursors, stale fences, lost acknowledgements and slow-observer tests                        |
+| **MN4** | Two-server pool plus local capacity; drain/handoff/recovery                                                                                                                                       | MN3; capacity races, partition/reboot, unknown effects and nonduplication; DF-08/10              |
+| **MN5** | Project/client/voice projections of actual placement and readiness                                                                                                                                | MN3/R1 and relevant R7/R9 portions; manual parity, no inferred health                            |
+
+MN0 status: **Source candidate**. The machine principal, assignment, lease and
+evidence schemas, the bounds, the
+[MN1 gap inventory](./docs/reference/contracts.md#machine-principal-lease-and-evidence-mn0),
+the [host matrix](./docs/operations.md#host-qualification-matrix-mn0) and the
+[DF-03/08 L0 manifest](./docs/clients/portfolio-dogfood.md#mn0-l0-manifest-df-03-and-df-08)
+are in the repository. No transport mints a machine principal and nothing
+launches a worker; MN1 waits for E2a and a managed administrator credential.
+MN0 defines no execution-only startup mode or CLI help: that grammar moves to
+the slice that adds the mode (MN1 or MN2), which freezes it with its own tests.
 
 Detailed owners: [Node composition](./docs/maia-node/architecture.md#execution-only-composition-target),
 [process and spool](./docs/operations.md#execution-only-process-target),

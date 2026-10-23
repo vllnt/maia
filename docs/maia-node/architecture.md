@@ -81,8 +81,9 @@ no remote runtime or startup flag exists today.
   disconnected execution; rejecting stale events alone is not containment.
 - Local spool and checkpoint state is bounded recovery evidence, not a second
   ledger.
-- MN0 freezes startup flags, wire schemas, TTL and skew bounds, and storage
-  limits with protocol, SDK and CLI tests before MN1.
+- MN0 freezes wire schemas, TTL bounds, the clock error budget and storage
+  limits with protocol and SDK tests before MN1. The startup flags move to the
+  slice that adds the execution-only mode (MN1 or MN2).
 
 The [process layout](../operations.md#execution-only-process-target) owns its
 lifecycle and security boundaries.
@@ -146,16 +147,21 @@ separate, and none inherits another's rights:
 
 - **Human client**: a person on an authenticated device and client Session.
   Only humans answer questions and issue confirmations.
-- **Machine** (MN0): an enrolled Execution Node. Before remote enrollment, MN0
-  makes the protocol-owned context an explicit client/machine union. The
-  machine branch binds the Control Node audience, Execution Node/device
-  identity, certificate fingerprint, registration epoch, exact
-  Project/capability grants and revocation revision, all resolved server-side,
-  never trusted from request claims. It accepts only machine operations for its
-  exact assigned scope; it cannot gain user or operator rights, issue human
-  confirmation or call arbitrary product operations. A machine device record is
-  not User Device membership, and certificate authentication is not the user's
-  Keychain credential lifecycle.
+- **Machine** (MN0, **Source candidate**): an enrolled Execution Node. The
+  protocol-owned `context.show` projection has three exact kinds, `client`,
+  `session` and `machine`, each with its own filter that forbids the others'
+  fields. The `machine` kind binds the Control Node audience, Execution Node
+  identity (the principal ID), certificate fingerprint, registration
+  incarnation, exact Project/capability grants (at most 16 Projects with 8
+  capabilities each, never a wildcard or `all`) and revocation revision, all
+  resolved server-side, never trusted from request claims. No transport mints
+  it yet: the loopback listener refuses `x-maia-principal: machine` and
+  `Authorization: Maia-Machine`, and a machine credential is mTLS (MN1). Its
+  `allowedActions` stay empty until a machine operation exists. It accepts only
+  machine operations for its exact assigned scope; it cannot gain user or
+  operator rights, issue human confirmation or call arbitrary product
+  operations. A machine device record is not User Device membership, and
+  certificate authentication is not the user's Keychain credential lifecycle.
 - **Session** (S18): a worker or coordinator Session acting through its
   Session-bound credential ([decision](../decisions.md#d-031));
   coordinators also follow [owner isolation](#coordinator-owner-isolation).
@@ -184,7 +190,7 @@ and rotation are in [operations](../operations.md#identity-enrollment-and-secret
 5. A Node restart replaces the credential and invalidates prior requests and
    signed observation cursors.
 6. Without more evidence the caller is the fixed local `client` principal
-   (`actor_local_user`). A process Node launches for a Session can instead
+   (`actor_local_user`, a legacy transport actor: [D-138](../decisions.md#d-138)). A process Node launches for a Session can instead
    carry an Invocation attachment: a 32-byte credential read from an inherited
    pipe and sent as the `x-maia-invocation-credential` header. Node resolves
    it to a `session` principal bound to one Session and Workspace, a list of
@@ -548,8 +554,11 @@ scope and lease expiry. Missing connectivity does not prove cleanup or undo
 external effects.
 
 MN0 extends this schema with the exact Control Node/registration incarnation,
-environment/provenance and capability revisions, worker incarnation, and
-delivery/reconciliation identifiers. Existing local assignment rows bind to
+Project, Execution Environment with its revision and content digest, capability
+revision, worker incarnation, and
+request/reconciliation identifiers (`MachineAssignment`, with revisions as
+decimal strings;
+[bounds, lease, spool and identity generations](../reference/contracts.md#machine-principal-lease-and-evidence-mn0)). Existing local assignment rows bind to
 local Control Node capacity and are not reinterpreted as enrolled remote
 Nodes; additive migrations preserve Session IDs, attempts, events and receipts.
 Remote start, steer and cancel use the same ownership and idempotency rules;

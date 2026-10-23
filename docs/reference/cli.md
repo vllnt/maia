@@ -50,7 +50,8 @@ no current command changes meaning before then.
    two-phase: `--dry-run` previews (with `--input-stdin` where the request is
    JSON on stdin), and `--confirm-stdin` confirms the preview piped back.
 5. Identity comes from the authenticated transport; no flag sets the actor
-   (`receipt list --actor` only filters).
+   (`receipt list --actor` only filters, by exact stored actor ID,
+   [D-138](../decisions.md#d-138)).
 6. Output never contains credentials, prompt bodies, hidden reasoning, raw
    audio or raw provider payloads. A JSON preview carries its confirmation proof
    for the person who confirms; human text and every other result omit it.
@@ -1091,7 +1092,7 @@ The owner document holds the design; this table is the index.
 | R8      | `routine` (below)                                                                                                                                                                     | [Routine model](../maia-swarm/architecture.md#routine-model)                                                           |
 | R10a    | evaluation operations; names are frozen with protocol, SDK, CLI and agent parity                                                                                                      | [Shared semantic evaluation](../maia-node/architecture.md#shared-semantic-evaluation)                                  |
 | R11     | Agent launch flags, interactive commands and model tools                                                                                                                              | [Maia Agent surface reference](#maia-agent-surface-reference)                                                          |
-| MN0–MN5 | Execution Node enrollment, drain and handoff (below); MN0 freezes the startup mode, operation IDs, grammar, bounds, and confirmation and receipt fixtures before commands are exposed | [ROADMAP MN0–MN5](../../ROADMAP.md#multi-server-worker-execution-within-one-control-domain)                            |
+| MN0–MN5 | Execution Node enrollment, drain and handoff (below); MN0 freezes the bounds and the wire schemas; each later slice freezes its own startup mode, operation IDs, grammar and fixtures | [ROADMAP MN0–MN5](../../ROADMAP.md#multi-server-worker-execution-within-one-control-domain)                            |
 | T2      | `telemetry status\|query\|level\|purge`; export in T7                                                                                                                                 | [Local telemetry](../maia-node/telemetry.md) ([decision](../decisions.md#d-045))                                       |
 | RL2     | `node.hello` handshake before any other operation                                                                                                                                     | [Compatibility handshake](../release.md#compatibility-handshake) ([decision](../decisions.md#d-044))                   |
 | RL3     | `remote install <host>`                                                                                                                                                               | [Install](../release.md#install)                                                                                       |

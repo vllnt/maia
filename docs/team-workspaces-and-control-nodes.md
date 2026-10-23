@@ -145,7 +145,8 @@ Resolving that bearer to the fixed bootstrap User, Device and client is
 **Planned**; this slice does not build it. The rows exist, but no request
 resolves to them yet, and the later managed-credential slice must provide the
 mapping before any request acts as the owner and before remote or
-additional-device access exists.
+additional-device access exists. Until then the bearer's actor is the legacy
+`actor_local_user` ([D-138](./decisions.md#d-138)).
 
 ### Operations
 

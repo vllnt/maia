@@ -4,6 +4,7 @@ import {
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { machinePrincipalEffectSchema } from "../machine-principal/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
 
 import {
@@ -50,11 +51,13 @@ const invocationContextShowResultStructEffectSchema = Schema.Struct({
   deviceId: Schema.optional(protocolIdentifierEffectSchema),
   expiresAt: Schema.optional(recordedAtEffectSchema),
   issuedAt: Schema.optional(recordedAtEffectSchema),
+  /** The server-resolved grants of an enrolled Execution Node, present on a `machine` principal alone. */
+  machine: Schema.optional(machinePrincipalEffectSchema),
   method: Schema.Literal("context.show"),
   nodeId: Schema.optional(protocolIdentifierEffectSchema),
   principal: Schema.Struct({
     id: protocolIdentifierEffectSchema,
-    kind: Schema.Literals(["client", "session"]),
+    kind: Schema.Literals(["client", "session", "machine"]),
   }),
   related: Schema.optional(relatedIdsEffectSchema),
   /** The role of a Session credential; an Invocation attachment has none. */
@@ -116,6 +119,23 @@ const sessionProjectionIsExact = (
     value.related.runId === undefined &&
     value.related.taskId === undefined);
 
+const machineProjectionIsExact = (
+  value: InvocationContextShowResultValue,
+): boolean =>
+  value.principal.kind === "machine"
+    ? value.machine !== undefined &&
+      value.actorId === `actor_${value.principal.id}` &&
+      !value.attachmentUsed &&
+      value.allowedActions.length === 0 &&
+      value.credential === undefined &&
+      value.role === undefined &&
+      value.deviceId === undefined &&
+      value.expiresAt === undefined &&
+      value.issuedAt === undefined &&
+      value.nodeId === undefined &&
+      value.related === undefined
+    : value.machine === undefined;
+
 export const invocationContextShowParametersEffectSchema =
   emptyParametersEffectSchema;
 
@@ -131,6 +151,10 @@ export const invocationContextShowResultEffectSchema =
     Schema.makeFilter(sessionProjectionIsExact, {
       expected:
         "a Session Invocation-context projection, by attachment or by its own credential with its role and actor, with Session/Workspace related IDs",
+    }),
+    Schema.makeFilter(machineProjectionIsExact, {
+      expected:
+        "a machine Invocation-context projection by its Execution Node identity and grants alone, with no user, Session or attachment fields",
     }),
     Schema.makeFilter(encodedProjectionIsBounded, {
       expected:

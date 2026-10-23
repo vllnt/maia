@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  MAX_MACHINE_CAPABILITY_CODE_LENGTH,
+  MAX_MACHINE_GRANT_CAPABILITIES,
+  MAX_MACHINE_GRANTS,
+  MAX_MACHINE_IDENTIFIER_LENGTH,
+} from "../machine-principal/index.js";
+
+import {
   INVOCATION_CONTEXT_ALLOWED_ACTION_SHOW,
   INVOCATION_CONTEXT_CLIENT_PRINCIPAL_ID,
   INVOCATION_CONTEXT_SCHEMA_VERSION,
@@ -162,6 +169,140 @@ describe("invocation-context Session projection", () => {
         ...sessionProjection,
         credential: "secret",
       }).success,
+    ).toBe(false);
+  });
+});
+
+const machineBlock = {
+  audience: "node_control",
+  certificateFingerprint: `sha256:${"b".repeat(64)}`,
+  grants: [{ capabilities: ["assignment.read"], projectId: "project_01" }],
+  registrationIncarnation: "registration_01",
+  revocationRevision: "3",
+};
+
+const machineProjection = {
+  actorId: "actor_node_remote",
+  allowedActions: [],
+  attachmentUsed: false,
+  contextRevision: "1",
+  machine: machineBlock,
+  method: "context.show",
+  principal: { id: "node_remote", kind: "machine" },
+  schemaVersion: INVOCATION_CONTEXT_SCHEMA_VERSION,
+} as const;
+
+const parses = (value: unknown): boolean =>
+  invocationContextShowResultSchema.safeParse(value).success;
+
+const fill = (length: number, prefix: string): string =>
+  `${prefix}${"a".repeat(length - prefix.length)}`;
+
+describe("DF-08 L0 invocation-context machine projection", () => {
+  it("accepts a machine projection and keeps its fixture exact", () => {
+    expect(invocationContextShowResultSchema.parse(machineProjection)).toEqual(
+      machineProjection,
+    );
+  });
+
+  it("fits the 16 KiB cap at the largest grants, capabilities and identifiers", () => {
+    const id = fill(MAX_MACHINE_IDENTIFIER_LENGTH, "node_");
+    const grants = Array.from({ length: MAX_MACHINE_GRANTS }, (_, index) => ({
+      capabilities: Array.from(
+        { length: MAX_MACHINE_GRANT_CAPABILITIES },
+        (_capability, position) =>
+          fill(MAX_MACHINE_CAPABILITY_CODE_LENGTH - 2, "c") +
+          String(position).padStart(2, "0"),
+      ),
+      projectId: fill(
+        MAX_MACHINE_IDENTIFIER_LENGTH,
+        `project_${String(index)}_`,
+      ),
+    }));
+    const largest = {
+      ...machineProjection,
+      actorId: `actor_${id}`,
+      contextRevision: "9223372036854775807",
+      machine: {
+        ...machineBlock,
+        audience: fill(MAX_MACHINE_IDENTIFIER_LENGTH, "control_"),
+        grants,
+        registrationIncarnation: fill(128, "registration_"),
+        revocationRevision: "9223372036854775807",
+      },
+      principal: { id, kind: "machine" },
+    };
+    expect(`actor_${id}`.length).toBeLessThanOrEqual(128);
+    expect(largest.contextRevision).toHaveLength(19);
+    expect(parses(largest)).toBe(true);
+    expect(JSON.stringify(largest).length).toBeLessThan(
+      MAX_INVOCATION_CONTEXT_PROJECTION_BYTES,
+    );
+  });
+
+  it("derives an actor ID that fits, and rejects an identity one character too long", () => {
+    const tooLong = fill(MAX_MACHINE_IDENTIFIER_LENGTH + 1, "node_");
+    expect(
+      parses({
+        ...machineProjection,
+        actorId: `actor_${tooLong}`,
+        principal: { id: tooLong, kind: "machine" },
+      }),
+    ).toBe(false);
+    expect(parses({ ...machineProjection, actorId: "actor_local_user" })).toBe(
+      false,
+    );
+    expect(parses({ ...machineProjection, actorId: "actor_node_other" })).toBe(
+      false,
+    );
+  });
+
+  it("requires the machine block exactly for the machine kind", () => {
+    const { machine: _machine, ...without } = machineProjection;
+    expect(parses(without)).toBe(false);
+    expect(parses({ ...clientProjection, machine: machineBlock })).toBe(false);
+    expect(parses({ ...sessionProjection, machine: machineBlock })).toBe(false);
+  });
+
+  it("forbids user, Session and attachment fields on a machine", () => {
+    const forbidden: Record<string, unknown> = {
+      allowedActions: [INVOCATION_CONTEXT_ALLOWED_ACTION_SHOW],
+      attachmentUsed: true,
+      credential: "session",
+      deviceId: "device_01",
+      expiresAt: "2026-08-20T00:15:00.000Z",
+      issuedAt: "2026-08-20T00:00:00.000Z",
+      nodeId: "node_01",
+      related: { sessionId: "session_01", workspaceId: "workspace_01" },
+      role: "worker",
+    };
+    Object.entries(forbidden).forEach(([field, value]) => {
+      expect(parses({ ...machineProjection, [field]: value })).toBe(false);
+    });
+  });
+
+  it("never lets a machine claim the client or session principal", () => {
+    expect(
+      parses({
+        ...machineProjection,
+        actorId: "actor_local_user",
+        principal: {
+          id: INVOCATION_CONTEXT_CLIENT_PRINCIPAL_ID,
+          kind: "machine",
+        },
+      }),
+    ).toBe(false);
+    expect(
+      parses({
+        ...clientProjection,
+        principal: { id: "node_remote", kind: "machine" },
+      }),
+    ).toBe(false);
+    expect(
+      parses({
+        ...sessionProjection,
+        principal: { id: "session_01", kind: "machine" },
+      }),
     ).toBe(false);
   });
 });

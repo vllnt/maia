@@ -50,14 +50,16 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * the version rules the publish scripts load as source) adds three files to the
  * package entry (150). The team Workspace scope (entry, contract, policy and
  * descriptor) adds four more to the package entry and the feature registry
- * (154 and 91).
+ * (154 and 91). The machine principal scope (entry, contract and policy) adds
+ * three files to the package entry (157), and the machine lease scope (entry,
+ * contract and policy) three more (160).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 154,
+      ["."]: 160,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./feature-registry"]: 91,

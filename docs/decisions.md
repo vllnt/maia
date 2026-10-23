@@ -3680,3 +3680,31 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [specification](./team-workspaces-and-control-nodes.md#first-owner-bootstrap),
   [CLI reference](./reference/cli.md#first-owner-bootstrap),
   [contracts](./reference/contracts.md#first-owner-bootstrap-operations).
+
+<a id="d-138"></a>
+
+## D-138 `actor_local_user` is a legacy local transport actor; administrator actions name the authenticated User, client and Device (2026-10-23) — status: accepted
+
+- **Decision:** `actor_local_user` remains the actor of a request authenticated
+  by the local profile bearer. It names a transport, never a person, and stays
+  unchanged in stored receipts, events, approvals and the SQLite CHECK
+  constraints that require it. A new administrator action (enrollment, grant,
+  rotation, revocation) is attributed to the authenticated User, client and
+  Device that took it and never to `actor_local_user`. `receipt list --actor` is
+  an exact filter on the stored actor ID: it does not follow a User to the
+  actors behind it.
+- **Why:** more than 40 non-test source files and several CHECK constraints
+  depend on the literal, so rewriting it would change recorded history, while
+  attribution can start at the first administrator action. The bearer proves
+  which OS account owns the profile, not which User acts
+  ([D-013](#d-013), [D-136](#d-136)).
+- **Rejected:** a global alias from `actor_local_user` to the bootstrap owner,
+  which would rewrite who acted in past receipts; resolving the bearer to the
+  owner before a managed credential exists.
+- **Consequences:** mapping the bearer to the bootstrap User stays **Planned**,
+  so no administrator action exists yet; MN1 needs the managed administrator
+  credential first. Receipts may carry the legacy actor or a User actor, and a
+  reader filters each exactly.
+- **Links:** [principals](./maia-node/architecture.md#principals),
+  [first-owner bootstrap](./team-workspaces-and-control-nodes.md#first-owner-bootstrap),
+  [CLI reference](./reference/cli.md).

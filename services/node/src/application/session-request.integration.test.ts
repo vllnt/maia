@@ -348,6 +348,67 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+const machineCredential = randomBytes(32).toString("base64url");
+const machineMark = ["x-maia-principal", "machine"] as const;
+const machineScheme = [
+  "authorization",
+  `Maia-Machine ${machineCredential}`,
+] as const;
+
+it.effect(
+  "DF-08 L0 never admits a machine principal over the loopback listener, by mark or by scheme",
+  () =>
+    Effect.gen(function* () {
+      const { origin, reached } = yield* serveCounting;
+      const failures = yield* Effect.forEach(
+        [
+          [bearer, machineMark],
+          [machineMark],
+          [machineScheme],
+          [machineScheme, machineMark],
+          [["authorization", `Bearer ${machineCredential}`], machineMark],
+        ] as const,
+        (headers) => postFor(origin, headers, contextShow),
+      );
+      expect(failures.map((failure) => failure.status)).toEqual([
+        401, 401, 401, 401, 401,
+      ]);
+      expect(reached).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "DF-08 L0 keeps the client principal when machine identity headers ride beside the bearer",
+  () =>
+    Effect.gen(function* () {
+      const { origin } = yield* serve;
+      const response = yield* Effect.promise(() =>
+        fetch(`${origin}/api/v1/operations`, {
+          body: JSON.stringify({
+            kind: "request",
+            messageId: "request_machine_headers",
+            payload: contextShow,
+            protocolVersion: "maia.protocol/v1alpha1",
+          }),
+          headers: new Headers([
+            ["content-type", "application/json"],
+            [...bearer],
+            ["x-forwarded-client-cert", `Hash=${"a".repeat(64)}`],
+            ["x-maia-node-id", "node_remote"],
+          ]),
+          method: "POST",
+        }).then((answer) => answer.json()),
+      );
+      const { payload } = localNodeResponseEnvelopeSchema.parse(response);
+      expect(payload.ok).toBe(true);
+      expect(payload.ok && payload.result).toMatchObject({
+        actorId: "actor_local_user",
+        principal: { id: "client_local", kind: "client" },
+      });
+      expect(payload.ok && "machine" in (payload.result as object)).toBe(false);
+    }).pipe(Effect.scoped),
+);
+
 /** Fixed IDs and timestamps on real migrated SQLite; without launching a worker. */
 const seedListedSessions = (
   fixture: Effect.Success<typeof sessionPrincipalFixture>,
