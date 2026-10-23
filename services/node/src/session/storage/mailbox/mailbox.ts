@@ -47,6 +47,7 @@ const mailboxRowSchema = Schema.Struct({
   contentBytes: Schema.BigInt,
   createdAt: Schema.String,
   deliveryCount: Schema.BigInt,
+  headSequence: Schema.BigInt,
   id: Schema.String,
   revision: Schema.BigInt,
   sessionId: Schema.String,
@@ -132,6 +133,12 @@ const deliverySelect = `SELECT d.delivery_id AS id, d.mailbox_id AS mailboxId,
  m.content_digest AS digest, m.created_at AS messageCreatedAt, m.workspace_id AS workspaceId
  FROM session_deliveries d JOIN session_messages m ON m.message_id = d.message_id`;
 
+const PENDING_DELIVERIES = `(SELECT count(*) FROM session_deliveries
+  WHERE mailbox_id = session_mailboxes.mailbox_id AND state = 'pending')`;
+const PENDING_BYTES = `(SELECT COALESCE(sum(m.content_bytes), 0)
+  FROM session_deliveries d JOIN session_messages m ON m.message_id = d.message_id
+  WHERE d.mailbox_id = session_mailboxes.mailbox_id AND d.state = 'pending')`;
+
 const readMailbox = (
   database: DatabaseSync,
   sessionId: string,
@@ -140,8 +147,8 @@ const readMailbox = (
   const row = statementWithBigInts(
     database,
     `SELECT mailbox_id AS id, session_id AS sessionId,
-     workspace_id AS workspaceId, delivery_count AS deliveryCount,
-     content_bytes AS contentBytes, revision,
+     workspace_id AS workspaceId, ${PENDING_DELIVERIES} AS deliveryCount,
+     ${PENDING_BYTES} AS contentBytes, head_sequence AS headSequence, revision,
      created_at AS createdAt, updated_at AS updatedAt
      FROM session_mailboxes WHERE session_id = ? AND workspace_id = ?`,
   ).get(sessionId, workspaceId);
@@ -371,7 +378,7 @@ const insertDeliveryRecord = (input: InsertMessageInput): void => {
       input.deliveryId,
       input.mailbox.id,
       input.messageId,
-      input.mailbox.deliveryCount + 1n,
+      input.mailbox.headSequence + 1n,
       input.recordedAt,
     );
 };
@@ -381,7 +388,6 @@ const insertMessage = (input: InsertMessageInput): void => {
 };
 
 const advanceMailbox = (input: {
-  readonly bytes: number;
   readonly database: DatabaseSync;
   readonly mailbox: MailboxRow;
   readonly recordedAt: string;
@@ -389,13 +395,12 @@ const advanceMailbox = (input: {
   const changed = input.database
     .prepare(
       `UPDATE session_mailboxes
-       SET delivery_count = delivery_count + 1, content_bytes = content_bytes + ?,
+       SET delivery_count = ${PENDING_DELIVERIES}, content_bytes = ${PENDING_BYTES},
          head_sequence = ?, revision = revision + 1, updated_at = ?
        WHERE mailbox_id = ? AND revision = ?`,
     )
     .run(
-      input.bytes,
-      input.mailbox.deliveryCount + 1n,
+      input.mailbox.headSequence + 1n,
       input.recordedAt,
       input.mailbox.id,
       input.mailbox.revision,
@@ -747,7 +752,8 @@ const advanceAcknowledgedMailbox = (input: AcknowledgeMutationInput): void => {
   const changed = input.database
     .prepare(
       `UPDATE session_mailboxes
-       SET revision = revision + 1, updated_at = ?
+       SET delivery_count = ${PENDING_DELIVERIES}, content_bytes = ${PENDING_BYTES},
+         revision = revision + 1, updated_at = ?
        WHERE mailbox_id = ? AND revision = ?`,
     )
     .run(input.recordedAt, input.mailbox.id, input.mailbox.revision).changes;

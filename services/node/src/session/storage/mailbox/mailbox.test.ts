@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { MAX_SESSION_MAILBOX_DELIVERIES } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -95,6 +96,54 @@ const send = (
     at,
   );
 };
+
+const recipient = {
+  sessionId: "session_recipient",
+  workspaceId: "workspace_mailbox",
+};
+const minutesAfter = (minutes: number): string =>
+  new Date(Date.parse(recordedAt) + minutes * 60_000).toISOString();
+const overflow = { at: minutesAfter(300), body: "x" };
+
+const fillMailbox = (database: DatabaseSync, count: number, body: string) =>
+  Array.from({ length: count }, (_, index) =>
+    send(database, `command_fill_${String(index)}`, {
+      at: minutesAfter(index),
+      body,
+    }),
+  );
+
+const checkRecipient = (database: DatabaseSync, limit = 16) =>
+  checkSessionInbox(
+    database,
+    { parameters: { limit }, ...recipient },
+    recordedAt,
+  );
+
+const acknowledge = (
+  database: DatabaseSync,
+  deliveryId: string,
+  commandId: string,
+) => {
+  const parameters = {
+    commandId,
+    deliveryId,
+    expectedMailboxRevision: checkRecipient(database, 1).mailbox.revision,
+  };
+  return acknowledgeSessionDelivery(
+    database,
+    {
+      actorId,
+      parameters,
+      requestDigest: sessionInboxAckRequestDigest({ parameters, ...recipient }),
+      ...recipient,
+    },
+    recordedAt,
+  );
+};
+
+const messageCount = (database: DatabaseSync) =>
+  database.prepare("SELECT count(*) AS count FROM session_messages").get();
 
 describe("Session mailbox storage", () => {
   it("persists FIFO messages and replays exact send and acknowledgement", () => {
@@ -348,27 +397,93 @@ describe("Session mailbox storage", () => {
     database.close();
   });
 
-  it("rejects retained-record and byte quota saturation without partial writes", () => {
+  it("refuses a message past the unread delivery quota and writes nothing", () => {
+    const database = makeDatabase();
+    fillMailbox(database, MAX_SESSION_MAILBOX_DELIVERIES, "x");
+    expect(() => send(database, "command_over_count", overflow)).toThrow(
+      expect.objectContaining({ code: "mailbox_saturated" }),
+    );
+    expect(messageCount(database)).toEqual({ count: 256 });
+    database.close();
+  });
+
+  it("frees a delivery's quota when it is acknowledged and keeps the record", () => {
+    const database = makeDatabase();
+    const [first] = fillMailbox(database, MAX_SESSION_MAILBOX_DELIVERIES, "x");
+    acknowledge(database, first?.deliveryId ?? "", "command_free_count");
+    expect(send(database, "command_after_ack", overflow)).toMatchObject({
+      sequence: "257",
+    });
+    expect(() => send(database, "command_over_again", overflow)).toThrow(
+      expect.objectContaining({ code: "mailbox_saturated" }),
+    );
+    const inbox = checkRecipient(database);
+    expect(inbox.mailbox).toMatchObject({
+      contentBytes: "2048",
+      deliveryCount: "256",
+    });
+    expect(
+      inbox.deliveries.map(({ sequence }) => sequence).slice(0, 2),
+    ).toEqual(["2", "3"]);
+    expect(messageCount(database)).toEqual({ count: 257 });
+    database.close();
+  });
+
+  it("accepts more send and acknowledge cycles than the quota holds", () => {
+    const database = makeDatabase();
+    const cycles = MAX_SESSION_MAILBOX_DELIVERIES + 1;
+    Array.from({ length: cycles }, (_, index) => {
+      const sent = send(database, `command_cycle_${String(index)}`, {
+        at: minutesAfter(index),
+        body: "x",
+      });
+      return acknowledge(
+        database,
+        sent.deliveryId,
+        `command_ack_${String(index)}`,
+      );
+    });
+    expect(messageCount(database)).toEqual({ count: cycles });
+    expect(checkRecipient(database).mailbox).toMatchObject({
+      contentBytes: "0",
+      deliveryCount: "0",
+    });
+    database.close();
+  });
+
+  it("frees a delivery's bytes when it is acknowledged", () => {
+    const database = makeDatabase();
+    const sent = fillMailbox(database, 255, "b".repeat(4096));
+    expect(() =>
+      send(database, "command_over_bytes", {
+        ...overflow,
+        body: "b".repeat(4096),
+      }),
+    ).toThrow(expect.objectContaining({ code: "mailbox_saturated" }));
+    acknowledge(database, sent[0]?.deliveryId ?? "", "command_free_bytes");
+    expect(
+      send(database, "command_after_bytes", {
+        ...overflow,
+        body: "b".repeat(4096),
+      }),
+    ).toMatchObject({ sequence: "256" });
+    database.close();
+  });
+
+  it("admits mail to a mailbox whose counters kept every delivery ever made", () => {
     const database = makeDatabase();
     database
       .prepare(
-        "UPDATE session_mailboxes SET delivery_count = 256 WHERE session_id = ?",
+        "UPDATE session_mailboxes SET delivery_count = 256, content_bytes = 1048576, head_sequence = 256 WHERE session_id = ?",
       )
       .run("session_recipient");
-    expect(() => send(database, "command_count_quota")).toThrow(
-      expect.objectContaining({ code: "mailbox_saturated" }),
-    );
-    database
-      .prepare(
-        "UPDATE session_mailboxes SET delivery_count = 0, content_bytes = 1048576 WHERE session_id = ?",
-      )
-      .run("session_recipient");
-    expect(() => send(database, "command_byte_quota")).toThrow(
-      expect.objectContaining({ code: "mailbox_saturated" }),
-    );
-    expect(
-      database.prepare("SELECT count(*) AS count FROM session_messages").get(),
-    ).toEqual({ count: 0 });
+    expect(send(database, "command_after_upgrade")).toMatchObject({
+      sequence: "257",
+    });
+    expect(checkRecipient(database).mailbox).toMatchObject({
+      contentBytes: "12",
+      deliveryCount: "1",
+    });
     database.close();
   });
 

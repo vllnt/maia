@@ -338,9 +338,11 @@ project one durable protocol; there is no in-memory subagent. Registered today:
 `session.spawn` links a child Session to exactly one `parentSessionId` (the
 CLI refuses it until runtime qualification), and each Session has a durable
 mailbox reached through `session.message.send` and `session.inbox.check|ack`
-from an attached Session. S17 makes this the agent-to-agent channel
-([decision](../decisions.md#d-030)) and S18b adds the guards
-([decision](../decisions.md#d-031)).
+from an attached Session. A mailbox holds at most 256 unacknowledged
+deliveries and 1 MiB of their content (`mailbox_saturated`); acknowledging a
+delivery frees its share and the acknowledged record stays. S17 makes this the
+agent-to-agent channel ([decision](../decisions.md#d-030)) and S18b adds the
+guards ([decision](../decisions.md#d-031)).
 
 A child start atomically records Project, parent, root and child Session IDs;
 parent and child Agent snapshot digests; instruction digest and
