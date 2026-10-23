@@ -21,10 +21,13 @@ import {
 } from "../runtime/errors/index.js";
 import type { SessionControlRequest } from "../runtime/node-api/request/index.js";
 import {
+  executeSessionMailboxRequest,
+  isSessionMailboxRequest,
   listSessionsWithAttention,
   type SessionCreator,
   type SessionListServices,
 } from "../session/application/index.js";
+import type { SessionMailboxDatabaseOperations } from "../session/index.js";
 import type { SessionPrincipal } from "../session-credential/index.js";
 
 type ChildCreateRequest = Extract<
@@ -38,6 +41,7 @@ export type SessionPrincipalServices = {
     request: ChildCreateRequest,
     creator: SessionCreator,
   ) => Effect.Effect<SessionCreateResult, NodeRuntimeError>;
+  readonly mailbox: SessionMailboxDatabaseOperations;
   readonly portLeases?: PortLeaseService;
   readonly sessions: SessionListServices;
   readonly showProjectGuard: (
@@ -129,6 +133,25 @@ const createChild = (
     : roleDenied(principal, "creates children in its own Workspace only.");
 };
 
+const listProjectSessions = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Extract<SessionControlRequest, { readonly method: "session.list" }>,
+) => {
+  const projectId = principal.projectId;
+  if (typeof projectId !== "string" || projectId.length === 0)
+    return roleDenied(principal, "has no resolved Project scope.");
+  if (
+    request.parameters.projectId !== undefined &&
+    request.parameters.projectId !== projectId
+  )
+    return roleDenied(principal, "lists Sessions in its own Project only.");
+  return listSessionsWithAttention(services.sessions, {
+    ...request.parameters,
+    projectId,
+  });
+};
+
 /**
  * Runs one operation the role gate admitted, as the Session: its own
  * context, its own leases, its own Project's Sessions and guards, and
@@ -139,21 +162,19 @@ export const executeSessionPrincipalRequest = (
   principal: SessionPrincipal,
   request: SessionControlRequest,
 ): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
-  if (request.method === "session.list") {
-    const projectId = principal.projectId;
-    if (typeof projectId !== "string" || projectId.length === 0)
-      return roleDenied(principal, "has no resolved Project scope.");
-    if (
-      request.parameters.projectId !== undefined &&
-      request.parameters.projectId !== projectId
-    )
-      return roleDenied(principal, "lists Sessions in its own Project only.");
-    return listSessionsWithAttention(services.sessions, {
-      ...request.parameters,
-      projectId,
-    });
-  }
+  if (request.method === "session.list")
+    return listProjectSessions(services, principal, request);
   if (request.method === "context.show") return showContext(principal);
+  if (isSessionMailboxRequest(request))
+    return executeSessionMailboxRequest(
+      services.mailbox,
+      {
+        actorId: sessionActorId(principal),
+        sessionId: principal.sessionId,
+        workspaceId: principal.workspaceId,
+      },
+      request,
+    );
   if (isPortLeaseRequest(request))
     return executePortLease(services, principal, request);
   if (request.method === "project.guard.show")

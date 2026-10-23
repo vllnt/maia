@@ -255,7 +255,11 @@ true`, and exact `mcp__maia_worker__<tool>` names in `allowedTools` and the
   by S18a. No credential enters config files or argv. `--worker` refuses
   missing Session variables; Node auth refuses expiry and revocation on
   every operation. Worker tools derive from the existing role table, including `session_list`
-  restricted to the credential's Project.
+  restricted to the credential's Project, and `session_message_send`,
+  `session_inbox_check` and `session_inbox_ack`, which act as the credential's
+  own Session and reach only its Workspace
+  ([D-152](../decisions.md#d-152)). These three are not coordinator tools: the
+  coordinator principal has no Session to send as.
 
 Config formats were checked against Codex's official
 [config schema](https://developers.openai.com/codex/config-schema.json),

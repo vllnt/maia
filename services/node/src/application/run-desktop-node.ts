@@ -776,6 +776,7 @@ const makeSessionRequestExecutor = (resources: NodeApiResources) =>
             ).pipe(
               Effect.provideService(RepositoryInspector, resources.inspector),
             ),
+          mailbox: resources.database,
           portLeases: resources.portLeases,
           sessions: sessionListServices(resources),
           showProjectGuard: resources.database.showProjectGuard,

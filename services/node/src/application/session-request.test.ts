@@ -7,7 +7,10 @@ import {
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { sessionPrincipalFixture } from "./testing/session-principal.js";
+import {
+  registerOtherWorkspace,
+  sessionPrincipalFixture,
+} from "./testing/session-principal.js";
 
 type Fixture = Effect.Success<typeof sessionPrincipalFixture>;
 
@@ -491,6 +494,299 @@ describe("an orchestrator Session's fan-out", () => {
             }),
           ),
         ).toBe("role_denied");
+      }).pipe(Effect.scoped),
+  );
+});
+
+type Launched = Effect.Success<ReturnType<typeof launched>>;
+
+/** A Session's mailbox calls, made with its own credential. */
+const mailboxOf = (fixture: Fixture, session: Launched) => ({
+  check: (limit?: number) =>
+    fixture
+      .asSession(session.credential, {
+        method: "session.inbox.check",
+        parameters: limit === undefined ? {} : { limit },
+      })
+      .pipe(
+        Effect.map((payload) =>
+          "result" in payload && payload.result.method === "session.inbox.check"
+            ? payload.result
+            : undefined,
+        ),
+      ),
+  send: (recipientSessionId: string, commandId: string, body = "hello") =>
+    fixture.asSession(session.credential, {
+      method: "session.message.send",
+      parameters: { body, commandId, recipientSessionId, subject: "subject" },
+    }),
+});
+
+const messageCount = (fixture: Fixture): number =>
+  count(fixture, "SELECT COUNT(*) AS count FROM session_messages");
+
+describe("a Session's mailbox through its own credential", () => {
+  it.effect(
+    "sends as the Session its credential names, reads only its own inbox, and acknowledges as itself",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const sender = yield* launched(fixture, "command_sender");
+        const recipient = yield* launched(
+          fixture,
+          "command_recipient",
+          "orchestrator",
+        );
+        const forged = `senderSessionId: ${recipient.sessionId}`;
+        expect(
+          yield* mailboxOf(fixture, sender).send(
+            recipient.sessionId,
+            "command_hello",
+            forged,
+          ),
+        ).toMatchObject({
+          ok: true,
+          result: {
+            delivery: "new",
+            message: {
+              body: forged,
+              recipientSessionId: recipient.sessionId,
+              senderSessionId: sender.sessionId,
+              workspaceId: fixture.workspaceId,
+            },
+            receipt: { actorId: `actor_${sender.sessionId}` },
+          },
+        });
+        expect((yield* mailboxOf(fixture, sender).check())?.deliveries).toEqual(
+          [],
+        );
+        const inbox = yield* mailboxOf(fixture, recipient).check();
+        expect(inbox?.deliveries).toMatchObject([
+          { message: { senderSessionId: sender.sessionId }, state: "pending" },
+        ]);
+        expect(
+          yield* fixture.asSession(recipient.credential, {
+            method: "session.inbox.ack",
+            parameters: {
+              commandId: "command_ack",
+              deliveryId: inbox?.deliveries[0]?.id ?? "",
+              expectedMailboxRevision: inbox?.mailbox.revision ?? "",
+            },
+          }),
+        ).toMatchObject({
+          ok: true,
+          result: {
+            deliveryRecord: { acknowledgingSessionId: recipient.sessionId },
+            receipt: { actorId: `actor_${recipient.sessionId}` },
+          },
+        });
+        expect(
+          (yield* mailboxOf(fixture, recipient).check())?.deliveries,
+        ).toEqual([]);
+        expect(
+          count(
+            fixture,
+            "SELECT COUNT(*) AS count FROM command_receipts WHERE actor_id = ? AND method = 'session.message.send'",
+            `actor_${sender.sessionId}`,
+          ),
+        ).toBe(1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "keeps arrival order, pages by limit, replays a retry, and treats a command ID as Node-wide",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const sender = mailboxOf(
+          fixture,
+          yield* launched(fixture, "command_sender"),
+        );
+        const peer = mailboxOf(
+          fixture,
+          yield* launched(fixture, "command_peer"),
+        );
+        const recipient = yield* launched(fixture, "command_recipient");
+        const first = yield* sender.send(
+          recipient.sessionId,
+          "command_same",
+          "one",
+        );
+        yield* sender.send(recipient.sessionId, "command_2", "two");
+        yield* sender.send(recipient.sessionId, "command_3", "three");
+        expect(
+          yield* sender.send(recipient.sessionId, "command_same", "one"),
+        ).toMatchObject({
+          ok: true,
+          result: {
+            delivery: "duplicate",
+            deliveryId:
+              "result" in first && "deliveryId" in first.result
+                ? first.result.deliveryId
+                : "",
+          },
+        });
+        expect(
+          yield* errorOf(
+            peer.send(recipient.sessionId, "command_same", "from the peer"),
+          ),
+        ).toBe("storage_conflict");
+        expect(messageCount(fixture)).toBe(3);
+        yield* peer.send(
+          recipient.sessionId,
+          "command_peer_send",
+          "from the peer",
+        );
+        const inbox = mailboxOf(fixture, recipient);
+        expect(
+          (yield* inbox.check(2))?.deliveries.map(
+            ({ message }) => message.body,
+          ),
+        ).toEqual(["one", "two"]);
+        expect(
+          (yield* inbox.check())?.deliveries.map(({ message }) => message.body),
+        ).toEqual(["one", "two", "three", "from the peer"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "reaches only Sessions of its own Workspace, and neither itself nor a stopped Session",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const elsewhere = yield* registerOtherWorkspace(fixture.database);
+        const sender = yield* launched(fixture, "command_sender");
+        const stranger = yield* launched(
+          { ...fixture, workspaceId: elsewhere },
+          "command_stranger",
+        );
+        const stopped = yield* launched(fixture, "command_stopped");
+        fixture.raw
+          .prepare("UPDATE sessions SET state = 'stopped' WHERE session_id = ?")
+          .run(stopped.sessionId);
+        const attempts = [
+          [sender, stranger.sessionId],
+          [stranger, sender.sessionId],
+          [sender, "session_unknown"],
+          [sender, sender.sessionId],
+          [sender, stopped.sessionId],
+        ] as const;
+        const failures = yield* Effect.forEach(attempts, ([from, to], index) =>
+          errorOf(
+            mailboxOf(fixture, from).send(
+              to,
+              `command_refused_${String(index)}`,
+            ),
+          ),
+        );
+        expect(failures).toEqual([
+          "resource_not_found",
+          "resource_not_found",
+          "resource_not_found",
+          "storage_conflict",
+          "storage_conflict",
+        ]);
+        expect(messageCount(fixture)).toBe(0);
+        expect(
+          (yield* mailboxOf(fixture, stranger).check())?.deliveries,
+        ).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a delivery from another Session's inbox, as sender or stranger, and leaves it pending",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const sender = yield* launched(fixture, "command_sender");
+        const recipient = yield* launched(fixture, "command_recipient");
+        const stranger = yield* launched(fixture, "command_stranger");
+        yield* mailboxOf(fixture, sender).send(
+          recipient.sessionId,
+          "command_hello",
+        );
+        const delivery = (yield* mailboxOf(fixture, recipient).check())
+          ?.deliveries[0];
+        const target = delivery?.id ?? "";
+        const acknowledgeAs = (session: Launched, commandId: string) =>
+          Effect.gen(function* () {
+            const mailbox = (yield* mailboxOf(fixture, session).check())
+              ?.mailbox;
+            return yield* errorOf(
+              fixture.asSession(session.credential, {
+                method: "session.inbox.ack",
+                parameters: {
+                  commandId,
+                  deliveryId: target,
+                  expectedMailboxRevision: mailbox?.revision ?? "",
+                },
+              }),
+            );
+          });
+        expect(
+          yield* Effect.forEach([sender, stranger] as const, (session, index) =>
+            acknowledgeAs(session, `command_foreign_${String(index)}`),
+          ),
+        ).toEqual(["resource_not_found", "resource_not_found"]);
+        expect(
+          yield* errorOf(
+            fixture.asSession(stranger.credential, {
+              method: "session.inbox.ack",
+              parameters: {
+                commandId: "command_unknown",
+                deliveryId: "delivery_unknown",
+                expectedMailboxRevision: "1",
+              },
+            }),
+          ),
+        ).toBe("resource_not_found");
+        expect(
+          count(
+            fixture,
+            "SELECT COUNT(*) AS count FROM session_deliveries WHERE delivery_id = ? AND state = 'pending'",
+            target,
+          ),
+        ).toBe(1);
+        expect(
+          count(
+            fixture,
+            "SELECT COUNT(*) AS count FROM command_receipts WHERE method = 'session.inbox.ack'",
+          ),
+        ).toBe(0);
+        expect(
+          (yield* mailboxOf(fixture, recipient).check())?.deliveries.map(
+            ({ id }) => id,
+          ),
+        ).toEqual([target]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "stops a Session at 60 messages a minute without blocking its peers",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const chatty = mailboxOf(
+          fixture,
+          yield* launched(fixture, "command_chatty"),
+        );
+        const peer = mailboxOf(
+          fixture,
+          yield* launched(fixture, "command_peer"),
+        );
+        const recipient = yield* launched(fixture, "command_recipient");
+        yield* Effect.forEach(
+          Array.from({ length: 60 }, (_, index) => index),
+          (index) =>
+            chatty.send(recipient.sessionId, `command_chatty_${String(index)}`),
+        );
+        expect(
+          yield* errorOf(chatty.send(recipient.sessionId, "command_61")),
+        ).toBe("guard_messages_per_minute_exceeded");
+        expect(
+          yield* peer.send(recipient.sessionId, "command_peer_send"),
+        ).toMatchObject({ ok: true, result: { delivery: "new" } });
+        expect(messageCount(fixture)).toBe(61);
       }).pipe(Effect.scoped),
   );
 });

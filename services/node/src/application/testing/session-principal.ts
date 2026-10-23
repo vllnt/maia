@@ -45,22 +45,22 @@ const inspector = RepositoryInspector.of({
   revalidate: () => Effect.void,
 });
 
-const registerProject = (database: NodeDatabaseResource) => {
+const registerProject = (database: NodeDatabaseResource, ordinal = 1n) => {
   const parameters = {
-    commandId: "command_s18_project",
+    commandId: `command_s18_project_${String(ordinal)}`,
     expectedRevision: "0" as const,
-    name: "Swarm",
-    rootPath: "/repositories/swarm",
+    name: `Swarm ${String(ordinal)}`,
+    rootPath: `/repositories/swarm-${String(ordinal)}`,
   };
   return database.registerProject({
     actorId: "actor_local_user",
     inspected: {
       branch: "main",
       dirty: false,
-      gitCommonDirectory: "/repositories/swarm/.git",
-      gitCommonDirectoryIdentity: { device: 1n, inode: 2n },
+      gitCommonDirectory: `${parameters.rootPath}/.git`,
+      gitCommonDirectoryIdentity: { device: 1n, inode: ordinal * 2n },
       headRevision: "e".repeat(40),
-      rootIdentity: { device: 1n, inode: 1n },
+      rootIdentity: { device: 1n, inode: ordinal * 2n - 1n },
       rootPath: parameters.rootPath,
     },
     parameters,
@@ -71,6 +71,10 @@ const registerProject = (database: NodeDatabaseResource) => {
     verifyRepositoryIdentity: Effect.void,
   });
 };
+
+/** A second Project and Workspace beside the fixture's own; returns the Workspace ID. */
+export const registerOtherWorkspace = (database: NodeDatabaseResource) =>
+  Effect.map(registerProject(database, 2n), (other) => other.workspace.id);
 
 const controlServices = (
   database: NodeDatabaseResource,
@@ -186,6 +190,7 @@ const sessionExecutor = (input: {
             executeChildSessionCreate(input.services, child, creator).pipe(
               Effect.provideService(RepositoryInspector, inspector),
             ),
+          mailbox: input.database,
           portLeases: input.portLeases,
           sessions: {
             attention: input.database.runLedger.attention,

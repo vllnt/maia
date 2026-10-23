@@ -1040,7 +1040,13 @@ The S19 Run ledger over executor Sessions
 #### Messages and Runs
 
 Registered; S17 completes them. `run create` and its siblings are the
-local-v1 terminal Run, separate from the Run ledger above.
+local-v1 terminal Run, separate from the Run ledger above. A launched Session
+reaches the three `session message` and `session inbox` operations as the
+worker MCP tools `session_message_send`, `session_inbox_check` and
+`session_inbox_ack` (same parameters, no sender field: the Node names the
+Session from its credential, and the recipient must be in the same
+Workspace). The CLI leaves below stay the operator's path with `--attached`;
+inside a Session they fail with `role_denied`.
 
 ```text
 … session message send --session <recipient-session-id> --attached --subject <text> --body-stdin [--command-id <id>]

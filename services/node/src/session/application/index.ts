@@ -4,6 +4,11 @@ export {
   type SessionActivationServices,
 } from "./activation.js";
 export {
+  executeSessionMailboxRequest,
+  isSessionMailboxRequest,
+  type SessionMailboxRequest,
+} from "./mailbox.js";
+export {
   listSessionsWithAttention,
   observeSessions,
   sessionAttention,

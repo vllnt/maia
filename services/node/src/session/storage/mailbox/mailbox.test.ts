@@ -259,6 +259,86 @@ describe("Session mailbox storage", () => {
     database.close();
   });
 
+  it("accepts the operator or the Session's own actor and refuses another Session's actor", () => {
+    const database = makeDatabase();
+    const sendAs = (commandId: string, sender: string) => {
+      const parameters = sendParameters(commandId);
+      return sendSessionMessage(
+        database,
+        {
+          actorId: sender,
+          parameters,
+          requestDigest: sessionMessageRequestDigest({
+            parameters,
+            senderSessionId: "session_sender",
+            workspaceId: "workspace_mailbox",
+          }),
+          senderSessionId: "session_sender",
+          workspaceId: "workspace_mailbox",
+        },
+        recordedAt,
+      );
+    };
+    expect(sendAs("command_own", "actor_session_sender")).toMatchObject({
+      delivery: "new",
+    });
+    expect(() => sendAs("command_forged", "actor_session_recipient")).toThrow(
+      expect.objectContaining({ code: "authentication_failed" }),
+    );
+    expect(() => sendAs("command_arbitrary", "actor_anyone")).toThrow(
+      expect.objectContaining({ code: "authentication_failed" }),
+    );
+    const delivered = sendAs("command_operator", actorId);
+    const parameters = {
+      commandId: "command_ack_forged",
+      deliveryId: delivered.deliveryId,
+      expectedMailboxRevision: checkSessionInbox(
+        database,
+        {
+          parameters: {},
+          sessionId: "session_recipient",
+          workspaceId: "workspace_mailbox",
+        },
+        recordedAt,
+      ).mailbox.revision,
+    };
+    expect(() =>
+      acknowledgeSessionDelivery(
+        database,
+        {
+          actorId: "actor_session_sender",
+          parameters,
+          requestDigest: sessionInboxAckRequestDigest({
+            parameters,
+            sessionId: "session_recipient",
+            workspaceId: "workspace_mailbox",
+          }),
+          sessionId: "session_recipient",
+          workspaceId: "workspace_mailbox",
+        },
+        recordedAt,
+      ),
+    ).toThrow(expect.objectContaining({ code: "authentication_failed" }));
+    expect(
+      acknowledgeSessionDelivery(
+        database,
+        {
+          actorId: "actor_session_recipient",
+          parameters,
+          requestDigest: sessionInboxAckRequestDigest({
+            parameters,
+            sessionId: "session_recipient",
+            workspaceId: "workspace_mailbox",
+          }),
+          sessionId: "session_recipient",
+          workspaceId: "workspace_mailbox",
+        },
+        recordedAt,
+      ),
+    ).toMatchObject({ delivery: "new" });
+    database.close();
+  });
+
   it("retains pending delivery across database restart", () => {
     const root = mkdtempSync(join(tmpdir(), "maia-session-mailbox-"));
     const path = join(root, "maia.sqlite");

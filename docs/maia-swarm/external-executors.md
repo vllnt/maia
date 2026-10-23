@@ -236,7 +236,9 @@ reaches the Node only with its own credential, never the operator's bearer.
   `context.show` reports `credential: session`, the role and the actor
   `actor_<session-id>`.
 - The role gate runs before any handler: a `worker` reaches `node.status`,
-  `context.show`, `session.list` for its Project and its own `port.lease.*`;
+  `context.show`, `session.list` for its Project, its own `port.lease.*` and
+  its own mailbox (`session.message.send` to a Session of its Workspace,
+  `session.inbox.check`, `session.inbox.ack`; the Node names the sender);
   an `orchestrator` also reaches
   `project.guard.show` for its own Project and `session.create` of children
   in its own Workspace, within the [fan-out guards](./coordination.md#safety)

@@ -109,13 +109,17 @@ const workerOperations = [
   "port.lease.list",
   "port.lease.release",
   "port.lease.renew",
+  "session.inbox.ack",
+  "session.inbox.check",
   "session.list",
+  "session.message.send",
 ] as const satisfies readonly LocalNodeRequestMethod[];
 
 /**
  * The operations a Session-bound credential reaches, per role; the Node
- * scopes each to the Session itself (its own leases, its own Project's
- * guards and Session list, children in its own Workspace). Everything else is `role_denied`.
+ * scopes each to the Session itself (its own leases and mailbox, its own
+ * Project's guards and Session list, messages and children in its own
+ * Workspace). Everything else is `role_denied`.
  */
 export const SESSION_ROLE_OPERATIONS: Readonly<
   Record<SessionRole, readonly LocalNodeRequestMethod[]>

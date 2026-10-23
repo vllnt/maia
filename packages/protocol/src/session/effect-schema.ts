@@ -534,6 +534,7 @@ const deliveryMatchesMailbox = (
   delivery.message.workspaceId === mailbox.workspaceId;
 
 export const sessionInboxCheckResultEffectSchema = Schema.Struct({
+  content: Schema.Literal("untrusted_peer"),
   deliveries: Schema.Array(pendingSessionDeliveryEffectSchema).check(
     Schema.isMaxLength(MAX_SESSION_INBOX_CHECK_LIMIT),
   ),

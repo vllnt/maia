@@ -39,7 +39,10 @@ import {
   sessionDiffParametersSchema,
   sessionEventsListParametersSchema,
   sessionHistoryReadParametersSchema,
+  sessionInboxAckParametersSchema,
+  sessionInboxCheckParametersSchema,
   sessionListParametersSchema,
+  sessionMessageSendParametersSchema,
   sessionObserveParametersSchema,
   sessionResumeParametersSchema,
   sessionShowParametersSchema,
@@ -415,7 +418,11 @@ export const COORDINATOR_CALLS: ReadonlyMap<
   ],
 ]);
 
-/** The worker surface follows the protocol role table, including its context read. */
+/**
+ * The worker surface follows the protocol role table, including the calls a
+ * Session credential makes and the coordinator does not: its context read and
+ * its mailbox.
+ */
 export const WORKER_CALLS: ReadonlyMap<
   LocalNodeRequestMethod,
   CoordinatorCall
@@ -429,6 +436,28 @@ export const WORKER_CALLS: ReadonlyMap<
       invocationContextShowParametersSchema,
       (client, parameters, options) =>
         client.showCurrentContext(parameters, options),
+    ),
+  );
+  available.set(
+    "session.inbox.ack",
+    validated(sessionInboxAckParametersSchema, (client, parameters, options) =>
+      client.acknowledgeSessionDelivery(parameters, options),
+    ),
+  );
+  available.set(
+    "session.inbox.check",
+    validated(
+      sessionInboxCheckParametersSchema,
+      (client, parameters, options) =>
+        client.checkSessionInbox(parameters, options),
+    ),
+  );
+  available.set(
+    "session.message.send",
+    validated(
+      sessionMessageSendParametersSchema,
+      (client, parameters, options) =>
+        client.sendSessionMessage(parameters, options),
     ),
   );
   return new Map(

@@ -1087,6 +1087,7 @@ void test("routes explicit attached Session send, check, and ack", async () => {
       return Effect.succeed({
         ok: true,
         value: {
+          content: "untrusted_peer",
           deliveries: [pending],
           mailbox: {
             contentBytes: "23",

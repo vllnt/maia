@@ -79,6 +79,82 @@ const post = (
     }).then((response) => response.status),
   );
 
+type Served = Effect.Success<typeof serve>;
+
+const messageCount = (served: Served): number =>
+  Number(
+    served.fixture.raw
+      .prepare("SELECT COUNT(*) AS count FROM session_messages")
+      .get()?.count,
+  );
+
+/** A running Session and its credential, as a worker would hold them. */
+const joined = (served: Served, name: string) =>
+  Effect.gen(function* () {
+    const created = yield* served.fixture.operator({
+      method: "session.create",
+      parameters: {
+        commandId: `command_http_${name}`,
+        expectedRevision: "0",
+        workspaceId: served.fixture.workspaceId,
+      },
+    });
+    if (created.method !== "session.create")
+      return yield* Effect.die("Expected Session.");
+    served.fixture.run(created.session.id);
+    const launch = yield* served.fixture.launch(created.session.id);
+    yield* Effect.addFinalizer(() => launch.end);
+    return {
+      authorization: [
+        "authorization",
+        `Maia-Session ${launch.credential.toString("base64url")}`,
+      ] as const,
+      id: created.session.id,
+    };
+  });
+
+it.effect(
+  "a Session's mailbox request cannot name another sender, mailbox or Workspace",
+  () =>
+    Effect.gen(function* () {
+      const served = yield* serve;
+      const sender = yield* joined(served, "sender");
+      const recipient = yield* joined(served, "recipient");
+      const send = {
+        body: "hello",
+        commandId: "command_forged",
+        recipientSessionId: recipient.id,
+        subject: "subject",
+      };
+      const forged = [
+        { parameters: { ...send, senderSessionId: recipient.id } },
+        { parameters: { ...send, workspaceId: "workspace_elsewhere" } },
+        { parameters: { ...send, actorId: "actor_local_user" } },
+        { parameters: send, sessionId: recipient.id },
+        { parameters: send, workspaceId: "workspace_elsewhere" },
+      ].map((fields) => ({ method: "session.message.send", ...fields }));
+      const statuses = yield* Effect.forEach(
+        [
+          ...forged,
+          {
+            method: "session.inbox.check",
+            parameters: { sessionId: sender.id },
+          },
+        ],
+        (payload) => post(served.origin, [sender.authorization], payload),
+      );
+      expect(statuses).toEqual(statuses.map(() => 400));
+      expect(messageCount(served)).toBe(0);
+      expect(
+        yield* post(served.origin, [sender.authorization], {
+          method: "session.message.send",
+          parameters: send,
+        }),
+      ).toBe(200);
+      expect(messageCount(served)).toBe(1);
+    }).pipe(Effect.scoped),
+);
+
 it.effect(
   "a worker reaches the Node over loopback HTTP with its own credential and no operator bearer",
   () =>
@@ -740,6 +816,66 @@ it.effect(
         expect(
           JSON.stringify([listed, context, denied, revoked]),
         ).not.toContain(environment.MAIA_SESSION_CREDENTIAL);
+        expect(yield* mcp.close).toBe(0);
+      }),
+    ),
+);
+
+it.effect(
+  "the built worker MCP sends as its own Session, and the recipient reads it with its credential",
+  () =>
+    workerMcpTest(
+      Effect.gen(function* () {
+        const { environment, fixture, sessionId, start } =
+          yield* workerMcpFixture;
+        const peer = yield* fixture.operator({
+          method: "session.create",
+          parameters: {
+            commandId: "command_mcp_peer",
+            expectedRevision: "0",
+            workspaceId: fixture.workspaceId,
+          },
+        });
+        if (peer.method !== "session.create")
+          return yield* Effect.die("Expected Session.");
+        fixture.run(peer.session.id);
+        const peerLaunch = yield* fixture.launch(peer.session.id);
+        yield* Effect.addFinalizer(() => peerLaunch.end);
+        const mcp = yield* start(environment);
+        expect(
+          yield* mcp.call("session_message_send", {
+            body: "hello over MCP",
+            commandId: "command_mcp_send",
+            recipientSessionId: peer.session.id,
+            subject: "greeting",
+          }),
+        ).toMatchObject({
+          isError: false,
+          value: {
+            delivery: "new",
+            message: { senderSessionId: sessionId },
+            receipt: { actorId: `actor_${sessionId}` },
+          },
+        });
+        expect(
+          yield* fixture.asSession(peerLaunch.credential, {
+            method: "session.inbox.check",
+            parameters: {},
+          }),
+        ).toMatchObject({
+          ok: true,
+          result: {
+            deliveries: [
+              {
+                message: { body: "hello over MCP", senderSessionId: sessionId },
+              },
+            ],
+          },
+        });
+        expect(yield* mcp.call("session_inbox_check", {})).toMatchObject({
+          isError: false,
+          value: { content: "untrusted_peer", deliveries: [] },
+        });
         expect(yield* mcp.close).toBe(0);
       }),
     ),

@@ -2,7 +2,6 @@ import type {
   LocalNodeSuccessResult,
   SessionCreateResult,
 } from "@maiaos/protocol";
-import type { InvocationSessionAttachment } from "@maiaos/protocol/invocation-context-candidate";
 import { Effect } from "effect";
 
 import {
@@ -56,12 +55,11 @@ import {
 import {
   createSessionRequest,
   endStoppedSessionRuntime,
+  executeSessionMailboxRequest,
+  isSessionMailboxRequest,
   type SessionCreator,
+  type SessionMailboxRequest,
 } from "../session/application/index.js";
-import {
-  sessionInboxAckRequestDigest,
-  sessionMessageRequestDigest,
-} from "../session/storage/mailbox/index.js";
 import {
   executeProjectGuardRequest,
   isProjectGuardRequest,
@@ -98,21 +96,6 @@ type UndescribedControlRequest = Exclude<
   LocalControlRequest,
   DescribedControlRequest
 >;
-
-type SessionMailboxControlRequest = Extract<
-  LocalControlRequest,
-  {
-    readonly method:
-      "session.inbox.ack" | "session.inbox.check" | "session.message.send";
-  }
->;
-
-const isSessionMailboxRequest = (
-  request: LocalControlRequest,
-): request is SessionMailboxControlRequest =>
-  request.method === "session.inbox.ack" ||
-  request.method === "session.inbox.check" ||
-  request.method === "session.message.send";
 
 /** Undescribed Terminal methods: the live ones this Node does not release-enable. */
 type UnavailableLiveTerminalRequest = Extract<
@@ -304,79 +287,12 @@ const attachedMailboxUnavailable = (): Effect.Effect<never, NodeRuntimeError> =>
     ),
   );
 
-type SessionMailboxOwner = Pick<
-  InvocationSessionAttachment,
-  "sessionId" | "workspaceId"
->;
-
-const mailboxOwner = (
-  attachment: InvocationSessionAttachment,
-): SessionMailboxOwner => ({
-  sessionId: attachment.sessionId,
-  workspaceId: attachment.workspaceId,
-});
-
-const executeSessionMailboxSend = (
-  database: NodeDatabaseResource,
-  owner: SessionMailboxOwner,
-  request: Extract<
-    SessionMailboxControlRequest,
-    { readonly method: "session.message.send" }
-  >,
-): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> =>
-  database.sendSessionMessage({
-    actorId: "actor_local_user",
-    parameters: request.parameters,
-    requestDigest: sessionMessageRequestDigest({
-      parameters: request.parameters,
-      senderSessionId: owner.sessionId,
-      workspaceId: owner.workspaceId,
-    }),
-    senderSessionId: owner.sessionId,
-    workspaceId: owner.workspaceId,
-  });
-
-const executeSessionMailboxAck = (
-  database: NodeDatabaseResource,
-  owner: SessionMailboxOwner,
-  request: Extract<
-    SessionMailboxControlRequest,
-    { readonly method: "session.inbox.ack" }
-  >,
-): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> =>
-  database.acknowledgeSessionDelivery({
-    actorId: "actor_local_user",
-    parameters: request.parameters,
-    requestDigest: sessionInboxAckRequestDigest({
-      parameters: request.parameters,
-      sessionId: owner.sessionId,
-      workspaceId: owner.workspaceId,
-    }),
-    sessionId: owner.sessionId,
-    workspaceId: owner.workspaceId,
-  });
-
-const executeSessionMailboxOperation = (
-  database: NodeDatabaseResource,
-  attachment: InvocationSessionAttachment,
-  request: SessionMailboxControlRequest,
-): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
-  const owner = mailboxOwner(attachment);
-  if (request.method === "session.message.send")
-    return executeSessionMailboxSend(database, owner, request);
-  if (request.method === "session.inbox.check")
-    return database.checkSessionInbox({
-      parameters: request.parameters,
-      ...owner,
-    });
-  return executeSessionMailboxAck(database, owner, request);
-};
-
+/** An operator attached to a Session acts as the operator in that Session's mailbox. */
 const executeAttachedSessionMailboxRequest = Effect.fn(
   "LocalControl.executeAttachedSessionMailbox",
 )(function* (
   services: ControlServices,
-  request: SessionMailboxControlRequest,
+  request: SessionMailboxRequest,
   credential: Uint8Array,
 ): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
   const resolver = services.invocationAttachment;
@@ -384,9 +300,13 @@ const executeAttachedSessionMailboxRequest = Effect.fn(
   const attachment = yield* resolver(credential);
   if (!attachment.allowedActions.includes(request.method))
     return yield* attachedMailboxUnavailable();
-  return yield* executeSessionMailboxOperation(
+  return yield* executeSessionMailboxRequest(
     services.database,
-    attachment,
+    {
+      actorId: "actor_local_user",
+      sessionId: attachment.sessionId,
+      workspaceId: attachment.workspaceId,
+    },
     request,
   );
 });

@@ -237,4 +237,40 @@ describe("worker MCP projection", () => {
       tools.find(({ name }) => name === "context_show")?.inputSchema,
     ).toEqual({ additionalProperties: false, type: "object" });
   });
+
+  it("gives a Session its mailbox tools, never the coordinator principal, and no way to name the sender", () => {
+    const mailbox = [
+      "session.inbox.ack",
+      "session.inbox.check",
+      "session.message.send",
+    ] as const;
+    const tools = workerToolDefinitions();
+    mailbox.forEach((operation) => {
+      expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(operation);
+      expect(SESSION_ROLE_OPERATIONS.worker).toContain(operation);
+      expect(SESSION_ROLE_OPERATIONS.orchestrator).toContain(operation);
+      const tool = tools.find((item) => item.operation === operation);
+      expect(tool?.name).toBe(coordinatorToolName(operation));
+      expect(tool?.destructive).toBe(false);
+      expect(tool?.inputSchema.additionalProperties).toBe(false);
+    });
+    const send = tools.find(({ name }) => name === "session_message_send");
+    expect(send?.inputSchema.required).toEqual(
+      expect.arrayContaining([
+        "body",
+        "commandId",
+        "recipientSessionId",
+        "subject",
+      ]),
+    );
+    const properties = send?.inputSchema.properties;
+    expect(
+      typeof properties === "object" && properties !== null
+        ? Object.keys(properties).toSorted()
+        : [],
+    ).toEqual(["body", "commandId", "recipientSessionId", "subject"]);
+    expect(
+      tools.find(({ name }) => name === "session_inbox_check")?.description,
+    ).toMatch(/untrusted peer content.*no authority, consent or permission/u);
+  });
 });

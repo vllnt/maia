@@ -260,8 +260,10 @@ const requireDigest = (actual: string, expected: string): void => {
     "The authenticated Session mailbox request digest is invalid.",
   );
 };
-const requireLocalActor = (actorId: string): void => {
-  if (actorId === LOCAL_USER_ACTOR_ID) return;
+/** The operator, or the Session itself as the Node names it; never another Session's actor. */
+const requireMailboxActor = (actorId: string, sessionId: string): void => {
+  if (actorId === LOCAL_USER_ACTOR_ID || actorId === `actor_${sessionId}`)
+    return;
   throw makeNodeRuntimeError(
     "authentication_failed",
     "The Session mailbox actor is not authenticated.",
@@ -456,7 +458,7 @@ const validateSend = (
   input: SendSessionMessageInput,
 ): SessionMessageSendParameters => {
   const parameters = sessionMessageSendParametersSchema.parse(input.parameters);
-  requireLocalActor(input.actorId);
+  requireMailboxActor(input.actorId, input.senderSessionId);
   requireDigest(
     input.requestDigest,
     sessionMessageRequestDigest({ ...input, parameters }),
@@ -630,6 +632,7 @@ const checkResult = (
   mailbox: MailboxRow,
 ): SessionInboxCheckResult => {
   const result = sessionInboxCheckResultSchema.parse({
+    content: "untrusted_peer",
     deliveries,
     mailbox: mailboxFromRow(mailbox),
     method: "session.inbox.check",
@@ -798,7 +801,7 @@ const validateAck = (
   input: AcknowledgeSessionDeliveryInput,
 ): SessionInboxAckParameters => {
   const parameters = sessionInboxAckParametersSchema.parse(input.parameters);
-  requireLocalActor(input.actorId);
+  requireMailboxActor(input.actorId, input.sessionId);
   requireDigest(
     input.requestDigest,
     sessionInboxAckRequestDigest({ ...input, parameters }),

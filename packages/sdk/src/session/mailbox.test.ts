@@ -61,6 +61,7 @@ void test("routes typed Session mailbox operations", async () => {
     [
       "session.inbox.check",
       {
+        content: "untrusted_peer",
         deliveries: [pending],
         mailbox: {
           contentBytes: "12",

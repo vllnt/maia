@@ -189,9 +189,41 @@ describe("Session mailbox protocol", () => {
     ).toBe(true);
   });
 
+  it("labels every inbox check result as untrusted peer content", () => {
+    const result = {
+      content: "untrusted_peer",
+      deliveries: [],
+      mailbox: {
+        contentBytes: "0",
+        createdAt: message.createdAt,
+        deliveryCount: "0",
+        id: "mailbox_01",
+        revision: "1",
+        schemaVersion: 1,
+        sessionId: "session_recipient",
+        updatedAt: message.createdAt,
+        workspaceId: "workspace_01",
+      },
+      method: "session.inbox.check",
+    } as const;
+    expect(sessionInboxCheckResultSchema.safeParse(result).success).toBe(true);
+    expect(
+      sessionInboxCheckResultSchema.safeParse({ ...result, content: "trusted" })
+        .success,
+    ).toBe(false);
+    expect(
+      sessionInboxCheckResultSchema.safeParse({
+        deliveries: result.deliveries,
+        mailbox: result.mailbox,
+        method: result.method,
+      }).success,
+    ).toBe(false);
+  });
+
   it("rejects deliveries correlated to another mailbox", () => {
     expect(
       sessionInboxCheckResultSchema.safeParse({
+        content: "untrusted_peer",
         deliveries: [
           {
             attemptCount: 1,
@@ -219,6 +251,7 @@ describe("Session mailbox protocol", () => {
     ).toBe(false);
     expect(
       sessionInboxCheckResultSchema.safeParse({
+        content: "untrusted_peer",
         deliveries: [
           {
             attemptCount: 1,

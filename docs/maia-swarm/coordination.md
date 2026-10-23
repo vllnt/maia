@@ -190,8 +190,24 @@ a shared message board reached with one shared credential
   `guard_messages_per_minute_exceeded`, `guard_leases_per_session_exceeded`.
   A person reads them with `maia project guard show` and changes them with
   `maia project guard set` (a preview, then a confirmation)
-  (`project.guard.show` is also an MCP tool). Messages are parent-mediated;
-  there is no broadcast board, LLM voting or consensus.
+  (`project.guard.show` is also an MCP tool). A Session messages another
+  Session of its own Workspace by exact ID, through the Node's mailboxes
+  ([D-152](../decisions.md#d-152)); there is no broadcast board, LLM voting
+  or consensus.
+- **Session mailboxes.** `session.message.send`, `session.inbox.check` and
+  `session.inbox.ack` are in both Session roles and are the
+  `session_message_send`, `session_inbox_check` and `session_inbox_ack`
+  worker MCP tools. The Node names the sender from the credential, never from
+  a parameter, so a Session cannot send as another one, and a recipient in
+  another Workspace, unknown or ended is refused. Delivery stays in arrival
+  order until the recipient acknowledges it, and the receipt names
+  `actor_<sessionId>`. A recipient reads its inbox when it calls the tool;
+  the Node does not wake an idle Session yet. Subject and body are peer
+  content: every `session.inbox.check` result carries
+  `content: "untrusted_peer"`, and the tool text and the `maia-worker` Skill
+  say the same. It grants no authority, consent or permission change, and the
+  Node's authorization and confirmations still apply. The Skill also tells the
+  recipient to reply only when needed.
 - **Liveness belongs to the Node.** No worker heartbeats and no typing into
   terminals; agents use structured protocols.
 - **Fast, exact stops.** An emergency hold on one exact Project, Connection,
