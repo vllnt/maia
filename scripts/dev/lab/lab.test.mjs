@@ -164,6 +164,35 @@ void test("rejects every other argument shape", () => {
   });
 });
 
+void test("parses the stress scenario with its flags", () => {
+  assert.deepEqual(parseLabArguments(["scenario", "stress"]), {
+    command: "stress",
+    options: { concurrency: 2, inject: {}, turns: 6 },
+  });
+  assert.deepEqual(
+    parseLabArguments([
+      "scenario",
+      "stress",
+      "--turns",
+      "3",
+      "--inject",
+      "timeout=1",
+    ]),
+    {
+      command: "stress",
+      options: {
+        concurrency: 2,
+        inject: { timeout: 1 },
+        turns: 3,
+      },
+    },
+  );
+  assert.throws(
+    () => parseLabArguments(["scenario", "stress", "--turns", "99"]),
+    Error,
+  );
+});
+
 void test("scenario refuses to run without --live", () => {
   assert.throws(() => parseLabArguments(["scenario"]), Error);
   assert.throws(() => parseLabArguments(["scenario", "smoke"]), /pass --live/u);

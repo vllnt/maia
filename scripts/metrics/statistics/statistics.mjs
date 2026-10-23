@@ -27,8 +27,8 @@
  * }>} MeanComparison
  */
 
-/** @param {ReadonlyArray<number>} sorted @param {number} fraction */
-const nearestRank = (sorted, fraction) =>
+/** The nearest-rank percentile of sorted values, `fraction` from 0 to 1. @param {ReadonlyArray<number>} sorted @param {number} fraction */
+export const nearestRank = (sorted, fraction) =>
   sorted[Math.max(0, Math.ceil(fraction * sorted.length) - 1)] ?? Number.NaN;
 
 /** @param {ReadonlyArray<number>} samples @returns {Summary} */

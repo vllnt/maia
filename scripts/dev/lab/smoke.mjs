@@ -10,7 +10,7 @@ import {
 } from "../../lib/process.mjs";
 
 import { failure, gatewayName, integrationApproved } from "./connect.mjs";
-import { pick } from "./json.mjs";
+import { pick, text } from "./json.mjs";
 import { labNodePaths, makeDirectory, writeLeaf } from "./record.mjs";
 
 /**
@@ -41,9 +41,6 @@ const blockingFailureCodes = new Set([
   "provider_unavailable",
   "rate_limited",
 ]);
-
-/** @param {unknown} value */
-const text = (value) => (typeof value === "string" ? value : undefined);
 
 /** @param {string | undefined} code @returns {SmokeStatus} */
 const statusOf = (code) =>
@@ -98,7 +95,7 @@ const manifestFor = ({ nodes, root, run, startedAt }) => ({
 });
 
 /** @param {string} directory @param {unknown} value */
-const writeManifest = (directory, value) => {
+export const writeManifest = (directory, value) => {
   writeLeaf(
     join(directory, "manifest.json"),
     `${JSON.stringify(value, undefined, 2)}\n`,
@@ -107,7 +104,7 @@ const writeManifest = (directory, value) => {
 };
 
 /** A fixture repository with two small files, committed. @param {string} root @param {LabNode} node */
-const ensureFixture = (root, node) => {
+export const ensureFixture = (root, node) => {
   const { fixture } = labNodePaths(root, node.name);
   makeDirectory(root, fixture);
   if (existsSync(join(fixture, ".git"))) return fixture;
@@ -130,7 +127,7 @@ const ensureFixture = (root, node) => {
  * @param {Cli} cli @param {LabNode} node @param {string} fixture
  * @returns {Project}
  */
-const registerFixture = (cli, node, fixture) => {
+export const registerFixture = (cli, node, fixture) => {
   const registered = cli(node, [
     "project",
     "register",
@@ -148,20 +145,47 @@ const registerFixture = (cli, node, fixture) => {
     : { projectId };
 };
 
-/** @param {string} projectId @param {SmokeCase} testCase */
-const createArguments = (projectId, testCase) => [
+/** The `session create` arguments: one Session whose first turn carries the message. @param {Readonly<{ connection: string; executor: string; message: string; model: string; projectId: string }>} session */
+export const createArguments = ({
+  connection,
+  executor,
+  message,
+  model,
+  projectId,
+}) => [
   "session",
   "create",
   "--project",
   projectId,
   "--connection",
-  gatewayName,
+  connection,
   "--executor",
-  testCase.executor,
+  executor,
   "--model",
-  testCase.model,
+  model,
   "--message",
-  prompt,
+  message,
+];
+
+/** The Session, its first turn, and the refusal code, from a `session create` answer. @param {import("./cli.mjs").CliResult} created */
+export const sessionOf = ({ value }) => {
+  const item = pick(value, "result", "result", "items", "0");
+  return {
+    code:
+      text(pick(item, "error", "code")) ?? text(pick(value, "error", "code")),
+    sessionId: text(pick(item, "sessionId")),
+    stage: text(pick(item, "stage")),
+    turnId: text(pick(item, "turnId")),
+  };
+};
+
+/** The `session stop` arguments, bound to the revision read before it. @param {string} sessionId @param {string} revision */
+export const stopArguments = (sessionId, revision) => [
+  "session",
+  "stop",
+  sessionId,
+  "--expected-revision",
+  revision,
 ];
 
 /** Why a turn wait failed: the code the Node gave, a timeout, or the exit. @param {import("./cli.mjs").CliResult} waited @param {string | undefined} code */
@@ -223,20 +247,23 @@ const attempt = ({ cli, node, project, testCase }) => {
       status: "blocked",
     };
   }
-  const created = cli(node, createArguments(project.projectId, testCase));
-  const item = pick(created.value, "result", "result", "items", "0");
-  const sessionId = text(pick(item, "sessionId"));
-  const turnId = text(pick(item, "turnId"));
+  const created = cli(
+    node,
+    createArguments({
+      connection: gatewayName,
+      executor: testCase.executor,
+      message: prompt,
+      model: testCase.model,
+      projectId: project.projectId,
+    }),
+  );
+  const { code, sessionId, stage, turnId } = sessionOf(created);
   if (created.status === 0 && turnId !== undefined) {
     return { sessionId, turnId, ...settleTurn(cli, node, turnId) };
   }
-  const code =
-    text(pick(item, "error", "code")) ??
-    text(pick(created.value, "error", "code"));
-  const stage =
-    code === undefined ? "" : ` (${String(pick(item, "stage"))}: ${code})`;
+  const detail = code === undefined ? "" : ` (${String(stage)}: ${code})`;
   return {
-    reason: `session create ${failure(created)}${stage}`,
+    reason: `session create ${failure(created)}${detail}`,
     sessionId,
     status: statusOf(code),
   };
@@ -254,7 +281,7 @@ const stopSession = (cli, node, sessionId) => {
   const session = pick(shown.value, "result", "result", "session");
   const revision = pick(session, "revision");
   if (typeof revision === "string") {
-    cli(node, ["session", "stop", sessionId, "--expected-revision", revision]);
+    cli(node, stopArguments(sessionId, revision));
   }
   const duration =
     Date.parse(String(pick(session, "updatedAt"))) -

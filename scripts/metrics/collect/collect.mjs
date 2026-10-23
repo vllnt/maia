@@ -89,6 +89,7 @@ export const suiteCollectors = Object.freeze({
       ],
     },
   ],
+  lab: [],
   node: [
     { runs: 1, sample: nodeStartupSamples, warmup: false },
     { runs: 1, sample: portLeaseSamples, warmup: false },

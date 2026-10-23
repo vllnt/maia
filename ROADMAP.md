@@ -1996,9 +1996,12 @@ audit` fails on high and critical advisories without a recorded exception; the
   evidence ([details](./docs/development.md#dogfood-lab)). Codex passes the
   live smoke; the Claude Code case stays blocked while the current release
   exceeds the 256 MiB executable bound of its integration plan, until the
-  owner changes the bound or supplies a smaller executable. Planned next: a
-  scenario with real work in a fixture repository (phase 2) and stress runs on
-  an offline fake gateway (phase 3).
+  owner changes the bound or supplies a smaller executable. Phase 3 (source
+  candidate): `pnpm dev:lab scenario stress` runs a bounded Codex load on an
+  offline loopback fake gateway, injects 5xx, malformed and stalled streams,
+  records latency, throughput, Node memory and CPU as a `maia.metrics/v1`
+  snapshot, and fails on an unexpected outcome or a leftover. Planned next: a scenario with real work in a
+  fixture repository (phase 2).
 
 Order: DX4's alert triage first, before new feature slices (D-126); DX1, DX3 and
 DX7 with PD0; DX2 and DX6 with M0; DX5 with TQ1–TQ2. Acceptance: an agent's

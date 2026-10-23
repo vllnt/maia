@@ -1,6 +1,7 @@
 export {
   compareMeans,
   criticalT,
+  nearestRank,
   stars,
   summarize,
   twoSidedPValue,

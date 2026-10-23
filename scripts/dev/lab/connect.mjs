@@ -94,7 +94,7 @@ export const readLabConfiguration = (environment) => {
   );
   if (missing.length > 0) {
     throw new Error(
-      `connect and scenario need ${missing.join(", ")} in your local environment: the gateway URL, an absolute path to the key command, and one Codex and one Claude model. No file in the repository holds them.`,
+      `connect and scenario smoke need ${missing.join(", ")} in your local environment: the gateway URL, an absolute path to the key command, and one Codex and one Claude model. No file in the repository holds them.`,
     );
   }
   const claudeModel = environment[variables.claudeModel] ?? "";

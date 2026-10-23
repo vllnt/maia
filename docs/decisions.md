@@ -3589,7 +3589,7 @@ PATH` until a person installed one by hand. Shipping it in the release
   ports. Their model calls use a gateway Connection to a local model proxy the
   owner chooses in local environment variables. Live calls are opt-in,
   read-only and capped at one turn per executor. Stress runs use an offline
-  fake gateway (phase 3).
+  fake gateway on loopback instead.
 - **Why:** dogfooding Codex and Claude Code through Maia needs several real
   Nodes beside the owner's own, without touching that Node's state, accounts or
   default profile.
@@ -3622,6 +3622,22 @@ PATH` until a person installed one by hand. Shipping it in the release
   fixed command ID, so the Project is the generated fixture. The lab does not
   list the proxy's models: a proxy may name a model differently from what a
   client sends, so the turn tests it.
+  `scenario stress` reads no key: it logs each Node in to a loopback fake
+  gateway with a fixed offline key, refuses a Node unless its `lab-stress`
+  Connection is the enabled gateway Connection to that gateway's loopback URL,
+  and bounds its load (at most 4 Sessions at once on each Node and 40 turns per
+  Node). It gives each create a command ID of its own, built from a run ID
+  with a random suffix. When the answer is lost or its outcome is unknown, it
+  reads the receipt again until one monotonic deadline, since the Node may
+  commit after the client left, and keeps a command ID with no receipt at the
+  deadline as unresolved. It attributes descendants and ports
+  only to Nodes that still have the identity the run first saw. It stops every
+  Session it created before it closes the gateway, and closes the gateway
+  before it releases the lock. It records
+  latency, throughput, memory and CPU as a `maia.metrics/v1` `lab` snapshot; an
+  unexpected outcome, an unresolved Session or create, or a leftover (a process
+  or a listening port, matched by process ID and start time) fails the run but
+  is no metric.
 - **Links:** [development](./development.md#dogfood-lab), [D-042](#d-042).
 
 <a id="d-135"></a>

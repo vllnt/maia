@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import process from "node:process";
 
 import {
@@ -15,7 +15,9 @@ import { labEnvironment, labNodePaths } from "./record.mjs";
 /** @typedef {import("./record.mjs").Lab} Lab */
 /** @typedef {import("./record.mjs").LabNode} LabNode */
 /** @typedef {Readonly<{ status: number; value: unknown }>} CliResult */
-/** @typedef {(node: LabNode, arguments_: ReadonlyArray<string>, options?: Readonly<{ timeout?: number }>) => CliResult} Cli */
+/** @typedef {Readonly<{ input?: string; signal?: AbortSignal; timeout?: number }>} CliOptions */
+/** @typedef {(node: LabNode, arguments_: ReadonlyArray<string>, options?: CliOptions) => CliResult} Cli */
+/** @typedef {(node: LabNode, arguments_: ReadonlyArray<string>, options?: CliOptions) => Promise<CliResult>} CliAsync */
 
 /** @param {string} root */
 export const ensureCli = (root) => {
@@ -25,14 +27,14 @@ export const ensureCli = (root) => {
 /**
  * A process that did not start or that timed out, in the CLI's refusal shape:
  * the errno name as the code, and a message that names no path.
- * @param {Error} error
+ * @param {string} code
  * @returns {CliResult}
  */
-const spawnRefusal = (error) => ({
+const spawnRefusal = (code) => ({
   status: 1,
   value: {
     error: {
-      code: `cli_${String(Reflect.get(error, "code")).toLowerCase()}`,
+      code: `cli_${code.toLowerCase()}`,
       message: "The CLI process did not run to completion.",
       retryable: false,
     },
@@ -40,37 +42,70 @@ const spawnRefusal = (error) => ({
   },
 });
 
+/** The CLI's exit status and the JSON it wrote (stdout on success, stderr on failure). @param {number} status @param {string} stdout @param {string} stderr @returns {CliResult} */
+const answer = (status, stdout, stderr) => ({
+  status,
+  value: parseJson(stdout.trim() === "" ? stderr : stdout),
+});
+
+/** The process to run for one command, in the Node's environment and folder. @param {Readonly<{ lab: Lab; root: string }>} target @param {LabNode} node @param {ReadonlyArray<string>} arguments_ */
+const invocation = ({ lab, root }, node, arguments_) => ({
+  arguments_: [
+    cliArtifactPath(root),
+    "--profile",
+    node.profile,
+    "--json",
+    ...arguments_,
+  ],
+  options: {
+    cwd: labNodePaths(root, node.name).directory,
+    encoding: /** @type {const} */ ("utf8"),
+    env: labEnvironment(node, lab),
+    timeout: 120_000,
+  },
+});
+
 /**
  * Runs a `--json` command on a Node and returns its exit status and the JSON
- * it wrote (stdout on success, stderr on failure). Scenarios take the result as
- * an argument, so a test can replace it.
+ * it wrote. Scenarios take the result as an argument, so a test can replace it.
  * @param {Readonly<{ lab: Lab; root: string }>} target
  * @returns {Cli}
  */
 export const bindCli =
-  ({ lab, root }) =>
+  (target) =>
   (node, arguments_, options = {}) => {
-    const result = spawnSync(
-      process.execPath,
-      [
-        cliArtifactPath(root),
-        "--profile",
-        node.profile,
-        "--json",
-        ...arguments_,
-      ],
-      {
-        cwd: labNodePaths(root, node.name).directory,
-        encoding: "utf8",
-        env: labEnvironment(node, lab),
-        timeout: 120_000,
-        ...options,
-      },
-    );
-    if (result.error) return spawnRefusal(result.error);
-    const stdout = result.stdout;
-    return {
-      status: result.status ?? 1,
-      value: parseJson(stdout.trim() === "" ? result.stderr : stdout),
-    };
+    const command = invocation(target, node, arguments_);
+    const result = spawnSync(process.execPath, command.arguments_, {
+      ...command.options,
+      ...options,
+    });
+    return result.error
+      ? spawnRefusal(String(Reflect.get(result.error, "code")))
+      : answer(result.status ?? 1, result.stdout, result.stderr);
   };
+
+/**
+ * The same command without blocking, so Sessions run side by side. An aborted
+ * `signal` kills the process and answers `cli_abort_err`.
+ * @param {Readonly<{ lab: Lab; root: string }>} target
+ * @returns {CliAsync}
+ */
+export const bindCliAsync =
+  (target) =>
+  (node, arguments_, { signal, timeout = 120_000 } = {}) =>
+    new Promise((resolve) => {
+      const command = invocation(target, node, arguments_);
+      execFile(
+        process.execPath,
+        command.arguments_,
+        { ...command.options, signal, timeout },
+        (error, stdout, stderr) => {
+          const status = error === null ? 0 : Reflect.get(error, "code");
+          resolve(
+            typeof status === "number"
+              ? answer(status, stdout, stderr)
+              : spawnRefusal(typeof status === "string" ? status : "timeout"),
+          );
+        },
+      ).stdin?.end();
+    });

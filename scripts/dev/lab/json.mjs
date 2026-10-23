@@ -8,10 +8,13 @@ export const pick = (value, ...keys) =>
     value,
   );
 
-/** @param {string} text @returns {unknown} */
-export const parseJson = (text) => {
+/** The string, or undefined for any other value. @param {unknown} value */
+export const text = (value) => (typeof value === "string" ? value : undefined);
+
+/** @param {string} source @returns {unknown} */
+export const parseJson = (source) => {
   try {
-    return JSON.parse(text);
+    return JSON.parse(source);
   } catch {
     return;
   }

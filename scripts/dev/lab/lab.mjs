@@ -8,6 +8,7 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
+import { renderComparisonTable } from "../../metrics/verdict/index.mjs";
 import {
   isDirectRun,
   repositoryRoot,
@@ -23,8 +24,9 @@ import {
   developmentNodeArguments,
   requireIsolation,
 } from "../node.mjs";
+import { portBlock } from "../ports.mjs";
 
-import { bindCli, ensureCli } from "./cli.mjs";
+import { bindCli, bindCliAsync, ensureCli } from "./cli.mjs";
 import {
   connectNode,
   gatewayName,
@@ -49,6 +51,7 @@ import {
   writeLab,
 } from "./record.mjs";
 import { runSmoke } from "./smoke.mjs";
+import { describeStress, parseStressOptions, runStress } from "./stress.mjs";
 
 /**
  * `pnpm dev:lab` runs up to four Maia Nodes side by side from this dev
@@ -58,7 +61,7 @@ import { runSmoke } from "./smoke.mjs";
 
 /** @typedef {import("./record.mjs").Lab} Lab */
 /** @typedef {import("./record.mjs").LabNode} LabNode */
-/** @typedef {Readonly<{ command: "up"; nodes?: number } | { command: "status" } | { apply: boolean; command: "connect" } | { command: "scenario" } | { command: "down"; purge: boolean }>} LabCommand */
+/** @typedef {Readonly<{ command: "up"; nodes?: number } | { command: "status" } | { apply: boolean; command: "connect" } | { command: "scenario" } | { command: "stress"; options: import("./stress.mjs").StressOptions } | { command: "down"; purge: boolean }>} LabCommand */
 /** @typedef {Readonly<{ lab: Lab; node: LabNode; root: string }>} NodeTarget */
 
 const usage = `Usage:
@@ -66,7 +69,11 @@ const usage = `Usage:
   pnpm dev:lab status
   pnpm dev:lab connect [--yes]
   pnpm dev:lab scenario smoke --live
+  pnpm dev:lab scenario stress [--concurrency <1..4>] [--turns <1..40>] [--inject <http5xx|malformed|timeout>=<n>,...] [--baseline <snapshot.json>]
   pnpm dev:lab down [--purge]`;
+
+/** The offline gateway's port in the worktree's block, between the E2E ports and the Session leases. */
+const gatewayPortOffset = 3;
 
 const readyMilliseconds = 60_000;
 const drainMilliseconds = 60_000;
@@ -89,6 +96,12 @@ const commands = new Map([
  * @returns {LabCommand}
  */
 export const parseLabArguments = (arguments_) => {
+  if (arguments_[0] === "scenario" && arguments_[1] === "stress") {
+    return {
+      command: "stress",
+      options: parseStressOptions(arguments_.slice(2)),
+    };
+  }
   const line = arguments_.join(" ");
   const nodes = /^up --nodes ([1-4])$/u.exec(line)?.[1];
   if (nodes !== undefined) return { command: "up", nodes: Number(nodes) };
@@ -444,6 +457,52 @@ const runScenario = (root) => {
   if (summary.passed !== summary.total) process.exitCode = 1;
 };
 
+/** The running Nodes with their process IDs. @param {Lab} lab */
+const runningNodes = (lab) =>
+  lab.nodes.map((node) => {
+    const state = nodeState(labDirectories(node, lab).runtime);
+    return { ...node, pid: state.state === "running" ? state.pid : 0 };
+  });
+
+/** Runs the work under the lab lock with a signal that SIGINT or SIGTERM aborts. The lock outlasts the work, so an interrupt halts the work and the work stops what it started before the lock releases. @template T @param {string} root @param {(signal: AbortSignal) => Promise<T>} work */
+export const underRun = async (root, work) => {
+  const interrupt = new globalThis.AbortController();
+  const stop = () => {
+    interrupt.abort(new Error("Interrupted."));
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  try {
+    return await underLock(root, () => work(interrupt.signal));
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+  }
+};
+
+/** The stress run holds the lab lock, so no up or down changes the Nodes under it and no second run takes the gateway port. @param {string} root @param {import("./stress.mjs").StressOptions} options */
+const runStressScenario = async (root, options) => {
+  const { portSlot } = requireIsolation(root);
+  const lab = requireRunningLab(root);
+  ensureCli(root);
+  const result = await underRun(root, (signal) =>
+    runStress({
+      cli: bindCli({ lab, root }),
+      cliAsync: bindCliAsync({ lab, root }),
+      gatewayPort: portBlock(portSlot).first + gatewayPortOffset,
+      nodes: runningNodes(lab),
+      options,
+      root,
+      signal,
+    }),
+  );
+  console.info(describeStress(result));
+  if (result.comparison !== undefined) {
+    console.info(renderComparisonTable(result.comparison));
+  }
+  if (result.failed) process.exitCode = 1;
+};
+
 /** @param {ReadonlyArray<string>} arguments_ @param {string} root */
 export const runLab = async (arguments_, root) => {
   const parsed = parseLabArguments(arguments_);
@@ -472,6 +531,10 @@ export const runLab = async (arguments_, root) => {
 
     case "scenario":
       runScenario(root);
+      break;
+
+    case "stress":
+      await runStressScenario(root, parsed.options);
       break;
   }
 };

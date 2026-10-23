@@ -10,7 +10,7 @@
  */
 
 /**
- * @typedef {"coverage" | "dx" | "health" | "node" | "observation" | "size" | "startup"} Suite
+ * @typedef {"coverage" | "dx" | "health" | "lab" | "node" | "observation" | "size" | "startup"} Suite
  * @typedef {"bytes" | "count" | "min" | "ms" | "percent" | "s"} Unit
  * @typedef {"higher" | "lower"} Direction
  * @typedef {"exact" | "timing"} Noise
@@ -51,6 +51,7 @@ export const suites = Object.freeze([
   "observation",
   "coverage",
   "dx",
+  "lab",
 ]);
 
 /** What `pnpm metrics` runs without `--suite`: seconds, not minutes. */
@@ -64,6 +65,7 @@ export const suiteDescriptions = Object.freeze({
     "line and branch coverage per package (every test suite, several minutes)",
   dx: "developer loop durations (check:quality, tooling tests, typecheck per package)",
   health: "codebase health counts (dependencies, baselines, tests)",
+  lab: "dev lab stress runs (recorded by pnpm dev:lab scenario stress, not collected here)",
   node: "existing Node benchmarks (startup budget, port lease, hold admission, Pi worker start)",
   observation: "the S12a observation benchmark (about four minutes)",
   size: "artifact, package, bundle, declaration and install sizes",
@@ -416,12 +418,42 @@ const developerMetrics = [
   }),
 ];
 
+/** @param {string} id @param {Omit<MetricFields, "owner">} fields @returns {MetricDefinition} */
+const labTiming = (id, fields) =>
+  timing(id, { owner: tooling, suite: "lab", ...fields });
+
+/** @type {ReadonlyArray<MetricDefinition>} */
+const labMetrics = [
+  labTiming("lab.stress.turn.ms", {
+    description:
+      "Dev lab stress: completed-turn latency, Session create to settled turn; one sample per turn, median as value",
+    warn: { absolute: 50, relative: 0.2 },
+  }),
+  labTiming("lab.stress.turns_per_minute", {
+    description: "Dev lab stress: turns settled per minute of the run",
+    direction: "higher",
+    unit: "count",
+    warn: { absolute: 1, relative: 0.2 },
+  }),
+  labTiming("lab.stress.node.rss.bytes", {
+    description: "Dev lab stress: peak resident memory of a lab Node",
+    unit: "bytes",
+    warn: { absolute: 16 * 1024 * 1024, relative: 0.1 },
+  }),
+  labTiming("lab.stress.node.cpu.ms", {
+    description: "Dev lab stress: CPU time the lab Nodes used during the run",
+    unit: "ms",
+    warn: { absolute: 250, relative: 0.25 },
+  }),
+];
+
 /** @type {ReadonlyArray<MetricDefinition>} */
 export const metricCatalog = Object.freeze([
   ...sizeMetrics,
   ...healthMetrics,
   ...runtimeMetrics,
   ...developerMetrics,
+  ...labMetrics,
 ]);
 
 const byId = new Map(metricCatalog.map((metric) => [metric.id, metric]));

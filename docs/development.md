@@ -185,6 +185,7 @@ derives its block from its path. `pnpm dev:worktree list` and
 | first             | Desktop dev server (`pnpm dev:desktop`)                              | `--port`                    |
 | first + 1         | client E2E server                                                    | `MAIA_CLIENT_E2E_PORT`      |
 | first + 2         | site E2E server                                                      | `MAIA_SITE_E2E_PORT`        |
+| first + 3         | offline gateway of `pnpm dev:lab scenario stress`                    | none                        |
 | first + 10 – last | ports the worktree's dev Node leases to Sessions (`MAIA_PORT_RANGE`) | none; the block always wins |
 
 The Node's HTTP API listens on an ephemeral port it publishes in its runtime
@@ -239,6 +240,7 @@ pnpm dev:lab up [--nodes <1..4>]       # build (cached), start detached Nodes, w
 pnpm dev:lab status                    # per Node: state, pid, profile, ports, loopback check, log, environment
 pnpm dev:lab connect [--yes]           # preview; --yes adds the gateway Connection and approves the integrations
 pnpm dev:lab scenario smoke --live     # per Node: one read-only Session and one turn per executor
+pnpm dev:lab scenario stress [--concurrency <1..4>] [--turns <1..40>] [--inject http5xx=<n>,malformed=<n>,timeout=<n>] [--baseline <snapshot.json>]
 pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them to exit; --purge deletes the lab's data
 ```
 
@@ -246,7 +248,7 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   `MAIA_LAB_GATEWAY_URL`, `MAIA_LAB_GATEWAY_KEY_COMMAND` (an absolute path to
   an executable file you own, mode 0700 or stricter, that prints the key),
   `MAIA_LAB_CODEX_MODEL` and `MAIA_LAB_CLAUDE_MODEL`. Only `connect` and
-  `scenario` need them, and the lab drops all four from its own environment
+  `scenario smoke` need them, and the lab drops all four from its own environment
   once it has read them. The lab runs the key command with no shell and pipes
   its output to the CLI's standard input, so the key reaches the Node's
   custody file and nothing else. The key command gets the environment list
@@ -299,6 +301,53 @@ remove` and `dev:clean` find a Node's files through that record, so they
   outage); the command exits 1 unless every case passed. The fixture registers
   under a command ID that belongs to the Node, so the Project is always the
   generated fixture.
+- **Stress:** `scenario stress` needs no gateway configuration and reads no
+  key. It starts a fake model gateway on loopback (the worktree's `first + 3`
+  port) that answers the Responses API stream real Codex reads, logs each
+  running Node in to it with a fixed offline key, and runs a bounded load of
+  read-only Codex turns (`--concurrency` Sessions at once on each Node, at
+  most 4, and `--turns` per Node, at most 40; defaults 2 and 6). `--inject`
+  marks that many of the turns on each Node to meet a 5xx (`failed`,
+  `provider_unavailable`), a malformed stream (`failed`, `runtime_failed`) or
+  a stalled stream. A stalled turn ends when the 60 s wait returns with the
+  turn still `running`, the run stops its Session and the Node then reports
+  `outcome-unknown`; without all three it is unexpected, like any other
+  outcome that is not the injected one. After it logs a Node in, the run
+  checks that the Node's `lab-stress` Connection is the enabled gateway
+  Connection to this run's loopback URL, and refuses the Node otherwise. Each
+  create carries a command ID of its own (run, Node and ordinal). The run ID is
+  the start time plus a random suffix, so two runs never share a command ID.
+  When the CLI names no Session for a create (a timeout, an interrupt, a killed
+  CLI, or `outcome_unknown`, the stage `unknown`), the Node may still commit it
+  later, because a handler it dispatched outlives its client. The run then
+  reads that command ID's receipt again until one deadline 5 s after the first
+  lookup; the lookups and the pauses between them share it, and each lookup's
+  timeout and each pause stop at what is left. A receipt still absent at the
+  deadline leaves the command ID unresolved. A refusal the Node itself gave is
+  final and is not retried. A Session is the run's to stop as soon as its ID
+  exists, with or without a turn. When a
+  worker fails or the run gets SIGINT or SIGTERM, nothing new starts; the run
+  cancels the waits in progress, joins every worker, stops and checks every
+  Session it created, then closes the gateway, then releases the lab lock. A
+  Session that does not stop within the bounded time is listed as unresolved.
+  The run records turn
+  latency (median and p95 in the snapshot, p99 in the summary), the throughput
+  of verified terminal turns, and the peak RSS and CPU time of each Node
+  process (not its Codex children) as a `lab` suite
+  [snapshot](./benchmarks.md#suite-lab) in `.artifacts/lab/stress/<run>/`;
+  `--baseline` compares it in stored mode when the workload matches. After
+  teardown it compares the processes below the Nodes and the listening ports
+  of the run's own processes with the start of the run, by identity (process
+  ID and start time), not by count. Each Node must keep the identity it
+  started with, and a port counts for a process only while that process keeps
+  the identity the run saw. A Node found replaced stays a failure but stops
+  being a root: the run attributes no child and no port of its replacement to
+  the run. The command exits 1 on an unexpected outcome, an
+  unresolved Session or create, an interrupt, a failed `ps` or `lsof` or a
+  `ps` row it cannot read (a missing `lsof` match is not a failure), a Node
+  that leaves the process table or is replaced, or a leftover. It exercises
+  the Node, its Sessions and the real Codex process against a fake; it does not
+  exercise a real model, real token counts or the Claude Code executor.
 - **Teardown:** `down` asks each running Node to shut down through the SDK
   that `up` built, which first checks the Node's process identity, then waits
   for the process to exit. It never builds, so a build error cannot keep a Node

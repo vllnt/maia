@@ -175,6 +175,27 @@ laptop, build included), so it adds no CI minutes.
 | `dx.hook.pre_commit.s`       | The pre-commit hook as developers run it (planned)        | quality tooling | s    | lower  | timing | +1 s and +10%, p < 0.01   |      |
 | `dx.hook.pre_push.s`         | The pre-push hook as developers run it (planned)          | quality tooling | s    | lower  | timing | +1 s and +10%, p < 0.01   |      |
 
+### Suite `lab`
+
+| Metric                        | Measures                                                                                     | Owner           | Unit  | Better | Noise  | Warn                      | Fail |
+| ----------------------------- | -------------------------------------------------------------------------------------------- | --------------- | ----- | ------ | ------ | ------------------------- | ---- |
+| `lab.stress.turn.ms`          | Completed-turn latency, Session create to settled turn; every turn a sample, median as value | quality tooling | ms    | lower  | timing | +50 ms and +20%, p < 0.01 |      |
+| `lab.stress.turns_per_minute` | Verified terminal turns (completed, failed or past the deadline) per minute of the run       | quality tooling | count | higher | timing | +1 and +20%               |      |
+| `lab.stress.node.rss.bytes`   | Peak resident memory of a lab Node                                                           | quality tooling | bytes | lower  | timing | +16 MiB and +10%          |      |
+| `lab.stress.node.cpu.ms`      | CPU time the lab Nodes used during the run                                                   | quality tooling | ms    | lower  | timing | +250 ms and +25%          |      |
+
+`pnpm dev:lab scenario stress` records this suite
+([dev lab](./development.md#dogfood-lab)); `pnpm metrics` does not collect
+it, because it needs running lab Nodes. Each run writes `snapshot.json` and
+`manifest.json` beside its results under `.artifacts/lab/stress/<run>/`.
+`--baseline <snapshot.json>` compares the run with an earlier one in stored
+mode, which reports timing metrics as trends and never fails them, and only
+when the `manifest.json` beside the baseline shows the same workload: Node
+count, concurrency, turns and injected failures. Another workload is refused.
+An unexpected outcome, an unresolved Session or create, a failed `ps` or
+`lsof`, or a leftover (a process or listening port the run did not start with)
+is not a metric: it fails the run itself.
+
 ## Snapshot `maia.metrics/v1`
 
 One measurement run of one revision on one machine, validated with Effect
