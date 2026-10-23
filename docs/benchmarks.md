@@ -269,12 +269,13 @@ change only in a reviewed catalog commit.
 
 ## CI job and its cost
 
-The `metrics` job runs after the quality job on pushes to main whose change
-selects any package (change-scope's `packages` output), so documentation-only
-pushes skip it; pull requests do not run it yet. It installs, restores the
-measured builds from the Turborepo cache, finds and downloads the baseline,
-runs `size`, `health` and `startup`, and uploads the report (30 days) and, when
-it passes, the next baseline (90 days).
+The `metrics` job runs after the scope job, in parallel with the quality job,
+on pushes to main whose change selects any package (change-scope's `packages`
+output), so documentation-only pushes skip it; pull requests do not run it
+yet. It installs, builds the measured packages (unchanged ones restore from the
+Turborepo cache), finds and downloads the baseline, runs `size`, `health` and
+`startup`, and uploads the report (30 days) and, when it passes, the next
+baseline (90 days).
 
 Estimated from today's CI step timings (pnpm and Node setup about 30 s,
 install 40-100 s, cache restore a few seconds) plus about 40 s of
@@ -286,8 +287,8 @@ count against the plan's minutes at the Linux rate; macOS minutes cost ten
 times as much, and this job never uses macOS. A full CI run today bills about
 55 minutes (the macOS job alone 20), so the job adds about 6%. Running the
 same steps inside the quality job would bill about 1 minute instead, at the
-cost of delaying every test job by that minute; a separate job keeps CI
-feedback as fast as before.
+cost of delaying that job by that minute; a separate job keeps CI feedback as
+fast as before.
 
 ## Limits
 

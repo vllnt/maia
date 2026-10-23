@@ -249,19 +249,25 @@ catalog, thresholds, CI job and how to accept a regression with a
 ## CI
 
 ```text
-              quality: format, policy, lint, typecheck, build
-    (finds the base, decides which jobs run, saves the Turborepo cache)
+                 scope (hosted): finds the base, decides which jobs run
                                    │
-   ┌─────────────┬───────────────┬─┴────────────┬───────────────┬───────────────┐
- test: tooling  test: Node      client E2E     Linux process   macOS process   metrics
- + packages     1/2 and 2/2     (client        host (native    host (Node      (push to main,
- (any package)  (Node changed)  changed)       sources, CI)    changed)        any package)
+   ┌────────────┬─────────────┬────┴────────┬───────────────┬───────────────┬───────────────┐
+ quality:     test: tooling  test: Node    client E2E     Linux process   macOS process   metrics
+ format,      + packages     1/2 and 2/2   (client        host (native    host (Node      (push to main,
+ policy, lint (any package)  (Node         changed)       sources, CI)    changed)        any package)
+ typecheck,                  changed)
+ build (saves
+ the Turborepo
+ cache)
 ```
 
 Each job runs only when the change can affect it.
-`scripts/quality/change-scope.mjs` decides once, in the quality job, and logs
-the reason; a skipped job shows as skipped. The change is the diff from a
-base:
+`scripts/quality/change-scope.mjs` decides once, in the scope job, and logs
+the reason; a skipped job shows as skipped. The jobs start together when it
+ends, and each builds what it needs: the tests do not wait for the quality
+job, so a lint failure does not skip them. A failed scope job fails every job
+below it instead of skipping them, so a skipped check always means the change
+cannot affect it. The change is the diff from a base:
 
 - **Pull request:** the merge commit's first parent, so the diff is the pull
   request.
@@ -275,8 +281,11 @@ whose task declares the path as a `$TURBO_ROOT$` input in `turbo.json`. Any
 other path except `docs/` and root Markdown selects every package. A
 documentation-only change runs the quality job alone; format and the lint and
 documentation policies always run. Jobs restore the pnpm store and the
-Turborepo cache, so unchanged packages are cache hits, and the E2E job saves
-the Playwright browsers right after installing them. The metrics job compares
+newest Turborepo cache, so unchanged packages are cache hits; only the quality
+job saves it. The E2E job installs the Playwright browsers while the client
+builds. The scope and growth jobs run on GitHub-hosted runners, which start in
+about 2 seconds and leave the self-hosted pool to the builds and tests; the
+macOS job installs only the Node's dependencies. The metrics job compares
 each push with the last passing push's snapshot and fails on an exact metric
 past its policy ([benchmarks](./benchmarks.md)). Publishing is a separate
 workflow; see [release](./release.md).

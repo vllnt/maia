@@ -9,16 +9,16 @@ logic. They use least-privilege permissions, immutable third-party action and
 container references, bounded timeouts, and explicit artifact retention. CI is
 evidence for the exact commit and runner it executes, not a release claim.
 
-The CI quality job seeds one exact-revision Turborepo cache. Package tests
+The CI quality job saves the Turborepo cache for the next run. Package tests
 (sharded: tooling and most packages, then the Node tests in two halves) and
-client renderer E2E retain their separate status checks, wait for that exact
-same-workflow build, and restore its outputs before rerunning their own test
-gates. This avoids racing duplicate builds without treating CI cache entries as
-release artifacts. Every run checks the packages its change can affect, as
-`scripts/quality/change-scope.mjs` decides in the quality job: a pull request
-against its base branch, a push to main against the last commit whose CI run
-passed. Jobs the change cannot affect are skipped, and the quality job logs
-why. Obsolete runs for the same pull request or main ref are cancelled; the
+client renderer E2E retain their separate status checks. They do not wait for
+the quality job: they restore the newest cache and build what they need, and
+only the quality job saves it, so no two jobs race to write one entry. CI cache
+entries are never release artifacts. Every run checks the packages its change
+can affect, as `scripts/quality/change-scope.mjs` decides in the scope job: a
+pull request against its base branch, a push to main against the last commit
+whose CI run passed. Jobs the change cannot affect are skipped, and the scope
+job logs why. Obsolete runs for the same pull request or main ref are cancelled; the
 separate publish workflow is never included in that cancellation scope and
 never consumes CI build outputs.
 

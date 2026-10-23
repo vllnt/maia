@@ -19,19 +19,25 @@ env:
   TURBO_TELEMETRY_DISABLED: "1"
 
 # Every job but the growth budget runs only the work a change can affect,
-# decided once by scripts/quality/change-scope.mjs in the quality job. A pull request diffs its
-# merge commit against the base parent. A push to main diffs against the
-# newest commit whose CI run passed, so a cancelled or failed run's changes
-# stay in scope; without such a commit in the last 100, it runs everything.
-# Root, tooling and workflow changes run every package. Format, lint policy
-# and documentation policy always run. A skipped job shows as skipped, and the
-# quality job's log says why.
+# decided once by scripts/quality/change-scope.mjs in the scope job. A pull
+# request diffs its merge commit against the base parent. A push to main diffs
+# against the newest commit whose CI run passed, so a cancelled or failed run's
+# changes stay in scope; without such a commit in the last 100, it runs
+# everything. Root, tooling and workflow changes run every package. Format,
+# lint policy and documentation policy always run. A skipped job shows as
+# skipped, and the scope job's log says why. The tests start as soon as the
+# scope job ends and build what they need themselves: they do not wait for the
+# quality job, so a lint failure does not skip them. A failed scope job fails
+# every job below instead of skipping it (they run unless cancelled and begin
+# by requiring the scope), so a skipped check always means the change cannot
+# affect it.
 jobs:
-  quality:
-    name: Format, lint, typecheck, build
-    runs-on: linux-4vcpu
-    # A cold Turborepo cache takes about 10 minutes on a hosted runner.
-    timeout-minutes: 20
+  scope:
+    name: Decide which jobs run
+    # A GitHub-hosted runner starts in about 2 seconds and never waits for the
+    # self-hosted pool, and every job below waits for this one.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       actions: read
       contents: read
@@ -56,9 +62,61 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # The root project only: the scope reads Turborepo's package graph, not
+      # the packages' dependencies.
+      - name: Install Turborepo
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter .
+      - name: Find the last passing commit
+        id: base
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/quality/change-scope.mjs --github-output base base
+      - name: Decide which jobs run
+        id: scope
+        env:
+          MAIA_CHANGE_BASE: ${{ steps.base.outputs.base }}
+        run: |
+          node scripts/quality/change-scope.mjs --github-output packages plan
+          node scripts/quality/change-scope.mjs --include @maiaos/node --github-output node plan
+          node scripts/quality/change-scope.mjs --include @maiaos/client --github-output client plan
+          node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path .github/workflows/ci.yml --github-output native plan
+
+  quality:
+    name: Format, lint, typecheck, build
+    needs: scope
+    if: ${{ !cancelled() }}
+    runs-on: linux-4vcpu
+    # A cold Turborepo cache takes about 10 minutes on a hosted runner.
+    timeout-minutes: 20
+    steps:
+      - name: Require the scope job
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+        run: |
+          if [ "$SCOPE_RESULT" != success ]; then
+            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
+            exit 1
+          fi
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 100
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Install pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          run_install: false
+          version: 11.20.0
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
+      # The only job that saves the cache; the others restore the newest one.
       - name: Restore Turborepo cache
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
@@ -69,24 +127,10 @@ jobs:
             turbo-${{ runner.os }}-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Find the last passing commit
-        id: base
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/quality/change-scope.mjs --github-output base base
       - name: Run quality check
         env:
-          MAIA_CHANGE_BASE: ${{ steps.base.outputs.base }}
+          MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
         run: pnpm check:quality
-      - name: Decide which jobs run
-        id: scope
-        env:
-          MAIA_CHANGE_BASE: ${{ steps.base.outputs.base }}
-        run: |
-          node scripts/quality/change-scope.mjs --github-output packages plan
-          node scripts/quality/change-scope.mjs --include @maiaos/node --github-output node plan
-          node scripts/quality/change-scope.mjs --include @maiaos/client --github-output client plan
-          node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path .github/workflows/ci.yml --github-output native plan
       # A pull request run tests the merge with its base, so a canary of the
       # branch head needs this record that the tested tree is the head's.
       - id: tree
@@ -110,8 +154,9 @@ jobs:
     # push whose previous commit this checkout lacks, has none. Its own job,
     # so an overrun leaves the tests and the other jobs reporting. The full
     # history (a few megabytes) keeps a pull request far behind main from
-    # reading old commits' acceptances across a shallow boundary.
-    runs-on: linux-4vcpu
+    # reading old commits' acceptances across a shallow boundary. Nothing
+    # waits on it, and a hosted runner leaves the self-hosted pool to the tests.
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check out source
@@ -136,12 +181,12 @@ jobs:
 
   test:
     name: Package tests (${{ matrix.shard }})
-    needs: quality
-    if: needs.quality.outputs.packages == 'true'
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.packages != 'false') }}
     runs-on: linux-4vcpu
     timeout-minutes: 10
     env:
-      MAIA_CHANGE_BASE: ${{ needs.quality.outputs.base }}
+      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
     strategy:
       fail-fast: false
       matrix:
@@ -149,6 +194,14 @@ jobs:
           - shard: tooling and packages
             command: pnpm test:tooling && node scripts/quality/change-scope.mjs --exclude @maiaos/node turbo run test --concurrency=8
     steps:
+      - name: Require the scope job
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+        run: |
+          if [ "$SCOPE_RESULT" != success ]; then
+            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
+            exit 1
+          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -167,7 +220,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Restore Turborepo cache
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
           path: .cache/turbo
@@ -181,12 +234,12 @@ jobs:
 
   test-node:
     name: Package tests (${{ matrix.shard }})
-    needs: quality
-    if: needs.quality.outputs.node == 'true'
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.node != 'false') }}
     runs-on: linux-4vcpu
     timeout-minutes: 10
     env:
-      MAIA_CHANGE_BASE: ${{ needs.quality.outputs.base }}
+      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
     strategy:
       fail-fast: false
       matrix:
@@ -196,6 +249,14 @@ jobs:
           - shard: node 2/2
             command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=2/2
     steps:
+      - name: Require the scope job
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+        run: |
+          if [ "$SCOPE_RESULT" != success ]; then
+            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
+            exit 1
+          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -214,7 +275,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Restore Turborepo cache
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
           path: .cache/turbo
@@ -228,11 +289,19 @@ jobs:
 
   client-e2e:
     name: Client renderer E2E
-    needs: quality
-    if: needs.quality.outputs.client == 'true'
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.client != 'false') }}
     runs-on: linux-4vcpu
     timeout-minutes: 15
     steps:
+      - name: Require the scope job
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+        run: |
+          if [ "$SCOPE_RESULT" != success ]; then
+            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
+            exit 1
+          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -250,7 +319,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Restore Turborepo cache
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
           path: .cache/turbo
@@ -259,37 +328,33 @@ jobs:
             turbo-${{ runner.os }}-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
-      # Saved right after the install, so a failing E2E run still keeps the
-      # browsers for the next one.
-      - name: Restore Playwright browsers
-        id: playwright-cache
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          path: ~/.cache/ms-playwright
-          restore-keys: |
-            playwright-${{ runner.os }}-
-      - name: Install Playwright browsers
-        run: pnpm --filter @maiaos/client exec playwright install --with-deps chromium webkit
-      - name: Save Playwright browsers
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          path: ~/.cache/ms-playwright
-      - name: Restore exact client build and run E2E
+      # The browsers and their system libraries (about 40 seconds, never
+      # cached: a cache hit still downloaded them again) install while the
+      # client builds.
+      - name: Build the client, install the browsers and run E2E
         run: |
+          pnpm --filter @maiaos/client exec playwright install --with-deps chromium webkit &
+          BROWSERS=$!
           pnpm exec turbo run build --filter=@maiaos/client
+          wait "$BROWSERS"
           pnpm --filter @maiaos/client exec playwright test
 
   native-host-linux:
     name: Linux process host (hardened, sanitizers, lifecycle)
     # Its only inputs are the native sources, their test scripts and this file.
-    needs: quality
-    if: needs.quality.outputs.native == 'true'
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.native != 'false') }}
     runs-on: linux-4vcpu
     timeout-minutes: 15
     steps:
+      - name: Require the scope job
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+        run: |
+          if [ "$SCOPE_RESULT" != success ]; then
+            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
+            exit 1
+          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -302,11 +367,19 @@ jobs:
     name: macOS process host
     # macOS minutes cost ten Linux minutes; it runs when the Node or one of
     # its dependencies changed.
-    needs: quality
-    if: needs.quality.outputs.node == 'true'
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.node != 'false') }}
     runs-on: macos-15
     timeout-minutes: 20
     steps:
+      - name: Require the scope job
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+        run: |
+          if [ "$SCOPE_RESULT" != success ]; then
+            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
+            exit 1
+          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -323,8 +396,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
+      # Only the Node and what it depends on: the build and the tests below
+      # use nothing else.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter "@maiaos/node..."
       - name: Build the Node with its macOS process host
         run: pnpm exec turbo run build --filter=@maiaos/node...
       - name: Run process-resource tests
@@ -337,14 +412,22 @@ jobs:
     # An exact metric past its fail threshold fails the job unless a commit
     # since the baseline accepts it; wall time only trends across runners.
     # Without a baseline the job records a snapshot. About 3 billed minutes.
-    needs: quality
-    if: github.event_name == 'push' && needs.quality.outputs.packages == 'true'
+    needs: scope
+    if: ${{ !cancelled() && github.event_name == 'push' && (needs.scope.result != 'success' || needs.scope.outputs.packages != 'false') }}
     runs-on: linux-4vcpu
     timeout-minutes: 15
     permissions:
       actions: read
       contents: read
     steps:
+      - name: Require the scope job
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+        run: |
+          if [ "$SCOPE_RESULT" != success ]; then
+            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
+            exit 1
+          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -365,7 +448,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Restore Turborepo cache
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
           path: .cache/turbo
