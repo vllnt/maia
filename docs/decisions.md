@@ -12,8 +12,8 @@ decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
-D-122, D-123, D-145); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
-D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136); agent, context and retention
+D-122, D-123, D-145, D-150); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
+D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152); agent, context and retention
 (D-035–D-038, D-069, D-128); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141);
@@ -479,9 +479,8 @@ authorizations (D-060, D-129).
   lives in Skills that a brain runs. (3) An optional decision model may split,
   classify, route and score over supplied options; it proposes, the Node
   validates and grants nothing.
-- **Why:** successful orchestrators (Orca, Conductor, Othertool5, Othertool6,
-  tool1, container-use) converge on one small verb set; agents ignore
-  rules written only in prompts, so safety rules belong in the Node.
+- **Why:** agents ignore rules written only in prompts, so safety rules belong
+  in the Node.
 - **Rejected:** a hidden planner, agent loop or scheduler inside Maia; LLM
   voting or consensus.
 - **Consequences:** every control works without the decision layer (S8).
@@ -544,7 +543,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 <a id="d-030"></a>
 
-## D-030 No broadcast board; parent-mediated, Node-stamped messaging (2026-10-01) — status: accepted
+## D-030 No broadcast board; parent-mediated, Node-stamped messaging (2026-10-01) — status: accepted, amended by [D-152](#d-152)
 
 - **Decision:** agents coordinate only through the Node. Every message carries
   a Node-stamped sender; peer content is data, never authority or consent;
@@ -3217,7 +3216,7 @@ PATH` until a person installed one by hand. Shipping it in the release
   runbooks and service compliance evidence live in a dedicated private
   repository that consumes only released artifacts and public SDK operations,
   while this repository keeps everything a self-hoster needs. The repository is
-  decided: the private `vllnt/project4` (owner, 22 October 2026), which also
+  decided: a private repository (owner, 22 October 2026), which also
   holds the Maia Cloud plan and the owner's factory cutover plan. Open for the
   owner and tracked there: approval of the hosted product (AGENTS.md), regions,
   pricing and seats, and the support model.
@@ -3257,7 +3256,8 @@ PATH` until a person installed one by hand. Shipping it in the release
   parts of D-015, D-018, D-019 and D-110, the pinned release, gateway and
   image digests and the SDK path at S47a. A sandbox provider adapter holds
   execution authority, so only Maia verified extensions may provide one, and
-  each passes the S47 escape suite before admission.
+  each passes the S47 escape suite before admission. [D-150](#d-150) amends
+  the cutover sentence: it no longer waits for S47a and S47b.
 - **Links:** [roadmap](../ROADMAP.md#s47-openshell-containment),
   [extensions](./maia-swarm/extensions.md),
   [factory cutover](../ROADMAP.md#the-owners-factory-cutover).
@@ -3283,7 +3283,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Rejected:** dogfooding only on the owner's factories; Maia-wide
   protected paths (D-124).
 - **Consequences:** SH2 gates the owner's factory cutover; the factory's read-only shadow
-  does not wait for it.
+  does not wait for it. [D-150](#d-150) lifts that gate.
   The CLI bundle gets an explicit budget for the remaining roadmap with a
   recorded reason, or is split. PD0 updates the CLI rules' hard ceiling to that budget.
 - **Links:** [roadmap](../ROADMAP.md#parallel-lanes-and-critical-path),
@@ -3343,6 +3343,9 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Why:** every write passes the Node's grant and policy check before a
   credential is attached ([write boundary](./maia-swarm/extensions.md#github-extension-s61));
   no new dependency.
+- **Added (owner, 23 October 2026):** access is one GitHub App per Workspace
+  with Node-owned operations; issue selection is a generic Projects v2 field,
+  label or assignee filter.
 - **Rejected:** wrapping the official GitHub MCP server, which holds the
   token itself; it may still be admitted later for reads through S71.
 - **Links:** [extensions](./maia-swarm/extensions.md), [D-114](#d-114).
@@ -3796,7 +3799,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-138"></a>
 
-## D-138 `actor_local_user` is a legacy local transport actor; administrator actions name the authenticated User, client and Device (2026-10-23) — status: accepted
+## D-138 `actor_local_user` is a legacy local transport actor; administrator actions name the authenticated User, client and Device (2026-10-23) — status: accepted, amended by [D-150](#d-150)
 
 - **Decision:** `actor_local_user` remains the actor of a request authenticated
   by the local profile bearer. It names a transport, never a person, and stays
@@ -3816,8 +3819,9 @@ PATH` until a person installed one by hand. Shipping it in the release
   owner before a managed credential exists.
 - **Consequences:** mapping the bearer to the bootstrap User stays **Planned**,
   so no administrator action exists yet; MN1 needs the managed administrator
-  credential first. Receipts may carry the legacy actor or a User actor, and a
-  reader filters each exactly.
+  credential first (the first version is amended by [D-150](#d-150)).
+  Receipts may carry the legacy actor or a User actor, and a reader filters
+  each exactly.
 - **Links:** [principals](./maia-node/architecture.md#principals),
   [first-owner bootstrap](./team-workspaces-and-control-nodes.md#first-owner-bootstrap),
   [CLI reference](./reference/cli.md).
@@ -4006,3 +4010,117 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [CLI reference](./reference/cli.md),
   [harness configuration](./maia-node/harness-configuration.md),
   [release](./release.md).
+
+<a id="d-150"></a>
+
+## D-150 The first version and the owner's factory cutover run on host containment, on the owner's remote servers (2026-10-23) — status: accepted
+
+- **Decision (owner, 23 October 2026):** amends [D-116](#d-116) and
+  [D-117](#d-117), and [D-138](#d-138) for the first version.
+  - The first version and the owner's factory cutover no longer wait for S47a
+    and S47b. Once the local lab passes, they may run on today's host
+    containment, one Routine at a time, each enabled by the owner. OpenShell
+    stays planned for later.
+  - They run on the owner's remote servers and workers, never the development
+    machine. Remote workers are in the first version: one control Node runs
+    Sessions on the owner's other servers (MN1's execution-only worker and a
+    minimal placement slice; the transport is pending an owner decision).
+  - Harness authentication on a worker belongs to the user: the user logs
+    Claude Code and Codex in on each worker through the harness's own login,
+    and Maia detects and uses it but never reads, stores or moves the
+    credential.
+  - Worker enrollment authority (v1; the option the owner selected): the
+    [D-136](#d-136) maintenance-window terminal ceremony enrolls or widens a
+    worker, with a preview-bound YES on `/dev/tty`. "Revoke or narrow use the
+    normal confirm. A managed admin credential replaces it later, with no data
+    migration."
+  - Attribution amends [D-138](#d-138) for the first version only. Enroll and
+    widen are attributed to the local principal the Node binds server-side
+    from the OS account that owns the profile, authenticated by the D-136
+    ceremony: the first owner's User, client and Device rows, created on the
+    Control Node host. Revoke and narrow are attributed to the local operator
+    bearer (`actor_local_user`), a recorded exception to D-138, until the
+    managed administrator credential replaces it.
+  - Artifact transfer: streaming `artifact.put` and `artifact.get` with a
+    digest and size bound, not JSON chunks.
+  - Control Node OS (owner: "all possible, but start with linux"; the option
+    the owner selected): the first version's control Node runs on Linux, with
+    a suspend-aware monotonic clock
+    (`/proc/uptime`, `boot_id`, tripwires). A macOS control Node with a
+    suspend-aware clock, and other operating systems, are Planned. A clock
+    that stops on sleep is never allowed.
+  - Order: the lab factory scenario, then a short soak of the same Routines
+    on Maia's own repository (real GitHub, Maia's own code),
+    then the owner's first factory, then the second. This replaces D-117's
+    wait for SH2: the cutover no longer waits for it, and SH2 stays in the
+    roadmap unchanged as a later milestone.
+  - SH0 (owner direction): it runs as soon as possible on the owner's server,
+    on a Node driven through the nightly CLI that replaces the owner's current
+    agent platform there, and agent work on this repository moves onto it.
+  - Run caps are in the first version: a minimal S65 sets caps on wall time,
+    turns, tokens and cost.
+  - Commit identity is a per-Workspace setting. The first version supports a
+    named person's identity and signing key held by the control Node (owner:
+    "commits under my identity this is my config for my factories, in the
+    future we will let user configure as he wants"); other modes, such as the
+    GitHub App's own identity, come later. Commit identity, signing
+    requirement, merge method and pull request policy are Workspace and
+    Project rules and Skills in `.maia`; the Node enforces them and fails
+    closed.
+  - Commit signing key (owner): the user provides it. Maia discovers the
+    available keys and offers to create one; the private key moves only to the
+    control Node's secret store.
+  - The GitHub App key, the commit signing key and installation tokens stay in
+    the control Node. In the first version no Session of any kind runs on its
+    host, neither a worker nor a coordinator, so S61a no longer waits for S47b
+    on the cutover path.
+- **Why:** owner direction: reach production faster; OpenShell can follow.
+- **Rejected:** keeping the cutover behind S47a and S47b (D-116) or behind SH2
+  (D-117); a first version without remote workers; JSON-chunk artifact
+  transfer; a control clock that stops on sleep.
+- **Consequences:** the roadmap's first-version section holds the slices. S47
+  stays planned; moving a Session between workers is planned once it ships,
+  and the owner wants it easy. Linux key custody needs E2a's systemd
+  credentials backend.
+- **Links:** [first version](../ROADMAP.md#first-version--fv1fv11),
+  [factory cutover](../ROADMAP.md#the-owners-factory-cutover),
+  [D-116](#d-116), [D-117](#d-117), [D-136](#d-136), [D-138](#d-138).
+
+<a id="d-151"></a>
+
+## D-151 A Session starts and steers only its own children, within bounds (2026-10-23) — status: accepted
+
+- **Decision (owner, 23 October 2026: "Yes, bounded"):** amends S18. A Session
+  may start and steer only its own children, to a configurable, bounded depth
+  with a small default, within the Connection's session cap
+  ([D-097](#d-097)), with every child receipted and stopped when done.
+- **Why:** a dispatcher Routine starts one child Session per issue without a
+  person in the loop; the S18b guards already bound depth, fan-out and rate.
+- **Rejected:** children of another Session; unbounded depth; children beyond
+  the Connection's cap.
+- **Consequences:** S18b guards, grants and the Run ledger apply to each child
+  as they do to a delegated one.
+- **Links:** [S18](../ROADMAP.md#v1-external-brain-and-vendor-executors),
+  [coordination](./maia-swarm/coordination.md),
+  [first version](../ROADMAP.md#first-version--fv1fv11).
+
+<a id="d-152"></a>
+
+## D-152 Sessions of one Workspace message each other by exact Session ID (2026-10-23) — status: accepted
+
+- **Decision (owner, 23 October 2026):** amends the "parent-mediated" rule in
+  [coordination](./maia-swarm/coordination.md). Any Session in a Workspace may
+  message another Session of the same Workspace by exact Session ID, never
+  across Workspaces. Waking the target is harness-agnostic: a Node-side
+  baseline that works for any harness, plus optional harness-native
+  enhancements, because Maia is the meta-harness that lets any harness work
+  with another. The wake design is pending; Codex hooks stay disabled.
+- **Why:** reviewers, implementers and dispatchers are siblings, not only
+  parents and children; Claude Code and Codex each have their own internal
+  mechanism, and neither reaches the other.
+- **Rejected:** a parent-only relay; messaging across Workspaces; one
+  harness's internal mechanism as the baseline.
+- **Consequences:** S17 keeps the Node-stamped sender, the durable per-inbox
+  order and receipts, and peer content stays data, never consent.
+- **Links:** [S17](../ROADMAP.md#v1-external-brain-and-vendor-executors),
+  [first version](../ROADMAP.md#first-version--fv1fv11).

@@ -396,13 +396,15 @@ delivery: available -> claimed -> processed
 - A delivery claim lasts 30 seconds with `(deliveryId, attempt)` idempotency;
   at most five retries with exponential backoff capped at five minutes, then
   dead-letter. Retention is 30 days unless Project policy shortens it.
-- Same-Project delivery is the default. Direct cross-Project and
-  cross-Workspace delivery and discovery are denied, siblings included;
+- Same-Project delivery is the default. A Session may also message an exact
+  Session ID in another Project of its Workspace
+  ([D-152](../decisions.md#d-152)), within the same discovery and
+  authorization boundaries. Cross-Workspace delivery and discovery are denied;
   cross-owner work uses [parent-mediated delegation](#parent-mediated-delegation).
   Unknown and inaccessible targets look the same in lookups, errors, counters
-  and cursors. Any exception to this denial needs a new decision, never an
-  incidental tool grant. Revocation fences later reads, deliveries and exports
-  but cannot erase delivered context.
+  and cursors. Any other exception to this denial needs a new decision, never
+  an incidental tool grant. Revocation fences later reads, deliveries and
+  exports but cannot erase delivered context.
 - **Peer content is untrusted data at the recipient.** It never changes tool
   grants, confirmation policy, Connection choice or authority. Size, rate,
   cost and wake limits apply before persistence. Held, archived or terminal

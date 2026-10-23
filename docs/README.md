@@ -33,8 +33,8 @@ Current source status lives in the [repository README](../README.md), the
 
 - [Maia builds Maia](./self-hosting.md): self-hosting SH0–SH3, the
   autonomous development loop and the rules for parallel agents.
-- Maia Cloud and the owner's factory cutover are planned in the private
-  `vllnt/project4` repository.
+- Maia Cloud and the owner's factory cutover are planned in a private
+  repository.
 
 - [Agent operations acceptance](./maia-swarm/agent-operations.md): acceptance
   for S53–S73

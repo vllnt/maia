@@ -55,7 +55,8 @@ A tested source candidate is not automatically release-qualified. In particular,
 existing Project metadata code needs its outstanding acceptance closed, not a
 second implementation. No runtime test is claimed by this documentation update.
 
-- **Next:** bounded work may start after its listed entry conditions.
+- **Planned:** bounded work may start after its listed entry conditions
+  (entries below that say Next mean this).
 - **Dependent:** implement after the specified contracts/slices pass.
 - **Blocked:** named evidence or authority is missing; denial remains enforced.
 - **Later:** not on the first complete portfolio journey's critical path.
@@ -77,11 +78,13 @@ runnable tests, commands, fixtures and evidence before claiming completion.
   R1b's versioned transition and required deprecation window.
   Preserve existing IDs, events, receipts, repositories and filesystem identities.
 - One Control Node owns durable truth across these Workspaces. In the requested
-  deployment it runs on the master VPS, with optional workers on that host.
-  Desktop is the full client; its computer runs an enrolled Execution Node for
-  local-to-the-user work. Additional servers are enrolled capacity. “Local” is
-  labelled relative to the actual host, never guessed from the client location.
-  Multiple independent Control Nodes are not required for this pool.
+  deployment it runs on the master VPS, with optional workers on that host
+  (not in the [first version](#first-version--fv1fv11), where no Session runs
+  on the control Node's host). Desktop is the full client; its computer runs an
+  enrolled Execution Node for local-to-the-user work. Additional servers are
+  enrolled capacity. “Local” is labelled relative to the actual host, never
+  guessed from the client location. Multiple independent Control Nodes are not
+  required for this pool.
 - For v1, the user approved vendor executors as workers: Codex CLI through
   `codex app-server` and Claude Code through the Agent SDK driving the installed
   `claude`, each bound to a named account and contained by the vendor sandbox
@@ -178,30 +181,37 @@ One short serialized window fixes that:
 
 | Lane                        | Slices, in dependency order                                                                                                                                                   | Leads to     |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, S69, S54; S60's harness switching, S21, S42's previews | SH1, cutover |
-| Containment and harnesses   | S13, S47a, S12c for Pi after S23; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23, S25, S31–S41; S47e, S47f, S47d; R11                                       | SH2, cutover |
-| Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                | SH2, cutover |
-| Observability and control   | T0–T3, S56, S15, S20, S70, S12r, S16; S59, R8a; S74; the rest of R8, T4–T7                                                                                                    | SH2, cutover |
-| Release and fleet           | RL0–RL3; RL2's handshake, RL4, RL8, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                             | SH3, cutover |
+| Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, S69, S54; S60's harness switching, S21, S42's previews | FV, then SH1 |
+| Containment and harnesses   | S13, S47a, S12c for Pi after S23; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23, S25, S31–S41; S47e, S47f, S47d; R11                                       | SH2          |
+| Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                | SH2          |
+| Observability and control   | T0–T3, S56, S15, S20, S70, S12r, S16; S59, R8a; S74; the rest of R8, T4–T7                                                                                                    | SH2          |
+| Release and fleet           | RL0–RL3; RL2's handshake, RL4, RL8, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                             | SH3          |
+| First version               | FV1–FV11, with MN1, its minimal placement slice and E2a's Linux backend                                                                                                       | Cutover      |
 | Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                         | Every lane   |
 | Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                            | Enterprise   |
 | Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                             | Phase 3, 5   |
 | Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                        | Phase 5      |
 
 A remaining slice missing from this table is a defect the SH1 planner reports.
-"Cutover" is the [owner's factory cutover](#the-owners-factory-cutover).
+"FV" is the [first version](#first-version--fv1fv11); "Cutover" is the
+[owner's factory cutover](#the-owners-factory-cutover).
 
 Critical path (each arrow waits for what precedes it):
 
-- S47a → S47b on Linux → S61a's Connection and reads
+- S30, S49 and S2 → FV1–FV11 (with MN1, its minimal placement slice and
+  E2a's Linux backend) → the lab → a short soak on Maia's own repository →
+  the factory cutover (D-150)
+- S47a → S47b on Linux → S61a's Connection and reads (the cutover path takes
+  the first version's key-custody rule instead, D-150)
 - S30 → S49 → S50 → S53 and S65 → S60a and S75; S2 and S49 → S61a's Agent
   writes
-- R1 → R3 → R8a; S61a, T1–T3, S56's run spans and R8a → S74 → SH2 → the factory
-  cutover
+- R1 → R3 → R8a; S61a, T1–T3, S56's run spans and R8a → S74 → SH2
 - RL0–RL3 → RL4 → RL6 (with S70) → SH3
 
-Milestones, in order: SH0 now, SH1, SH2 (the factory's read-only shadow runs
-beside it), the factory cutover, then the breadth of Phases 3–6.
+Milestones, in order: SH0 now, the [first version](#first-version--fv1fv11),
+the factory cutover (D-150), then SH1, SH2 (the factory's read-only shadow runs
+beside it) and the breadth of Phases 3–6. Neither the first version nor the
+cutover waits for SH1 or SH2.
 
 ### Start now
 
@@ -232,18 +242,23 @@ Entry conditions hold and no owner decision is pending:
   (D-126), then DX1, DX3 and DX7 with PD0
   ([DX](#dx--agent-developer-experience-and-ci-gates)).
 - **Parallel delivery and dogfood:** PD0 first, then SH0
-  ([self-hosting](#self-hosting--sh0sh3)); then the factory cutover's critical
-  path first ([factory cutover](#the-owners-factory-cutover)).
+  ([self-hosting](#self-hosting--sh0sh3)); then the first version and the
+  factory cutover's critical path first
+  ([first version](#first-version--fv1fv11),
+  [factory cutover](#the-owners-factory-cutover)).
+- **First version:** FV2, FV6 and FV7 start from main; the rest follow the
+  prerequisites the section names.
 - **Observability:** T0–T2 and S56, T3 once S19 and S22 qualify
   ([telemetry](#local-telemetry-t0t7)).
 
 ### Decisions that block work
 
 The critical path's owner decisions are settled (D-056 and D-118 to D-128, 22
-October 2026).
+October 2026), except the worker transport.
 
 | Decision                                                                         | Unblocks                            |
 | -------------------------------------------------------------------------------- | ----------------------------------- |
+| Worker transport: how a worker reaches its control Node (first version, D-150)   | FV remote workers, MN1 placement    |
 | Browser client decision entry, deferred until DP2 ships (owner, 22 October 2026) | S52, S64, web views of S56/S59/S67  |
 | Node-sent goal continuations where a harness has no native goal (D-123)          | S69                                 |
 | One Session spanning harnesses (open; separate Sessions need none)               | S60 continuity                      |
@@ -273,7 +288,10 @@ Maia's own development is its first factory
   Claude Code worker Sessions edit one unit each in their own worktree; the
   coordinator pushes each branch to a fork without running its code, so CI runs
   it with a read-only token and no secrets; a branch changing `.github/` waits
-  for a person first; a person reviews and merges.
+  for a person first; a person reviews and merges. Owner direction (23 October
+  2026, D-150): SH0 runs as soon as possible on the owner's server, on a Node
+  driven through the nightly CLI that replaces the owner's current agent
+  platform there, and agent work on this repository moves onto it.
 - **SH1** after S49, S50, S53, S65 and R8a: Maia's planner (on a schedule and on
   demand), builder and review Routines run the roadmap, still pushing through
   SH0's path.
@@ -283,15 +301,91 @@ Maia's own development is its first factory
 - **SH3** after RL6: the dogfood Node takes each nightly that passes its
   gates without losing a run.
 
+### First version — FV1–FV11
+
+**Planned**, next (owner direction, 23 October 2026, D-150): one Node, two
+Workspaces, and Routines with Skills that run Claude Code and Codex Sessions on
+the owner's remote servers and workers. It runs on host containment and does
+not wait for S47. The rollout order is in the
+[cutover](#the-owners-factory-cutover).
+
+Acceptance examples (Todo is the GitHub Projects v2 Status field set to Todo;
+other filters, such as type and assignee, apply on top):
+
+- A cron Routine whose dispatcher starts one child Session per Todo bug
+  assigned to a person; each child ships its fix to `main` through a pull
+  request.
+- An hourly Routine whose dispatcher starts implementer Sessions for Todo
+  issues, at most N at a time; the Node enforces N through the Connection's
+  session cap (D-097).
+- Sessions of different harnesses message each other within a Workspace
+  (D-152).
+- Maia installs Session-scoped hooks and small Skills, never into a person's
+  global harness configuration.
+- One control Node runs a Routine's Session on a remote worker.
+
+| Slice | Deliverable                                                                                                                                                      | Waits for                   |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| FV1   | S30's Routine template gains agent, role and worktree                                                                                                            | S49                         |
+| FV2   | Orchestrator children: a Session starts and steers its own (D-151)                                                                                               | main                        |
+| FV3   | One-shot children stop when done                                                                                                                                 | S30                         |
+| FV4   | Skills at launch: S49's Agent `skills`, pinned by digest (S13)                                                                                                   | S49                         |
+| FV5   | The first part of S61a: GitHub App Connection, a generic issue list and show, Node-owned publish (commit, push, pull request, merge under a D-116 grant)         | S2, S49, ChangeSet transfer |
+| FV6   | A configurable Node session cap, replacing the fixed 8                                                                                                           | main                        |
+| FV7   | Dev-lab scenario with bare remotes and a fake GitHub on loopback                                                                                                 | main                        |
+| FV8   | `routine run <id>`: a manual fire                                                                                                                                | S30                         |
+| FV9   | S17 messaging for vendor Sessions (D-152): the mailbox tools for Session credentials first, the wake after S26                                                   | main; the wake: S26         |
+| FV10  | A per-Session Maia kit: small Skills and Claude Code in-process hooks                                                                                            | the rest                    |
+| FV11  | Run caps, the first part of S65: wall time, turns, tokens and cost on a Routine, Agent or Workspace; the Node enforces them, fails closed and receipts each stop | S49                         |
+
+- **Remote workers** are in the first version: MN1's execution-only worker and
+  a minimal placement slice (transport pending an owner decision; scoped
+  separately; MN2–MN5 stay in
+  [multi-server](#multi-server-worker-execution-within-one-control-domain)),
+  and the worker → control ChangeSet transfer, which publishing from a worker
+  needs. Harness authentication on a worker belongs to the user: the user logs
+  Claude Code and Codex in on each worker through the harness's own login, and
+  Maia detects and uses it but never reads, stores or moves the credential.
+  Enrollment is the D-136 terminal ceremony, and revoke and narrow use the
+  local operator bearer, until the managed administrator credential replaces
+  both (D-150). Artifacts move by streaming `artifact.put` and
+  `artifact.get` with a digest and size bound (D-150). The control Node runs on
+  Linux first; macOS and other operating systems are Planned (D-150).
+- **Key custody:** the GitHub App key, the commit signing key and installation
+  tokens stay in the control Node. In the first version no Session of any kind
+  runs on the control Node's host, neither a worker nor a coordinator; Sessions
+  run only on remote workers. This is S61a's condition for the first version
+  and the cutover, in place of S47b. Linux custody needs E2a's systemd
+  credentials backend.
+- **Commit identity** is a per-Workspace setting. The first version supports a
+  named person's identity and signing key held by the control Node (the
+  owner's own configuration; users configure it later, D-150); other modes,
+  such as the GitHub App's own identity, come later. The App pushes, opens pull
+  requests and merges under a D-116 grant.
+- **Commit signing key** (D-150): the user provides it; Maia discovers the
+  available keys and offers to create one.
+- **Publication policy:** commit identity, signing requirement, merge method
+  and pull request policy are Workspace and Project rules and Skills in
+  `.maia`, never hardcoded. The Node enforces them and fails closed.
+- **Prerequisites in flight:** the harness size cap, S30, S49, S2, S26 and E2a.
+  The table's last column gives each slice's dependencies; FV10 comes last.
+
 ### The owner's factory cutover
 
 Planned, as soon as possible (owner direction, 22 October 2026): Maia
-replaces the owner's two agent factories, CLI and SDK first. Its plan,
-baseline, cutover gates and phases (FR0–FR6) live in the private
-`vllnt/project4` repository. Its critical path in this roadmap: S47a, S47b,
-S2, S26–S30, S27, S49 with managers, S50, S53, S60a, S65, S55, S61a, S24,
-S57a, S15, S59, S56's run spans, T1–T3, R8a, S74, S63, S70, S75, S7, RL3, RL4,
-RL6, E2a and S42's show and handoff. The cutover waits for SH2 (D-117).
+replaces the owner's two agent factories, CLI and SDK first, on the owner's
+remote servers and workers (D-150). Order: the
+[first version](#first-version--fv1fv11) passes the lab (FV7); the same
+Routines soak for a short time on Maia's own repository; then the first
+factory, then the second, one Routine at a time, each enabled by the owner. Its
+plan, baseline, cutover gates and phases (FR0–FR6) live in the private cutover
+plan. It runs on today's host containment and waits only for the first
+version, the lab and the soak, not for S47a, S47b, SH1 or SH2, which stay in
+the roadmap as later milestones.
+
+**After the cutover** (factory parity; the private plan tracks it): S50, S53,
+S60a, S65, S55, S24, S57a, S15, S59, S56's run spans, T1–T3, R8a, S74, S63,
+S70, S75, S7, RL3, RL4, RL6 and S42's show and handoff.
 
 ### Phase 0 — finish the foundation in flight
 
@@ -348,9 +442,12 @@ RL6, E2a and S42's show and handoff. The cutover waits for SH2 (D-117).
 - **S53** tasks after S50; **S48** Project goals, then **S54** Workspace goals
   and rules after R3.
 - **S55** budgets; **S60a** agent reliability after S49 and S65, harness
-  switching after S47b and its decision; **S65** run control after S49 and S50;
-  **S61a** GitHub (D-121): its Connection and reads after S47b, Agent-authorized
-  writes after S2 and S49; **S73** extensions in the order its bullet gives,
+  switching after S47b and its decision; **S65** run control after S49 and S50
+  (FV11, its run caps, after S49);
+  **S61a** GitHub (D-121): its Connection and reads after S47b, or, for the
+  first version and the cutover, under the first version's key-custody rule
+  (D-150); Agent-authorized writes after S2 and S49 (FV5, its first part);
+  **S73** extensions in the order its bullet gives,
   then **S61b** after S73a–S73c; **S74** alerts after T1–T3, S56's run spans,
   S61a and R8a; **S75** import after S49, S50 and S53, its goal import after S48
   and S54; **S70** pause and resume after S19, S26 and S29, other targets with
@@ -373,9 +470,12 @@ RL6, E2a and S42's show and handoff. The cutover waits for SH2 (D-117).
 ### Phase 4 — execution at scale and operations
 
 - **RL2** handshake, then **S58** server setup after S47b, MN1 and RL3–RL4;
-  **S7** Session caps after S2, for the factory cutover.
+  **S7** Session caps after S2 (FV6, its configurable cap, comes first, for the
+  cutover).
 - **MN0–MN5** Execution Nodes and **R6** local plus remote pool
   ([multi-server](#multi-server-worker-execution-within-one-control-domain));
+  MN1's execution-only worker and a minimal placement slice come first, for the
+  first version (D-150; transport pending an owner decision);
   **S66** Session move and sleep after MN4.
 - **S59** fleet view: CLI in parallel, web after S52.
 - **T0–T7** telemetry ([telemetry](#local-telemetry-t0t7)) and **S56**
@@ -711,15 +811,18 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   candidate): `maia port`, MCP, automatic release, `MAIA_PORTS` for Codex and
   Claude; next: `lock` kind, Pi injection, listener mapping (S15).
 - **S17.** Agent-to-agent messaging: enable the registered
-  `session.message.send`, `session.inbox.*` and `run.inbox.*`; parent-mediated;
+  `session.message.send`, `session.inbox.*` and `run.inbox.*`; by exact Session
+  ID within a Workspace, never across Workspaces (D-152);
   Node-stamped sender; durable per-inbox order with cursors and receipts; peer
   content delivered as data, never consent. [Spec](#swarm-coordination-slices).
-  Status: Next: wave 3, after S18a.
+  Status: Planned: wave 3, after S18a.
 - **S18.** Roles, plugins and guards: S18a Session-bound worker credential and,
   on Linux, Landlock read denial of the Node runtime directory and auth file
   (Codex trees: `deny` entries in Codex's own profile instead, D-110); S18b
   guards (depth 1 by default, live children per parent, messages per minute,
-  leases per Session); S18c Codex and Claude Code launch `maia mcp --worker`
+  leases per Session); a Session starts and steers only its own children, to a
+  configurable, bounded depth (D-151); S18c Codex and Claude Code launch
+  `maia mcp --worker`
   with the Session credential; the worker Skill uses role-scoped MCP tools.
   [Spec](#swarm-coordination-slices). Status: S18a and S18b source candidate:
   Linux read denial proven on a hostile target (Linux 7.0 arm64, release and
@@ -965,7 +1068,8 @@ dependency: every Node supervises its own OpenShell gateway, and every agent run
 in an OpenShell sandbox, with no native fallback and no opt-out. A Node without
 a qualified OpenShell runtime refuses worker launches with a typed error. No
 version is pinned yet; S47a pins it, and nothing is installed or implemented
-yet.
+yet. Until S47 ships, Sessions run on host containment, as the first version
+and the cutover do (D-150).
 
 **One authored policy: Maia authors, OpenShell enforces.**
 
@@ -1038,8 +1142,8 @@ design for subscription accounts, whose vendor subscription credential Maia
 never reads, stores or proxies ([custody
 rule](./docs/maia-swarm/external-executors.md)).
 
-**Acceptance.** On Linux first, which unblocks the factory cutover and SH2 on a
-Linux Node, then on macOS (Docker Desktop and MicroVM), the escape suite denies
+**Acceptance.** On Linux first, which unblocks SH2 on a Linux Node, then on
+macOS (Docker Desktop and MicroVM), the escape suite denies
 every filesystem, process, network, secret, resource and escape probe, including
 the S18a hostile-target probes retargeted to the sandbox's mounts. Network is
 denied by default: one approved host answers, a second is refused, and a
@@ -1617,7 +1721,8 @@ assigns each requested feature to a slice or marks it open or not planned.
   pins, a token per repository and permission, a person-confirmed write
   identity) and GitHub operations through the CLI, SDK and `maia mcp` within
   D-070's budget, with a merge feed attributing each merged pull request to its
-  task and runs. S61b, the first Maia verified extension (S73): Skills, review
+  task and runs. Issue selection is a generic Projects v2 field, label or
+  assignee filter. S61b, the first Maia verified extension (S73): Skills, review
   and triage templates, and a service linking issues and pull requests to S53
   tasks, with signed webhooks or polling for a private Node. No admin merge;
   every GitHub write, Git push included, is a Node operation checked against
@@ -1724,9 +1829,10 @@ assigns each requested feature to a slice or marks it open or not planned.
 
 Order: S53 after S50; S54 after S48 and R3; S57a after S2 and S24, S57b after
 S47b; S60a after S49 and S65, harness switching after S47b and its decision; S58
-after S47b, MN1 and RL3–RL4; S61a's Connection and reads after S47b, its Agent
-writes after S2 and S49, S61b after S73a–S73c; S74 after T1–T3, S56's run spans,
-S61a and R8a; S75 after S49, S50 and S53, its goal import after S48 and S54;
+after S47b, MN1 and RL3–RL4; S61a's Connection and reads after S47b (for the
+cutover, the key-custody rule, D-150), its Agent writes after S2 and S49, S61b
+after S73a–S73c; S74 after T1–T3, S56's run spans, S61a and R8a; S75 after S49,
+S50 and S53, its goal import after S48 and S54;
 S62, S63 and S65 after S49 and S50; S64's CLI reads after S53, and its web view
 and S59's after S52; S66 after MN4; S68 after S62 and R10a; S70 after S19, S26
 and S29, each further target with its slice; S71 after S2, S13, S47b and E5's
@@ -2429,8 +2535,9 @@ flowchart TD
 - Use the existing Maia Node executable's reduced execution-only composition,
   with an exclusive supervisor lock and bounded assignment/evidence spool. It
   does not open Control SQLite, run another scheduler or serve a worker API.
-  Connect outbound to one pinned Control through the owning HTTP/WebSocket
-  transport; no new RPC protocol, SSH dispatcher or direct remote SQL.
+  Connect outbound to one pinned Control through a transport the owner has yet
+  to decide (D-150); the candidate is the owning HTTP/WebSocket transport, with
+  no new RPC protocol, SSH dispatcher or direct remote SQL.
 - Verified owner/managed-admin authorization and a separate machine principal
   precede enrollment. The existing local bearer is not enrollment authority.
   Reuse the one-use five-minute challenge, scoped certificates, tailnet mTLS,
@@ -2476,7 +2583,8 @@ evidence schemas, the bounds, the
 the [host matrix](./docs/operations.md#host-qualification-matrix-mn0) and the
 [DF-03/08 L0 manifest](./docs/clients/portfolio-dogfood.md#mn0-l0-manifest-df-03-and-df-08)
 are in the repository. No transport mints a machine principal and nothing
-launches a worker; MN1 waits for E2a and a managed administrator credential.
+launches a worker; MN1 waits for E2a and a managed administrator credential
+(the first version enrolls through the D-136 ceremony until it exists, D-150).
 MN0 defines no execution-only startup mode or CLI help: that grammar moves to
 the slice that adds the mode (MN1 or MN2), which freezes it with its own tests.
 
@@ -2493,7 +2601,9 @@ This is the primary requested deployment, not a read-only dashboard or SSH
 console. Reuse R6 enrollment/placement and R9's one Expo/Tauri application. The
 master VPS keeps Node state and deterministic orchestration; optional global and
 Project coordinators run as ordinary managed Maia Agent Sessions there or on an
-explicitly assigned qualified host. Desktop owns input/rendering only.
+explicitly assigned qualified host (the
+[first version](#first-version--fv1fv11) runs no Session on the control Node's
+host). Desktop owns input/rendering only.
 
 - **Full control:** configure admitted Workspaces/Projects, open every permitted
   coordinator/worker chat, send text or voice, inspect evidence/usage/queues,
@@ -2729,6 +2839,9 @@ messages, each Node stamping and receipting its side, never shared authority
   federate authority or retarget an open command on Node switch. Preserve legacy
   execution `workspace_*` identities through the R1b Execution Environment
   naming migration. See [bootstrap canary](./docs/team-workspaces-and-control-nodes.md).
+- **Moving a Session between workers:** planned once sandbox containment
+  exists (S47, S66); the owner's goal is that it is easy. The first version
+  places a Session on a worker when it starts (D-150).
 - **Inventory/configuration and attachment TUI:** finish missing contract parity
   for admitted versioned inventory/configuration and Session attachments using
   existing owners; no separate terminal backend or dashboard prerequisite.
@@ -2753,8 +2866,8 @@ canary and nightly builds; stable and next stay blocked until the owner lifts
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | RL0   | Publish pipeline: build once, test the tarballs, publish the same bytes through OIDC, install them back from npm (D-132); one Node tarball with the `darwin-arm64` and `linux-x64` process hosts, installed and started on both (D-134); upgrade-from-published smoke tests on macOS and Linux                                                                             | Source candidate; Linux until a nightly installs on it; upgrade tests next                                                                                                    |
 | RL1   | `version.txt` lockstep version; nightly per green push to `main` with `latest` following it; canaries on demand; tagged GitHub pre-releases; stable and next blocked (D-132); changelog from Conventional Commits; fast CI (cached pnpm store and Turborepo cache, affected-only pull requests, sharded tests, macOS and Linux native-host jobs)                           | Source candidate (D-132); changelog and sharded tests next                                                                                                                    |
-| RL2   | `node.hello` handshake in protocol, SDK, Node, CLI and desktop; Node reports version, channel and commit; tolerant response readers; operation-registry diff check in CI; skew policy and `protocol_incompatible` errors naming the side that is behind                                                                                                                    | Next                                                                                                                                                                          |
-| RL3   | One home `~/.maia` with versions inside (`versions/<v>`, `current`, profiles, `run/`) and an automatic, backed-up migration from the split state, observability and runtime directories; one installer for macOS and Linux (private pinned runtime, LaunchAgent or systemd user unit pinned to an exact version, cgroup delegation); `maia remote install <host>` over SSH | Next; side-by-side install and switch of an exact nightly or canary on darwin-arm64 is a source candidate (D-137); the Linux process host it needs is done (source candidate) |
+| RL2   | `node.hello` handshake in protocol, SDK, Node, CLI and desktop; Node reports version, channel and commit; tolerant response readers; operation-registry diff check in CI; skew policy and `protocol_incompatible` errors naming the side that is behind                                                                                                                    | Planned                                                                                                                                                                       |
+| RL3   | One home `~/.maia` with versions inside (`versions/<v>`, `current`, profiles, `run/`) and an automatic, backed-up migration from the split state, observability and runtime directories; one installer for macOS and Linux (private pinned runtime, LaunchAgent or systemd user unit pinned to an exact version, cgroup delegation); `maia remote install <host>` over SSH | Planned; side-by-side install and switch of an exact nightly or canary on darwin-arm64 is a source candidate (D-137); the Linux process host needed exists (source candidate) |
 | RL4   | Update checks in the Node, notices in the CLI; `maia update` (side-by-side install, preflight, drain, backup, switch, restart, verify, rollback, receipt); `auto`/`notify`/`off` policies; `maia node update --host` for remote Nodes                                                                                                                                      | Dependent on RL0–RL3; the offline `release update` (install and select on a stopped profile) is a source candidate (D-140)                                                    |
 | RL5   | Desktop: signed Tauri updater with one feed per channel, Node update from the app                                                                                                                                                                                                                                                                                          | Dependent on RL1 and the owner's signing identities and public release host                                                                                                   |
 | RL6   | Seamless updates: `auto` no longer needs an idle Node; the update pauses work (S70), switches, verifies and resumes it, or rolls back and resumes; maintenance windows; pools one Node at a time from a canary; new harness versions after a person's approval. [Design](./docs/release.md#seamless-updates-planned)                                                       | Dependent on RL4 and S70; pools on MN4 and S66                                                                                                                                |
@@ -2763,14 +2876,14 @@ canary and nightly builds; stable and next stay blocked until the owner lifts
 
 ### Maia Cloud
 
-The hosted Maia Cloud is planned in the private `vllnt/project4` repository
-(D-115). This repository keeps what it relies on, with no cloud-only
-operation, build or fork: every mode runs the released Node, CLI and Desktop;
-what the cloud needs (S58, RL4–RL6, MN4, S63, S70, ORG1–ORG7, E2) ships here
-first; each organization gets its own Control Node, never shared (D-002); a
-tenant can export and restore on a self-hosted Node with the same state
-digest (S63). Self-managed deployment recipes live here, after S58 and RL4, so
-self-hosters need nothing else.
+The hosted Maia Cloud is planned in a private repository (D-115). This
+repository keeps what it relies on, with no cloud-only operation, build or
+fork: every mode runs the released Node, CLI and Desktop; what the cloud needs
+(S58, RL4–RL6, MN4, S63, S70, ORG1–ORG7, E2) ships here first; each
+organization gets its own Control Node, never shared (D-002); a tenant can
+export and restore on a self-hosted Node with the same state digest (S63).
+Self-managed deployment recipes live here, after S58 and RL4, so self-hosters
+need nothing else.
 
 ## Release and dogfood gates
 

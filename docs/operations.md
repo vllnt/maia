@@ -52,9 +52,10 @@ CLI / TUI / SDK / mobile / voice / A2A
   an online migration that keeps operation, event and receipt semantics.
 
 The requested deployment is an always-on **master VPS Control Node** with
-optional VPS-local workers, the full Desktop client, an enrolled execution
-supervisor on the user's computer and further Execution servers. It is one
-control domain, not federation
+optional VPS-local workers (the first version runs none on the Control Node's
+host, [D-150](./decisions.md#d-150)), the full Desktop client, an enrolled
+execution supervisor on the user's computer and further Execution servers. It
+is one control domain, not federation
 ([roadmap](../ROADMAP.md#master-vps-and-full-desktop-delivery),
 [DF-21](./clients/portfolio-dogfood.md#df-21--full-desktop-with-master-vps-and-laptop-execution)).
 Before launch, qualify the VPS distribution and architecture, managed secret
@@ -541,9 +542,11 @@ execution/<control-node-id>/<execution-node-id>/
   layout gives a worker access to other runtime state or lets imports escape
   approved roots. Runtime files and temporary handles use the platform's
   private runtime directory.
-- The process connects outbound to the pinned Control Node over the existing
-  HTTP operation and WebSocket observation contracts on qualified tailnet mTLS.
-  It exposes no inbound worker-control API. MN0 freezes the assignment, lease
+- The process connects outbound to the pinned Control Node. The candidate
+  transport is the existing HTTP operation and WebSocket observation contracts
+  on qualified tailnet mTLS; the first version's transport is a pending owner
+  decision ([D-150](./decisions.md#d-150)). It exposes no inbound
+  worker-control API. MN0 freezes the assignment, lease
   and evidence schemas, their bounds and the transport requirements; the
   machine-authenticated reads, acknowledgements, renewals and evidence
   operations arrive in their later slices (MN1 and MN2), each with its own
@@ -621,7 +624,10 @@ scopes, issue time, expiry and revocation state.
   current grant and revocation revision on every request. Rotation starts at
   50% of the TTL. Revocation fences assignments and streams at once.
 - Enrollment needs the verified local owner through the managed admin
-  operation and confirmation; the profile bearer alone is not enough.
+  operation and confirmation; the profile bearer alone is not enough. First
+  version: the [D-150](./decisions.md#d-150) terminal ceremony replaces the
+  managed admin operation, and revoke and narrow use the local bearer until it
+  exists.
 
 **Machine principals (MN0).** A remote Execution Node gets a machine principal
 and a machine device record, never User Device membership or user or operator

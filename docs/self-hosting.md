@@ -42,8 +42,8 @@ and on this repository, so their cutover meets problems already fixed.
   S74).** GitHub through S61a with this repository's App, so agents stop using a
   person's tools; S47b containment; S57a's required gateway; S74 alerts on the
   Maia Workspace. Merging follows the owner's Workspace configuration (D-116).
-  The owner's factories run their read-only shadow without waiting for SH2;
-  their cutover waits for SH2 to hold.
+  The owner's factories run their read-only shadow without waiting for SH2,
+  and their cutover no longer waits for it ([D-150](./decisions.md#d-150)).
 - **SH3, continuous delivery to itself (after RL6).** The dogfood Node
   takes each nightly release that passes its gates and updates itself
   without losing a run.
