@@ -93,6 +93,8 @@ const defaultStateRoot = (): string => {
   return join(stateRoot, "maia", "state");
 };
 
+const databaseFileName = "maia.sqlite";
+
 const validateSocketPath = (endpointAddress: string): void => {
   if (
     process.platform !== "win32" &&
@@ -119,7 +121,7 @@ const createResolvedPaths = (
   return {
     connectionDescriptorPath: location.connectionDescriptorPath,
     credentialPath: location.credentialPath,
-    databasePath: join(directories.state, "maia.sqlite"),
+    databasePath: join(directories.state, databaseFileName),
     endpointAddress: location.endpointAddress,
     lockPath: location.lockPath,
     observabilityPath: join(directories.observability, "events.ndjson"),
@@ -198,12 +200,40 @@ const resolve = Effect.fn("ProfilePaths.resolve")(function* (
   });
 });
 
+/**
+ * The path `resolve` gives `databasePath`, computed without creating any
+ * directory, for offline readers that must not leave anything behind.
+ */
+const locateDatabase = Effect.fn("ProfilePaths.locateDatabase")(function* (
+  input: ProfilePathsInput,
+): Effect.fn.Return<string, NodeRuntimeError> {
+  return yield* Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "path_invalid",
+        "Could not locate the local runtime state.",
+      ),
+    try: () => {
+      const location = resolveCurrentLocalNodeProfileLocation(input);
+      const stateDirectory =
+        input.runtimeRootOverride === undefined
+          ? join(defaultStateRoot(), location.profileHash)
+          : location.runtimeDirectory;
+      return join(stateDirectory, databaseFileName);
+    },
+  });
+});
+
 export class ProfilePaths extends Context.Service<
   ProfilePaths,
-  { readonly resolve: typeof resolve }
+  {
+    readonly locateDatabase: typeof locateDatabase;
+    readonly resolve: typeof resolve;
+  }
 >()("@maiaos/node/runtime/ProfilePaths") {
   static readonly layer = Layer.succeed(
     ProfilePaths,
-    ProfilePaths.of({ resolve }),
+    ProfilePaths.of({ locateDatabase, resolve }),
   );
 }

@@ -1,3 +1,4 @@
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { ProtocolError } from "@maiaos/protocol";
 import { LOCAL_NODE_MAX_PROFILE_LENGTH } from "@maiaos/protocol/node-profile";
 import { Effect, type Layer } from "effect";
@@ -19,6 +20,13 @@ import {
 } from "../runtime/errors/index.js";
 import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
 
+import {
+  checkState,
+  formatStateCheck,
+  type NodeStateCheckResult,
+} from "./state-check.js";
+
+const DEFAULT_PROFILE = "default";
 const EXIT_SOFTWARE = 70;
 const EXIT_TEMPORARY_FAILURE = 75;
 const EXIT_USAGE = 64;
@@ -33,7 +41,8 @@ export type NodeCliIo = {
 export type NodeHelpResult = {
   readonly command: "help";
   readonly commands: readonly {
-    readonly name: "bridge" | "desktop" | "help" | "remote" | "version";
+    readonly name:
+      "bridge" | "desktop" | "help" | "remote" | "state" | "version";
     readonly summary: string;
   }[];
   readonly name: "maia-node";
@@ -47,7 +56,8 @@ export type NodeVersionResult = {
   readonly version: string;
 };
 
-export type NodeCliSuccessResult = NodeHelpResult | NodeVersionResult;
+export type NodeCliSuccessResult =
+  NodeHelpResult | NodeStateCheckResult | NodeVersionResult;
 
 export type NodeCliSuccessOutput = {
   readonly ok: true;
@@ -84,8 +94,15 @@ type DesktopArguments = {
   readonly profile?: string;
 };
 
+type StateCheckArguments = {
+  readonly command: "state-check";
+  readonly json: boolean;
+  readonly profile: string;
+};
+
 type ParsedArguments =
   | DesktopArguments
+  | StateCheckArguments
   | { readonly command: "help" | "version"; readonly json: boolean };
 
 const HELP_ALIASES = new Set(["help", "--help", "-h"]);
@@ -98,6 +115,7 @@ const HELP_USAGE = [
   "maia-node [--json] --version",
   "maia-node [--json] version",
   "maia-node [--json] --desktop [--profile <name>]",
+  "maia-node state check [--profile <name>] [--json]",
   ...REMOTE_USAGE,
 ] as const;
 
@@ -117,6 +135,11 @@ const HELP_COMMANDS = [
     name: "remote",
     summary:
       "Probe a Linux host over SSH, install a pinned Node as a systemd user service, roll it back or uninstall it.",
+  },
+  {
+    name: "state",
+    summary:
+      "Check offline whether this build can read a profile's data, without changing it (source candidate).",
   },
   { name: "version", summary: "Show the installed node package version." },
 ] as const;
@@ -155,6 +178,13 @@ planned and unavailable.
 `;
 };
 
+const formatHuman = (result: NodeCliSuccessResult): string => {
+  if (result.command === "help") return formatHumanHelp(result);
+  return result.command === "state.check"
+    ? formatStateCheck(result)
+    : `${result.version}\n`;
+};
+
 const writeSuccess = (
   result: NodeCliSuccessResult,
   json: boolean,
@@ -164,9 +194,7 @@ const writeSuccess = (
     io.stdout(`${JSON.stringify({ ok: true, result })}\n`);
     return;
   }
-  io.stdout(
-    result.command === "help" ? formatHumanHelp(result) : `${result.version}\n`,
-  );
+  io.stdout(formatHuman(result));
 };
 
 const writeError = (
@@ -214,6 +242,37 @@ const invalidProfileError = (): ProtocolError =>
     `Profile names must be 1-${String(LOCAL_NODE_MAX_PROFILE_LENGTH)} ASCII characters, start with an alphanumeric character, and contain only alphanumeric characters, '.', '_', or '-'.`,
   );
 
+const isProfileName = (profile: string): boolean =>
+  profile.length <= LOCAL_NODE_MAX_PROFILE_LENGTH &&
+  PROFILE_PATTERN.test(profile);
+
+const parseStateCheck = (
+  arguments_: readonly string[],
+  json: boolean,
+): ProtocolError | StateCheckArguments | undefined => {
+  const [command, subcommand, option, profile, ...extra] = arguments_;
+  if (command !== "state") return undefined;
+  if (subcommand !== "check") {
+    return argumentError(
+      "Use 'maia-node state check [--profile <name>] [--json]'.",
+    );
+  }
+  if (option === undefined) {
+    return { command: "state-check", json, profile: DEFAULT_PROFILE };
+  }
+  if (option !== "--profile" || extra.length > 0) {
+    return argumentError(
+      "State check accepts only '--profile <name>' and '--json', each once.",
+    );
+  }
+  if (profile === undefined) {
+    return argumentError("Option '--profile' requires a profile name.");
+  }
+  return isProfileName(profile)
+    ? { command: "state-check", json, profile }
+    : invalidProfileError();
+};
+
 const parseDesktopProfile = (
   arguments_: readonly string[],
   json: boolean,
@@ -228,11 +287,7 @@ const parseDesktopProfile = (
   const profile = arguments_[profileIndex + 1];
   if (profile === undefined)
     return argumentError("Option '--profile' requires a profile name.");
-  if (
-    profile.length > LOCAL_NODE_MAX_PROFILE_LENGTH ||
-    !PROFILE_PATTERN.test(profile)
-  )
-    return invalidProfileError();
+  if (!isProfileName(profile)) return invalidProfileError();
   const commands = arguments_.filter(
     (_, index) => index !== profileIndex && index !== profileIndex + 1,
   );
@@ -248,8 +303,10 @@ const parseArguments = (
   if (jsonCount > 1)
     return argumentError("Option '--json' may be used only once.");
   const commands = arguments_.filter((value) => value !== "--json");
-  const desktopProfile = parseDesktopProfile(commands, jsonCount === 1);
-  if (desktopProfile !== undefined) return desktopProfile;
+  const optioned =
+    parseStateCheck(commands, jsonCount === 1) ??
+    parseDesktopProfile(commands, jsonCount === 1);
+  if (optioned !== undefined) return optioned;
   if (commands.length > 1) {
     return argumentError(
       "Desktop, help, and version do not accept additional arguments.",
@@ -324,11 +381,40 @@ const runDesktop = (parsed: DesktopArguments, options: RunNodeCliOptions) => {
   );
 };
 
+const runStateCheck = (
+  parsed: StateCheckArguments,
+  options: RunNodeCliOptions,
+): Effect.Effect<number> =>
+  checkState({
+    profile: parsed.profile,
+    ...(options.runtimeRootOverride === undefined
+      ? {}
+      : { runtimeRootOverride: options.runtimeRootOverride }),
+    version: options.version,
+  }).pipe(
+    Effect.provide(NodeFileSystem.layer),
+    Effect.map((result) => {
+      writeSuccess(result, parsed.json, options.io);
+      return 0;
+    }),
+    Effect.catch((error) =>
+      Effect.sync(() =>
+        reportError({
+          error: toProtocolError(error),
+          exitCode: EXIT_SOFTWARE,
+          io: options.io,
+          json: parsed.json,
+        }),
+      ),
+    ),
+  );
+
 const runParsedCommand = (
   parsed: ParsedArguments,
   options: RunNodeCliOptions,
 ): Effect.Effect<number> => {
   if (parsed.command === "desktop") return runDesktop(parsed, options);
+  if (parsed.command === "state-check") return runStateCheck(parsed, options);
   return Effect.sync(() => {
     const result =
       parsed.command === "help"

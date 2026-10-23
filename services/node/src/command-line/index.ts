@@ -9,3 +9,4 @@ export {
   runNodeCli,
   type RunNodeCliOptions,
 } from "./node-cli.js";
+export { type NodeStateCheckResult } from "./state-check.js";

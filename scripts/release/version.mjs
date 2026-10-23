@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { parseVersion } from "../../packages/protocol/src/release/version.ts";
 import { runChecked } from "../lib/process.mjs";
 
 /**
@@ -8,61 +9,28 @@ import { runChecked } from "../lib/process.mjs";
  * repository holds the base version in `version.txt`; CI derives pre-release
  * versions from it and never commits them. Maia publishes canary and nightly
  * builds; stable and next stay blocked until the owner lifts it (D-132), so
- * nothing here produces their versions. See docs/release.md.
+ * nothing here produces their versions. The parsing and channel rules live in
+ * `@maiaos/protocol` (`release/version.ts`), which Node loads as source here.
+ * See docs/release.md.
  */
 
-/** @typedef {"canary" | "next" | "nightly" | "stable"} ReleaseChannel */
-/** @typedef {"canary" | "nightly"} PublishedChannel */
+/** @typedef {import("../../packages/protocol/src/release/version.ts").ReleaseChannel} ReleaseChannel */
+/** @typedef {import("../../packages/protocol/src/release/version.ts").InstallableChannel} PublishedChannel */
+/** @typedef {import("../../packages/protocol/src/release/version.ts").ParsedVersion} ParsedVersion */
 /** @typedef {"major" | "minor" | "none" | "patch"} ReleaseBump */
-/**
- * @typedef {{ major: number; minor: number; patch: number;
- * prerelease: readonly string[] }} ParsedVersion
- */
 
-const versionPattern =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u;
-const numericIdentifier = /^(?:0|[1-9]\d*)$/u;
-
-/** @param {string} text @returns {ParsedVersion} */
-export const parseVersion = (text) => {
-  const match = versionPattern.exec(text.trim());
-  if (match === null) throw new TypeError(`Invalid version: ${text}`);
-  const prerelease = match[4] === undefined ? [] : match[4].split(".");
-  if (
-    prerelease.some(
-      (part) => /^\d+$/u.test(part) && !numericIdentifier.test(part),
-    )
-  ) {
-    throw new TypeError(`Invalid version: ${text}`);
-  }
-  return {
-    major: Number(match[1]),
-    minor: Number(match[2]),
-    patch: Number(match[3]),
-    prerelease,
-  };
-};
+/** `publishedChannelOf` is the channel of a version Maia may publish: its npm dist-tag. */
+export {
+  channelOf,
+  parseVersion,
+  installableChannelOf as publishedChannelOf,
+} from "../../packages/protocol/src/release/version.ts";
 
 /** @param {ParsedVersion} version */
 const formatVersion = (version) =>
   `${String(version.major)}.${String(version.minor)}.${String(version.patch)}${
     version.prerelease.length === 0 ? "" : `-${version.prerelease.join(".")}`
   }`;
-
-/**
- * The channel is a property of the version, never a separate setting:
- * `-rc.N` is next, `-nightly.DATE.N` nightly, `-canary.N` canary, none stable.
- * @param {string} text
- * @returns {ReleaseChannel}
- */
-export const channelOf = (text) => {
-  const [kind] = parseVersion(text).prerelease;
-  if (kind === undefined) return "stable";
-  if (kind === "rc") return "next";
-  if (kind === "nightly") return "nightly";
-  if (kind === "canary") return "canary";
-  throw new TypeError(`Version ${text} belongs to no release channel.`);
-};
 
 const conventionalHeader = /^(?<type>[a-z]+)(?:\([^)]*\))?(?<breaking>!)?: \S/u;
 
@@ -155,35 +123,6 @@ export const prereleaseVersion = ({ base, channel, date, sequence }) => {
   return formatVersion({ ...parsed, prerelease });
 };
 
-/**
- * The channel of a version Maia may publish, which is also its npm dist-tag;
- * any other version throws. This is the stable block every publishing path
- * shares: a stable or next version, or a pre-release of another shape, never
- * passes.
- * @param {string} version
- * @returns {PublishedChannel}
- */
-export const publishedChannelOf = (version) => {
-  const channel = channelOf(version);
-  if (channel !== "canary" && channel !== "nightly") {
-    throw new TypeError(
-      `Maia publishes canary and nightly versions only, not ${version}: stable and next stay blocked until the owner lifts it (D-132).`,
-    );
-  }
-  const { major, minor, patch, prerelease } = parseVersion(version);
-  const [, first = "", second = ""] = prerelease;
-  const expected = prereleaseVersion({
-    base: `${String(major)}.${String(minor)}.${String(patch)}`,
-    channel,
-    date: first,
-    sequence: Number(channel === "nightly" ? second : first),
-  });
-  if (expected !== version) {
-    throw new TypeError(`${version} is not a ${channel} version Maia builds.`);
-  }
-  return channel;
-};
-
 /** @param {string} root */
 const readBaseVersion = (root) => {
   const base = readFileSync(resolve(root, "version.txt"), "utf8").trim();
@@ -199,8 +138,12 @@ const git = (root, commandArguments) =>
 
 /** @param {string} tag a tag such as `v0.4.0`; pre-release tags are not stable */
 const isStableTag = (tag) => {
-  const match = versionPattern.exec(tag.slice(1));
-  return tag.startsWith("v") && match !== null && match[4] === undefined;
+  if (!tag.startsWith("v")) return false;
+  try {
+    return parseVersion(tag.slice(1)).prerelease.length === 0;
+  } catch {
+    return false;
+  }
 };
 
 /** @param {string} root versions of the `v*` tags */

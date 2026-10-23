@@ -148,6 +148,7 @@ describe("maia-node remote and bridge commands", () => {
       "desktop",
       "help",
       "remote",
+      "state",
       "version",
     ]);
   });

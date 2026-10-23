@@ -1,6 +1,7 @@
 {
   "extends": "@vllnt/typescript/node-library.json",
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "allowJs": true,
     "checkJs": true,
     "rootDir": "../../..",

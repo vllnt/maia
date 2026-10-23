@@ -1,3 +1,4 @@
+export { inspectDatabaseFile } from "./inspect.js";
 export {
   type DatabaseHealth,
   NodeDatabase,

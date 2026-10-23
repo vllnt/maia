@@ -26,7 +26,14 @@ type BackupEntry = {
   readonly path: string;
 };
 
-export const ensureOwnedRegularFile = async (path: string): Promise<void> => {
+/**
+ * Checks that `path` is a regular file this user owns, within the size limit,
+ * and, unless `restrict` is false, tightens its mode to `0600`.
+ */
+export const ensureOwnedRegularFile = async (
+  path: string,
+  restrict = true,
+): Promise<void> => {
   const metadata = await lstat(path);
   const owned =
     typeof process.getuid !== "function" || metadata.uid === process.getuid();
@@ -47,7 +54,7 @@ export const ensureOwnedRegularFile = async (path: string): Promise<void> => {
       "The Maia database exceeds its configured size limit.",
     );
   }
-  if (process.platform !== "win32") await chmod(path, 0o600);
+  if (restrict && process.platform !== "win32") await chmod(path, 0o600);
 };
 
 const ensureOwnedDirectory = async (path: string): Promise<void> => {
@@ -63,6 +70,12 @@ const ensureOwnedDirectory = async (path: string): Promise<void> => {
   if (process.platform !== "win32") await chmod(path, 0o700);
 };
 
+/**
+ * Creates the database file private to its owner, or checks that an existing
+ * one is a regular file this user owns. An existing file keeps its
+ * permissions; the caller tightens them with `ensureOwnedRegularFile` once it
+ * accepts the data.
+ */
 export const prepareDatabaseFile = async (path: string): Promise<void> => {
   try {
     const handle = await open(path, "wx", 0o600);
@@ -77,7 +90,7 @@ export const prepareDatabaseFile = async (path: string): Promise<void> => {
       error instanceof Error && "code" in error && error.code === "EEXIST";
     if (!alreadyExists) throw error;
   }
-  await ensureOwnedRegularFile(path);
+  await ensureOwnedRegularFile(path, false);
 };
 
 const collectBackupEntries = async (
@@ -169,12 +182,29 @@ const copyAndVerifyBackup = async (
   }
 };
 
+/**
+ * Moves every commit from the write-ahead log into the main file, which is all
+ * a backup copies. A reader that holds an older snapshot blocks the checkpoint
+ * without raising an error: SQLite reports `busy` and the frames it left behind.
+ * Rollback-journal mode reports `-1` for both counts and has no log to miss.
+ */
+const checkpointForBackup = (database: DatabaseSync): void => {
+  const outcome = database.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
+  if (outcome?.busy !== 0 || outcome.log !== outcome.checkpointed) {
+    throw makeNodeRuntimeError(
+      "storage_failed",
+      "The Maia database migration backup was refused because a reader still holds part of the write-ahead log. Retry once it finishes.",
+      true,
+    );
+  }
+};
+
 export const createMigrationBackup = async (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
   fromVersion: number,
 ): Promise<void> => {
-  database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  checkpointForBackup(database);
   await ensureOwnedRegularFile(paths.databasePath);
   const directory = join(paths.stateDirectory, "migration-backups");
   await mkdir(directory, { mode: 0o700, recursive: true });

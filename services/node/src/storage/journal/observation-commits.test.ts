@@ -443,6 +443,8 @@ describe("observation commit writers", () => {
           "runtime/process/resource/integration-authorization-manager.ts",
           // Opens a migration backup without write access to verify it.
           "storage/database/files.ts",
+          // Opens the database file without write access to report compatibility.
+          "storage/database/inspect.ts",
           // The Node resource connection; acquires the commit signal.
           "storage/database/node-database.ts",
         ]);

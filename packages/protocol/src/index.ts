@@ -800,6 +800,16 @@ export {
   referenceResolveResultSchema,
 } from "./reference/index.js";
 export {
+  channelOf,
+  type InstallableChannel,
+  installableChannelOf,
+  type ParsedVersion,
+  parseVersion,
+  RELEASE_CHANNELS,
+  type ReleaseChannel,
+  releaseChannelSchema,
+} from "./release/index.js";
+export {
   BRIDGE_PROTOCOL,
   type BridgeRequestFrame,
   bridgeRequestFrameSchema,

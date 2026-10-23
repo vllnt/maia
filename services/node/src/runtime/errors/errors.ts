@@ -47,6 +47,7 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   "storage_conflict",
   "storage_corrupt",
   "storage_failed",
+  "storage_incompatible",
   "transport_failed",
 ]);
 
@@ -117,6 +118,27 @@ export const makeNodeRuntimeError = (
   message: string,
   retryable = false,
 ): NodeRuntimeError => new NodeRuntimeError({ code, message, retryable });
+
+/**
+ * A build refuses data it cannot read without changing it: `newer` data was
+ * written by a later schema, `diverged` data by a migration history this build
+ * does not share. Both schema numbers are in the message, and retrying with the
+ * same build fails the same way.
+ */
+export const makeStorageIncompatibleError = (input: {
+  readonly databaseSchemaVersion: number;
+  readonly reason: "diverged" | "newer";
+  readonly supportedSchemaVersion: number;
+}): NodeRuntimeError => {
+  const databaseSchema = `schema ${String(input.databaseSchemaVersion)}`;
+  const supportedSchema = `schema ${String(input.supportedSchemaVersion)}`;
+  return makeNodeRuntimeError(
+    "storage_incompatible",
+    input.reason === "newer"
+      ? `The Maia database is at ${databaseSchema}, newer than this executable's ${supportedSchema}. Run a Maia build that supports ${databaseSchema}.`
+      : `The Maia database migration history (${databaseSchema}) differs from this executable's (${supportedSchema}). Run the Maia build that wrote it.`,
+  );
+};
 
 /**
  * A retryable `saturated` refusal that names what is full: `admission`, the

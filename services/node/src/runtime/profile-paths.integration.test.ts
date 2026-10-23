@@ -5,7 +5,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import {
   NodeDatabase,
@@ -232,4 +232,98 @@ describe("same-root profile resource isolation", () => {
         }).pipe(Effect.scoped, Effect.provide(testLayer)),
     );
   });
+});
+
+const stubDefaultStateRoot = (home: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      vi.stubEnv("HOME", home);
+      vi.stubEnv("TMPDIR", home);
+      vi.stubEnv("XDG_STATE_HOME", "");
+      vi.stubEnv("XDG_RUNTIME_DIR", "");
+    }),
+    () =>
+      Effect.sync(() => {
+        vi.unstubAllEnvs();
+      }),
+  );
+
+describe("ProfilePaths.locateDatabase", () => {
+  effectIt.effect(
+    "names the database resolve uses under a runtime root override, creating nothing",
+    () =>
+      Effect.gen(function* () {
+        const filesystem = yield* FileSystem.FileSystem;
+        const profiles = yield* ProfilePaths;
+        const root = yield* filesystem.makeTempDirectoryScoped({
+          prefix: "m-pl-",
+        });
+        const input = { profile: "work", runtimeRootOverride: root };
+
+        const located = yield* profiles.locateDatabase(input);
+
+        expect(yield* filesystem.readDirectory(root)).toEqual([]);
+        expect(located).toBe((yield* profiles.resolve(input)).databasePath);
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  effectIt.effect(
+    "names the database resolve uses under the default state root, creating nothing",
+    () =>
+      Effect.gen(function* () {
+        const filesystem = yield* FileSystem.FileSystem;
+        const profiles = yield* ProfilePaths;
+        const home = yield* filesystem.makeTempDirectoryScoped({
+          prefix: "m-ph-",
+        });
+        yield* stubDefaultStateRoot(home);
+
+        const located = yield* profiles.locateDatabase({ profile: "work" });
+
+        expect(yield* filesystem.readDirectory(home)).toEqual([]);
+        const resolved = yield* profiles.resolve({ profile: "work" });
+        expect(located).toBe(resolved.databasePath);
+        expect(located.startsWith(home)).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  effectIt.effect("gives each profile its own database", () =>
+    Effect.gen(function* () {
+      const filesystem = yield* FileSystem.FileSystem;
+      const profiles = yield* ProfilePaths;
+      const root = yield* filesystem.makeTempDirectoryScoped({
+        prefix: "m-pl-",
+      });
+
+      const work = yield* profiles.locateDatabase({
+        profile: "work",
+        runtimeRootOverride: root,
+      });
+      const personal = yield* profiles.locateDatabase({
+        profile: "personal",
+        runtimeRootOverride: root,
+      });
+
+      expect(work).not.toBe(personal);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  effectIt.effect("rejects an invalid profile as path_invalid", () =>
+    Effect.gen(function* () {
+      const filesystem = yield* FileSystem.FileSystem;
+      const profiles = yield* ProfilePaths;
+      const root = yield* filesystem.makeTempDirectoryScoped({
+        prefix: "m-pl-",
+      });
+
+      const error = yield* Effect.flip(
+        profiles.locateDatabase({
+          profile: "bad/profile",
+          runtimeRootOverride: root,
+        }),
+      );
+
+      expect(error.code).toBe("path_invalid");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
 });

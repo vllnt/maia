@@ -1,11 +1,28 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { access, link, lstat, mkdtemp, readdir, rm } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  link,
+  lstat,
+  mkdtemp,
+  readdir,
+  rm,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { Deferred, Effect, Fiber, Logger } from "effect";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { it as effectIt } from "@effect/vitest";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Logger,
+  type Scope,
+} from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
@@ -33,14 +50,31 @@ import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
 } from "../../testing/database.js";
+import {
+  configuredConnection,
+  databaseFileName,
+  editedChecksum,
+  futureMigration,
+  holdHotWal,
+  leavingUntouched,
+  migratedTo,
+  scopedConnection,
+  scopedDirectory,
+  snapshotTree,
+  visitDatabase,
+  writeDatabase,
+  writeOrphanedWal,
+} from "../../testing/database-files.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../journal/index.js";
 import {
+  applyMigrations,
   configureDatabase,
   migrationInternals,
   readPragmaNumber,
   sqlitePolicy,
 } from "../schema/index.js";
 
+import { createMigrationBackup } from "./files.js";
 import {
   NodeDatabase,
   nodeDatabaseInternals,
@@ -55,22 +89,78 @@ const MIGRATIONS_MODULE_URL = new URL(
 ).href;
 const roots: string[] = [];
 
+const pathsIn = (root: string): ResolvedProfilePaths => ({
+  connectionDescriptorPath: join(root, "connection.json"),
+  credentialPath: join(root, "auth.token"),
+  databasePath: join(root, "maia.sqlite"),
+  endpointAddress: join(root, "node.sock"),
+  lockPath: join(root, "instance.lock"),
+  observabilityPath: join(root, "events.ndjson"),
+  profile: "test",
+  runtimeDirectory: root,
+  stateDirectory: root,
+  transport: "unix",
+});
+
 const makePaths = async (): Promise<ResolvedProfilePaths> => {
   const root = await mkdtemp(join(tmpdir(), "maia-storage-test-"));
   roots.push(root);
-  return {
-    connectionDescriptorPath: join(root, "connection.json"),
-    credentialPath: join(root, "auth.token"),
-    databasePath: join(root, "maia.sqlite"),
-    endpointAddress: join(root, "node.sock"),
-    lockPath: join(root, "instance.lock"),
-    observabilityPath: join(root, "events.ndjson"),
-    profile: "test",
-    runtimeDirectory: root,
-    stateDirectory: root,
-    transport: "unix",
-  };
+  return pathsIn(root);
 };
+
+/** Profile paths in a directory the test's scope removes. */
+const scopedPaths = scopedDirectory.pipe(Effect.map(pathsIn));
+
+const storageTest = (
+  name: string,
+  body: Effect.Effect<void, unknown, FileSystem.FileSystem | Scope.Scope>,
+) => {
+  effectIt.effect(name, () => body.pipe(Effect.provide(NodeFileSystem.layer)));
+};
+
+/** Opens the profile at `targetVersion`, expects the refusal, and proves the open touched nothing. */
+const refusedUntouched = (
+  paths: ResolvedProfilePaths,
+  targetVersion = nodeDatabaseInternals.latestSchemaVersion,
+) =>
+  leavingUntouched(
+    paths.stateDirectory,
+    Effect.flip(nodeDatabaseInternals.acquireAtVersion(paths, targetVersion)),
+  );
+
+/**
+ * A writer on a WAL database whose main file holds marker `a`, with `b` and `c`
+ * committed to the log. With `readerHoldsSnapshot`, a second connection starts
+ * a read transaction between the two commits, so a checkpoint cannot pass `b`.
+ */
+const databaseWithLoggedCommits = (
+  paths: ResolvedProfilePaths,
+  readerHoldsSnapshot: boolean,
+) =>
+  Effect.gen(function* () {
+    const writer = yield* configuredConnection(
+      paths.databasePath,
+      (database) => {
+        database.exec(
+          `PRAGMA wal_autocheckpoint = 0;
+         PRAGMA busy_timeout = 0;
+         CREATE TABLE marker(value);
+         INSERT INTO marker VALUES ('a');
+         PRAGMA wal_checkpoint(TRUNCATE);
+         INSERT INTO marker VALUES ('b')`,
+        );
+      },
+    );
+    if (readerHoldsSnapshot) {
+      const reader = yield* scopedConnection(paths.databasePath, {
+        readOnly: true,
+      });
+      reader.exec("BEGIN");
+      reader.prepare("SELECT count(*) FROM marker").get();
+    }
+    writer.exec("INSERT INTO marker VALUES ('c')");
+    return writer;
+  });
 
 const digest = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
@@ -939,7 +1029,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
       .run();
     database.close();
     await expect(acquire(paths)).rejects.toMatchObject({
-      code: "storage_corrupt",
+      code: "storage_incompatible",
     });
   });
 
@@ -1004,7 +1094,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
       .run();
     database.close();
     await expect(acquire(paths)).rejects.toMatchObject({
-      code: "storage_corrupt",
+      code: "storage_incompatible",
     });
   });
 
@@ -1722,6 +1812,51 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     await release(current);
   });
 
+  storageTest(
+    "backs up every commit once the log is fully checkpointed",
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const paths = yield* scopedPaths;
+      const writer = yield* databaseWithLoggedCommits(paths, false);
+
+      yield* Effect.promise(() => createMigrationBackup(writer, paths, 1));
+
+      const directory = join(paths.stateDirectory, "migration-backups");
+      const [name] = yield* fileSystem.readDirectory(directory);
+      const backup = yield* scopedConnection(
+        join(directory, name ?? "missing"),
+        {
+          readOnly: true,
+        },
+      );
+      expect(
+        backup.prepare("SELECT value FROM marker ORDER BY rowid").all(),
+      ).toEqual([{ value: "a" }, { value: "b" }, { value: "c" }]);
+    }),
+  );
+
+  storageTest(
+    "refuses a backup while a reader keeps commits in the log, and writes none",
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const paths = yield* scopedPaths;
+      const writer = yield* databaseWithLoggedCommits(paths, true);
+
+      yield* Effect.promise(() =>
+        expect(createMigrationBackup(writer, paths, 1)).rejects.toMatchObject({
+          code: "storage_failed",
+          retryable: true,
+        }),
+      );
+
+      expect(
+        yield* fileSystem.exists(
+          join(paths.stateDirectory, "migration-backups"),
+        ),
+      ).toBe(false);
+    }),
+  );
+
   it("advances version two and preserves valid sentinel-looking identities", async () => {
     const paths = await makePaths();
     const versionTwo = await acquire(paths, 2);
@@ -1885,7 +2020,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     const resource = await acquire(paths);
     await release(resource);
     await expect(acquire(paths, 1)).rejects.toMatchObject({
-      code: "storage_corrupt",
+      code: "storage_incompatible",
     });
     const database = new DatabaseSync(paths.databasePath, { readOnly: true });
     expect(readPragmaNumber(database, "PRAGMA user_version")).toBe(
@@ -1903,6 +2038,166 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     database.close();
   });
 
+  storageTest(
+    "refuses newer data with storage_incompatible, naming both schemas, and touches nothing",
+    Effect.gen(function* () {
+      const paths = yield* scopedPaths;
+      yield* writeDatabase(
+        paths.databasePath,
+        migratedTo(nodeDatabaseInternals.latestSchemaVersion),
+      );
+      yield* visitDatabase(paths.databasePath);
+
+      const refusal = yield* refusedUntouched(paths, 12);
+
+      expect(refusal).toMatchObject({
+        code: "storage_incompatible",
+        retryable: false,
+      });
+      expect(refusal.message).toContain(
+        `schema ${String(nodeDatabaseInternals.latestSchemaVersion)}`,
+      );
+      expect(refusal.message).toContain("schema 12");
+    }),
+  );
+
+  storageTest(
+    "refuses newer data kept in rollback-journal mode without converting it to a write-ahead log or changing its permissions",
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const paths = yield* scopedPaths;
+      yield* writeDatabase(paths.databasePath, (database) => {
+        futureMigration(database);
+        database.exec("PRAGMA journal_mode = DELETE");
+      });
+      yield* fileSystem.chmod(paths.databasePath, 0o644);
+
+      const refusal = yield* refusedUntouched(paths);
+
+      expect(refusal).toMatchObject({ code: "storage_incompatible" });
+    }),
+  );
+
+  it("makes a compatible database private once the compatibility check passes", async () => {
+    const paths = await makePaths();
+    await release(await acquire(paths));
+    await chmod(paths.databasePath, 0o644);
+
+    const resource = await acquire(paths);
+    const metadata = await lstat(paths.databasePath);
+    await release(resource);
+
+    if (process.platform !== "win32") {
+      expect(metadata.mode & 0o777).toBe(0o600);
+    }
+  });
+
+  storageTest(
+    "refuses newer data that a hot write-ahead log carries and leaves the log alone",
+    Effect.gen(function* () {
+      const paths = yield* scopedPaths;
+      yield* writeDatabase(paths.databasePath, () => {
+        return;
+      });
+      yield* holdHotWal(paths.databasePath, futureMigration);
+
+      const refusal = yield* refusedUntouched(paths);
+
+      expect(refusal).toMatchObject({ code: "storage_incompatible" });
+    }),
+  );
+
+  storageTest(
+    "refuses a diverged history with storage_incompatible and touches nothing",
+    Effect.gen(function* () {
+      const paths = yield* scopedPaths;
+      yield* writeDatabase(paths.databasePath, editedChecksum);
+      yield* visitDatabase(paths.databasePath);
+
+      const refusal = yield* refusedUntouched(paths);
+
+      expect(refusal).toMatchObject({
+        code: "storage_incompatible",
+        retryable: false,
+      });
+      expect(refusal.message).toContain(
+        `schema ${String(nodeDatabaseInternals.latestSchemaVersion)}`,
+      );
+    }),
+  );
+
+  storageTest(
+    "keeps a diverged history diverged when its schema tag also disagrees, and refuses before any backup",
+    Effect.gen(function* () {
+      const paths = yield* scopedPaths;
+      yield* writeDatabase(paths.databasePath, (database) => {
+        migratedTo(12)(database);
+        database.exec(
+          "UPDATE schema_migrations SET checksum = 'edited' WHERE version = 12",
+        );
+        database.exec(
+          "UPDATE storage_metadata SET value = 'maia.node-storage/v999' WHERE key = 'schema_tag'",
+        );
+      });
+      yield* visitDatabase(paths.databasePath);
+
+      const refusal = yield* refusedUntouched(paths);
+
+      expect(refusal).toMatchObject({ code: "storage_incompatible" });
+    }),
+  );
+
+  storageTest(
+    "refuses a database it cannot read before the writable open, any backup or any migration",
+    Effect.gen(function* () {
+      const paths = yield* scopedPaths;
+      yield* writeDatabase(paths.databasePath, (database) => {
+        migratedTo(12)(database);
+        database.exec(
+          "UPDATE storage_metadata SET value = 'maia.node-storage/v999' WHERE key = 'schema_tag'",
+        );
+      });
+      yield* visitDatabase(paths.databasePath);
+
+      const refusal = yield* refusedUntouched(paths);
+
+      expect(refusal).toMatchObject({ code: "storage_corrupt" });
+    }),
+  );
+
+  storageTest(
+    "refuses an empty main file next to a write-ahead log instead of letting SQLite delete the log",
+    Effect.gen(function* () {
+      const paths = yield* scopedPaths;
+      yield* writeOrphanedWal(paths.stateDirectory);
+
+      const refusal = yield* refusedUntouched(paths);
+
+      expect(refusal).toMatchObject({ code: "storage_corrupt" });
+    }),
+  );
+
+  storageTest(
+    "throws before any transaction begins when a migration targets newer data",
+    Effect.gen(function* () {
+      const paths = yield* scopedPaths;
+      yield* writeDatabase(paths.databasePath, futureMigration);
+      const before = yield* snapshotTree(paths.stateDirectory);
+      const database = yield* scopedConnection(paths.databasePath);
+
+      const thrown = yield* Effect.try(() => {
+        applyMigrations(database, 12, "2026-10-23T00:00:00.000Z");
+      }).pipe(Effect.flip);
+
+      expect(thrown.cause).toMatchObject({ code: "storage_incompatible" });
+      expect(database.isTransaction).toBe(false);
+      const after = yield* snapshotTree(paths.stateDirectory);
+      expect(after[databaseFileName]?.sha256).toBe(
+        before[databaseFileName]?.sha256,
+      );
+    }),
+  );
+
   it("fails closed on altered migration history and hard-linked storage", async () => {
     const paths = await makePaths();
     const resource = await acquire(paths);
@@ -1913,7 +2208,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     );
     database.close();
     await expect(acquire(paths)).rejects.toMatchObject({
-      code: "storage_corrupt",
+      code: "storage_incompatible",
     });
     const hardLink = join(paths.stateDirectory, "hard-link.sqlite");
     await link(paths.databasePath, hardLink);

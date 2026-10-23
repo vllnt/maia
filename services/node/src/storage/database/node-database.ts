@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { ManagedPiHistoryTurn } from "@maiaos/agent/managed-worker/protocol";
 import type {
   CommandReceipt,
@@ -147,6 +148,7 @@ import {
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
+  makeStorageIncompatibleError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
@@ -301,7 +303,12 @@ import {
   verifyIntegrity,
 } from "../schema/index.js";
 
-import { createMigrationBackup, prepareDatabaseFile } from "./files.js";
+import {
+  createMigrationBackup,
+  ensureOwnedRegularFile,
+  prepareDatabaseFile,
+} from "./files.js";
+import { inspectDatabaseFile } from "./inspect.js";
 import {
   type ClaudeCodeIntegrationDatabaseOperations,
   makeIntegrationAuthorizationOperations,
@@ -781,6 +788,41 @@ const configureAndInspect = (database: DatabaseSync) =>
       return readPragmaNumber(database, "PRAGMA user_version");
     },
   });
+
+/**
+ * Refuses data this build cannot use before the writable open, so a newer,
+ * diverged or unreadable database keeps its bytes, permissions, journal mode
+ * and log: the check reads through its own connection that cannot write,
+ * before `configureDatabase`, the backup, the permission change and the
+ * instance's other first steps.
+ */
+const requireCompatibleStorage = (
+  databasePath: string,
+  targetVersion: number,
+) =>
+  inspectDatabaseFile(databasePath, targetVersion).pipe(
+    Effect.provide(NodeFileSystem.layer),
+    Effect.flatMap(({ schemaVersion, verdict }) => {
+      if (verdict === "unreadable") {
+        return Effect.fail(
+          asNodeRuntimeError(
+            undefined,
+            "storage_corrupt",
+            "The Maia database could not be read before opening it.",
+          ),
+        );
+      }
+      return verdict === "newer" || verdict === "diverged"
+        ? Effect.fail(
+            makeStorageIncompatibleError({
+              databaseSchemaVersion: schemaVersion ?? 0,
+              reason: verdict,
+              supportedSchemaVersion: targetVersion,
+            }),
+          )
+        : Effect.void;
+    }),
+  );
 
 type MigrationBackupInput = {
   readonly currentVersion: number;
@@ -2105,7 +2147,10 @@ const validateTargetVersion = (
         ),
       );
 
-const prepareDatabase = (paths: ResolvedProfilePaths) =>
+const prepareDatabase = (
+  paths: ResolvedProfilePaths,
+  step: (databasePath: string) => Promise<void>,
+) =>
   Effect.tryPromise({
     catch: (error) =>
       asNodeRuntimeError(
@@ -2113,7 +2158,7 @@ const prepareDatabase = (paths: ResolvedProfilePaths) =>
         "storage_failed",
         "The Maia database file could not be prepared.",
       ),
-    try: () => prepareDatabaseFile(paths.databasePath),
+    try: () => step(paths.databasePath),
   });
 
 const makeAcquireAtVersion = (
@@ -2124,7 +2169,9 @@ const makeAcquireAtVersion = (
     targetVersion: number,
   ): Effect.fn.Return<NodeDatabaseResource, NodeRuntimeError> {
     yield* validateTargetVersion(targetVersion);
-    yield* prepareDatabase(paths);
+    yield* prepareDatabase(paths, prepareDatabaseFile);
+    yield* requireCompatibleStorage(paths.databasePath, targetVersion);
+    yield* prepareDatabase(paths, ensureOwnedRegularFile);
     const database = yield* openDatabase(paths.databasePath);
     return yield* initializeDatabase(database, paths, targetVersion).pipe(
       Effect.onError(() => closeAfterFailedInitialization(database)),

@@ -1,4 +1,9 @@
 export {
+  type StorageCompatibility,
+  storageCompatibilityOf,
+  type StorageVerdict,
+} from "./compatibility.js";
+export {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,

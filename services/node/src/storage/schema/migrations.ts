@@ -12,7 +12,10 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  makeStorageIncompatibleError,
+} from "../../runtime/errors/index.js";
 import {
   migrationEighteenSql,
   migrationElevenSql,
@@ -1198,31 +1201,48 @@ export const configureDatabase = (database: DatabaseSync): void => {
   enforcePageLimit(database);
 };
 
+export type MigrationRow = typeof migrationRowSchema.Type;
+
 const migrationMatches = (
-  row: typeof migrationRowSchema.Type,
+  row: MigrationRow,
   expected: Migration | undefined,
 ): boolean =>
   row.version === expected?.version &&
   row.name === expected?.name &&
   row.checksum === expected?.checksum;
 
-const verifyAppliedMigrations = (
+export const readMigrationRows = (
   database: DatabaseSync,
-  targetVersion: number,
-): void => {
-  const rows = database
+): readonly MigrationRow[] =>
+  database
     .prepare(
       "SELECT version, name, checksum FROM schema_migrations ORDER BY version",
     )
     .all()
     .map((row) => decodeMigrationRow(row));
+
+/**
+ * Whether `rows` match the migrations this executable applies up to
+ * `version`: the same versions, names and checksums, with none missing or extra.
+ */
+export const migrationHistoryMatches = (
+  rows: readonly MigrationRow[],
+  version: number,
+): boolean => {
   const expected = migrations.filter(
-    (migration) => migration.version <= targetVersion,
+    (migration) => migration.version <= version,
   );
-  if (
-    rows.length !== expected.length ||
-    rows.some((row, index) => !migrationMatches(row, expected[index]))
-  ) {
+  return (
+    rows.length === expected.length &&
+    rows.every((row, index) => migrationMatches(row, expected[index]))
+  );
+};
+
+const verifyAppliedMigrations = (
+  database: DatabaseSync,
+  targetVersion: number,
+): void => {
+  if (!migrationHistoryMatches(readMigrationRows(database), targetVersion)) {
     throw makeNodeRuntimeError(
       "storage_corrupt",
       "The Maia database migration history does not match this executable.",
@@ -1318,10 +1338,11 @@ const requireSupportedVersion = (
 ): number => {
   const current = readPragmaNumber(database, "PRAGMA user_version");
   if (current > targetVersion) {
-    throw makeNodeRuntimeError(
-      "storage_corrupt",
-      "The Maia database schema is newer than this executable.",
-    );
+    throw makeStorageIncompatibleError({
+      databaseSchemaVersion: current,
+      reason: "newer",
+      supportedSchemaVersion: targetVersion,
+    });
   }
   return current;
 };

@@ -9,6 +9,7 @@ export {
   type NodeCliSuccessOutput,
   type NodeCliSuccessResult,
   type NodeHelpResult,
+  type NodeStateCheckResult,
   type NodeVersionResult,
   runNodeCli,
   type RunNodeCliOptions,

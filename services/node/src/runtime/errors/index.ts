@@ -3,6 +3,7 @@ export {
   failureDetailOf,
   makeNodeRuntimeError,
   makeSaturatedError,
+  makeStorageIncompatibleError,
   NodeRuntimeError,
   type NodeRuntimeErrorCode,
   type SaturationKind,

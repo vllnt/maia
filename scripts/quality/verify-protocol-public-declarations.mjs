@@ -46,14 +46,16 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * static list whose declaration checks it against the descriptor types, at
  * the same count. The reference scope (entry,
  * contract, policy and descriptor) adds four files to both the package entry
- * (147) and the feature registry (87).
+ * (147) and the feature registry (87). The release scope (entry, contract and
+ * the version rules the publish scripts load as source) adds three files to the
+ * package entry (150).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 147,
+      ["."]: 150,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./feature-registry"]: 87,

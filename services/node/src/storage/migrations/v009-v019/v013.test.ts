@@ -129,7 +129,7 @@ describe("schema-v13 Pi RPC authorization migration", () => {
       .run();
     database.close();
     await expect(acquire(paths)).rejects.toMatchObject({
-      code: "storage_corrupt",
+      code: "storage_incompatible",
     });
   });
 });

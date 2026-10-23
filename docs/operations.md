@@ -363,8 +363,28 @@ Implemented today ([policy](../services/node/src/storage/schema/policy.ts),
   a 64 MiB WAL size limit, a 512 MiB database cap and an application ID check;
 - `quick_check` and `foreign_key_check` at every open; failure is
   `storage_corrupt`;
-- before a schema migration: WAL checkpoint, copy to `migration-backups/`,
-  verify the copy, migrate, verify again.
+- a newer or diverged database fails with `storage_incompatible`, and one this
+  build cannot read (not a Maia database, a schema tag that disagrees, or an
+  empty main file next to a `-wal`) fails with `storage_corrupt`, each before
+  the writable open, any backup, any migration or any permission change
+  (**Source candidate**). A database that is refused keeps its bytes,
+  permissions and ownership; start tightens an accepted file to `0600` only
+  after the check passes;
+- `maia-node state check [--profile <name>] [--json]` reports offline whether
+  this build fits a profile's database: `absent`, `readable`, `migrates`,
+  `newer`, `diverged` or `unreadable`. It takes no Maia instance lock, creates
+  no directory and writes neither the database nor its log. It reads one
+  consistent snapshot, including commits that still live in a `-wal`, under
+  SQLite's normal shared locks, so it can delay a checkpoint while it reads;
+  an exclusive or recovery lock held longer than the busy timeout gives
+  `unreadable`. The first read of a closed WAL database creates its `-shm` and
+  an empty `-wal`; SQLite keeps both, and later reads add nothing. An empty
+  main file next to a `-wal` is `unreadable` without being opened, because
+  SQLite would delete that log. It runs no integrity or ownership check, so
+  `readable` does not promise a clean start (**Source candidate**);
+- before a schema migration: WAL checkpoint (a reader that blocks it fails the
+  start with a retryable `storage_failed` instead of a stale backup), copy to
+  `migration-backups/`, verify the copy, migrate, verify again.
 
 Target rules:
 
