@@ -184,9 +184,9 @@ One short serialized window fixes that:
 | Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, S69, S54; S60's harness switching, S21, S42's previews | FV, then SH1 |
 | Containment and harnesses   | S13, S47a, S12c for Pi after S23; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23, S25, S31–S41; S47e, S47f, S47d; R11                                       | SH2          |
 | Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                | SH2          |
-| Observability and control   | T0–T3, S56, S15, S20, S70, S12r, S16; S59, R8a; S74; the rest of R8, T4–T7                                                                                                    | SH2          |
+| Observability and control   | T0–T3, S56, S15, S20, S70, S12r, S12e, S12f, S16; S59, R8a; S74; the rest of R8, T4–T7                                                                                        | SH2          |
 | Release and fleet           | RL0–RL3; RL2's handshake, RL4, RL8, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                             | SH3          |
-| First version               | FV1–FV11, with MN1, its minimal placement slice and E2a's Linux backend                                                                                                       | Cutover      |
+| First version               | FV1–FV11, with MN1, its minimal placement slice, E2a's Linux backend, S12e and S12f's summary                                                                                 | Cutover      |
 | Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                         | Every lane   |
 | Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                            | Enterprise   |
 | Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                             | Phase 3, 5   |
@@ -198,9 +198,9 @@ A remaining slice missing from this table is a defect the SH1 planner reports.
 
 Critical path (each arrow waits for what precedes it):
 
-- S30, S49 and S2 → FV1–FV11 (with MN1, its minimal placement slice and
-  E2a's Linux backend) → the lab → a short soak on Maia's own repository →
-  the factory cutover (D-150)
+- S30 and S2 → FV1–FV11 (with MN1, its minimal placement slice, E2a's Linux
+  backend, S12e and S12f's summary) → the lab → a short soak on Maia's own
+  repository → the factory cutover (D-150)
 - S47a → S47b on Linux → S61a's Connection and reads (the cutover path takes
   the first version's key-custody rule instead, D-150)
 - S30 → S49 → S50 → S53 and S65 → S60a and S75; S2 and S49 → S61a's Agent
@@ -323,20 +323,22 @@ other filters, such as type and assignee, apply on top):
 - Maia installs Session-scoped hooks and small Skills, never into a person's
   global harness configuration.
 - One control Node runs a Routine's Session on a remote worker.
+- A Routine reads what each of its Claude Code and Codex Sessions did
+  (S12e, S12f) and acts on it, and any capture gap shows in that read.
 
-| Slice | Deliverable                                                                                                                                                      | Waits for                   |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| FV1   | S30's Routine template gains agent, role and worktree                                                                                                            | S49                         |
-| FV2   | Orchestrator children: a Session starts and steers its own (D-151)                                                                                               | main                        |
-| FV3   | One-shot children stop when done                                                                                                                                 | S30                         |
-| FV4   | Skills at launch: S49's Agent `skills`, pinned by digest (S13)                                                                                                   | S49                         |
-| FV5   | The first part of S61a: GitHub App Connection, a generic issue list and show, Node-owned publish (commit, push, pull request, merge under a D-116 grant)         | S2, S49, ChangeSet transfer |
-| FV6   | A configurable Node session cap, replacing the fixed 8                                                                                                           | main                        |
-| FV7   | Dev-lab scenario with bare remotes and a fake GitHub on loopback                                                                                                 | main                        |
-| FV8   | `routine run <id>`: a manual fire                                                                                                                                | S30                         |
-| FV9   | S17 messaging for vendor Sessions (D-152): the mailbox tools for Session credentials first, the wake after S26                                                   | main; the wake: S26         |
-| FV10  | A per-Session Maia kit: small Skills and Claude Code in-process hooks                                                                                            | the rest                    |
-| FV11  | Run caps, the first part of S65: wall time, turns, tokens and cost on a Routine, Agent or Workspace; the Node enforces them, fails closed and receipts each stop | S49                         |
+| Slice | Deliverable                                                                                                                                                      | Waits for              |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| FV1   | S30's Routine template gains agent, role and worktree                                                                                                            | S30                    |
+| FV2   | Orchestrator children: a Session starts and steers its own (D-151)                                                                                               | main                   |
+| FV3   | One-shot children stop when done                                                                                                                                 | S30                    |
+| FV4   | Skills at launch: S49's Agent `skills`, pinned by digest (S13)                                                                                                   | main                   |
+| FV5   | The first part of S61a: GitHub App Connection, a generic issue list and show, Node-owned publish (commit, push, pull request, merge under a D-116 grant)         | S2, ChangeSet transfer |
+| FV6   | A configurable Node session cap, replacing the fixed 8                                                                                                           | main                   |
+| FV7   | Dev-lab scenario with bare remotes and a fake GitHub on loopback                                                                                                 | main                   |
+| FV8   | `routine run <id>`: a manual fire                                                                                                                                | S30                    |
+| FV9   | S17 messaging for vendor Sessions (D-152): the mailbox tools for Session credentials first, the wake after S26                                                   | main; the wake: S26    |
+| FV10  | A per-Session Maia kit: small Skills and Claude Code in-process hooks                                                                                            | the rest               |
+| FV11  | Run caps, the first part of S65: wall time, turns, tokens and cost on a Routine, Agent or Workspace; the Node enforces them, fails closed and receipts each stop | S30, S12f summary      |
 
 - **Remote workers** are in the first version: MN1's execution-only worker and
   a minimal placement slice (transport pending an owner decision; scoped
@@ -367,8 +369,15 @@ other filters, such as type and assignee, apply on top):
 - **Publication policy:** commit identity, signing requirement, merge method
   and pull request policy are Workspace and Project rules and Skills in
   `.maia`, never hardcoded. The Node enforces them and fails closed.
-- **Prerequisites in flight:** the harness size cap, S30, S49, S2, S26 and E2a.
-  The table's last column gives each slice's dependencies; FV10 comes last.
+- **Observability:** the first version needs S12e and S12f's summary for
+  Claude Code and Codex. Pi follows S23. Maia's Session-scoped observation
+  hooks (FV10) carry only Session identity, do nothing without the Session
+  credential, never block the harness, and are recorded at every firing. The
+  Node derives state from the structured record, not from hooks. The
+  permission guard is not an observation hook: it keeps waiting for approval
+  and failing closed.
+- **Prerequisites in flight:** S30, S2, S26 and E2a. The table's last column
+  gives each slice's dependencies; FV10 comes last.
 
 ### The owner's factory cutover
 
@@ -384,8 +393,9 @@ version, the lab and the soak, not for S47a, S47b, SH1 or SH2, which stay in
 the roadmap as later milestones.
 
 **After the cutover** (factory parity; the private plan tracks it): S50, S53,
-S60a, S65, S55, S24, S57a, S15, S59, S56's run spans, T1–T3, R8a, S74, S63,
-S70, S75, S7, RL3, RL4, RL6 and S42's show and handoff.
+S60a, S65, S55, S24, S57a, S15, S59, S56's run spans, T1 beyond Claude Code and
+Codex usage, T2–T3, R8a, S74, S63, S70, S75, S7, RL3, RL4, RL6 and S42's show
+and handoff.
 
 ### Phase 0 — finish the foundation in flight
 
@@ -444,7 +454,7 @@ S70, S75, S7, RL3, RL4, RL6 and S42's show and handoff.
   and rules after R3.
 - **S55** budgets; **S60a** agent reliability after S49 and S65, harness
   switching after S47b and its decision; **S65** run control after S49 and S50
-  (FV11, its run caps, after S49);
+  (FV11, its run caps, after S30 and S12f's summary);
   **S61a** GitHub (D-121): its Connection and reads after S47b, or, for the
   first version and the cutover, under the first version's key-custody rule
   (D-150); Agent-authorized writes after S2 and S49 (FV5, its first part);
@@ -1001,9 +1011,39 @@ slice says otherwise.
 | 5    | S14 fleet, S21 process registry, S7 scale qualification                                     |
 
 **S12 follow-ups.** S12r: purge a Session's stream records when it is archived
-(S5) and 30 days after its last activity (D-128); records keep command output
-and paths unredacted until then (D-077 accepted risk). S12c for Pi waits for
+(S5) and 30 days after its last activity (D-128), under a Workspace retention
+policy with a byte cap per Session; records keep command output and paths
+unredacted until S65 masks them (D-077 accepted risk). S12c for Pi waits for
 S23.
+
+**S12e Complete capture.** No blind spot: while the Node runs a Session, it
+records every event of every enabled capability from the harness's
+structured output, never from terminal text. That covers messages, tool and
+command results, file changes, approvals and permission decisions, errors
+and usage. It also covers plans, nested tasks, hook firings, compaction, and
+model and effort changes, each as a bounded item. A cut output keeps its head
+and tail and states the omitted size. Result metadata the harness provides,
+such as an exit status or several results, is kept, and what it does not
+provide is marked unavailable. Whatever a bound or an unknown kind removes is
+counted by reason, durably, on its turn, or on the Session when no turn is
+open, so a loss survives a restart. A tool-only turn and an over-long response
+settle with their items intact. Pi and the Maia agent report items and usage
+like every other harness, after S23. Capture comes before capability: lifting
+a launch restriction (subagents, hooks, more tool servers) ships with its
+capture. Some exclusions stay by design: raw reasoning (D-077, D-081), native
+history that Maia did not run (D-078), and provider error text, which is kept
+as a reason code. A Workspace policy decides whether a Routine refuses a
+harness whose capture is incomplete or only flags it.
+
+**S12f Capture read.** `session.summary` reads what a Session, turn or Routine
+run did without its transcript: items by kind; tool, command, file and error
+counts; declined requests; losses by reason and incomplete coverage; tokens,
+cost, model and duration. Item content comes from S28's `session.items.read`
+over the same durable records, gated by a content class per caller, after
+S65's masking. Routines, evaluators and policies act on these reads; Maia does
+not manage the chat. Protocol, SDK, Node, CLI and MCP. The summary needs only
+T1 for Claude Code and Codex, and comes before FV11. The rest of S65 follows
+the cutover.
 
 **S16 leases.** Acceptance: no port granted twice under 50 concurrent
 acquirers; a port held by another process on 127.0.0.1, `::1` or a wildcard
@@ -1042,7 +1082,10 @@ Node-stamped and cannot be forged by message content; delivery to a busy
 target queues as turn input through its adapter; across harnesses, a Codex
 Session and a Claude Code Session of one Project exchange messages and
 questions through the Node in both directions, with the same order, receipts
-and authorization and no direct path between them.
+and authorization and no direct path between them. A wake to a target blocked
+on an approval is refused with a typed reason and no side effect. A wait that
+times out never counts as non-delivery: a retry reconciles the prior receipt
+first.
 
 **S15 observability.** Acceptance: sampling at 1 Hz costs under 1% of one CPU
 core; `maia port list` attributes listeners started by Sessions to the right
@@ -1255,7 +1298,7 @@ with S31 and S32.
   `session.search` (scoped text search over titles, prompts and S12b items,
   filtered by read grants before counting, cursor-paged, at most 100 results)
   and `session.items.read` (S12b items by cursor: the transcript without a live
-  attach). The tools of S26, S29 and S37–S42 join as each lands. SDK; CLI
+  attach), which waits for S12f's content classes and S65's masking. The tools of S26, S29 and S37–S42 join as each lands. SDK; CLI
   `maia session search`, `maia session items`; MCP. Status: Next: wave A.
 - **S29.** Agent Session tools: reuse the shipped `session.rename`;
   `session.title.generate` (one bounded call on a named Connection over a short
@@ -1520,6 +1563,8 @@ with 3 subagents each give 3 child records with the right parent, model, status
 and items; a child whose final event is lost resolves as `unknown` when the
 parent completes, never `completed`; stopping a child directly is refused and
 names the parent interrupt; the lineage read is bounded and cursor-paged.
+Until S39, S12e records nested tasks as bounded items on the parent turn; S39
+promotes them to child Sessions.
 
 **S40 Session as context.** Acceptance: attaching a Session the caller cannot
 read fails and leaks no content; a cross-Workspace attach without export
@@ -1702,11 +1747,15 @@ assigns each requested feature to a slice or marks it open or not planned.
   adds S47 checks. After MN1, SSH delivers its one-use challenge and the
   server enrolls as an Execution Node that connects outbound and reconnects
   with capped backoff, replacing per-command SSH bridges that a host's SSH
-  rate limit can block. SSH stays for install, update, repair and sign-in.
+  rate limit can block. Each failure is classified from a closed set as
+  transient (retry) or needs-operator (stop and report). Reconnecting never
+  installs, updates, restarts or prompts. SSH stays for install, update,
+  repair and sign-in.
 - **S59 Fleet view.** Extends `maia node list`, with a web view after S52:
   Nodes, Execution Nodes and live workers (Session, role, Project,
   heartbeat) with T2 CPU, memory and disk history; agents read it within
-  their grants.
+  their grants. Each host shows its failure reason and next attempt, and a
+  Routine checks fleet health from this read.
 - **S60 Agent reliability.** S49 fallback lists applied under D-023, never for
   R10a/R10b automation, with quota cooldowns. A harness switch keeps continuity:
   one Session keeps each Connection's native session; the next harness gets a
@@ -1759,7 +1808,8 @@ assigns each requested feature to a slice or marks it open or not planned.
   that compact or restart; a quota governor keeping each Connection under
   its window and staggering starts; labels. S47 providers keep keys out of
   the sandbox; before storage (S12r) the Node masks held key values and
-  key-, token- and PEM-shaped strings.
+  key-, token- and PEM-shaped strings. Caps read S12f's per-run summary and
+  never recount.
 - **S68 Datasets to custom models.** S62 datasets also fill from decisions:
   confirmations and rejections, edits to previews, answers, review verdicts,
   routing choices, eval labels and task outcomes, each row with provenance,
@@ -2804,7 +2854,7 @@ are targets to measure, not observations.
 | Slice | Deliverable                                                                                                                                                                                                                   | Acceptance                                                                                                                                                                                                                                  |
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | T0    | Consolidate the existing diagnostics: one schema constant, metric factories instead of module-level descriptors, stderr for warnings only, span sampling (errors, slow and root spans), `diagnostics.ndjson`, 7-day retention | Idle Node writes at most 50 KB/h; a second in-process profile sees every metric; existing tests pass                                                                                                                                        |
-| T1    | Turn usage for Claude Code, Codex and Pi: tokens, cost, model and duration settled with each turn                                                                                                                             | 100% of completed fixture turns carry usage; Claude per-turn cost sums to the SDK total within 0.1%; no content fields                                                                                                                      |
+| T1    | Turn usage for Claude Code, Codex and Pi: tokens, cost, model and duration settled with each turn, including failed and interrupted turns (tokens already ship for Claude Code and Codex)                                     | 100% of completed fixture turns carry usage; Claude per-turn cost sums to the SDK total within 0.1%; no content fields; failed and interrupted fixture turns carry usage or an explicit unavailable marker, never invented zeroes           |
 | T2    | `telemetry.sqlite`, `telemetry.status`, `telemetry.query` (usage, node), `telemetry.purge`, levels with `basic` on                                                                                                            | Rollup under 0.2% of one core at idle; 128-row batch commits at p99 under 10 ms; under 1 MB/day at 50 Sessions × 20 turns; expired rows gone within 1 h; `query usage` p95 under 100 ms over 90 days                                        |
 | T3    | Skill, Run and harness views (after S19 and S22)                                                                                                                                                                              | Figures for the S22 N = 1, 3 and 8 scenarios match a hand count                                                                                                                                                                             |
 | T4    | Loopback OTLP/HTTP JSON receiver for Claude Code and Codex (`detailed`, opt-in)                                                                                                                                               | At least 95% of fixture events mapped to the right Session; unauthenticated, foreign-Session, oversized and protobuf requests rejected; no identity attributes stored; under 1% of one core with 8 Sessions; under 20 MB/day at 1,000 turns |
@@ -2871,7 +2921,7 @@ canary and nightly builds; stable and next stay blocked until the owner lifts
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | RL0   | Publish pipeline: build once, test the tarballs, publish the same bytes through OIDC, install them back from npm (D-132); one Node tarball with the `darwin-arm64` and `linux-x64` process hosts, installed and started on both (D-134); upgrade-from-published smoke tests on macOS and Linux                                                                             | Source candidate; Linux until a nightly installs on it; upgrade tests next                                                                                                    |
 | RL1   | `version.txt` lockstep version; nightly per green push to `main` with `latest` following it; canaries on demand; tagged GitHub pre-releases; stable and next blocked (D-132); changelog from Conventional Commits; fast CI (cached pnpm store and Turborepo cache, affected-only pull requests, sharded tests, macOS and Linux native-host jobs)                           | Source candidate (D-132); changelog and sharded tests next                                                                                                                    |
-| RL2   | `node.hello` handshake in protocol, SDK, Node, CLI and desktop; Node reports version, channel and commit; tolerant response readers; operation-registry diff check in CI; skew policy and `protocol_incompatible` errors naming the side that is behind                                                                                                                    | Planned                                                                                                                                                                       |
+| RL2   | `node.hello` handshake in protocol, SDK, Node, CLI and desktop; Node reports version, channel and commit; tolerant response readers; operation-registry diff check in CI; skew policy and `protocol_incompatible` errors naming the side that is behind; a missing capability disables only the action that needs it; version skew alone never restarts a worker           | Planned                                                                                                                                                                       |
 | RL3   | One home `~/.maia` with versions inside (`versions/<v>`, `current`, profiles, `run/`) and an automatic, backed-up migration from the split state, observability and runtime directories; one installer for macOS and Linux (private pinned runtime, LaunchAgent or systemd user unit pinned to an exact version, cgroup delegation); `maia remote install <host>` over SSH | Planned; side-by-side install and switch of an exact nightly or canary on darwin-arm64 is a source candidate (D-137); the Linux process host needed exists (source candidate) |
 | RL4   | Update checks in the Node, notices in the CLI; `maia update` (side-by-side install, preflight, drain, backup, switch, restart, verify, rollback, receipt); `auto`/`notify`/`off` policies; `maia node update --host` for remote Nodes                                                                                                                                      | Dependent on RL0–RL3; the offline `release update` (install and select on a stopped profile) is a source candidate (D-140)                                                    |
 | RL5   | Desktop: signed Tauri updater with one feed per channel, Node update from the app                                                                                                                                                                                                                                                                                          | Dependent on RL1 and the owner's signing identities and public release host                                                                                                   |

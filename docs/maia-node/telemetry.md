@@ -26,10 +26,10 @@ routing or configuration by itself.
 - No client, CI or harness telemetry is collected. Harness launch environments
   pass only an allowlist of variables, so every `OTEL_*` variable is dropped,
   and Maia's managed Pi worker bundles a no-op OpenTelemetry shim.
-- Turn token usage and cost are never stored: the protocol and storage fields
-  exist, but no harness adapter fills them, although the harnesses report them
-  (Claude's `total_cost_usd` is cumulative per Session, so a turn's cost is a
-  difference).
+- Turn token usage is stored for Claude Code and Codex on completed turns
+  (`turn.show`, `turn.completed`). Cost, model and duration are not stored,
+  and Pi turns carry no usage (T1). Claude's `total_cost_usd` is cumulative
+  per Session, so a turn's cost is a difference.
 
 ## Design
 
