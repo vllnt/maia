@@ -18,6 +18,14 @@ bounded UI engines. Renderer/provider faults and noisy clients must not stop
 admitted Maia/worker execution or starve healthy clients; qualification uses
 explicit measured budgets, not a zero-contention claim.
 
+**Meta harness ([D-123](./docs/decisions.md#d-123)).** Maia is also the meta
+harness: through the Node, Sessions of any supported harness (Codex, Claude
+Code, Pi, the Maia agent, ACP agents) message, ask, hand off to, delegate to and
+share context with Sessions of any other harness, first on one Node, later
+across Nodes. Each is a Node-owned operation (S17, S28, S29, S40–S42): the Node
+stamps the sender and owns order, delivery, authorization and receipts. No
+harness talks to another directly, and no vendor feature becomes authority.
+
 **Product direction (owner, 22 October 2026).** The
 [vision](./README.md#vision) sets the priorities: Maia is enterprise-first,
 not a chat manager. It manages workflows: Agents, Routines
@@ -232,7 +240,7 @@ October 2026).
 | -------------------------------------------------------------------------------- | ----------------------------------- |
 | Browser client decision entry, deferred until DP2 ships (owner, 22 October 2026) | S52, S64, web views of S56/S59/S67  |
 | Node-sent goal continuations where a harness has no native goal (D-123)          | S69                                 |
-| One Session spanning harnesses                                                   | S60 continuity                      |
+| One Session spanning harnesses (open; separate Sessions need none)               | S60 continuity                      |
 | Standing approvals, global owner kind, focus memory, voice rules                 | S67                                 |
 | R10a's exclusion of worker tools                                                 | Agent eval tools in S62             |
 | Provider terms for training, training service, personal data                     | S68                                 |
@@ -911,7 +919,10 @@ relocations, and the S17 `run.inbox` and `run.question` operations.
 **S17 messaging.** Acceptance: delivery p95 under 100 ms locally; per-inbox
 order kept over 10,000 messages; idempotent send by command id; the sender is
 Node-stamped and cannot be forged by message content; delivery to a busy
-target queues as turn input through its adapter.
+target queues as turn input through its adapter; across harnesses, a Codex
+Session and a Claude Code Session of one Project exchange messages and
+questions through the Node in both directions, with the same order, receipts
+and authorization and no direct path between them.
 
 **S15 observability.** Acceptance: sampling at 1 Hz costs under 1% of one CPU
 core; `maia port list` attributes listeners started by Sessions to the right
@@ -1313,7 +1324,9 @@ search never returns or counts a Session outside the caller's grants (tested
 with a denied Workspace); search over 10,000 Sessions and 1 million items has
 p95 under 200 ms on the developer Mac (SQLite FTS5, present in the bundled
 `node:sqlite` of Node 24.19); item reads return at most 500 items per page and resume
-exactly after their cursor.
+exactly after their cursor; a Codex worker and a Claude Code worker read each
+other's Session items through the same tools and item shape, within their read
+grants.
 
 **S29 agent Session tools.** Acceptance: a worker renaming or settling another
 Session gets `role_denied` before any handler; an orchestrator reaches only its
@@ -1321,7 +1334,8 @@ own children; rename and settle compare-and-set on the Session revision (a
 stale revision fails) and replay their receipt for a repeated command id; a
 link that is not an `https` URL is refused; settle never archives, stops or
 removes a worktree; a failed title generation keeps the old title and returns
-a typed error.
+a typed error; the role rules hold identically for a Codex and a Claude Code
+worker.
 
 **S30 scheduled Sessions.** Acceptance, under a test clock: a 15-minute
 schedule fires exactly 4 Sessions in an hour; an overlapping fire is skipped
@@ -1386,18 +1400,22 @@ names the parent interrupt; the lineage read is bounded and cursor-paged.
 read fails and leaks no content; a cross-Workspace attach without export
 consent fails; the excerpt never exceeds its bound, carries no tool output by
 default and records its source Session and revision in the turn's context
-manifest.
+manifest; a Codex Session's excerpt attaches to a Claude Code Session's turn,
+and the reverse, under the same bound and manifest.
 
 **S41 `delegate_task`.** Acceptance: 100 delegations with a live-children limit
 of 8 give 8 children and 92 typed guard errors with no partial Session; a
 caller without the orchestrator role gets `role_denied`; an executor or
 Connection not granted to the Project is refused; each child appears once in
-the Run ledger and in its parent's lineage; a held Project refuses delegation.
+the Run ledger and in its parent's lineage; a held Project refuses delegation; a
+Codex Session delegates to a Claude Code child, and the reverse, with the same
+operation and guards.
 
 **S42 worktree handoff and previews.** Acceptance (show and handoff close on
 the handoff checks, previews on the rest): a handoff from a running
 Session or to another Project is refused; concurrent handoffs of one worktree
-commit once; branch and files are unchanged by a handoff; `preview.list`
+commit once; branch and files are unchanged by a handoff, also between a Codex
+and a Claude Code Session; `preview.list`
 attributes a Session's dev server to the right Session on macOS and Linux; an
 agent closing another Session's preview gets `role_denied`; closing releases
 the lease within 1 s.
@@ -2646,7 +2664,9 @@ Required before an organization deployment: people, roles, sign-in and
 per-person budgets (ORG1–ORG7), authenticated remote access (MN0–MN1) and
 isolation between people on a shared Node (ORG7). Current containment, and S47
 sandboxes once built, bound a Session's process tree, not its OS user. Later:
-agent discovery and messaging between organizations, never shared authority
+agent discovery and messaging between Nodes and organizations over A2A, so a
+Codex Session and a Claude Code Session on different Nodes can exchange
+messages, each Node stamping and receipting its side, never shared authority
 (another organization is another Node).
 
 - **Team and independent Control Nodes:** verified owner/device identity precedes
