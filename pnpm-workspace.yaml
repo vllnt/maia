@@ -17,9 +17,23 @@ packageExtensions:
         optional: true
 
 overrides:
-  handlebars: 4.7.9
+  # @boundaries/elements pins handlebars 4.7.8 exactly; 4.7.10 fixes
+  # GHSA-p8wg-vrv2-v86f, GHSA-8r5x-fm3f-whwj and GHSA-xw65-4hp5-5hc7.
+  handlebars: 4.7.10
   # Patch transitive PostCSS consumers for GHSA-2v37-7h3g-55p8.
   nanoid: 3.3.18
+  # eslint-plugin-functional 10.0.1 (via @vllnt/eslint-config) asks for
+  # deepmerge-ts ^7.1.5; GHSA-ggr8-5vv4-36mx is fixed only in 8.0.0, whose
+  # breaking changes touch Map merging, which the plugin never uses.
+  "eslint-plugin-functional>deepmerge-ts": 8.0.0
+  # tailwindcss 3.4.19 and postcss-nested 6.2.0 ask for ^6.1.x; the parser's
+  # CPU exhaustion (GHSA-rj75-hqrm-r3gf) is fixed only in 7.1.6, a drop-in
+  # for their use.
+  "tailwindcss>postcss-selector-parser": 7.1.6
+  "postcss-nested>postcss-selector-parser": 7.1.6
+  # xcode 3.0.1 (Expo config plugins) asks for uuid ^7.0.3, fixed in 11.1.1
+  # (GHSA-w5hq-g745-h8pq); xcode only calls uuid.v4().
+  "xcode>uuid": 11.1.1
 
 peerDependencyRules:
   # @vllnt/ui brings @hookform/resolvers, whose optional Effect peer is v3;
@@ -43,7 +57,7 @@ catalog:
   "@effect/vitest": 4.0.0
   # Approved by the owner (2 Oct 2026, D-066): coverage for the Vitest suites
   # (protocol, Node). It peers on the exact Vitest version; move them together.
-  "@vitest/coverage-v8": 5.0.1
+  "@vitest/coverage-v8": 5.0.3
   "@earendil-works/pi-ai": 1.0.0
   "@earendil-works/pi-coding-agent": 1.0.0
   # TypeScript 7 side by side with the TypeScript 6 API (D-063): `tsc` comes
@@ -58,8 +72,8 @@ catalog:
   prettier: 3.9.6
   turbo: 2.10.8
   typescript: npm:@typescript/typescript6@6.0.2
-  vite: 8.2.1
-  vitest: 5.0.1
+  vite: 8.2.4
+  vitest: 5.0.3
   xstate: 5.32.5
   yaml: 2.9.0
 
@@ -90,10 +104,3 @@ minimumReleaseAgeExclude:
   # Approved by the operator (2 Oct 2026): official Pi packages from Earendil
   # may be installed as soon as they are published.
   - "@earendil-works/pi-*"
-  # Approved by the operator (2 Oct 2026): pi-coding-agent 1.0.0 requires
-  # chord ^1.0.0, published 1 Oct 2026; remove after 8 Oct 2026, 19:13 UTC.
-  - "@earendil-works/chord@1.0.0"
-  # Approved by the operator (2 Oct 2026): @effect/platform-node-shared
-  # 4.0.0 requires ws ^8.22.0, published 26 Sep 2026. This exact version
-  # passes the 7-day wait on 3 Oct 2026 at 15:01 UTC; delete the entry then.
-  - ws@8.22.0
