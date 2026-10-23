@@ -68,6 +68,15 @@ const cli = (root: string, cwd: string, argv: readonly string[]) =>
     } satisfies Output;
   }).pipe(Effect.scoped, Effect.timeout("20 seconds"));
 
+/**
+ * A hang guard, not the assertion: the test starts the built Node and runs the
+ * built CLI 14 times (each run keeps its own 20 s deadline). That takes about
+ * 3 s on an idle machine, 5 to 7 s with other gates on the CPUs and 17 s on a
+ * machine four times oversubscribed, so the 60 s guard is over 20 times the
+ * idle duration.
+ */
+const BUILT_CLI_TEST_TIMEOUT_MS = 60_000;
+
 it.live.skipIf(
   process.platform !== "linux" &&
     !(process.platform === "darwin" && process.arch === "arm64"),
@@ -177,4 +186,5 @@ it.live.skipIf(
         { argument: "--project", match: "selection" },
       ]);
     }).pipe(Effect.provide(interactionTestPlatform)),
+  BUILT_CLI_TEST_TIMEOUT_MS,
 );

@@ -407,53 +407,57 @@ describe("fresh schema-v14 migration route", () => {
     }),
   );
 
-  effectIt.effect("rolls back cleanly at every migration fault point", () =>
-    Effect.sync(() => {
-      Array.from(
-        { length: LATEST_SCHEMA_VERSION },
-        (_, index) => index + 1,
-      ).forEach((faultVersion) => {
-        const directory = mkdtempSync(join(tmpdir(), "maia-task181-"));
-        const path = join(directory, "fault.sqlite3");
-        try {
-          const database = new DatabaseSync(path);
-          configureDatabase(database);
-          expect(() => {
-            migrationInternals.applyMigrationBatch({
-              afterMigration: (version) => {
-                if (version === faultVersion) {
-                  throw new Error("task181 injected migration fault");
-                }
-              },
-              appliedAt: recordedAt,
-              database,
-              targetVersion: LATEST_SCHEMA_VERSION,
-            });
-          }).toThrow("task181 injected migration fault");
-          database.close();
+  // One test per fault point, so each real-file SQLite run gets its own
+  // timeout instead of sharing one.
+  Array.from(
+    { length: LATEST_SCHEMA_VERSION },
+    (_, index) => index + 1,
+  ).forEach((faultVersion) => {
+    effectIt.effect(
+      `rolls back cleanly when migration v${String(faultVersion)} faults`,
+      () =>
+        Effect.sync(() => {
+          const directory = mkdtempSync(join(tmpdir(), "maia-task181-"));
+          const path = join(directory, "fault.sqlite3");
+          try {
+            const database = new DatabaseSync(path);
+            configureDatabase(database);
+            expect(() => {
+              migrationInternals.applyMigrationBatch({
+                afterMigration: (version) => {
+                  if (version === faultVersion) {
+                    throw new Error("task181 injected migration fault");
+                  }
+                },
+                appliedAt: recordedAt,
+                database,
+                targetVersion: LATEST_SCHEMA_VERSION,
+              });
+            }).toThrow("task181 injected migration fault");
+            database.close();
 
-          const reopened = new DatabaseSync(path);
-          expect(
-            reopened
-              .prepare(
-                "SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'",
-              )
-              .all(),
-            `fault v${String(faultVersion)}`,
-          ).toEqual([]);
-          expect(readPragmaNumber(reopened, "PRAGMA application_id")).toBe(0);
-          expect(readPragmaNumber(reopened, "PRAGMA user_version")).toBe(0);
-          expect(reopened.prepare("PRAGMA foreign_key_check").all()).toEqual(
-            [],
-          );
-          expect(readPragmaString(reopened, "PRAGMA quick_check(1)")).toBe(
-            "ok",
-          );
-          reopened.close();
-        } finally {
-          rmSync(directory, { force: true, recursive: true });
-        }
-      });
-    }),
-  );
+            const reopened = new DatabaseSync(path);
+            expect(
+              reopened
+                .prepare(
+                  "SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'",
+                )
+                .all(),
+              `fault v${String(faultVersion)}`,
+            ).toEqual([]);
+            expect(readPragmaNumber(reopened, "PRAGMA application_id")).toBe(0);
+            expect(readPragmaNumber(reopened, "PRAGMA user_version")).toBe(0);
+            expect(reopened.prepare("PRAGMA foreign_key_check").all()).toEqual(
+              [],
+            );
+            expect(readPragmaString(reopened, "PRAGMA quick_check(1)")).toBe(
+              "ok",
+            );
+            reopened.close();
+          } finally {
+            rmSync(directory, { force: true, recursive: true });
+          }
+        }),
+    );
+  });
 });

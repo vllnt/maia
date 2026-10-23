@@ -1,7 +1,7 @@
 import { accessSync, constants } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -18,10 +18,16 @@ import { makeVendorCliService } from "./vendor-cli.js";
  * The installed Codex against Maia's worker prompt keys (D-105): two
  * `codex debug prompt-input` renders in temporary homes, no model call,
  * network or sign-in. Skipped where no `codex` is on PATH.
+ *
+ * `pnpm test` puts a relative `./node_modules/.bin` first on PATH, and the
+ * detector fails closed on any relative entry, so the test passes it the
+ * absolute entries.
  */
-const executable = (process.env.PATH ?? "")
+const searchDirectories = (process.env.PATH ?? "")
   .split(delimiter)
-  .filter((directory) => directory !== "")
+  .filter((directory) => isAbsolute(directory));
+
+const executable = searchDirectories
   .map((directory) => join(directory, "codex"))
   .find((path) => {
     try {
@@ -51,7 +57,10 @@ it.live.skipIf(executable === undefined)(
       const home = yield* temporaryHome;
       const cli = yield* makeVendorCliService({
         codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
-        environment: { ["HOME"]: home, ["PATH"]: process.env.PATH },
+        environment: {
+          ["HOME"]: home,
+          ["PATH"]: searchDirectories.join(delimiter),
+        },
         timeout: "20 seconds",
       }).pipe(Effect.provide(platform));
       const codex = yield* cli.detect("codex-cli");

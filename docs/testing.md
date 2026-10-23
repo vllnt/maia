@@ -44,7 +44,10 @@ stream line, child IPC). Effect code runs under `TestClock`
 advances it with `TestClock.adjust`. A wall-clock deadline is only a hang
 guard, at least ten times the typical duration, never the assertion. A speed
 budget counts the CPU time of the work (`process.cpuUsage`, median of warm
-runs), which machine load does not stretch like wall time.
+runs), which machine load does not stretch like wall time. A test that does
+real I/O (real SQLite files, the built Node and CLI) sets its own timeout as
+the hang guard, never a longer global default, and splits a loop of independent
+cases into one test per case so each gets a fresh timeout.
 
 - **lint** `test-sleep`: no `setTimeout`/`setInterval` call (global or
   from `node:timers`) unless its handle or delay is named for a hang guard
@@ -59,7 +62,10 @@ runs), which machine load does not stretch like wall time.
 The `node:test` preload (`scripts/lib/test-environment.mjs`) points
 `MAIA_HOME` at a throwaway directory and drops every `GIT_*` variable. Tests
 own their temporary directories and never touch `~/.maia`, the developer's
-repository or a non-loopback network.
+repository or a non-loopback network. `pnpm test` puts a relative
+`./node_modules/.bin` first on `PATH`; code that fails closed on a relative
+`PATH` entry (the vendor CLI detector) needs a test that passes it absolute
+entries only.
 
 ## Contracts and assertions
 

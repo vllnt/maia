@@ -39,6 +39,8 @@ const CLI_BIN_PATH = fileURLToPath(
 );
 const PROCESS_DEADLINE_MS = 8000;
 const PROCESS_MAX_OUTPUT_BYTES = 64 * 1024;
+/** A process table with the command column reaches 70 KB on a busy machine. */
+const PROCESS_TABLE_MAX_BYTES = 1024 * 1024;
 /**
  * Each test starts the built Node up to three times and runs the built CLI
  * between starts. Off macOS every start verifies the managed Pi worker and
@@ -183,37 +185,106 @@ const runCli = (node: RunningNode, arguments_: readonly string[]) => {
 
 const parseJson = (text: string): unknown => JSON.parse(text.trim());
 
-const nodeDescendants = (node: RunningNode): readonly number[] => {
+type ProcessRow = {
+  readonly command: string;
+  readonly parent: number;
+  readonly pid: number;
+  readonly state: string;
+};
+
+/** The rows of `ps -axo pid=,ppid=,stat=,command=`. */
+const parseProcessTable = (output: string): readonly ProcessRow[] =>
+  output.split("\n").flatMap((line) => {
+    const [pidText, parentText, state = "", ...words] = line
+      .trim()
+      .split(/\s+/u);
+    const pid = Number(pidText);
+    const parent = Number(parentText);
+    return Number.isSafeInteger(pid) && Number.isSafeInteger(parent)
+      ? [{ command: words.join(" "), parent, pid, state }]
+      : [];
+  });
+
+/** Every row below `rootPid`, ordered by pid. */
+const descendantRows = (
+  table: readonly ProcessRow[],
+  rootPid: number,
+): readonly ProcessRow[] => {
+  const children = new Map<number, ProcessRow[]>();
+  table.forEach((row) => {
+    children.set(row.parent, [...(children.get(row.parent) ?? []), row]);
+  });
+  const collect = (
+    pending: readonly ProcessRow[],
+    found: readonly ProcessRow[],
+  ): readonly ProcessRow[] => {
+    const [row, ...rest] = pending;
+    return row === undefined
+      ? found
+      : collect([...rest, ...(children.get(row.pid) ?? [])], [...found, row]);
+  };
+  return collect(children.get(rootPid) ?? [], []).toSorted(
+    (left, right) => left.pid - right.pid,
+  );
+};
+
+const nodeDescendantRows = (node: RunningNode): readonly ProcessRow[] => {
   const rootPid = node.child.pid;
   if (rootPid === undefined) throw new Error("The node process ID is missing.");
-  const output = spawnSync("/bin/ps", ["-axo", "pid=,ppid="], {
+  const output = spawnSync("/bin/ps", ["-axo", "pid=,ppid=,stat=,command="], {
     encoding: "utf8",
-    maxBuffer: PROCESS_MAX_OUTPUT_BYTES,
+    maxBuffer: PROCESS_TABLE_MAX_BYTES,
     timeout: PROCESS_DEADLINE_MS,
   });
   expect(output.error).toBeUndefined();
   expect(output.status, output.stderr).toBe(0);
-  const children = new Map<number, number[]>();
-  output.stdout.split("\n").forEach((line) => {
-    const [pidText, parentText] = line.trim().split(/\s+/u);
-    const pid = Number(pidText);
-    const parent = Number(parentText);
-    if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(parent)) return;
-    children.set(parent, [...(children.get(parent) ?? []), pid]);
-  });
-  const collect = (
-    pending: readonly number[],
-    found: readonly number[],
-  ): readonly number[] => {
-    const [pid, ...rest] = pending;
-    return pid === undefined
-      ? found
-      : collect([...rest, ...(children.get(pid) ?? [])], [...found, pid]);
-  };
-  return collect(children.get(rootPid) ?? [], []).toSorted(
-    (left, right) => left - right,
-  );
+  return descendantRows(parseProcessTable(output.stdout), rootPid);
 };
+
+const nodeDescendants = (node: RunningNode): readonly number[] =>
+  nodeDescendantRows(node).map((row) => row.pid);
+
+/**
+ * The Node has no process below it in one `ps` snapshot. A failure lists each
+ * leftover as `pid ppid stat command`, which names the process.
+ */
+const expectNoProcesses = (rows: readonly ProcessRow[]): void => {
+  const leftovers = rows
+    .map(
+      (row) =>
+        `${String(row.pid)} ${String(row.parent)} ${row.state} ${row.command}`,
+    )
+    .join("\n");
+  expect(
+    rows.map((row) => row.pid),
+    leftovers,
+  ).toEqual([]);
+};
+
+const expectNoDescendants = (node: RunningNode): void => {
+  expectNoProcesses(nodeDescendantRows(node));
+};
+
+const scriptedProcessTable = [
+  "  100     1 Ss   /usr/bin/node maia-node",
+  "  200   100 Z    maia-process-host-darwin-arm64",
+  "  300   200 S    git worktree add /tmp/work",
+  "  400     1 S    /usr/bin/unrelated --flag",
+].join("\n");
+
+it("fails with the pid, parent, state and command of a process left below the Node", () => {
+  const table = parseProcessTable(scriptedProcessTable);
+  const leftover = descendantRows(table, 100);
+  expect(leftover.map((row) => row.pid)).toEqual([200, 300]);
+  expect(() => {
+    expectNoProcesses(leftover);
+  }).toThrow(
+    /200 100 Z maia-process-host-darwin-arm64[\s\S]*300 200 S git worktree add \/tmp\/work/u,
+  );
+  expect(() => {
+    expectNoProcesses(descendantRows(table, 400));
+  }).not.toThrow();
+});
 
 const initializeGitRepository = async (): Promise<string> => {
   const parent = await mkdtemp(join(tmpdir(), "maia-execution-repository-"));
@@ -403,7 +474,7 @@ it("runs the release-disabled W2 worktree surface through built CLI, SDK, IPC, n
     cleanup: "clean",
     state: "succeeded",
   });
-  expect(nodeDescendants(node)).toEqual([]);
+  expectNoDescendants(node);
   expect(ids.workspaceId).not.toBe(workspaceId);
 });
 
@@ -1098,7 +1169,7 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
         },
       },
     });
-    expect(nodeDescendants(restarted)).toEqual([]);
+    expectNoDescendants(restarted);
     expect(sentinel.exitCode).toBeNull();
     const restartedConnection = await connectNodeApi({
       profile: "default",
