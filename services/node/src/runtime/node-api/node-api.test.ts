@@ -11,15 +11,29 @@ import {
   NODE_API_OPERATION_PATH,
   NODE_API_WEBSOCKET_PROTOCOL,
 } from "@maiaos/protocol";
+import { createNodeApiClient } from "@maiaos/sdk/node";
 import { Deferred, Effect, Queue, Ref, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { quietObservationCommits } from "../../testing/observation-commits.js";
 
-import { NodeApiServer } from "./server.js";
+import { NODE_API_MAX_CONNECTIONS, NodeApiServer } from "./server.js";
+import { nextFrame, subscribe, token } from "./testing/observation-socket.js";
+import {
+  acquireHeaderPeer,
+  acquireObservationPeer,
+  expectLifecycleResponse,
+  input,
+  observationCapacity,
+  pipelineRequest,
+  receiveControl,
+  shutdownResponse,
+  socketCapacity,
+  withServer,
+  writePipelineBytes,
+} from "./testing/server-fixture.js";
 
-const token = Buffer.alloc(32, 27).toString("base64url");
 const messageId = "request_header_count";
 const requestBody = JSON.stringify({
   kind: "request",
@@ -562,5 +576,468 @@ describe("pinned Node API native receiver chunk accounting", () => {
         });
         expect(yield* Queue.size(fixture.messages)).toBe(0);
       }),
+    ));
+});
+
+const acquireBodyPeer = (origin: string, framing: "chunked" | "length") =>
+  Effect.gen(function* () {
+    const peer = yield* acquireHeaderPeer(origin);
+    const header =
+      framing === "chunked"
+        ? "Transfer-Encoding: chunked"
+        : "Content-Length: 100";
+    yield* Effect.sync(() => {
+      peer.socket.write(
+        `POST /api/v1/operations HTTP/1.1\r\nHost: ${new URL(origin).host}\r\nAuthorization: Bearer ${token}\r\nContent-Type: application/json\r\n${header}\r\nExpect: 100-continue\r\n\r\n`,
+      );
+    });
+    yield* Deferred.await(peer.dataReceived);
+    expect(yield* peer.received).toBe("HTTP/1.1 100 Continue\r\n\r\n");
+    return peer;
+  });
+
+const writeBodyFragment = (
+  peer: Effect.Success<ReturnType<typeof acquireBodyPeer>>,
+  framing: "chunked" | "length",
+) =>
+  Effect.callback<true, Error>((resume) => {
+    peer.socket.write(framing === "chunked" ? "1\r\n \r\n" : " ", (error) => {
+      resume(
+        error instanceof Error ? Effect.fail(error) : Effect.succeed(true),
+      );
+    });
+  });
+
+// A request past the connection limit never runs. The Node says so before
+// authentication and without data, so a client may retry it.
+const expectAdmissionSaturated = (
+  origin: string,
+  peer: Effect.Success<ReturnType<typeof acquireHeaderPeer>>,
+  messageId: string,
+) =>
+  Effect.gen(function* () {
+    yield* writePipelineBytes(
+      peer,
+      pipelineRequest(origin, messageId, "node.shutdown"),
+    );
+    yield* Deferred.await(peer.closed);
+    const wire = yield* peer.received;
+    expect(wire).toContain("429 Too Many Requests");
+    expect(
+      JSON.parse(wire.slice(wire.indexOf("\r\n\r\n") + 4)) as unknown,
+    ).toMatchObject({
+      payload: {
+        error: { code: "saturated", retryable: true, saturation: "admission" },
+        ok: false,
+      },
+    });
+    expect(wire).not.toContain(token);
+  });
+
+describe("Node API body and control saturation", () => {
+  it.each(["chunked", "length"] as const)(
+    "expires ten %s bodies without dispatch despite incoming fragments",
+    (framing) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const calls = yield* Ref.make(0);
+          yield* withServer(
+            (origin) =>
+              Effect.gen(function* () {
+                // A second full round catches leaked physical or request permits.
+                yield* Effect.forEach([0, 1], () =>
+                  Effect.gen(function* () {
+                    const peers = yield* Effect.forEach(
+                      Array.from({ length: NODE_API_MAX_CONNECTIONS }),
+                      () => acquireBodyPeer(origin, framing),
+                    );
+                    yield* expectAdmissionSaturated(
+                      origin,
+                      yield* acquireHeaderPeer(origin),
+                      "request_denied",
+                    );
+                    yield* TestClock.adjust("4 seconds");
+                    yield* Effect.all(
+                      peers.map((peer) => writeBodyFragment(peer, framing)),
+                    );
+                    yield* TestClock.adjust("999 millis");
+                    expect(
+                      yield* Effect.all(
+                        peers.map((peer) => Deferred.isDone(peer.closed)),
+                      ),
+                    ).toEqual(peers.map(() => false));
+                    yield* TestClock.adjust("1 millis");
+                    yield* Effect.all(
+                      peers.map((peer) => Deferred.await(peer.closed)),
+                    );
+                    yield* Effect.all(
+                      peers.map((peer) =>
+                        Effect.gen(function* () {
+                          const output = yield* peer.received;
+                          expect(output).toContain("504 Gateway Timeout");
+                          expect(output).toContain(
+                            '"code":"deadline_exceeded"',
+                          );
+                          expect(output).not.toContain(token);
+                        }),
+                      ),
+                    );
+                    expect(yield* Ref.get(calls)).toBe(0);
+                  }).pipe(Effect.scoped),
+                );
+                yield* expectLifecycleResponse(origin);
+                expect(yield* Ref.get(calls)).toBe(1);
+              }),
+            {
+              ...input(),
+              executeRequest: (request) =>
+                Ref.update(calls, (count) => count + 1).pipe(
+                  Effect.as({
+                    response: shutdownResponse(request.messageId),
+                    stop: false,
+                  }),
+                ),
+            },
+          );
+        }).pipe(Effect.provide(TestClock.layer())),
+      ),
+  );
+
+  it("recovers lifecycle access after both body slots expire beside eight observations", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const calls = yield* Ref.make(0);
+        yield* withServer(
+          (origin) =>
+            Effect.gen(function* () {
+              const observations = yield* Effect.forEach(
+                Array.from({ length: observationCapacity }),
+                () =>
+                  Effect.gen(function* () {
+                    const peer = yield* acquireObservationPeer(origin);
+                    const frame = yield* Effect.promise(() => {
+                      const received = nextFrame(peer);
+                      subscribe(peer);
+                      return received;
+                    });
+                    expect(frame.kind).toBe("snapshot");
+                    return peer;
+                  }),
+              );
+              const bodies = yield* Effect.forEach([0, 1], () =>
+                acquireBodyPeer(origin, "length"),
+              );
+              yield* expectAdmissionSaturated(
+                origin,
+                yield* acquireHeaderPeer(origin),
+                "request_denied",
+              );
+              yield* TestClock.adjust("4999 millis");
+              expect(
+                yield* Effect.all(
+                  bodies.map((peer) => Deferred.isDone(peer.closed)),
+                ),
+              ).toEqual([false, false]);
+              yield* TestClock.adjust("1 millis");
+              yield* Effect.all(
+                bodies.map((peer) => Deferred.await(peer.closed)),
+              );
+              expect(yield* Ref.get(calls)).toBe(0);
+              yield* expectLifecycleResponse(origin);
+              expect(yield* Ref.get(calls)).toBe(1);
+              yield* Effect.all(
+                observations.map((peer) =>
+                  Effect.gen(function* () {
+                    expect(peer.readyState).toBe(NodeWS.WebSocket.OPEN);
+                    expect(
+                      yield* receiveControl(
+                        peer,
+                        "pong",
+                        Buffer.from("body-expiry"),
+                      ),
+                    ).toEqual(Buffer.from("body-expiry"));
+                  }),
+                ),
+              );
+            }).pipe(Effect.scoped),
+          {
+            ...input(),
+            executeRequest: (request) =>
+              Ref.update(calls, (count) => count + 1).pipe(
+                Effect.as({
+                  response: shutdownResponse(request.messageId),
+                  stop: false,
+                }),
+              ),
+          },
+        );
+      }).pipe(Effect.provide(TestClock.layer())),
+    ));
+
+  it("releases a disconnected body slot without waiting for its deadline", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const calls = yield* Ref.make(0);
+        yield* withServer(
+          (origin) =>
+            Effect.gen(function* () {
+              const peers = yield* Effect.forEach(
+                Array.from({ length: NODE_API_MAX_CONNECTIONS }),
+                () => acquireBodyPeer(origin, "length"),
+              );
+              const first = peers[0];
+              if (first === undefined) throw new Error("Missing body peer.");
+              yield* Effect.sync(() => {
+                first.socket.destroy();
+              });
+              yield* Deferred.await(first.closed);
+              yield* expectLifecycleResponse(origin);
+              expect(yield* Ref.get(calls)).toBe(1);
+              expect(
+                yield* Effect.all(
+                  peers.slice(1).map((peer) => Deferred.isDone(peer.closed)),
+                ),
+              ).toEqual(peers.slice(1).map(() => false));
+            }).pipe(Effect.scoped),
+          {
+            ...input(),
+            executeRequest: (request) =>
+              Ref.update(calls, (count) => count + 1).pipe(
+                Effect.as({
+                  response: shutdownResponse(request.messageId),
+                  stop: false,
+                }),
+              ),
+          },
+        );
+      }).pipe(Effect.provide(TestClock.layer())),
+    ));
+
+  it.each(["complete", "disconnect"] as const)(
+    "retains dispatched control permits until their owner completes: %s",
+    (finish) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const calls = yield* Ref.make(0);
+          const interrupted = yield* Ref.make(0);
+          const full = yield* Deferred.make<true>();
+          const firstReleased = yield* Deferred.make<true>();
+          const release = yield* Deferred.make<true>();
+          yield* withServer(
+            (origin) =>
+              Effect.gen(function* () {
+                const requests = yield* Effect.forEach(
+                  Array.from({ length: NODE_API_MAX_CONNECTIONS }),
+                  (_, index) =>
+                    Effect.gen(function* () {
+                      const peer = yield* acquireHeaderPeer(origin);
+                      yield* writePipelineBytes(
+                        peer,
+                        pipelineRequest(
+                          origin,
+                          `request_control_${String(index)}`,
+                          "node.shutdown",
+                        ),
+                      );
+                      return peer;
+                    }),
+                );
+                yield* Deferred.await(full);
+                yield* expectAdmissionSaturated(
+                  origin,
+                  yield* acquireHeaderPeer(origin),
+                  "request_denied",
+                );
+                yield* TestClock.adjust("6 seconds");
+                expect(yield* Ref.get(calls)).toBe(NODE_API_MAX_CONNECTIONS);
+                expect(yield* Ref.get(interrupted)).toBe(0);
+                expect(
+                  yield* Effect.all(
+                    requests.map((request) => Deferred.isDone(request.closed)),
+                  ),
+                ).toEqual(requests.map(() => false));
+                const first = requests[0];
+                if (first === undefined)
+                  throw new Error("Missing control request.");
+                if (finish === "disconnect") {
+                  // Wait for the server's FIN, not merely a local abort callback.
+                  yield* Effect.sync(() => {
+                    first.socket.end();
+                  });
+                  yield* Deferred.await(first.closed);
+                  const rejected = yield* acquireHeaderPeer(origin);
+                  yield* writePipelineBytes(
+                    rejected,
+                    pipelineRequest(
+                      origin,
+                      "request_control_rejected",
+                      "node.shutdown",
+                    ),
+                  );
+                  yield* Deferred.await(rejected.closed);
+                  expect(yield* rejected.received).toContain(
+                    "429 Too Many Requests",
+                  );
+                  expect(yield* rejected.received).toContain(
+                    '"code":"saturated"',
+                  );
+                  expect(yield* Ref.get(interrupted)).toBe(0);
+                }
+                yield* Deferred.succeed(firstReleased, true);
+                if (finish === "complete") {
+                  yield* Deferred.await(first.closed);
+                  expect(yield* first.received).toContain("200 OK");
+                }
+                yield* expectLifecycleResponse(origin);
+                expect(yield* Ref.get(calls)).toBe(
+                  NODE_API_MAX_CONNECTIONS + 1,
+                );
+                yield* Deferred.succeed(release, true);
+                yield* Effect.all(
+                  requests.slice(1).map((request) =>
+                    Effect.gen(function* () {
+                      yield* Deferred.await(request.closed);
+                      expect(yield* request.received).toContain("200 OK");
+                    }),
+                  ),
+                );
+                expect(yield* Ref.get(interrupted)).toBe(0);
+              }).pipe(Effect.scoped),
+            {
+              ...input(),
+              executeRequest: (request) =>
+                Effect.gen(function* () {
+                  const count = yield* Ref.updateAndGet(
+                    calls,
+                    (value) => value + 1,
+                  );
+                  if (count === NODE_API_MAX_CONNECTIONS)
+                    yield* Deferred.succeed(full, true);
+                  if (count <= NODE_API_MAX_CONNECTIONS)
+                    yield* Deferred.await(
+                      request.messageId === "request_control_0"
+                        ? firstReleased
+                        : release,
+                    );
+                  return {
+                    response: shutdownResponse(request.messageId),
+                    stop: false,
+                  };
+                }).pipe(
+                  Effect.onInterrupt(() =>
+                    Ref.update(interrupted, (count) => count + 1),
+                  ),
+                ),
+            },
+          );
+        }).pipe(Effect.provide(TestClock.layer())),
+      ),
+  );
+
+  it("answers sockets beyond the connection limit with saturated until the socket cap", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const calls = yield* Ref.make(0);
+        const full = yield* Deferred.make<true>();
+        const release = yield* Deferred.make<true>();
+        yield* withServer(
+          (origin) =>
+            Effect.gen(function* () {
+              yield* Effect.addFinalizer(() => Deferred.succeed(release, true));
+              const held = yield* Effect.forEach(
+                Array.from({ length: NODE_API_MAX_CONNECTIONS }),
+                (_, index) =>
+                  Effect.gen(function* () {
+                    const peer = yield* acquireHeaderPeer(origin);
+                    yield* writePipelineBytes(
+                      peer,
+                      pipelineRequest(
+                        origin,
+                        `request_held_${String(index)}`,
+                        "node.shutdown",
+                      ),
+                    );
+                    return peer;
+                  }),
+              );
+              yield* Deferred.await(full);
+              // Sockets 11 to 14 stay silent until the listener refuses the 15th.
+              const spare = yield* Effect.forEach(
+                Array.from({
+                  length: socketCapacity - NODE_API_MAX_CONNECTIONS,
+                }),
+                () => acquireHeaderPeer(origin),
+              );
+              const dropped = yield* acquireHeaderPeer(origin);
+              yield* Deferred.await(dropped.closed);
+              expect(yield* dropped.received).toBe("");
+              expect(
+                yield* Effect.all(
+                  spare.map((peer) => Deferred.isDone(peer.closed)),
+                ),
+              ).toEqual(spare.map(() => false));
+              yield* Effect.forEach(spare, (peer, index) =>
+                expectAdmissionSaturated(
+                  origin,
+                  peer,
+                  `request_spare_${String(index)}`,
+                ),
+              );
+              // The SDK reports a refusal, not `correlation_mismatch` or `outcome_unknown`.
+              const client = createNodeApiClient({
+                credential: token,
+                endpoint: {
+                  observationPath: NODE_API_OBSERVATION_PATH,
+                  operationPath: NODE_API_OPERATION_PATH,
+                  origin,
+                  transport: "http-websocket",
+                },
+                fetch,
+              });
+              const refused = yield* Effect.tryPromise({
+                catch: (cause) => cause,
+                try: (signal) =>
+                  client.listProjects(
+                    { afterCursor: "0", limit: 1 },
+                    { messageId: "request_sdk_refused", signal },
+                  ),
+              }).pipe(Effect.flip);
+              expect(refused).toMatchObject({
+                code: "remote_error",
+                remoteError: { code: "saturated", saturation: "admission" },
+              });
+              expect(yield* Ref.get(calls)).toBe(NODE_API_MAX_CONNECTIONS);
+              yield* Deferred.succeed(release, true);
+              yield* Effect.all(
+                held.map((peer) =>
+                  Effect.gen(function* () {
+                    yield* Deferred.await(peer.closed);
+                    expect(yield* peer.received).toContain("200 OK");
+                  }),
+                ),
+              );
+              yield* expectLifecycleResponse(origin);
+              expect(yield* Ref.get(calls)).toBe(NODE_API_MAX_CONNECTIONS + 1);
+            }).pipe(Effect.scoped),
+          {
+            ...input(),
+            executeRequest: (request) =>
+              Effect.gen(function* () {
+                const count = yield* Ref.updateAndGet(
+                  calls,
+                  (value) => value + 1,
+                );
+                if (count === NODE_API_MAX_CONNECTIONS)
+                  yield* Deferred.succeed(full, true);
+                if (count <= NODE_API_MAX_CONNECTIONS)
+                  yield* Deferred.await(release);
+                return {
+                  response: shutdownResponse(request.messageId),
+                  stop: false,
+                };
+              }),
+          },
+        );
+      }).pipe(Effect.provide(TestClock.layer())),
     ));
 });

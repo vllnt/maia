@@ -14,6 +14,7 @@ import {
   type NodeApiHttpResponse,
   nodeApiHttpResponseSchema,
   nodeApiInvocationAuthenticationSchema,
+  type ProtocolError,
   type ProtocolRequestEnvelope,
 } from "@maiaos/protocol";
 import * as Data from "effect/Data";
@@ -304,6 +305,24 @@ const decodeResponseBody = (body: string) =>
     ),
   );
 
+// Node answers these before it reads a request identity, so the answer has no
+// correlation: a failed authentication, or a request past its connection limit
+// that never ran.
+const uncorrelatedRejection = (
+  status: number,
+  error: ProtocolError,
+): string | undefined => {
+  if (status === 401 && error.code === "authentication_failed")
+    return "The Maia Node API rejected authentication.";
+  if (
+    status === 429 &&
+    error.code === "saturated" &&
+    error.saturation === "admission"
+  )
+    return "The Maia Node API refused the request at its connection limit.";
+  return undefined;
+};
+
 const decodeHttpResponse = Effect.fn("NodeApiTransport.decodeResponse")(
   function* (response: Response, requestUrl: string) {
     const decoded = yield* validateResponseMetadata(response).pipe(
@@ -311,22 +330,21 @@ const decodeHttpResponse = Effect.fn("NodeApiTransport.decodeResponse")(
       Effect.flatMap(decodeResponseBody),
       Effect.mapError(() => dispatchFailure(true)),
     );
-    // Authentication can fail before Node reads a request identity. Preserve
-    // that HTTP rejection without inventing correlation or an operation receipt.
+    const { correlationId, payload } = decoded;
     if (
-      response.status === 401 &&
+      !payload.ok &&
       response.url === requestUrl &&
-      decoded.correlationId === undefined &&
-      !decoded.payload.ok &&
-      decoded.payload.error.code === "authentication_failed"
+      correlationId === undefined
     ) {
-      return yield* Effect.fail(
-        new MaiaClientError(
-          "remote_error",
-          "The Maia Node API rejected authentication.",
-          { remoteError: decoded.payload.error },
-        ),
-      );
+      // Preserve that HTTP rejection without inventing correlation or an
+      // operation receipt.
+      const message = uncorrelatedRejection(response.status, payload.error);
+      if (message !== undefined)
+        return yield* Effect.fail(
+          new MaiaClientError("remote_error", message, {
+            remoteError: payload.error,
+          }),
+        );
     }
     return decoded;
   },

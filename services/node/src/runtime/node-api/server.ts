@@ -75,6 +75,9 @@ const REQUEST_DEADLINE = "5 seconds";
 const GRACEFUL_CLOSE_DEADLINE = "7 seconds";
 const FORCED_CLOSE_DEADLINE = "2 seconds";
 const MAX_CONNECTIONS = 10;
+// A socket past MAX_CONNECTIONS still reaches admission and gets a `saturated`
+// answer. The listener drops a socket past this physical cap without one.
+const MAX_SOCKETS = MAX_CONNECTIONS + 4;
 // Observations must leave two connection slots for HTTP operations.
 const MAX_OBSERVATIONS = MAX_CONNECTIONS - 2;
 const MAX_NON_CONTROL = MAX_CONNECTIONS - 1;
@@ -1153,7 +1156,7 @@ const makeHttpServer = (
     makeHttpHandler(input, admission),
   );
   server.headersTimeout = 5000;
-  server.maxConnections = MAX_CONNECTIONS;
+  server.maxConnections = MAX_SOCKETS;
   server.maxHeadersCount = MAX_NODE_API_HEADER_COUNT;
   // Later pipelined operations must not execute behind an undeliverable response.
   server.maxRequestsPerSocket = 1;

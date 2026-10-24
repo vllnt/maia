@@ -10,7 +10,7 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { MaiaClientError } from "../index.js";
+import { classifyClientError, MaiaClientError } from "../index.js";
 
 import { createNodeApiClient } from "./transport.js";
 
@@ -20,6 +20,19 @@ const remoteError = {
   message: "Node API bearer authentication failed.",
   retryable: false,
 } as const;
+const saturated = {
+  code: "saturated",
+  message: "The Node API connection limit was reached.",
+  retryable: true,
+  saturation: "admission",
+} as const;
+const refusal = (correlationId?: string, error: object = saturated) => ({
+  ...(correlationId === undefined ? {} : { correlationId }),
+  kind: "response",
+  messageId: "response_http_rejection",
+  payload: { error, ok: false },
+  protocolVersion: MAIA_PROTOCOL_VERSION,
+});
 const rejection = (
   correlationId?: string,
   code: string = remoteError.code,
@@ -140,11 +153,60 @@ void test("preserves an uncorrelated HTTP authentication rejection without inven
     }).pipe(Effect.scoped),
   ));
 
+void test("reports an uncorrelated HTTP admission refusal as a definite remote error", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const error = yield* requestFailure({
+        body: JSON.stringify(refusal()),
+        status: 429,
+      });
+      assert.equal(error.code, "remote_error");
+      assert.equal(
+        error.message,
+        "The Maia Node API refused the request at its connection limit.",
+      );
+      assert.deepEqual(error.remoteError, saturated);
+      // The Node never ran the request: a mutation gets a refusal, not an unknown outcome.
+      assert.deepEqual(classifyClientError(error, { mutation: true }), {
+        _tag: "MaiaError",
+        code: "saturated",
+        kind: "refused",
+        retryable: true,
+      });
+    }).pipe(Effect.scoped),
+  ));
+
 const correlationCases = [
   {
     body: rejection("another_request"),
     name: "explicitly mismatched error",
     status: 401,
+  },
+  {
+    body: refusal("another_request"),
+    name: "explicitly mismatched admission refusal",
+    status: 429,
+  },
+  {
+    body: refusal(undefined, { ...saturated, saturation: "account" }),
+    name: "account saturation",
+    status: 429,
+  },
+  {
+    body: refusal(undefined, remoteError),
+    name: "different code on the saturation status",
+    status: 429,
+  },
+  {
+    body: refusal(),
+    name: "admission refusal on a different HTTP status",
+    status: 503,
+  },
+  {
+    body: refusal(),
+    name: "admission refusal from a different response path",
+    status: 429,
+    url: (origin: string) => `${origin}/other`,
   },
   {
     body: rejection(undefined, "saturated"),
@@ -197,6 +259,19 @@ void test("keeps correlated authentication rejections on the neutral client erro
       assert.equal(error.code, "remote_error");
       assert.equal(error.message, remoteError.message);
       assert.deepEqual(error.remoteError, remoteError);
+    }).pipe(Effect.scoped),
+  ));
+
+void test("keeps correlated admission refusals on the neutral client error path", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const error = yield* requestFailure({
+        body: JSON.stringify(refusal(messageId)),
+        status: 429,
+      });
+      assert.equal(error.code, "saturated");
+      assert.equal(error.message, saturated.message);
+      assert.deepEqual(error.remoteError, saturated);
     }).pipe(Effect.scoped),
   ));
 
