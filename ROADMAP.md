@@ -179,18 +179,19 @@ One short serialized window fixes that:
   the owner can turn on a merge queue; a merge queue and a code-owners file stay
   optional repository settings (D-124).
 
-| Lane                        | Slices, in dependency order                                                                                                                                                   | Leads to     |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, S69, S54; S60's harness switching, S21, S42's previews | FV, then SH1 |
-| Containment and harnesses   | S13, S47a, S12c for Pi after S23; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23, S25, S31–S41; S47e, S47f, S47d; R11                                       | SH2          |
-| Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                | SH2          |
-| Observability and control   | T0–T3, S56, S15, S20, S70, S12r, S12e, S12f, S16; S59, R8a; S74; the rest of R8, T4–T7                                                                                        | SH2          |
-| Release and fleet           | RL0–RL3; RL2's handshake, RL4, RL8, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                             | SH3          |
-| First version               | FV1–FV11, with MN1, its minimal placement slice, E2a's Linux backend, S12e and S12f's summary                                                                                 | Cutover      |
-| Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                         | Every lane   |
-| Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                            | Enterprise   |
-| Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                             | Phase 3, 5   |
-| Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                        | Phase 5      |
+| Lane                        | Slices, in dependency order                                                                                                                                                       | Leads to     |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, G1, S69, S54; S60's harness switching, S21, S42's previews | FV, then SH1 |
+| Containment and harnesses   | S13, S47a, S12c for Pi after S23; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23, S25, S31–S41; S47e, S47f, S47d; R11                                           | SH2          |
+| Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                    | SH2          |
+| Observability and control   | T0–T3, S56, S15, S20, S70, S12r, S12e, S12f, S16; S59, R8a; S74; the rest of R8, T4–T7                                                                                            | SH2          |
+| Release and fleet           | RL0–RL3; RL2's handshake, RL4, RL8, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                                 | SH3          |
+| First version               | FV1–FV11, with MN1, its minimal placement slice, E2a's Linux backend, S12e and S12f's summary                                                                                     | Cutover      |
+| Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                             | Every lane   |
+| Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                                | Enterprise   |
+| Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                                 | Phase 3, 5   |
+| Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                            | Phase 5      |
+| Terminal dashboard          | D0; D1-prep P1–P5; D1a0, D1a1, D1a2; D1b; D2a–D2c; later views after S50, S60a, S59 and G1                                                                                        | Phase 5      |
 
 A remaining slice missing from this table is a defect the SH1 planner reports.
 "FV" is the [first version](#first-version--fv1fv11); "Cutover" is the
@@ -450,7 +451,7 @@ and handoff.
 
 - **S26, S28, S29:** next (wave A); **S30** is a source candidate; **S27**
   after S26.
-- **S49** Agents after S30; **S50** Routines after S49 and S19 (D-119); **S51** event triggers after S50; **S69** Session goals after S26,
+- **S49** Agents after S30; **S50** Routines after S49 and S19 (D-119); **S51** event triggers after S50; **G1** native Session goals after FV11's run caps (D-162); **S69** Session goals after S26,
   S29, S55 and its decision entry, in steps and tasks after S50 and S53 ([agents
   and routines](#agents-routines-and-triggers)).
 - **S53** tasks after S50; **S48** Project goals, then **S54** Workspace goals
@@ -517,6 +518,20 @@ Client projections and the personal agent, each after its CLI path:
   its CLI path ([DP2](#full-desktop-app--dp2)).
 - **R11** Pi replacement: dogfood milestone
   ([R11](#r11--replace-the-daily-pi-harness)).
+- **Terminal dashboard** `maia dashboard` (D-161), a parallel lane that never
+  blocks FV1–FV11 or the cutover. **D0** decision entries and docs.
+  **D1-prep**, which also fixes Desktop: P1 per-Node freshness,
+  authentication and reconnect backoff; P2 Workspace and Project to Node
+  maps; P3 the SDK's `epoch_changed`; P4 publishing `@maiaos/client-core`
+  once the owner enables its `manageDistTags`; P5 the Node API answering
+  socket overflow with `saturated`. **D1a0** the pi-tui adapter, its one
+  ceiling raise, and exit 130 in `help --json`; **D1a1** the read-only Tree (the SDK's `deadlineAt`,
+  client-core's admission wrapper and the CLI's shared retry helper);
+  **D1a2** navigation and keys; **D1b** Agents, once Session reads carry
+  their Agent; **D2a** chat; **D2b** approvals and questions; **D2c** new
+  runs and Routine pause and resume. Later, each after its owner slice:
+  Routine run sub-trees (S50), queued work (S60a), Servers (S59), terminals
+  and goals (G1).
 
 ### Phase 6 — distribution and release
 
@@ -1656,7 +1671,8 @@ with event sources, never with code in the Node
   `agents.change.confirm` (create, revise, disable; a disabled Agent is final),
   `maia agents`, and `session create --agent` for Claude Code and Codex. Not
   built: Workspace scope, ACP, remote placement, limits, re-enable, fallback
-  routes (S60a) and Skill references (S22).
+  routes (S60a), Skill references (S22) and a Node-enforced
+  `sessions: single` (D-163).
 - **S50 Routines.** Per Project or Workspace, listed per Agent: one trigger,
   then one step (Agent, Skills, instruction, optional harness, model and effort
   overrides, and a goal once S69 adds it) or steps chained with `after`, each
@@ -1664,12 +1680,17 @@ with event sources, never with code in the Node
   after ORG1) to approve, review or answer, with an expiry that fails the step
   and an optional escalation person; ORG4's two-person rule applies. Cron and
   manual triggers; pause, resume, run now, and run history with live step
-  status. S30's schedules ship as the first Routines.
+  status, each run a sub-tree with paged history (D-163). S30's schedules ship
+  as the first Routines.
 - **S51 Event triggers.** Event sources and one ingest operation (SDK and CLI,
   no model tool): a source posts typed events with its own revocable
   credential, so a GitHub App connector can start a Routine. Each connector is
   a new service needing owner approval; Node-event triggers wait for a loop
   guard. Extends R8.
+- **G1 Native Session goals** (D-162). Extends the planned `session.goal.*`
+  contract with person-only `set` and `clear` beside its `show`: the Node
+  sends the harness's native goal and refuses a Session that no FV11 run cap
+  bounds; each harness needs its own proof.
 - **S69 Session goals.** A Session, Routine step or task can carry a goal: an
   objective, a check and a mandatory budget; work continues across turns until
   the check passes. Maia owns the goal and its loop
@@ -1763,7 +1784,8 @@ assigns each requested feature to a slice or marks it open or not planned.
   transient (retry) or needs-operator (stop and report). Reconnecting never
   installs, updates, restarts or prompts. SSH stays for install, update,
   repair and sign-in.
-- **S59 Fleet view.** Extends `maia node list`, with a web view after S52:
+- **S59 Fleet view.** Extends `maia node list` and the terminal dashboard's
+  Servers view (D-161), with a web view after S52:
   Nodes, Execution Nodes and live workers (Session, role, Project,
   heartbeat) with T2 CPU, memory and disk history; agents read it within
   their grants. Each host shows its failure reason and next attempt, and a
@@ -1781,7 +1803,9 @@ assigns each requested feature to a slice or marks it open or not planned.
   neither: per-task run profiles; resume after a Node restart without
   replaying effects; reuse a reviewer's Session; skip a tick when nothing
   changed; the scheduler's aging and coalescing with a work-in-progress cap; a
-  stuck task escalates through R8.
+  stuck task escalates through R8. S60a also owns the visible queue of D-163:
+  `queued` rows with one reason and their wait time, `expired` entries, and a
+  cron's `if-busy: queue | skip`.
 - **S61 GitHub.** Agents never use a person's `gh` or Git credentials. S61a,
   built in: a GitHub App Connection kind (one App per Workspace, numeric owner
   pins, a token per repository and permission, a person-confirmed write

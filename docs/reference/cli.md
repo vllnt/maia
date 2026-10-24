@@ -53,7 +53,11 @@ no current command changes meaning before then.
    (`receipt list --actor` only filters, by exact stored actor ID,
    [D-138](../decisions.md#d-138)).
 6. Output never contains credentials, prompt bodies, hidden reasoning, raw
-   audio or raw provider payloads. A JSON preview carries its confirmation proof
+   audio or raw provider payloads. A read made to show content shows the
+   bodies it reads: `session attach`, `session history read`, a read with
+   `--include-content`, and the planned `maia dashboard` Session view
+   ([decision](../decisions.md#d-161)). Printed command equivalents,
+   `--plain` output and receipts never carry a body. A JSON preview carries its confirmation proof
    for the person who confirms; human text and every other result omit it.
 7. Large or sensitive input uses bounded stdin flags (for example
    `--input-stdin`, `--prompt-stdin`, `--body-stdin`, `--api-key-stdin`), never
@@ -219,6 +223,7 @@ unknown outcome, the `maia receipt show` command to run.
 |   75 | temporary: saturated, held, a full guard or retryable; try again later |
 |   76 | outcome unknown: reconcile by command ID                               |
 |   77 | authentication failed, forbidden context override or `role_denied`     |
+|  130 | interrupted by a signal; nothing more is printed                       |
 
 `session turn wait` exits 70 when a turn it waited for failed, 74 at the
 deadline and 76 when a turn's outcome is unknown. `maia doctor` exits 70 when

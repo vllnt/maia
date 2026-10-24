@@ -13,12 +13,12 @@ decision. "Planned" names the roadmap slice that implements it.
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
 D-122, D-123, D-145, D-150); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
-D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152); agent, context and retention
+D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163); agent, context and retention
 (D-035–D-038, D-069, D-128); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
-D-089, D-109); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
+D-089, D-109, D-161); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
 D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160); execution
 authorizations (D-060, D-129).
 
@@ -904,7 +904,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 <a id="d-052"></a>
 
-## D-052 json-render catalog and Jev for product UI composition (2026-09-29) — status: accepted
+## D-052 json-render catalog and Jev for product UI composition (2026-09-29) — status: accepted, amended by [D-161](#d-161)
 
 - **Decision:** all product-view composition migrates to one json-render
   catalog. The Node sends versioned specifications as data through the SDK;
@@ -4055,7 +4055,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-142"></a>
 
-## D-142 A Routine fire is a recorded, at-most-once launch; disable is terminal (2026-10-23) — status: accepted
+## D-142 A Routine fire is a recorded, at-most-once launch; disable is terminal (2026-10-23) — status: accepted, amended by [D-163](#d-163)
 
 - **Decision:** Maia Node owns the schedule. A 5-second tick on the Effect
   clock makes at most 32 launch attempts, fresh claims first and pending
@@ -4499,3 +4499,127 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Rejected:** trimming source to fit. The standalone payload is compressed,
   so a one-line edit moves its size by hundreds of bytes either way.
 - **Links:** [CLI rules](../apps/cli/AGENTS.md).
+
+<a id="d-161"></a>
+
+## D-161 `maia dashboard` is a terminal operator view over every registered Node (2026-10-24) — status: accepted
+
+- **Decision (owner, 23 and 24 October 2026):** **Planned.**
+  `maia dashboard [--plain]` is a CLI `composite` leaf over bounded, paginated reads of every
+  registered Node ([D-141](#d-141)). It reads and acts only through
+  `@maiaos/sdk`, by way of `@maiaos/client-core`'s cockpit model, attention
+  order, Node merging, command registry and keymap store, as Desktop does. It
+  offers no operation the CLI lacks and holds no authority. Agents and
+  Routines come first; a Session's chat is the drill-down.
+  - **Two displays,** the Tree (Workspaces, Projects, then Agents, Routines
+    and Sessions) and the Session view, with the approval panel, launcher and
+    key list as overlays. Normal rows use the terminal's default foreground;
+    only alarms and warnings have color. State codes have at most four
+    characters on a fixed 80-column grid, and Node text passes `cell()` or
+    `block()`. Every action prints its CLI equivalent first, in the stdin form
+    so no body appears, and its receipt ID after.
+  - **Renderer:** `@earendil-works/pi-tui` at the exact version 1.0.0 through
+    the pnpm catalog, external in the standalone like `@maiaos/agent`, loaded
+    by dynamic import. A missing package exits 70 with `next: reinstall Maia`.
+  - **Terminal views now, the json-render catalog later.** Desktop stopped
+    rendering catalog views in `70dcc02f`, so the dashboard writes terminal
+    views. This amends [D-052](#d-052) for the terminal client until R9a
+    migrates both clients.
+  - **`@maiaos/client-core` is to be published** as the sixth npm package
+    (D1-prep P4), prerelease only and external in the CLI, for `apps/client`
+    and the CLI. The owner published the placeholder
+    `0.0.0-canary.placeholder.1` and configured its trusted publisher by hand,
+    as for each other package's first version. [D-134](#d-134) avoided a new
+    package name; this one takes one because two clients share the package.
+  - **Grammar and exits:** global flags keep their meaning, and there is no
+    `--workspace`. The interactive mode needs a TTY on stdin and stdout, else
+    it exits 64 naming `--plain`. `--plain` prints one Tree snapshot, reads no
+    input and offers no action. Under `MAIA_SESSION_CREDENTIAL` it exits 77
+    before any request, in every mode. Quit exits 0; a signal exits 130. Both
+    exit 76 instead, with one recovery line per command, when a mutation's
+    outcome is unknown.
+  - **One keymap for everyone,** with `:` and Ctrl-k opening the launcher, and
+    no presets or setup screen. At each start a read-only check, which never
+    delays start, finds the terminal multiplexer the dashboard runs inside. It
+    hides that multiplexer's reserved chords from the hints and refuses an
+    override that binds one. Inside othertool1 those are the prefixes that
+    `othertool1 show-options` reports; where a prefix cannot be read, the hints put `:`
+    first. Nothing is written. Overrides live in
+    `$MAIA_HOME/dashboard-keys.json`, keyed by command ID, and a bad file is
+    never half-applied.
+  - **Approvals** happen only in the panel, as two key events, after the
+    request's last line has been on screen for 750 ms. No accelerator
+    approves, as on Desktop ([UI](./clients/ui.md), [D-076](#d-076)).
+- **Why:** the owner runs agent work across harnesses and servers and wants
+  to manage workflows, not chats, from the terminal without a second backend.
+  Sharing client-core keeps one cockpit model for Desktop and the terminal.
+  pi-tui is the official renderer that `pi-coding-agent` already resolves at
+  1.0.0.
+- **Rejected:** the name `maia agents` (S49's noun); bundling client-core
+  into the standalone, which the owner declined in favor of publishing it;
+  json-render in the CLI now; keymap presets or a setup screen (a othertool1 preset
+  cannot be reached inside othertool1, and a setup screen can commit by accident);
+  reading multiplexer configuration files.
+- **Consequences:** CLI rule 6 admits bodies in reads made to show content
+  ([contract rules](./reference/cli.md#contract-rules)). The renderer adapter
+  (D1a0) raises the standalone ceiling once, with measured growth. The work
+  is a parallel lane that never blocks FV1–FV11 or the cutover; slices D0 to
+  D2c build it ([Phase 5](../ROADMAP.md#phase-5--human-layer)).
+- **Links:** [CLI rules](../apps/cli/AGENTS.md),
+  [presentation runtime](./clients/presentation-runtime.md).
+
+<a id="d-162"></a>
+
+## D-162 Before S69, a person sets a Session goal through the Node, which sends the harness's native goal (2026-10-24) — status: accepted
+
+- **Decision (owner, 23 October 2026):** **Planned (G1).** G1 extends the
+  planned `session.goal.*` contract ([CLI reference](./reference/cli.md)):
+  `session.goal.show` is that contract's read, and `session.goal.set` and
+  `session.goal.clear` are person-only forms. The Node sends the Session's
+  harness its native goal (Claude Code `/goal`, Codex goals through its
+  app-server goal API); a client never types a goal into a turn. The
+  harness's verdict stays advisory ([D-123](#d-123)). The Node refuses a goal
+  for a Session that no FV11 run cap bounds, so a native goal loop always
+  ends. Each harness is supported only after its own proof.
+- **Why:** the dashboard and the CLI need goals before S69's Maia-owned loop,
+  and each harness already runs its native goal. Only a person changes a
+  goal, as S69 requires.
+- **Rejected:** a client typing `/goal` into a turn, which bypasses the Node
+  and leaves no receipt; waiting for S69.
+- **Consequences:** G1 follows FV11's run caps and precedes S69, which adds
+  its check and budget to the same operations and still owns Node-sent
+  continuations where a harness has no native goal.
+- **Links:** [agents and routines](../ROADMAP.md#agents-routines-and-triggers).
+
+<a id="d-163"></a>
+
+## D-163 Work that cannot start waits in a visible queue in the run ledger (2026-10-24) — status: accepted
+
+- **Decision (owner, 23 October 2026):** **Planned (S60a).** Work that cannot
+  start yet becomes a `queued` run ledger row ([D-119](#d-119)) that names its
+  limiting resource (Node slots, an account or Agent cap, a run cap, a
+  budget, a hold or a busy home Session) and its wait time. Ordering, aging
+  and bounds follow the
+  [scheduler contract](./maia-swarm/architecture.md#admission-queueing-and-capacity),
+  which already returns `blocked` rather than growing a queue silently; an
+  entry that waits past its deadline shows as `expired`, and a fire still
+  launches at most once. A Routine's cron gains `if-busy: queue | skip`;
+  `skip` is today's overlap rule. This amends [D-142](#d-142): a fire that
+  finds the Node full waits in the queue instead of failing `saturated` at its
+  10-minute deadline. The same owner decision sets three shapes, each in its
+  owning slice: a cron's `session: new | same` is Routine `target.mode`
+  `start | wake`, in the Routine slice that ships `wake` after S26; an Agent's
+  `sessions: single | multiple` needs a Node-enforced exclusive cardinality,
+  with no slice yet, after S49, and no client shows `single` before the Node
+  enforces it; Routine runs show as sub-trees with their full paged history
+  once S50 links fires to runs.
+- **Why:** a person needs to see why work waits and for how long. A fire that
+  fails `saturated` at a deadline hides the wait and drops the work.
+- **Rejected:** retrying in each client. D-142 rejected a queue of
+  overlapping fires because it grows without bound during an outage; the
+  scheduler's bounds and expiry bound this one.
+- **Consequences:** until S60a ships, D-142's rule stands, and the dashboard
+  shows queued turns only inside the Session view; its `QUE` and `WAIT` codes
+  arrive with S60a.
+- **Links:** [agent operations](../ROADMAP.md#agent-operations),
+  [D-161](#d-161).

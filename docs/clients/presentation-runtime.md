@@ -3,16 +3,17 @@
 Status: implemented as an operator-local source candidate: four read-only
 operations (`presentation.catalog.show`, `presentation.workspace-directory.show`,
 `presentation.project-list.show`, `presentation.session-list.show`; catalog
-`maia.presentation.portfolio/v3`) rendered on Desktop by
-`@json-render/react-native` 0.20.0 for the Workspace directory, Project list and
-Session list. Planned: R9a (full json-render migration and isolated client
+`maia.presentation.portfolio/v3`). Desktop rendered them with
+`@json-render/react-native` 0.20.0 until `70dcc02f` moved it to authored pages;
+today no client renders them, and the CLI's `presentation` reads print the
+specifications. The terminal dashboard writes its own views until R9a
+([decision](../decisions.md#d-161)). Planned: R9a (full json-render migration and isolated client
 engines; PF/DF-27, PF/DF-28) and R10a/R10b (Jev evaluation and adaptive
 consumers). No Jev integration, isolation or performance result exists yet.
 
 This is the R9a specification. Reasons for json-render and Jev:
 [decision](../decisions.md#d-052). The current catalog contract is in
-the [protocol presentation README](../../packages/protocol/src/presentation/README.md)
-and the [client presentation README](../../apps/client/src/features/presentation/README.md).
+the [protocol presentation README](../../packages/protocol/src/presentation/README.md).
 
 ## Scope
 
