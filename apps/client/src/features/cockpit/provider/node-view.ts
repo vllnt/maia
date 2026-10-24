@@ -2,28 +2,34 @@ import { useMemo } from "react";
 
 import {
   ALL_NODES,
-  type Cockpit,
   type CockpitClient,
   type CockpitState,
   combineCockpits,
   emptyPortfolioIndex,
+  nodeIdOf,
+  NodeRouteError,
+  type RouteKind,
 } from "@maiaos/client-core/cockpit";
 import type { NodeEntry } from "@maiaos/client-core/node-registry";
+import { Result } from "effect";
 
 import type { CreationTarget } from "../creation";
 
 import type { NodeCockpit } from "./use-cockpit";
 
-/** Where the shown view's actions go: each Session's own Node. */
+/** Where the shown view's actions go: each target's own Node. */
 export type Routing = {
-  readonly attachFor: (sessionId: string) => NodeCockpit["attach"];
-  readonly clientFor: (sessionId: string) => CockpitClient;
-  readonly cockpitFor: (sessionId: string) => Cockpit;
   readonly creationTargets: readonly [CreationTarget, ...CreationTarget[]];
   /** This computer's Node, which first-run setup configures. */
   readonly local: CockpitClient;
-  /** The Node that holds a Session. */
-  readonly nodeOf: (sessionId: string) => NodeEntry;
+  /**
+   * The Node that holds a Workspace, Project or Session, or why none may act
+   * on it. Every routed action asks here and sends nothing on a failure.
+   */
+  readonly ownerOf: (
+    kind: RouteKind,
+    id: string,
+  ) => Result.Result<NodeCockpit, NodeRouteError>;
 };
 
 type NodeViewInput = {
@@ -56,36 +62,39 @@ const creationTarget =
     node,
   });
 
-/** The cockpit of the Node that holds a Session; the first Node otherwise. */
-const ownerOf =
-  (
-    { cockpits, filter }: Omit<NodeViewInput, "states">,
-    first: NodeCockpit,
+/**
+ * The owner whose Node holds a target in the shown view. One Node's view sends
+ * every target to that Node. In the combined view, a target no Node holds or
+ * that two Nodes hold has no owner, and nothing goes to the first Node in its
+ * place.
+ */
+export const ownerOf =
+  <TOwner extends { readonly node: NodeEntry }>(
+    owners: readonly TOwner[],
     shown?: CockpitState,
   ) =>
-  (sessionId: string): NodeCockpit => {
-    const nodeId =
-      filter === ALL_NODES
-        ? shown?.index.sessionNodes?.get(sessionId)?.nodeId
-        : filter;
-    return (
-      cockpits.find((candidate) => candidate.node.nodeId === nodeId) ?? first
+  (kind: RouteKind, id: string): Result.Result<TOwner, NodeRouteError> =>
+    Result.flatMap(
+      nodeIdOf(shown?.index ?? emptyPortfolioIndex(ALL_NODES), kind, id),
+      (nodeId) => {
+        const owner = owners.find(
+          (candidate) => candidate.node.nodeId === nodeId,
+        );
+        return owner === undefined
+          ? Result.fail(new NodeRouteError({ id, kind, reason: "unknown" }))
+          : Result.succeed(owner);
+      },
     );
-  };
 
-/** Each Session goes to its own Node; New Session starts on the shown one. */
+/** Each target goes to its own Node; New Session starts on the shown one. */
 const routingFor = (
   { cockpits, filter, states }: NodeViewInput,
   shown?: CockpitState,
 ) => {
   const [first] = cockpits;
   if (first === undefined) return;
-  const owner = ownerOf({ cockpits, filter }, first, shown);
   const lead = cockpits.find(({ node }) => node.nodeId === filter) ?? first;
   const routing: Routing = {
-    attachFor: (sessionId) => owner(sessionId).attach,
-    clientFor: (sessionId) => owner(sessionId).client,
-    cockpitFor: (sessionId) => owner(sessionId).cockpit,
     creationTargets: [
       creationTarget(states)(lead),
       ...cockpits
@@ -93,7 +102,7 @@ const routingFor = (
         .map(creationTarget(states)),
     ],
     local: first.client,
-    nodeOf: (sessionId) => owner(sessionId).node,
+    ownerOf: ownerOf(cockpits, shown),
   };
   return routing;
 };
@@ -101,7 +110,7 @@ const routingFor = (
 /**
  * What the cockpit shows for a Node filter and where its actions go: one
  * Node's state, or with more than one Node and no filter, every Node's
- * combined; each Session's actions go to its own Node. Recomputed when an
+ * combined; each target's actions go to its own Node. Recomputed when an
  * input changes.
  */
 export const useNodeView = ({ cockpits, filter, states }: NodeViewInput) =>

@@ -51,7 +51,8 @@ Verified in source; not release-qualified:
 - One Work cockpit per Node above the routes
   ([decision](../decisions.md#d-079)): the local Node and each registered
   remote Node that is ready, shown combined or narrowed to one Node from
-  `/nodes`, with each Session's actions going to its own Node. Each loads one
+  `/nodes`, with each Project or Session action going to the one Node that holds
+  it and, in the combined view, refused when none or two Nodes' indexes do. Each loads one
   bounded index of Workspaces, Projects and Sessions (Workspaces with their
   Projects from `container.index.list` pages of 500 rows, then whole-Node
   `session.list` pages), follows one

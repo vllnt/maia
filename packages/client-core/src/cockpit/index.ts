@@ -138,6 +138,8 @@ export {
   reducePortfolioList,
   runtimeStatus,
 } from "./portfolio-list.js";
+export type { RouteKind } from "./routing.js";
+export { nodeIdOf, NodeRouteError } from "./routing.js";
 export type { TriageSelection } from "./triage.js";
 export {
   emptySelection,

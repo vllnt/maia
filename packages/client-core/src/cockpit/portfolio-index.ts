@@ -47,10 +47,21 @@ export type PortfolioIndex = {
   /** The first limit that cut the read, when one did. */
   readonly cut?: PortfolioCut;
   readonly nodeId: string;
+  /** In a view over more than one Node: the Node each Project belongs to. */
+  readonly projectNodes?: ReadonlyMap<string, NodeEntry>;
   readonly projects: ReadonlyMap<string, IndexedProject>;
   /** In a view over more than one Node: the Node each Session belongs to. */
   readonly sessionNodes?: ReadonlyMap<string, NodeEntry>;
   readonly sessions: ReadonlyMap<string, Session>;
+  /**
+   * In a view over more than one Node: the Project and Session IDs that more
+   * than one Node's index holds. The view shows the first Node's record, but
+   * no action may target them.
+   */
+  readonly shared?: {
+    readonly projects: ReadonlySet<string>;
+    readonly sessions: ReadonlySet<string>;
+  };
   readonly workspaces: ReadonlyMap<string, IndexedWorkspace>;
 };
 

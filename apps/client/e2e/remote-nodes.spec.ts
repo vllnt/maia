@@ -10,14 +10,18 @@ import {
 const SCREENSHOTS = "../../.artifacts/cockpit-screenshots";
 const REFUSED = "ssh: connect to host lab.example port 22: Connection refused";
 
-/** The local Node plus three registered remote Nodes in three states. */
-const install = (page: Page) =>
+/**
+ * The local Node plus three registered remote Nodes in three states. `idBase`
+ * numbers vps's records from there, so vps can hold the same IDs as this computer.
+ */
+const install = (page: Page, idBase?: number) =>
   Effect.runPromise(
     installCockpitFixture(page, {
       ...SMALL_FIXTURE,
       remotes: [
         {
           fixture: {
+            ...(idBase === undefined ? {} : { idBase }),
             projectsPerWorkspace: 1,
             sessionsPerProject: 2,
             workspaces: 1,
@@ -253,11 +257,56 @@ test("@desktop replacing a Node closes its prepared lifecycle confirmation", asy
   });
   await page.clock.fastForward(61_000);
   await expect(dialog).toHaveCount(0);
+  // The replacement Node answers in its turn; the closed dialog never returns.
+  await expect(page.getByRole("button", { name: VPS_ROW })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   const local = await Effect.runPromise(recordedCalls(page));
   const remote = await Effect.runPromise(recordedCalls(page, "vps"));
   expect(
     [...local, ...remote].filter(({ method }) => method === "session.stop"),
   ).toEqual([]);
+});
+
+test("@desktop a Session two Nodes hold shows once, and its page and stop are refused without asking either Node", async ({
+  page,
+}) => {
+  await install(page, 0);
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => {
+    errors.push(error.message);
+  });
+  await page.goto("/sessions?q=session_0_0");
+  const row = page.getByRole("button", { name: /session_0_0/u });
+  await expect(row).toHaveCount(1);
+  // The view marks itself partial instead of merging the two records.
+  await expect(page.getByText(/^Showing part of/u)).toBeVisible();
+  await row.click();
+  await expect(
+    page.getByText(/^Two Nodes use this Session ID/u).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Session session_0_0" }),
+  ).toHaveCount(0);
+  await page.keyboard.press("x");
+  await expect(
+    page.getByText(/^Couldn’t stop\. Two Nodes use this Session ID/u),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const calls = [
+    ...(await Effect.runPromise(recordedCalls(page))),
+    ...(await Effect.runPromise(recordedCalls(page, "vps"))),
+  ];
+  expect(
+    calls.filter(
+      ({ method, parameters }) =>
+        (method === "session.show" || method === "session.stop") &&
+        parameters.sessionId === "session_0_0",
+    ),
+  ).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test("@desktop local Sessions keep their stream while remote Sessions never attach to it", async ({

@@ -78,7 +78,7 @@ export type CockpitContextValue = {
   readonly registerPage: (keys: PageKeys) => void;
   /** Reads every Node's portfolio again, after a failed first read. */
   readonly reload: () => void;
-  /** Where each Session's actions go: its own Node. */
+  /** Where each target's actions go: its own Node, or nowhere. */
   readonly routing?: Routing;
   readonly state?: CockpitState;
   readonly ui: CockpitUiState;
@@ -176,7 +176,6 @@ function Overlays({
   return (
     <OverlayHost
       available={launcherAvailability(targets)}
-      cockpitFor={routing.cockpitFor}
       creationTargets={routing.creationTargets}
       dispatch={dispatch}
       keymap={keymap}
@@ -187,6 +186,7 @@ function Overlays({
       onNotice={(notice) => {
         dispatch({ notice, type: "notice" });
       }}
+      ownerOf={routing.ownerOf}
       {...(input.keys.projectId === undefined
         ? {}
         : { projectId: input.keys.projectId })}

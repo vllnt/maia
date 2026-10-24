@@ -75,12 +75,14 @@ Any key hides a tooltip under the pointer or on the focused icon
 (`src/platform/hover-escape`); an Escape that hides one does nothing else,
 so the next Escape reaches the shortcuts.
 Every registered remote Node that is ready gets its own cockpit; pages show
-all Nodes combined or the one chosen in `/nodes`, and each Session's actions
-go to its own Node. The Session page streams the conversation, answers
-approval requests through the native sheet and puts its composer in the
-shell's dock. Both docks offer on-device dictation on Desktop (macOS): a
-microphone, `mod+shift+D` and Escape. The
-live-terminal client is retained in `src/features/terminal` but not mounted.
+all Nodes combined or the one chosen in `/nodes`, and each Project or Session
+action goes to the one Node that holds it. In the combined view an ID that no
+Node holds, or that two Nodes' indexes hold, gets no action and says so;
+choosing one Node in `/nodes` acts on that Node, whatever its bounded list
+shows. The Session page streams the conversation, answers approval requests
+through the native sheet and puts its composer in the shell's dock. Both docks offer on-device dictation on Desktop
+(macOS): a microphone, `mod+shift+D` and Escape. The live-terminal client is
+retained in `src/features/terminal` but not mounted.
 
 Desktop also lists Sessions from this computer and the remote Nodes registered
 with `maia node install`, with a Node label and filter. New Session selects its Node

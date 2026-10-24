@@ -1,4 +1,4 @@
-import type { RemoteNodeRecord, Session } from "@maiaos/sdk";
+import type { RemoteNodeRecord } from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import type { NodeEntry } from "../node-registry/index.js";
@@ -10,11 +10,7 @@ import {
 } from "./attention.js";
 import { type CockpitClient, type CockpitError, read } from "./client.js";
 import type { CockpitState } from "./cockpit.js";
-import type {
-  IndexedProject,
-  IndexedWorkspace,
-  PortfolioIndex,
-} from "./portfolio-index.js";
+import type { PortfolioIndex } from "./portfolio-index.js";
 
 /** One Node's cockpit state, as its own cockpit publishes it. */
 export type NodeCockpitState = {
@@ -48,15 +44,33 @@ export const readRemoteNodes = (
 /** The node ID of the combined view; no single Node answers for it. */
 export const ALL_NODES = "all";
 
-type Keyed<TValue> = readonly (readonly [string, TValue])[];
-
-/** The first Node keeps an ID; the view drops and reports a later copy. */
+/**
+ * The first Node keeps an ID with its record; the view drops a later copy and
+ * lists the ID as `shared`, so no action targets it.
+ */
 const firstWins = <TValue>(
-  lists: readonly Keyed<TValue>[],
-): { readonly collided: boolean; readonly map: Map<string, TValue> } => {
-  const entries = lists.flat();
-  const map = new Map(entries.toReversed());
-  return { collided: map.size < entries.length, map };
+  parts: readonly NodeCockpitState[],
+  recordsOf: (index: PortfolioIndex) => ReadonlyMap<string, TValue>,
+) => {
+  const held = parts.flatMap(({ node, state }) =>
+    [...recordsOf(state.index)].map(([id, record]) => ({ id, node, record })),
+  );
+  const first = new Map(
+    held.toReversed().map((holder) => [holder.id, holder] as const),
+  );
+  return {
+    nodes: new Map(
+      [...first.values()].map(({ id, node }) => [id, node] as const),
+    ),
+    records: new Map(
+      [...first.values()].map(({ id, record }) => [id, record] as const),
+    ),
+    shared: new Set(
+      held
+        .filter((holder) => first.get(holder.id) !== holder)
+        .map(({ id }) => id),
+    ),
+  };
 };
 
 const combinedStatus = (
@@ -76,14 +90,6 @@ const combinedStatus = (
   };
 };
 
-/** The Node each Session belongs to; the first Node keeps a shared ID. */
-const nodeOfEachSession = (parts: readonly NodeCockpitState[]) =>
-  firstWins<NodeEntry>(
-    parts.map(({ node, state }) =>
-      [...state.index.sessions.keys()].map((id) => [id, node] as const),
-    ),
-  ).map;
-
 /** Each Node's own attention values, for the Sessions it keeps. */
 const ownAttention = (
   parts: readonly NodeCockpitState[],
@@ -99,42 +105,38 @@ const ownAttention = (
 
 /** Every Node's records side by side, each Session tagged with its Node. */
 const combineIndexes = (parts: readonly NodeCockpitState[]): PortfolioIndex => {
-  const sessions = firstWins<Session>(
-    parts.map(({ state }) => [...state.index.sessions]),
-  );
-  const projects = firstWins<IndexedProject>(
-    parts.map(({ state }) => [...state.index.projects]),
-  );
-  const workspaces = firstWins<IndexedWorkspace>(
-    parts.map(({ state }) => [...state.index.workspaces]),
-  );
-  const collided =
-    sessions.collided || projects.collided || workspaces.collided;
-  const sessionNodes = nodeOfEachSession(parts);
+  const sessions = firstWins(parts, (index) => index.sessions);
+  const projects = firstWins(parts, (index) => index.projects);
+  const workspaces = firstWins(parts, (index) => index.workspaces);
+  const shared = { projects: projects.shared, sessions: sessions.shared };
   const cut = parts.find(({ state }) => state.index.cut !== undefined)?.state
     .index.cut;
   return {
-    attention: ownAttention(parts, sessionNodes),
+    attention: ownAttention(parts, sessions.nodes),
     coverage:
-      collided ||
-      parts.some(({ state }) => state.index.coverage === "truncated")
+      [...Object.values(shared), workspaces.shared].some(
+        ({ size }) => size > 0,
+      ) || parts.some(({ state }) => state.index.coverage === "truncated")
         ? "truncated"
         : "complete",
     ...(cut === undefined ? {} : { cut }),
     nodeId: ALL_NODES,
-    projects: projects.map,
-    sessionNodes,
-    sessions: sessions.map,
-    workspaces: workspaces.map,
+    projectNodes: projects.nodes,
+    projects: projects.records,
+    sessionNodes: sessions.nodes,
+    sessions: sessions.records,
+    shared,
+    workspaces: workspaces.records,
   };
 };
 
 /**
  * One view over every Node's cockpit: their Workspaces, Projects and
- * Sessions side by side, each Session labelled with its Node so actions go
- * back to that Node. Node IDs are random, so they do not collide in
- * practice; if one does, the first Node keeps it and the view reports
- * itself truncated instead of merging two records.
+ * Sessions side by side, each Project and Session labelled with its Node so
+ * actions go back to that Node. IDs are random, so they do not collide in
+ * practice; if one does, the first Node keeps it, the view reports itself
+ * truncated instead of merging two records, and `nodeIdOf` refuses actions on
+ * a Project or Session ID that two Nodes' indexes hold.
  */
 export const combineCockpits = (
   parts: readonly NodeCockpitState[],

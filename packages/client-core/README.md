@@ -75,6 +75,14 @@ protocol client and Maia Node is the authority.
   when its latest whole-Node read failed and `partial` until the Node first
   answers or while it caps a read. The combined view stays ready once any Node
   answers.
+- **Routing.** The combined view labels each Project and Session with its
+  Node, and `nodeIdOf` is the one lookup an action asks. It returns that Node,
+  or a `NodeRouteError` when the combined view holds no such target
+  (`unknown`) or two Nodes' indexes hold the same ID (`ambiguous`). A repeated
+  Workspace, Project or Session ID keeps the first Node's record and marks the
+  view truncated, and no action targets a repeated Project or Session. One
+  Node's own view routes every target to that Node, since its bounded index
+  can lack a Session the Node holds.
 - **Fail closed.** Token, Workspace, orchestrator and relay services are
   unavailable by default. A proposal or preview is never evidence of delivery;
   only an exact Node preview enables explicit confirmation.

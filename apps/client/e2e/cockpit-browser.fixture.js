@@ -8,7 +8,7 @@
 /** @typedef {Record<string, unknown>} CockpitParameters */
 /** @typedef {{ messageId: string, payload: { method: string, parameters: CockpitParameters } }} CockpitEnvelope */
 /** @typedef {{ fixture?: Partial<CockpitConfig>, host: string, name: string, state: string, unreachable?: string }} CockpitRemote */
-/** @typedef {{ connections: number, exposed: string[], failEvery: number, maxConcurrent: number, projectsPerWorkspace: number, prompted: string[], remotes?: CockpitRemote[], restedSessions?: string[], sessionsPerProject: number, turnsPerSession: number, workspaces: number }} CockpitConfig */
+/** @typedef {{ connections: number, exposed: string[], failEvery: number, idBase?: number, maxConcurrent: number, projectsPerWorkspace: number, prompted: string[], remotes?: CockpitRemote[], restedSessions?: string[], sessionsPerProject: number, turnsPerSession: number, workspaces: number }} CockpitConfig */
 /** @typedef {{ attach: (parameters: never) => void, callbacks: Map<number, (message: unknown) => void>, answer: (envelope: CockpitEnvelope) => unknown, record: { declineNextSheet: boolean, sheets: string[] }, status: (envelope: CockpitEnvelope) => unknown }} CockpitNode */
 /** @typedef {{ baseRef: string, baseRevision: string, branch: string, setup: string, state: string }} CockpitWorktree */
 /** @typedef {{ createdAt: string, executor: { connectionId: string, kind: string }, id: string, projectId: string, revision: string, schemaVersion: number, state: string, updatedAt: string, workspaceId: string, workspaceRevision: string, worktree?: CockpitWorktree }} CockpitSession */
@@ -32,7 +32,7 @@
       ? fixtureConfig
       : { ...fixtureConfig, ...remote.fixture, remotes: [] };
   // Each Node numbers its Workspaces, Projects and Sessions from its own base.
-  const base = built.size * 1000;
+  const base = config.idBase ?? built.size * 1000;
   const at = "2026-10-02T10:00:00.000Z";
   const nil = /** @type {null} */ (JSON.parse("null"));
   const node = {

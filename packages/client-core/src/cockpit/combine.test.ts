@@ -3,92 +3,17 @@ import test from "node:test";
 
 import { Effect } from "effect";
 
-import { LOCAL_NODE, remoteNodeEntry } from "../node-registry/index.js";
-import { makeFakeNode } from "../testing/fake-node.js";
+import { LOCAL_NODE } from "../node-registry/index.js";
 import { scriptedClient } from "../testing/scripted-client.js";
 
 import type { CockpitState } from "./cockpit.js";
 import { ALL_NODES, combineCockpits, readRemoteNodes } from "./combine.js";
-import { loadPortfolioIndex, type PortfolioIndex } from "./portfolio-index.js";
+import type { PortfolioIndex } from "./portfolio-index.js";
 import {
   initialPortfolioList,
   projectPortfolioList,
 } from "./portfolio-list.js";
-
-const vps = remoteNodeEntry({ host: "deploy@vps.example", name: "vps" });
-
-const id = (value: string) => `${value}_vps`;
-
-/** Another Node's copy of the fixture, under IDs of its own. */
-const elsewhere = (index: PortfolioIndex): PortfolioIndex => {
-  return {
-    ...index,
-    attention: new Map(
-      [...index.attention].map(([sessionId, reason]) => [
-        id(sessionId),
-        reason,
-      ]),
-    ),
-    nodeId: vps.nodeId,
-    projects: new Map(
-      [...index.projects.values()].map((project) => [
-        id(project.id),
-        {
-          ...project,
-          id: id(project.id),
-          workspaceIds: project.workspaceIds.map(id),
-        },
-      ]),
-    ),
-    sessions: new Map(
-      [...index.sessions.values()].map((session) => [
-        id(session.id),
-        {
-          ...session,
-          id: id(session.id),
-          projectId: id(session.projectId),
-          workspaceId: id(session.workspaceId),
-        },
-      ]),
-    ),
-    workspaces: new Map(
-      [...index.workspaces.values()].map((workspace) => [
-        id(workspace.id),
-        {
-          ...workspace,
-          id: id(workspace.id),
-          projectIds: workspace.projectIds.map(id),
-        },
-      ]),
-    ),
-  };
-};
-
-const stateOf = (
-  index: PortfolioIndex,
-  status: CockpitState["status"] = "ready",
-): CockpitState => ({
-  attention: [],
-  ...(status === "error" ? { error: "offline" as const } : {}),
-  index,
-  partial: false,
-  runtimeCoverage: "complete",
-  runtimes: new Map(),
-  stale: false,
-  status,
-  version: 2,
-});
-
-const fixtureIndex = Effect.flatMap(
-  Effect.sync(() =>
-    makeFakeNode({
-      projectsPerWorkspace: 1,
-      sessionsPerProject: 2,
-      workspaces: 2,
-    }),
-  ),
-  (node) => loadPortfolioIndex(node.client, LOCAL_NODE.nodeId),
-);
+import { elsewhere, fixtureIndex, stateOf, vps } from "./testing/two-nodes.js";
 
 void test("the combined view lists every Node's Sessions, each labelled with its Node", () =>
   Effect.runPromise(
@@ -111,6 +36,17 @@ void test("the combined view lists every Node's Sessions, each labelled with its
         combined.index.sessionNodes?.get("session_0_0")?.nodeId,
         "local",
       );
+      // Projects carry their Node the same way, one entry per record.
+      assert.equal(combined.index.projectNodes?.size, 4);
+      assert.equal(
+        combined.index.projectNodes?.get("project_0_vps")?.nodeId,
+        "remote:vps",
+      );
+      assert.equal(
+        combined.index.projectNodes?.get("project_0")?.nodeId,
+        "local",
+      );
+      assert.equal(combined.index.shared?.sessions.size, 0);
       // Project 0 seeds a failed Session on both Nodes.
       assert.deepEqual(
         combined.attention.map((item) => item.sessionId).toSorted(),
@@ -137,21 +73,69 @@ void test("the combined view lists every Node's Sessions, each labelled with its
     }),
   ));
 
-void test("a repeated ID keeps the first Node's record and marks the view truncated", () =>
+void test("a repeated ID keeps the first Node's record, marks the view truncated and lists the ID as shared", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const local = yield* fixtureIndex;
+      const other: PortfolioIndex = {
+        ...local,
+        nodeId: vps.nodeId,
+        projects: new Map(
+          [...local.projects].map(([id, project]) => [
+            id,
+            { ...project, name: "Another Node's copy" },
+          ]),
+        ),
+      };
       const combined = combineCockpits([
         { node: LOCAL_NODE, state: stateOf(local) },
-        { node: vps, state: stateOf(local) },
+        { node: vps, state: stateOf(other) },
       ]);
       assert.equal(combined.index.coverage, "truncated");
       assert.equal(combined.index.sessions.size, 4);
-      assert.ok(
-        [...(combined.index.sessionNodes?.values() ?? [])].every(
-          (node) => node === LOCAL_NODE,
-        ),
+      assert.deepEqual(combined.index.projects, local.projects);
+      [combined.index.projectNodes, combined.index.sessionNodes].forEach(
+        (nodes) => {
+          assert.ok(
+            [...(nodes?.values() ?? [])].every((node) => node === LOCAL_NODE),
+          );
+        },
       );
+      assert.deepEqual(combined.index.shared, {
+        projects: new Set(local.projects.keys()),
+        sessions: new Set(local.sessions.keys()),
+      });
+    }),
+  ));
+
+void test("a repeated Workspace ID alone marks the view truncated and keeps the first record", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const local = yield* fixtureIndex;
+      const remote = elsewhere(local);
+      const [id, workspace] = [...local.workspaces][0] ?? [];
+      assert.ok(id !== undefined && workspace !== undefined);
+      const combined = combineCockpits([
+        { node: LOCAL_NODE, state: stateOf(local) },
+        {
+          node: vps,
+          state: stateOf({
+            ...remote,
+            workspaces: new Map([
+              ...remote.workspaces,
+              [id, { ...workspace, name: "Another Node's copy" }],
+            ]),
+          }),
+        },
+      ]);
+      assert.equal(combined.index.coverage, "truncated");
+      assert.equal(combined.index.workspaces.get(id), workspace);
+      // Each Node's own Workspaces, with the repeated one counted once.
+      assert.equal(
+        combined.index.workspaces.size,
+        local.workspaces.size + remote.workspaces.size,
+      );
+      assert.equal(combined.index.shared?.sessions.size, 0);
     }),
   ));
 

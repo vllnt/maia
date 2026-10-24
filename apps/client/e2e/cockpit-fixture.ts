@@ -25,6 +25,8 @@ export type CockpitFixture = {
   readonly connections: number;
   /** Session 0 of every n-th Project failed; Session 1 of the next waits for approval. */
   readonly failEvery: number;
+  /** Numbers this Node's records from here. Each Node has its own range unless two share one. */
+  readonly idBase?: number;
   readonly maxConcurrent: number;
   readonly projectsPerWorkspace: number;
   readonly remotes?: readonly RemoteFixture[];

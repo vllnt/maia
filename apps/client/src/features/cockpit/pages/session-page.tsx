@@ -5,6 +5,7 @@ import type {
   SessionStatusInput,
 } from "@maiaos/client-core/cockpit";
 import type { AppRoute } from "@maiaos/client-core/navigation";
+import { Result } from "effect";
 import { useLocalSearchParams } from "expo-router";
 
 import { Badge, IconButton } from "../../../ui/atoms";
@@ -15,6 +16,7 @@ import { CockpitPage } from "../frame";
 import { gateFor, overviewStatus, sessionStatusRow } from "../lists";
 import {
   keyboardSurface,
+  routeRefusal,
   type Routing,
   useCockpitContext,
   usePageKeys,
@@ -76,7 +78,9 @@ function HeaderActions({
   const owner = useOwnedInteractions();
   const session = state?.index.sessions.get(sessionId);
   if (session === undefined || routing === undefined) return null;
-  if (routing.nodeOf(sessionId).kind !== "local") return <RemoteQuestions />;
+  const holder = routing.ownerOf("session", sessionId);
+  if (Result.isFailure(holder)) return null;
+  if (holder.success.node.kind !== "local") return <RemoteQuestions />;
   return (
     <InteractionPanel
       key={sessionId}
@@ -112,12 +116,16 @@ function SessionBody({
     ) : (
       <InlineState text="This Session isn’t on this Node." />
     );
-  const attach = routing.attachFor(sessionId);
+  const holder = routing.ownerOf("session", sessionId);
+  // A Session two Nodes hold would send its turns to a guess: show why instead.
+  if (Result.isFailure(holder))
+    return <InlineState text={routeRefusal(holder.failure)} />;
+  const { attach, client } = holder.success;
   return (
     <DetailTemplate>
       <SessionDetail
         {...(attach === undefined ? {} : { attach })}
-        client={routing.clientFor(sessionId)}
+        client={client}
         composerSurface={keyboardSurface("composer")}
         key={sessionId}
         onControls={onControls}
