@@ -274,6 +274,9 @@ A new field or meaning needs `maia.metrics/v2`.
   is graded from zero on the per-package exact metrics (dependencies, npm
   pack, tests), so adding a workspace package fails until a
   `Metrics-Accepted` trailer gives the reason, as any new dependency does.
+  Publishing a private package grows its npm pack the same way. Pull
+  requests do not run this job, so the trailer belongs in the squash commit
+  that publishes it.
 - Other verdicts: `new` (a metric or subject the base did not measure, such
   as a new protocol export), `removed`,
   `unavailable` (with both reasons) and `trend` for a metric the catalog no
