@@ -67,7 +67,7 @@ gates, CI and troubleshooting.
 | [`packages/protocol`](./packages/protocol/README.md)       | `@maiaos/protocol`: operation registry, schemas, errors, receipts       |
 | [`packages/sdk`](./packages/sdk/README.md)                 | `@maiaos/sdk`: typed TypeScript client for Maia Node                    |
 | [`packages/agent`](./packages/agent/README.md)             | `@maiaos/agent`: `maia agent` and the managed worker                    |
-| [`packages/client-core`](./packages/client-core/README.md) | Platform-neutral client use cases between renderers and the SDK         |
+| [`packages/client-core`](./packages/client-core/README.md) | `@maiaos/client-core`: client use cases between renderers and the SDK   |
 | [`services/node`](./services/node/README.md)               | `@maiaos/node`: Maia Node, the local authority                          |
 | [`plugins/maia`](./plugins/maia)                           | Claude Code and Codex plugin: `maia-orchestration` Skill and `maia mcp` |
 

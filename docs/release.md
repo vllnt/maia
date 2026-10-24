@@ -45,8 +45,8 @@ change, not a setting.
 
 ## Versions and channels
 
-All public packages (`@maiaos/protocol`, `sdk`, `agent`, `node`, `cli`) and the
-desktop app share one version.
+All public packages (`@maiaos/protocol`, `sdk`, `agent`, `node`, `client-core`,
+`cli`) and the desktop app share one version.
 
 - `version.txt` holds the last stable release (`0.0.0` today; nothing is
   released).

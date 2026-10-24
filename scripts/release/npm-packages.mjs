@@ -38,6 +38,10 @@ export const RELEASE_PACKAGES = Object.freeze([
   Object.freeze({ directory: "packages/sdk", id: "@maiaos/sdk" }),
   Object.freeze({ directory: "packages/agent", id: "@maiaos/agent" }),
   Object.freeze({ directory: "services/node", id: "@maiaos/node" }),
+  Object.freeze({
+    directory: "packages/client-core",
+    id: "@maiaos/client-core",
+  }),
   Object.freeze({ directory: "apps/cli", id: "@maiaos/cli" }),
 ]);
 
@@ -780,6 +784,31 @@ const agentEntryPoints = Object.freeze(
   ]),
 );
 
+/** @param {string} path */
+const importEntryPoint = (path) =>
+  Object.freeze({ import: `./dist/${path}.js`, types: `./dist/${path}.d.ts` });
+const clientCoreEntryPoints = Object.freeze(
+  Object.fromEntries([
+    [".", importEntryPoint("index")],
+    ["./boot", importEntryPoint("boot/index")],
+    ["./cockpit", importEntryPoint("cockpit/index")],
+    ["./commands", importEntryPoint("commands/index")],
+    ["./dictation", importEntryPoint("dictation/index")],
+    ["./interaction-view", importEntryPoint("interaction/view")],
+    ["./interaction", importEntryPoint("interaction/interaction")],
+    ["./navigation", importEntryPoint("navigation/index")],
+    ["./node-registry", importEntryPoint("node-registry/index")],
+    ["./presentation", importEntryPoint("presentation/index")],
+    ["./node-status", importEntryPoint("node-status/index")],
+    ["./terminal", importEntryPoint("terminal/terminal")],
+    ["./terminal-unavailable", importEntryPoint("terminal/unavailable")],
+    ["./single-session", importEntryPoint("single-session/index")],
+    ["./session-attach", importEntryPoint("session-attach/index")],
+    ["./workspace-scope", importEntryPoint("workspace-scope/index")],
+    ["./session-view", importEntryPoint("session-view/index")],
+  ]),
+);
+
 /**
  * The export and bin contract each packed Maia package must declare; the
  * package manifests in the repository declare the same.
@@ -788,6 +817,7 @@ const agentEntryPoints = Object.freeze(
 export const expectedPackedEntryPoints = (id) => {
   if (id === "@maiaos/protocol") return { exports: protocolEntryPoints };
   if (id === "@maiaos/sdk") return { exports: sdkEntryPoints };
+  if (id === "@maiaos/client-core") return { exports: clientCoreEntryPoints };
   if (id === "@maiaos/agent") {
     return {
       bin: Object.fromEntries([

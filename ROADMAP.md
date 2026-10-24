@@ -523,7 +523,8 @@ Client projections and the personal agent, each after its CLI path:
   **D1-prep**, which also fixes Desktop: P1 per-Node freshness,
   authentication and reconnect backoff; P2 Workspace and Project to Node
   maps; P3 the SDK's `epoch_changed`; P4 publishing `@maiaos/client-core`
-  once the owner enables its `manageDistTags`; P5 the Node API answering
+  (source candidate until its first nightly; the owner enabled its
+  `manageDistTags`); P5 the Node API answering
   socket overflow with `saturated`. **D1a0** the pi-tui adapter, its one
   ceiling raise, and exit 130 in `help --json`; **D1a1** the read-only Tree (the SDK's `deadlineAt`,
   client-core's admission wrapper and the CLI's shared retry helper);

@@ -108,6 +108,26 @@ const sdkModules = [
   { modulePath: "voice/pi-relay-contract", subpath: "voice-pi-relay" },
 ];
 
+/** @type {ReadonlyArray<FixtureModule>} */
+const clientCoreModules = [
+  { modulePath: "boot/index", subpath: "boot" },
+  { modulePath: "cockpit/index", subpath: "cockpit" },
+  { modulePath: "commands/index", subpath: "commands" },
+  { modulePath: "dictation/index", subpath: "dictation" },
+  { modulePath: "interaction/view", subpath: "interaction-view" },
+  { modulePath: "interaction/interaction", subpath: "interaction" },
+  { modulePath: "navigation/index", subpath: "navigation" },
+  { modulePath: "node-registry/index", subpath: "node-registry" },
+  { modulePath: "presentation/index", subpath: "presentation" },
+  { modulePath: "node-status/index", subpath: "node-status" },
+  { modulePath: "terminal/terminal", subpath: "terminal" },
+  { modulePath: "terminal/unavailable", subpath: "terminal-unavailable" },
+  { modulePath: "single-session/index", subpath: "single-session" },
+  { modulePath: "session-attach/index", subpath: "session-attach" },
+  { modulePath: "workspace-scope/index", subpath: "workspace-scope" },
+  { modulePath: "session-view/index", subpath: "session-view" },
+];
+
 /** @param {string} name */
 const namedEntry = (name) => ({
   default: `./dist/${name}.js`,
@@ -115,18 +135,21 @@ const namedEntry = (name) => ({
   types: `./dist/${name}.d.ts`,
 });
 
-/** @param {ReadonlyArray<FixtureModule>} modules */
-const moduleExports = (modules) =>
+/** @param {string} name */
+const importEntry = (name) => ({
+  import: `./dist/${name}.js`,
+  types: `./dist/${name}.d.ts`,
+});
+
+/** @param {ReadonlyArray<FixtureModule>} modules @param {(name: string) => Record<string, string>} [entry] */
+const moduleExports = (modules, entry = namedEntry) =>
   modules.map(
     ({ modulePath, subpath }) =>
-      /** @type {const} */ ([`./${subpath}`, namedEntry(modulePath)]),
+      /** @type {const} */ ([`./${subpath}`, entry(modulePath)]),
   );
 
 /** @param {string} name */
-const agentWorkerEntry = (name) => ({
-  import: `./dist/managed-worker/${name}.js`,
-  types: `./dist/managed-worker/${name}.d.ts`,
-});
+const agentWorkerEntry = (name) => importEntry(`managed-worker/${name}`);
 
 /** @param {string} id */
 const packageSubpathExports = (id) => {
@@ -135,6 +158,9 @@ const packageSubpathExports = (id) => {
   if (id === "@maiaos/protocol")
     entries.push(...moduleExports(protocolModules));
   if (id === "@maiaos/sdk") entries.push(...moduleExports(sdkModules));
+  if (id === "@maiaos/client-core") {
+    entries.push(...moduleExports(clientCoreModules, importEntry));
+  }
   if (id === "@maiaos/agent") {
     entries.push(
       ["./managed-worker", "./dist/managed-worker/main.js"],
@@ -154,7 +180,9 @@ const packageExports = (id) =>
     [
       ".",
       {
-        ...(id === "@maiaos/agent" ? {} : { default: "./dist/index.js" }),
+        ...(id === "@maiaos/agent" || id === "@maiaos/client-core"
+          ? {}
+          : { default: "./dist/index.js" }),
         import: "./dist/index.js",
         types: "./dist/index.d.ts",
       },
@@ -285,6 +313,11 @@ const writePackageFixtureFiles = (packageDirectory, id) => {
   }
   if (id === "@maiaos/sdk") {
     sdkModules.forEach(({ modulePath }) => {
+      writeFixtureModule(distributionDirectory, modulePath);
+    });
+  }
+  if (id === "@maiaos/client-core") {
+    clientCoreModules.forEach(({ modulePath }) => {
       writeFixtureModule(distributionDirectory, modulePath);
     });
   }
@@ -450,7 +483,7 @@ const assertMetadataEntryBound = () => {
   });
 };
 
-void test("publishes the five public packages after their dependencies", () => {
+void test("publishes the six public packages after their dependencies", () => {
   assert.deepEqual(
     RELEASE_PACKAGES.map(({ id }) => id),
     [
@@ -458,6 +491,7 @@ void test("publishes the five public packages after their dependencies", () => {
       "@maiaos/sdk",
       "@maiaos/agent",
       "@maiaos/node",
+      "@maiaos/client-core",
       "@maiaos/cli",
     ],
   );
@@ -708,7 +742,7 @@ void test("rejects sensitive packed guidance", () => {
   });
 });
 
-void test("accepts the five current canary package READMEs", () => {
+void test("accepts the six current canary package READMEs", () => {
   RELEASE_PACKAGES.forEach(({ directory, id }) => {
     assertPublicMarkdown(
       readFileSync(join(repositoryRoot, directory, "README.md"), "utf8"),

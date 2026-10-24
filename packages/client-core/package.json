@@ -1,7 +1,14 @@
 {
   "name": "@maiaos/client-core",
   "version": "0.0.0",
-  "private": true,
+  "description": "Platform-neutral client use cases for Maia OS: Effect services between a client's renderer and the SDK, so every client reads Maia Node state and sends requests the same way.",
+  "homepage": "https://github.com/vllnt/maia/tree/main/packages/client-core#readme",
+  "bugs": "https://github.com/vllnt/maia/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vllnt/maia.git",
+    "directory": "packages/client-core"
+  },
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -45,10 +52,6 @@
       "types": "./dist/presentation/index.d.ts",
       "import": "./dist/presentation/index.js"
     },
-    "./portfolio": {
-      "types": "./dist/portfolio/index.d.ts",
-      "import": "./dist/portfolio/index.js"
-    },
     "./node-status": {
       "types": "./dist/node-status/index.d.ts",
       "import": "./dist/node-status/index.js"
@@ -80,8 +83,13 @@
   },
   "files": [
     "dist",
+    "!dist/**/*.d.ts.map",
+    "!dist/**/*.js.map",
     "README.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": "24.22.1"
   },

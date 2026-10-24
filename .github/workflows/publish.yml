@@ -167,13 +167,13 @@ jobs:
           MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST: ${{ github.workspace }}/.artifacts/linux-process-host/maia-process-host-linux-x64
           MAIA_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
-        run: pnpm --filter @maiaos/node... --filter @maiaos/cli... build
+        run: pnpm --filter @maiaos/node... --filter @maiaos/client-core... --filter @maiaos/cli... build
       - name: Set the release version in every manifest
         run: node scripts/release/npm-packages.mjs prepare --version "$VERSION"
       - name: Pack and verify the tarballs
         run: |
           mkdir -p "$ARTIFACTS"
-          for DIRECTORY in packages/protocol packages/sdk packages/agent services/node apps/cli
+          for DIRECTORY in packages/protocol packages/sdk packages/agent services/node packages/client-core apps/cli
           do
             pnpm --dir "$DIRECTORY" pack --pack-destination "$ARTIFACTS"
           done

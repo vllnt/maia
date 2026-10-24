@@ -1,24 +1,35 @@
-# `@maiaos/client-core`
+# @maiaos/client-core
 
 Platform-neutral client use cases for Maia OS: Effect services that sit between
-the Desktop and mobile renderers and [`@maiaos/sdk`](../sdk/README.md), so
-every client reads Maia Node state and sends requests the same way.
+a client's renderer and
+[`@maiaos/sdk`](https://github.com/vllnt/maia/blob/main/packages/sdk/README.md),
+so every client reads Maia Node state and sends requests the same way.
 
-The package owns client-side validation, deadlines, cancellation, recovery of
-uncertain requests and projections of Node state. It owns no transport,
-credentials, native API, Node lifecycle or durable state: the SDK is the
-protocol client and Maia Node is the authority. Its only consumer today is the
-shared Expo client, [`@maiaos/client`](../../apps/client/README.md).
+> **Pre-release.** npm carries only `nightly` and `canary` builds, which are
+> not release-qualified. No stable release exists
+> ([D-132](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-132)).
+> Nothing in this package is a stability promise: entry points, names and
+> shapes can change in any build.
+
+Two Maia clients share it. The Expo client,
+[`@maiaos/client`](https://github.com/vllnt/maia/blob/main/apps/client/README.md)
+(Desktop and mobile), uses it today. The `maia` CLI will use it for its
+terminal dashboard
+([D-161](https://github.com/vllnt/maia/blob/main/docs/decisions.md#d-161),
+planned; the CLI does not use it yet).
+
+## Requirements
+
+Node.js 24.22.1, and a Maia Node to talk to through `@maiaos/sdk`, which
+installs with this package.
 
 ## Install
 
-Private workspace package, not published:
-
-```json
-{ "dependencies": { "@maiaos/client-core": "workspace:*" } }
+```sh
+pnpm add @maiaos/client-core@nightly   # or @canary, or an exact version
 ```
 
-## Example
+## Usage
 
 ```ts
 import { makeNodeStatusClientService } from "@maiaos/client-core/node-status";
@@ -30,7 +41,10 @@ import { makeWorkspaceScopeService } from "@maiaos/client-core/workspace-scope";
 Each factory returns an Effect service that the renderer composes with a
 platform transport; React components only render its state.
 
-## Key concepts
+The package owns client-side validation, deadlines, cancellation, recovery of
+uncertain requests and projections of Node state. It owns no transport,
+credentials, native API, Node lifecycle or durable state: the SDK is the
+protocol client and Maia Node is the authority.
 
 | Entry point                        | Responsibility                                                                                                                                                                                |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -41,7 +55,7 @@ platform transport; React components only render its state.
 | `single-session`                   | Voice setup, Node-provided orchestrator context and local proposals                                                                                                                           |
 | `terminal`, `terminal-unavailable` | Live terminal client and its explicit unavailable state                                                                                                                                       |
 | `interaction`, `interaction-view`  | Record-only questions and answers, with recovery of unknown outcomes                                                                                                                          |
-| `presentation`, `portfolio`        | Bounded Workspace, Project and Session list reads                                                                                                                                             |
+| `presentation`                     | Bounded Workspace, Project and Session list reads                                                                                                                                             |
 | `cockpit`                          | Work cockpit per Node and a combined view: one bounded index, one change feed, attention, lists, launcher search, single or bulk Session creation over the SDK batch and first-run onboarding |
 | `session-view`                     | Focused Session detail: live items over `session.attach`, recent turns, summary, diff and a send, interrupt and wait composer                                                                 |
 | `commands`                         | The keyboard command registry: stable IDs, rebindable keymap, conflicts                                                                                                                       |
@@ -63,11 +77,11 @@ platform transport; React components only render its state.
 
 ## Status
 
-Source-implemented candidate; its terminal, voice, interaction and cockpit
-services are not release-qualified. The cockpit follows today's
-`observe.events` feed; the planned R1 aggregate subscription, view store and
-reconnect policy will replace its index load here; see the
-[client architecture](../../docs/clients/architecture.md).
+**Source candidate.** Its terminal, voice, interaction and cockpit services are
+not release-qualified. The cockpit follows today's `observe.events` feed; the
+planned R1 aggregate subscription, view store and reconnect policy will replace
+its index load here; see the
+[client architecture](https://github.com/vllnt/maia/blob/main/docs/clients/architecture.md).
 
 - **Bulk creation.** A preview fixes every target, task and command ID and
   carries a digest; one confirmation runs it once, within its expiry. Each
@@ -84,20 +98,9 @@ reconnect policy will replace its index load here; see the
 - **Timeline seam.** `session-view` reads final turn text through a
   `TimelineSource`; the S12b `reduceSessionAttach` source plugs in there.
 
-## Development
+## Links
 
-```sh
-pnpm --filter @maiaos/client-core build
-pnpm --filter @maiaos/client-core lint
-pnpm --filter @maiaos/client-core typecheck
-pnpm --filter @maiaos/client-core test
-```
-
-## Documentation
-
-- [Desktop and mobile client architecture](../../docs/clients/architecture.md)
-- [`ARCHITECTURE.md`](../../ARCHITECTURE.md)
-
-## License
-
-No license has been published yet. All rights reserved.
+- [Desktop and mobile client architecture](https://github.com/vllnt/maia/blob/main/docs/clients/architecture.md)
+- [`@maiaos/sdk`](https://github.com/vllnt/maia/blob/main/packages/sdk/README.md)
+- [Security policy](https://github.com/vllnt/maia/blob/main/SECURITY.md)
+- [Repository](https://github.com/vllnt/maia)
