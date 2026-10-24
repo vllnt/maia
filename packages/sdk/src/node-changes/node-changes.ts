@@ -52,9 +52,13 @@ export const reduceNodeChanges = (
 /**
  * Change signals of one Node instance. The SDK builds each subscribe
  * message, validates every frame's size, schema and correlation, and
- * resubscribes from the last cursor when the relay closes; a gap or reset
- * yields a `resync`. Iteration throws `MaiaClientError` on an invalid
- * frame or the Node's error frame; stopping it cancels the subscription.
+ * resubscribes from the last cursor when the relay closes; a gap or a
+ * cursor, policy or scope reset yields a `resync`. Iteration throws
+ * `MaiaClientError` on an invalid frame or the Node's error frame, and a
+ * `remote_error` whose `remoteError.code` says why the Node ended the watch
+ * for good: `epoch_changed` (the Node restarted; read its new instance and
+ * watch that one), `policy_revoked` or `principal_changed` (authenticate
+ * again). Stopping it cancels the subscription.
  *
  * @example
  * for await (const change of watchNodeChanges(relay, { instanceId, newId }))

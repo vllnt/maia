@@ -85,7 +85,12 @@ before it returns the client.
   each `observe.events` subscribe message, checks every frame's size, schema
   and correlation, and yields `records` and `resync` changes. When the
   platform `StreamRelay` closes it resubscribes from the last cursor, and a
-  gap or reset yields a `resync`. `reduceNodeChanges` is the pure frame step.
+  gap or a cursor, policy or scope reset yields a `resync`. A reset the old
+  subscription cannot recover from ends the watch with a non-retryable
+  `remote_error` whose `remoteError.code` is `epoch_changed` (the Node
+  restarted: the caller reads the Node's new instance and watches that one),
+  `policy_revoked` or `principal_changed` (the caller authenticates again).
+  `reduceNodeChanges` is the pure frame step.
 - **Session attach.** `attachSession` (`@maiaos/sdk/node`) yields one
   Session's `session.attach` frames; `attachSessionEffect`
   (`@maiaos/sdk/node/effect`) discovers the Node first. The pure

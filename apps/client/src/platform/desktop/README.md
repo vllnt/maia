@@ -36,9 +36,10 @@ SDK's stream relay, and the SDK's `watchNodeChanges` does the rest: it builds
 the subscribe message without a credential, validates every relayed frame with
 the protocol schema and its correlation id, turns committed events and
 snapshots into `NodeChanges` signals, and resumes from the last cursor after a
-terminal frame or a relay loss. An invalid frame or a refused subscription
-fails the watch, so watchers resubscribe. Frames are change signals, never UI
-patches or resource data.
+terminal frame or a relay loss. An invalid frame, a refused subscription or a
+Node that restarted (`epoch_changed`) fails the watch, so watchers resubscribe;
+the cockpit reads the Node instance again before it does. Frames are change
+signals, never UI patches or resource data.
 
 `interaction.ts` adds the mounted record-only question candidate through
 client-core and the same public SDK transport. Its native projection admits only

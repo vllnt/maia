@@ -81,11 +81,10 @@ const relay = (events: readonly StreamRelayEvent[]) => {
 };
 
 /** The first `count` changes; leaving the loop cancels the subscription. */
-const firstChanges = async (
-  events: readonly StreamRelayEvent[],
+const takeChanges = async (
+  { seen, transport }: ReturnType<typeof relay>,
   count: number,
 ) => {
-  const { seen, transport } = relay(events);
   let next = 0;
   const changes: unknown[] = [];
   const iterator = watchNodeChanges(transport, {
@@ -106,6 +105,9 @@ const firstChanges = async (
   await iterator.return?.();
   return { changes, seen };
 };
+
+const firstChanges = (events: readonly StreamRelayEvent[], count: number) =>
+  takeChanges(relay(events), count);
 
 void test("subscribes to one Node instance without a credential and turns commits and snapshots into changes", async () => {
   const { changes, seen } = await firstChanges(
@@ -223,4 +225,57 @@ void test("a revoked policy ends the watch with the Node's reason instead of res
         .remoteError?.code,
   );
   assert.equal(outcome, "policy_revoked");
+});
+
+void test("a restarted Node ends the watch with epoch_changed and never resubscribes to the old instance", async () => {
+  const observed = relay([
+    reset("epoch_changed"),
+    { kind: "closed", reason: "cursor_reset_required" },
+  ]);
+  const outcome = await takeChanges(observed, 10).then(
+    () => "succeeded",
+    (error_: unknown) => {
+      const { code, remoteError } = error_ as {
+        readonly code: string;
+        readonly remoteError?: {
+          readonly code: string;
+          readonly retryable: boolean;
+        };
+      };
+      return [code, remoteError?.code, remoteError?.retryable];
+    },
+  );
+  assert.deepEqual(outcome, ["remote_error", "epoch_changed", false]);
+  assert.deepEqual(
+    observed.seen.subscribed.map((subscribe) => subscribe.parameters.scopes),
+    [[{ instanceId: "instance_one", kind: "node" }]],
+  );
+});
+
+void test("a cursor, policy or scope reset yields a resync and the next subscription starts without a cursor", async () => {
+  const outcomes = await Promise.all(
+    ["cursor_invalid", "policy_changed", "scope_changed"].map(
+      async (reason) => {
+        const { changes, seen } = await firstChanges(
+          [sessionEvent, reset(reason)],
+          3,
+        );
+        return {
+          changes: changes.map(
+            (change) => (change as { readonly kind: string }).kind,
+          ),
+          cursors: seen.subscribed.map(
+            (subscribe) => subscribe.parameters.afterCursor,
+          ),
+        };
+      },
+    ),
+  );
+  assert.deepEqual(
+    outcomes,
+    Array.from({ length: 3 }, () => ({
+      changes: ["records", "resync", "records"],
+      cursors: [undefined, undefined],
+    })),
+  );
 });

@@ -10,7 +10,7 @@ import {
   NODE_CONNECTING,
   remoteNodeEntry,
 } from "../node-registry/index.js";
-import { NodeChanges } from "../presentation/index.js";
+import { NodeChanges, PresentationError } from "../presentation/index.js";
 import { makeFakeNode } from "../testing/fake-node.js";
 import { scriptedClient } from "../testing/scripted-client.js";
 
@@ -375,6 +375,40 @@ void test("the feed re-reads the Node instance after a failed first status read"
           (yield* cockpit.current).index.sessions.get(target.id)?.revision,
           "9",
         );
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("a watch the Node ended is replaced by one on the instance the Node now reports", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const reads = { count: 0 };
+        const watched: string[] = [];
+        const cockpit = yield* makeCockpit({
+          client: makeFakeNode(fixture).client,
+          instance: Effect.sync(() => {
+            reads.count += 1;
+            return reads.count === 1 ? "instance_one" : "instance_two";
+          }),
+          nodeId: "local",
+          registry: yield* makeNodeRegistry(),
+        }).pipe(
+          Effect.provide(
+            Layer.succeed(NodeChanges, {
+              watch: (instanceId) => {
+                watched.push(instanceId);
+                return instanceId === "instance_one"
+                  ? Stream.fail(new PresentationError("offline"))
+                  : Stream.never;
+              },
+            }),
+          ),
+        );
+        yield* ready(cockpit);
+        yield* TestClock.adjust("3 seconds");
+        yield* settle;
+        assert.deepEqual(watched, ["instance_one", "instance_two"]);
       }),
     ).pipe(Effect.provide(TestClock.layer())),
   ));

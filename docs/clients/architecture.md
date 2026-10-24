@@ -503,7 +503,7 @@ success:
 | reset-required     | freeze affected projection, fetch a new snapshot, preserve local focus only if still valid |
 | policy-revoked     | remove hidden data and close affected inspectors/subscriptions immediately                 |
 | outcome-unknown    | fence the exact operation until receipt reconciliation                                     |
-| Node epoch changed | discard incompatible cursors and resnapshot                                                |
+| Node epoch changed | end the old subscription, read the Node instance again, drop old cursors, resnapshot       |
 
 A renderer crash or restart never changes Node lifecycle. A voice transport
 failure does not mean the attached Session stopped. An app update never loads a

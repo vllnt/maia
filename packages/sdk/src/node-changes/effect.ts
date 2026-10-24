@@ -59,22 +59,29 @@ const decodeFrame = (
   });
 };
 
-/** A revoked policy or a changed principal ends the watch; the caller authenticates again. */
-const REVOKED: ReadonlySet<string> = new Set([
-  "policy_revoked",
-  "principal_changed",
+const ACCESS_CHANGED = "The Maia Node observation access changed.";
+
+/**
+ * The resets that end the watch, each with its message. A revoked policy or a
+ * changed principal: the caller authenticates again. `epoch_changed`: the Node
+ * restarted and answers every request for the old instance with this reset, so
+ * the caller reads the new instance and watches that one.
+ */
+const ENDING_RESETS: ReadonlyMap<string, string> = new Map([
+  ["epoch_changed", "The Maia Node restarted with a new instance."],
+  ["policy_revoked", ACCESS_CHANGED],
+  ["principal_changed", ACCESS_CHANGED],
 ]);
 
 const step = (frame: NodeApiObservationFrame): ResumeStep => {
-  if (frame.kind === "reset" && REVOKED.has(frame.data.reason))
-    return {
-      error: {
-        code: frame.data.reason,
-        message: "The Maia Node observation access changed.",
-        retryable: false,
-      },
-      kind: "error",
-    };
+  if (frame.kind === "reset") {
+    const message = ENDING_RESETS.get(frame.data.reason);
+    if (message !== undefined)
+      return {
+        error: { code: frame.data.reason, message, retryable: false },
+        kind: "error",
+      };
+  }
   if (frame.kind === "gap" || frame.kind === "reset")
     return { kind: "resnapshot" };
   if (frame.kind === "error") return { error: frame.data.error, kind: "error" };
@@ -83,7 +90,9 @@ const step = (frame: NodeApiObservationFrame): ResumeStep => {
 
 /**
  * Change signals of one Node instance over a platform relay, resumed from
- * the last cursor across relay losses; a gap or reset yields a `resync`.
+ * the last cursor across relay losses; a gap or a cursor, policy or scope
+ * reset yields a `resync`. A reset that no resubscription can survive fails
+ * the stream (see `ENDING_RESETS`).
  */
 export const watchNodeChangesStream = (
   relay: StreamRelay<NodeChangesSubscribe>,
