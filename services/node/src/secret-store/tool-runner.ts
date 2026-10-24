@@ -120,7 +120,12 @@ const exitCodeOf = (exit: ManagedProcessExit): number | undefined =>
     ? exit.code
     : undefined;
 
-/** Writes the input, closes stdin, then reads the answer and waits for a clean exit. */
+/**
+ * Writes the input, closes stdin, then reads the answer and waits for a clean
+ * exit. A tool that exits without reading stdin, as `--version` does, can
+ * leave the host unable to deliver the close, so a failed close alone decides
+ * nothing: the clean exit and cleanup below still have to hold.
+ */
 const settle = (
   process_: ManagedOrdinaryProcess,
   input: Buffer,
@@ -129,7 +134,7 @@ const settle = (
     const stdin = process_.standardInput;
     if (stdin === undefined) return yield* Effect.fail(fail("host_failed"));
     if (input.byteLength > 0) yield* stdin.write(input);
-    yield* stdin.close;
+    yield* Effect.ignore(stdin.close);
     const stdout = yield* collectOutput(process_);
     const exit = yield* process_.exit;
     const cleanup = yield* process_.terminate;

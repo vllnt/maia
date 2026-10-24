@@ -8,6 +8,7 @@ import { Effect } from "effect";
  * Fake `claude` and `codex` executables in a temporary HOME. Each prints what
  * the real CLI prints for its state, records its environment and arguments
  * under `<root>/records`, and writes its process id there before it hangs.
+ * Each calls its tools by absolute path, so a PATH may hold the fakes alone.
  */
 export type FakeState = "hang" | "signed-in" | "signed-out";
 
@@ -23,6 +24,8 @@ export type VendorFakes = {
   readonly home: string;
   readonly records: string;
   readonly root: string;
+  /** The system directory detection searches, in place of the host's; empty until a fake lands there. */
+  readonly system: string;
 };
 
 const claudeStatus = (state: FakeState): string =>
@@ -38,7 +41,7 @@ const codexStatus = (state: FakeState): string =>
 /** The control render lists the Skills in `$CODEX_HOME/skills`, as Codex does. */
 const FULL_RENDER = [
   `  printf '%s\\n' '<skills_instructions>' '<multi_agent_role>'`,
-  `  ls "$CODEX_HOME/skills"; exit 0`,
+  `  /bin/ls "$CODEX_HOME/skills"; exit 0`,
 ];
 
 /** Lines run for the worker render alone, the one carrying Maia's keys. */
@@ -61,8 +64,8 @@ const promptRender = (prompt: FakePrompt, record: string): string[] => {
   };
   return [
     `if [ "$1 $2" = "debug prompt-input" ]; then`,
-    `  env > '${record}.prompt.'"$(basename "$HOME")"'.env'`,
-    `  printf '%s\\n' "$PWD" > '${record}.prompt.'"$(basename "$HOME")"'.cwd'`,
+    `  /usr/bin/env > '${record}.prompt.'"$(/usr/bin/basename "$HOME")"'.env'`,
+    `  printf '%s\\n' "$PWD" > '${record}.prompt.'"$(/usr/bin/basename "$HOME")"'.cwd'`,
     ...body[prompt],
     "fi",
   ];
@@ -84,13 +87,13 @@ const script = (input: {
     input.name === "claude" ? '"auth status --json"' : '"login status"';
   return [
     "#!/bin/sh",
-    `env > '${record}.'"$1"'.env'`,
+    `/usr/bin/env > '${record}.'"$1"'.env'`,
     `printf '%s\\n' "$*" >> '${record}.arguments'`,
     `if [ "$1" = "--version" ]; then printf '%s\\n' '${input.version}'; exit 0; fi`,
     ...(input.name === "codex" ? promptRender(input.prompt, record) : []),
     `if [ "$*" = ${statusArguments} ]; then`,
     input.state === "hang"
-      ? `  printf '%s\\n' "$$" > '${record}.pid'; sleep 30; exit 0`
+      ? `  printf '%s\\n' "$$" > '${record}.pid'; /bin/sleep 30; exit 0`
       : `  ${status}`,
     "fi",
     "exit 64",
@@ -151,6 +154,7 @@ export const vendorFakes = Effect.acquireRelease(
       home: join(root, "home"),
       records: join(root, "records"),
       root,
+      system: join(root, "system"),
     };
     await Promise.all(
       [fakes.bin, fakes.home, fakes.records].map((directory) =>

@@ -4460,7 +4460,10 @@ PATH` until a person installed one by hand. Shipping it in the release
   the shared contract through `systemdCredsStoreFor`, the Node's process
   manager and the built Linux helper, as an unprivileged user. It reports NOT
   RUN off Linux x64, as root, without `/usr/bin/cc` or `/usr/bin/git` (the
-  helper build needs both) and on a systemd older than 256. It has not run on
+  helper build needs both), on a systemd older than 256 and outside a cgroup
+  v2 subtree delegated to the user (an SSH login session, for example; run it
+  under `systemd-run --user --scope`), where the helper refuses every launch
+  with `cgroup_delegation_unavailable` ([D-019](#d-019)). It has not run on
   any host: CI's Linux runner has systemd 255, and the lab VM is arm64 and has
   no Node. The x64 limit is essential, not incidental: the process manager
   has a platform row, a vouched `systemd-creds` and Git, and a helper build

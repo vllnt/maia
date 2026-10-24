@@ -66,6 +66,8 @@ export type VendorCliInput = {
   readonly codexWorkerPromptArguments: readonly string[];
   /** The Node's own environment; the CLI gets `HOME`, `LANG`, `LC_ALL`, `PATH` and `USER` from it. */
   readonly environment: Readonly<Record<string, string | undefined>>;
+  /** Searched after the home ones; the default is where system package managers put the CLIs. */
+  readonly systemDirectories?: readonly string[];
   /** Per command; the default keeps a whole detect under the Node API deadline. */
   readonly timeout?: Duration.Input;
 };
@@ -112,20 +114,7 @@ const CODEX: Vendor = {
   statusOf: (result) => parseCodexStatus(result.exitCode, result.output),
 };
 
-/** Where the official installers and package managers put the CLIs. */
-const usualDirectories = (home: string | undefined): readonly string[] => [
-  ...(home === undefined
-    ? []
-    : [
-        join(home, ".local", "bin"),
-        join(home, ".npm-global", "bin"),
-        join(home, ".bun", "bin"),
-        join(home, ".claude", "local"),
-      ]),
-  "/opt/homebrew/bin",
-  "/usr/local/bin",
-  "/usr/bin",
-];
+const SYSTEM_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"];
 
 type Context = {
   readonly codexWorkerPromptArguments: readonly string[];
@@ -134,8 +123,22 @@ type Context = {
   readonly home?: string;
   readonly path: string;
   readonly spawner: ChildProcessSpawner["Service"];
+  readonly systemDirectories: readonly string[];
   readonly timeout: Duration.Input;
 };
+
+/** Where the official installers and package managers put the CLIs. */
+const usualDirectories = (context: Context): readonly string[] => [
+  ...(context.home === undefined
+    ? []
+    : [
+        join(context.home, ".local", "bin"),
+        join(context.home, ".npm-global", "bin"),
+        join(context.home, ".bun", "bin"),
+        join(context.home, ".claude", "local"),
+      ]),
+  ...context.systemDirectories,
+];
 
 const isExecutable = (context: Context, path: string) =>
   context.fileSystem.stat(path).pipe(
@@ -164,7 +167,7 @@ const onNodePath = (context: Context, command: string) => {
 };
 
 const inUsualPlace = (context: Context, command: string) =>
-  Effect.findFirst(usualDirectories(context.home), (directory) =>
+  Effect.findFirst(usualDirectories(context), (directory) =>
     isExecutable(context, join(directory, command)),
   ).pipe(Effect.map(Option.map((directory) => join(directory, command))));
 
@@ -456,6 +459,7 @@ export const makeVendorCliService = (
       ...(home === undefined || home === "" ? {} : { home }),
       path: input.environment.PATH ?? "",
       spawner: yield* ChildProcessSpawner,
+      systemDirectories: input.systemDirectories ?? SYSTEM_DIRECTORIES,
       timeout: input.timeout ?? DEFAULT_TIMEOUT,
     };
     const readers = yield* Semaphore.make(2);

@@ -53,6 +53,7 @@ const detector = (
   makeVendorCliService({
     codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
     environment: nodeEnvironment(fakes, options.path),
+    systemDirectories: [fakes.system],
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
   }).pipe(Effect.provide(platform));
 
@@ -168,6 +169,25 @@ describe("installed vendor CLI detection", () => {
         version: "0.160.0",
       });
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "finds a CLI in a system directory that the Node's PATH misses",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        const path = yield* writeFake(fakes, "claude", {
+          directory: fakes.system,
+          state: "signed-in",
+        });
+        const cli = yield* detector(fakes, { path: "/nonexistent-maia-bin" });
+        expect((yield* cli.detect("claude-code")).binary).toEqual({
+          found: true,
+          onNodePath: false,
+          path,
+          version: "2.1.287",
+        });
+      }).pipe(Effect.scoped),
   );
 
   it.live("bounds a hanging status command and ends its process", () =>
@@ -337,6 +357,7 @@ describe("installed vendor CLI detection", () => {
           ),
         );
         expect(removed).toBe(true);
+        yield* writeFake(fakes, "claude", { state: "signed-in" });
         expect(
           (yield* (yield* detector(fakes)).detect("claude-code")).workerPrompt,
         ).toBeUndefined();

@@ -1,8 +1,9 @@
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
 import { access, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -39,10 +40,36 @@ const BUILD_TIMEOUT_MILLISECONDS = 120_000;
 /** The compiler and Git at the paths the helper build calls. */
 const BUILD_TOOLS = ["/usr/bin/cc", "/usr/bin/git"] as const;
 
+/** The controllers the helper enables in its parent cgroup for each tree. */
+const TREE_CONTROLLERS = ["cpu", "memory", "pids"] as const;
+
 const runs = (tool: string): boolean => {
   try {
     execFileSync(tool, ["--version"], { env: {}, stdio: "ignore" });
     return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether the helper this process starts can give a tree its own cgroup: the
+ * parent of this process's cgroup v2 cgroup belongs to this user and offers
+ * the tree's controllers, as in the Node's systemd user unit. Elsewhere, such
+ * as an SSH login session, the helper refuses every launch by design.
+ */
+const inDelegatedCgroup = (): boolean => {
+  try {
+    const lines = readFileSync("/proc/self/cgroup", "utf8").trimEnd();
+    if (!lines.startsWith("0::/") || lines.includes("\n")) return false;
+    const parent = dirname(join("/sys/fs/cgroup", lines.slice(3)));
+    const controllers = readFileSync(join(parent, "cgroup.controllers"), "utf8")
+      .trim()
+      .split(" ");
+    return (
+      statSync(parent).uid === process.getuid?.() &&
+      TREE_CONTROLLERS.every((controller) => controllers.includes(controller))
+    );
   } catch {
     return false;
   }
@@ -63,12 +90,14 @@ const notRunReason = (): string | undefined => {
     const major = parseSystemdMajor(
       execFileSync(TOOL, ["--version"], { encoding: "utf8", env: {} }),
     );
-    return major !== undefined && major >= 256
-      ? undefined
-      : `systemd-creds reports major version ${String(major)}, below 256`;
+    if (major === undefined || major < 256)
+      return `systemd-creds reports major version ${String(major)}, below 256`;
   } catch {
     return `${TOOL} did not run`;
   }
+  return inDelegatedCgroup()
+    ? undefined
+    : "the tests run outside a cgroup v2 subtree delegated to this user, and the process host needs one; run them under 'systemd-run --user --scope'";
 };
 
 const reason = notRunReason();
@@ -142,7 +171,7 @@ const open = (
   );
 
 describe("systemd-creds tests on a Linux host", () => {
-  it("run where systemd-creds 256 or later, a compiler and Git run for a non-root user on x64", (context) => {
+  it("run where systemd-creds 256 or later, a compiler and Git run for a non-root user on x64 in a delegated cgroup", (context) => {
     if (reason !== undefined) context.skip(`NOT RUN: ${reason}`);
     expect(reason).toBeUndefined();
   });

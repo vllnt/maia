@@ -119,8 +119,9 @@ export const openSetup = (
         codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
         environment: {
           ["HOME"]: fakes.home,
-          ["PATH"]: `${fakes.bin}:/usr/bin:/bin`,
+          ["PATH"]: fakes.bin,
         },
+        systemDirectories: [fakes.system],
       }).pipe(Effect.provide(platform)),
     };
     return services;
