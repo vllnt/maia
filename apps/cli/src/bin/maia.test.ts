@@ -146,6 +146,9 @@ const AGENTS_ENTRY_DELTA = 16;
 // S30: the routine scope (client, commands, index, input, output format and
 // index, tree and its index), each a module and its declaration.
 const ROUTINE_ENTRY_DELTA = 16;
+// #71: bootstrap/exit, which ends the process after its output drains: a
+// module and its declaration.
+const EXIT_ENTRY_DELTA = 2;
 // Re-measured after the footprint cleanup (D-154): the package packs to
 // 458,205 bytes and unpacks to 1,435,159 (463 entries).
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 458_205;
@@ -383,7 +386,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       REFERENCE_ENTRY_DELTA +
       TEAM_WORKSPACE_ENTRY_DELTA +
       AGENTS_ENTRY_DELTA +
-      ROUTINE_ENTRY_DELTA -
+      ROUTINE_ENTRY_DELTA +
+      EXIT_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });

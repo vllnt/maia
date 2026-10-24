@@ -29,6 +29,7 @@ type ExitingProcess = {
 const OUTPUT_DEADLINE = 5000;
 
 /**
+ * Twin of `watch` in apps/cli/src/bootstrap/exit.ts: keep the two in step.
  * Watches a stream from the start and returns its drain. An empty write
  * completes after every earlier write; a stream that fails or closes takes no
  * more output. A reader that closes fails its stream with EPIPE, and the error

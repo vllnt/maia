@@ -1,8 +1,7 @@
 import process from "node:process";
 
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
+import { constVoid } from "effect/Function";
 import * as Runtime from "effect/Runtime";
 
 import type { CliIo } from "../command-line/index.js";
@@ -11,6 +10,8 @@ import {
   promptLine,
   terminalIsInteractive,
 } from "../command-line/input/index.js";
+
+import { exitAfterOutput } from "./exit.js";
 
 /**
  * Node's Stdio service loads with the first read: on the startup path it
@@ -34,38 +35,13 @@ export const processIo = (): CliIo => ({
   },
 });
 
-const EXIT_INTERRUPTED = 130;
-
 /**
- * Runs the process program on the one runtime and leaves its exit code for
- * Node to exit with once output drains. Ctrl-C keeps Node's default
- * termination, as before. An interrupted program exits 130 without output,
- * as a shell reports an interrupted command; an unexpected failure prints
- * its cause and exits 1.
+ * Runs the process program on the one runtime, which keeps Node alive until
+ * exitAfterOutput ends the process. Ctrl-C keeps Node's default termination,
+ * as before.
  */
-const runMain = Runtime.makeRunMain(({ fiber, teardown }) => {
-  fiber.addObserver((exit) => {
-    teardown(exit, (code) => {
-      process.exitCode = code;
-    });
-  });
-});
+const runMain = Runtime.makeRunMain(constVoid);
 
 export const runProcessMain = (program: Effect.Effect<number>): void => {
-  runMain(program, {
-    disableErrorReporting: true,
-    teardown: (exit, onExit) => {
-      if (Exit.isSuccess(exit) && typeof exit.value === "number") {
-        onExit(exit.value);
-        return;
-      }
-      if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
-        onExit(EXIT_INTERRUPTED);
-        return;
-      }
-      if (Exit.isFailure(exit))
-        process.stderr.write(`${Cause.pretty(exit.cause)}\n`);
-      onExit(1);
-    },
-  });
+  runMain(exitAfterOutput(program, process), { disableErrorReporting: true });
 };
