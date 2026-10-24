@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import type * as Sdk from "@maiaos/sdk";
 import { MaiaClientError, type NodeChange } from "@maiaos/sdk";
 import {
   Clock,
@@ -123,6 +124,40 @@ void test("a remote bridge that is opening or unreachable keeps its reason, boun
     toCockpitError("session.list", bridge("transport_failed", refused)).detail,
     undefined,
   );
+});
+
+/**
+ * A second instance of the SDK's error module, as a bundled CLI holds it. The
+ * leaf module is deliberate: a query on the package entry would load a new
+ * entry that reuses the cached leaf, so its class would be the same one.
+ */
+const secondCopy = (await import(
+  new URL(
+    "request/client-error.js?second-copy",
+    import.meta.resolve("@maiaos/sdk"),
+  ).href
+)) as Pick<typeof Sdk, "MaiaClientError">;
+
+void test("an error from another copy of the SDK keeps its reason", () => {
+  assert.notEqual(secondCopy.MaiaClientError, MaiaClientError);
+  const unreachable = toCockpitError(
+    "session.list",
+    new secondCopy.MaiaClientError("transport_failure", "The request failed.", {
+      cause: { detail: "ssh: timed out", reason: "node_unreachable" },
+    }),
+  );
+  assert.deepEqual(
+    [unreachable.reason, unreachable.code, unreachable.detail],
+    ["offline", "node_unreachable", "ssh: timed out"],
+  );
+  const refusal = new secondCopy.MaiaClientError("remote_error", "Refused.", {
+    remoteError: {
+      code: "authorization_failed",
+      message: "No.",
+      retryable: false,
+    },
+  });
+  assert.equal(toCockpitError("session.stop", refusal, true).reason, "denied");
 });
 
 const deadlineNanos = BigInt(REQUEST_DEADLINE_MILLISECONDS) * 1_000_000n;

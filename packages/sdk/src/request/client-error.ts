@@ -12,6 +12,9 @@ export type MaiaClientErrorCode =
   | "transport_failure"
   | LocalNodeOperationErrorCode;
 
+/** Registered, so every copy of the SDK in one process shares it. */
+const brand = Symbol.for("@maiaos/sdk/MaiaClientError");
+
 export class MaiaClientError extends Error {
   public readonly code: MaiaClientErrorCode;
   public readonly remoteError?: ProtocolError;
@@ -25,5 +28,21 @@ export class MaiaClientError extends Error {
     this.name = "MaiaClientError";
     this.code = code;
     this.remoteError = options?.remoteError;
+    Object.defineProperty(this, brand, { value: true });
+  }
+
+  /**
+   * Keeps the prototype check and also recognizes an error from another copy
+   * of the SDK, as a bundled CLI hands to an installed package. A subclass
+   * keeps the plain prototype check.
+   */
+  public static override [Symbol.hasInstance](value: unknown): boolean {
+    return (
+      super[Symbol.hasInstance](value) ||
+      (this === MaiaClientError &&
+        typeof value === "object" &&
+        value !== null &&
+        brand in value)
+    );
   }
 }

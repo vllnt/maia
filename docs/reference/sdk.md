@@ -58,6 +58,11 @@ before it returns the client.
   (`transport_failure`, `cancelled`, `outcome_unknown`, `remote_error`, ...)
   and, for Node rejections, the protocol error. Reconcile an unknown outcome
   with `getReceipt` and the same command ID; never retry with a new one.
+  `instanceof MaiaClientError` also recognizes an error from another copy of
+  the SDK in the same process, such as the one a bundled CLI carries, through
+  a process-wide `Symbol.for("@maiaos/sdk/MaiaClientError")` brand. That key
+  is the contract between copies: renaming it breaks recognition between SDK
+  versions.
 - **Errors as one value.** `classifyClientError` turns any failure into a
   `MaiaError` (`_tag: "MaiaError"`); `mutation: true` marks a request that may
   have changed Node state. Its `kind` is `cancelled`, `conflict`, `declined`
