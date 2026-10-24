@@ -21,4 +21,6 @@ export {
   makeKeymapStore,
   parseChord,
   rebind,
+  TERMINAL_COMMANDS,
+  terminalKeymap,
 } from "./registry.js";

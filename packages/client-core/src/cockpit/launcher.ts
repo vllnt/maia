@@ -1,6 +1,10 @@
 import type { Session } from "@maiaos/sdk";
 
-import { type CommandId, COMMANDS } from "../commands/index.js";
+import {
+  type CommandDefinition,
+  type CommandId,
+  COMMANDS,
+} from "../commands/index.js";
 
 import type { SessionRuntime } from "./attention.js";
 import { sessionStatusLabel } from "./overview.js";
@@ -59,18 +63,21 @@ export type CommandAvailability = (commandId: CommandId) => boolean;
 
 const commandResults = (
   available: CommandAvailability,
+  commands: readonly CommandDefinition[],
 ): readonly LauncherResult[] =>
-  COMMANDS.filter(
-    (command) => command.unavailable === undefined && available(command.id),
-  ).map((command) => ({
-    commandId: command.id,
-    detail: "Command",
-    kind: "command",
-    title: command.title,
-    ...(command.unavailable === undefined
-      ? {}
-      : { unavailable: command.unavailable }),
-  }));
+  commands
+    .filter(
+      (command) => command.unavailable === undefined && available(command.id),
+    )
+    .map((command) => ({
+      commandId: command.id,
+      detail: "Command",
+      kind: "command",
+      title: command.title,
+      ...(command.unavailable === undefined
+        ? {}
+        : { unavailable: command.unavailable }),
+    }));
 
 const portfolioResults = (index: PortfolioIndex): readonly LauncherResult[] => [
   ...[...index.workspaces.values()].map((workspace): LauncherResult => ({
@@ -158,6 +165,7 @@ const score = (result: LauncherResult, query: string): number => {
 
 const candidates = (search: {
   readonly available: CommandAvailability;
+  readonly commands: readonly CommandDefinition[];
   readonly commandsOnly: boolean;
   readonly index: PortfolioIndex;
   readonly query: string;
@@ -165,9 +173,9 @@ const candidates = (search: {
   readonly scope: CockpitScope;
 }): readonly LauncherResult[] =>
   search.commandsOnly
-    ? commandResults(search.available)
+    ? commandResults(search.available, search.commands)
     : [
-        ...commandResults(search.available),
+        ...commandResults(search.available, search.commands),
         ...portfolioResults(search.index),
         ...(search.query === ""
           ? []
@@ -183,27 +191,36 @@ const byRank = (left: Ranked, right: Ranked): number =>
     KIND_ORDER.indexOf(right.result.kind) ||
   left.result.title.localeCompare(right.result.title);
 
+type LauncherSearch = {
+  readonly available?: CommandAvailability;
+  readonly commands?: readonly CommandDefinition[];
+  readonly input: string;
+  /** Live runtimes, so a finished turn reads Idle as in the lists. */
+  readonly runtimes?: ReadonlyMap<string, SessionRuntime>;
+};
+
 /**
  * Ranked choices for a query. Commands that cannot run here, or not on this
  * Node, stay hidden. A leading `>` searches commands alone, and a
  * Session search stays inside the current scope. Searching reads the
- * client's copy of the index and sends nothing to the Node.
+ * client's copy of the index and sends nothing to the Node. `commands` are
+ * the ones this client offers, Desktop's `COMMANDS` by default.
  */
 export const searchLauncher = (
   index: PortfolioIndex,
   scope: CockpitScope,
-  search: {
-    readonly available?: CommandAvailability;
-    readonly input: string;
-    /** Live runtimes, so a finished turn reads Idle as in the lists. */
-    readonly runtimes?: ReadonlyMap<string, SessionRuntime>;
-  },
+  {
+    available = () => true,
+    commands = COMMANDS,
+    input,
+    runtimes = new Map(),
+  }: LauncherSearch,
 ): readonly LauncherResult[] => {
-  const { available = () => true, input, runtimes = new Map() } = search;
   const commandsOnly = input.startsWith(">");
   const query = (commandsOnly ? input.slice(1) : input).trim().toLowerCase();
   return candidates({
     available,
+    commands,
     commandsOnly,
     index,
     query,

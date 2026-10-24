@@ -10,6 +10,8 @@ export type CommandContext = "editor" | "global" | "list" | "overlay";
 
 /** Stable command IDs; persisted keymaps and tests address commands by them. */
 export type CommandId =
+  | "app.quit"
+  | "attention.filter"
   | "attention.next"
   | "attention.open"
   | "attention.previous"
@@ -29,6 +31,8 @@ export type CommandId =
   | "session.bulkCreate"
   | "session.new"
   | "session.stop"
+  | "tree.fold"
+  | "tree.unfold"
   | "turn.interrupt"
   | "turn.wait"
   | "view.attention"
@@ -46,14 +50,20 @@ export type CommandDefinition = {
   /** The Node operation the command needs; absent for pure navigation. */
   readonly operation?: string;
   readonly section: CommandSection;
+  /** The terminal dashboard's chords; absent where it binds none. */
+  readonly terminalChords?: readonly string[];
   readonly title: string;
   /** Why the command cannot run on today's Node, when it cannot. */
   readonly unavailable?: string;
 };
 
-/** A normalized key press. `mod` is Command on macOS and Control elsewhere. */
+/**
+ * A normalized key press. `mod` is Command on macOS and Control elsewhere;
+ * `ctrl` is a terminal's Control key, which Desktop never sets.
+ */
 export type KeyChord = {
   readonly alt: boolean;
+  readonly ctrl?: boolean;
   readonly key: string;
   readonly mod: boolean;
   readonly shift: boolean;
@@ -78,6 +88,8 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["mod+k"],
     id: "launcher.open",
     section: "Navigate",
+    // mod+k is super+k, Cmd+K on macOS, where the terminal forwards it (Kitty).
+    terminalChords: [":", "ctrl+k", "mod+k"],
     title: "Search",
   },
   {
@@ -85,6 +97,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["?"],
     id: "help.toggle",
     section: "Navigate",
+    terminalChords: ["?"],
     title: "Keyboard shortcuts",
   },
   {
@@ -92,6 +105,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["escape"],
     id: "overlay.close",
     section: "Navigate",
+    terminalChords: ["escape"],
     title: "Close",
   },
   {
@@ -99,6 +113,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["escape"],
     id: "detail.close",
     section: "Navigate",
+    terminalChords: ["escape"],
     title: "Back to the list",
   },
   {
@@ -106,6 +121,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["j", "arrowdown"],
     id: "attention.next",
     section: "Navigate",
+    terminalChords: ["j", "arrowdown"],
     title: "Next item",
   },
   {
@@ -113,6 +129,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["k", "arrowup"],
     id: "attention.previous",
     section: "Navigate",
+    terminalChords: ["k", "arrowup"],
     title: "Previous item",
   },
   {
@@ -120,6 +137,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["enter", "o"],
     id: "attention.open",
     section: "Navigate",
+    terminalChords: ["enter"],
     title: "Open",
   },
   {
@@ -162,6 +180,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["/"],
     id: "list.filter",
     section: "Navigate",
+    terminalChords: ["/"],
     title: "Search Sessions",
   },
   {
@@ -183,6 +202,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["]"],
     id: "page.next",
     section: "Navigate",
+    terminalChords: ["]"],
     title: "Next page",
   },
   {
@@ -190,6 +210,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["["],
     id: "page.previous",
     section: "Navigate",
+    terminalChords: ["["],
     title: "Previous page",
   },
   {
@@ -264,7 +285,48 @@ export const COMMANDS: readonly CommandDefinition[] = [
   },
 ];
 
-const MODIFIERS = new Set(["alt", "mod", "shift"]);
+/**
+ * Commands the terminal dashboard binds and Desktop does not. Desktop reads
+ * `COMMANDS` alone, so none of these reach its keymap, help or launcher.
+ */
+export const TERMINAL_COMMANDS: readonly CommandDefinition[] = [
+  {
+    context: "list",
+    defaultChords: [],
+    id: "tree.fold",
+    section: "Navigate",
+    terminalChords: ["h", "arrowleft"],
+    title: "Fold",
+  },
+  {
+    context: "list",
+    defaultChords: [],
+    id: "tree.unfold",
+    section: "Navigate",
+    terminalChords: ["l", "arrowright"],
+    title: "Unfold",
+  },
+  {
+    context: "list",
+    defaultChords: [],
+    id: "attention.filter",
+    section: "Navigate",
+    terminalChords: ["!"],
+    title: "Show only what needs attention",
+  },
+  {
+    context: "list",
+    defaultChords: [],
+    id: "app.quit",
+    section: "Navigate",
+    terminalChords: ["q"],
+    title: "Quit",
+  },
+];
+
+const ALL_COMMANDS = [...COMMANDS, ...TERMINAL_COMMANDS];
+
+const MODIFIERS = new Set(["alt", "ctrl", "mod", "shift"]);
 const NAMED_KEYS = new Set([
   "arrowdown",
   "arrowleft",
@@ -301,16 +363,18 @@ export const parseChord = (text: string): KeyChord | undefined => {
   const shift = modifiers.includes("shift");
   return {
     alt: modifiers.includes("alt"),
+    ...(modifiers.includes("ctrl") ? { ctrl: true } : {}),
     key,
     mod: modifiers.includes("mod"),
     shift: shift && (isLetter(key) || NAMED_KEYS.has(key)),
   };
 };
 
-/** The canonical text of a chord: `mod+alt+shift+key`. */
+/** The canonical text of a chord: `mod+ctrl+alt+shift+key`. */
 export const formatChord = (chord: KeyChord): string =>
   [
     ...(chord.mod ? ["mod"] : []),
+    ...(chord.ctrl === true ? ["ctrl"] : []),
     ...(chord.alt ? ["alt"] : []),
     ...(chord.shift ? ["shift"] : []),
     chord.key,
@@ -335,13 +399,25 @@ export const chordFromKey = (event: {
 export const defaultKeymap = (): Keymap =>
   new Map(COMMANDS.map((command) => [command.id, command.defaultChords]));
 
+/** The terminal dashboard's keymap: each command it gives chords. */
+export const terminalKeymap = (): Keymap =>
+  new Map(
+    ALL_COMMANDS.flatMap((command) =>
+      command.terminalChords === undefined
+        ? []
+        : [[command.id, command.terminalChords] as const],
+    ),
+  );
+
 const chordsOf = (keymap: Keymap, id: CommandId): readonly string[] =>
   keymap.get(id) ?? [];
 
 const overlaps = (left: CommandContext, right: CommandContext): boolean =>
   left === right || left === "global" || right === "global";
 
-const commandById = new Map(COMMANDS.map((command) => [command.id, command]));
+const commandById = new Map(
+  ALL_COMMANDS.map((command) => [command.id, command]),
+);
 
 export const commandDefinition = (id: CommandId): CommandDefinition => {
   const command = commandById.get(id);
@@ -349,71 +425,105 @@ export const commandDefinition = (id: CommandId): CommandDefinition => {
   return command;
 };
 
+/** The canonical text of a chord, or nothing when it does not parse. */
+const canonical = (text: string): readonly string[] => {
+  const chord = parseChord(text);
+  return chord === undefined ? [] : [formatChord(chord)];
+};
+
+const reservedSet = (reserved: ReadonlySet<string>): ReadonlySet<string> =>
+  new Set([...reserved].flatMap(canonical));
+
 /** Every parsed binding as `[chord, command]`, in registry order. */
 const bindings = (keymap: Keymap): readonly (readonly [string, CommandId])[] =>
-  COMMANDS.flatMap((command) =>
-    chordsOf(keymap, command.id).flatMap((text) => {
-      const chord = parseChord(text);
-      return chord === undefined
-        ? []
-        : [[formatChord(chord), command.id] as const];
-    }),
+  ALL_COMMANDS.flatMap((command) =>
+    chordsOf(keymap, command.id).flatMap((text) =>
+      canonical(text).map((chord) => [chord, command.id] as const),
+    ),
   );
 
-/** Pairs of commands that one chord would trigger in the same surface. */
-export const detectConflicts = (keymap: Keymap): readonly KeymapConflict[] => {
+/**
+ * Pairs of commands that one chord would trigger in the same surface, and
+ * every binding on a reserved chord, such as a terminal multiplexer's prefix.
+ */
+export const detectConflicts = (
+  keymap: Keymap,
+  reserved: ReadonlySet<string> = new Set(),
+): readonly KeymapConflict[] => {
+  const held = reservedSet(reserved);
   const byChord = bindings(keymap).reduce<ReadonlyMap<string, CommandId[]>>(
     (groups, [chord, id]) =>
       new Map(groups).set(chord, [...(groups.get(chord) ?? []), id]),
     new Map(),
   );
   return [...byChord].flatMap(([chord, ids]) => {
-    const clashing = ids.filter((id, index) =>
-      ids.some(
-        (other, otherIndex) =>
-          otherIndex !== index &&
-          overlaps(
-            commandDefinition(id).context,
-            commandDefinition(other).context,
+    const clashing = held.has(chord)
+      ? ids
+      : ids.filter((id, index) =>
+          ids.some(
+            (other, otherIndex) =>
+              otherIndex !== index &&
+              overlaps(
+                commandDefinition(id).context,
+                commandDefinition(other).context,
+              ),
           ),
-      ),
-    );
+        );
     return clashing.length > 0 ? [{ chord, commands: clashing }] : [];
   });
 };
 
 const invalidChords = (keymap: Keymap): readonly string[] =>
-  COMMANDS.flatMap((command) =>
+  ALL_COMMANDS.flatMap((command) =>
     chordsOf(keymap, command.id).filter(
       (text) => parseChord(text) === undefined,
     ),
   );
 
-/** Returns the new keymap, or why the Node client refuses the binding. */
-export const rebind = (
-  keymap: Keymap,
+type KeymapProblems = Pick<KeymapError, "conflicts" | "invalid">;
+
+/** Unknown keys first, then reserved chords, then the commands they clash with. */
+const refusal = (
   id: CommandId,
-  chords: readonly string[],
-): Effect.Effect<Keymap, KeymapError> => {
-  const next = new Map(keymap).set(id, [...chords]);
-  const invalid = invalidChords(next);
-  const conflicts = detectConflicts(next);
-  return invalid.length === 0 && conflicts.length === 0
-    ? Effect.succeed(next)
-    : Effect.fail(
-        new KeymapError({
-          conflicts,
-          invalid,
-          message:
-            invalid.length > 0
-              ? `Unrecognized shortcut ${invalid.join(", ")}.`
-              : `Shortcut already used by ${conflicts
-                  .flatMap((conflict) => conflict.commands)
-                  .filter((other) => other !== id)
-                  .join(", ")}.`,
-        }),
-      );
+  { conflicts, invalid }: KeymapProblems,
+  held: ReadonlySet<string>,
+): string => {
+  if (invalid.length > 0) return `Unrecognized shortcut ${invalid.join(", ")}.`;
+  const taken = conflicts
+    .map((conflict) => conflict.chord)
+    .filter((chord) => held.has(chord));
+  if (taken.length > 0) return `Reserved shortcut ${taken.join(", ")}.`;
+  return `Shortcut already used by ${conflicts
+    .flatMap((conflict) => conflict.commands)
+    .filter((other) => other !== id)
+    .join(", ")}.`;
 };
+
+const rebindWithin =
+  (reserved: ReadonlySet<string>) =>
+  (
+    keymap: Keymap,
+    id: CommandId,
+    chords: readonly string[],
+  ): Effect.Effect<Keymap, KeymapError> => {
+    const next = new Map(keymap).set(id, [...chords]);
+    const held = reservedSet(reserved);
+    const problems = {
+      conflicts: detectConflicts(next, held),
+      invalid: invalidChords(next),
+    };
+    return problems.invalid.length === 0 && problems.conflicts.length === 0
+      ? Effect.succeed(next)
+      : Effect.fail(
+          new KeymapError({
+            ...problems,
+            message: refusal(id, problems, held),
+          }),
+        );
+  };
+
+/** Returns the new keymap, or why the Node client refuses the binding. */
+export const rebind = rebindWithin(new Set());
 
 /** A lookup from chord and surface to the one command it runs. */
 export type CompiledKeymap = {
@@ -450,15 +560,19 @@ export type KeymapStore = {
     id: CommandId,
     chords: readonly string[],
   ) => Effect.Effect<CompiledKeymap, KeymapError>;
+  /** Back to the keymap the store started with. */
   readonly reset: Effect.Effect<CompiledKeymap>;
 };
 
+/** The store refuses `reserved` chords at start and on every rebinding. */
 export const makeKeymapStore = (
   initial: Keymap = defaultKeymap(),
+  reserved: ReadonlySet<string> = new Set(),
 ): Effect.Effect<KeymapStore, KeymapError> =>
   Effect.gen(function* () {
     const invalid = invalidChords(initial);
-    const conflicts = detectConflicts(initial);
+    const conflicts = detectConflicts(initial, reserved);
+    const rebindHere = rebindWithin(reserved);
     if (invalid.length > 0 || conflicts.length > 0)
       return yield* new KeymapError({
         conflicts,
@@ -471,11 +585,11 @@ export const makeKeymapStore = (
       current: SubscriptionRef.get(ref),
       rebind: (id, chords) =>
         SubscriptionRef.get(ref).pipe(
-          Effect.flatMap((compiled) => rebind(compiled.chords, id, chords)),
+          Effect.flatMap((compiled) => rebindHere(compiled.chords, id, chords)),
           Effect.map(compileKeymap),
           Effect.tap((compiled) => SubscriptionRef.set(ref, compiled)),
         ),
-      reset: Effect.sync(() => compileKeymap(defaultKeymap())).pipe(
+      reset: Effect.sync(() => compileKeymap(initial)).pipe(
         Effect.tap((compiled) => SubscriptionRef.set(ref, compiled)),
       ),
     };

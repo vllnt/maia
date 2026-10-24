@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { Effect } from "effect";
 
+import { TERMINAL_COMMANDS } from "../commands/index.js";
 import { makeFakeNode } from "../testing/fake-node.js";
 
 import { searchLauncher } from "./launcher.js";
@@ -129,5 +130,27 @@ void test("a Session reads the status the lists show: attention first, then a fi
         sessionStatusLabel({ state: "waiting-approval" }),
         "Needs approval",
       );
+    }),
+  ));
+
+void test("searches the commands a client passes, Desktop's by default", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode({
+        projectsPerWorkspace: 1,
+        sessionsPerProject: 1,
+        workspaces: 1,
+      });
+      const index = yield* loadPortfolioIndex(node.client, "local");
+      const commandIds = (input: string, terminal: boolean) =>
+        searchLauncher(
+          index,
+          { kind: "all" },
+          terminal ? { commands: TERMINAL_COMMANDS, input } : { input },
+        ).map((result) => result.kind === "command" && result.commandId);
+      assert.deepEqual(commandIds(">quit", false), []);
+      assert.deepEqual(commandIds(">quit", true), ["app.quit"]);
+      assert.ok(commandIds(">session", false).includes("session.new"));
+      assert.deepEqual(commandIds(">session", true), []);
     }),
   ));

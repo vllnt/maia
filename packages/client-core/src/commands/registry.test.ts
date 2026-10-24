@@ -5,6 +5,7 @@ import { Effect, Fiber, Option, Stream } from "effect";
 
 import {
   chordFromKey,
+  commandDefinition,
   COMMANDS,
   type CompiledKeymap,
   compileKeymap,
@@ -15,6 +16,8 @@ import {
   makeKeymapStore,
   parseChord,
   rebind,
+  TERMINAL_COMMANDS,
+  terminalKeymap,
 } from "./registry.js";
 
 const press = (
@@ -149,4 +152,94 @@ void test("the store publishes accepted rebindings and keeps rejected ones out",
         assert.equal(invalid.conflicts.length, 1);
       }),
     ),
+  ));
+
+void test("ctrl joins the chord grammar after mod and Desktop chords never carry it", () => {
+  assert.deepEqual(parseChord("Shift+Ctrl+K"), {
+    alt: false,
+    ctrl: true,
+    key: "k",
+    mod: false,
+    shift: true,
+  });
+  assert.equal(
+    formatChord(parseChord("shift+alt+ctrl+mod+x") ?? press("z")),
+    "mod+ctrl+alt+shift+x",
+  );
+  assert.equal(formatChord(parseChord("ctrl+k") ?? press("z")), "ctrl+k");
+  assert.deepEqual(parseChord("mod+k"), press("k", { mod: true }));
+});
+
+void test("the terminal keymap binds its own commands and leaves Desktop's alone", () => {
+  const terminal = terminalKeymap();
+  const ids = [...COMMANDS, ...TERMINAL_COMMANDS].map((command) => command.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(detectConflicts(terminal), []);
+  assert.deepEqual(terminal.get("launcher.open"), [":", "ctrl+k", "mod+k"]);
+  assert.deepEqual(terminal.get("tree.fold"), ["h", "arrowleft"]);
+  assert.equal(terminal.has("session.stop"), false);
+  assert.equal(commandDefinition("app.quit").title, "Quit");
+  const compiled = compileKeymap(terminal);
+  assert.equal(
+    resolveIn(compiled, parseChord("ctrl+k") ?? press("z"), "editor"),
+    "launcher.open",
+  );
+  assert.equal(resolveIn(compiled, press(":"), "overlay"), "launcher.open");
+  assert.equal(resolveIn(compiled, press("q"), "list"), "app.quit");
+  assert.equal(resolveIn(compiled, press("o"), "list"), undefined);
+  // Desktop's keymap holds no terminal command and keeps its own chords.
+  const desktop = defaultKeymap();
+  assert.deepEqual(
+    TERMINAL_COMMANDS.filter((command) => desktop.has(command.id)),
+    [],
+  );
+  assert.deepEqual(desktop.get("launcher.open"), ["mod+k"]);
+  assert.equal(
+    resolveIn(compileKeymap(desktop), press("q"), "list"),
+    undefined,
+  );
+  assert.deepEqual(detectConflicts(desktop, new Set()), []);
+});
+
+void test("a reserved chord is refused at start and on rebinding", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const start = yield* Effect.flip(
+        makeKeymapStore(terminalKeymap(), new Set(["Ctrl+K"])),
+      );
+      assert.deepEqual(start.conflicts, [
+        { chord: "ctrl+k", commands: ["launcher.open"] },
+      ]);
+      const store = yield* makeKeymapStore(
+        terminalKeymap(),
+        new Set(["ctrl+s"]),
+      );
+      const refused = yield* Effect.flip(
+        store.rebind("app.quit", ["q", "ctrl+s"]),
+      );
+      assert.deepEqual(refused.conflicts, [
+        { chord: "ctrl+s", commands: ["app.quit"] },
+      ]);
+      assert.equal(refused.message, "Reserved shortcut ctrl+s.");
+      assert.deepEqual((yield* store.current).chords.get("app.quit"), ["q"]);
+      // Without the reservation, `rebind` takes the same binding.
+      const free = yield* rebind(terminalKeymap(), "app.quit", ["q", "ctrl+s"]);
+      assert.deepEqual(free.get("app.quit"), ["q", "ctrl+s"]);
+    }),
+  ));
+
+void test("reset restores the store's own keymap and never a reserved chord", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      // Desktop binds `x`; the terminal keymap does not.
+      const reserved = new Set(["x"]);
+      const store = yield* makeKeymapStore(terminalKeymap(), reserved);
+      yield* store.rebind("app.quit", ["q", "ctrl+q"]);
+      const reset = yield* store.reset;
+      assert.deepEqual([...reset.chords], [...terminalKeymap()]);
+      assert.deepEqual(
+        [...(yield* store.current).chords],
+        [...terminalKeymap()],
+      );
+    }),
   ));
