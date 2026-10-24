@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
 import { createLocalNodeClient, MaiaClientError } from "@maiaos/sdk";
 import { openNodeBridge } from "@maiaos/sdk/node/effect";
-import { Effect, Exit, Scope, Stream } from "effect";
+import { Effect, Exit, type PlatformError, Scope, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 
@@ -40,6 +40,12 @@ const spawnBridge = (profile: string) =>
   Effect.flatMap(ChildProcessSpawner, (spawner) =>
     spawner.spawn(builtNodeCommand(root, ["bridge", "--profile", profile])),
   );
+
+/** A write that meets a reader that has already closed its end. */
+const isClosedPipe = (error: PlatformError.PlatformError): boolean => {
+  const { cause } = error.reason;
+  return cause instanceof Error && "code" in cause && cause.code === "EPIPE";
+};
 
 const call = <TValue>(run: (signal: AbortSignal) => Promise<TValue>) =>
   Effect.tryPromise({ catch: (error) => error, try: run });
@@ -165,8 +171,11 @@ describe("SSH stdio bridge against a real Node", () => {
     () =>
       Effect.gen(function* () {
         const handle = yield* spawnBridge(BRIDGE_TEST_PROFILE);
+        // The bridge exits once the frame passes its limit, so the rest of the
+        // frame can meet a closed pipe.
         yield* Stream.make(new Uint8Array(1_200_000).fill(120)).pipe(
           Stream.run(handle.stdin),
+          Effect.catchIf(isClosedPipe, () => Effect.void),
         );
         const [output, diagnostics, code] = yield* Effect.all(
           [
