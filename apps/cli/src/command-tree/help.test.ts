@@ -111,7 +111,7 @@ void test("describes the whole tree once with the stable contract", () => {
   assert.equal(tree.contract, CLI_CONTRACT);
   assert.deepEqual(
     tree.contract.exitCodes.map(([code]) => code),
-    [0, 64, 66, 69, 70, 74, 75, 76, 77],
+    [0, 64, 66, 69, 70, 74, 75, 76, 77, 130],
   );
   const run = tree.commands.find((command) => command.name === "run");
   const ledger = run?.children?.find((child) => child.name === "ledger");

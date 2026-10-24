@@ -1166,6 +1166,34 @@ inside a Session they fail with `role_denied`.
 … run dispatch settle-terminal <dispatch-id> --run <run-id> --expected-run-revision <revision> --expected-dispatch-revision <revision> --coordinator-epoch 1 [--command-id <id>]
 ```
 
+#### Dashboard
+
+**Source candidate**, the renderer foundation of
+[D-161](../decisions.md#d-161) (D1a0). The command draws one static frame;
+the Tree it will show arrives in a later version.
+
+```text
+… dashboard [--plain]
+```
+
+- `dashboard` needs a terminal on standard input and output, else it exits 64
+  and names `--plain`. It draws on the alternate screen a status line naming
+  the CLI profile and one line saying the Tree arrives in a later version; a
+  terminal below 80x24 gets one line stating that size instead. `q` and
+  Ctrl-C quit with exit 0. It makes no Node request.
+- `--plain` prints the same two lines once, reads no input and exits 0 with or
+  without a terminal. With `--json` it prints `{command, profile}`.
+- Under `MAIA_SESSION_CREDENTIAL` it exits 77 before anything else, in every
+  mode.
+- SIGINT, SIGTERM and SIGHUP end it with exit 130 after the terminal is
+  restored; SIGTSTP restores it and stops, and SIGCONT enters the screen again
+  and draws it whole. Raw mode turns the terminal's signal keys off, so Ctrl-Z
+  sends no SIGTSTP and no key suspends it yet; `kill -TSTP` does. The CLI records each terminal mode it enables (alternate
+  screen, cursor, bracketed paste, keyboard protocol) and resets exactly those
+  on every exit. A failure inside the renderer exits 70 with the terminal
+  restored. A missing `@earendil-works/pi-tui` exits 70 with
+  `next: reinstall Maia`.
+
 #### Workspaces, Projects, views and questions
 
 Candidates for R0, R1 and R1a.

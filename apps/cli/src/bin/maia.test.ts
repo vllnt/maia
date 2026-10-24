@@ -79,7 +79,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // approval by 16,000. Reviewed for the human output cleanup: labeled
 // single-object text, list tables and a shorter status take the package to
 // 459,649 packed bytes, 1,444 past the footprint cleanup; this review approves
-// 1,500 more.
+// 1,500 more. Reviewed for the dashboard foundation (D-161): the dashboard
+// scope adds 4,794 packed bytes over 460,482; this review approves 4,900 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -98,7 +99,8 @@ const APPROVED_PACKED_BYTES =
   8000 +
   6000 -
   16_000 +
-  1500;
+  1500 +
+  4900;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -153,6 +155,9 @@ const ROUTINE_ENTRY_DELTA = 16;
 // #71: bootstrap/exit, which ends the process after its output drains: a
 // module and its declaration.
 const EXIT_ENTRY_DELTA = 2;
+// D-161: the dashboard scope (dashboard, frame, index, modes, pi-tui and
+// terminal), each a module and its declaration.
+const DASHBOARD_ENTRY_DELTA = 12;
 // Re-measured after the footprint cleanup (D-154): the package packs to
 // 458,205 bytes and unpacks to 1,435,159 (463 entries).
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 458_205;
@@ -160,8 +165,8 @@ const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_435_159;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Hard ceiling on the standalone executable. A change to it names its decision
-// in the decision log, which keeps the measured history (latest: D-160).
-const STANDALONE_CEILING_BYTES = 351 * 1024;
+// in the decision log, which keeps the measured history (latest: D-161).
+const STANDALONE_CEILING_BYTES = 353 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -391,7 +396,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       TEAM_WORKSPACE_ENTRY_DELTA +
       AGENTS_ENTRY_DELTA +
       ROUTINE_ENTRY_DELTA +
-      EXIT_ENTRY_DELTA -
+      EXIT_ENTRY_DELTA +
+      DASHBOARD_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });

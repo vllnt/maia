@@ -4,6 +4,7 @@ const local = () => import("./commands.js");
 const doctor = () => import("../status/index.js");
 const mcp = () => import("../mcp/index.js");
 const presentation = () => import("../presentation/index.js");
+const dashboard = () => import("../dashboard/index.js");
 
 const agent = [local, "runAgent"] as const;
 
@@ -125,6 +126,17 @@ export const LOCAL_TREE: TreeFragment = {
       "",
       "Serve coordinator or worker tools over MCP stdio.",
       { kind: "local", node: true, run: [mcp, "runMcpCommand"] },
+    ],
+    [
+      "dashboard [--plain]",
+      1,
+      "",
+      "Open the terminal dashboard; --plain prints its text once.",
+      {
+        example: "maia dashboard --plain",
+        kind: "composite",
+        run: [dashboard, "runDashboard"],
+      },
     ],
   ],
 };

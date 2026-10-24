@@ -32,7 +32,7 @@ await buildStandaloneExecutable({
   embeddedNodeVersionIdentifier: "MAIA_CLI_NODE_VERSION",
   embeddedVersionIdentifier: "MAIA_CLI_VERSION",
   entryPoint: "src/bin/maia.ts",
-  external: ["@maiaos/agent"],
+  external: ["@earendil-works/pi-tui", "@maiaos/agent"],
   generatorPath: "apps/cli/scripts/build-executable.mjs",
   legacyArtifacts: ["maia.js", "maia.js.map"],
   packageDirectory,

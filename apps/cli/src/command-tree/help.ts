@@ -27,6 +27,7 @@ export const CLI_CONTRACT = {
     [75, "retry later: revision changed, full, limited or held"],
     [76, "outcome unknown: run maia receipt show <command-id>"],
     [77, "not permitted"],
+    [130, "interrupted by a signal"],
   ],
   grammar:
     "<x> is a value, [x] optional, (a | b) one of, <a|b> a choice, <1..100> an integer range, <duration> 30s, 10m or 1h, x... repeats; 'maia <command> --help --json' lists typed arguments.",

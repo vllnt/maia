@@ -4562,9 +4562,21 @@ PATH` until a person installed one by hand. Shipping it in the release
   reading multiplexer configuration files.
 - **Consequences:** CLI rule 6 admits bodies in reads made to show content
   ([contract rules](./reference/cli.md#contract-rules)). The renderer adapter
-  (D1a0) raises the standalone ceiling once, with measured growth. The work
-  is a parallel lane that never blocks FV1–FV11 or the cutover; slices D0 to
-  D2c build it ([Phase 5](../ROADMAP.md#phase-5--human-layer)).
+  (D1a0) raises the standalone ceiling once, with measured growth: the
+  dashboard scope takes the standalone from 358,496 to 360,700 bytes (the
+  ceiling rises from 351 to 353 KiB, 361,472 bytes) and the package from
+  460,482 to 465,276 packed bytes (465 to 477 entries, 1,443,995 to 1,460,593
+  unpacked). Every "from" figure is the tree without the dashboard at
+  `da4b38e7`, the base of the D1a0 branch; main's `7ed6a423` changes none of
+  the CLI's inputs (`apps/cli`, the protocol, SDK and agent packages), so the
+  figures hold there. D-160 measured 358,516 and 460,492 on its own base,
+  `7cfb285a`; `da4b38e7` follows it with SDK and status changes, and its
+  figures are 20 and 10 bytes lower. pi-tui is external, so the standalone
+  holds none of it, and installing grows by nothing: `@maiaos/agent` already
+  resolves the same `@earendil-works/pi-tui@1.0.0` through
+  `pi-coding-agent`. The work is a parallel lane that never blocks FV1–FV11
+  or the cutover; slices D0 to D2c build it
+  ([Phase 5](../ROADMAP.md#phase-5--human-layer)).
 - **Links:** [CLI rules](../apps/cli/AGENTS.md),
   [presentation runtime](./clients/presentation-runtime.md).
 

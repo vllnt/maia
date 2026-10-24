@@ -120,6 +120,12 @@ every other rule still applies to it.
 - **Node API HTTP server** and **native process host:** the hardened loopback
   servers keep `node:http`; the process host spawns its helper and process
   trees.
+- **Dashboard terminal** (`apps/cli/src/dashboard`): one scoped service owns
+  the terminal, its signals and pi-tui's callbacks, and releases them in its
+  `Scope`. It lifts pi-tui by `Effect.tryPromise` and needs no allowance. It
+  also wraps `process.stdout.write` until the `Scope` closes: pi-tui writes
+  its terminal modes to `process.stdout` itself, so the wrapper is the only
+  way to record each mode it turns on and reset exactly those.
 - **Expo platform adapters** need no allowance today.
 
 A file that mixes an adapter callback with ordinary logic is not listed; its

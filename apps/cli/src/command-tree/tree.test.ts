@@ -25,7 +25,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:e70e86458d894a5fcab84698d7cedf42c406482d03f57696e2498b5b1bf7c9c0";
+  "sha256:c8737fb569ed892bbb1f37538afbd508d0e52132d51bf99b63d69d2d92c96b8f";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -115,6 +115,7 @@ const PATH_OVERRIDES: ReadonlySet<string> = new Set(["login gateway"]);
 const ROOT_LEAVES: ReadonlySet<string> = new Set([
   "agent",
   "completion",
+  "dashboard",
   "doctor",
   "help",
   "login",

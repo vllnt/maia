@@ -85,7 +85,16 @@ export const TREE_SECTIONS = [
   ["Safety and audit", ["hold", "receipt", "context"]],
   [
     "Clients and local",
-    ["presentation", "mcp", "agent", "help", "version", "doctor", "completion"],
+    [
+      "presentation",
+      "mcp",
+      "dashboard",
+      "agent",
+      "help",
+      "version",
+      "doctor",
+      "completion",
+    ],
   ],
 ] as const;
 

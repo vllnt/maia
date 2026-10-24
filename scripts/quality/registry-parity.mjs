@@ -975,7 +975,8 @@ const isHelpOnlyUsage = (usage) =>
   usage.startsWith("maia completion") ||
   usage === "maia mcp [--worker]" ||
   usage.startsWith("maia login") ||
-  usage.startsWith("maia agent");
+  usage.startsWith("maia agent") ||
+  usage === "maia dashboard [--plain]";
 
 /** @param {ReadonlyArray<string>} left @param {ReadonlyArray<string>} right */
 const missingFrom = (left, right) => {

@@ -69,6 +69,7 @@
     "typescript": "catalog:"
   },
   "dependencies": {
+    "@earendil-works/pi-tui": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@maiaos/agent": "workspace:*",
     "@maiaos/sdk": "workspace:*",
