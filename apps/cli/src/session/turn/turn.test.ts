@@ -23,7 +23,7 @@ import {
 } from "../../testing/scripted-node.js";
 
 import { makeTurnClient } from "./client.js";
-import { formatTurnShow } from "./output.js";
+import { formatTurnQueue, formatTurnShow } from "./output.js";
 
 const running: TurnWaitResult = {
   method: "turn.wait",
@@ -145,7 +145,7 @@ void test("turn wait maps flags, prints settled turns and exits non-zero unless 
   ]);
   assert.equal(
     done.output,
-    "turn_a\toutcome-unknown\t3\tsession_a\truntime_exited\n",
+    "turn:     turn_a\nstate:    outcome-unknown\nrevision: 3\nsession:  session_a\nreason:   runtime_exited\n",
   );
   assert.equal(timedOut.code, 74);
   assert.deepEqual(timedOut.calls, [
@@ -221,11 +221,11 @@ void test("turn show prints a turn's tokens with its model calls, when counted",
     });
   assert.equal(
     show({ ...tokenUsage, modelCallCount: 2 }),
-    "turn_a\tcompleted\t4\tsession_a\ntokens: input 240 (cached 40), output 10 (reasoning 2), total 250, model calls 2\n",
+    "turn:     turn_a\nstate:    completed\nrevision: 4\nsession:  session_a\ntokens: input 240 (cached 40), output 10 (reasoning 2), total 250, model calls 2\n",
   );
   assert.equal(
     show(tokenUsage),
-    "turn_a\tcompleted\t4\tsession_a\ntokens: input 240 (cached 40), output 10 (reasoning 2), total 250\n",
+    "turn:     turn_a\nstate:    completed\nrevision: 4\nsession:  session_a\ntokens: input 240 (cached 40), output 10 (reasoning 2), total 250\n",
   );
 });
 
@@ -357,13 +357,20 @@ const runQueueCli = async (argv: readonly string[]) => {
   return { calls, code, output: output.join("") };
 };
 
-void test("turn queue prints the running turn, then each queued turn in dispatch order on one line", async () => {
+void test("turn queue prints the running turn, then each queued turn in dispatch order, as a table", async () => {
   const text = await runQueueCli(["session", "turn", "queue", "session_1"]);
   assert.equal(text.code, 0);
   assert.deepEqual(text.calls, [["queue", "session_1"]]);
   assert.equal(
     text.output,
-    "running\tturn_1\t3\nqueued\t1\tturn_2\t1\tRun the tests\nqueued\t2\tturn_3\t1\tThen summarize it�[2J�\n",
+    "POSITION  STATE    TURN    REVISION  INPUT\n-         running  turn_1  3\n1         queued   turn_2  1         Run the tests\n2         queued   turn_3  1         Then summarize it�[2J�\n",
+  );
+  assert.equal(
+    formatTurnQueue({
+      command: "turn.queue.list",
+      result: { method: "turn.queue.list", queue: [], sessionId: "session_1" },
+    }),
+    "no running or queued turn\n",
   );
   const json = await runQueueCli([
     "--json",
@@ -393,7 +400,7 @@ void test("turn cancel maps the turn's own revision and prints the ended turn", 
       { commandId: "cancel-2", expectedRevision: "1", turnId: "turn_2" },
     ],
   ]);
-  assert.equal(run.output, "turn_2\tfailed\t3\n");
+  assert.equal(run.output, "turn:     turn_2\nstate:    failed\nrevision: 3\n");
 });
 
 void test("turn queue and cancel reject bad arguments before any request", async () => {
@@ -432,6 +439,6 @@ void test("turn show keeps the lines of its text and replaces invisible controls
         },
       },
     }),
-    "turn_a\tqueued\t1\tsession_a\ninput:\na����b\tc\nd\n",
+    "turn:     turn_a\nstate:    queued\nrevision: 1\nsession:  session_a\ninput:\na����b\tc\nd\n",
   );
 });

@@ -2,6 +2,7 @@ import type { SessionCreationOutcome, SessionListResult } from "@maiaos/sdk";
 
 import {
   cell,
+  fields,
   formatRows,
   tab,
   withNextPage,
@@ -28,38 +29,45 @@ export type CliSessionTasksResult = {
   readonly workspaceId: string;
 };
 
-const failure = ({ error }: CliSessionTaskItem): string =>
+const failure = ({ error }: CliSessionTaskItem): string | undefined =>
   error === undefined
-    ? "-"
+    ? undefined
     : `${error.operationId}:${error.code ?? error.kind}${error.failure === undefined ? "" : ` (${formatFailureCell(error.failure)})`}`;
 
-/** The receipt IDs in step order: create, start, then send. */
-const receiptIds = ({ receipts }: CliSessionTaskItem): string => {
-  const ids = [receipts.create, receipts.start, receipts.send].flatMap(
-    (receipt) => (receipt === undefined ? [] : [receipt.receiptId]),
-  );
-  return ids.length === 0 ? "-" : ids.join(",");
-};
-
 /**
- * One line per task: its line, stage, Session, first turn, failure, receipt
- * IDs and the command ID to reconcile with `receipt show`.
+ * One task prints labeled lines; a batch prints a table with a row per task.
+ * An unknown task names the command ID to reconcile with `receipt show`.
+ * Receipt IDs are in `--json`.
  */
-export const formatSessionTasks = (result: CliSessionTasksResult): string =>
-  result.items
-    .map(
-      (item) =>
-        `${[
-          String(item.line),
-          item.stage,
-          item.sessionId ?? "-",
-          item.turnId ?? "-",
-          failure(item),
-          receiptIds(item),
-          item.recovery?.commandId ?? "-",
-        ].join("\t")}\n`,
-    )
-    .join("");
+export const formatSessionTasks = ({ items }: CliSessionTasksResult): string =>
+  items.length === 1
+    ? items
+        .map((item) =>
+          fields([
+            ["stage", item.stage],
+            ["session", item.sessionId],
+            ["turn", item.turnId],
+            ["command", item.recovery?.commandId],
+            ["error", failure(item)],
+          ]),
+        )
+        .join("")
+    : formatRows(
+        items,
+        (item) =>
+          tab([
+            item.line,
+            item.stage,
+            item.sessionId ?? "-",
+            item.turnId ?? "-",
+            item.recovery?.commandId ?? "-",
+            failure(item) ?? "-",
+          ]),
+        {
+          empty: "",
+          headers: ["LINE", "STAGE", "SESSION", "TURN", "COMMAND", "ERROR"],
+        },
+      );
 
 /** A table of Sessions: ID, state, Workspace, why one needs a person and title. */
 export const formatSessionList = (result: SessionListResult): string => {

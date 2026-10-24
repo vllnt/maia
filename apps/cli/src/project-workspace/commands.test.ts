@@ -224,6 +224,11 @@ void test("parses compact commands through injected project operations", async (
         },
       });
     },
+    showProject: () =>
+      Effect.succeed({
+        ok: true,
+        value: { method: "project.show", project, repositories: [] },
+      }),
   });
   const cli = makeTestCli(dependencies);
   const addCapture = createIo();
@@ -254,6 +259,18 @@ void test("parses compact commands through injected project operations", async (
   assert.equal(
     JSON.parse(addCapture.stdout.join("")).result.command,
     "project.register",
+  );
+  const registerText = createIo();
+  await cli(["project", "register", "/code/maia"], "0.0.0", registerText.io);
+  assert.equal(
+    registerText.stdout.join(""),
+    "project:    project_01\nworkspace:  workspace_01\nrepository: repository_01\nnext: maia session create --project project_01 --base <branch> --executor codex-cli --message '<task>'\n",
+  );
+  const showText = createIo();
+  await cli(["project", "show", project.id], "0.0.0", showText.io);
+  assert.equal(
+    showText.stdout.join(""),
+    "project:  project_01\nname:     Maia\nrevision: 1\n",
   );
 
   assert.equal(

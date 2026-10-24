@@ -420,7 +420,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
   );
   assert.equal(
     text.stdout.join(""),
-    `${session.id}\tconnection_codex_2\nnext: maia session start ${session.id} --expected-revision 1 --wait\n`,
+    `session: ${session.id}\naccount: connection_codex_2\nnext: maia session start ${session.id} --expected-revision 1 --wait\n`,
   );
   await Effect.runPromise(
     Effect.forEach(
@@ -1407,7 +1407,10 @@ void test("session stop and resume send the exact compare-and-set input", async 
       },
     ],
   ]);
-  assert.equal(stopped.output, "session_a\tstopped\t8\n");
+  assert.equal(
+    stopped.output,
+    "session:  session_a\nstate:    stopped\nrevision: 8\n",
+  );
   assert.equal(resumed.code, 0);
   assert.deepEqual(resumed.calls, [
     ["resume", { expectedRevision: "8", sessionId: "session_a" }],
@@ -1673,7 +1676,10 @@ void test("session start --wait reports the Session once it runs, stops or the d
   assert.deepEqual(running.waited, [
     { deadlineMilliseconds: 120_000, sessionId: session.id },
   ]);
-  assert.equal(running.output, `${session.id}\trunning\t3\n`);
+  assert.equal(
+    running.output,
+    `session:  ${session.id}\nstate:    running\nrevision: 3\n`,
+  );
   const [failed, starting] = await Promise.all([
     runStartWait("failed"),
     runStartWait("starting"),

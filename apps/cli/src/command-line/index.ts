@@ -39,7 +39,7 @@ export {
   writeNodeResult,
   writeSuccess,
 } from "./output.js";
-export { block, cell, formatRows, tab, withNextPage } from "./rows.js";
+export { block, cell, fields, formatRows, tab, withNextPage } from "./rows.js";
 export {
   askToConfirm,
   canPrompt,

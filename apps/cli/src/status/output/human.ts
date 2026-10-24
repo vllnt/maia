@@ -22,26 +22,72 @@ const processResourceNextStep = (
   }
 };
 
-const formatObservedMetric = (
-  label: string,
-  metric: LocalNodeStatusResult["processResources"]["observations"]["cpuTimeMilliseconds"],
-): string =>
-  `${label} ${metric.state}${metric.maximumValue === undefined ? "" : ` max ${String(metric.maximumValue)}`}; budget ${metric.budget}; ${String(metric.warningTrees)} warning`;
+const OBSERVED_METRICS = [
+  ["cpu-ms", "cpuTimeMilliseconds"],
+  ["rss-bytes", "rssBytes"],
+  ["peak-rss-bytes", "observedPeakRssBytes"],
+  ["processes", "processCount"],
+  ["fds", "fileDescriptorCount"],
+  ["io-read-bytes", "ioReadBytes"],
+  ["io-write-bytes", "ioWriteBytes"],
+] as const;
 
-/** A person reads the Node's state, and where to start. */
-export const formatHumanStatus = (result: CliStatusResult): string => {
-  const { node } = result;
-  const resources = node.processResources;
-  const observed = resources.observations;
-  return `Maia node ${node.lifecycle}\n  profile: ${node.profile}\n  pid: ${String(node.pid)}\n  instance: ${node.instanceId}\n  storage: ${node.storage.integrity} (${node.storage.journalMode})\n  process resources: ${resources.pressure} (${resources.capability.mode}; hard limits ${resources.capability.hardLimitEnforcement}; release qualified ${String(resources.capability.releaseQualified)})\n  admission: ${resources.admission.state}; ${String(resources.admission.usedTrees)}/${String(resources.admission.capacity)} used; ${String(resources.admission.availableTrees)} available; ${String(resources.admission.queuedSpawns)} queued\n  ownership: ${String(resources.activeTrees)} active; ${String(resources.fencedTrees)} fenced; ${String(resources.cleanupUnknownTrees)} cleanup unknown; ${String(resources.supervision.watcherFibers)} watcher fibers\n  latest target observations: ${[
-    formatObservedMetric("cpu-ms", observed.cpuTimeMilliseconds),
-    formatObservedMetric("rss-bytes", observed.rssBytes),
-    formatObservedMetric("peak-rss-bytes", observed.observedPeakRssBytes),
-    formatObservedMetric("processes", observed.processCount),
-    formatObservedMetric("fds", observed.fileDescriptorCount),
-    formatObservedMetric("io-read-bytes", observed.ioReadBytes),
-    formatObservedMetric("io-write-bytes", observed.ioWriteBytes),
-  ].join(
-    "; ",
-  )}\n  observed-pressure termination: ${resources.capability.observedPressureTermination}; samples are advisory, not hard enforcement or automatic kill\n  inspect: --json compact; SDK lossless\n  next step: ${processResourceNextStep(resources.nextStep)}\n  get started: maia doctor checks accounts and integrations; maia setup uses the installed CLIs\n`;
+/** A budgeted metric's peak, unmeasured trees (they can raise pressure) and warnings. */
+const formatMetric = (
+  label: string,
+  metric: LocalNodeStatusResult["processResources"]["observations"]["rssBytes"],
+  trees: number,
+): string[] => {
+  const parts = [
+    metric.maximumValue === undefined
+      ? ""
+      : `max ${String(metric.maximumValue)}`,
+    metric.unavailableTrees === 0
+      ? ""
+      : `${String(metric.unavailableTrees)} of ${String(trees)} unmeasured`,
+    metric.warningTrees === 0 ? "" : `${String(metric.warningTrees)} warning`,
+  ].filter(Boolean);
+  return metric.budget === "declared_per_tree_limit" && parts.length > 0
+    ? [`${label} ${parts.join(", ")}`]
+    : [];
+};
+
+/** Ownership and a next step show when due. */
+const processResourceLines = ({
+  admission,
+  capability,
+  cleanupUnknownTrees,
+  fencedTrees,
+  nextStep,
+  observations,
+  pressure,
+}: LocalNodeStatusResult["processResources"]): string[] => {
+  const measured = OBSERVED_METRICS.flatMap(([label, key]) =>
+    formatMetric(label, observations[key], observations.treeCount),
+  );
+  return [
+    `process resources: ${pressure} (${capability.mode}; hard limits ${capability.hardLimitEnforcement})`,
+    `capacity: ${String(admission.usedTrees)}/${String(admission.capacity)} process trees in use${admission.state === "available" ? "" : `; ${admission.state}`}`,
+    ...(cleanupUnknownTrees === 0
+      ? []
+      : [
+          `ownership: ${String(fencedTrees)} fenced; ${String(cleanupUnknownTrees)} cleanup unknown`,
+        ]),
+    `observations: ${measured.length === 0 ? "none yet" : measured.join("; ")}`,
+    ...(nextStep === "none"
+      ? []
+      : [`next step: ${processResourceNextStep(nextStep)}`]),
+  ];
+};
+
+/** A person reads the Node's state. */
+export const formatHumanStatus = ({ node }: CliStatusResult): string => {
+  const lines = [
+    `profile: ${node.profile}`,
+    `pid: ${String(node.pid)}`,
+    `instance: ${node.instanceId}`,
+    `storage: ${node.storage.integrity} (${node.storage.journalMode})`,
+    ...processResourceLines(node.processResources),
+  ];
+  return `Maia node ${node.lifecycle}\n${lines.map((line) => `  ${line}\n`).join("")}`;
 };

@@ -17,6 +17,7 @@ import type {
 import {
   cell,
   type CliIo,
+  fields,
   formatRows,
   tab,
   writeNodeResult,
@@ -162,13 +163,15 @@ const formatSessionCreation = (
     { readonly command: "session.create" }
   >["result"],
 ): string =>
-  `${tab([
-    result.sessionId,
-    ...(result.executor === undefined ? [] : [result.executor.connectionId]),
-    ...(result.worktree === undefined
-      ? []
-      : [result.workspaceId, result.worktree.branch]),
-  ])}\nnext: maia session start ${result.sessionId} --expected-revision ${result.revision} --wait\n`;
+  `${fields([
+    ["session", result.sessionId],
+    ["account", result.executor?.connectionId],
+    [
+      "workspace",
+      result.worktree === undefined ? undefined : result.workspaceId,
+    ],
+    ["branch", result.worktree?.branch],
+  ])}next: maia session start ${result.sessionId} --expected-revision ${result.revision} --wait\n`;
 
 const formatArchive = ({
   archive,
@@ -226,7 +229,12 @@ const formatSessionShow = ({
   CliSessionResult,
   { readonly command: "session.show" }
 >["result"]): string =>
-  `${session.id}\t${session.state}\t${session.revision}\t${session.workspaceId}\n${formatFailure(session.failure)}`;
+  `${fields([
+    ["session", session.id],
+    ["state", session.state],
+    ["revision", session.revision],
+    ["workspace", session.workspaceId],
+  ])}${formatFailure(session.failure)}`;
 
 /** A started, stopped or resumed Session; one still starting names how to wait for it. */
 const formatLifecycle = ({
@@ -237,7 +245,11 @@ const formatLifecycle = ({
   CliSessionResult,
   { readonly command: "session.resume" | "session.start" | "session.stop" }
 >["result"]): string =>
-  `${sessionId}\t${state}\t${revision}\n${state === "starting" ? `next: maia session start ${sessionId} --expected-revision ${revision} --wait returns once it runs; maia session show ${sessionId} shows it now\n` : ""}`;
+  `${fields([
+    ["session", sessionId],
+    ["state", state],
+    ["revision", revision],
+  ])}${state === "starting" ? `next: maia session start ${sessionId} --expected-revision ${revision} --wait returns once it runs; maia session show ${sessionId} shows it now\n` : ""}`;
 
 type SessionResultOf<TCommand extends CliSessionResult["command"]> = Extract<
   CliSessionResult,

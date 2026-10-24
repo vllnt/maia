@@ -19,7 +19,7 @@ D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
-D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154); execution
+D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160); execution
 authorizations (D-060, D-129).
 
 <a id="d-001"></a>
@@ -4485,3 +4485,17 @@ PATH` until a person installed one by hand. Shipping it in the release
   `Context.Reference` so a test can fail a directory sync.
 - **Links:** [operations](./operations.md#identity-enrollment-and-secrets),
   [D-122](#d-122).
+
+<a id="d-160"></a>
+
+## D-160 The CLI standalone ceiling rises to 351 KiB for the exit module and the human output cleanup (2026-10-24) — status: accepted
+
+- **Decision:** `STANDALONE_CEILING_BYTES` in `apps/cli/src/bin/maia.test.ts`
+  rises from 350 to 351 KiB (359,424 bytes).
+- **Why:** each change fit the 350 KiB ceiling ([D-154](#d-154)) alone. Merged
+  on `7cfb285a`, the bootstrap exit module (#72) and the labeled human output
+  (#74) take the standalone to 358,516 bytes, 116 past it. The package packs to
+  460,492 bytes, inside its reviewed approval.
+- **Rejected:** trimming source to fit. The standalone payload is compressed,
+  so a one-line edit moves its size by hundreds of bytes either way.
+- **Links:** [CLI rules](../apps/cli/AGENTS.md).

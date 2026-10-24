@@ -7,7 +7,13 @@ import type {
   TurnWaitResult,
 } from "@maiaos/sdk";
 
-import { block, cell } from "../../command-line/index.js";
+import {
+  block,
+  cell,
+  fields,
+  formatRows,
+  tab,
+} from "../../command-line/index.js";
 import { formatFailure } from "../output/index.js";
 
 export type CliTurnMutation = {
@@ -54,24 +60,47 @@ export type CliTurnQueue = {
   readonly result: TurnQueueListResult;
 };
 
-const tab = (values: readonly unknown[]): string => values.join("\t");
-
 export const formatTurnMutation = ({ result }: CliTurnMutation): string =>
-  `${result.turnId}\t${result.state}\t${result.revision}\n`;
+  fields([
+    ["turn", result.turnId],
+    ["state", result.state],
+    ["revision", result.revision],
+  ]);
+
+const turnFields = (
+  turn: Pick<
+    TurnWaitResult["turns"][number],
+    "id" | "revision" | "sessionId" | "state"
+  >,
+  reason?: string,
+): string =>
+  fields([
+    ["turn", turn.id],
+    ["state", turn.state],
+    ["revision", turn.revision],
+    ["session", turn.sessionId],
+    ["reason", reason],
+  ]);
 
 /** The running turn first, then each queued turn in dispatch order with its position. */
 export const formatTurnQueue = ({ result }: CliTurnQueue): string => {
   const { activeTurn, queue } = result;
-  const active =
-    activeTurn === undefined
-      ? ""
-      : `${tab([activeTurn.state, activeTurn.id, activeTurn.revision])}\n`;
-  return `${active}${queue
-    .map(
-      (entry) =>
-        `${tab(["queued", entry.position, entry.id, entry.revision, cell(entry.inputPreview.replaceAll(/\s+/gu, " "))])}\n`,
-    )
-    .join("")}`;
+  const rows = [
+    ...(activeTurn === undefined
+      ? []
+      : [["-", activeTurn.state, activeTurn.id, activeTurn.revision, ""]]),
+    ...queue.map((entry) => [
+      String(entry.position),
+      "queued",
+      entry.id,
+      entry.revision,
+      cell(entry.inputPreview.replaceAll(/\s+/gu, " ")),
+    ]),
+  ];
+  return formatRows(rows, tab, {
+    empty: "no running or queued turn",
+    headers: ["POSITION", "STATE", "TURN", "REVISION", "INPUT"],
+  });
 };
 
 /** Token counts a turn reported, and its model calls when the runtime counted them. */
@@ -94,16 +123,17 @@ export const formatTurnShow = ({ result }: CliTurnShow): string => {
       ? formatFailure(turn.failure, turn.state)
       : "";
   const usage = "tokenUsage" in turn ? formatUsage(turn.tokenUsage) : "";
-  return `${tab([turn.id, turn.state, turn.revision, turn.sessionId])}\n${failure}${usage}${shownContent(result)}`;
+  return `${turnFields(turn)}${failure}${usage}${shownContent(result)}`;
 };
 
+/** Each turn as labeled lines, a blank line between turns. */
 export const formatTurnWait = ({ result }: CliTurnWait): string =>
   result.turns
     .map(
       (turn) =>
-        `${tab([turn.id, turn.state, turn.revision, turn.sessionId, ...(turn.failureReason === undefined ? [] : [turn.failureReason])])}\n${turn.state === "failed" || turn.state === "outcome-unknown" ? formatFailure(turn.failure, turn.state) : ""}`,
+        `${turnFields(turn, turn.failureReason)}${turn.state === "failed" || turn.state === "outcome-unknown" ? formatFailure(turn.failure, turn.state) : ""}`,
     )
-    .join("");
+    .join("\n");
 
 const EXIT_FAILED = 70;
 const EXIT_DEADLINE = 74;

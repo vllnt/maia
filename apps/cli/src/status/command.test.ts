@@ -7,10 +7,15 @@ import * as Effect from "effect/Effect";
 import type { CliDependencies, CliIo } from "../command-line/index.js";
 import { makeCli } from "../index.js";
 import { runWithCliServices, unexpected } from "../testing/cli.js";
-import { NODE_STATUS } from "../testing/node-status.js";
+import {
+  measured,
+  NODE_STATUS,
+  twoTreeStatus,
+  unmeasured,
+} from "../testing/node-status.js";
 
 import { runNodeStatus } from "./command.js";
-import { projectStatusResult } from "./output/index.js";
+import { formatHumanStatus, projectStatusResult } from "./output/index.js";
 
 const makeDependencies = (
   readStatus: CliDependencies["readStatus"],
@@ -105,6 +110,68 @@ void test("prints the monitor URL for humans and the exact bootstrap result for 
   });
 });
 
+void test("human status shows budgeted metrics, including unmeasured ones, and hides the unbudgeted", () => {
+  const text = formatHumanStatus({
+    command: "status",
+    node: twoTreeStatus(
+      {
+        cpuTimeMilliseconds: measured(120),
+        fileDescriptorCount: measured(10, 0, "unavailable_not_declared"),
+        ioReadBytes: measured(7, 0, "unavailable_not_declared"),
+        ioWriteBytes: unmeasured("unavailable_not_declared"),
+        observedPeakRssBytes: {
+          availableTrees: 1,
+          budget: "declared_per_tree_limit",
+          maximumValue: 5,
+          state: "partial",
+          unavailableTrees: 1,
+          warningTrees: 0,
+        },
+        processCount: unmeasured(),
+        rssBytes: measured(1_048_576, 1),
+      },
+      {
+        nextStep: "inspect_observed_pressure",
+        pressure: "observed_pressure",
+      },
+    ),
+  });
+  assert.match(
+    text,
+    /observations: cpu-ms max 120; rss-bytes max 1048576, 1 warning; peak-rss-bytes max 5, 1 of 2 unmeasured; processes 2 of 2 unmeasured\n/u,
+  );
+  assert.doesNotMatch(text, /fds|io-|ownership/u);
+  assert.match(text, /capacity: 2\/128 process trees in use\n/u);
+  assert.match(text, /next step: inspect per-tree pressure warnings/u);
+});
+
+void test("human status shows a degraded capacity and the ownership counts when cleanup is unknown", () => {
+  const text = formatHumanStatus({
+    command: "status",
+    node: twoTreeStatus(
+      {},
+      {
+        activeTrees: 1,
+        admission: {
+          ...NODE_STATUS.processResources.admission,
+          availableTrees: 126,
+          state: "degraded",
+          usedTrees: 2,
+        },
+        cleanupUnknownTrees: 1,
+        fencedTrees: 1,
+        nextStep: "inspect_cleanup_unknown",
+        pressure: "cleanup_unknown",
+        // The Node removes the fenced tree's watcher.
+        supervision: { trackedTrees: 2, watcherFibers: 1 },
+      },
+    ),
+  });
+  assert.match(text, /capacity: 2\/128 process trees in use; degraded\n/u);
+  assert.match(text, /ownership: 1 fenced; 1 cleanup unknown\n/u);
+  assert.match(text, /next step: inspect cleanup-unknown terminals/u);
+});
+
 void test("renders bounded human and JSON status results", async () => {
   const human = createIo();
   const json = createIo();
@@ -124,20 +191,16 @@ void test("renders bounded human and JSON status results", async () => {
   assert.match(human.stdout.join(""), /Maia node ready/u);
   assert.match(human.stdout.join(""), /pid: 4242/u);
   assert.match(human.stdout.join(""), /process resources: healthy/u);
-  assert.match(human.stdout.join(""), /0\/128 used/u);
+  assert.match(
+    human.stdout.join(""),
+    /capacity: 0\/128 process trees in use\n/u,
+  );
   assert.match(human.stdout.join(""), /hard limits unavailable/u);
-  assert.match(
+  assert.match(human.stdout.join(""), /observations: none yet/u);
+  assert.doesNotMatch(
     human.stdout.join(""),
-    /observed-pressure termination: disabled/u,
+    /cpu-ms|budget|inspect:|next step|get started|release qualified|ownership|watcher|queued|observed-pressure termination|samples are advisory/u,
   );
-  assert.match(human.stdout.join(""), /inspect: --json compact; SDK lossless/u);
-  assert.match(
-    human.stdout.join(""),
-    /not hard enforcement or automatic kill/u,
-  );
-  assert.match(human.stdout.join(""), /release qualified false/u);
-  assert.match(human.stdout.join(""), /cpu-ms unavailable/u);
-  assert.match(human.stdout.join(""), /rss-bytes unavailable/u);
   assert.equal(
     await runWithCliServices(
       runNodeStatus([], {

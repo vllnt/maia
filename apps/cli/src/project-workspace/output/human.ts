@@ -31,8 +31,8 @@ import type {
 import {
   cell,
   type CliIo,
+  fields,
   formatRows,
-  tab,
   writeNodeResult,
 } from "../../command-line/index.js";
 import type { CliNodeResult } from "../../local-node/index.js";
@@ -229,11 +229,19 @@ export const formatWorkspaceResult = (result: CliWorkspaceResult): string => {
 export const formatProjectResult = (result: CliProjectResult): string => {
   switch (result.command) {
     case "project.register":
-      return `${tab([result.result.projectId, result.result.workspaceId, result.result.repositoryId])}\nnext: maia session create --workspace ${result.result.workspaceId} --executor codex-cli --message '<task>'\n`;
+      return `${fields([
+        ["project", result.result.projectId],
+        ["workspace", result.result.workspaceId],
+        ["repository", result.result.repositoryId],
+      ])}next: maia session create --project ${result.result.projectId} --base <branch> --executor codex-cli --message '<task>'\n`;
     case "project.list":
       return formatProjectList(result.result);
     case "project.show":
-      return `${result.result.project.id}\t${cell(result.result.project.name)}\t${result.result.project.revision}\n`;
+      return fields([
+        ["project", result.result.project.id],
+        ["name", result.result.project.name],
+        ["revision", result.result.project.revision],
+      ]);
     case "project.context.record":
       return `${result.result.noteId}\n`;
     case "project.context.list":

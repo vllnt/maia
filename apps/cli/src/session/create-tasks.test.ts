@@ -272,8 +272,9 @@ void test("--from-file makes one Session per line in the Project's default Works
   assert.equal(
     result.out,
     [
-      "1\tsent\tsession_0\tturn_0\t-\treceipt_create_0,receipt_start_0,receipt_send_0\t-\n",
-      "3\tsent\tsession_1\tturn_1\t-\treceipt_create_1,receipt_start_1,receipt_send_1\t-\n",
+      "LINE  STAGE  SESSION    TURN    COMMAND  ERROR\n",
+      "1     sent   session_0  turn_0  -        -\n",
+      "3     sent   session_1  turn_1  -        -\n",
     ].join(""),
   );
 });
@@ -378,7 +379,7 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
   );
   assert.equal(
     text.out,
-    "1\tunknown\tsession_0\t-\tturn.send:outcome_unknown\treceipt_create_0,receipt_start_0\tcommand_send_0\n",
+    "stage:   unknown\nsession: session_0\ncommand: command_send_0\nerror:   turn.send:outcome_unknown\n",
   );
   const refused = await runTasks(
     ["session", "create", "--workspace", "workspace_01", "--message", "go"],
@@ -403,7 +404,7 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
   assert.equal(refused.code, 70);
   assert.equal(
     refused.out,
-    "1\trefused\t-\t-\tsession.create:saturated\t-\t-\n",
+    "stage: refused\nerror: session.create:saturated\n",
   );
 });
 
@@ -450,7 +451,7 @@ void test("a Session that failed to start reports why, and the batch is not ok",
   const text = await runTasks(argv, { outcomes: () => [doomed] });
   assert.equal(
     text.out,
-    "1\trefused\tsession_0\t-\tsession.show:session_failed (worker_start_failed: The Codex CLI would not start.)\treceipt_create_0,receipt_start_0\t-\n",
+    "stage:   refused\nsession: session_0\nerror:   session.show:session_failed (worker_start_failed: The Codex CLI would not start.)\n",
   );
   const ok = await runTasks(["--json", ...argv]);
   assert.equal((JSON.parse(ok.out) as { ok: boolean }).ok, true);

@@ -377,10 +377,12 @@ Plus `help`, `version`, `completion`, `doctor` and the
   most 16 KiB each; the file at most 524,352 bytes). A refused line sends
   nothing and exits 64. The batch runs in the named Workspace, or with
   `--project` in the Project's first ready Workspace, its main checkout
-  first. Text output prints one line per task: its line, `stage` (`sent`, or
-  `started` without a task, `refused`, `unknown`), Session, first turn,
-  `<operation>:<code>`, the receipt IDs of the steps that committed and the
-  command ID to reconcile (`-` when none). JSON returns
+  first. Text output for one task prints labeled lines: `stage` (`sent`, or
+  `started` without a task, `refused`, `unknown`), `session`, `turn`, `error`
+  (`<operation>:<code>`) and, for an `unknown` task only, the `command` ID to
+  reconcile with `receipt show`; a line with no value is left out. Several
+  tasks print a table with the task's line number, the same columns and `-`
+  for none. Receipt IDs are in JSON only. JSON returns
   `session.create.tasks` with `items` and `workspaceId`; each item carries
   the Node's `receipts` by step (`create`, `start`, `send`). A failed
   `session.create`, `session.start` or `turn.send` error carries its
@@ -402,6 +404,10 @@ Plus `help`, `version`, `completion`, `doctor` and the
   per item with columns aligned by two spaces and no borders, then
   `next: --after <cursor>` when another page follows. Approval, question,
   terminal, model and inbox reads keep their own text; scripts use `--json`.
+  `session create`, `session show`, `session start`, `session stop`,
+  `session resume`, `session turn send`, `cancel`, `interrupt`, `show` and `wait`, `project show` and
+  `project register` print one object as aligned `label: value` lines
+  instead, leaving out a field with no value.
 - `session create --agent <agent-id>` starts the Session from an
   [Agent definition](#agent-definitions) at its current revision and fixes the
   harness, Connection, model, effort and instruction, so `--connection`,
@@ -456,7 +462,8 @@ The remote Nodes this Node installed over SSH (S14,
 [decision](../decisions.md#d-080), [operations](../operations.md#remote-node-install)).
 `node install` previews (probe and plan), asks for confirmation and waits until
 the Node is ready; `node list` adds the reachability this CLI observes now,
-for every ready host at once: the release, lifecycle, pressure and tree use
+for every ready host at once (its text `STATE` shows `unreachable` or `stale`
+for a ready host that did not answer as recorded, never `ready`): the release, lifecycle, pressure and tree use
 (`used/capacity`) the Node greeted with, its pid and latency, or the reason the
 host failed, and one failing host never fails the others
 ([decision](../decisions.md#d-141)); `node remove` uninstalls, and `--purge`
@@ -703,8 +710,9 @@ interrupt` included (as `--expected-session-revision`): `session show`
 - A Session holds at most 8 pending turns, the running one included.
   `session turn send` queues by default and dispatches in send order; the 9th
   fails with `turn_queue_full` (exit 70, not retryable). `session turn queue`
-  lists the running turn and the queued ones in dispatch order; a queued entry
-  shows its position, revision and a one-line input preview. `session turn cancel` ends a queued
+  lists the running turn and the queued ones in dispatch order as a table
+  (POSITION STATE TURN REVISION INPUT); a queued entry shows its position and a
+  one-line input preview, and an empty queue prints a message. `session turn cancel` ends a queued
   turn at the turn's own revision (from `queue`); a turn that already left the
   queue fails with `turn_not_queued`, so use `session turn interrupt` for it.
   A cancelled turn reads `failed` with reason `turn_rejected`.

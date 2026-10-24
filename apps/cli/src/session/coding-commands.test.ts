@@ -162,7 +162,7 @@ void test("session create --base makes a coding Session in its own worktree", as
   ]);
   assert.equal(
     created.output,
-    "session_coder\tconnection_codex\tworkspace_coder\tmaia/workspace_coder\nnext: maia session start session_coder --expected-revision 1 --wait\n",
+    "session:   session_coder\naccount:   connection_codex\nworkspace: workspace_coder\nbranch:    maia/workspace_coder\nnext: maia session start session_coder --expected-revision 1 --wait\n",
   );
 });
 
@@ -185,7 +185,10 @@ void test("session show prints the revision that every Session mutation needs as
   const shown = await runCoding(["session", "show", session.id]);
   assert.equal(shown.code, 0);
   assert.deepEqual(shown.calls, [["show", session.id]]);
-  assert.equal(shown.output, "session_coder\tidle\t1\tworkspace_coder\n");
+  assert.equal(
+    shown.output,
+    "session:   session_coder\nstate:     idle\nrevision:  1\nworkspace: workspace_coder\n",
+  );
 });
 
 void test("session create --base refuses a reading Session and unsafe refs before transport", async () => {

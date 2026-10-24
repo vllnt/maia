@@ -17,6 +17,7 @@ import {
 import { nameFromHost } from "./commands.js";
 import { remoteSignInScript } from "./connector.js";
 import { fakeSsh, registeredNode } from "./testing/fake-ssh.js";
+import { listText } from "./text.js";
 
 const at = "2026-10-02T12:00:00.000Z";
 const later = "2026-10-02T12:02:00.000Z";
@@ -644,6 +645,35 @@ void test("node list text lines up health, load and the reason a host failed", a
   assert.equal(
     /SECRET123|\/home\/maia|token=|debug1/u.test(result.stdout),
     false,
+  );
+});
+
+void test("node list text never calls a host ready that did not answer, and shows an unknown version as -", () => {
+  const rows = listText([
+    {
+      ...registeredNode("quiet", { maiaVersion: "0.0.0" }),
+      reachability: { reason: "no answer within 12s", state: "unknown" },
+    },
+    {
+      ...registeredNode("old"),
+      reachability: { reason: "it answers as another release", state: "stale" },
+    },
+    {
+      ...registeredNode("new", { state: "installing" }),
+      reachability: { reason: "it is installing", state: "not_checked" },
+    },
+  ])
+    .trimEnd()
+    .split("\n")
+    .slice(1)
+    .map((line) => line.split(/ {2,}/u));
+  assert.deepEqual(
+    rows.map(([name, , state, version]) => [name, state, version]),
+    [
+      ["quiet", "unreachable", "-"],
+      ["old", "stale", "0.1.0-nightly.20261023.1"],
+      ["new", "installing", "0.1.0-nightly.20261023.1"],
+    ],
   );
 });
 

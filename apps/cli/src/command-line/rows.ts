@@ -55,6 +55,19 @@ const align = (rows: readonly (readonly string[])[]): string => {
     .join("\n")}\n`;
 };
 
+/** One object as aligned `label: value` lines; a field with no value prints nothing. */
+export const fields = (
+  entries: readonly (readonly [label: string, value: string | undefined])[],
+): string => {
+  const shown = entries.flatMap(([label, value]) =>
+    value === undefined ? [] : [[`${label}:`, cell(value)] as const],
+  );
+  const width = Math.max(...shown.map(([label]) => label.length)) + 1;
+  return shown
+    .map(([label, value]) => `${label.padEnd(width)}${value}\n`)
+    .join("");
+};
+
 /** A list's header row and the message that stands for none. */
 export type CliTable = {
   readonly empty: string;

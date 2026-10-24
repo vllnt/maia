@@ -130,14 +130,24 @@ const LIST_HEADERS = [
   "REACHABLE",
 ];
 
+/** What this CLI sees now: a ready host that did not answer is not ready. */
+const observedState = ({
+  reachability,
+  state,
+}: RemoteNodeRecord & { readonly reachability: Reachability }): string => {
+  if (state !== "ready" || reachability.state === "reachable") return state;
+  return reachability.state === "stale" ? "stale" : "unreachable";
+};
+
 const listRow = (
   node: RemoteNodeRecord & { readonly reachability: Reachability },
 ): string =>
   [
     node.name,
     node.host,
-    node.state,
-    node.maiaVersion ?? "-",
+    observedState(node),
+    // `0.0.0` is the placeholder of a build with no release version.
+    node.maiaVersion === "0.0.0" ? "-" : (node.maiaVersion ?? "-"),
     ...loadCells(node.reachability),
     reachabilityText(node.reachability),
   ]

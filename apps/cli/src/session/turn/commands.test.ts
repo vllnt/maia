@@ -209,7 +209,10 @@ void test("parses compact turn send, show, and interrupt commands", async () => 
     expectedRevision: "4",
     turnId: turn.id,
   });
-  assert.equal(interruptCapture.stdout.join(""), "turn_01\tinterrupted\t5\n");
+  assert.equal(
+    interruptCapture.stdout.join(""),
+    "turn:     turn_01\nstate:    interrupted\nrevision: 5\n",
+  );
 
   assert.equal(
     await cli(
@@ -293,7 +296,10 @@ void test("parses compact turn send, show, and interrupt commands", async () => 
     0,
   );
   assert.equal(shownTurnId, turn.id);
-  assert.equal(showCapture.stdout.join(""), "turn_01\tqueued\t1\tsession_01\n");
+  assert.equal(
+    showCapture.stdout.join(""),
+    "turn:     turn_01\nstate:    queued\nrevision: 1\nsession:  session_01\n",
+  );
 
   assert.equal(
     await cli(
@@ -365,7 +371,7 @@ void test("turn show tells a person why a turn failed", async () => {
   );
   assert.equal(
     capture.stdout.join(""),
-    "turn_01\tfailed\t4\tsession_01\nfailed: authentication_failed: The model provider rejected the credentials (HTTP 401).\n",
+    "turn:     turn_01\nstate:    failed\nrevision: 4\nsession:  session_01\nfailed: authentication_failed: The model provider rejected the credentials (HTTP 401).\n",
   );
 });
 

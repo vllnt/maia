@@ -76,7 +76,10 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // about 8 KiB; this review approves 8,000 more. Reviewed for the footprint
 // cleanup (D-154): the MCP server imports Effect AI by subpath, which takes
 // the package from 474,309 to 458,205 packed bytes; this review lowers the
-// approval by 16,000.
+// approval by 16,000. Reviewed for the human output cleanup: labeled
+// single-object text, list tables and a shorter status take the package to
+// 459,649 packed bytes, 1,444 past the footprint cleanup; this review approves
+// 1,500 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -94,7 +97,8 @@ const APPROVED_PACKED_BYTES =
   8000 +
   8000 +
   6000 -
-  16_000;
+  16_000 +
+  1500;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -156,8 +160,8 @@ const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_435_159;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Hard ceiling on the standalone executable. A change to it names its decision
-// in the decision log, which keeps the measured history (latest: D-154).
-const STANDALONE_CEILING_BYTES = 350 * 1024;
+// in the decision log, which keeps the measured history (latest: D-160).
+const STANDALONE_CEILING_BYTES = 351 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
