@@ -3,6 +3,7 @@
   "cacheDir": ".cache/turbo",
   "cacheMaxAge": "7d",
   "cacheMaxSize": "2GB",
+  "globalEnv": ["NODE_OPTIONS"],
   "globalPassThroughEnv": [
     "CI",
     "GITHUB_ACTIONS",
@@ -141,6 +142,7 @@
     },
     "@maiaos/cli#test": {
       "dependsOn": ["build"],
+      "env": ["MAIA_CLI_TEST_*"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/fixtures/maia-core-skills/**",
@@ -151,6 +153,20 @@
     "@maiaos/node#test": {
       "cache": false,
       "dependsOn": ["build"],
+      "env": [
+        "MAIA_CLI_BUNDLE_*",
+        "MAIA_DARWIN_G2_*",
+        "MAIA_NODE_BUNDLE_*",
+        "MAIA_NODE_PERFORMANCE_*",
+        "MAIA_NODE_QUALIFY_*",
+        "MAIA_NODE_RUN_*",
+        "MAIA_NODE_SOURCE_REVISION",
+        "MAIA_NODE_STARTUP_ARTIFACT_PATH",
+        "MAIA_NODE_TEST_*",
+        "MAIA_OBSERVATION_BENCHMARK",
+        "MAIA_REAL_PI_RPC_EVIDENCE",
+        "PATH"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/plugins/maia/worker-skills/**"

@@ -1,18 +1,28 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { repositoryRoot } from "../dev/environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
+import { runStamped } from "../quality/gate-stamp.mjs";
 
 import {
   checkSignatures,
+  describeStamps,
   gateNeeded,
   parseRefUpdates,
+  passedStamps,
   prePushOutcome,
   pushedSince,
   pushesCommits,
@@ -39,7 +49,7 @@ void test("parses the ref updates Git passes on standard input", () => {
   );
 });
 
-void test("checks a push that updates a branch, not deletions or tags", () => {
+void test("checks a push that sends a branch or a tag, not a deletion", () => {
   const branch = {
     localRef: "HEAD",
     localSha: commit,
@@ -57,7 +67,8 @@ void test("checks a push that updates a branch, not deletions or tags", () => {
   };
   assert.equal(pushesCommits([branch]), true);
   assert.equal(pushesCommits([deletion, branch]), true);
-  assert.equal(pushesCommits([deletion, tag]), false);
+  assert.equal(pushesCommits([deletion, tag]), true, "a tag can carry commits");
+  assert.equal(pushesCommits([deletion]), false);
   assert.equal(pushesCommits([]), false);
 });
 
@@ -66,6 +77,10 @@ void test("runs the gate when Git's input cannot be read", () => {
   assert.equal(gateNeeded(""), false);
   assert.equal(gateNeeded(`(delete) ${zero} refs/heads/x ${commit}\n`), false);
   assert.equal(gateNeeded(`HEAD ${commit} refs/heads/x ${zero}\n`), true);
+  assert.equal(
+    gateNeeded(`refs/tags/v1 ${commit} refs/tags/v1 ${zero}\n`),
+    true,
+  );
 });
 
 void test("keeps Git's repository locators away from the gate", () => {
@@ -83,7 +98,8 @@ void test("keeps Git's repository locators away from the gate", () => {
 
 /**
  * A fixture repository with commits `first` and `second` on its branch, and
- * `other` on a branch from the initial commit.
+ * `other` on a branch from the initial commit. The initial commit holds this
+ * repository's turbo.json, whose variables a stamp binds.
  * @param {import("node:test").TestContext} context
  */
 const pushRepository = (context) => {
@@ -100,6 +116,8 @@ const pushRepository = (context) => {
     git(["commit", "--quiet", "--message", name]);
     return git(["rev-parse", "HEAD"]);
   };
+  copyFileSync(join(repositoryRoot, "turbo.json"), join(root, "turbo.json"));
+  git(["add", "turbo.json"]);
   const initial = commitFile("initial");
   git(["switch", "--quiet", "--create", "other"]);
   const other = commitFile("other");
@@ -120,6 +138,11 @@ void test("narrows the gate to a push that fast-forwards one branch from HEAD", 
   assert.equal(since(update(second, other)), undefined, "a force push");
   assert.equal(since(update(first, initial)), undefined, "not HEAD");
   assert.equal(since(update(second, commit)), undefined, "an unknown commit");
+  assert.equal(
+    since(`refs/tags/v1 ${second} refs/tags/v1 ${first}\n`),
+    undefined,
+    "a retagged tag, which no branch push qualified",
+  );
   assert.equal(
     since(update(second, first) + `HEAD ${second} refs/heads/y ${first}\n`),
     undefined,
@@ -329,14 +352,15 @@ void test("does not check new commits that overflow the read buffer", (context) 
   });
 });
 
-void test("leaves deletions and tags alone", (context) => {
+void test("leaves a deletion alone and checks a tag like a branch", (context) => {
   const { legacy, root, tip, unsignedChange } = signedRepository(context);
   const deletion = `(delete) ${zero} refs/heads/x ${unsignedChange}\n`;
   const tag = `refs/tags/v1 ${unsignedChange} refs/tags/v1 ${zero}\n`;
-  assert.deepEqual(flagged(root, deletion + tag), []);
   track(root, "origin/main", legacy);
+  assert.deepEqual(flagged(root, deletion), []);
+  assert.deepEqual(flagged(root, tag), ["unsigned change"], "a tag carries it");
   assert.deepEqual(
-    flagged(root, deletion + tag + update(tip, zero)),
+    flagged(root, deletion + update(tip, zero) + tag),
     ["imitation", "unsigned change"],
     "a branch pushed beside them is still checked",
   );
@@ -374,13 +398,14 @@ void test("names the unsigned commits and the fix", (context) => {
 });
 
 /**
- * The hook's decisions with a gate that counts its calls.
- * @param {string} root @param {string} input
+ * The hook's decisions for a push, with a gate that counts its calls.
+ * @param {string} root @param {string | Error} input @param {string} [base]
  */
-const decide = async (root, input) => {
+const decide = async (root, input, base = "main") => {
   /** @type {Array<string | undefined>} */
   const gateCalls = [];
   const outcome = await prePushOutcome({
+    base,
     gate: (since) => {
       gateCalls.push(since);
       return Promise.resolve({ name: "gate", problems: [], seconds: 0 });
@@ -419,4 +444,259 @@ void test("runs the gate for a signed push, and keeps what it did not check", as
   assert.equal(unknown.outcome.steps[0]?.notes?.length, 1);
   const deletion = await decide(root, `(delete) ${zero} refs/heads/x ${tip}\n`);
   assert.deepEqual([deletion.gateCalls, deletion.outcome.steps], [[], []]);
+});
+
+void test("gates commits a remote-tracking ref already holds: a name is no proof", async (context) => {
+  const { first, root, second } = pushRepository(context);
+  track(root, "origin/main", second);
+  const held = await decide(root, update(first, zero), "origin/main");
+  assert.deepEqual(held.gateCalls, [undefined]);
+  assert.deepEqual(
+    held.outcome.steps.map(({ name }) => name),
+    ["Commit signatures", "gate"],
+  );
+  const both = await decide(
+    root,
+    update(first, zero) + `HEAD ${second} refs/heads/y ${zero}\n`,
+    "origin/main",
+  );
+  assert.equal(both.gateCalls.length, 1, "two refs, one gate");
+});
+
+const start = Date.parse("2026-10-23T10:00:00Z");
+
+/**
+ * The fixture repository after a gate from `initial` passed on `second`'s tree
+ * at `at`, as `pnpm check:changed` records it.
+ * @param {import("node:test").TestContext} context
+ * @param {Readonly<{ at?: number }>} [options]
+ */
+const gatedRepository = (context, { at = start } = {}) => {
+  const repository = pushRepository(context);
+  const { initial, root } = repository;
+  const gate = runStamped({ from: initial, now: at, root, run: () => 0 });
+  assert.notEqual(gate.stamp, undefined, "the fixture's gate stamped the tree");
+  const stamps = (/** @type {string} */ input) =>
+    passedStamps(parseRefUpdates(input), { base: initial, now: start, root });
+  return { ...repository, stamps };
+};
+
+void test("covers a branch by its tip, as the gate checks it, not by the commits below", (context) => {
+  const { first, second, stamps } = gatedRepository(context);
+  assert.equal(stamps(update(first, zero)), undefined, "no stamp for `first`");
+  assert.equal(
+    stamps(update(second, zero))?.length,
+    1,
+    "the tip's stamp covers the push, with `first` unstamped below it",
+  );
+});
+
+void test("runs the gate for a tree without a stamp", (context) => {
+  const { first, other, second, stamps } = gatedRepository(context);
+  assert.equal(stamps(update(first, zero)), undefined, "another tree");
+  assert.equal(stamps(update(other, zero)), undefined, "another branch");
+  assert.equal(
+    stamps(update(second, zero) + `HEAD ${other} refs/heads/y ${zero}\n`),
+    undefined,
+    "two branches, one without a stamp",
+  );
+});
+
+void test("runs the gate when the working tree is dirty", (context) => {
+  const { root, second, stamps } = gatedRepository(context);
+  writeFileSync(join(root, "scratch"), "scratch\n");
+  assert.equal(stamps(update(second, zero)), undefined);
+});
+
+void test("returns no stamp for a deletion or an empty update", (context) => {
+  const { stamps } = gatedRepository(context);
+  assert.equal(stamps(`(delete) ${zero} refs/heads/x ${commit}\n`), undefined);
+  assert.equal(stamps(""), undefined);
+});
+
+void test("names the tree and the time of the stamp it relies on", (context) => {
+  const { second, stamps } = gatedRepository(context);
+  const found = stamps(update(second, zero)) ?? [];
+  assert.equal(
+    describeStamps(found),
+    `fast gate already passed for tree ${found[0]?.tree.slice(0, 8) ?? ""} at 2026-10-23 10:00 UTC`,
+  );
+});
+
+void test("refuses an unsigned push even when its tree has a stamp", async (context) => {
+  const { initial, root, second } = gatedRepository(context, {
+    at: Date.now(),
+  });
+  track(root, "origin/main", initial);
+  const { gateCalls, outcome } = await decide(
+    root,
+    update(second, zero),
+    initial,
+  );
+  assert.deepEqual(gateCalls, [], "no gate, and no skip");
+  assert.deepEqual(
+    outcome.steps.map(({ name, problems }) => [name, problems.length > 0]),
+    [["Commit signatures", true]],
+  );
+  assert.equal(outcome.summary, "unsigned commits");
+});
+
+/**
+ * `pushRepository` plus a signed commit of 450 budgeted source lines on
+ * `second`, stamped by a gate since `second`, as the growth budget counts it.
+ * @param {import("node:test").TestContext} context
+ */
+const growthRepository = (context) => {
+  const { initial, root, second } = pushRepository(context);
+  const big = signedCommit(root, second, {
+    files: { ["big.mjs"]: "export const x = 1;\n".repeat(450) },
+    message: "feat: big",
+  });
+  const stamp = runStamped({ from: second, root, run: () => 0 }).stamp;
+  assert.notEqual(stamp, undefined, "the fixture's gate stamped the tree");
+  return { big, initial, root, second };
+};
+
+void test("a stamped tree still pays for its growth", async (context) => {
+  const { big, initial, root, second } = growthRepository(context);
+  const refused = await decide(root, update(big, second), initial);
+  assert.deepEqual(refused.gateCalls, []);
+  assert.deepEqual(
+    refused.outcome.steps.map(({ name, problems }) => [
+      name,
+      problems.length > 0,
+    ]),
+    [
+      ["Commit signatures", false],
+      ["Growth budget", true],
+    ],
+  );
+});
+
+void test("a trailer in a new commit accepts the growth of a stamped tree", async (context) => {
+  const { initial, root, second } = growthRepository(context);
+  const trailer = signedCommit(root, second, {
+    message:
+      "chore: accept the growth\n\nGrowth-Accepted: the fixture needs it",
+  });
+  const accepted = await decide(root, update(trailer, second), initial);
+  assert.deepEqual(accepted.gateCalls, []);
+  assert.equal(
+    accepted.outcome.steps.every(({ problems }) => problems.length === 0),
+    true,
+  );
+});
+
+/**
+ * Moves HEAD to a commit on `parent` that carries a signature header, so the
+ * signature step passes; the bytes are not a real signature. It adds `files`
+ * to the tree and keeps the parent's tree without any.
+ * @param {string} root @param {string} parent
+ * @param {Readonly<{ files?: Readonly<Record<string, string>>; message?: string }>} [change]
+ */
+const signedCommit = (
+  root,
+  parent,
+  { files = {}, message = "chore: trailer" } = {},
+) => {
+  const git = (
+    /** @type {ReadonlyArray<string>} */ arguments_,
+    /** @type {string} */ input = "",
+  ) => runIsolatedGit({ arguments: arguments_, cwd: root, input }).trim();
+  Object.entries(files).forEach(([name, text]) => {
+    writeFileSync(join(root, name), `${text}\n`);
+    git(["add", name]);
+  });
+  const commitText = [
+    `tree ${git(["write-tree"])}`,
+    `parent ${parent}`,
+    `author ${person("Tooling")}`,
+    `committer ${person("Tooling")}`,
+    ...fakeSignature,
+    "",
+    message,
+    "",
+  ].join("\n");
+  const commitId = git(
+    ["hash-object", "-w", "-t", "commit", "--stdin"],
+    commitText,
+  );
+  git(["update-ref", "HEAD", commitId]);
+  return commitId;
+};
+
+/**
+ * `pushRepository` after a gate since `second` passed on its tree, as a
+ * follow-up push to a branch that has `second` leaves it.
+ * @param {import("node:test").TestContext} context
+ */
+const stampedFollowUp = (context) => {
+  const repository = pushRepository(context);
+  const stamp = runStamped({
+    from: repository.second,
+    root: repository.root,
+    run: () => 0,
+  }).stamp;
+  assert.notEqual(stamp, undefined, "a follow-up gate checked since a commit");
+  return repository;
+};
+
+void test("skips the gate for an empty signed commit pushed after a gate since the remote's commit", async (context) => {
+  const { initial, root, second } = stampedFollowUp(context);
+  const trailer = signedCommit(root, second);
+  const followUp = await decide(root, update(trailer, second), initial);
+  assert.deepEqual(followUp.gateCalls, [], "no second run of the gate");
+  assert.deepEqual(
+    followUp.outcome.steps.map(({ name, problems }) => [name, problems.length]),
+    [
+      ["Commit signatures", 0],
+      ["Growth budget", 0],
+    ],
+  );
+  assert.match(
+    followUp.outcome.summary,
+    /^signatures passed; fast gate already passed for tree [0-9a-f]{8} at /u,
+  );
+  track(root, "origin/main", second);
+  const wider = await decide(root, update(trailer, zero), initial);
+  assert.deepEqual(
+    wider.gateCalls,
+    [undefined],
+    "a new branch needs the whole change, which the narrower gate did not check",
+  );
+});
+
+void test("runs the gate when a ref or a commit range of the push went unchecked", async (context) => {
+  const { root, second } = stampedFollowUp(context);
+  const trailer = signedCommit(root, second);
+  const unknownRange = await decide(root, update(trailer, zero), second);
+  assert.deepEqual(unknownRange.gateCalls, [undefined], "no tracked branch");
+  assert.equal(unknownRange.outcome.steps[0]?.notes?.length, 1);
+  const unreadable = await decide(root, new Error("no ref list"), second);
+  assert.deepEqual(unreadable.gateCalls, [undefined], "no ref list");
+  track(root, "origin/main", second);
+  const known = await decide(root, update(trailer, zero), second);
+  assert.deepEqual(known.gateCalls, [], "the same push skips once it is known");
+});
+
+void test("runs the gate for a tree without a stamp, with its signatures checked first", async (context) => {
+  const { root, second } = stampedFollowUp(context);
+  const change = signedCommit(root, second, { files: { changed: "changed" } });
+  const { gateCalls, outcome } = await decide(
+    root,
+    update(change, second),
+    second,
+  );
+  assert.deepEqual(
+    gateCalls,
+    [second],
+    "the gate runs since the remote's commit",
+  );
+  assert.deepEqual(
+    outcome.steps.map(({ name, notes }) => [name, notes?.length]),
+    [
+      ["Commit signatures", 0],
+      ["gate", undefined],
+    ],
+  );
 });

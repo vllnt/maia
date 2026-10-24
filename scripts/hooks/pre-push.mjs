@@ -5,6 +5,13 @@ import process from "node:process";
 import { repositoryRoot } from "../dev/environment.mjs";
 import { gitFixtureLocalEnvironmentVariables } from "../lib/git-fixture-environment.mjs";
 import { runRepositoryGit } from "../lib/process.mjs";
+import { defaultBase } from "../quality/check-changed.mjs";
+import { coveringStamp, treeState } from "../quality/gate-stamp.mjs";
+import {
+  changeGrowth,
+  describeGrowth,
+  growthVerdict,
+} from "../quality/growth.mjs";
 
 import { runHook, timeStep } from "./hook.mjs";
 
@@ -16,11 +23,15 @@ import { runHook, timeStep } from "./hook.mjs";
  * (`pnpm check:changed`): format, the lint, documentation and growth
  * policies, and, for the packages the change can affect, lint, typecheck,
  * build and test through the Turborepo cache. CI runs the same checks, so a
- * push it would fail stops here. A push of deletions, tags or nothing skips
- * both. A push that fast-forwards a branch the remote already has runs the
- * gate on what changed since the remote's commit, which passed it on its own
- * push.
+ * push it would fail stops here. A push of branch deletions or of nothing
+ * skips both. A push that fast-forwards a branch the remote already has runs
+ * the gate on what changed since the remote's commit, which passed it on its
+ * own push. A push whose trees this machine already passed the gate on (a
+ * stamp from `pnpm check:changed`) skips the gate and checks the growth budget
+ * alone. Every destination and every ref, tags included, gets the checks.
  */
+
+/** @typedef {import("../quality/gate-stamp.mjs").Stamp} Stamp */
 
 /**
  * @typedef {Readonly<{
@@ -58,12 +69,13 @@ export const parseRefUpdates = (input) =>
 
 const zeroSha = /^0+$/u;
 
-/** @param {ReadonlyArray<RefUpdate>} updates */
+/**
+ * The updates that send objects. A deletion sends none; a tag can carry
+ * commits no branch holds.
+ * @param {ReadonlyArray<RefUpdate>} updates
+ */
 const commitPushes = (updates) =>
-  updates.filter(
-    ({ localSha, remoteRef }) =>
-      !zeroSha.test(localSha) && !remoteRef.startsWith("refs/tags/"),
-  );
+  updates.filter(({ localSha }) => !zeroSha.test(localSha));
 
 /** @param {ReadonlyArray<RefUpdate>} updates */
 export const pushesCommits = (updates) => commitPushes(updates).length > 0;
@@ -75,7 +87,7 @@ const git = (root, arguments_) =>
 /**
  * The remote commit to check from: set when the push updates one branch
  * from HEAD and fast-forwards it from a commit this clone has. A new branch,
- * a force push or a push of two or more branches checks the whole change.
+ * a force push, a tag or a push of two or more refs checks the whole change.
  * This trusts that the remote's commit passed the gate on its own push; for
  * one pushed with `--no-verify` or from another clone, CI catches what the
  * narrowed gate skips.
@@ -85,6 +97,7 @@ const git = (root, arguments_) =>
 export const pushedSince = (updates, root) => {
   const [push, ...others] = commitPushes(updates);
   if (push?.remoteSha === undefined || others.length > 0) return;
+  if (!push.remoteRef.startsWith("refs/heads/")) return;
   const { localSha, remoteSha } = push;
   if (zeroSha.test(remoteSha)) return;
   const head = git(root, ["rev-parse", "HEAD"]).stdout.trim();
@@ -342,9 +355,63 @@ const fastGateStep = (since) =>
   });
 
 /**
+ * The stamps showing that this machine passed the fast gate on the tree of
+ * every pushed commit, or undefined when a commit lacks one. The gate also
+ * checks uncommitted files, which a stamp says nothing about, so a dirty
+ * working tree has none. `base` is what the gate would compare against.
+ * @param {ReadonlyArray<RefUpdate>} updates
+ * @param {Readonly<{ base: string; environment?: Readonly<NodeJS.ProcessEnv>; node?: string; now?: number; root: string }>} options
+ * @returns {ReadonlyArray<Stamp> | undefined}
+ */
+export const passedStamps = (updates, options) => {
+  const pushes = commitPushes(updates);
+  if (pushes.length === 0 || treeState(options.root).status !== "") return;
+  const stamps = pushes.flatMap(
+    ({ localSha }) => coveringStamp({ ...options, sha: localSha }) ?? [],
+  );
+  return stamps.length === pushes.length ? stamps : undefined;
+};
+
+/** @param {ReadonlyArray<Stamp>} stamps */
+export const describeStamps = (stamps) =>
+  `fast gate already passed for tree ${stamps
+    .map(
+      ({ at, tree }) =>
+        `${tree.slice(0, 8)} at ${at.slice(0, 16).replace("T", " ")} UTC`,
+    )
+    .join(", ")}`;
+
+/**
+ * The growth budget depends on commit messages (a `Growth-Accepted` trailer),
+ * which a tree does not fix, so a push that skips the gate still checks it.
+ * @param {string} root @param {string} base
+ */
+const growthStep = (root, base) =>
+  timeStep("Growth budget", () => {
+    const growth = changeGrowth(root, base);
+    const lines = describeGrowth(growth).split("\n");
+    return Promise.resolve(
+      growthVerdict(growth) === "fail"
+        ? {
+            fix: "split the change, delete or reuse code, or accept it with a Growth-Accepted trailer in a commit message; push again",
+            problems: lines,
+          }
+        : {
+            notes: growthVerdict(growth) === "pass" ? [] : lines,
+            problems: [],
+          },
+    );
+  });
+
+/**
  * The hook's decisions apart from its inputs: signatures first, and a
- * refusal returns before the (slow) gate runs.
+ * refusal returns before the (slow) gate runs. A pushed tree this machine
+ * already passed the gate on skips it, unless a ref or a commit range of the
+ * push went unchecked. `base` is the change's base ref. A push of branch
+ * deletions alone needs nothing: the hook trusts neither a remote's name or
+ * URL nor a remote-tracking ref to say CI judged the commits.
  * @param {Readonly<{
+ *   base: string;
  *   gate: (since: string | undefined) => Promise<import("./hook.mjs").StepResult>;
  *   input: string | Error;
  *   remote: string | undefined;
@@ -352,9 +419,10 @@ const fastGateStep = (since) =>
  * }>} context
  * @returns {Promise<import("./hook.mjs").HookOutcome>}
  */
-export const prePushOutcome = async ({ gate, input, remote, root }) => {
+export const prePushOutcome = async (context) => {
+  const { base, gate, input, remote, root } = context;
   if (!gateNeeded(input)) {
-    return { steps: [], summary: "nothing to check (deletions or tags)" };
+    return { steps: [], summary: "nothing to check (deletions only)" };
   }
   const updates = input instanceof Error ? undefined : parseRefUpdates(input);
   const signatures = await signatureStep(updates, root, remote);
@@ -362,6 +430,16 @@ export const prePushOutcome = async ({ gate, input, remote, root }) => {
     return { steps: [signatures], summary: "unsigned commits" };
   }
   const since = updates === undefined ? undefined : pushedSince(updates, root);
+  const stamps =
+    updates === undefined || (signatures.notes ?? []).length > 0
+      ? undefined
+      : passedStamps(updates, { base: since ?? base, root });
+  if (stamps !== undefined) {
+    return {
+      steps: [signatures, await growthStep(root, base)],
+      summary: `signatures passed; ${describeStamps(stamps)}`,
+    };
+  }
   return {
     steps: [signatures, await gate(since)],
     summary:
@@ -375,6 +453,7 @@ export const prePushOutcome = async ({ gate, input, remote, root }) => {
 export const runPrePush = ([remote]) =>
   runHook("pre-push", () =>
     prePushOutcome({
+      base: defaultBase(repositoryRoot),
       gate: fastGateStep,
       input: readStandardInput(),
       remote,

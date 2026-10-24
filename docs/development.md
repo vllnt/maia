@@ -59,11 +59,11 @@ reports hooks that are off, pinned or foreign, with the fix. A pinned
 directory that predates the hand-over (for example a bare clone's leftover
 `.githooks`) still runs its old shims; copy the current ones into it.
 
-| Hook         | What it checks                                                                                                                                                                                                                          | Measured time                                                                                                                |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the lint policy (English only included), Prettier, and ESLint on the files CI lints.                                                       | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                                  |
-| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                                                                                    | under 0.1 s                                                                                                                  |
-| `pre-push`   | `pnpm check:changed`: what CI checks for the change, tests included, and the growth budget. A push that fast-forwards a branch the remote has checks only what changed since the remote's commit. A push of deletions or tags skips it. | 4 s documentation; 2.5 min a CLI change (it runs the Node tests too); 3 min a root or `scripts/` change, on a 12-core laptop |
+| Hook         | What it checks                                                                                                                                                                                                                                                                                                  | Measured time                                                                                                                |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the lint policy (English only included), Prettier, and ESLint on the files CI lints.                                                                                                                               | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                                  |
+| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                                                                                                                                                            | under 0.1 s                                                                                                                  |
+| `pre-push`   | `pnpm check:changed`: what CI checks for the change, tests included, and the growth budget. A push that fast-forwards a branch the remote has checks only what changed since the remote's commit. Only a push of branch deletions skips it: tags, every remote and commits a tracking ref holds get the checks. | 4 s documentation; 2.5 min a CLI change (it runs the Node tests too); 3 min a root or `scripts/` change, on a 12-core laptop |
 
 - **Signatures:** every commit must be signed; the repository refuses unsigned
   pushes ([D-135](./decisions.md#d-135)). Before the gate, pre-push stops a
@@ -92,9 +92,35 @@ directory that predates the hand-over (for example a bare clone's leftover
   passes `--since <remote commit>`, trusting that commit passed the gate on
   its own push, so a documentation commit on a large branch takes seconds.
   CI catches what a commit pushed with `--no-verify` or from another clone
-  breaks. A new
-  branch, a force push, or a push of two or more branches checks the whole
-  change.
+  breaks. A new branch, a force push, a tag, or a push of two or more refs
+  checks the whole change.
+- **Nothing to check:** a push of branch deletions alone runs no check, since
+  a delete carries no objects. Every other push gets them: a tag can carry
+  commits, and neither a remote's URL (an SSH alias, a mirror, a fork) nor a
+  remote-tracking ref such as `origin/main` shows that CI judged the commits.
+  The stamp below is the fast path.
+- **Gate stamp:** a `pnpm check:changed` that passes on a clean working tree
+  records the commit's tree, the base it compared against, the Node version
+  with the real path of its executable, and the variables `turbo.json` hashes
+  in the worktree's Git directory. Each gate replaces the worktree's stamp, so
+  a push of an older gated tip runs the gate again. A push skips the gate when
+  each pushed tip matches the stamp on those four, the stamp is under 24 hours
+  old and the working tree is clean. The base must be the one the push would
+  compare against, so a stamp from a wider or narrower gate does not count.
+  The signature and growth checks still run, so an empty commit or a push right
+  after the gate takes seconds. Like the gate, the stamp covers each tip, not
+  the commits below it. A push with a ref or commit range the hook cannot read
+  in full runs the gate. A variable that changes which tests run or what they
+  do goes in `globalEnv` or the `env` of the `turbo.json` task that runs them.
+  A test checks that list against the `MAIA_` switches `turbo.json` passes
+  through, `NODE_OPTIONS` and `PATH`; it cannot see a variable it does not
+  name. The stamp hashes `PATH` without repeats and without the directories
+  this checkout's Git and pnpm put in front of it: Git's default exec
+  directory, the `node_modules/.bin` of the root and of each package, and the
+  `node-gyp-bin` of the pnpm that `npm_execpath` names, which `pnpm run` adds.
+  Any other directory counts, another worktree's `node_modules/.bin` and a
+  `GIT_EXEC_PATH` override included, since each can hold another runner. The stamp is a trusted local cache: anyone who can
+  write the Git directory can forge one, and CI runs the gate again.
 - **Output** is one line on success, with the time of any step over a second,
   and each problem with its fix on failure.
 

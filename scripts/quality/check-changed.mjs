@@ -15,6 +15,7 @@ import {
   scopeForPaths,
   selectPackages,
 } from "./change-scope.mjs";
+import { runStamped } from "./gate-stamp.mjs";
 
 /**
  * The fast local gate runs the checks that a change since the base can
@@ -23,7 +24,8 @@ import {
  * add the tooling tests and Turborepo lint, typecheck, build and test for the
  * affected packages and their dependents. Root or tooling changes run every
  * check. Package tests get a throwaway MAIA_HOME. `pnpm check` stays the full
- * gate, and CI on main runs everything.
+ * gate, and CI on main runs everything. A pass on a clean tree leaves a stamp
+ * (gate-stamp.mjs) that lets a push of that tree skip the gate.
  */
 
 /** @typedef {import("./change-scope.mjs").ChangeScope} ChangeScope */
@@ -263,20 +265,44 @@ export const planChange = ({ base, environment, root, since }) => {
   return { from, scope, steps };
 };
 
+/**
+ * The steps for a change, measured since `pinned` when the stamp pinned a base.
+ * @param {Change} change @param {string} home @param {string} [pinned]
+ */
+const planSteps = (change, home, pinned) => {
+  const since = pinned ?? change.since;
+  const { scope, steps } = planChange({
+    ...change,
+    environment: packageEnvironment(home),
+    ...(since === undefined ? {} : { since }),
+  });
+  console.info(
+    `Fast gate against ${change.since ?? change.base}: ${describeScope(scope)}`,
+  );
+  return steps;
+};
+
 /** @param {Change & Readonly<{ dryRun: boolean }>} input */
 export const runGate = ({ dryRun, ...change }) => {
   const home = mkdtempSync(join(tmpdir(), "maia-check-home-"));
   try {
-    const { from, scope, steps } = planChange({
-      ...change,
-      environment: packageEnvironment(home),
+    if (dryRun) {
+      planSteps(change, home).forEach((step) => {
+        console.info(`- ${step.name}`);
+      });
+      return 0;
+    }
+    const { code, stamp } = runStamped({
+      from: change.since ?? change.base,
+      root: change.root,
+      run: (base) => runSteps(planSteps(change, home, base), change.root),
     });
-    console.info(`Fast gate against ${from}: ${describeScope(scope)}`);
-    if (!dryRun) return runSteps(steps, change.root);
-    steps.forEach((step) => {
-      console.info(`- ${step.name}`);
-    });
-    return 0;
+    if (stamp !== undefined) {
+      console.info(
+        `Stamped tree ${stamp.tree.slice(0, 8)}: a push of it skips this gate for 24 hours.`,
+      );
+    }
+    return code;
   } finally {
     rmSync(home, { force: true, recursive: true });
   }
