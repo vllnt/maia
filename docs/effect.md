@@ -113,6 +113,10 @@ every other rule still applies to it.
   `constants`) report as
   `secureFileSystem`, which listed files may import; their plain operations
   (`mkdir`, `readFile`, `rename`) still count against them.
+- **Synchronous procfs read:** the suspend-aware clock reads `/proc/uptime`
+  with `readFileSync` in one thin module. Effect's `FileSystem` completes
+  through the event loop, where a suspend can fall between the kernel's capture
+  and the reading's use.
 - **Node API HTTP server** and **native process host:** the hardened loopback
   servers keep `node:http`; the process host spawns its helper and process
   trees.

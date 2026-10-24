@@ -9,3 +9,4 @@ export {
   type MachineSpoolStatus,
   machineSpoolStatusSchema,
 } from "./contract.js";
+export { MACHINE_CLOCK_ERROR_BUDGET_MS } from "./policy.js";

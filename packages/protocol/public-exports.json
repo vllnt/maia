@@ -487,6 +487,7 @@
     "LocalNodeSuccessResult": "type",
     "localNodeSuccessResultSchema": "value",
     "localNodeTokenSchema": "value",
+    "MACHINE_CLOCK_ERROR_BUDGET_MS": "value",
     "MACHINE_LEASE_SCHEMA_VERSION": "value",
     "MachineAssignment": "type",
     "machineAssignmentSchema": "value",

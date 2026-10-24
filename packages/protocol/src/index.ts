@@ -551,6 +551,7 @@ export {
   receiptListParametersSchema,
 } from "./local-node/index.js";
 export {
+  MACHINE_CLOCK_ERROR_BUDGET_MS,
   MACHINE_LEASE_SCHEMA_VERSION,
   type MachineAssignment,
   machineAssignmentSchema,

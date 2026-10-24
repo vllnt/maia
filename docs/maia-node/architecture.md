@@ -1215,12 +1215,51 @@ EvaluationRunner
 MaintenanceProposalStore
 SecretResolver
 ConnectionLease
+MonotonicClock
 A2AIngress
 ```
 
 Every capability is an Effect service with explicit `Layer`, typed errors,
 interruption, `Scope` and deterministic test implementations for clock, IDs,
 filesystem, process, provider, secret store and transport.
+
+### MonotonicClock caller contract
+
+`MonotonicClock.read` returns the host uptime, which counts suspend, with an
+`epoch`. A caller keeps the epoch beside each deadline. It fails closed on every
+error: no reading, no grant, no extension.
+
+- A later epoch means this Node's clock lost continuity and no deadline it
+  measured before then holds. An execution Node treats its own lease as expired
+  and starts the bounded stop. A Control Node never infers that a remote
+  worker's lease ended: it moves every horizon to `now + maximum TTL` and
+  raises a placement barrier until a fresh authenticated `running` report
+  confirms a grant issued after the discontinuity. The
+  [lease semantics](../reference/contracts.md#lease-semantics) (items 4, 6 and 8) own both rules.
+- A sample's three brackets, on the timer, the wall clock and the uptime, must
+  each finish within the sampling window, an eighth of the clock error budget,
+  and the wall clock must not run back. Otherwise `read` fails as
+  `MonotonicClockUnreadable` (`sampling_window`) and keeps its state. The
+  brackets overlap and do not nest: a delay before the opening read and another
+  before the closing capture each pass, so a whole sample can take two windows.
+  CPU throttling, event-loop stalls and filesystem queueing can repeat that
+  failure and starve grants and renewals. The rate on Linux is unmeasured.
+- The tripwire sits two sampling windows and the sources' rounding under the
+  budget. A suspend longer than a window between a sample's two uptime reads
+  fails that sample, whatever the wall clock does. With at most one wall step
+  inside a sample, a wall skew past the budget never hides in the sampling
+  error.
+- A reading counts the suspended time its opening uptime read saw. The closing
+  uptime read ends the sample, and both uptime reads are synchronous reads of
+  `/proc/uptime`, so no wait on the event loop follows the closing capture. A
+  suspend after the opening read shows on the next read: the reading can trail
+  the closing capture by one window plus the uptime's rounding. Like any clock
+  read, it can be stale by the time a caller acts, so a caller re-reads before
+  it acts on an expiry.
+- Early expiry is conservative. A skew under the tripwire can still expire a
+  lease early, most of all when samples run slow.
+- Any other platform than Linux fails Layer construction with
+  `MonotonicClockUnsupported`.
 
 ## Acceptance gates
 

@@ -148,6 +148,13 @@ const boundaryAdapters = [
       "Each imports a node:fs primitive Effect's FileSystem lacks: a no-follow open and its raw descriptors (the CLI's controlling terminal streams), lstat, bigint descriptor identity, a directory handle or the executable access check. Its plain operations still count against it.",
   },
   {
+    adapter: "Synchronous procfs read",
+    allows: ["restricted-imports/fileSystem"],
+    files: ["services/node/src/monotonic-clock/read-text-now.ts"],
+    reason:
+      "The suspend-aware clock ends each sample with a read after which no fiber waits. Effect's FileSystem completes through the event loop, where a suspend can fall between the kernel's capture and the reading's use.",
+  },
+  {
     adapter: "Node API HTTP server",
     allows: ["restricted-imports/http"],
     files: [
