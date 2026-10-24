@@ -235,16 +235,36 @@ pnpm dev:clean --yes      # remove it
 pnpm dev:clean --builds   # also this checkout's build outputs (dist, .next, coverage…)
 ```
 
-It fetches `origin` and removes each dev worktree whose `wt/<name>` branch
-landed in `origin/main`, merged or squashed (merging the branch would change
-nothing), along with its branch, its dev Node data and its `.cache`
-(the worktree's `MAIA_HOME` included), and Git's records of worktree
-directories deleted by hand. It keeps a worktree on another branch (one
-checked out with `--branch`), with uncommitted changes, with ignored files no
-build restores (such as `.env`), with a running or starting dev or lab Node,
-with no commits yet, or with work not in `origin/main`, and says why;
-`pnpm dev:worktree remove <name>` removes such a worktree by hand. It never
-touches the main checkout's `node_modules` or the Turborepo cache.
+It fetches `origin` and removes each dev worktree whose work landed in
+`origin/main`, along with its dev Node data and its `.cache` (the worktree's
+`MAIA_HOME` included), and Git's records of worktree directories deleted by
+hand. Work landed in one of two ways, each checked against exact commits: the
+branch tip is an ancestor of `refs/remotes/origin/main`, or the tip is the head
+of a pull request GitHub merged into `main` (`gh pr list --state merged`). A
+squash merge leaves the tip outside `origin/main`'s history, so only the merged
+pull request proves it. A matching tree does not: a revert or an empty commit
+gives the same tree. When `gh` cannot answer (missing, not logged in, offline,
+or `origin` not `git@github.com:`, `https://github.com/` or
+`ssh://git@github.com/` followed by `owner/repo`), the worktree stays with that
+reason. A branch with a commit past the merged head has not landed. `--base`
+takes `origin/<branch>` or a local branch; a local base counts the commits in
+its history, not pull requests, since GitHub merges into `origin/<branch>`. A
+name that resolves to no commit stops the run. Under the worktree's lab lock,
+right before Git removes it, `dev:clean` checks again that the path, the
+attached branch and its tip are the approved ones and that no work appeared,
+ignored files no build restores included. A worktree that changed since the
+plan stays, with the reason, as one the plan kept would: the run still exits 0,
+and it exits 1 only when a removal fails. Git then refuses modified or
+untracked files itself, and `dev:clean` deletes the `wt/<name>` branch at the
+approved tip and no other, never one that `--branch` named. A file or commit
+that arrives after that last check can be lost: `dev:clean` assumes an idle
+worktree. It
+keeps a worktree on the base branch, with uncommitted changes, with ignored
+files no build restores (such as `.env`), with a running or starting dev or lab
+Node, with no commits yet (a branch inside `origin/main`'s history that nobody
+committed to), or with work not in `origin/main`, and says why; `pnpm
+dev:worktree remove <name>` removes such a worktree by hand. It never touches
+the main checkout's `node_modules` or the Turborepo cache.
 
 Disk stays small without it: worktree dependencies are clones of the shared
 pnpm store (copy-on-write on APFS and Btrfs), and Turborepo prunes its cache

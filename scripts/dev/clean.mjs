@@ -4,25 +4,33 @@ import { rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import process from "node:process";
 
-import { runRepositoryGit } from "../lib/process.mjs";
+import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 
 import { isDirectRun, repositoryRoot } from "./environment.mjs";
 import { isInside, nodeState, profileDirectories } from "./isolation.mjs";
 import { busyLabNode } from "./lab/record.mjs";
-import { listWorktrees, removeWorktree } from "./worktree.mjs";
+import { listWorktrees, RemovalVetoed, removeWorktree } from "./worktree.mjs";
 
 /**
  * `pnpm dev:clean` clears finished local work and frees disk. It removes each
- * dev worktree on its own `wt/<name>` branch whose work landed in the base
- * (merged, or squashed so that merging the branch changes nothing), with its
- * branch, its dev Node data and its `.cache` (MAIA_HOME included), and Git's
- * records of worktree directories deleted by hand; `--builds` adds the
- * ignored build outputs of this checkout. It fetches `origin`, prints the
- * plan, and removes nothing without `--yes`. It keeps a worktree that holds
- * uncommitted work, ignored files no build restores (such as `.env`), a
- * running dev Node, or a dogfood lab Node that has not stopped. It never
- * touches the Turborepo cache, which prunes itself (turbo.json `cacheMaxAge`,
- * `cacheMaxSize`).
+ * dev worktree whose work landed in the base, with its dev Node data and its
+ * `.cache` (MAIA_HOME included), and its `wt/<name>` branch, though never a
+ * branch you named with `--branch`, and Git's records of worktree directories
+ * deleted by hand; `--builds` adds the ignored build outputs of this
+ * checkout. Work landed when its tip is in the base's history (the base is
+ * `refs/remotes/origin/main` or `refs/heads/<base>`, resolved to a commit) or
+ * is the head of a pull request GitHub merged into `origin/<branch>` (`gh pr
+ * list`); a local base has no such answer. A squash merge leaves the tip out
+ * of the base's history, so a tree that matches proves nothing: a revert or an
+ * empty commit gives the same tree. It keeps the worktree, and says why, when
+ * `gh` cannot answer. It fetches `origin`, prints the plan, and removes
+ * nothing without `--yes`. Before it removes a worktree it checks the branch
+ * for the approved tip and the checkout for new work, and it deletes the
+ * branch at that tip and no other. It keeps a worktree that holds uncommitted
+ * work, ignored files no build restores (such as `.env`), a running dev Node,
+ * or a dogfood lab Node that has not stopped.
+ * It never touches the Turborepo cache, which prunes itself (turbo.json
+ * `cacheMaxAge`, `cacheMaxSize`).
  */
 
 /** @typedef {import("./isolation.mjs").ProfileDirectories} ProfileDirectories */
@@ -30,7 +38,7 @@ import { listWorktrees, removeWorktree } from "./worktree.mjs";
 /** @typedef {import("./lab/record.mjs").LabNode} LabNode */
 /** @typedef {import("./worktree.mjs").WorktreeEntry} WorktreeEntry */
 /** @typedef {Readonly<{ apply: boolean; base: string; builds: boolean }>} CleanOptions */
-/** @typedef {Readonly<{ entry: WorktreeEntry; reason: string }>} WorktreeVerdict */
+/** @typedef {Readonly<{ entry: WorktreeEntry }> & Judgment} WorktreeVerdict */
 
 const usage = "Usage: pnpm dev:clean [--yes] [--builds] [--base <ref>]";
 
@@ -85,25 +93,140 @@ const git = (cwd, arguments_) =>
     maximumBufferBytes: 64 * 1024 * 1024,
   });
 
+const noPullRequest = "no merged pull request has its tip as head";
+
+/** @typedef {Readonly<{ heads: ReadonlyArray<string>; problem?: string }>} MergedPullRequests */
+/** @typedef {(branch: string) => MergedPullRequests} PullRequestLookup */
+/** @typedef {Readonly<{ keeps: boolean; reason: string; tip?: string }>} Judgment */
+
 /**
- * How a branch landed in the base: as an ancestor, or squashed, so that
- * merging the branch into the base leaves the base's tree unchanged. A later
- * revert, or the same change with other spacing, makes that merge change the
- * tree again.
- * @param {string} root @param {string} branch @param {string} base
- * @returns {"merged" | "squashed" | undefined}
+ * The commit a full ref names, or undefined.
+ * @param {string} root @param {string} ref
  */
-export const landedIn = (root, branch, base) => {
-  if (git(root, ["merge-base", "--is-ancestor", branch, base]).status === 0) {
-    return "merged";
+const commitOf = (root, ref) => {
+  const result = git(root, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `${ref}^{commit}`,
+  ]);
+  return result.status === 0 ? result.stdout.trim() : undefined;
+};
+
+/**
+ * The full ref a base names, so that a tag or a branch spelled like it cannot
+ * stand in: `origin/main` is a remote-tracking ref, `main` a branch.
+ * @param {string} base
+ */
+const baseRef = (base) =>
+  base.startsWith("origin/") ? `refs/remotes/${base}` : `refs/heads/${base}`;
+
+/** @param {string} root @param {string} ancestor @param {string} descendant */
+const isAncestor = (root, ancestor, descendant) =>
+  git(root, ["merge-base", "--is-ancestor", ancestor, descendant]).status === 0;
+
+/** @param {unknown} pullRequest */
+const headOf = (pullRequest) =>
+  typeof pullRequest === "object" &&
+  pullRequest !== null &&
+  "headRefOid" in pullRequest &&
+  typeof pullRequest.headRefOid === "string"
+    ? [pullRequest.headRefOid]
+    : [];
+
+/** @param {unknown} error */
+const problemOf = (error) => {
+  if (error instanceof SyntaxError) return "gh printed unreadable output";
+  const detail = error instanceof Error ? error.message : String(error);
+  return detail.includes("ENOENT")
+    ? "gh is not installed"
+    : `gh did not run: ${detail}`;
+};
+
+/**
+ * The `owner/name` of an `origin` of `git@github.com:`, `https://github.com/`
+ * or `ssh://git@github.com/` plus `owner/name[.git]`, or undefined.
+ * @param {string} root
+ */
+const githubRepository = (root) =>
+  /^(?:git@github\.com:|https:\/\/github\.com\/|ssh:\/\/git@github\.com\/)(?<slug>[\w-]+\/[\w.-]+?)(?:\.git)?$/u.exec(
+    git(root, ["remote", "get-url", "origin"]).stdout.trim(),
+  )?.groups?.slug;
+
+/**
+ * @param {Readonly<{ status: number; stderr: string; stdout: string }>} result
+ * @returns {MergedPullRequests}
+ */
+const readPullRequests = ({ status, stderr, stdout }) => {
+  if (status !== 0) {
+    const [line = ""] = stderr.trim().split("\n", 1);
+    return {
+      heads: [],
+      problem: `gh failed: ${line === "" ? `exit ${String(status)}` : line}`,
+    };
   }
-  const merge = git(root, ["merge-tree", "--write-tree", base, branch]);
-  const baseTree = git(root, ["rev-parse", "--verify", `${base}^{tree}`]);
-  return merge.status === 0 &&
-    baseTree.status === 0 &&
-    merge.stdout.split("\n", 1)[0] === baseTree.stdout.trim()
-    ? "squashed"
-    : undefined;
+  const listed = /** @type {unknown} */ (JSON.parse(stdout));
+  return Array.isArray(listed)
+    ? { heads: /** @type {ReadonlyArray<unknown>} */ (listed).flatMap(headOf) }
+    : { heads: [], problem: "gh printed unreadable output" };
+};
+
+/**
+ * The `gh` arguments that list the pull requests GitHub merged from `branch`
+ * into the branch an `origin/<branch>` base names, with the head commit of
+ * each.
+ * @param {string} repository @param {string} base @param {string} branch
+ */
+const listArguments = (repository, base, branch) => [
+  "pr",
+  "list",
+  "--repo",
+  repository,
+  "--base",
+  base.slice("origin/".length),
+  "--head",
+  branch,
+  "--state",
+  "merged",
+  "--limit",
+  "100",
+  "--json",
+  "headRefOid",
+];
+
+/**
+ * The tips `branch` had when GitHub merged its pull requests into `base`, or
+ * why GitHub could not say. A worktree on one of those tips holds nothing
+ * past the merge. A pull request merges into `origin/<branch>`, which a local
+ * base may not have received, so a local base gets no answer.
+ * @param {Readonly<{ base: string; branch: string; environment?: Readonly<NodeJS.ProcessEnv>; root: string }>} input
+ * @returns {MergedPullRequests}
+ */
+export const mergedPullRequests = ({ base, branch, environment, root }) => {
+  if (!base.startsWith("origin/")) {
+    return {
+      heads: [],
+      problem:
+        "a local base cannot show what GitHub merged; use origin/<branch>",
+    };
+  }
+  const repository = githubRepository(root);
+  if (repository === undefined) {
+    return { heads: [], problem: "origin is not on GitHub" };
+  }
+  try {
+    return readPullRequests(
+      runCommand({
+        arguments: listArguments(repository, base, branch),
+        command: "gh",
+        cwd: root,
+        environment: { ...environment, ["GH_PROMPT_DISABLED"]: "1" },
+        timeoutMilliseconds: 30_000,
+      }),
+    );
+  } catch (error) {
+    return { heads: [], problem: problemOf(error) };
+  }
 };
 
 /**
@@ -178,58 +301,90 @@ const localWorkReason = (path) => {
     : undefined;
 };
 
+/** @param {string} reason @returns {Judgment} */
+const stays = (reason) => ({ keeps: true, reason });
+
 /**
- * Why a dev worktree stays, or undefined when its work landed. It removes the
- * `wt/<name>` branch `pnpm dev:worktree create` names, never a branch such as
- * main that the worktree checked out with `--branch`.
- * @param {Readonly<{ base: string; cwd: string; entry: WorktreeEntry; locate: (profile: string) => string; root: string }>} input
+ * Whether a branch's work landed in the base, or why it stays. Two facts
+ * count: the tip is in the base's history, or the tip is the head of a pull
+ * request GitHub merged into the base. A branch inside the base's history
+ * with no commits of its own is a fresh worktree, not work that landed.
+ * @param {Readonly<{ base: string; baseTip: string; branch: string; pullRequests: PullRequestLookup; root: string }>} input
+ * @returns {Judgment}
  */
-const keepReason = ({ base, cwd, entry, locate, root }) => {
+const landing = ({ base, baseTip, branch, pullRequests, root }) => {
+  const tip = commitOf(root, `refs/heads/${branch}`);
+  if (tip === undefined) return stays("no commits yet");
+  if (isAncestor(root, tip, baseTip)) {
+    return hasCommits(root, branch)
+      ? { keeps: false, reason: `${branch} is in ${base}`, tip }
+      : stays("no commits yet");
+  }
+  const { heads, problem = noPullRequest } = pullRequests(branch);
+  if (heads.includes(tip)) {
+    return {
+      keeps: false,
+      reason: `${branch} heads a merged pull request`,
+      tip,
+    };
+  }
+  return stays(`${branch} is not in ${base} (${problem})`);
+};
+
+/**
+ * Whether a dev worktree stays and why, or goes and why.
+ * @param {Readonly<{ base: string; baseTip: string; cwd: string; entry: WorktreeEntry; locate: (profile: string) => string; pullRequests: PullRequestLookup; root: string }>} input
+ * @returns {Judgment}
+ */
+const judge = ({ base, baseTip, cwd, entry, locate, pullRequests, root }) => {
   const { branch, isolation, path } = entry;
-  if (isolation === undefined) return "not a dev worktree";
-  if (isInside(cwd, path)) return "you are in it";
-  if (branch === undefined) return "detached HEAD";
-  const ownBranch = `wt/${isolation.name}`;
-  if (branch !== ownBranch) return `on ${branch}, not ${ownBranch}`;
+  if (isolation === undefined) return stays("not a dev worktree");
+  if (isInside(cwd, path)) return stays("you are in it");
+  if (branch === undefined) return stays("detached HEAD");
+  if (branch === base.replace(/^origin\//u, "")) {
+    return stays(`on ${branch}, the base`);
+  }
   const localWork = localWorkReason(path);
-  if (localWork !== undefined) return localWork;
+  if (localWork !== undefined) return stays(localWork);
   const node = nodeState(locate(isolation.profile));
-  if (node.state !== "stopped") return `dev Node ${node.state}`;
+  if (node.state !== "stopped") return stays(`dev Node ${node.state}`);
   const lab = busyLabNode(path);
-  if (lab !== undefined) return `lab Node ${lab.name} ${lab.state}`;
-  if (!hasCommits(root, branch)) return "no commits yet";
-  return landedIn(root, branch, base) === undefined
-    ? `${branch} is not in ${base}`
-    : undefined;
+  if (lab !== undefined) return stays(`lab Node ${lab.name} ${lab.state}`);
+  return landing({ base, baseTip, branch, pullRequests, root });
 };
 
 /** @typedef {Readonly<{ keep: ReadonlyArray<WorktreeVerdict>; remove: ReadonlyArray<WorktreeVerdict> }>} WorktreePlan */
 
 /**
- * @param {Readonly<{ base: string; cwd: string; locate?: (profile: string) => string; root: string }>} input
+ * Judges each dev worktree against the base's commit as Git resolves it now.
+ * A base that names no commit stops the plan: nothing then proves a landing.
+ * `pullRequests` answers which pull requests GitHub merged; it defaults to
+ * `gh`.
+ * @param {Readonly<{ base: string; cwd: string; locate?: (profile: string) => string; pullRequests?: PullRequestLookup; root: string }>} input
  * @returns {WorktreePlan}
  */
 export const planWorktrees = ({
   base,
   cwd,
   locate = (profile) => profileDirectories(profile, process.env).runtime,
+  pullRequests = (branch) => mergedPullRequests({ base, branch, root }),
   root,
 }) => {
+  const baseTip = commitOf(root, baseRef(base));
+  if (baseTip === undefined) {
+    throw new Error(
+      `${base} names no commit here; pass --base <branch> or --base origin/<branch>.`,
+    );
+  }
   const verdicts = listWorktrees(root)
     .filter(({ isolation }) => isolation !== undefined)
     .map((entry) => ({
       entry,
-      reason: keepReason({ base, cwd, entry, locate, root }),
+      ...judge({ base, baseTip, cwd, entry, locate, pullRequests, root }),
     }));
   return {
-    keep: verdicts.flatMap(({ entry, reason }) =>
-      reason === undefined ? [] : [{ entry, reason }],
-    ),
-    remove: verdicts.flatMap(({ entry, reason }) =>
-      reason === undefined
-        ? [{ entry, reason: `${entry.branch ?? ""} is in ${base}` }]
-        : [],
-    ),
+    keep: verdicts.filter(({ keeps }) => keeps),
+    remove: verdicts.filter(({ keeps }) => !keeps),
   };
 };
 
@@ -280,20 +435,106 @@ const refreshBase = (root, base) => {
 };
 
 /**
- * @param {Readonly<{ root: string; verdict: WorktreeVerdict }>} input
+ * The check, right before removal, that a plan's approval holds: the approved
+ * path, HEAD on the approved branch at its tip, and no work appeared, ignored
+ * files no build restores included. It returns the reason one fails.
+ * @param {string} root @param {Readonly<{ branch: string; path: string; tip: string }>} approved
+ * @returns {(path: string) => string | undefined}
  */
-const removeFinished = ({ root, verdict }) => {
-  const { branch, isolation } = verdict.entry;
-  if (isolation === undefined || branch === undefined) return;
-  const result = removeWorktree({ force: false, name: isolation.name, root });
+const approvalCheck = (root, { branch, path, tip }) => {
+  const ref = `refs/heads/${branch}`;
+  return (located) => {
+    if (located !== path) return `${path} moved since the plan`;
+    if (git(path, ["symbolic-ref", "--quiet", "HEAD"]).stdout.trim() !== ref) {
+      return `HEAD left ${branch} since the plan`;
+    }
+    return commitOf(root, ref) === tip
+      ? localWorkReason(path)
+      : `${branch} moved since the plan`;
+  };
+};
+
+/**
+ * Deletes `branch` when it still names `tip`, and with it the `branch.<name>`
+ * section Git keeps in its config. Returns why the branch stays; throws when
+ * the section stays after the branch went.
+ * @param {string} root @param {string} branch @param {string} tip
+ */
+export const deleteBranchAt = (root, branch, tip) => {
+  const deleted = git(root, ["update-ref", "-d", `refs/heads/${branch}`, tip]);
+  if (deleted.status !== 0) return deleted.stderr.trim();
+  const section = `branch.${branch}`;
+  // A branch name may hold dots, so a key's section is the key minus its last
+  // segment: `branch.wt/a.b.remote` belongs to wt/a.b, not to wt/a.
+  const present = git(root, ["config", "--local", "--list", "--name-only"])
+    .stdout.split("\n")
+    .some((key) => key.slice(0, key.lastIndexOf(".")) === section);
+  const removed = present
+    ? git(root, ["config", "--remove-section", section])
+    : undefined;
+  if (removed !== undefined && removed.status !== 0) {
+    throw new Error(
+      `deleted ${branch}, but its config section stays: ${removed.stderr.trim()}`,
+    );
+  }
+};
+
+/** @typedef {Readonly<{ force: boolean; name: string; root: string; verify: (path: string) => string | undefined }>} RemoveOptions */
+/** @typedef {(options: RemoveOptions) => Readonly<{ path: string; removed: ReadonlyArray<string> }>} Remove */
+
+/**
+ * Removes a worktree whose approval holds. Otherwise it keeps the worktree,
+ * says why, and returns nothing; that is no failure, since the plan was right
+ * when it ran. The check runs here, then again under the worktree's lock
+ * inside `remove`.
+ * @param {Readonly<{ check: (path: string) => string | undefined; name: string; path: string; remove: Remove; root: string }>} input
+ */
+const removeIfApproved = ({ check, name, path, remove, root }) => {
+  let reason = check(path);
+  if (reason === undefined) {
+    try {
+      return remove({ force: false, name, root, verify: check });
+    } catch (error) {
+      if (!(error instanceof RemovalVetoed)) throw error;
+      reason = error.message;
+    }
+  }
+  console.info(`  kept ${path}: ${reason}`);
+  return;
+};
+
+/**
+ * Removes a finished worktree whose approval still holds, or keeps it. The
+ * branch goes at the approved tip and no other, so a commit made during the
+ * removal keeps it.
+ * @param {Readonly<{ remove?: Remove; root: string; verdict: WorktreeVerdict }>} input
+ */
+export const removeFinished = ({ remove = removeWorktree, root, verdict }) => {
+  const { branch, isolation, path } = verdict.entry;
+  const { tip } = verdict;
+  if (isolation === undefined || branch === undefined || tip === undefined) {
+    return;
+  }
+  const result = removeIfApproved({
+    check: approvalCheck(root, { branch, path, tip }),
+    name: isolation.name,
+    path,
+    remove,
+    root,
+  });
+  if (result === undefined) return;
   result.removed.forEach((path) => {
     console.info(`  removed dev Node data ${path}`);
   });
-  const deleted = git(root, ["branch", "-D", branch]);
+  if (branch !== `wt/${isolation.name}`) {
+    console.info(`  removed ${result.path}; branch ${branch} stays`);
+    return;
+  }
+  const problem = deleteBranchAt(root, branch, tip);
   console.info(
-    deleted.status === 0
+    problem === undefined
       ? `  removed ${result.path} and branch ${branch}`
-      : `  removed ${result.path}; branch ${branch} stays (${deleted.stderr.trim()})`,
+      : `  removed ${result.path}; branch ${branch} stays (${problem})`,
   );
 };
 
@@ -339,7 +580,7 @@ const applyPlan = ({ builds, stale, worktrees }, root) => {
       removeFinished({ root, verdict });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      console.error(`  kept ${verdict.entry.path}: ${detail}`);
+      console.error(`  could not finish ${verdict.entry.path}: ${detail}`);
       process.exitCode = 1;
     }
   });
@@ -349,13 +590,18 @@ const applyPlan = ({ builds, stale, worktrees }, root) => {
   });
 };
 
-/** @param {CleanOptions} options @param {string} root */
-const runClean = ({ apply, base, builds }, root) => {
+/** @param {CleanOptions} options @param {string} root @param {PullRequestLookup} [pullRequests] */
+export const runClean = ({ apply, base, builds }, root, pullRequests) => {
   refreshBase(root, base);
   const plan = {
     builds: builds ? buildOutputs(root) : [],
     stale: staleWorktreeRecords(root),
-    worktrees: planWorktrees({ base, cwd: process.cwd(), root }),
+    worktrees: planWorktrees({
+      base,
+      cwd: process.cwd(),
+      pullRequests,
+      root,
+    }),
   };
   if (!printPlan(plan, apply)) return;
   if (apply) applyPlan(plan, root);

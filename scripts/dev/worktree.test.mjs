@@ -110,13 +110,15 @@ const createSandbox = () => {
 /**
  * @param {Readonly<{ directories: import("./isolation.mjs").ProfileDirectories; root: string }>} sandbox
  * @param {boolean} force
+ * @param {(path: string) => string | undefined} [verify]
  */
-const removeAlpha = (sandbox, force) =>
+const removeAlpha = (sandbox, force, verify) =>
   removeWorktree({
     force,
     locate: () => sandbox.directories,
     name: "alpha",
     root: sandbox.root,
+    ...(verify === undefined ? {} : { verify }),
   });
 
 void test("creates an isolated worktree with a shared Turborepo cache", () => {
@@ -262,22 +264,56 @@ void test("removes a clean worktree and its dev Node data but nothing shared", (
   }
 });
 
-void test("keeps a worktree whose dev Node runs or may run", () => {
+void test("verifies last, and lets Git refuse a file that arrives after every check", () => {
+  const sandbox = createSandbox();
+  try {
+    const created = sandbox.create("alpha");
+    const notes = join(created.path, "notes.txt");
+    /** @returns {string | undefined} */
+    const veto = () => {
+      assert.throws(() => labLock(created.path), /Another lab command holds/u);
+      return "it changed";
+    };
+    assert.throws(() => removeAlpha(sandbox, false, veto), /it changed/u);
+    assert.equal(existsSync(created.path), true, "a failed verify keeps it");
+    /** @returns {string | undefined} */
+    const arrive = () => {
+      writeFileSync(notes, "work\n");
+      return;
+    };
+    assert.throws(
+      () => removeAlpha(sandbox, false, arrive),
+      /modified or untracked files/u,
+    );
+    assert.equal(existsSync(notes), true, "Git kept the late file");
+    assert.equal(removeAlpha(sandbox, true).path, created.path);
+    assert.equal(existsSync(created.path), false, "--force still removes it");
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("keeps a worktree whose dev Node runs or may run, before any verify", (context) => {
   const sandbox = createSandbox();
   const cwd = process.cwd();
+  const verify = context.mock.fn();
   try {
     const created = sandbox.create("alpha");
     const { runtime } = sandbox.directories;
     mkdirSync(runtime, { recursive: true });
     const descriptor = join(runtime, "connection.json");
     writeFileSync(descriptor, JSON.stringify({ pid: process.pid }));
-    assert.throws(() => removeAlpha(sandbox, true), /still runs/u);
+    assert.throws(() => removeAlpha(sandbox, true, verify), /still runs/u);
     rmSync(descriptor);
     mkdirSync(join(runtime, "instance.lock"));
-    assert.throws(() => removeAlpha(sandbox, false), /starting or crashed/u);
+    assert.throws(
+      () => removeAlpha(sandbox, false, verify),
+      /starting or crashed/u,
+    );
     process.chdir(created.path);
-    assert.throws(() => removeAlpha(sandbox, true), /Leave .* before/u);
+    assert.throws(() => removeAlpha(sandbox, true, verify), /Leave .* before/u);
     process.chdir(cwd);
+    assert.equal(verify.mock.callCount(), 0, "a refusal comes before verify");
     assert.equal(removeAlpha(sandbox, true).path, created.path);
   } finally {
     process.chdir(cwd);

@@ -330,7 +330,6 @@ const assertRemovable = ({ directories, force, isolation, path }) => {
     );
   }
   assertLabStopped({ force, isolation, path });
-  assertCommitted(path, force);
 };
 
 /**
@@ -355,14 +354,29 @@ const requireDevelopmentWorktree = (root, name) => {
   return { ...(branch === undefined ? {} : { branch }), isolation, path };
 };
 
+/** A `verify` callback vetoed the removal: the worktree stays, and nothing failed. */
+export class RemovalVetoed extends Error {}
+
+/** @param {string} path @param {((path: string) => string | undefined) | undefined} verify */
+const assertVerified = (path, verify) => {
+  const reason = verify?.(path);
+  if (reason !== undefined) throw new RemovalVetoed(reason);
+};
+
 /**
  * Removes a dev worktree under its lab lock, so no `pnpm dev:lab up` starts a
- * Node between the stopped check and the removal.
+ * Node between the stopped check and the removal. Without `force`, Git refuses
+ * modified or untracked files. `verify` gets the path found for `name`, runs
+ * last, right before Git removes it, and keeps the worktree by returning a
+ * reason, which this throws as a `RemovalVetoed`. With a `verify`, changed
+ * work keeps the worktree through that reason, not the uncommitted-changes
+ * error.
  * @param {Readonly<{
  *   force: boolean;
  *   locate?: (profile: string) => ProfileDirectories;
  *   name: string;
  *   root: string;
+ *   verify?: (path: string) => string | undefined;
  * }>} options
  */
 export const removeWorktree = ({
@@ -370,14 +384,22 @@ export const removeWorktree = ({
   locate = (profile) => profileDirectories(profile, process.env),
   name,
   root,
+  verify,
 }) => {
   const { branch, isolation, path } = requireDevelopmentWorktree(root, name);
   const release = labLock(path);
   try {
     const directories = locate(isolation.profile);
     assertRemovable({ directories, force, isolation, path });
+    if (verify === undefined) assertCommitted(path, force);
     const labRuntimes = labRuntimeDirectories(path);
-    gitChecked(root, ["worktree", "remove", "--force", path]);
+    assertVerified(path, verify);
+    gitChecked(root, [
+      "worktree",
+      "remove",
+      ...(force ? ["--force"] : []),
+      path,
+    ]);
     return {
       branch,
       path,
