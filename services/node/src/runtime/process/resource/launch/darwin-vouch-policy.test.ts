@@ -279,6 +279,63 @@ describeDarwin("darwin vouched target policy", () => {
     });
   });
 
+  it("admits systemd-creds only for the secret-store owner in the hard-containment tier", async () => {
+    const path = await sparseExecutable("systemd-creds", 4096);
+    const sha256 = await digest(path);
+    const creds: DarwinVouchedTargetExpectation = {
+      ...expectation(path, sha256),
+      adapter: "systemd-creds",
+      ownerKinds: ["secret-store"],
+    };
+    const secretRequest: RegisteredProcessResourceLaunchRequest = {
+      ...request(path),
+      owner: { commandId: "command_secret_store", kind: "secret-store" },
+      selectedTier: "hard_containment",
+    };
+    const outcome = (
+      launch: RegisteredProcessResourceLaunchRequest,
+      target: DarwinVouchedTargetExpectation,
+    ) =>
+      Effect.result(openDarwinVouchedTarget(launch, [target])).pipe(
+        Effect.map(({ _tag }) => _tag),
+      );
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const target = yield* openDarwinVouchedTarget(secretRequest, [creds]);
+          return {
+            adapter: target.adapter,
+            denied: yield* Effect.all([
+              outcome(request(path), creds),
+              outcome(
+                { ...secretRequest, selectedTier: "vouched_runtime" },
+                creds,
+              ),
+              outcome(
+                { ...secretRequest, selectedTier: "cooperative_multi_pgid" },
+                creds,
+              ),
+              outcome(secretRequest, { ...creds, adapter: "security" }),
+              outcome(secretRequest, {
+                ...creds,
+                ownerKinds: ["git-inspection"],
+              }),
+              outcome({ ...secretRequest, executable: `${path}-other` }, creds),
+              Effect.result(retainDarwinVouchedAuthorizationTarget(creds)).pipe(
+                Effect.map(({ _tag }) => _tag),
+              ),
+            ]),
+          };
+        }),
+      ),
+    );
+
+    expect(result).toEqual({
+      adapter: "systemd-creds",
+      denied: Array.from({ length: 7 }, () => "Failure"),
+    });
+  });
+
   g2ReleaseOnly(
     "hashes an exact Codex-sized class without retaining the whole executable",
     async () => {

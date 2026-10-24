@@ -225,6 +225,136 @@ describe("process resource launch policy", () => {
     });
   });
 
+  describe("a systemd-creds secret-store launch", () => {
+    const owner = {
+      commandId: "secret_store_0f8b2c64-5d1e-4a37-9c02-6b7e8d9a1c35",
+      kind: "secret-store",
+    } as const;
+    const NAME = "--name=maia.secret.v1";
+    const VERSION = ["--version"];
+    const ENCRYPT = ["--user", NAME, "--with-key=host", "encrypt", "-", "-"];
+    const DECRYPT = ["--user", NAME, "decrypt", "-", "-"];
+    const creds = (
+      arguments_: readonly string[],
+      override: Partial<ProcessResourceLaunchRequest> = {},
+    ): ProcessResourceLaunchRequest => ({
+      ...request(),
+      arguments_,
+      environment: {},
+      executable: "/usr/bin/systemd-creds",
+      owner,
+      standardInput: "pipe",
+      workingDirectory: "/",
+      ...override,
+    });
+
+    it.each([
+      ["the version probe", VERSION],
+      ["an encrypt with the host key", ENCRYPT],
+      ["a decrypt", DECRYPT],
+    ] as const)("admits %s", (_name, arguments_) => {
+      expect(validateProcessLaunch(creds(arguments_))).toBeUndefined();
+    });
+
+    it.each([
+      ["no arguments", []],
+      ["a version with a flag", ["--version", "--user"]],
+      [
+        "an encrypt for the system",
+        ["--system", NAME, "--with-key=host", "encrypt", "-", "-"],
+      ],
+      [
+        "an encrypt without --user",
+        [NAME, "--with-key=host", "encrypt", "-", "-"],
+      ],
+      [
+        "an encrypt under another name",
+        ["--user", "--name=other", "--with-key=host", "encrypt", "-", "-"],
+      ],
+      [
+        "an encrypt without a name",
+        ["--user", "--with-key=host", "encrypt", "-", "-"],
+      ],
+      [
+        "an encrypt with the TPM key",
+        ["--user", NAME, "--with-key=tpm2", "encrypt", "-", "-"],
+      ],
+      [
+        "an encrypt with host and TPM keys",
+        ["--user", NAME, "--with-key=host+tpm2", "encrypt", "-", "-"],
+      ],
+      [
+        "an encrypt without a key choice",
+        ["--user", NAME, "encrypt", "-", "-"],
+      ],
+      [
+        "an encrypt that writes a file",
+        ["--user", NAME, "--with-key=host", "encrypt", "-", "/tmp/out"],
+      ],
+      [
+        "an encrypt that reads a file",
+        ["--user", NAME, "--with-key=host", "encrypt", "/etc/shadow", "-"],
+      ],
+      [
+        "an encrypt with an extra flag",
+        [
+          "--user",
+          NAME,
+          "--with-key=host",
+          "--timestamp=0",
+          "encrypt",
+          "-",
+          "-",
+        ],
+      ],
+      [
+        "a decrypt that pins a key",
+        ["--user", NAME, "--with-key=host", "decrypt", "-", "-"],
+      ],
+      ["a decrypt without --user", [NAME, "decrypt", "-", "-"]],
+      [
+        "a decrypt that writes a file",
+        ["--user", NAME, "decrypt", "-", "/tmp/out"],
+      ],
+      ["a decrypt that skips the name check", ["--user", "decrypt", "-", "-"]],
+      ["another verb", ["--user", NAME, "cat", "-"]],
+      ["the Keychain's -i", ["-i"]],
+      [
+        "reordered flags",
+        [NAME, "--user", "--with-key=host", "encrypt", "-", "-"],
+      ],
+    ] as const)("refuses %s", (_name, arguments_) => {
+      expectInvalidRequest(creds(arguments_));
+    });
+
+    it.each([
+      [
+        "another command identity",
+        { owner: { ...owner, commandId: "command_secret_store" } },
+      ],
+      ["a bound owner", { owner: { ...owner, sessionId: "session_forged" } }],
+      ["an environment entry", { environment: { ["LANG"]: "C" } }],
+      ["a closed input", { standardInput: "ignore" }],
+      ["another working directory", { workingDirectory: "/tmp" }],
+    ] as const)("refuses %s", (_name, override) => {
+      expectInvalidRequest(creds(ENCRYPT, override));
+    });
+
+    it("keeps each tool to its own argument lists", () => {
+      expectInvalidRequest(creds(ENCRYPT, { executable: "/usr/bin/security" }));
+      expectInvalidRequest({
+        ...creds(["-i"]),
+        executable: "/usr/bin/systemd-creds",
+      });
+      expect(
+        validateProcessLaunch({
+          ...creds(["-i"]),
+          executable: "/usr/bin/security",
+        }),
+      ).toBeUndefined();
+    });
+  });
+
   it("rejects unbounded environment authority", () => {
     const environment = Object.fromEntries(
       Array.from(

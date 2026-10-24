@@ -71,6 +71,11 @@ Read before changing: the [Node README](./README.md), the
   path). These state their
   cooperative, non-malicious assumptions and lack of survivor guarantee, are
   independently revocable and never admit untrusted work.
+- On Linux the `secret-store` owner alone may launch the exact
+  `/usr/bin/systemd-creds` in the `hard_containment` tier
+  ([D-155](../../docs/decisions.md#d-155)), with one of three fixed argument
+  lists, an empty environment, piped stdin and working directory `/`. The
+  layer treats the tool as optional.
 - Missing hard-containment or platform evidence fails closed. Source tests do
   not grant release, npm provenance, clean-host or Desktop/native
   qualification. Retained process-authority candidates stay release-disabled;

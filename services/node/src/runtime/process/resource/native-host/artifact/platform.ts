@@ -18,6 +18,8 @@ export type NativeHostPlatform = {
    * macOS compatibility tiers of ADR-009.
    */
   readonly containment: "cooperative" | "hard";
+  /** The Linux `systemd-creds` tool, the one helper the credentials secret store runs. */
+  readonly credsTool?: SystemTool;
   /** Spawns the helper with the approved target on fd 4 (POSIX hosts). */
   readonly posixHelper: boolean;
   /** The macOS `security` tool, the one helper the Keychain secret store runs. */
@@ -50,6 +52,10 @@ const platforms: readonly (NativeHostPlatform & {
   {
     architecture: "x64",
     containment: "hard",
+    credsTool: {
+      adapterVersion: "linux-systemd-creds-v1",
+      path: "/usr/bin/systemd-creds",
+    },
     platform: "linux",
     posixHelper: true,
     systemGit: { adapterVersion: "linux-system-git-v1", path: "/usr/bin/git" },

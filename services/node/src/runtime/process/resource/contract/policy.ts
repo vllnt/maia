@@ -236,23 +236,56 @@ const validInteractiveTerminalPolicy = (
   );
 };
 
-const SECRET_STORE_TOOL = "/usr/bin/security";
-
 const SECRET_STORE_COMMAND_ID =
   /^secret_store_[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u;
 
 /**
- * The secret-store owner runs one fixed launch: `security -i` with piped
- * input, no environment and a command identity the store generates. Any
- * other arguments, environment or tool never reach the Keychain.
+ * The exact argument lists each secret-store tool may run. The credential
+ * name and the host key are part of the list, so a launch cannot pick
+ * another name, another key or another scope.
+ */
+const SECRET_STORE_LAUNCHES: ReadonlyMap<
+  string,
+  readonly (readonly string[])[]
+> = new Map([
+  ["/usr/bin/security", [["-i"]]],
+  [
+    "/usr/bin/systemd-creds",
+    [
+      ["--version"],
+      [
+        "--user",
+        "--name=maia.secret.v1",
+        "--with-key=host",
+        "encrypt",
+        "-",
+        "-",
+      ],
+      ["--user", "--name=maia.secret.v1", "decrypt", "-", "-"],
+    ],
+  ],
+]);
+
+const sameArguments = (
+  left: readonly string[],
+  right: readonly string[],
+): boolean =>
+  left.length === right.length &&
+  left.every((argument, index) => argument === right[index]);
+
+/**
+ * The secret-store owner runs a fixed launch: one admitted tool with one of
+ * its exact argument lists, piped input, no environment and a command
+ * identity the store generates. Any other tool, arguments or environment
+ * never reach the platform's secret facility.
  */
 const validSecretStorePolicy = (
   request: ProcessResourceLaunchRequest,
 ): boolean =>
   request.owner.kind !== "secret-store" ||
-  (request.executable === SECRET_STORE_TOOL &&
-    request.arguments_.length === 1 &&
-    request.arguments_[0] === "-i" &&
+  ((SECRET_STORE_LAUNCHES.get(request.executable) ?? []).some((allowed) =>
+    sameArguments(allowed, request.arguments_),
+  ) &&
     Object.keys(request.environment).length === 0 &&
     request.standardInput === "pipe" &&
     request.workingDirectory === "/" &&

@@ -8,7 +8,10 @@ import { describe, expect, it } from "vitest";
 
 import type { ProcessResourceLaunchRequest } from "./contract/index.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "./native-host/protocol/index.js";
-import { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
+import {
+  inspectSystemTargets,
+  makePosixSourceCandidateLayer,
+} from "./posix-source-candidate-layer.js";
 import { ProcessResourceManager } from "./service.js";
 
 const describeDarwinArm64 =
@@ -239,5 +242,91 @@ describeDarwinArm64("Darwin H2 process-resource source candidate", () => {
     } finally {
       await rm(fixture.root, { force: true, recursive: true });
     }
+  });
+});
+
+const TOOL_BODY = (name: string): string => `#!/bin/sh\n# ${name}\n`;
+
+/** A tool file the vouch policy accepts at 0700 and refuses once others can write it. */
+const writeTool = async (root: string, name: string, mode = 0o700) => {
+  const path = join(root, name);
+  await writeFile(path, TOOL_BODY(name), { mode });
+  await chmod(path, mode);
+  return { adapterVersion: `${name}-test-v1`, path };
+};
+
+const withToolRoot = async (
+  body: (root: string) => Promise<void>,
+): Promise<void> => {
+  const root = await mkdtemp(join(tmpdir(), "maia-system-tools-"));
+  try {
+    await body(root);
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+};
+
+describe("system tools of the POSIX source candidate", () => {
+  it("vouches the credentials tool beside Git for the secret-store owner", async () => {
+    await withToolRoot(async (root) => {
+      const git = await writeTool(root, "git");
+      const creds = await writeTool(root, "systemd-creds");
+
+      const targets = await Effect.runPromise(
+        inspectSystemTargets({ creds, git }),
+      );
+
+      expect(targets.map(({ adapter }) => adapter)).toEqual([
+        "git",
+        "systemd-creds",
+      ]);
+      expect(targets[1]).toMatchObject({
+        adapterVersion: "systemd-creds-test-v1",
+        executablePath: creds.path,
+        ownerKinds: ["secret-store"],
+        sandboxPolicyRevision: "systemd-creds-user-v1",
+        sha256: createHash("sha256")
+          .update(TOOL_BODY("systemd-creds"))
+          .digest("hex"),
+      });
+    });
+  });
+
+  it("starts without a credentials tool that is absent or that the policy refuses", async () => {
+    await withToolRoot(async (root) => {
+      const git = await writeTool(root, "git");
+      const absent = { adapterVersion: "absent-v1", path: join(root, "gone") };
+      const writable = await writeTool(root, "writable-creds", 0o702);
+
+      const withAbsent = await Effect.runPromise(
+        inspectSystemTargets({ creds: absent, git }),
+      );
+      const withWritable = await Effect.runPromise(
+        inspectSystemTargets({ creds: writable, git }),
+      );
+      const without = await Effect.runPromise(inspectSystemTargets({ git }));
+
+      expect(withAbsent.map(({ adapter }) => adapter)).toEqual(["git"]);
+      expect(withWritable.map(({ adapter }) => adapter)).toEqual(["git"]);
+      expect(without.map(({ adapter }) => adapter)).toEqual(["git"]);
+    });
+  });
+
+  it("still requires Git and the Keychain tool to pass the policy", async () => {
+    await withToolRoot(async (root) => {
+      const git = await writeTool(root, "git");
+      const security = await writeTool(root, "security", 0o702);
+      const absent = { adapterVersion: "absent-v1", path: join(root, "gone") };
+
+      const refusedSecurity = await Effect.runPromise(
+        Effect.result(inspectSystemTargets({ git, security })),
+      );
+      const absentGit = await Effect.runPromise(
+        Effect.result(inspectSystemTargets({ git: absent })),
+      );
+
+      expect(refusedSecurity._tag).toBe("Failure");
+      expect(absentGit._tag).toBe("Failure");
+    });
   });
 });

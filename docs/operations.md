@@ -678,8 +678,9 @@ same secret handling even when no model provider is involved.
 are in [providers](./providers/architecture.md#secrets). The target
 ([decision](./decisions.md#d-122)) is one `SecretStore` Effect service,
 macOS Keychain first, with a separately qualified Linux backend before the
-master VPS or MN1. Locked, unavailable or reset storage is a typed blocking
-state; managed mode has no plaintext or environment fallback.
+master VPS or MN1 ([D-155](./decisions.md#d-155)). Locked, unavailable or reset
+storage is a typed blocking state; managed mode has no plaintext or
+environment fallback.
 
 **Source candidate** ([D-139](./decisions.md#d-139)): on macOS a fresh profile
 with no Connection can set `MAIA_SECRET_STORE=managed` once, and its gateway
@@ -696,11 +697,24 @@ recovery: it orphans the stored keys. Anyone who can run `/usr/bin/security`
 as the same macOS user can read these keys, so this is OS-account custody,
 not isolation from other processes of that user. A Claude Code or Codex worker
 still receives the key in its environment at launch, so this slice protects
-the key at rest, not from that worker. Migration, rotation, removal,
-administrator credentials and the Linux backend are **Planned**. So is a
-short-lived credential for one Connection and one activation, passed to a worker
-through its inherited private channel and never the store locator or a reusable
-refresh token unless the adapter strictly requires it.
+the key at rest, not from that worker. Migration, rotation, removal and
+administrator credentials are **Planned**. So is a short-lived credential for
+one Connection and one activation, passed to a worker through its inherited
+private channel and never the store locator or a reusable refresh token unless
+the adapter strictly requires it.
+
+**Source candidate, Linux** ([D-155](./decisions.md#d-155)): on a fresh Linux
+profile `MAIA_SECRET_STORE=managed` seals each key with
+`/usr/bin/systemd-creds --user` into a file under `secret-store/` in the
+profile's state directory, and later starts follow the marker. It needs systemd
+256 or later; activation fails with a typed error on an older one, and a
+restart runs no tool. The key binds to this host's key, machine ID and Unix
+user, so a file copied elsewhere, a replaced `/var/lib/systemd/credential.secret`
+or a renamed user leaves every key `recovery-required`: enter the key again
+with `maia login gateway` under a new name. Root and any process of the same
+user can open the keys, so this is OS-account custody too. After a systemd
+package update, restart the Node so it pins the new tool. Qualification on
+the target host is pending.
 
 **Connections.** Today a Connection is a named vendor account with state, slot
 cap, revision and receipts ([providers](./providers/architecture.md#worker-accounts-connections)).

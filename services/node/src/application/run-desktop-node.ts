@@ -167,6 +167,7 @@ import {
   SecretStore,
   secretStoreLayer,
   type SecretStoreService,
+  systemdCredsStoreFor,
 } from "../secret-store/index.js";
 import {
   reconcileSessionActivations,
@@ -1030,9 +1031,10 @@ const acquireSessionStreams = (
 
 /**
  * The profile's secret store as the `SecretStore` service: owner-private
- * files until the profile chose the Keychain, which runs through this Node's
- * process manager. The Node supplies the file system and random source here,
- * once, under the profile lock.
+ * files until the profile chose the platform's managed store, the Keychain on
+ * macOS or systemd-creds on Linux, which runs through this Node's process
+ * manager. The Node supplies the file system and random source here, once,
+ * under the profile lock.
  */
 const selectSecrets = Effect.fn("DesktopNode.selectSecrets")(
   function* (input: RuntimeInput, manager: ProcessResourceManager["Service"]) {
@@ -1046,7 +1048,10 @@ const selectSecrets = Effect.fn("DesktopNode.selectSecrets")(
           accountsDirectory,
           keychainPath: loginKeychainPath(),
           local,
-          managed: keychainStoreFor(manager),
+          managed: {
+            keychain: keychainStoreFor(manager),
+            systemdCreds: systemdCredsStoreFor(manager),
+          },
           platform: process.platform,
           stateDirectory: input.paths.stateDirectory,
         }),

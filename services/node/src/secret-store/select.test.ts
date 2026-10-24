@@ -1,5 +1,12 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -67,7 +74,11 @@ type Select = (options?: {
   readonly platform?: NodeJS.Platform;
 }) => Effect.Effect<SecretStoreService, NodeRuntimeError, Platform>;
 
+type Intent = "activate" | "open";
+
 type Harness = {
+  /** The intent each start of the Linux backend received. */
+  readonly intents: Intent[];
   readonly local: SecretStoreService;
   readonly markers: SecretStoreMarker[];
   readonly markerSeenAtPut: boolean[];
@@ -76,28 +87,44 @@ type Harness = {
   readonly select: Select;
 };
 
-/** A selection whose managed backend is a memory store that notes whether the marker came first. */
+/** Both backends fail, as a host without its tool does. */
+const unusableBackends = (): SecretStoreSelection["managed"] => ({
+  keychain: () =>
+    Effect.fail(makeNodeRuntimeError("configuration_invalid", "unusable")),
+  systemdCreds: () =>
+    Effect.fail(makeNodeRuntimeError("configuration_invalid", "unusable")),
+});
+
+/** A selection whose managed backends are memory stores that note whether the marker came first. */
 const harness = (): Harness => {
   const local = makeMemorySecretStore();
   const markers: SecretStoreMarker[] = [];
+  const intents: Intent[] = [];
   const markerSeenAtPut: boolean[] = [];
   const managed = makeMemorySecretStore();
+  const watched = (marker: SecretStoreMarker): SecretStoreService => {
+    markers.push(marker);
+    return {
+      ...managed,
+      put: (ref, value) =>
+        Effect.suspend(() => {
+          markerSeenAtPut.push(existsSync(markerPath()));
+          return managed.put(ref, value);
+        }),
+    };
+  };
   const selection = (platform: NodeJS.Platform): SecretStoreSelection => ({
     accountsDirectory: accountsDirectory(),
     keychainPath: KEYCHAIN,
     local,
-    managed: (marker) =>
-      Effect.sync(() => {
-        markers.push(marker);
-        return {
-          ...managed,
-          put: (ref, value) =>
-            Effect.suspend(() => {
-              markerSeenAtPut.push(existsSync(markerPath()));
-              return managed.put(ref, value);
-            }),
-        };
-      }),
+    managed: {
+      keychain: (marker) => Effect.sync(() => watched(marker)),
+      systemdCreds: (marker, intent) =>
+        Effect.sync(() => {
+          intents.push(intent);
+          return watched(marker);
+        }),
+    },
     platform,
     stateDirectory,
   });
@@ -108,7 +135,7 @@ const harness = (): Harness => {
       Effect.provide(secretStoreLayer(selection(platform))),
       withMode(mode),
     );
-  return { local, markers, markerSeenAtPut, provided, select };
+  return { intents, local, markers, markerSeenAtPut, provided, select };
 };
 
 const platformLayer = Layer.mergeAll(NodeFileSystem.layer, NodeCrypto.layer);
@@ -175,34 +202,54 @@ describe("secret store selection", () => {
     expect(markers).toEqual([]);
   });
 
-  it("refuses managed storage off macOS", async () => {
-    const { select } = harness();
+  it("chooses systemd-creds on a fresh Linux profile, activates it, and records it before any secret write", async () => {
+    const { intents, markers, markerSeenAtPut, select } = harness();
 
-    const error = await refusal(select({ mode: "managed", platform: "linux" }));
+    const store = await run(select({ mode: "managed", platform: "linux" }));
+    await run(store.put(gatewayKeyRef("connection_a"), KEY));
+
+    expect(markers).toHaveLength(1);
+    expect(markers[0]).toMatchObject({
+      backend: "systemd-creds",
+      directory: join(stateDirectory, "secret-store"),
+      version: 1,
+    });
+    expect(markers[0]).not.toHaveProperty("keychainPath");
+    expect(intents).toEqual(["activate"]);
+    expect(markerSeenAtPut).toEqual([true]);
+    expect(existsSync(markerPath())).toBe(true);
+  });
+
+  it("refuses managed storage on a platform with neither store", async () => {
+    const { markers, select } = harness();
+
+    const error = await refusal(select({ mode: "managed", platform: "win32" }));
 
     expect(error.code).toBe("configuration_invalid");
     expect(error.message).toContain("macOS");
+    expect(error.message).toContain("Linux");
     expect(existsSync(markerPath())).toBe(false);
+    expect(markers).toEqual([]);
   });
 
-  it("writes no marker when the managed backend cannot start", async () => {
-    const error = await refusal(
-      selectSecretStore({
-        accountsDirectory: accountsDirectory(),
-        keychainPath: KEYCHAIN,
-        local: makeMemorySecretStore(),
-        managed: () =>
-          Effect.fail(
-            makeNodeRuntimeError("configuration_invalid", "unusable"),
-          ),
-        platform: "darwin",
-        stateDirectory,
-      }).pipe(withMode("managed")),
-    );
+  it.each(["darwin", "linux"] as const)(
+    "writes no marker when the managed backend cannot start on %s",
+    async (platform) => {
+      const error = await refusal(
+        selectSecretStore({
+          accountsDirectory: accountsDirectory(),
+          keychainPath: KEYCHAIN,
+          local: makeMemorySecretStore(),
+          managed: unusableBackends(),
+          platform,
+          stateDirectory,
+        }).pipe(withMode("managed")),
+      );
 
-    expect(error.message).toBe("unusable");
-    expect(existsSync(markerPath())).toBe(false);
-  });
+      expect(error.message).toBe("unusable");
+      expect(existsSync(markerPath())).toBe(false);
+    },
+  );
 
   it("exposes no store when the marker's directory sync fails, and the next start finds the marker it left", async () => {
     const { markers, select } = harness();
@@ -321,6 +368,62 @@ describe("secret store selection", () => {
       expect(error.code).toBe("configuration_invalid");
       expect(error.message).toContain("macOS");
       expect(markers).toHaveLength(1);
+    });
+
+    it("opens a systemd-creds marker without activating it again, on every restart", async () => {
+      const { intents, local, markers, select } = harness();
+      await run(select({ mode: "managed", platform: "linux" }));
+
+      const restarted = await run(select({ platform: "linux" }));
+      const again = await run(select({ mode: "managed", platform: "linux" }));
+
+      expect(restarted).not.toBe(local);
+      expect(again).not.toBe(local);
+      expect(intents).toEqual(["activate", "open", "open"]);
+      expect(new Set(markers.map(({ storeId }) => storeId)).size).toBe(1);
+    });
+
+    it("refuses a systemd-creds marker on macOS and never opens the backend", async () => {
+      const { intents, markers, select } = harness();
+      await run(select({ mode: "managed", platform: "linux" }));
+
+      const error = await refusal(select({ platform: "darwin" }));
+
+      expect(error.code).toBe("configuration_invalid");
+      expect(error.message).toContain("systemd-creds");
+      expect(error.message).toContain("Linux");
+      expect(markers).toHaveLength(1);
+      expect(intents).toEqual(["activate"]);
+    });
+
+    it("keeps the marker and fails the start when the backend cannot open, instead of using local files", async () => {
+      const { select } = harness();
+      await run(select({ mode: "managed", platform: "linux" }));
+      const before = await readFile(markerPath(), "utf8");
+
+      const error = await refusal(
+        selectSecretStore({
+          accountsDirectory: accountsDirectory(),
+          keychainPath: KEYCHAIN,
+          local: makeMemorySecretStore(),
+          managed: unusableBackends(),
+          platform: "linux",
+          stateDirectory,
+        }),
+      );
+
+      expect(error.message).toBe("unusable");
+      expect(await readFile(markerPath(), "utf8")).toBe(before);
+    });
+
+    it("never goes back to local files on Linux either", async () => {
+      const { select } = harness();
+      await run(select({ mode: "managed", platform: "linux" }));
+
+      const error = await refusal(select({ mode: "local", platform: "linux" }));
+
+      expect(error.code).toBe("configuration_invalid");
+      expect(error.message).toContain("managed");
     });
 
     it("does not count a deleted marker as recovery", async () => {

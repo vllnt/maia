@@ -36,6 +36,15 @@ describe("native host platforms", () => {
     expect(nativeHostPlatformFor("win32", "x64")?.securityTool).toBeUndefined();
   });
 
+  it("names the credentials tool on Linux alone", () => {
+    expect(nativeHostPlatformFor("linux", "x64")?.credsTool).toEqual({
+      adapterVersion: "linux-systemd-creds-v1",
+      path: "/usr/bin/systemd-creds",
+    });
+    expect(nativeHostPlatformFor("darwin", "arm64")?.credsTool).toBeUndefined();
+    expect(nativeHostPlatformFor("win32", "x64")?.credsTool).toBeUndefined();
+  });
+
   it("matches a helper target to the running machine only", () => {
     const linux = { architecture: "x64", platform: "linux" } as const;
     expect(nativeHostPlatformForTarget("linux-x64", linux)?.targetTriple).toBe(

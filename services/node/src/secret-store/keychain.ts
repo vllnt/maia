@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { isAbsolute } from "node:path";
 
 import { Data, Effect, Redacted } from "effect";
@@ -8,6 +7,16 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
+import {
+  MAXIMUM_VALUE_BYTES,
+  namesFit,
+  openPayload,
+  sameBytes,
+  sealPayload,
+  SECRET_SERVICE,
+  secretAccount,
+  validStoreId,
+} from "./payload.js";
 import type {
   SecretCustody,
   SecretRef,
@@ -15,12 +24,7 @@ import type {
 } from "./service.js";
 
 /** The Keychain service every Maia secret item names; the account tells them apart. */
-export const KEYCHAIN_SERVICE = "maia.node.secret.v1";
-const ENCODING_VERSION = 1;
-const DIGEST_BYTES = 32;
-const MAXIMUM_VALUE_BYTES = 2048;
-const MAXIMUM_NAME_BYTES = 128;
-const MAXIMUM_STORE_ID_BYTES = 64;
+export const KEYCHAIN_SERVICE = SECRET_SERVICE;
 const MAXIMUM_PATH_BYTES = 512;
 /** `security -i` reads one line of about 4 KiB; the command stays under it. */
 const MAXIMUM_COMMAND_BYTES = 4000;
@@ -115,41 +119,16 @@ export const keychainError = (problem: KeychainProblem): NodeRuntimeError =>
 const invalid = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("configuration_invalid", message);
 
-/**
- * The Keychain account of a secret, one name for the tuple (encoding version,
- * store, scope, id, name). JSON keeps the parts apart and base64url keeps the
- * account safe to send on a command line.
- */
-export const keychainAccount = (storeId: string, ref: SecretRef): string =>
-  Buffer.from(
-    JSON.stringify([ENCODING_VERSION, storeId, ref.scope, ref.id, ref.name]),
-    "utf8",
-  ).toString("base64url");
-
-const accountDigest = (account: string): Buffer =>
-  createHash("sha256").update(`${KEYCHAIN_SERVICE}\0${account}`).digest();
-
-/** The stored text: version, a digest of the item's own name, then the value. */
+/** The stored text: the sealed payload as base64. */
 const encodePayload = (account: string, value: Buffer): string =>
-  Buffer.concat([
-    Buffer.from([ENCODING_VERSION]),
-    accountDigest(account),
-    value,
-  ]).toString("base64");
-
-const sameBytes = (left: Buffer, right: Buffer): boolean =>
-  left.byteLength === right.byteLength && timingSafeEqual(left, right);
+  sealPayload(account, value).toString("base64");
 
 /** The value in a payload, or nothing when the text is not this item's payload. */
 const decodePayload = (account: string, text: string): Buffer | undefined => {
   if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(text)) return undefined;
   const bytes = Buffer.from(text, "base64");
-  if (bytes.toString("base64") !== text) return undefined;
-  const header = bytes.subarray(1, 1 + DIGEST_BYTES);
-  return bytes[0] === ENCODING_VERSION &&
-    header.byteLength === DIGEST_BYTES &&
-    sameBytes(header, accountDigest(account))
-    ? bytes.subarray(1 + DIGEST_BYTES)
+  return bytes.toString("base64") === text
+    ? openPayload(account, bytes)
     : undefined;
 };
 
@@ -159,16 +138,6 @@ const validKeychainPath = (path: string): boolean =>
   isAbsolute(path) &&
   Buffer.byteLength(path) <= MAXIMUM_PATH_BYTES &&
   !PATH_FORBIDDEN.test(path);
-
-const validStoreId = (storeId: string): boolean =>
-  Buffer.byteLength(storeId) <= MAXIMUM_STORE_ID_BYTES &&
-  /^[\w.-]+$/u.test(storeId);
-
-const namesFit = (ref: SecretRef): boolean =>
-  [ref.id, ref.name].every((part) => {
-    const bytes = Buffer.byteLength(part);
-    return bytes >= 1 && bytes <= MAXIMUM_NAME_BYTES;
-  });
 
 const addCommand = (path: string, account: string, payload: string): string =>
   `add-generic-password -s ${KEYCHAIN_SERVICE} -a ${account} -w ${payload} "${path}"\n`;
@@ -266,7 +235,7 @@ const checkedAccount = (
   ref: SecretRef,
 ): Effect.Effect<string, NodeRuntimeError> =>
   namesFit(ref)
-    ? Effect.succeed(keychainAccount(input.storeId, ref))
+    ? Effect.succeed(secretAccount(input.storeId, ref))
     : Effect.fail(
         invalid("A secret name is over the managed secret store's limit."),
       );

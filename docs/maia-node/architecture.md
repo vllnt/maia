@@ -836,7 +836,8 @@ them into [one home](../release.md#one-home-maia).
   receipts and indexes. Segmented JSONL is immutable detailed evidence and an
   evaluation input.
 - Target: credentials and client/Node private keys live in the OS secret
-  store (macOS Keychain first). Today model-provider credentials are
+  store (macOS Keychain first, then Linux `systemd-creds`; both opt-in source
+  candidates, [D-155](../decisions.md#d-155)). Today model-provider credentials are
   owner-only plain JSON in `$MAIA_HOME/auth.json`, and worker-account vendor
   configuration lives under the profile state's `accounts/` directory
   ([secrets](../providers/architecture.md#secrets)).

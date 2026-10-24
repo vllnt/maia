@@ -3888,8 +3888,8 @@ PATH` until a person installed one by hand. Shipping it in the release
   the marker is not recovery: it orphans the stored keys and
   `managed` is refused on a profile that has a Connection. An unreadable
   marker fails closed. A profile-level recovery state, administrator and CA
-  custody, rotation, removal, migration and the Linux backend stay
-  **Planned**.
+  custody, rotation, removal and migration stay **Planned**; the Linux backend
+  is [D-155](#d-155).
 - **Links:** [operations](./operations.md#identity-enrollment-and-secrets),
   [Node rules](../services/node/AGENTS.md#processes-and-containment),
   [D-122](#d-122).
@@ -4368,3 +4368,120 @@ PATH` until a person installed one by hand. Shipping it in the release
   (its HTTP router among them) are 35,977 of those. They stay while the CLI
   uses the official capability.
 - **Links:** [CLI rules](../apps/cli/AGENTS.md).
+
+<a id="d-155"></a>
+
+## D-155 Linux managed secrets are `systemd-creds --user` files, one per secret (2026-10-23) — status: accepted
+
+- **Decision:** the managed `SecretStore` ([D-139](#d-139)) gains a Linux
+  backend, labelled **Source candidate**; qualification on the target host is
+  pending. `MAIA_SECRET_STORE=managed` on a fresh Linux profile writes the
+  marker `{backend: "systemd-creds", directory, storeId, version: 1}` (an
+  absolute `directory` of at most 512 bytes, counted in bytes and free of
+  quotes, backslashes and control characters, checked before activation so a
+  marker the Node writes is one a restart reads), and every later start
+  follows it. A marker names one backend: a host without it fails closed, and a
+  profile never moves between backends. Each secret is one file in
+  `<state>/secret-store/` (mode 0700), named by the SHA-256 of its store-scoped
+  account, so no secret name reaches the disk. The file holds the text that
+  `/usr/bin/systemd-creds --user --name=maia.secret.v1 --with-key=host encrypt - -`
+  returns for D-139's name-bound payload, and `get` runs the matching
+  `decrypt`. `put` seals first, then publishes with an exclusive temporary
+  file, fsync, `link` (which never replaces), removal of the temporary name
+  and a directory fsync, and reports `stored` or `kept` after that sync. A
+  name already taken ends the same way: the temporary name goes and the
+  directory syncs before the call answers, because the earlier attempt may
+  have linked the file and failed its sync. The name is then opened,
+  decrypted and validated before `kept`; an invalid file stays and the call
+  fails. The published name must hold the inode the publication wrote. A
+  mismatch (a file swapped in under the temporary name, or the directory
+  pathname swapped after the link) fails the call as `unsafe` and removes no
+  final name, because the name may hold a secret this call never created. The
+  file left there gets the checks of any file found under a name: a later
+  `put` or `get` rejects a malformed file or one sealed for another account,
+  and accepts a valid copy sealed for the same account, so a later `put` can
+  return `kept`. Invalid content blocks publication for that account until the
+  operator recovers the file or enters the secret under a new Connection name.
+  A temporary name in a swapped directory can still go with the cleanup; the
+  stable-path requirement below covers that. Reads open with `O_NOFOLLOW | O_NONBLOCK` and then check the descriptor: a regular
+  file of this user, mode 0600, one link, at most 4096 bytes. One lock per
+  store serializes publications and reads, because between the link and the
+  removal of the temporary name a file has two links and a read would refuse
+  it. Every call opens the directory with
+  `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK`, checks the descriptor (a directory
+  of this user that no other user can enter), compares the pathname's device
+  and inode with it right before the link and before a read, and syncs
+  through the descriptor, never through a pathname, so a swapped-in link or
+  FIFO can neither redirect nor block the sync. Node has no `openat` or
+  `linkat`, so the file names still resolve through the pathname per call; a
+  swap inside the gap after the comparison needs the user's own access, which
+  the custody claim below already excludes. Until the operations are
+  descriptor-relative, the store directory and its parents must be stable
+  paths that the user running the Node controls; the profile's state
+  directory is one. Opening a profile removes the
+  temporary files a crash left. Activation is the profile's first
+  use: it checks `--version` (major 256 or later, parsed from text such as
+  `systemd 259 (259.9-0ubuntu0.1)`) and one 16-byte seal and open before the
+  marker lands, and a failure leaves no marker. A restart runs no tool, so a
+  stopped credentials service cannot stop the Node; the launches that need a
+  secret fail alone. The process manager admits `/usr/bin/systemd-creds` for
+  the `secret-store` owner alone, in the `hard_containment` tier, with
+  exactly three argument lists (`--version`, and the `encrypt` and `decrypt`
+  above), an empty environment, piped stdin and working directory `/`. The
+  tool passes the checker system Git passes: owned by root or the current
+  user, writable by no other user (a private group may write), and several
+  links allowed for a root-owned file. The layer treats the tool as optional:
+  a host without it, or one the policy refuses, still starts the Node, and
+  the opt-in managed store alone fails (amends [D-018](#d-018)).
+- **Why:** the first version's control Node runs on Linux and needs custody of
+  the gateway key, the GitHub App key and the owner signing key (E2b).
+  `systemd-creds` ships with systemd, adds no dependency and needs no helper.
+- **Rejected:** `--with-key=auto`, which picks a TPM key where one exists
+  while `tpm2` fails in user scope, so `host` keeps one meaning on every host;
+  omitting `--name`, which turns the tool's name check off; Keychain-style
+  machinery for an uncertain write, because `put` creates and a lost reply
+  leaves no file; Maia-owned encryption or key files.
+- **Consequences:** this is OS-account custody ([D-013](#d-013)). The user key
+  binds the uid, the username and the machine ID, so another uid cannot open
+  a file. Root reads the host key and is outside that claim, and any process
+  of the same user can run the tool. A worker still receives the key in its
+  environment at launch ([D-139](#d-139)). The files do not move: a profile
+  copied to another host, or a lost or replaced host key
+  (`/var/lib/systemd/credential.secret`), machine ID, uid or username, leaves
+  every secret `recovery-required`. Reads fail with a repair message and the
+  owner enters the key again under a new Connection name. A backup of the
+  profile alone restores no secret. A package update that replaces
+  `/usr/bin/systemd-creds` needs a Node restart, because the Node pins the
+  tool's digest at start. Deleting the marker is not recovery. A systemd
+  older than 256, or no tool, fails activation with a typed error. The backend
+  stays **Source candidate** until the target host (Ubuntu 26.04.1, systemd
+  259, no TPM) passes the contract through the dogfood Node.
+- **Evidence:** the real-tool test (`systemd-creds.integration.test.ts`) runs
+  the shared contract through `systemdCredsStoreFor`, the Node's process
+  manager and the built Linux helper, as an unprivileged user. It reports NOT
+  RUN off Linux x64, as root, without `/usr/bin/cc` or `/usr/bin/git` (the
+  helper build needs both) and on a systemd older than 256. It has not run on
+  any host: CI's Linux runner has systemd 255, and the lab VM is arm64 and has
+  no Node. The x64 limit is essential, not incidental: the process manager
+  has a platform row, a vouched `systemd-creds` and Git, and a helper build
+  only for linux-x64, so one qualification run waits for the target host
+  through the dogfood Node. The lab VM did run the three argument lists
+  through the native helper (3 of 3 passed, Landlock ABI 6). The lab facts
+  come from Debian 13
+  (kernel 6.12.95, systemd 257.13, no TPM), run as an unprivileged user with
+  an empty environment: the first `--user encrypt` created the host key
+  (root:root, mode 0400) and returned base64 text; a decrypt with
+  `--name=other` failed with "Name in credential doesn't match expectations";
+  a decrypt without `--name` succeeded with a warning; a flipped or
+  truncated credential failed with "Bad credential format"; `encrypt` without
+  `--user` failed with `InteractiveAuthenticationRequired`; `--with-key=tpm2`
+  failed in user scope; a second uid (`nobody`) could not open the first uid's
+  credential, nor the first uid the second's; the largest payload (2081
+  bytes) sealed to 2962 bytes, inside the 4096-byte file bound.
+- **Lint policy:** `credential-files.ts` joined the "Secure filesystem"
+  allow-list in `scripts/eslint/effect-boundaries/policy/policy.mjs`: it needs
+  the `node:fs` no-follow opens (credential and directory) and `lstat`, which
+  Effect's FileSystem lacks. The directory opener sits behind a
+  `Context.Reference` so a test can fail a directory sync.
+- **Links:** [operations](./operations.md#identity-enrollment-and-secrets),
+  [D-122](#d-122).

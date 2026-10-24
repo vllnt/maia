@@ -12,23 +12,56 @@ import {
 /**
  * The profile's record that it chose managed storage. The Node writes it
  * before the first secret and keeps it for the life of the profile. It names
- * the exact keychain and the store identity that tells this profile's items
- * from any other's. A profile without one keeps owner-private files. The
- * marker records the choice and holds no secret, and deleting it does not
- * recover anything.
+ * the backend, where that backend keeps the profile's secrets (the exact
+ * keychain, or the directory of credential files) and the store identity that
+ * tells this profile's items from any other's. A profile without one keeps
+ * owner-private files. The marker records the choice and holds no secret, and
+ * deleting it does not recover anything.
  */
 export const SECRET_STORE_MARKER_FILE = "secret-store.json";
 
 /** A marker takes under 300 bytes; a larger file is not one. */
 const MARKER_MAXIMUM_BYTES = 1024;
 
-const markerSchema = Schema.Struct({
+/**
+ * The longest credentials directory a marker names. The limit counts bytes,
+ * not characters, so a path of multibyte characters reaches it sooner. The
+ * store checks it before it activates, and the marker reader checks the same
+ * number, so a marker the Node writes is a marker a restart reads.
+ */
+export const MAXIMUM_DIRECTORY_BYTES = 512;
+
+const storeIdSchema = Schema.String.check(Schema.isPattern(/^[\w.-]{1,64}$/u));
+
+const keychainMarkerSchema = Schema.Struct({
   backend: Schema.Literal("keychain"),
   keychainPath: Schema.String.check(Schema.isPattern(/^\/./u)),
-  storeId: Schema.String.check(Schema.isPattern(/^[\w.-]{1,64}$/u)),
+  storeId: storeIdSchema,
   version: Schema.Literal(1),
 });
 
+const systemdCredsMarkerSchema = Schema.Struct({
+  backend: Schema.Literal("systemd-creds"),
+  directory: Schema.String.check(
+    Schema.isPattern(/^\/./u),
+    Schema.makeFilter(
+      (path) => Buffer.byteLength(path) <= MAXIMUM_DIRECTORY_BYTES,
+      {
+        expected: `a path of at most ${String(MAXIMUM_DIRECTORY_BYTES)} bytes`,
+      },
+    ),
+  ),
+  storeId: storeIdSchema,
+  version: Schema.Literal(1),
+});
+
+const markerSchema = Schema.Union([
+  keychainMarkerSchema,
+  systemdCredsMarkerSchema,
+]);
+
+export type KeychainMarker = typeof keychainMarkerSchema.Type;
+export type SystemdCredsMarker = typeof systemdCredsMarkerSchema.Type;
 export type SecretStoreMarker = typeof markerSchema.Type;
 
 const decodeMarker = Schema.decodeUnknownEffect(

@@ -7,3 +7,4 @@ export {
   SecretStore,
   type SecretStoreService,
 } from "./service.js";
+export { systemdCredsStoreFor } from "./systemd-creds-runner.js";

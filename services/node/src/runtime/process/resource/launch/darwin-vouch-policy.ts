@@ -29,7 +29,13 @@ const POSIX_EXECUTABLE = 0o100;
 const POSIX_PERMISSIONS = 0o7777;
 
 export type DarwinVouchedAdapter =
-  "claude-code" | "codex" | "git" | "pi-rpc" | "security" | "terminal";
+  | "claude-code"
+  | "codex"
+  | "git"
+  | "pi-rpc"
+  | "security"
+  | "systemd-creds"
+  | "terminal";
 
 /** The policy vouches a harness CLI at whatever size its vendor ships (D-145). */
 const harnessAdapters: ReadonlySet<DarwinVouchedAdapter> = new Set([
@@ -56,6 +62,7 @@ const authorizationOwnerKinds = (
       return ["pi-rpc-probe", "pi-rpc-session"];
     case "git":
     case "security":
+    case "systemd-creds":
     case "terminal":
       return [];
   }
@@ -211,6 +218,7 @@ const ownerMatchesExpectation = (
     case "git":
       return ownerKind === "git-inspection";
     case "security":
+    case "systemd-creds":
       return ownerKind === "secret-store";
     case "terminal":
       return ownerKind === "interactive-terminal";
@@ -233,6 +241,8 @@ const tierMatchesExpectation = (
       );
     case "security":
       return request.selectedTier === "vouched_runtime";
+    case "systemd-creds":
+      return request.selectedTier === "hard_containment";
     case "terminal":
       return request.selectedTier === "local_user_interactive_terminal";
     case "claude-code":

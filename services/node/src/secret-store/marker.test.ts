@@ -45,6 +45,13 @@ const MARKER: SecretStoreMarker = {
   version: 1,
 };
 
+const CREDS_MARKER: SecretStoreMarker = {
+  backend: "systemd-creds",
+  directory: "/home/maia/.maia/secret-store",
+  storeId: "store_0123456789abcdef",
+  version: 1,
+};
+
 let directory = "";
 
 beforeEach(async () => {
@@ -177,6 +184,29 @@ describe("secret store marker", () => {
     expect(metadata.mode & 0o777).toBe(0o600);
   });
 
+  it("creates and reads back a systemd-creds marker the same way", async () => {
+    await run(createSecretStoreMarker(directory, CREDS_MARKER));
+
+    const found = await run(readSecretStoreMarker(directory));
+    expect(found).toEqual(Option.some(CREDS_MARKER));
+    const { mode } = await stat(markerPath());
+    expect(mode & 0o777).toBe(0o600);
+  });
+
+  it("reads back a credentials directory of exactly 512 bytes, multibyte or not", async () => {
+    const wide: SecretStoreMarker = {
+      ...CREDS_MARKER,
+      directory: `/${"é".repeat(255)}d`,
+    };
+    expect(Buffer.byteLength(wide.directory)).toBe(512);
+
+    await run(createSecretStoreMarker(directory, wide));
+
+    expect(await run(readSecretStoreMarker(directory))).toEqual(
+      Option.some(wide),
+    );
+  });
+
   it("never replaces an existing marker", async () => {
     await run(createSecretStoreMarker(directory, MARKER));
     const before = await readFile(markerPath(), "utf8");
@@ -199,6 +229,42 @@ describe("secret store marker", () => {
     ],
     ["an extra property", JSON.stringify({ ...MARKER, note: "x" })],
     ["a missing store identity", JSON.stringify({ ...MARKER, storeId: "" })],
+    [
+      "a keychain marker that names a credentials directory",
+      JSON.stringify({ ...MARKER, directory: "/var/maia" }),
+    ],
+    [
+      "a systemd-creds marker that names a keychain",
+      JSON.stringify({ ...CREDS_MARKER, keychainPath: MARKER.keychainPath }),
+    ],
+    [
+      "a relative credentials directory",
+      JSON.stringify({ ...CREDS_MARKER, directory: "secret-store" }),
+    ],
+    [
+      "an empty credentials directory",
+      JSON.stringify({ ...CREDS_MARKER, directory: "" }),
+    ],
+    [
+      "a credentials directory of 513 ASCII bytes",
+      JSON.stringify({ ...CREDS_MARKER, directory: `/${"d".repeat(512)}` }),
+    ],
+    [
+      "a credentials directory of 257 characters and 513 bytes",
+      JSON.stringify({ ...CREDS_MARKER, directory: `/${"é".repeat(256)}` }),
+    ],
+    [
+      "a systemd-creds marker of an unknown version",
+      JSON.stringify({ ...CREDS_MARKER, version: 2 }),
+    ],
+    [
+      "a systemd-creds marker without a directory",
+      JSON.stringify({
+        backend: CREDS_MARKER.backend,
+        storeId: CREDS_MARKER.storeId,
+        version: 1,
+      }),
+    ],
     [
       "more bytes than a marker holds",
       `${JSON.stringify(MARKER)}${" ".repeat(4096)}`,

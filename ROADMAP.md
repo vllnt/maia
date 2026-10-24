@@ -428,8 +428,10 @@ and handoff.
 - **E5** configuration and policy management: its model after S49 and S54,
   then joined to S13, S47, S55 and S57 as each ships.
 - **E2a** managed secret store (D-122: macOS Keychain, systemd credentials on
-  Linux) now, before MN1 and the factory's new Control Node; until then S24 and
-  S61a keep keys in owner-only files in the Node root.
+  Linux) now, before MN1 and the factory's new Control Node; the Keychain
+  backend (D-139) and the Linux backend (E2b, D-155) are source candidates,
+  and Linux qualification on the target host is pending. Until a profile opts
+  in, S24 and S61a keep keys in owner-only files in the Node root.
 - **S57a** required gateway after S2 and S24, **S57b** its network rule
   after S47b
   ([agent operations](#agent-operations)).

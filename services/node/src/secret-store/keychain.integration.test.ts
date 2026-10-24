@@ -17,6 +17,7 @@ import {
 } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import type {
   ManagedOrdinaryProcess,
   ProcessResourceLaunchRequest,
@@ -39,12 +40,12 @@ import { describeSecretStoreContract } from "../testing/secret-store-contract.js
 
 import {
   KEYCHAIN_SERVICE,
-  keychainAccount,
   KeychainFailure,
   type KeychainRun,
   makeKeychainSecretStore,
 } from "./keychain.js";
 import { keychainStoreFor, makeKeychainRunner } from "./keychain-runner.js";
+import { secretAccount } from "./payload.js";
 import { selectSecretStore } from "./select.js";
 import { gatewayKeyRef, type SecretRef } from "./service.js";
 
@@ -327,7 +328,7 @@ describeDarwin("keychain secret store on the real Keychain", () => {
             "-s",
             KEYCHAIN_SERVICE,
             "-a",
-            keychainAccount(STORE, B),
+            secretAccount(STORE, B),
             "-w",
             keychain.path,
           ]),
@@ -339,7 +340,7 @@ describeDarwin("keychain secret store on the real Keychain", () => {
             "-s",
             KEYCHAIN_SERVICE,
             "-a",
-            keychainAccount(STORE, A),
+            secretAccount(STORE, A),
             "-w",
             payload.stdout.trim(),
             keychain.path,
@@ -557,7 +558,7 @@ describeDarwin("keychain secret store on the real Keychain", () => {
             "-s",
             KEYCHAIN_SERVICE,
             "-a",
-            keychainAccount(STORE, A),
+            secretAccount(STORE, A),
             "-w",
             keychain.path,
           ]),
@@ -644,7 +645,16 @@ describeDarwin("keychain secret store on the real Keychain", () => {
             accountsDirectory: join(state, "accounts"),
             keychainPath: keychain.path,
             local,
-            managed: keychainStoreFor(manager),
+            managed: {
+              keychain: keychainStoreFor(manager),
+              systemdCreds: () =>
+                Effect.fail(
+                  makeNodeRuntimeError(
+                    "configuration_invalid",
+                    "A Keychain profile never opens systemd-creds.",
+                  ),
+                ),
+            },
             platform: "darwin",
             stateDirectory: state,
           }).pipe(

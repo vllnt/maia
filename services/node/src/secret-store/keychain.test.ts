@@ -5,7 +5,6 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { describeSecretStoreContract } from "../testing/secret-store-contract.js";
 
 import {
-  keychainAccount,
   keychainError,
   KeychainFailure,
   type KeychainProblem,
@@ -13,6 +12,7 @@ import {
   type KeychainRun,
   makeKeychainSecretStore,
 } from "./keychain.js";
+import { secretAccount } from "./payload.js";
 import { gatewayKeyRef, type SecretRef } from "./service.js";
 
 const PATH = "/tmp/maia keychains/test.keychain-db";
@@ -144,13 +144,13 @@ describe("keychain commands", () => {
 
   it("names an item from the store, scope, id and name", () => {
     const accounts = new Set([
-      keychainAccount(STORE, A),
-      keychainAccount(STORE, B),
-      keychainAccount("store_other", A),
-      keychainAccount(STORE, { ...A, scope: "store" }),
-      keychainAccount(STORE, { ...A, name: "other" }),
-      keychainAccount(STORE, { id: "a", name: "b", scope: "connection" }),
-      keychainAccount(STORE, { id: "a.b", name: "c", scope: "connection" }),
+      secretAccount(STORE, A),
+      secretAccount(STORE, B),
+      secretAccount("store_other", A),
+      secretAccount(STORE, { ...A, scope: "store" }),
+      secretAccount(STORE, { ...A, name: "other" }),
+      secretAccount(STORE, { id: "a", name: "b", scope: "connection" }),
+      secretAccount(STORE, { id: "a.b", name: "c", scope: "connection" }),
     ]);
     expect(accounts.size).toBe(7);
     expect([...accounts].every((name) => /^[\w-]+$/u.test(name))).toBe(true);

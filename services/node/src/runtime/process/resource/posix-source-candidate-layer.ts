@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -35,6 +35,7 @@ const unsupportedSourceCandidate = (
 type SystemTool = NonNullable<NativeHostPlatform["systemGit"]>;
 
 type SystemTools = {
+  readonly creds?: SystemTool;
   readonly git: SystemTool;
   readonly security?: SystemTool;
 };
@@ -49,6 +50,7 @@ const requirePosixSystemTools = (
   });
   return platform?.posixHelper === true && platform.systemGit !== undefined
     ? Effect.succeed({
+        creds: platform.credsTool,
         git: platform.systemGit,
         security: platform.securityTool,
       })
@@ -72,6 +74,12 @@ const securityPolicy: SystemToolPolicy = {
   sandboxPolicyRevision: "security-keychain-v1",
 };
 
+const credsPolicy: SystemToolPolicy = {
+  adapter: "systemd-creds",
+  ownerKinds: ["secret-store"],
+  sandboxPolicyRevision: "systemd-creds-user-v1",
+};
+
 const inspectSystemTool = Effect.fn("PosixSourceCandidate.inspectSystemTool")(
   function* (
     tool: SystemTool,
@@ -91,6 +99,30 @@ const inspectSystemTool = Effect.fn("PosixSourceCandidate.inspectSystemTool")(
   },
 );
 
+/**
+ * Git and `security` must pass the vouch policy or the layer fails. The
+ * credentials tool is optional: a Linux host without systemd-creds, or one
+ * whose copy the policy refuses, still starts the Node, and the opt-in
+ * managed secret store alone then fails, with a typed error at its first
+ * launch.
+ */
+export const inspectSystemTargets = Effect.fn(
+  "PosixSourceCandidate.inspectSystemTargets",
+)(function* (
+  tools: SystemTools,
+): Effect.fn.Return<DarwinVouchedTargetExpectation[], NodeRuntimeError> {
+  const targets = [yield* inspectSystemTool(tools.git, gitPolicy)];
+  if (tools.security !== undefined)
+    targets.push(yield* inspectSystemTool(tools.security, securityPolicy));
+  if (tools.creds !== undefined)
+    targets.push(
+      ...Option.toArray(
+        yield* inspectSystemTool(tools.creds, credsPolicy).pipe(Effect.option),
+      ),
+    );
+  return targets;
+});
+
 const artifactExpectation = (
   input: PosixSourceCandidateInput,
 ): NativeProcessHostArtifactExpectation => ({
@@ -103,10 +135,11 @@ const artifactExpectation = (
 
 /**
  * Process resources for the POSIX helpers (macOS and Linux). Layer acquisition
- * verifies the helper next to the Node, the platform's system Git target and,
- * on macOS, `/usr/bin/security` for the secret-store owner alone; every other
- * target stays fail-closed, and higher-level composition owns the vendors'
- * separate durable authorization.
+ * verifies the helper next to the Node, the platform's system Git target and
+ * the secret-store owner's one tool: `/usr/bin/security` on macOS and, when
+ * present, `/usr/bin/systemd-creds` on Linux. Every other target stays
+ * fail-closed, and higher-level composition owns the vendors' separate
+ * durable authorization.
  */
 export const makePosixSourceCandidateLayer = (
   input: PosixSourceCandidateInput,
@@ -116,9 +149,7 @@ export const makePosixSourceCandidateLayer = (
     Effect.gen(function* () {
       const tools = yield* requirePosixSystemTools(input.identity);
       yield* Effect.scoped(openNativeProcessHostArtifact(artifact));
-      const targets = [yield* inspectSystemTool(tools.git, gitPolicy)];
-      if (tools.security !== undefined)
-        targets.push(yield* inspectSystemTool(tools.security, securityPolicy));
+      const targets = yield* inspectSystemTargets(tools);
       return ProcessResourceManager.configuredNativeLayer({
         artifact,
         bootstrap: makePosixNativeProcessHostBootstrap({ targets }),
