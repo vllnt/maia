@@ -8,6 +8,7 @@ export {
   DEFAULT_STALE_AFTER,
   LOCAL_NODE,
   makeNodeRegistry,
+  NODE_AUTH,
   NODE_CONNECTING,
   NodeRegistryError,
   projectNodeHealth,

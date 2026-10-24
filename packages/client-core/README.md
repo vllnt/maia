@@ -59,7 +59,7 @@ protocol client and Maia Node is the authority.
 | `cockpit`                          | Work cockpit per Node and a combined view: one bounded index, one change feed, attention, lists, launcher search, single or bulk Session creation over the SDK batch and first-run onboarding |
 | `session-view`                     | Focused Session detail: live items over `session.attach`, recent turns, summary, diff and a send, interrupt and wait composer                                                                 |
 | `commands`                         | The keyboard command registry: stable IDs, rebindable keymap, conflicts                                                                                                                       |
-| `node-registry`                    | The local and registered remote Nodes a client addresses: connecting, ready, stale or unreachable (with ssh's reason)                                                                         |
+| `node-registry`                    | The local and registered remote Nodes a client addresses: connecting, ready, stale or unreachable (with ssh's reason, or `auth` when the Node rejects the credential)                         |
 | `session-attach`                   | The SDK's Session attach reducer, re-exported unchanged                                                                                                                                       |
 | `dictation`                        | Composer dictation state: listening, partial text at the caret, cancel, language                                                                                                              |
 
@@ -68,6 +68,13 @@ protocol client and Maia Node is the authority.
   client deadline. A timed-out query is retryable; a timed-out
   mutation is `outcome_unknown` and is reconciled with its original command
   ID, never retried as a new one.
+- **Freshness.** Each Node's cockpit keeps the time of its last successful
+  read and one whole-Node load in flight. A failed load retries, after 2 s and
+  doubling to 30 s, until the Node answers; a reload a person asks for runs
+  once; the change feed resubscribes on the same backoff. A copy is `stale`
+  when its latest whole-Node read failed and `partial` until the Node first
+  answers or while it caps a read. The combined view stays ready once any Node
+  answers.
 - **Fail closed.** Token, Workspace, orchestrator and relay services are
   unavailable by default. A proposal or preview is never evidence of delivery;
   only an exact Node preview enables explicit confirmation.

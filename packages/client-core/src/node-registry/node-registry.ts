@@ -23,6 +23,9 @@ export type NodeHealth = "connecting" | "ready" | "stale" | "unreachable";
 /** The failure code of a request that waited for a remote bridge to open. */
 export const NODE_CONNECTING = "node_connecting";
 
+/** The failure reason when the Node rejects the credential. */
+export const NODE_AUTH = "auth";
+
 export type NodeView = NodeEntry & {
   readonly health: NodeHealth;
   /** The Node process instance last seen; a change means it restarted. */

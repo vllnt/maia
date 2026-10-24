@@ -151,12 +151,14 @@ export const combineCockpits = (
     ...combinedStatus(parts),
     attention: deriveAttention(index.sessions.values(), index.attention),
     index,
+    partial: parts.some(({ state }) => state.partial),
     runtimeCoverage: parts.some(
       ({ state }) => state.runtimeCoverage === "partial",
     )
       ? "partial"
       : "complete",
     runtimes,
+    stale: parts.some(({ state }) => state.stale),
     version: parts.reduce((total, { state }) => total + state.version, 0),
   };
 };

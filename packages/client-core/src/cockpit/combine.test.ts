@@ -71,8 +71,10 @@ const stateOf = (
   attention: [],
   ...(status === "error" ? { error: "offline" as const } : {}),
   index,
+  partial: false,
   runtimeCoverage: "complete",
   runtimes: new Map(),
+  stale: false,
   status,
   version: 2,
 });
@@ -174,6 +176,28 @@ void test("the combined status is ready once any Node answered", () =>
         error: "offline",
         status: "error",
       });
+    }),
+  ));
+
+void test("the combined view is stale or partial when any Node is, and still ready", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const local = yield* fixtureIndex;
+      const flags = (
+        down: Partial<Pick<CockpitState, "partial" | "stale">>,
+      ) => {
+        const { partial, stale, status } = combineCockpits([
+          { node: LOCAL_NODE, state: stateOf(local) },
+          {
+            node: vps,
+            state: { ...stateOf(elsewhere(local), "error"), ...down },
+          },
+        ]);
+        return [partial, stale, status];
+      };
+      assert.deepEqual(flags({}), [false, false, "ready"]);
+      assert.deepEqual(flags({ stale: true }), [false, true, "ready"]);
+      assert.deepEqual(flags({ partial: true }), [true, false, "ready"]);
     }),
   ));
 

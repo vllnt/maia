@@ -7,7 +7,7 @@ import {
   PRESENTATION_CATALOG_VERSION,
   type PresentationSessionListResult,
 } from "@maiaos/sdk";
-import { Deferred, Effect, Fiber, Layer, Queue, Stream } from "effect";
+import { Clock, Deferred, Effect, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { hasRunningTurn, NodeChanges, watchSessionList } from "./live.js";
@@ -47,13 +47,14 @@ const runtime = {
 const page = (
   input: SessionListRequest,
   turn: boolean,
+  nodeInstanceId: string,
 ): PresentationSessionListResult => ({
   authority: "operator-local",
   catalogDigest: PRESENTATION_CATALOG_DIGEST,
   catalogVersion: PRESENTATION_CATALOG_VERSION,
   generation: input.generation,
   method: "presentation.session-list.show",
-  nodeInstanceId: "instance_one",
+  nodeInstanceId,
   observations: {
     items: [{ sessionId: "session_one", ...(turn ? { runtime } : {}) }],
     observedAt: "2026-09-20T00:00:05.000Z",
@@ -100,13 +101,25 @@ const page = (
   viewId: input.viewId,
 });
 
-/** Presentation reads whose Session runs a turn while `turn.current` holds. */
-const presentation = (turn: { current: boolean }) =>
+/** The Node behind the reads: whether it answers, its instance, and the time of each read. */
+type NodeStub = { down: boolean; instance: string; reads: number[] };
+
+/**
+ * Presentation reads whose Session runs a turn while `turn.current` holds,
+ * answered as `node` says; without a stub the Node always answers as
+ * `instance_one`.
+ */
+const presentation = (turn: { current: boolean }, node?: NodeStub) =>
   Layer.succeed(PresentationApi, {
     directory: () => Effect.fail(new PresentationError("unavailable")),
     identifier: Effect.succeed("view_one"),
     projects: () => Effect.fail(new PresentationError("unavailable")),
-    sessions: (input) => Effect.sync(() => page(input, turn.current)),
+    sessions: (input) =>
+      Effect.gen(function* () {
+        node?.reads.push(yield* Clock.currentTimeMillis);
+        if (node?.down === true) return yield* new PresentationError("offline");
+        return page(input, turn.current, node?.instance ?? "instance_one");
+      }),
   });
 
 /** A loaded Session list view whose refreshes the test counts. */
@@ -188,6 +201,92 @@ void test("polls every two seconds only while a turn runs", () => {
       yield* Fiber.interrupt(fiber);
     }).pipe(
       Effect.provide(presentation(turn)),
+      Effect.scoped,
+      Effect.provide(TestClock.layer()),
+    ),
+  );
+});
+
+void test("a lost watch resubscribes to the instance the Node reports after a restart", () => {
+  const node = { down: false, instance: "instance_one", reads: [] };
+  const watched: string[] = [];
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const { view } = yield* loadedView;
+      // The Node restarts: every watch of its old instance fails.
+      node.instance = "instance_two";
+      const fiber = yield* Effect.forkChild(
+        watchSessionList(view).pipe(
+          Effect.provide(
+            Layer.succeed(NodeChanges, {
+              watch: (instanceId) => {
+                watched.push(instanceId);
+                return instanceId === "instance_one"
+                  ? Stream.fail(new PresentationError("offline"))
+                  : Stream.never;
+              },
+            }),
+          ),
+        ),
+      );
+      yield* TestClock.adjust("1 millis");
+      yield* TestClock.adjust("3 seconds");
+      assert.deepEqual(watched, ["instance_one", "instance_two"]);
+      yield* Fiber.interrupt(fiber);
+    }).pipe(
+      Effect.provide(presentation({ current: false }, node)),
+      Effect.scoped,
+      Effect.provide(TestClock.layer()),
+    ),
+  );
+});
+
+void test("a watch lost while the Node is down recovers when it answers, reading the list once per retry period", () => {
+  const node = { down: false, instance: "instance_one", reads: [] as number[] };
+  const watched: string[] = [];
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const { view } = yield* loadedView;
+      node.reads.splice(0);
+      // The Node goes down: its watch fails and the list read after it fails.
+      node.down = true;
+      const fiber = yield* Effect.forkChild(
+        watchSessionList(view).pipe(
+          Effect.provide(
+            Layer.succeed(NodeChanges, {
+              watch: (instanceId) => {
+                watched.push(instanceId);
+                return instanceId === "instance_one"
+                  ? Stream.fail(new PresentationError("offline"))
+                  : Stream.never;
+              },
+            }),
+          ),
+        ),
+      );
+      yield* TestClock.adjust("1 millis");
+      yield* TestClock.adjust("5 seconds");
+      assert.deepEqual(watched, ["instance_one"]);
+      const whileDown = [...node.reads];
+      assert.ok(
+        whileDown.length >= 3,
+        `read ${String(whileDown.length)} times`,
+      );
+      const gaps = whileDown
+        .slice(1)
+        .map((at, index) => at - (whileDown[index] ?? 0));
+      assert.ok(
+        gaps.every((gap) => gap >= 2000),
+        `reads ${gaps.join(", ")} ms apart`,
+      );
+      // The Node comes back as a new instance.
+      node.down = false;
+      node.instance = "instance_two";
+      yield* TestClock.adjust("5 seconds");
+      assert.deepEqual(watched, ["instance_one", "instance_two"]);
+      yield* Fiber.interrupt(fiber);
+    }).pipe(
+      Effect.provide(presentation({ current: false }, node)),
       Effect.scoped,
       Effect.provide(TestClock.layer()),
     ),

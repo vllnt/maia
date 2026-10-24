@@ -93,8 +93,10 @@ const state: CockpitState = {
       session("session_3", "project_b", "failed"),
     ],
   ),
+  partial: false,
   runtimeCoverage: "complete",
   runtimes: new Map(),
+  stale: false,
   status: "ready",
   version: 1,
 };

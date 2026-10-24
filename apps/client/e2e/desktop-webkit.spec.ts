@@ -333,6 +333,36 @@ const installNativeBridge = async (
               string[] | undefined) ?? [];
           methods.push(envelope.payload.method);
           Reflect.set(window, "__MAIA_NATIVE_METHODS__", methods);
+          // The cockpit's first load reads a Node with no Workspaces,
+          // Sessions or runtimes. Answered, it does not retry after 2 s.
+          const cockpitRead =
+            envelope.payload.method === "container.index.list" ||
+            envelope.payload.method === "session.observe" ||
+            (envelope.payload.method === "session.list" &&
+              (
+                envelope.payload.parameters as
+                  undefined | { projectId?: string }
+              )?.projectId === undefined);
+          if (cockpitRead) {
+            const method = envelope.payload.method;
+            return Promise.resolve({
+              correlationId: envelope.messageId,
+              kind: "response",
+              messageId: `response_${method.replaceAll(".", "_")}`,
+              payload: {
+                ok: true,
+                result: {
+                  items: [],
+                  method,
+                  ...(method === "session.list" ? { attention: [] } : {}),
+                  ...(method === "session.observe"
+                    ? { observedAt: recordedAt, stallAfterSeconds: 180 }
+                    : {}),
+                },
+              },
+              protocolVersion: "maia.protocol/v1alpha1",
+            });
+          }
           if (
             envelope.payload.method === "session.list" ||
             envelope.payload.method === "session.show"
@@ -798,6 +828,8 @@ test("@desktop-webkit voice token denial stays credential-free and fail closed",
   ).toEqual([
     "container.index.list",
     "node.remote.list",
+    // The cockpit's Node-wide read, and the managed Sessions of the focus.
+    "session.list",
     "session.list",
     "session.observe",
     "workspace.context.show",
@@ -844,6 +876,8 @@ test("@desktop-webkit lazy Realtime uses only the ephemeral token and pinned URL
   ).toEqual([
     "container.index.list",
     "node.remote.list",
+    // The cockpit's Node-wide read, and the managed Sessions of the focus.
+    "session.list",
     "session.list",
     "session.observe",
     "voice.orchestrator.context.show",
@@ -889,11 +923,11 @@ test("@desktop-webkit lazy Realtime uses only the ephemeral token and pinned URL
   expect(
     restartCommands.filter((command) => command === "voice_realtime_token"),
   ).toHaveLength(2);
-  // The voice reads plus the cockpit's index read, runtime read and one
-  // read of the registered remote Nodes.
+  // The voice reads plus the cockpit's index, Session and runtime reads and
+  // one read of the registered remote Nodes.
   expect(
     restartCommands.filter((command) => command === "node_request"),
-  ).toHaveLength(9);
+  ).toHaveLength(10);
   await expect(
     page.getByRole("button", { name: "Mute microphone" }),
   ).toBeVisible();

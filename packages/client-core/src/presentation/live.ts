@@ -1,7 +1,7 @@
 import type { NodeChange } from "@maiaos/sdk";
 import { Context, Duration, Effect, Layer, Schedule, Stream } from "effect";
 
-import type { PresentationError } from "./service.js";
+import { PresentationError } from "./service.js";
 import type { SessionListState, SessionListView } from "./session-view.js";
 
 export type NodeChangesService = {
@@ -49,32 +49,43 @@ const touchesSessions = (change: NodeChange): boolean =>
 export const hasRunningTurn = (state: SessionListState): boolean =>
   state.page?.observations.items.some((item) => item.runtime?.turn) ?? false;
 
+/**
+ * The Node instance the list names. A list in error loads once more, and the
+ * attempt fails while the Node still does not answer, so the caller's retry
+ * sets the pace of a down Node.
+ */
 const nodeInstance = (view: SessionListView) =>
-  view.read.pipe(
-    Effect.map((state) => state.page?.nodeInstanceId),
-    Effect.repeat({
-      schedule: Schedule.spaced(Duration.millis(200)),
-      until: (instanceId) => instanceId !== undefined,
-    }),
-    Effect.map((instanceId) => instanceId ?? ""),
-  );
+  Effect.gen(function* () {
+    if ((yield* view.read).status === "error") yield* view.load();
+    const state = yield* view.read.pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced(Duration.millis(200)),
+        until: ({ page, status }) => page !== undefined || status === "error",
+      }),
+    );
+    if (state.page === undefined)
+      return yield* new PresentationError(state.reason ?? "unavailable");
+    return state.page.nodeInstanceId;
+  });
 
 /**
  * Keeps a Session list current: it rereads after every committed Session or
  * turn change, and every two seconds while a turn runs. Bursts coalesce into
- * one read; a lost subscription resubscribes.
+ * one read; a lost subscription rereads the list, which names the Node
+ * instance now answering, and resubscribes to it, so a restarted Node recovers.
+ * While the Node stays down, each retry reads the list once.
  */
 export const watchSessionList = Effect.fn("Presentation.watchSessionList")(
   function* (view: SessionListView) {
     const changes = yield* NodeChanges;
-    const instanceId = yield* nodeInstance(view);
-    const committed = changes
-      .watch(instanceId)
-      .pipe(
-        Stream.filter(touchesSessions),
-        Stream.retry(Schedule.spaced(RESUBSCRIBE_AFTER)),
-        Stream.repeat(Schedule.spaced(RESUBSCRIBE_AFTER)),
-      );
+    const committed = Stream.unwrap(
+      Effect.map(nodeInstance(view), (instanceId) => changes.watch(instanceId)),
+    ).pipe(
+      Stream.filter(touchesSessions),
+      Stream.tapError(() => view.refresh),
+      Stream.retry(Schedule.spaced(RESUBSCRIBE_AFTER)),
+      Stream.repeat(Schedule.spaced(RESUBSCRIBE_AFTER)),
+    );
     const active = Stream.tick(ACTIVE_REFRESH_EVERY).pipe(
       Stream.mapEffect(() => view.read),
       Stream.filter(hasRunningTurn),
