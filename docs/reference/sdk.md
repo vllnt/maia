@@ -47,9 +47,13 @@ before it returns the client.
   the answer must name the method and, for a command, carry a receipt with the
   command ID sent. An unconfirmed command fails `outcome_unknown`. Such an
   operation has no method of its own.
-- **Request options.** Every call takes `{ messageId, signal? }`. The
-  `AbortSignal` cancels the request; a mutation cancelled after dispatch
-  reports `outcome_unknown` instead of guessing.
+- **Request options.** Every call takes `{ messageId, signal?, deadlineAt? }`.
+  The `AbortSignal` cancels the request; a mutation cancelled after dispatch
+  reports `outcome_unknown` instead of guessing. `deadlineAt` is a `bigint`
+  instant on the caller's own `Clock.monotonicTimeNanos`, never wall-clock
+  time, after which an in-process requester on the same `Clock` stops waiting
+  or retrying. The SDK's own requesters ignore it, so a caller that omits it
+  sees no change.
 - **Errors.** Failures are `MaiaClientError` values with a stable code
   (`transport_failure`, `cancelled`, `outcome_unknown`, `remote_error`, ...)
   and, for Node rejections, the protocol error. Reconcile an unknown outcome

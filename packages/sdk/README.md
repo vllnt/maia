@@ -40,6 +40,11 @@ credential and proves the Node's identity before it returns the client. A
 mutation takes a revision and a command ID you choose; after an unknown outcome,
 retry with the same command ID and read the receipt with `client.getReceipt`.
 
+Every call takes request options: a `messageId`, an optional `signal` to cancel
+and an optional `deadlineAt`, a `bigint` on your own `Clock.monotonicTimeNanos`
+for an in-process requester that bounds its waiting. The SDK's own requesters
+ignore `deadlineAt`.
+
 ## Status
 
 **Source candidate.** This is the only request boundary between product

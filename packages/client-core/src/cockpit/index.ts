@@ -12,6 +12,7 @@ export type {
   CockpitClient,
   CockpitErrorReason,
   CockpitOperation,
+  ReadAdmissionService,
 } from "./client.js";
 export {
   COCKPIT_OPERATIONS,
@@ -21,6 +22,7 @@ export {
   mutate,
   PLATFORM_DENIED,
   read,
+  ReadAdmission,
   REQUEST_DEADLINE_MILLISECONDS,
 } from "./client.js";
 export type {

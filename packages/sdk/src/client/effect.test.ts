@@ -7,9 +7,16 @@ import {
 } from "@maiaos/protocol";
 import * as Effect from "effect/Effect";
 
-import { MaiaClientError, type MaiaTransport } from "../index.js";
+import {
+  type LocalNodeRequestOptions,
+  MaiaClientError,
+  type MaiaTransport,
+} from "../index.js";
 
-import { createLocalNodeEffectClient } from "./effect.js";
+import {
+  createLocalNodeEffectClient,
+  makeLocalNodeEffectClient,
+} from "./effect.js";
 
 const response = (
   envelope: ProtocolRequestEnvelope<unknown>,
@@ -88,4 +95,30 @@ void test("reports an unverifiable mutation acknowledgement as an unknown outcom
   );
   assert.ok(error instanceof MaiaClientError);
   assert.equal(error.code, "outcome_unknown");
+});
+
+void test("hands deadlineAt to the requester with the rest of the options", async () => {
+  const seen: LocalNodeRequestOptions[] = [];
+  const client = makeLocalNodeEffectClient((_payload, _schema, options) => {
+    seen.push(options);
+    return Effect.fail(new MaiaClientError("cancelled", "Recorded."));
+  });
+  const options: LocalNodeRequestOptions = {
+    deadlineAt: 5_000_000_000n,
+    messageId: "request_effect_deadline",
+  };
+
+  await Effect.runPromise(
+    Effect.exit(client.listProjects({ afterCursor: "0", limit: 20 }, options)),
+  );
+  await Effect.runPromise(
+    Effect.exit(
+      client.acquirePortLease(
+        { commandId: "command_effect_deadline", purpose: "dev-server" },
+        options,
+      ),
+    ),
+  );
+
+  assert.deepEqual(seen, [options, options]);
 });

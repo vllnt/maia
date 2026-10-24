@@ -67,7 +67,11 @@ protocol client and Maia Node is the authority.
   the package `IdGenerator` (Effect `Random` by default) and a 5.5-second
   client deadline. A timed-out query is retryable; a timed-out
   mutation is `outcome_unknown` and is reconciled with its original command
-  ID, never retried as a new one.
+  ID, never retried as a new one. Each request carries `deadlineAt`, that
+  deadline as an instant on `Clock.monotonicTimeNanos` (never wall-clock time),
+  for a requester that retries to stop before it. A client that must bound its
+  reads in flight provides `ReadAdmission`; a read waits for its permit before
+  its deadline starts, and a mutation never waits.
 - **Freshness.** Each Node's cockpit keeps the time of its last successful
   read and one whole-Node load in flight. A failed load retries, after 2 s and
   doubling to 30 s, until the Node answers; a reload a person asks for runs

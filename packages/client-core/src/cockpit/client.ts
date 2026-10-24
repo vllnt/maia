@@ -4,7 +4,7 @@ import {
   MaiaClientError,
   type MaiaErrorKind,
 } from "@maiaos/sdk";
-import { Data, type Duration, Effect } from "effect";
+import { Clock, Context, Data, Duration, Effect } from "effect";
 
 import { nextCompactId } from "../id-generator/index.js";
 
@@ -241,6 +241,8 @@ export const toCockpitError = (
 };
 
 type RequestOptions = {
+  /** When the client stops waiting, on `Clock.monotonicTimeNanos`. */
+  readonly deadlineAt: bigint;
   readonly messageId: string;
   readonly signal: AbortSignal;
 };
@@ -250,22 +252,52 @@ type SendPolicy = {
   readonly mutation: boolean;
 };
 
+/**
+ * Admits a read before its deadline starts, so a wait for a permit never
+ * counts against the deadline. It never admits a mutation. The default admits
+ * every read at once, as the Desktop does; a client that must bound reads in
+ * flight provides one, such as a `Semaphore`'s `withPermits(1)`.
+ */
+export type ReadAdmissionService = <TValue, TError>(
+  effect: Effect.Effect<TValue, TError>,
+) => Effect.Effect<TValue, TError>;
+
+const admitAtOnce: ReadAdmissionService = (effect) => effect;
+
+export class ReadAdmission extends Context.Reference<ReadAdmissionService>(
+  "@maiaos/client-core/ReadAdmission",
+  { defaultValue: () => admitAtOnce },
+) {}
+
 const send = <T>(
   operation: CockpitOperation,
   request: (options: RequestOptions) => Promise<T>,
   { deadline, mutation }: SendPolicy,
-): Effect.Effect<T, CockpitError> =>
-  Effect.flatMap(nextCompactId("cockpit"), (messageId) =>
-    Effect.tryPromise({
-      catch: (error) => toCockpitError(operation, error, mutation),
-      try: (signal) => request({ messageId, signal }),
-    }),
-  ).pipe(
-    Effect.timeoutOrElse({
-      duration: deadline,
-      orElse: () => Effect.fail(failure(operation, "offline", "timed_out")),
-    }),
+): Effect.Effect<T, CockpitError> => {
+  // One monotonic read sets the cutoff, then the timeout starts: the cutoff is
+  // never later than the timeout, and a wall clock that steps back moves neither.
+  const attempt = Effect.flatMap(Clock.monotonicTimeNanos, (now) =>
+    Effect.flatMap(nextCompactId("cockpit"), (messageId) =>
+      Effect.tryPromise({
+        catch: (error) => toCockpitError(operation, error, mutation),
+        try: (signal) =>
+          request({
+            deadlineAt: now + Duration.toNanosUnsafe(deadline),
+            messageId,
+            signal,
+          }),
+      }),
+    ).pipe(
+      Effect.timeoutOrElse({
+        duration: deadline,
+        orElse: () => Effect.fail(failure(operation, "offline", "timed_out")),
+      }),
+    ),
   );
+  return mutation
+    ? attempt
+    : Effect.flatMap(Effect.service(ReadAdmission), (admit) => admit(attempt));
+};
 
 /** A read: a fresh message ID, the client deadline and bounded errors. */
 export const read = <T>(
