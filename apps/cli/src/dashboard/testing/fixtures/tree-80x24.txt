@@ -1,0 +1,16 @@
+work  ALM 1+  WRN 1+  RUN 2+  NODE 1/2 vps03:ssh
+NAME                     STATE HARN   MODEL           EFF     NODE  ACCT     AGE
+platform                 APPR                                                 4m
+  api                    APPR                                                 4m
+    nightly triage       HOLD                                 vps01           2d
+    #415 flaky upload    APPR  claude claude-opus-5-5 high    vps01 claude-2  4m
+    #412 retry clock     DONE  claude claude-opus-5-5 high    vps01 claude-1  7m
+    fix login copy       RUN   claude default         default vps01 claude-1  2m
+    a title long enough~ IDLE  codex  gpt-5.5         xhigh   vps01 connect~ 30m
+  docs                                                                         -
+growth                   FAIL                                                 3h
+  funnel                 FAIL                                                 3h
+    nightly report       FAIL  codex  gpt-5.5         xhigh   vps01 codex-1   3h
+edge                     RUN ?                                                9m
+  web                    RUN ?                                                9m
+    deploy preview       RUN ? claude default         default vps03 claude-1  9m

@@ -72,6 +72,7 @@
     "@earendil-works/pi-tui": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@maiaos/agent": "workspace:*",
+    "@maiaos/client-core": "workspace:*",
     "@maiaos/sdk": "workspace:*",
     "effect": "catalog:"
   }

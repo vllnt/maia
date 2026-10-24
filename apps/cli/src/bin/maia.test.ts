@@ -81,6 +81,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // 459,649 packed bytes, 1,444 past the footprint cleanup; this review approves
 // 1,500 more. Reviewed for the dashboard foundation (D-161): the dashboard
 // scope adds 4,794 packed bytes over 460,482; this review approves 4,900 more.
+// Reviewed for the D1a1 Tree (D-161): the renderer modules add 4,470 packed
+// bytes over 465,276; this review approves 4,500 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -100,7 +102,8 @@ const APPROVED_PACKED_BYTES =
   6000 -
   16_000 +
   1500 +
-  4900;
+  4900 +
+  4500;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -155,9 +158,10 @@ const ROUTINE_ENTRY_DELTA = 16;
 // #71: bootstrap/exit, which ends the process after its output drains: a
 // module and its declaration.
 const EXIT_ENTRY_DELTA = 2;
-// D-161: the dashboard scope (dashboard, frame, index, modes, pi-tui and
-// terminal), each a module and its declaration.
-const DASHBOARD_ENTRY_DELTA = 12;
+// D-161: the dashboard scope (dashboard, draw, frame, index, modes, pi-tui,
+// status-bar, terminal, tree and tree-model), each a module and its
+// declaration.
+const DASHBOARD_ENTRY_DELTA = 20;
 // Re-measured after the footprint cleanup (D-154): the package packs to
 // 458,205 bytes and unpacks to 1,435,159 (463 entries).
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 458_205;

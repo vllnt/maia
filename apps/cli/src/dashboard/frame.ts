@@ -1,9 +1,7 @@
 import { cell } from "../command-line/index.js";
 
 import type { ScreenSize } from "./terminal.js";
-
-const MIN_COLUMNS = 80;
-const MIN_ROWS = 24;
+import { tooSmall } from "./tree.js";
 
 const statusLine = (profile: string): string =>
   `Maia dashboard | profile: ${cell(profile)}`;
@@ -19,10 +17,10 @@ export const plainLines = (profile: string): readonly string[] => [
 /** The one static frame; a smaller terminal gets one line that says what size it needs. */
 export const frameLines = (
   profile: string,
-  { columns, rows }: ScreenSize,
-): readonly string[] =>
-  columns < MIN_COLUMNS || rows < MIN_ROWS
-    ? [
-        `Maia dashboard needs a terminal of ${String(MIN_COLUMNS)}x${String(MIN_ROWS)} or more; this one is ${String(columns)}x${String(rows)}.`,
-      ]
-    : [`${statusLine(profile)} | q quits`, TREE_NOTICE];
+  size: ScreenSize,
+): readonly string[] => {
+  const small = tooSmall(size);
+  return small === undefined
+    ? [`${statusLine(profile)} | q quits`, TREE_NOTICE]
+    : [small];
+};

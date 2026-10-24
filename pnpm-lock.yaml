@@ -129,6 +129,9 @@ importers:
       '@maiaos/agent':
         specifier: workspace:*
         version: link:../../packages/agent
+      '@maiaos/client-core':
+        specifier: workspace:*
+        version: link:../../packages/client-core
       '@maiaos/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

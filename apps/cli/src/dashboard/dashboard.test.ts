@@ -199,7 +199,7 @@ void test("draws one line that states the size when the terminal is below 80x24"
     },
   );
   assert.deepEqual(rig.frames, [
-    ["Maia dashboard needs a terminal of 80x24 or more; this one is 79x24."],
+    ["Maia dashboard needs 80x24 or more; this one is 79x24."],
   ]);
 });
 

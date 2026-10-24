@@ -22,7 +22,7 @@ void test("draws the status line with the quit key, then the Tree notice", () =>
 });
 
 void test("says what size it needs when the terminal is smaller than 80x24", () => {
-  const needs = "Maia dashboard needs a terminal of 80x24 or more; this one is";
+  const needs = "Maia dashboard needs 80x24 or more; this one is";
   assert.deepEqual(frameLines("default", { columns: 79, rows: 24 }), [
     `${needs} 79x24.`,
   ]);
