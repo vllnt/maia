@@ -39,9 +39,13 @@ An executor Session gets its own 32-byte credential at launch, in
 `Authorization: Maia-Session <credential>`, never with the operator's bearer.
 `SESSION_ROLE_OPERATIONS` lists what each role reaches:
 
-- `worker`: `node.status`, `context.show` and its own `port.lease.*`;
+- `worker`: `node.status`, `context.show`, its own `port.lease.*`,
+  `session.list` for its Project and its own mailbox (`session.message.send`,
+  `session.inbox.check`, `session.inbox.ack`);
 - `orchestrator`: the worker operations, `project.guard.show` for its own
-  Project and `session.create` of children in its own Workspace.
+  Project, `session.create` of children in its own Workspace, and
+  `session.show`, `session.start`, `session.stop`, `turn.send` and
+  `turn.show` for its own child Sessions.
 
 Any other operation fails with `role_denied`. `session.create` takes an
 optional `role` (default `worker`), and `context.show` reports the `role` of

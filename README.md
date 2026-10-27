@@ -6,6 +6,11 @@ it controls. One Maia Node is the single source of truth. The CLI, SDK, MCP
 server and apps are replaceable clients, and Claude Code, Codex and Maia's own
 agent do the work as workers.
 
+**Primary goal:** give people and agents every primitive they need to work
+together at full speed. Maia runs the work, routes every message, traces
+every action and enforces every policy, so people set the intent and the
+rules and agents carry them out.
+
 > **Pre-release.** Most of the roadmap is planned, and "Source candidate" means
 > built and tested here but not release-qualified. npm carries only `nightly`
 > and `canary` builds, and no stable release exists
@@ -19,7 +24,8 @@ agent do the work as workers.
 | Claude Code and Codex workers in Git worktrees; `maia agent` on the official Pi SDK                     | Source candidate |
 | Remote Nodes over SSH; macOS and Linux process hosts (Windows unsupported)                              | Source candidate |
 | Desktop (Tauri) and shared Expo client: Session list, live Session view, Node status                    | Source candidate |
-| Agents, Routines, organizations, enterprise controls, installer and updates                             | Planned          |
+| Project Agent definitions and cron Routines                                                             | Source candidate |
+| Workspace Agents, multi-step and event Routines, organizations, enterprise controls, installer, updates | Planned          |
 
 The [roadmap](./ROADMAP.md) lists each slice, and `maia help --json` reports
 which commands are implemented.

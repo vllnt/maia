@@ -389,7 +389,7 @@ projection, not a workflow builder, scheduler or second orchestration graph.
 | Level    | Visible by default                                                                                 | Purpose                    |
 | -------- | -------------------------------------------------------------------------------------------------- | -------------------------- |
 | overview | Control/Execution Nodes, Projects, global queues, health and attention clusters                    | understand the whole Swarm |
-| Project  | Workspaces, Project Agents, Routines, capacity, blocked work, active Session clusters              | understand one team        |
+| Project  | Execution Environments, Project Agents, Routines, capacity, blocked work, active Session clusters  | understand one team        |
 | Session  | exact Sessions, parent/child relations, activations, workers, Connections and pending interactions | inspect coordination       |
 | evidence | selected turn, tool/effect/provider attempt, receipt and causal timeline                           | debug one exact outcome    |
 

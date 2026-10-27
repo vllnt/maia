@@ -4,6 +4,12 @@ Maia is a primitive-first AI operating system. Maia Node is the single source
 of runtime truth; clients, agents and harnesses are replaceable projections or
 capacity. These rules apply to every change in this repository.
 
+**Primary goal:** give people and agents every primitive they need to work
+together at full speed. Maia runs the work, routes every message, traces
+every action and enforces every policy, so people set the intent and the
+rules and agents carry them out. Judge every change by whether it makes that
+collaboration faster, more reliable or easier to trust.
+
 ## Documentation map
 
 Read the smallest document that owns your change.
@@ -18,7 +24,9 @@ Read the smallest document that owns your change.
 - [Node](./docs/maia-node/architecture.md): Sessions, identity, workers,
   observation. [Harness configuration](./docs/maia-node/harness-configuration.md)
   and [telemetry](./docs/maia-node/telemetry.md).
-- [Agent](./docs/maia-agent/architecture.md): Pi kernel, context, Skills.
+- [Agent](./docs/maia-agent/architecture.md): Pi kernel, context, Skill
+  loading. [Skills](./docs/skills.md): standard operating procedures, their
+  pins, updates and tools.
 - [Swarm](./docs/maia-swarm/architecture.md): coordinators, delegation,
   placement, A2A. [Coordination primitives](./docs/maia-swarm/coordination.md)
   and [vendor executors](./docs/maia-swarm/external-executors.md).

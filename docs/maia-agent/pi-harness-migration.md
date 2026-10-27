@@ -25,7 +25,7 @@ Account for every observed action and workflow: tools, operator commands, flags,
 
 1. **Reuse and qualify:** official Pi or Maia already implements it. Prove the required behavior and affected callers instead of copying.
 2. **Port with provenance:** review the exact source, revision and license, then rework the smallest behavior into its Maia owner with official Pi APIs and Effect.
-3. **Replace at the owning boundary:** keep the useful outcome while Node or Swarm owns state, leases, scheduling, grants and receipts. A local tool such as `agent.start` never becomes an uncontrolled alternate server scheduler.
+3. **Replace at the owning boundary:** keep the useful outcome while Node or Swarm owns state, leases, scheduling, grants and receipts. A local tool such as `start_agent` never becomes an uncontrolled alternate server scheduler.
 4. **Blocked or explicit deviation:** missing containment, provider permission, unsupported legacy authority or incompatible semantics stay visible. The user must accept a narrowed outcome before it leaves the replacement claim. A rejection code alone is not parity for a required daily workflow.
 
 Unsafe old authority is not a requirement: Factory and Fleet graphs, arbitrary process control, implicit credential rewriting, prompt injection and full-permission extension loading. Offer the existing Maia primitive and keep rejecting the rest until reviewed. This goal authorizes reviewed port work only, not dependencies, paid provider calls, source modification, secret transfer or scope expansion.

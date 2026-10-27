@@ -105,10 +105,11 @@ ms, and a stalled subscriber got `resync` while another viewer kept p95 36.1 ms
 (`src/runtime/node-api/observation/attach.integration.test.ts` in the Node,
 which drives a synthetic harness through the hub, the Node API server, the SDK
 and the in-process `maia session attach` command, with 100 streaming Sessions
-and six viewers). Follow-up S12r:
-purge a Session's stream records when it is archived (S5) and 30 days after its
-last activity (D-128); records keep command output and paths unredacted until
-then (D-077 accepted risk).
+and six viewers). Follow-up S12t
+first removes settled conversation content (D-168); S12r then purges a
+Session's trace records when it is archived (S5) and 30 days after its
+last activity (D-128). Until S12t, records keep command output and paths
+unredacted (D-077 accepted risk).
 
 **S12c adapters.** Claude Code and Pi adapters onto the S12b vocabulary, with
 the same lanes, bounds and ordering check. Acceptance: fixtures prove each

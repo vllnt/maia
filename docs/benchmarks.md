@@ -58,7 +58,9 @@ average passes 70% of the CPUs. Compare wall time with
 Owner names the code that owns the number. Noise: `exact` values repeat
 for the same source on one platform, so any change is real; `per platform`
 values (packs with native binaries, installed packages) compare only on the
-same platform; `timing` values are wall time. Warn and fail thresholds count
+same platform; `timing` values are wall time; `trend` values come from model
+runs, compare only with a run of the same workload and are reported, never
+failed. Warn and fail thresholds count
 a change when it is worse by both amounts. Wall time warns only when the
 change is also significant (p < 0.01) on one machine, and never fails.
 
@@ -195,6 +197,27 @@ count, concurrency, turns and injected failures. Another workload is refused.
 An unexpected outcome, an unresolved Session or create, a failed `ps` or
 `lsof`, or a leftover (a process or listening port the run did not start with)
 is not a metric: it fails the run itself.
+
+### Suite `agent`
+
+Planned (CE1, [D-173](./decisions.md#d-173)). Two kinds of number:
+
+| Metric                      | Measures                                                                                   | Owner | Unit   | Better | Noise        | Warn        | Fail                     |
+| --------------------------- | ------------------------------------------------------------------------------------------ | ----- | ------ | ------ | ------------ | ----------- | ------------------------ |
+| `agent.context.fixed.bytes` | Fixed context per role and executor: instructions, Skill bodies and tool schemas at launch | Node  | bytes  | lower  | per platform | +1%         | past the pinned bound    |
+| `agent.task.input.tokens`   | Input tokens per task of the fixed task set, cached and uncached apart                     | Node  | tokens | lower  | trend        | +10%        |                          |
+| `agent.task.output.tokens`  | Output and reasoning tokens per task                                                       | Node  | tokens | lower  | trend        | +10%        |                          |
+| `agent.task.model_calls`    | Model calls per task                                                                       | Node  | count  | lower  | trend        | +1 and +20% |                          |
+| `agent.task.tool_calls`     | Tool calls per task; the replay evals fail a case over its cap                             | Node  | count  | lower  | trend        | +1 and +20% | over a case's cap (eval) |
+| `agent.idle.cached_share`   | Cached share of input on the first call after an idle gap                                  | Node  | ratio  | higher | trend        | −10 points  |                          |
+| `agent.task.pass_rate`      | Tasks whose checks pass                                                                    | Node  | ratio  | higher | trend        | any drop    |                          |
+
+`agent.context.fixed.bytes` needs no model call: Codex reports its prompt
+through `codex debug prompt-input`, and the other executors' fixed context
+comes from their launch options. Token totals and reported model-call counts come from each turn's usage item, tool counts from the item trace and the pass rate from each task's checks, on runs of a fixed task set in the dev lab. A turn reports usage when it completes, so CE1b first qualifies the first-call cache measurement; a measure an executor does not report, such as Claude Code's separate reasoning tokens, is reported as unavailable. A run spends model usage, so the owner approves each one and CI never
+runs it; `trend` values compare only with a run of the same task set, models,
+reasoning settings and harness versions, recorded in its manifest, and never
+fail.
 
 ## Snapshot `maia.metrics/v1`
 

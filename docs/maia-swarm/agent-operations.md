@@ -74,14 +74,15 @@ layers for state, and built-CLI tests for the CLI path.
   Routine it adds, and a rejected preview adds nothing; a backup restored into
   a fresh home yields the same state digest; restore refuses a newer schema.
 - **S64 Web workflow tools.** CLI filters return the same rows as the SDK
-  read; the editor's graph equals the Routine's `after` list; saving an edited
-  graph is a previewed Routine revision.
+  read; when the editor ships (Later), its graph equals the Routine's `after`
+  list and saving an edited graph is a previewed Routine revision.
 - **S65 Run control.** A wake that starts nothing records its reason; work
   for an Agent that cannot run is refused with a typed reason; a run at its
   token, context or turn cap compacts or restarts as configured and never
   continues past it; the quota governor keeps each Connection under its window
-  and staggers starts; no stored item holds a held key value or a key-, token-
-  or PEM-shaped string, checked before the write.
+  and staggers starts; every content read and live projection is masked by
+  S12t, and no trace field holds a held key value or a key-, token- or
+  PEM-shaped string.
 - **S66 Session move and sleep.** A move happens only between turns and keeps
   the native session and the worktree digest; an interrupted move leaves the
   Session on exactly one Node; a sleeping Session resumes on its next turn
@@ -109,8 +110,9 @@ layers for state, and built-CLI tests for the CLI path.
   fixtures with reused Sessions, delayed dispatch and a failed launch count
   every execution attempt; a threshold change previews and confirms; an agent
   cannot change or silence a threshold; on recorded fixture days with known
-  counts, runs per merge, failure rate by cause, queue wait and wake-to-start
-  match the expected values.
+  counts, failure rate by cause, queue wait and wake-to-start match the
+  expected values; S61b qualifies its runs per merge view on the same
+  fixtures.
 - **S75 Import.** The preview lists every source item and confirming creates
   exactly those, with Routines disabled; a second run creates nothing new; no
   secret or credential value is read or stored; before S48 and S54 ship, the

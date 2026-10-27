@@ -520,9 +520,10 @@ owners, Agent projections; **levels:** L0/L1, approved host qualification;
    and agent paths; the human's portfolio grant never widens a model.
 2. Probe list, show, search, graph, counts, cursors, errors, logs, recipient
    lookup, export input and context manifests: hidden and absent look the same.
-3. Deny direct sibling discovery and messages, forged owners, grant inheritance
-   and old bridge proposals; run permitted parent-mediated requests with exact
-   source, destination and content grants.
+3. Deny sibling discovery and messages outside D-166 reach, forged owners,
+   grant inheritance and old bridge proposals; test the Project default and
+   mutual Workspace opt-in separately from permitted parent-mediated requests
+   with exact source, destination and content grants.
 4. Split "test both; do not deploy" across two children with shared
    constraints; a parent without disclosure rights cannot relay data.
 5. Lose and replay acknowledgements, replace the recipient, revoke mid-delivery,

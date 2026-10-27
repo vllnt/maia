@@ -54,6 +54,10 @@ context. One trusted Control Node enforces every owner
 
 - Membership is not content permission: discovering a child permits only its
   admitted summary, never its history, tools or credentials.
+- Bounded Session discovery and peer messaging follow
+  [D-166](../decisions.md#d-166): a Session sees the Session ID, Project, role
+  and state of the Sessions it may message. That merges no owners and grants
+  no other owner's history, memory, tools or credentials.
 - A coordinator never inherits the human client's portfolio grants. Every
   activation binds an exact owner kind and identity, principal, Session and
   policy revision; role labels grant nothing.
@@ -71,7 +75,8 @@ context. One trusted Control Node enforces every owner
   admitted request through a Workspace boundary without waking its model. Idle
   coordinators hold no model stream.
 - Maia mediates cross-Workspace work; a Workspace mediates cross-Project work
-  inside it. Siblings never discover each other.
+  inside it. Siblings never discover each other beyond the peer directory of
+  D-166.
 
 ```mermaid
 flowchart TD
@@ -190,8 +195,12 @@ applies deterministic eligibility, reserved control classes, fair shares,
 aging and capacity limits first; scores rank only inside an eligible class and
 keep their model, rubric, revision and expiry. No score bypasses a dependency
 or confirmation, starves a scope, cancels work, hides a failure or certifies
-completion. Scoring failure follows the readiness rule; it never permits
-autonomous FIFO.
+completion. Without a scorer, the default until R10b, the
+[deterministic scheduler](#deterministic-scheduler-algorithm) orders work FIFO
+within its class. Where a Project turns ranking on, a scoring failure blocks
+the autonomous choices that needed it (the readiness rule) instead of falling
+back to FIFO; manual controls and the reconciliation of admitted effects go
+on.
 
 ### Journal-driven acknowledgements and feedback
 
@@ -333,14 +342,16 @@ policy.
 
 ## One peer-agent protocol
 
-The planned model-facing `agent` tool and the CLI `session` operations
+The planned model-facing agent tools (`start_agent` and its siblings) and the CLI `session` operations
 project one durable protocol; there is no in-memory subagent. Registered today:
 `session.spawn` links a child Session to exactly one `parentSessionId` (the
 CLI refuses it until runtime qualification), and each Session has a durable
 mailbox reached through `session.message.send` and `session.inbox.check|ack`
 from an attached Session. A mailbox holds at most 256 unacknowledged
 deliveries and 1 MiB of their content (`mailbox_saturated`); acknowledging a
-delivery frees its share and the acknowledged record stays. S17 makes this the
+delivery frees its share and the acknowledged record stays. Planned
+([D-168](../decisions.md#d-168)): the acknowledged record keeps its trace,
+not its subject and body. S17 makes this the
 agent-to-agent channel ([decision](../decisions.md#d-030)) and S18b adds the
 guards ([decision](../decisions.md#d-031)).
 
@@ -395,11 +406,17 @@ delivery: available -> claimed -> processed
   other fields arrive with S17.
 - A delivery claim lasts 30 seconds with `(deliveryId, attempt)` idempotency;
   at most five retries with exponential backoff capped at five minutes, then
-  dead-letter. Retention is 30 days unless Project policy shortens it.
-- Same-Project delivery is the default. A Session may also message an exact
-  Session ID in another Project of its Workspace
-  ([D-152](../decisions.md#d-152)), within the same discovery and
-  authorization boundaries. Cross-Workspace delivery and discovery are denied;
+  dead-letter. Content stays only until acknowledgement and a matching read
+  from the recipient harness's reader, with D-168's exceptions for terminal
+  deliveries and content no harness returns ([D-168](../decisions.md#d-168));
+  the trace is kept 30 days unless Project
+  policy shortens it.
+- Same-Project delivery is the default, whichever checkout runs each
+  Session. A Session may also message an exact Session ID in another Project
+  of its Workspace when both Projects' guards set `messageReach: workspace`
+  ([D-166](../decisions.md#d-166)), within the same discovery and
+  authorization boundaries. Today's source candidate reaches only the
+  sender's checkout. Cross-Workspace delivery and discovery are denied;
   cross-owner work uses [parent-mediated delegation](#parent-mediated-delegation).
   Unknown and inaccessible targets look the same in lookups, errors, counters
   and cursors. Any other exception to this denial needs a new decision, never
@@ -853,8 +870,12 @@ S17 on the path to an
 
 - Concurrent starts never duplicate home Sessions or child relations; limits
   and budget reservations are atomic and survive restart.
-- A Project cannot discover or message sibling Projects, nor a Workspace
-  sibling Workspaces; human grants never widen coordinator identity.
+- Session discovery and messaging stay within the Project by default; a
+  sibling Project becomes reachable only when both guards set
+  `messageReach: workspace` ([D-166](../decisions.md#d-166)), which grants no
+  access to its history, memory or credentials. A Workspace cannot discover
+  or message sibling Workspaces until a later approved tier; human grants
+  never widen coordinator identity.
 - Owner-scoped history, memory, tools, evaluation caches and resources pass
   the [DF-22](../clients/portfolio-dogfood.md#df-22--coordinator-isolation-and-parent-mediated-delegation)
   denial matrix; a shared kernel or separate processes alone prove nothing.

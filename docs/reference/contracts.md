@@ -1345,7 +1345,9 @@ interface ArtifactV1 {
   evaluation, export and receipt class, plus legal hold, encryption-erasure
   behavior and whether a digest or tombstone may remain. Raw audio retention is
   always false in v1. Redaction happens before persistence or external
-  transmission; a failed required redaction fails closed.
+  transmission; a failed required redaction fails closed. No class keeps
+  Session conversation content after transit
+  ([D-168](../decisions.md#d-168)).
 
 ## Schema-only inspection
 

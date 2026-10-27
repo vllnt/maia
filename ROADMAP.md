@@ -8,7 +8,7 @@ VPS and enrolled servers; evaluators score and route the work; every
 configuration and policy change is previewed, confirmed and receipted. Agents
 operate the system within their grants through the CLI, SDK, MCP and API; people
 confirm consequential changes and manage the system through a personal agent by
-chat or voice, or through Desktop, mobile and web.** The master VPS is the
+chat or voice, or through Desktop, mobile and, after S52's decision, web.** The master VPS is the
 authoritative Control Node in this deployment; closing Desktop does not lose
 server-owned work. Missing connectivity must never look like success. The global
 Maia coordinator belongs to the user within that authority; clients share its
@@ -99,7 +99,9 @@ runnable tests, commands, fixtures and evidence before claiming completion.
 - Maia, Workspace and Project coordinators are separate owners/principals with
   isolated history, memory, grants, credentials and activation resources. Maia
   discovers its authorized Workspaces; a Workspace discovers only its own
-  Projects; a Project cannot discover siblings. Human portfolio access is not
+  Projects; a Project coordinator cannot discover siblings (a Session's
+  bounded peer directory under D-166 grants no history, tools, credentials or
+  delegation). Human portfolio access is not
   inherited by any brain. Cross-scope work uses parent-mediated delegation, not
   lateral peer bridges. Shared kernel code and one trusted Node do not merge
   owners. See the [ownership contract](./docs/maia-swarm/architecture.md#coordinator-ownership-and-visibility).
@@ -156,7 +158,11 @@ worktree and pull request, under the
 lines below own each slice's dependencies, and a slice starts the moment they
 hold; the SH1 planner derives readiness from them. Lanes say which slices
 share code and run side by side. Every merge reaches the next nightly that
-the dogfood Node runs (RL1).
+the dogfood Node runs (RL1). These lanes and the phase lines are the one
+delivery order: "Start now", the first-version table, the
+[ready-to-develop sequence](#ready-to-develop-sequence) and R11's admissions
+are views over them and add no other order. A source candidate needs
+qualification, not reimplementation.
 
 **PD0 parallel delivery, first.** Today nearly every new operation edits the
 same few files, so parallel pull requests conflict and rebase each other.
@@ -182,12 +188,12 @@ One short serialized window fixes that:
 | Lane                        | Slices, in dependency order                                                                                                                                                       | Leads to     |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
 | Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, G1, S69, S54; S60's harness switching, S21, S42's previews | FV, then SH1 |
-| Containment and harnesses   | S13, S47a, S12c for Pi after S23; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23, S25, S31–S41; S47e, S47f, S47d; R11                                           | SH2          |
+| Containment and harnesses   | S13, S11b, S47a; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23 then S12c for Pi, S25, S31–S41; S47e, S47f, S47d; R11                                           | SH2          |
 | Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                    | SH2          |
-| Observability and control   | T0–T3, S56, S15, S20, S70, S12r, S12e, S12f, S16; S59, R8a; S74; the rest of R8, T4–T7                                                                                            | SH2          |
+| Observability and control   | T0–T3, S56, S15, S20, S70, S12t, S12r, S12e, S12f, S16, CE1; S59, R8a; S74; the rest of R8, T4–T7                                                                                 | SH2          |
 | Release and fleet           | RL0–RL3; RL2's handshake, RL4, RL8, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                                 | SH3          |
 | First version               | FV1–FV11, with MN1, its minimal placement slice, E2a's Linux backend, S12e and S12f's summary                                                                                     | Cutover      |
-| Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                             | Every lane   |
+| Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1, SDK1, TC1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                  | Every lane   |
 | Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                                | Enterprise   |
 | Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                                 | Phase 3, 5   |
 | Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                            | Phase 5      |
@@ -206,7 +212,7 @@ Critical path (each arrow waits for what precedes it):
   the first version's key-custody rule instead, D-150)
 - S30 → S49 → S50 → S53 and S65 → S60a and S75; S2 and S49 → S61a's Agent
   writes
-- R1 → R3 → R8a; S61a, T1–T3, S56's run spans and R8a → S74 → SH2
+- R1 → R3 → R8a; T1–T3, S56's run spans and R8a → S74; S74 and S61a → SH2
 - RL0–RL3 → RL4 → RL6 (with S70) → SH3
 
 Milestones, in order: SH0 now, the [first version](#first-version--fv1fv11),
@@ -230,10 +236,12 @@ Entry conditions hold and no owner decision is pending:
   [specification](./docs/team-workspaces-and-control-nodes.md#first-owner-bootstrap)).
 - **Swarm:** S2 grants (S2a is done); S15 and S17 (wave 3); S13 (wave 4); S16
   `lock` kind; S20 capability enablement registry (Node holds wait for MN0,
-  capability holds and `capability.revoke` for that registry); S12r purge on
-  archive and after 30 days (D-128) ([v1
+  capability holds and `capability.revoke` for that registry); S12t trace
+  without content (D-168), then S12r purge on archive and after 30 days
+  (D-128) ([v1
   table](#v1-external-brain-and-vendor-executors)).
-- **Workflows:** S26, S28, S29 and S30, then S23 Pi on Linux host
+- **Workflows:** S26, S28's metadata search (its content reads after S12t), S29
+  and S30, then S23 Pi on Linux host
   containment (macOS after R2; its OpenShell sandbox with S47c)
   ([harnesses](#executor-harnesses-and-agent-workflow)).
 - **Secrets:** E2a (D-122).
@@ -319,27 +327,62 @@ other filters, such as type and assignee, apply on top):
 - An hourly Routine whose dispatcher starts implementer Sessions for Todo
   issues, at most N at a time; the Node enforces N through the Connection's
   session cap (D-097).
-- Sessions of different harnesses message each other within a Workspace
-  (D-152).
+- Sessions of different harnesses message each other within a Project, and
+  across Projects of a Workspace that both allow it (D-152, D-166).
 - Maia installs Session-scoped hooks and small Skills, never into a person's
   global harness configuration.
 - One control Node runs a Routine's Session on a remote worker.
 - A Routine reads what each of its Claude Code and Codex Sessions did
   (S12e, S12f) and acts on it, and any capture gap shows in that read.
 
-| Slice | Deliverable                                                                                                                                                      | Waits for              |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| FV1   | S30's Routine template gains agent, role and worktree                                                                                                            | S30                    |
-| FV2   | Orchestrator children: a Session starts and steers its own (D-151)                                                                                               | main                   |
-| FV3   | One-shot children stop when done                                                                                                                                 | S30                    |
-| FV4   | Skills at launch: S49's Agent `skills`, pinned by digest (S13)                                                                                                   | main                   |
-| FV5   | The first part of S61a: GitHub App Connection, a generic issue list and show, Node-owned publish (commit, push, pull request, merge under a D-116 grant)         | S2, ChangeSet transfer |
-| FV6   | A configurable Node session cap, replacing the fixed 8                                                                                                           | main                   |
-| FV7   | Dev-lab scenario with bare remotes and a fake GitHub on loopback                                                                                                 | main                   |
-| FV8   | `routine run <id>`: a manual fire                                                                                                                                | S30                    |
-| FV9   | S17 messaging for vendor Sessions (D-152): the mailbox tools for Session credentials first, the wake after S26                                                   | main; the wake: S26    |
-| FV10  | A per-Session Maia kit: small Skills and Claude Code in-process hooks                                                                                            | the rest               |
-| FV11  | Run caps, the first part of S65: wall time, turns, tokens and cost on a Routine, Agent or Workspace; the Node enforces them, fails closed and receipts each stop | S30, S12f summary      |
+| Slice | Deliverable                                                                                                                                                      | Waits for                                |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| FV1   | S30's Routine template gains Agent, role and worktree                                                                                                            | S30; S49's Agent reference               |
+| FV2   | Orchestrator children: a Session starts and steers its own (D-151)                                                                                               | main; steering a running turn: S26b      |
+| FV3   | One-shot children stop when done                                                                                                                                 | S30                                      |
+| FV4   | Project Skills at launch: S49's Agent `skills`, pinned by the lock's hash, delivered to Codex and Claude Code workers (D-170)                                    | S49's Skill references; S13's lock reads |
+| FV5a  | Worker to control ChangeSet transfer: streaming `artifact.put` and `artifact.get` with a digest and size bound (D-150)                                           | MN1                                      |
+| FV5   | The first part of S61a: GitHub App Connection, a generic issue list and show, Node-owned publish (commit, push, pull request, merge under a D-116 grant)         | S2, FV5a, E2a's Linux backend            |
+| FV6   | A configurable Node session cap, replacing the fixed 8                                                                                                           | main                                     |
+| FV7   | Dev-lab scenario with bare remotes and a fake GitHub on loopback                                                                                                 | main; the full run: MN1                  |
+| FV8   | `routine run <id>`: a manual fire                                                                                                                                | S30                                      |
+| FV9   | S17 messaging for vendor Sessions (D-152, D-166): the mailbox tools for Session credentials first, the wake after S26                                            | main; the wake: S26                      |
+| FV10  | A per-Session Maia kit: Claude Code in-process observation hooks and FV4's Skills, each recorded with its digest and removed with the Session                    | FV4, S12e                                |
+| FV11  | Run caps, the first part of S65: wall time, turns, tokens and cost on a Routine, Agent or Workspace; the Node enforces them, fails closed and receipts each stop | S30, S12f summary                        |
+
+Each slice freezes these points in its contract before it starts:
+
+- **FV1:** a fire fixes the template's revision and the Agent's digest when it
+  is planned; a disabled or missing Agent fails the fire, with its reason,
+  before any Session exists.
+- **FV2:** the shipped D-151 child controls qualify apart from the new
+  steering; tests cover a foreign child's refusal, depth and cap limits and an
+  unknown outcome.
+- **FV3:** only what S30 does not already do: what proves a child is done,
+  what stays open for review, and what a failed or unknown turn leaves
+  running.
+- **FV4:** eligibility by qualified identity, digests resolved from the lock,
+  a missing Skill refusing the launch with its reason, and which digest a
+  resumed Session uses ([Skills](./docs/skills.md)).
+- **FV5 and FV5a:** the transfer names its exact source and destination, base
+  revision, manifest and size bounds, and reconciles an interrupted transfer;
+  publish binds to the inspected change, the exact remote head and the grant,
+  and reconciles a lost response.
+- **FV6:** default 8, today's value; a preview, a confirmation and a receipt;
+  lowering it below the running count stops nothing and admits nothing new
+  until the count is under it; concurrent admissions never exceed it; it
+  survives a restart.
+- **FV7:** its scenarios and evidence are listed; a pass with a fake GitHub
+  and bare remotes does not qualify enrollment, key custody or the transport.
+- **FV8:** a manual fire reuses the fire and run identity and the busy rule
+  (`triggerKind: "manual"`), is idempotent, and races a cron fire safely, with
+  no second scheduler.
+- **FV9:** acceptance comes in three parts: reach (both Projects allow it, the
+  bounded peer directory, one `resource_not_found` for unknown and
+  unreachable, revocation), Sessions without write access, and the wake; D-168's
+  transit rule applies.
+- **FV10:** each hook and Skill is captured by S12e, recorded with its digest,
+  and leaves nothing in a person's global configuration.
 
 - **Remote workers** are in the first version: MN1's execution-only worker and
   a minimal placement slice (transport pending an owner decision; scoped
@@ -368,8 +411,10 @@ other filters, such as type and assignee, apply on top):
 - **Commit signing key** (D-150): the user provides it; Maia discovers the
   available keys and offers to create one.
 - **Publication policy:** commit identity, signing requirement, merge method
-  and pull request policy are Workspace and Project rules and Skills in
-  `.maia`, never hardcoded. The Node enforces them and fails closed.
+  and pull request policy are typed Workspace and Project policy admitted
+  through E5, never hardcoded: Project intent may live in `.maia`, Workspace
+  policy goes through its API, and Skills describe the approved procedure. The
+  Node enforces the policy and fails closed.
 - **Observability:** the first version needs S12e and S12f's summary for
   Claude Code and Codex. Pi follows S23. Maia's Session-scoped observation
   hooks (FV10) carry only Session identity, do nothing without the Session
@@ -463,8 +508,8 @@ and handoff.
   first version and the cutover, under the first version's key-custody rule
   (D-150); Agent-authorized writes after S2 and S49 (FV5, its first part);
   **S73** extensions in the order its bullet gives,
-  then **S61b** after S73a–S73c; **S74** alerts after T1–T3, S56's run spans,
-  S61a and R8a; **S75** import after S49, S50 and S53, its goal import after S48
+  then **S61b** after S73a–S73c; **S74** alerts after T1–T3, S56's run spans
+  and R8a, its merge views with S61b; **S75** import after S49, S50 and S53, its goal import after S48
   and S54; **S70** pause and resume after S19, S26 and S29, other targets with
   their slices; **S71** tool connections after S2, S13, S47b and E5's model
   (D-127) ([agent operations](#agent-operations)).
@@ -494,7 +539,8 @@ and handoff.
   **S66** Session move and sleep after MN4.
 - **S59** fleet view: CLI in parallel, web after S52.
 - **T0–T7** telemetry ([telemetry](#local-telemetry-t0t7)) and **S56**
-  tracing in parallel; **S63** templates and backups after S49 and S50.
+  tracing in parallel; **S63** templates after S49 and S50, its backups
+  earlier on their own.
 - **S7, S9** scale and VPS qualification; **S31–S41** more harnesses and
   agent features after their approvals; **S21** and S42's previews later.
 
@@ -532,7 +578,8 @@ Client projections and the personal agent, each after its CLI path:
   their Agent; **D2a** chat; **D2b** approvals and questions; **D2c** new
   runs and Routine pause and resume. Later, each after its owner slice:
   Routine run sub-trees (S50), queued work (S60a), Servers (S59), terminals
-  and goals (G1).
+  and goals (G1). Before S72, the dashboard rings the terminal bell and marks
+  its title when a new attention item arrives.
 
 ### Phase 6 — distribution and release
 
@@ -565,7 +612,8 @@ order and evidence.
   threat model; LICENSE, CHANGELOG and a support period of at least 5 years.
 - **E2 Product controls.** People, roles and sign-in through [organizations and
   people](#organizations-and-people) (ORG1–ORG2); a tamper-evident audit log
-  (ORG5 searches and exports it); a managed secret store (E2a, D-010) and encryption
+  (a signed hash chain over receipts, events and traces, D-169;
+  ORG5 searches and exports it); a managed secret store (E2a, D-010) and encryption
   at rest; TLS beyond loopback (MN0–MN1); enforced retention and deletion
   (S12r); backups (S63); signed updates (RL4, RL5).
 - **E5 Configuration and policy management.** One versioned model for Workspace
@@ -772,10 +820,11 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   Gateway, or a Codex/ChatGPT-account Session) that Skills call to split,
   classify, route and score. Status: Dependent on R10a; dependency, Gateway key
   and paid-call approval.
-- **S9.** Mac Control Node plus Master VPS execution, driven from Claude Code
-  and the desktop app, dogfooded end to end. Status: Dependent on a Linux native
-  process host (cgroup v2), then MN0–MN3; first step is an independent VPS Node
-  reached over SSH MCP.
+- **S9.** The D-150 topology dogfooded end to end: a Linux control Node with
+  remote workers, driven from Claude Code and the desktop app. A Mac control
+  Node is a later host qualification. Status: Dependent on MN0 and MN1 with its
+  minimal placement slice; the first step, an independent VPS Node reached
+  over SSH, works today (D-141).
 - **S10.** Autonomous remote execution node: given SSH access, `maia` (or an
   agent through the Skill) probes the host, installs a pinned private runtime
   and the Linux process host, registers a user service and enrolls it, with no
@@ -794,8 +843,19 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   third-party workspace importer was removed
   ([D-082](./docs/decisions.md#d-082)). Desktop onboarding (source candidate):
   the Work panel's Get started scans metadata (titles on request), registers
-  repositories, previews and natively confirms adoption. Not built: liveness
-  re-check at resume, one-click use of signed-in CLIs (`connection.detect`).
+  repositories, previews and natively confirms adoption. In source: an adopted Session's liveness is rechecked before every resume (Claude live and unreadable-record tests; Codex relies on attestation). Not built: one-click use of signed-in CLIs (`connection.detect`).
+- **S11b.** Automatic onboarding ([D-171](./docs/decisions.md#d-171)): every
+  supported harness's sessions join Maia with no per-session step. Scans at
+  Node start, on a built-in Routine and on demand; every origin but Maia's
+  own; on by default and visible only to the person whose harness ran it;
+  trace without content; an Unassigned list with one confirmation to
+  register a repository; ended sessions claimed as stopped Maia Sessions;
+  running ones observed through S13-managed hooks that fail open; each
+  executor slice adds its source and hook. Acceptance: a session started in
+  a vendor CLI appears after one scan, and its turns stream through the hook
+  while it runs; no other person sees it; an ended session is claimed
+  exactly once, and a resume while another client runs it is refused;
+  a Codex session without a trusted hook and gap-free evidence is claimed only after an attestation; turning onboarding off removes every unchanged hook entry it installed, reports edited ones as drift and keeps the claims; a stopped Node never blocks a harness. Status: Planned, after S11's qualification, S13's managed items, S30, and S12t's reader qualification and trace-only cutover for each onboarded executor.
 - **S12.** Live Session streaming and attach: S12a live lane replacing the
   5-second observation poll; S12b item vocabulary, Codex adapter,
   `session.attach`, `maia session attach`; S12c Claude and Pi adapters; S12d
@@ -807,11 +867,16 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   (1), 37 ms (100) ([D-081](./docs/decisions.md#d-081)); S12d Desktop Session
   timeline source candidate (native `session_attach` relay, live items, resync,
   Changes, archive and resume, approval answers; fixture-proven, real Desktop
-  run pending); next: pushed terminals, Pi (paused).
+  run pending); next: pushed terminals; Pi after S23 qualifies.
 - **S13.** Single harness configurator: `config.resolve`, `plan`, `apply`,
   `drift`, `import`; adapters for Claude Code, Codex, Pi and Cursor; Skills
-  through the pinned `skills` CLI; `.agents/skills` fallback in trusted
-  Projects; per-Node application with drift reports.
+  through the pinned `skills` CLI, its `skills-lock.json` the only pin, with
+  `maia skills status`, `check` and a reviewed `update`
+  ([D-170](./docs/decisions.md#d-170), [Skills](./docs/skills.md)); an
+  unpinned Skill is a candidate until it is in the lock; per-Node application
+  with drift reports. E5 owns policy semantics; S13 resolves one admitted
+  snapshot and emits each harness's files, and today's `config.toml`,
+  `config.jsonc` and `.maia/maia.json` are transitional inputs to it.
   [Design](./docs/maia-node/harness-configuration.md). Status: Next: wave 4; the
   `skills` CLI pin (1.7.0) is recorded, and worker Skills bypass it ([worker
   Skill at
@@ -826,12 +891,21 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   ([D-080](./docs/decisions.md#d-080)); Desktop addresses registered Nodes over
   the same bridge with a Node label, filter and per-Node New Session, polling
   them every 15 s ([D-088](./docs/decisions.md#d-088)); next: RL2, S12 streams
-  over the bridge.
+  over the bridge, then `maia node rename` and `maia node disable | enable`:
+  registration only, with a revision check and a receipt; holding a Node's
+  execution stays with S20.
 - **S15.** Host and agent observability: machine CPU, memory, disk, temporary
   directory and processes; per-agent metrics and disk use; `maia port list`
   joining listening sockets, process trees and leases; admission refuses new
-  Sessions past stated thresholds. [Spec](#swarm-coordination-slices). Status:
-  Next: wave 3.
+  Sessions past stated thresholds. [Spec](#swarm-coordination-slices). Slice 1
+  ([D-167](./docs/decisions.md#d-167)): `node.resources.show`, one read of the
+  Node's environment (version, operating system, architecture, containment,
+  executors), host CPU, load and memory, disks, admission and account
+  capacity, and the usage of each Session the caller may see. Every value is
+  measured or absent with a reason. SDK; CLI `maia node resources` (with
+  `--node`); the worker MCP tool `show_node_resources` in both roles; the
+  dashboard's Servers view later. Then thresholds, per-Session disk use and
+  history (S59). Status: Next: wave 3.
 - **S16.** Leases: one advisory table with kinds `port` (Node allocation, stable
   preferred port, connect and bind probes) and `lock` (exact keys); release on
   owner cleanup, TTL and Node epoch; `MAIA_SESSION_ID`, `MAIA_WORKSPACE_SLUG`,
@@ -842,10 +916,22 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   Claude; next: `lock` kind, Pi injection, listener mapping (S15).
 - **S17.** Agent-to-agent messaging: enable the registered
   `session.message.send`, `session.inbox.*` and `run.inbox.*`; by exact Session
-  ID within a Workspace, never across Workspaces (D-152);
-  Node-stamped sender; durable per-inbox order with cursors and receipts; peer
-  content delivered as data, never consent. [Spec](#swarm-coordination-slices).
-  Status: Planned: wave 3, after S18a.
+  ID; Node-stamped sender; durable per-inbox order with cursors and receipts;
+  peer content delivered as data, never consent. Reach
+  ([D-166](./docs/decisions.md#d-166)): every Session of a Project by
+  default, whichever checkout or worker runs it; two Projects of one Workspace
+  when both guards set `messageReach: workspace` (`maia project guard set`);
+  later, links between exact Workspaces and Nodes (MN1, A2A). `session.list`
+  follows the same rule. A message's subject and body stay in the Node only
+  until the recipient acknowledges it and its harness's reader returns them
+  with a matching digest; the trace keeps the rest
+  ([D-168](./docs/decisions.md#d-168)). [Spec](#swarm-coordination-slices).
+  Status: Source candidate (slice 1): the worker tools
+  `session_message_send`, `session_inbox_check` and `session_inbox_ack`,
+  within one checkout of one Node
+  ([across servers](./docs/maia-swarm/coordination.md#sessions-across-servers));
+  next: Project reach and the `workspace` setting (D-166), the mailbox for
+  read-only Sessions, then the wake on arrival after S26 (FV9).
 - **S18.** Roles, plugins and guards: S18a Session-bound worker credential and,
   on Linux, Landlock read denial of the Node runtime directory and auth file
   (Codex trees: `deny` entries in Codex's own profile instead, D-110); S18b
@@ -861,8 +947,9 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   unchanged sandboxes; real SQLite/loopback and vendor-fake proof.
 - **S19.** Run ledger over executor Sessions: `run.ledger.*` drives Codex and
   Claude Code Sessions as dispatches; `run ledger task list --ready`;
-  `run ledger task settle` with outcome, Session, turn and evidence; three
-  failed dispatches stop a task; `session observe` gains an `attention` value.
+  `run ledger task settle` with outcome, Session, turn and evidence; the
+  standalone ledger stops a task after three failed dispatches, and Routine
+  runs follow their per-step retry budget (D-119); `session observe` gains an `attention` value.
   [Spec](#swarm-coordination-slices). Status: Source candidate: 20-task graph on
   fake Codex and Claude Code executors in 1.8 s (21 dispatches); coordinator
   restart before the first dispatch and mid-run (a lost dispatch replayed)
@@ -880,19 +967,24 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   MN0.
 - **S21.** Process registry: `maia process start`, `list`, `logs`, `stop`
   projecting the specified `execution.process.*` contract; processes tied to
-  their Session, a port lease taken automatically, bounded logs; an agent stops
-  only its own processes. Status: Later.
+  their Session, a port lease taken automatically, bounded logs, and a bounded
+  wait for a pattern in a process's output (`logs --follow --match`); an agent
+  stops only its own processes. Status: Later.
 - **S22.** Skills catalog: orchestrator `maia-orchestration`, `maia-swarm-plan`,
   `maia-swarm-supervise`, `maia-swarm-review`; worker `maia-worker`,
   `maia-worker-review`; each with at least three evaluation scenarios and
-  measured outcomes. [Design](./docs/maia-swarm/coordination.md#skills). Status:
+  measured outcomes. [Design](./docs/maia-swarm/coordination.md#skills),
+  [format and lifecycle](./docs/skills.md). Status:
   Source candidate: `maia-worker` injected into every coding Session at launch
   (a worktree copy, given to Codex as developer instructions per
   [D-105](./docs/decisions.md#d-105), which `connection detect` and
   `maia doctor` check the installed Codex still honours; a launch plugin for
   Claude Code), checked against worker MCP tools, with a per-Project opt-out;
   S18c wires `maia mcp --worker` into both vendor launch configs; next: the
-  other Skills and evaluation scenarios, wave 4.
+  other Skills and evaluation scenarios, wave 4, and a distinct name for the
+  CLI guidance Skill that voice pins, which shares `maia-orchestration` with
+  the plugin Skill (its digest pin, descriptor references and tests change
+  together).
 - **S23.** Pi and Maia agent as swarm executors:
   `session create --executor pi|maia-agent` on Pi 1.0.0 (D-067), with model
   providers from `maia login`, the D-067 extension-safety proof and credential
@@ -927,8 +1019,8 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   `pi-coding-agent`; `pi-server`/`pi-protocol`/`pi-client` are source-only and
   unauthenticated; the SQLite session backends were deleted upstream;
   `@ai-sdk/harness-pi` runs an older Pi in process. Instead, AG3a rebuilds the
-  managed worker's Pi context from Node-owned structured items after S12b (with
-  S12c): at least 20 fixture Sessions rebuilt to the last completed turn, 50
+  managed worker's Pi context from its own Pi session, read through Pi's
+  reader and checked against the S12t trace (D-168): at least 20 fixture Sessions rebuilt to the last completed turn, 50
   forced kills per generation phase with every turn settled once and no
   duplicate events or replayed tool effects, D-067 lists unchanged, no secrets
   or hidden reasoning in rebuilt history, p95 ≤ 50 ms for 200 items. Revisit
@@ -1029,19 +1121,34 @@ slice says otherwise.
 | 4    | S13 configurator, S18c plugins, S22 Skills, S12d Desktop, S5 isolation and review           |
 | 5    | S14 fleet, S21 process registry, S7 scale qualification                                     |
 
-**S12 follow-ups.** S12r: purge a Session's stream records when it is archived
-(S5) and 30 days after its last activity (D-128), under a Workspace retention
-policy with a byte cap per Session; records keep command output and paths
-unredacted until S65 masks them (D-077 accepted risk). S12c for Pi waits for
-S23.
+**S12 follow-ups.** S12t: trace without content
+([D-168](./docs/decisions.md#d-168)). Every field that holds conversation
+content keeps a trace (IDs, actors, kind, state, outcome, times, sizes,
+usage, a digest and a native reference) and holds the text only in transit:
+until the consumer has it and the harness's reader returns it with a
+matching digest. S12t owns content reads: they go through that reader, are
+gated by a content class per caller and masked on read (S65's key masking
+moves here), and report `content_unavailable` for what a harness deleted or
+compacted. Each executor first passes the
+[executor qualification](./docs/maia-node/architecture.md#executor-qualification). One executor switches at a time, after its reader
+qualifies; a purge with a preview and a receipt then removes stored content,
+keeping content in transit. Receipts keep digests and content-free outcomes.
+Full transcripts still load on demand. `session history read`, which today
+returns text and one-line tool summaries, widens to every item with its full
+content, page by page, and S28's `session.items.read` uses the same reader.
+Live attach and streaming stay as they are (D-077).
+S12r: purge a Session's trace records when it is archived (S5) and 30 days
+after its last activity (D-128), under a Workspace retention policy with a
+byte cap per Session. S12c for Pi waits for S23.
 
 **S12e Complete capture.** No blind spot: while the Node runs a Session, it
-records every event of every enabled capability from the harness's
-structured output, never from terminal text. That covers messages, tool and
+traces every event of every enabled capability from the harness's
+structured output, never from terminal text, and keeps no copy of the
+content (D-168). That covers messages, tool and
 command results, file changes, approvals and permission decisions, errors
 and usage. It also covers plans, nested tasks, hook firings, compaction, and
-model and effort changes, each as a bounded item. A cut output keeps its head
-and tail and states the omitted size. Result metadata the harness provides,
+model and effort changes, each as a bounded item. A trace states each
+output's size. Result metadata the harness provides,
 such as an exit status or several results, is kept, and what it does not
 provide is marked unavailable. Whatever a bound or an unknown kind removes is
 counted by reason, durably, on its turn, or on the Session when no turn is
@@ -1054,12 +1161,52 @@ history that Maia did not run (D-078), and provider error text, which is kept
 as a reason code. A Workspace policy decides whether a Routine refuses a
 harness whose capture is incomplete or only flags it.
 
+**SDK1 Public subscription subset.** Companies building on Maia get one
+published, versioned SDK subset: its operations and the observation
+subscription (signed cursors, gap and reset frames) that the
+[target observation client](./docs/reference/sdk.md#target-observation-client-planned)
+generates from the protocol. Acceptance: a reconnect resumes from its cursor
+with no loss or duplicate; a revoked grant ends the subscription with a typed
+reason; an epoch change and a retention gap each arrive as an explicit frame;
+the subset follows the [compatibility rules](./docs/release.md). It adds no
+event bus. Status: Planned, after S12t.
+
+**TC1 Tool conventions.** Every model-facing tool follows
+[D-172](./docs/decisions.md#d-172): verb-first snake_case names declared on
+each projection, the `maia__` and `<connection>__` namespaces, the common
+built-in names and parameters, and lowercase error codes with a `hint`.
+Acceptance: a mechanical check passes for every tool's format and
+uniqueness, and each tool maps to exactly one operation (except
+`maia__tool`); `maia mcp` and `maia mcp --worker` list only the new names;
+the plugin and worker Skills and the voice orchestrator prompt name only
+tools that exist; the worker Skill stays within its cap. Status: Planned,
+before R11 AG2 and before any new tool ships.
+
+**CE1 Context and call efficiency** ([D-173](./docs/decisions.md#d-173)).
+Maia keeps each harness's fixed context and tool calls low and proves it with
+numbers. CE1a: a fixed-context budget per role and executor (instructions,
+Skill bodies and tool schemas; Codex measured with `codex debug
+prompt-input`, the others from their launch options), checked in tests with
+no model call; the worker Skill carries orchestrator text only for
+orchestrators. CE1b: the lab suite `agent`
+([benchmarks](./docs/benchmarks.md#suite-agent)) runs a fixed task set
+through the dev lab and records, per task, input, cached input, output and
+reasoning tokens, model calls, tool calls and the pass rate, plus the cached
+share of the first call after an idle gap; replay evals cap tool calls for
+`maia-orchestration` and `maia-worker`. Each run spends model usage, so the
+owner approves it, and CI never runs one. CE1c: per-Agent defaults
+(reasoning effort, prompt-cache lifetime, compaction threshold, vendor
+instructions a role cannot use) change only when a CE1b comparison shows
+fewer tokens or calls at an equal pass rate, and each change cites its run. CE1d: context stats per Session: the model's window, the tokens in it and the share used, the fixed prefix and each compaction, from the harness's own report (Codex's token-usage notification, which carries the window; Claude Code's context-usage read in summary mode, which makes no token-count calls), with per-category counts where the harness gives them (system prompt, tools, tool-server tools, memory files, messages) and never their text or paths (D-168); shown by `session observe` and S12f's summary, with a warning before a Session nears compaction. Acceptance: the budget test fails when a role's fixed context grows past its
+pinned bound without a reviewed raise; CE1b has a baseline for Codex and
+Claude Code; with S26's wait, a child that settles before the wait's deadline costs its coordinator one wait call and no polling; CE1d reports each Codex and Claude Code Session's window use within one turn of a change, and an executor without a report shows it as unavailable. Status: Planned; CE1a and CE1d now, CE1b after the dev lab runs agent tasks, CE1c after CE1b.
+
 **S12f Capture read.** `session.summary` reads what a Session, turn or Routine
 run did without its transcript: items by kind; tool, command, file and error
 counts; declined requests; losses by reason and incomplete coverage; tokens,
 cost, model and duration. Item content comes from S28's `session.items.read`
-over the same durable records, gated by a content class per caller, after
-S65's masking. Routines, evaluators and policies act on these reads; Maia does
+through the harness's reader, with S12t's content classes and masking
+(D-168). Routines, evaluators and policies act on these reads; Maia does
 not manage the chat. Protocol, SDK, Node, CLI and MCP. The summary needs only
 T1 for Claude Code and Codex, and comes before FV11. The rest of S65 follows
 the cutover.
@@ -1083,7 +1230,7 @@ Specs and completion notes for S1, S4b, S12a–S12c and S18a–S18c are in
 **S19 Run ledger.** Acceptance: a 20-task graph runs to completion over
 executor Sessions; `--ready` lists exactly the unblocked tasks; settle records
 outcome and evidence; a coordinator restarted mid-run rebuilds its state from
-the ledger and the Node's Session list; three failed dispatches stop a task; `attention` values match
+the ledger and the Node's Session list; three failed dispatches stop a standalone task, and a Routine run's task follows its retry budget (D-119); `attention` values match
 Session states in tests.
 
 **S19 follow-up: one Run storage.** The Run ledger has its own tables beside the
@@ -1175,7 +1322,7 @@ worktree and the Git directories it needs mounted, a Codex policy (OpenShell
 ships none), API-key and gateway Connections, approvals mapped, and today's
 launch limits (CPU, memory, process count, wall time) and cleanup proof carried
 by the sandbox. S47c: S23 Pi and Maia agent, S31–S34 harnesses and S21
-processes; managed `shell`/`process` opens once the escape suite passes
+processes; managed `run_command` and process tools open once the escape suite passes
 ([execution profiles](./docs/maia-node/architecture.md#execution-profiles)). R2
 and every slice waiting for S47 need only S47a and S47b; each S47c integration
 ships with its executor slice. S47e: person-set allow, ask and deny rules on
@@ -1297,7 +1444,10 @@ with S31 and S32.
   turn. SDK; CLI `maia session turn queue`, `maia session turn cancel`; MCP
   `turn_queue_list`, `turn_cancel`; client-core queue state. Status: Source
   candidate (23 Oct 2026). Client-core already carries `queuedTurns`; cancel
-  controls in the clients are deferred.
+  controls in the clients are deferred. Next: `session turn wait` and MCP
+  `turn_wait` also end when a waited Session needs a person (an approval or a
+  question), with their own result reason naming the attention, never as a
+  settled turn; `session turn send --wait` sends and waits in one call. The orchestrator role gets the same wait (`wait_turn` under D-172), and the wait operation gets its own longer request deadline, so one call holds until a waited turn settles, needs a person or reaches that deadline, and a coordinator spends a few calls per child instead of one every 4 seconds ([D-173](./docs/decisions.md#d-173)). S26 also owns the wake of an idle parent when a child settles; S17's wake on message arrival (FV9) reuses that path.
 - **S26b.** Turn steer, split from S26 ([D-144](./docs/decisions.md#d-144)).
   Planned. `turn.send` mode `steer` injects into the running turn through the
   executor's native steer. Codex steers through `turn/steer` with the required
@@ -1318,14 +1468,17 @@ with S31 and S32.
 - **S28.** Complete Session control MCP. `maia mcp` already covers Session
   create, start, list, show, observe, events, history read, stop, resume,
   archive and diff, and turn send, show, wait and interrupt. Gaps:
-  `session.search` (scoped text search over titles, prompts and S12b items,
-  filtered by read grants before counting, cursor-paged, at most 100 results)
-  and `session.items.read` (S12b items by cursor: the transcript without a live
-  attach), which waits for S12f's content classes and S65's masking. The tools of S26, S29 and S37–S42 join as each lands. SDK; CLI
+  `session.search` (scoped search over titles and trace metadata first, then
+  bounded content search through each harness's reader that reports its
+  coverage and unavailable sources (D-168); filtered by read grants before
+  counting, cursor-paged, at most 100 results) and
+  `session.items.read` (items by cursor, content read from the harness: the
+  transcript without a live attach), which waits for S12t's reader, content classes and masking. The tools of S26, S29 and S37–S42 join as each lands. SDK; CLI
   `maia session search`, `maia session items`; MCP. Status: Next: wave A.
 - **S29.** Agent Session tools: reuse the shipped `session.rename`;
-  `session.title.generate` (one bounded call on a named Connection over a short
-  excerpt, or a deterministic title from the first prompt);
+  `session.title.generate` (a deterministic title from the first prompt; a
+  model-written title waits until an operator journey shows the deterministic
+  one and rename fall short);
   `session.link.add`/`remove` (a pull request URL recorded as data, with no
   hosting side effect: PR creation stays with R5); `session.settle` with outcome
   `done`, `abandoned` or `needs_review` and evidence, and `session.reopen`. Role
@@ -1342,7 +1495,7 @@ with S31 and S32.
   Node was down run at most once at start. Minimum interval 15 minutes; at most
   20 enabled schedules per Project. Holds (S20) and guards apply. SDK; CLI
   `maia routine`; MCP read; Desktop list. R8 keeps connectors and the attention
-  inbox. Status: **Source candidate** (23 Oct 2026): all six operations, the
+  inbox. Status: **Source candidate** (23 Oct 2026): the registered Routine operations, the
   Node scheduler (which also stops each finished routine Session to free its
   slot), SDK, `maia routine` and the MCP read tools; the Desktop list is not
   built. Ships as the first Routines (S50)
@@ -1385,8 +1538,8 @@ with S31 and S32.
   loopback port (S16), with a per-Session server password and per-Session config
   and data directories. Maia calls the pinned V2 HTTP API (OpenAPI 3.1) through
   Effect `HttpClient`, so no client package is needed, and maps its event stream
-  to S12 items. Maia's items are the durable record (whether the Othertool3 2
-  server persists events is unverified). Models come from a Maia Connection, an
+  to S12 items. Maia keeps the trace (D-168); whether this executor's server
+  keeps its events is unverified, and without that its content is live only. Models come from a Maia Connection, an
   S24 gateway first. Host containment, Linux first. SDK; CLI
   `session create --executor othertool3`; MCP; Desktop. **Needs owner approval:**
   the `@othertool3/cli` 2.x executable, admitted by digest; `@othertool3/client`
@@ -1408,8 +1561,8 @@ with S31 and S32.
   `thread/fork` with `lastTurnId` (in codex-cli 0.160.0) and the Claude Agent
   SDK `forkSession` option with `resumeSessionAt` (in 0.3.285). Othertool3 2's
   `parent_session_id` and every other executor are unverified, so they fork by
-  seeding a new native session from Node-owned S12b items up to the turn (the
-  AG3a mechanism). A write Session's fork gets a new worktree branched from the
+  seeding a new native session from the source Session's transcript, read
+  through its harness up to the turn (the AG3a mechanism, D-168). A write Session's fork gets a new worktree branched from the
   source worktree's current commit; files are not rewound to the turn, and the
   result says so. SDK; CLI `maia session fork`; MCP `session_fork`; Desktop
   "fork from here". Status: Dependent on S12c and AG3a.
@@ -1417,7 +1570,8 @@ with S31 and S32.
   effect at the next turn. Same vendor: a native switch (Codex `turn/start`
   `model`, Claude Agent SDK `setModel`, both in the installed versions). Another
   vendor or Connection: the Node starts a new native runtime generation of the
-  same Maia Session, seeded from S12b items (as AG3a), keeps the earlier native
+  same Maia Session, seeded from the previous harness's transcript through its
+  reader and checked against the Session trace (as AG3a, D-168), keeps the earlier native
   session ID in history and records an event and a receipt. SDK; CLI
   `maia session model set`; MCP; Desktop picker. Status: Dependent on S37's
   seeding and AG3a.
@@ -1517,8 +1671,9 @@ retryable `saturated` refusal; every resume has an event and a receipt.
 **S28 Session control MCP.** Acceptance: registry parity stays at 0 findings
 and the MCP budget test ([D-070](./docs/decisions.md#d-070)) still passes;
 search never returns or counts a Session outside the caller's grants (tested
-with a denied Workspace); search over 10,000 Sessions and 1 million items has
-p95 under 200 ms on the developer Mac (SQLite FTS5, present in the bundled
+with a denied Workspace); metadata search over 10,000 Sessions and 1 million
+trace records has p95 under 200 ms on the developer Mac (SQLite FTS5 over
+titles and trace metadata, never content (D-168), present in the bundled
 `node:sqlite` of Node 24.19); item reads return at most 500 items per page and resume
 exactly after their cursor; a Codex worker and a Claude Code worker read each
 other's Session items through the same tools and item shape, within their read
@@ -1567,7 +1722,9 @@ the Session failed and resume starts it on a new lease; an OpenAPI digest that
 differs from the pinned one, a changed executable digest or an extra launch
 variable refuses the launch; permission prompts are refused until S4b; under
 containment the server cannot read decoys in `$HOME`, sibling worktrees or
-Maia's runtime directory; items survive a Node restart from Maia's store.
+Maia's runtime directory; trace records survive a Node restart, and content
+is read through Othertool3's qualified reader or reports `content_unavailable`
+(D-168), with live-only content labelled.
 
 **S35 Grok and S36 Antigravity.** Acceptance: the publisher and distribution
 are verified and recorded before admission; then each meets S32's per-agent
@@ -1788,14 +1945,15 @@ assigns each requested feature to a slice or marks it open or not planned.
 - **S59 Fleet view.** Extends `maia node list` and the terminal dashboard's
   Servers view (D-161), with a web view after S52:
   Nodes, Execution Nodes and live workers (Session, role, Project,
-  heartbeat) with T2 CPU, memory and disk history; agents read it within
-  their grants. Each host shows its failure reason and next attempt, and a
+  heartbeat carrying the D-167 resource record) with T2 CPU, memory and disk
+  history; agents read it within their grants. Each host shows its failure reason and next attempt, and a
   Routine checks fleet health from this read.
 - **S60 Agent reliability.** S49 fallback lists applied under D-023, never for
   R10a/R10b automation, with quota cooldowns. A harness switch keeps continuity:
   one Session keeps each Connection's native session; the next harness gets a
-  budgeted, S65-masked handoff from the Session's S12b items (original request,
-  recent turns, commands, file changes) and its diff, with references a coding
+  budgeted, S12t-masked handoff from the Session's trace and its previous
+  harness's transcript (original request, recent turns, commands, file
+  changes) and its diff, with references a coding
   worker reads through its worker MCP, and a harness used before resumes its
   native session with only the turns it missed. Switches happen between turns:
   after output, the turn settles and a person, orchestrator or S69 continuation
@@ -1833,26 +1991,30 @@ assigns each requested feature to a slice or marks it open or not planned.
 - **S63 Templates and backups.** A Workspace template installs default
   Agents and Routines, such as a monitor and a run review, by preview;
   `maia template export` writes an existing Workspace as a versioned template
-  that `apply` rebuilds on any Node; ships the planned `maia node backup` and
-  restore.
+  that `apply` rebuilds on any Node. Backup and restore (`maia node backup`,
+  [operations](./docs/operations.md)) ship on their own and wait for no
+  template.
 - **S64 Web workflow tools.** Search, filters and Jev grouping (R10b) over
-  tasks, Routines and runs, as SDK reads with CLI flags first; then, in the
-  web client, a visual Routine editor whose graph is the `after` list, with
-  live step status; Cmd+K and keyboard-only use. Extends S52.
+  tasks, Routines and runs, as SDK reads with CLI flags first, which wait for
+  no client; Cmd+K and keyboard-only use in the web client (S52). Later, when
+  operators struggle to author the Routine contract: a visual Routine editor
+  whose graph is the `after` list, with live step status.
 - **S65 Run control.** Wake rules per Agent and Routine (mention or
   assignment only) and a reason on every wake that starts nothing; refuse
   work for an Agent that cannot run; per-run token, context and turn caps
   that compact or restart; a quota governor keeping each Connection under
   its window and staggering starts; labels. S47 providers keep keys out of
-  the sandbox; before storage (S12r) the Node masks held key values and
-  key-, token- and PEM-shaped strings. Caps read S12f's per-run summary and
+  the sandbox; S12t masks held key values and key-, token- and PEM-shaped
+  strings on every content read (D-168). Caps read S12f's per-run summary and
   never recount.
 - **S68 Datasets to custom models.** S62 datasets also fill from decisions:
   confirmations and rejections, edits to previews, answers, review verdicts,
   routing choices, eval labels and task outcomes, each row with provenance,
-  masked (S65) and kept under a dataset policy its owner confirmed. A Routine
+  masked on read (S12t) and kept under a dataset policy its owner confirmed. A Routine
   can snapshot a dataset and start a tuning job on a provider's fine-tuning
-  API or the company's own trainer, within a budget (S55). A tuned model is
+  API or the company's own trainer, within a budget (S55), through an
+  approved trainer adapter run as a Routine task; Maia builds no job engine,
+  and an adapter starts only for a named consumer with its terms and budget. A tuned model is
   evaluated against its base on a held-out snapshot (R10a); a person
   confirms admitting it to the model catalog (R10) with its lineage (dataset
   snapshot, base model, job), and it can roll back. Agents, evaluators and
@@ -1895,16 +2057,19 @@ assigns each requested feature to a slice or marks it open or not planned.
   S73b tool servers after S71; S73c services and event sources after S47b, S51
   and ORG3; S73d third-party sources after E1's signing decision and E5's model;
   S73e authoring (`maia extension new` and `dev`, built with Maia itself), for
-  inert parts with S73a and for executable parts with S73b and S73c; S73f the
-  public directory, whose review gate admits nothing unreviewed
+  inert parts with S73a and for executable parts with S73b and S73c. Later:
+  S73f the public directory, whose review gate admits nothing unreviewed
   ([directory](./docs/maia-swarm/extensions.md#directory-and-review)), after
-  S73d.
-- **S74 Alerts.** Workspace thresholds on queue wait, wake-to-start, failure
-  rate by cause, lost runs, quota errors and runs or cost per merge, read from
-  T1–T3, S56's run spans and S61a's merge feed. Runs per merge counts every
-  execution attempt in a window, retries, failures and reused Sessions included,
-  over the pull requests a Maia task opened that merged in it; each breach
-  raises one attention item (R8) and, once S72 ships, a notification.
+  S73d and once at least two independently maintained extensions need
+  distribution; until then digest manifests, local installation, admission
+  review, conformance, disable and rollback carry extensions.
+- **S74 Alerts.** Workspace thresholds over any authorized measurement view:
+  queue wait, wake-to-start, failure rate by cause, lost runs and quota
+  errors, read from T1–T3 and S56's run spans; each breach raises one
+  attention item (R8) and, once S72 ships, a notification. S61b adds the
+  coding views over S61a's merge feed, such as runs and cost per merge: every
+  execution attempt in a window, retries, failures and reused Sessions
+  included, over the pull requests a Maia task opened that merged in it.
 - **S75 Import.** `maia import` reads another agent platform's export through
   its API, read-only, and previews every Agent, Routine (disabled), Skill, goal,
   Project and repository binding for a person to confirm; never secrets or run
@@ -1923,9 +2088,10 @@ Order: S53 after S50; S54 after S48 and R3; S57a after S2 and S24, S57b after
 S47b; S60a after S49 and S65, harness switching after S47b and its decision; S58
 after S47b, MN1 and RL3–RL4; S61a's Connection and reads after S47b (for the
 cutover, the key-custody rule, D-150), its Agent writes after S2 and S49, S61b
-after S73a–S73c; S74 after T1–T3, S56's run spans, S61a and R8a; S75 after S49,
+after S73a–S73c; S74 after T1–T3, S56's run spans and R8a, its merge views with S61b; S75 after S49,
 S50 and S53, its goal import after S48 and S54;
-S62, S63 and S65 after S49 and S50; S64's CLI reads after S53, and its web view
+S62, S63's templates and S65 after S49 and S50, S63's backup and restore on
+their own; S64's CLI reads after S53, and its web view
 and S59's after S52; S66 after MN4; S68 after S62 and R10a; S70 after S19, S26
 and S29, each further target with its slice; S71 after S2, S13, S47b and E5's
 model (D-127); S72 after R8, S51, ORG1 and the egress decision, its chat channel
@@ -1954,7 +2120,9 @@ Everything it does is a foundation operation, so nothing depends on chat.
   voice contract. It sets up and runs Workspaces,
   Projects, Agents and Routines through tools generated from the protocol
   registry, with its own Skills and scheduled turns such as a daily briefing
-  over admitted summaries.
+  over admitted summaries. It is built from primitives: an Agent with its own
+  grants, its Skills and Routines over owner-scoped reads and R4, with no
+  runtime of its own.
 - **Manages, never works.** No file, shell, repository, network, credential
   or worker tools. It delegates through the Workspace and Project boundary
   (R3): the recipient owns accepted work, its Agents run it as tasks,
@@ -2021,19 +2189,19 @@ Its phases run between product slices and keep every gate green.
 **M0 is the continuous-measurement track below.** Every change shows its
 size, speed and health deltas; regressions need a fix or an accepted reason.
 
-| Slice / status                                                                   | Entry conditions and remaining deliverable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Owning code after protocol/SDK                                                                 | Exit stories / suites                                     |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| **R0 — acceptance closure / Next**                                               | Reconcile existing Project create/rename CLI candidate with current source, artifact digest and independent review. Preserve existing accepted container/Project work. Close packaging, parity or acceptance failures without bypassing exhausted task/review gates. Record exact supported operations and release-disabled reasons.                                                                                                                                                                                                                                                                    | `apps/cli`, `services/node` application tests; existing protocol/SDK consumers                 | Existing metadata regression tests; DF-00, DF-01          |
-| **R1 — portfolio reads and scope / Next**                                        | Build on accepted container/Project reads; add offline per-command --schema inspection (PF/DF-26), retaining current wire meanings through R1b. Add missing bounded Workspace/Project/Session snapshots, authoritative graph read projections, per-client selection, context manifests, event coverage/cursors and scoped search. Filter by coordinator discovery ceilings as well as human grants before traversal/counting. Separate selected UI detail from command authority. No global mutable focus singleton.                                                                                    | Node observation/storage/configuration; `packages/client-core`                                 | PF-01/02/13/22/24/26; DF-01/02/09/22/24/26                |
-| **R2 — usable local execution / Next, launch blocked on containment**            | Freeze the OS/profile matrix and qualify the chosen local hard-containment adapter. Add repository-free directory authority and exact environment preparation without inventing a new Project identity. Preserve local placement, durable history and restart behavior. Unsupported shell/filesystem guarantees fail closed.                                                                                                                                                                                                                                                                            | Node environment/session/process owners; `packages/agent`                                      | PF-02, PF-05; DF-03, DF-04, DF-10                         |
-| **R3 — persistent conversations and delegation / Dependent**                     | R1; R10 additionally gates automated LLM + Jev coordinator behavior; R2 gates environment/code execution, not ordinary Workspace conversation metadata. Support multiple ordinary Sessions in an empty Workspace without a Project/repository/Execution Environment or coordinator. Closed Maia/Workspace/Project owners and separate Session histories/grants; canonical-home uniqueness is not ordinary-Session uniqueness. Preserve lifecycle/replay/history and owner-aware activation gates. Project execution stays separately admitted through parent-mediated delegation; no sibling discovery. | Node Session/message/grant owners, agent tools, client core                                    | PF-03/04/13/22; DF-04/05/09/22                            |
-| **R4 — Workspace/Project learning / Dependent**                                  | R1 for manual library/retrieval; R3 and R10 for automatic conversational learning. Automatically build and maintain scoped KBs, memory and reusable Skills from submitted requests, corrections and evidenced work under a confirmed learning policy. Future workers reuse relevant admitted context without manual saving. Include provenance, correction/forgetting, strict owner-partitioned retrieval/caches, explicit Project-to-Workspace promotion and export controls; see the learning contract below.                                                                                         | Node context/artifact/resource/storage owners, agent context adapter                           | PF-06/22; DF-06/22                                        |
-| **R5 — finish and review work / Dependent**                                      | R2/R3 and R4 output references. Multi-repository environment bindings, diff/test evidence, artifact previews/downloads, reviewed integration/merge/export and conflicts. Freeze a concrete reviewed Git/hosting capability before PR side effects; keep offline Git fixtures as the default.                                                                                                                                                                                                                                                                                                            | Node execution/artifact/effect owners, CLI review, client inspectors                           | PF-07; DF-07                                              |
-| **R6 — local plus remote pool / Dependent**                                      | MN0 may start in parallel with R1/R2. Deliver MN0–MN5 below using R1/R2/R3 contracts. Identity, secret handling and destination containment are prerequisites, not optional network polish. Remote read-only and remote coding are separate qualifications.                                                                                                                                                                                                                                                                                                                                             | Node enrollment/placement/process/reconciliation, agent adapter                                | PF-05, PF-08, PF-14; DF-03, DF-08, DF-10                  |
-| **R7 — text and voice everywhere / Dependent, early read slice**                 | V0 read/clarification follows R1 and authenticated voice transport. V1 worker control follows R3 and the selected local/remote operation's qualification; V2 live audio follows explicit device/provider approval. Text-first direct controls and same-target voice in every Session; no mandatory coordinator hop. Manual/media controls remain independent of Jev; AI routing follows R10 readiness. See voice contract below.                                                                                                                                                                        | Node voice/routing/services, SDK voice policy, `packages/client-core`, platform audio adapters | PF-09–PF-12, PF-18; DF-11, DF-12, DF-13, DF-18            |
-| **R8 — attention and recurring work / Dependent**                                | R1/R3/R4; R8a, the inbox alone, needs only R1/R3. One attention inbox for approvals, failures, unknown outcomes, finished outputs and budgets; R10 adds journal-driven, selectively delivered feedback, not another truth store. Add bounded schedules first; then separately admitted connectors for PR/CI/issues/messages with event dedupe, retry/reconcile, revocation and retention.                                                                                                                                                                                                               | Node Routine/message/observation/Connection owners                                             | PF-15, PF-16; DF-14                                       |
-| **R9 — connected client and release / Dependent per capability; R9a migration**  | R9a migrates all product-view composition to json-render through the shared SDK/catalog, independent client engines and Jev-assisted bounded presentation. Project/worker controls follow each accepted business slice; do not wait for every future view or live evaluator. Qualify multi-client fairness/faults, Desktop accessibility/reconnect/packaging and physical mobile parity.                                                                                                                                                                                                                | `apps/client`, `packages/client-core`, `apps/desktop`, platform transports                     | PF-01–PF-18 as exposed, PF-27/28; DF-09/13/15/16/18/27/28 |
-| **R10 — evaluation foundation / Next contracts; adaptive consumers / Dependent** | R10a: scope-bound evaluation with internal/SDK/CLI and granted coordinator/bot projections, excluding worker evaluation tools. R10b: router-first LLM + Jev automation, central setup/context, bounded work/feedback queues and R9a presentation. Manual controls and lifecycle tracking remain independent of AI readiness.                                                                                                                                                                                                                                                                            | Node evaluation/context owners; existing client components                                     | PF-17/23/24/29; DF-17/23/24/29                            |
+| Slice / status                                                                   | Entry conditions and remaining deliverable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Owning code after protocol/SDK                                                                 | Exit stories / suites                                     |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| **R0 — acceptance closure / Next**                                               | Reconcile existing Project create/rename CLI candidate with current source, artifact digest and independent review. Preserve existing accepted container/Project work. Close packaging, parity or acceptance failures without bypassing exhausted task/review gates. Record exact supported operations and release-disabled reasons.                                                                                                                                                                                                                                                                                                            | `apps/cli`, `services/node` application tests; existing protocol/SDK consumers                 | Existing metadata regression tests; DF-00, DF-01          |
+| **R1 — portfolio reads and scope / Next**                                        | Build on accepted container/Project reads; add offline per-command --schema inspection (PF/DF-26), retaining current wire meanings through R1b. Add missing bounded Workspace/Project/Session snapshots, authoritative graph read projections, per-client selection, context manifests, event coverage/cursors and scoped search. Filter by coordinator discovery ceilings as well as human grants before traversal/counting. Separate selected UI detail from command authority. No global mutable focus singleton.                                                                                                                            | Node observation/storage/configuration; `packages/client-core`                                 | PF-01/02/13/22/24/26; DF-01/02/09/22/24/26                |
+| **R2 — usable local execution / Next, launch blocked on containment**            | Freeze the OS/profile matrix and qualify the chosen local hard-containment adapter. Add repository-free directory authority and exact environment preparation without inventing a new Project identity. Preserve local placement, durable history and restart behavior. Unsupported shell/filesystem guarantees fail closed.                                                                                                                                                                                                                                                                                                                    | Node environment/session/process owners; `packages/agent`                                      | PF-02, PF-05; DF-03, DF-04, DF-10                         |
+| **R3 — persistent conversations and delegation / Dependent**                     | R1; R10 additionally gates automated LLM + Jev coordinator behavior; R2 gates environment/code execution, not ordinary Workspace conversation metadata. Support multiple ordinary Sessions in an empty Workspace without a Project/repository/Execution Environment or coordinator. Closed Maia/Workspace/Project owners and separate Session histories/grants; canonical-home uniqueness is not ordinary-Session uniqueness. Preserve lifecycle/replay/history and owner-aware activation gates. Project execution stays separately admitted through parent-mediated delegation; no sibling discovery beyond a Session's D-166 peer directory. | Node Session/message/grant owners, agent tools, client core                                    | PF-03/04/13/22; DF-04/05/09/22                            |
+| **R4 — Workspace/Project learning / Dependent**                                  | R1 for manual library/retrieval; R3 and R10 for automatic conversational learning. Automatically build and maintain scoped KBs, memory and reusable Skills from submitted requests, corrections and evidenced work under a confirmed learning policy. Future workers reuse relevant admitted context without manual saving. Include provenance, correction/forgetting, strict owner-partitioned retrieval/caches, explicit Project-to-Workspace promotion and export controls; see the learning contract below.                                                                                                                                 | Node context/artifact/resource/storage owners, agent context adapter                           | PF-06/22; DF-06/22                                        |
+| **R5 — finish and review work / Dependent**                                      | R2/R3 and R4 output references. Multi-repository environment bindings, diff/test evidence, artifact previews/downloads, reviewed integration/merge/export and conflicts. Freeze a concrete reviewed Git/hosting capability before PR side effects; keep offline Git fixtures as the default.                                                                                                                                                                                                                                                                                                                                                    | Node execution/artifact/effect owners, CLI review, client inspectors                           | PF-07; DF-07                                              |
+| **R6 — local plus remote pool / Dependent**                                      | MN0 may start in parallel with R1/R2. Deliver MN0–MN5 below using R1/R2/R3 contracts. Identity, secret handling and destination containment are prerequisites, not optional network polish. Remote read-only and remote coding are separate qualifications.                                                                                                                                                                                                                                                                                                                                                                                     | Node enrollment/placement/process/reconciliation, agent adapter                                | PF-05, PF-08, PF-14; DF-03, DF-08, DF-10                  |
+| **R7 — text and voice everywhere / Dependent, early read slice**                 | V0 read/clarification follows R1 and authenticated voice transport. V1 worker control follows R3 and the selected local/remote operation's qualification; V2 live audio follows explicit device/provider approval. Text-first direct controls and same-target voice in every Session; no mandatory coordinator hop. Manual/media controls remain independent of Jev; AI routing follows R10 readiness. See voice contract below.                                                                                                                                                                                                                | Node voice/routing/services, SDK voice policy, `packages/client-core`, platform audio adapters | PF-09–PF-12, PF-18; DF-11, DF-12, DF-13, DF-18            |
+| **R8 — attention and recurring work / Dependent**                                | R1/R3/R4; R8a, the inbox alone, needs only R1/R3. One attention inbox for approvals, failures, unknown outcomes, finished outputs and budgets; R10 adds journal-driven, selectively delivered feedback, not another truth store. Schedules are S30's and S50's Routines; R8 adds separately admitted connectors for PR/CI/issues/messages with event dedupe, retry/reconcile, revocation and retention.                                                                                                                                                                                                                                         | Node Routine/message/observation/Connection owners                                             | PF-15, PF-16; DF-14                                       |
+| **R9 — connected client and release / Dependent per capability; R9a migration**  | R9a migrates all product-view composition to json-render through the shared SDK/catalog, independent client engines and Jev-assisted bounded presentation. Project/worker controls follow each accepted business slice; do not wait for every future view or live evaluator. Qualify multi-client fairness/faults, Desktop accessibility/reconnect/packaging and physical mobile parity.                                                                                                                                                                                                                                                        | `apps/client`, `packages/client-core`, `apps/desktop`, platform transports                     | PF-01–PF-18 as exposed, PF-27/28; DF-09/13/15/16/18/27/28 |
+| **R10 — evaluation foundation / Next contracts; adaptive consumers / Dependent** | R10a: scope-bound evaluation with internal/SDK/CLI and granted coordinator/bot projections, excluding worker evaluation tools. R10b: router-first LLM + Jev automation, central setup/context, bounded work/feedback queues and R9a presentation. Manual controls and lifecycle tracking remain independent of AI readiness.                                                                                                                                                                                                                                                                                                                    | Node evaluation/context owners; existing client components                                     | PF-17/23/24/29; DF-17/23/24/29                            |
 
 ### R0a — scope-first organization and architecture remediation
 
@@ -2554,9 +2722,9 @@ local files or ambient keys. Acceptance adds to the slice's own criteria.
 | `pi-prompt-conformance` observer                                               | R1           | `context inspect` and `context lint` report per-source bytes, digests and tool-metadata budget findings                                                                                            |
 | `pi-cd`, `pi-projects`                                                         | R1           | Path scope comes from an exact Project and activation; no command rewrites the process environment                                                                                                 |
 | `pi-session-scratch`                                                           | R2           | The execution profile grants one Session-owned writable scratch root; Node removes it with a cleanup proof                                                                                         |
-| `pi-daemon` `shell`, durable daemons                                           | R2, S21      | Bounded argv `shell` under an execution profile; durable services are Node operator operations with receipts                                                                                       |
+| `pi-daemon` `shell`, durable daemons                                           | R2, S21      | Bounded argv `run_command` under an execution profile; durable services are Node operator operations with receipts                                                                                 |
 | `pi-memory`                                                                    | R4, R11 AG3  | Scoped read-only `memory.*` with bounded results; no ambient history injection                                                                                                                     |
-| `pi-crons`, `pi-routines`                                                      | R8           | Cron and manual Routines start or wake an exact Session with tick uniqueness, budgets and receipts                                                                                                 |
+| `pi-crons`, `pi-routines`                                                      | S30, S50     | Cron and manual Routines start or wake an exact Session with tick uniqueness, budgets and receipts                                                                                                 |
 | `pi-custom-compactor`, `pi-exa`                                                | R11 AG3      | A compaction record and a web adapter under an `ExternalAdapterGrant`; secrets stay in the Node secret store                                                                                       |
 | `pi-codex-pool`, `pi-vercel-policy`                                            | S2, S24      | Account rotation through a recorded `connectionPool` or a gateway Connection; no `auth.json` rewrite                                                                                               |
 | `pi-worktree`                                                                  | S5           | Worktree create, list and archive per Session; a dirty or in-use worktree is never removed                                                                                                         |
@@ -2567,28 +2735,31 @@ local files or ambient keys. Acceptance adds to the slice's own criteria.
 
 ### First implementation admissions
 
-0. **R11-AG0:** freeze the secret-free Pi feature/action and resource manifest;
-   read source-owner docs/tests, record license/revision/digests and map each
-   behavior before porting. Never execute source startup hooks for discovery.
-1. **R0 and R0a-SO0/SO1/SO1a:** inspect the existing candidate, current layout/parity
-   failures and ownership, then recover their acceptance paths. Do not relaunch
-   duplicate work or mark it accepted because historical tests passed. R0a's first
-   structural pilot follows the current baseline, affected parity closure and
-   accepted SO1a tooling-hardening checks.
-2. **R1 and R1a:** finish the smallest authorized portfolio read/snapshot contract
-   and DF-01/02 fixtures. In parallel, freeze and implement the external-coordinator
-   question/answer loop above; deterministic typed cards precede optional adaptive
-   presentation, and no autonomous coordinator is required.
-3. **R2 and MN0 in parallel:** name the containment/identity prerequisites and
-   supported host matrix. Their contract/denial work can progress without live
-   workers, models, cloud accounts, SSH access or a running production Node.
-4. **R3 plus R7-V0:** freeze distinct owner/visibility and parent-delegation
-   contracts, then deterministic conversations and synthetic transcript fixtures.
-   Run DF-22 discovery/ownership denials before admitting coordinator scopes. Do
-   not activate microphones or emulate execution while containment is blocked.
-5. **R10a in parallel:** freeze the shared evaluation contract and deterministic
-   SDK/CLI/agent call path. Do not wait for R10b UI optimization or block R1–R4
-   on a provider; SDK upgrades and live evaluation retain separate approval gates.
+Order comes from the [delivery plan](#delivery-plan). This list only says what
+each R admission inspects first.
+
+- **R11-AG0:** freeze the secret-free Pi feature/action and resource manifest;
+  read source-owner docs/tests, record license/revision/digests and map each
+  behavior before porting. Never execute source startup hooks for discovery.
+- **R0 and R0a-SO0/SO1/SO1a:** inspect the existing candidate, current layout/parity
+  failures and ownership, then recover their acceptance paths. Do not relaunch
+  duplicate work or mark it accepted because historical tests passed. R0a's first
+  structural pilot follows the current baseline, affected parity closure and
+  accepted SO1a tooling-hardening checks.
+- **R1 and R1a:** finish the smallest authorized portfolio read/snapshot contract
+  and DF-01/02 fixtures. In parallel, freeze and implement the external-coordinator
+  question/answer loop above; deterministic typed cards precede optional adaptive
+  presentation, and no autonomous coordinator is required.
+- **R2 and MN0 in parallel:** name the containment/identity prerequisites and
+  supported host matrix. Their contract/denial work can progress without live
+  workers, models, cloud accounts, SSH access or a running production Node.
+- **R3 plus R7-V0:** freeze distinct owner/visibility and parent-delegation
+  contracts, then deterministic conversations and synthetic transcript fixtures.
+  Run DF-22 discovery/ownership denials before admitting coordinator scopes. Do
+  not activate microphones or emulate execution while containment is blocked.
+- **R10a in parallel:** freeze the shared evaluation contract and deterministic
+  SDK/CLI/agent call path. Do not wait for R10b UI optimization or block R1–R4
+  on a provider; SDK upgrades and live evaluation retain separate approval gates.
 
 For each admission record: exact operation IDs reused/added, schemas/errors,
 actor/grants, surface exposure, revision/confirmation policy, migrations and
@@ -2801,8 +2972,8 @@ submission is a separately authorized new instruction, not a changed retry.
 DF-18 races both identical and differing text/speech payloads. Drafts and pending
 previews remain target-bound.
 
-Only deliberately submitted messages/normalized operations persist under the
-Session policy. Unsubmitted typed/dictated drafts are target-bound client memory,
+Only deliberately submitted messages/normalized operations reach the Session,
+where the Node keeps their trace and holds content only in transit (D-168). Unsubmitted typed/dictated drafts are target-bound client memory,
 not Node history, audit content, disk drafts, or worker/evaluator input. Capturing
 speech may transmit it to the selected speech provider under explicit voice data
 consent; that does not authorize further draft export or passive transcript
@@ -2810,8 +2981,9 @@ retention. Partial speech, raw audio and full transcripts are not silently store
 full transcript persistence remains opt-in. Dictation may be edited before send.
 Provider/audio failure preserves in-memory drafts where possible, closes owned
 media and never automatically resends. Renderer crash may lose unsent drafts;
-report that loss instead of persisting them covertly. Submitted history/receipts
-recover from Node.
+report that loss instead of persisting them covertly. Submitted history recovers
+from the Node's trace and the harness's transcript (D-168); receipts from the
+Node.
 
 1. **V0 — understand and inspect:** explicit foreground capture or synthetic
    transcript → exact authorized candidate lookup → resolve/clarify → bounded

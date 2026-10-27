@@ -237,7 +237,8 @@ reaches the Node only with its own credential, never the operator's bearer.
   `actor_<session-id>`.
 - The role gate runs before any handler: a `worker` reaches `node.status`,
   `context.show`, `session.list` for its Project, its own `port.lease.*` and
-  its own mailbox (`session.message.send` to a Session of its Workspace,
+  its own mailbox (`session.message.send` to a Session of its execution
+  workspace (checkout) today, Project reach planned in D-166,
   `session.inbox.check`, `session.inbox.ack`; the Node names the sender);
   an `orchestrator` also reaches
   `project.guard.show` for its own Project and `session.create` of children
@@ -469,7 +470,8 @@ A coding Session (S5) writes code in a worktree of its own
   `codex plugin marketplace add <checkout>`, then
   `codex plugin add maia@maiaos` (`codex mcp list` shows the `maia` server;
   [usability audit](./usability-audit.md)). Without the plugin command, add the
-  server to `~/.codex/config.toml` and link the Skill:
+  server to `~/.codex/config.toml` and install a copy of the Skill with the
+  `skills` CLI ([Skills](../skills.md)):
 
   ```toml
   [mcp_servers.maia]
@@ -478,8 +480,8 @@ A coding Session (S5) writes code in a worktree of its own
   ```
 
   ```sh
-  mkdir -p ~/.agents/skills
-  ln -s <checkout>/plugins/maia/skills/maia-orchestration ~/.agents/skills/maia-orchestration
+  DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 npx --yes skills@<pinned> add \
+    <checkout>/plugins/maia --skill maia-orchestration -g -a codex --copy -y
   ```
 
   Then ask, for example: "Use Maia to start two Codex and two Claude Code

@@ -33,7 +33,7 @@ Every derived item records: exact Workspace or Project; source Session/turn or a
 
 ## Scope and admission
 
-- **Project:** learns from its own eligible exchanges and results. No sibling Project discovery, history, titles or memory, even in the same Workspace. Human portfolio grants are not the coordinator's grants.
+- **Project:** learns from its own eligible exchanges and results. No sibling Project history, titles, memory or content, even in the same Workspace, and no discovery beyond the bounded peer directory when both Projects allow Workspace reach ([D-166](../decisions.md#d-166)). Human portfolio grants are not the coordinator's grants.
 - **Workspace:** learns from its own communications and explicitly promoted Project material. It knows only its own Projects and permitted summaries. Membership is not a grant to private content, writes or exports.
 - **Session or worker:** temporary context and candidate learnings cannot publish themselves across owners. Assignment grants bound retrieval and publication; sibling worker history is not preloaded by default.
 - **Global coordinator:** owns its own context, authorized Workspace summaries and delegation results. No global memory built from private child chats.
@@ -85,7 +85,7 @@ Learned Skills are versioned managed resources, not live prompts. Add a closed *
 
 - Never label automatic admission `explicitly-pinned`. Runtime admission pins content per activation without per-item user pinning or a `.maia` digest.
 - Never overwrite repository or user-authored Skills, `AGENTS.md`, Agent or Routine definitions or configuration.
-- Exporting a learned Skill to a reviewed `.maia` input is a separate explicit operation. No automatic commit, push or source rewrite. `.maia` never stores runtime memory or transcripts.
+- Exporting a learned Skill into the Project's reviewed Skills ([Skills](../skills.md)) is a separate explicit operation. No automatic commit, push or source rewrite. `.maia` never stores runtime memory or transcripts.
 
 ### Job model
 

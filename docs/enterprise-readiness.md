@@ -52,7 +52,7 @@ relative to the repository root.
 | Audit search, export and streaming to a security monitoring system                           | ISO 27001 A.8.15, A.8.16; SOC 2 CC7.2               | Receipts and events, read per operation                                                                        | ORG5          |
 | Encryption at rest; a keychain for secrets                                                   | CRA, ASVS                                           | Owner-only files; managed store: source candidate (D-139, D-155); encryption at rest has no design yet         | E2            |
 | TLS beyond loopback                                                                          | CRA, ASVS                                           | Loopback HTTP; remote transport is an MN0–MN1 entry condition                                                  | E2            |
-| Enforced retention and deletion; secret masking                                              | GDPR, CRA, SOC 2                                    | Stream retention default 30 days (D-128); purge and masking not built (S12r, S65)                              | E2            |
+| Enforced retention and deletion; secret masking                                              | GDPR, CRA, SOC 2                                    | Stream retention default 30 days (D-128); purge and masking not built (S12r purge, S12t masking)               | E2            |
 | Personal data export and erasure; legal hold                                                 | GDPR Art. 15, 17, 20                                | Absent                                                                                                         | ORG6          |
 | Backup and restore                                                                           | SOC 2, ISO 27001                                    | Pre-migration copy only (S63)                                                                                  | E2            |
 | Signed updates and rollback                                                                  | CRA Annex I                                         | `maia-node remote rollback` over SSH is a source candidate with no signature check; local updates are RL4, RL5 | E2            |
@@ -101,7 +101,9 @@ Each item is tested at the lowest useful boundary
   their decisions: a LICENSE and support period are published, and CI verifies
   each release artifact's signature and SLSA provenance.
 - **E2.** Changing or deleting a stored audit record breaks verification at
-  that record; secrets cannot be read from the database file without its key;
+  that record once a checkpoint seals it, newer records are reported as
+  unsealed, and a database rolled back behind the latest checkpoint fails
+  startup ([D-169](./decisions.md#d-169)); secrets cannot be read from the database file without its key;
   a Node whose key is unavailable starts without decrypting and reports why;
   remote transport refuses plain HTTP; a restored backup yields the same state
   digest; an unsigned update is refused.

@@ -3,19 +3,21 @@
 Every decision worth keeping lives here: the choice, why, the alternatives
 rejected, the date and links. Other documents state the resulting contract and
 link the entry; they do not repeat the reasoning. To change a decision, add a
-new entry and mark the old one superseded.
+new entry and mark the old one superseded, or amended when the new entry
+changes only part of it.
 
 Each entry is `## D-NNN Title (YYYY-MM-DD) — status: accepted | pending owner |
 superseded by D-x`, followed by the decision, why, rejected alternatives,
-consequences and links. The date is the commit or document that recorded the
+consequences and links. An accepted entry that a later entry changes in part
+reads `accepted, amended by D-x`. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
-D-122, D-123, D-145, D-150); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
-D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163); agent, context and retention
-(D-035–D-038, D-069, D-128); configuration, Skills and extensions (D-039–D-041,
-D-087, D-105, D-114, D-121, D-124, D-127); home, release, compatibility and
+D-122, D-123, D-145, D-150, D-167); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
+D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173); agent, context and retention
+(D-035–D-038, D-069, D-128, D-168, D-169); configuration, Skills and extensions (D-039–D-041,
+D-087, D-105, D-114, D-121, D-124, D-127, D-170); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109, D-161); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
@@ -683,7 +685,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 <a id="d-039"></a>
 
-## D-039 Maia configures every harness (2026-10-01) — status: accepted
+## D-039 Maia configures every harness (2026-10-01) — status: accepted, amended by [D-170](#d-170)
 
 - **Decision:** Skills, instructions, MCP servers, subagents, hooks and
   permissions are configured once in `~/.maia` and `<project>/.maia`; Maia keeps
@@ -705,7 +707,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 <a id="d-040"></a>
 
-## D-040 The `skills` CLI installs Skills; `.agents/skills` is the fallback (2026-10-01) — status: accepted
+## D-040 The `skills` CLI installs Skills; `.agents/skills` is the fallback (2026-10-01) — status: accepted, amended by [D-170](#d-170)
 
 - **Decision:** `config.apply` runs the `skills` CLI (`vercel-labs/skills`,
   MIT) through `npx` at an exact pinned version, with telemetry off and copies
@@ -801,7 +803,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 <a id="d-045"></a>
 
-## D-045 Local telemetry: Node-owned, local-only, reports not actions (2026-10-01) — status: accepted
+## D-045 Local telemetry: Node-owned, local-only, reports not actions (2026-10-01) — status: accepted, amended by [D-168](#d-168)
 
 - **Decision:** each Node keeps its own telemetry in `telemetry.sqlite`,
   separate from the authoritative `maia.sqlite`, with closed record kinds,
@@ -820,7 +822,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 <a id="d-046"></a>
 
-## D-046 Telemetry defaults per release channel (2026-10-01) — status: accepted
+## D-046 Telemetry defaults per release channel (2026-10-01) — status: accepted, amended by [D-168](#d-168)
 
 - **Decision:** stable and next builds collect the `basic` level only (local,
   bounded, no free text). Nightly and development builds collect every level
@@ -1696,7 +1698,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 
 <a id="d-077"></a>
 
-## D-077 Live Session item stream: one writer, two lanes, the reducer in the SDK (2026-10-02) — status: accepted
+## D-077 Live Session item stream: one writer, two lanes, the reducer in the SDK (2026-10-02) — status: accepted, amended by [D-168](#d-168)
 
 - **Decision:** S12b streams Codex Session items as built in the
   [Node architecture](./maia-node/architecture.md#live-session-item-stream).
@@ -1752,7 +1754,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 
 <a id="d-078"></a>
 
-## D-078 Adopt native sessions, don't copy them; read metadata unless asked (2026-10-02) — status: accepted
+## D-078 Adopt native sessions, don't copy them; read metadata unless asked (2026-10-02) — status: accepted, amended by [D-171](#d-171)
 
 - **Decision:** owner-approved as the Desktop plan's import decision. Maia
   finds existing Claude Code and Codex sessions and adopts them in place
@@ -2214,7 +2216,7 @@ coordinator`, and the Node admits the coordinator tool operations and
 
 <a id="d-092"></a>
 
-## D-092 Session lists stay within the worker credential's Project (2026-10-03) — status: accepted
+## D-092 Session lists stay within the worker credential's Project (2026-10-03) — status: accepted, amended by [D-166](#d-166)
 
 - **Decision:** both S18 Session roles (`worker` and `orchestrator`) may call
   `session.list`. The Node resolves the Project from the Session credential
@@ -3464,7 +3466,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-128"></a>
 
-## D-128 Session stream records are kept 30 days by default (2026-10-22) — status: accepted
+## D-128 Session stream records are kept 30 days by default (2026-10-22) — status: accepted, amended by [D-168](#d-168)
 
 - **Decision (owner, 22 October 2026):** S12r purges a Session's stream
   records when it is archived and 30 days after its last activity. A
@@ -4321,7 +4323,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-152"></a>
 
-## D-152 Sessions of one Workspace message each other by exact Session ID (2026-10-23) — status: accepted
+## D-152 Sessions of one Workspace message each other by exact Session ID (2026-10-23) — status: accepted, amended by [D-166](#d-166)
 
 - **Decision (owner, 23 October 2026):** amends the "parent-mediated" rule in
   [coordination](./maia-swarm/coordination.md). Any Session in a Workspace may
@@ -4638,3 +4640,563 @@ PATH` until a person installed one by hand. Shipping it in the release
   arrive with S60a.
 - **Links:** [agent operations](../ROADMAP.md#agent-operations),
   [D-161](#d-161).
+
+<a id="d-166"></a>
+
+## D-166 Message reach is a Project setting: the Project by default, the Workspace when both Projects allow it (2026-10-27) — status: accepted
+
+- **Decision (owner, 27 October 2026):** **Planned (S17).** Amends
+  [D-152](#d-152) and [D-092](#d-092).
+  - By default a Session reaches every live Session of its Project, whichever
+    checkout (Execution Environment) or worker process runs it.
+  - A Project's guard gains `messageReach`: `project` (the default) or
+    `workspace`. Two Projects of one organizational Workspace reach each
+    other only when both set `workspace`. A person changes it with
+    `maia project guard set` (preview, confirmation, compare-and-set,
+    receipt), as with the limits. Consent from both Projects is a condition
+    on top of every other check, never an authorization by itself.
+  - Reach is a bounded peer directory and nothing more. For a Session
+    credential, `session.list` and message delivery use the same reach, and
+    a listed peer shows only its Session ID, Project, role and state.
+    Delivery also checks the recipient's state and the guards. History,
+    content, memory, tools and credentials keep their own grants. Operator,
+    coordinator and historical lists are unchanged ([D-083](#d-083)).
+  - Lookups run inside the authorization scope, so an unknown recipient and
+    an unreachable one fail alike, take the same path and change no count or
+    cursor. Negative tests prove it.
+  - Later tiers are directions, and each needs its own authorization and
+    revocation contract:
+    - Links between two exact Workspaces, never `all`, approved by a person
+      who administers both, after the ORG roles.
+    - Execution Nodes of one Control Node share its store, so these tiers
+      apply there unchanged (MN1).
+    - Independent Nodes exchange work as A2A tasks ([D-006](#d-006)), never
+      through each other's mailboxes.
+  - These stay the same: exact Session IDs, no broadcast ([D-030](#d-030)),
+    the Node-stamped sender, untrusted peer content and the per-sender rate
+    guard.
+- **Why:** the source candidate reaches only the sender's own checkout. A
+  coding Session runs in its own worktree, so siblings can't message each
+  other, and neither can an orchestrator and its worktree children, even
+  though `session.list` shows them. The owner wants a Project's Sessions to
+  see and reach each other by default, and to control wider reach.
+- **Rejected:** keeping the checkout scope; consent from the recipient's
+  Project alone (a sender's Project could not keep its Sessions in); a
+  Node-wide or `all` setting.
+- **Consequences:** the mailbox checks the recipient with the reach rule
+  instead of the sender's checkout. A stored message names both checkouts
+  and, under [D-168](#d-168), keeps no content after transit. The swarm
+  ownership table and acceptance gates carry the peer-directory exception.
+  The worker Skill and the mailbox tool say "your Project" once this ships.
+- **Links:** [S17](../ROADMAP.md#v1-external-brain-and-vendor-executors),
+  [sessions across servers](./maia-swarm/coordination.md#sessions-across-servers),
+  [durable messages](./maia-swarm/architecture.md#durable-messages).
+
+<a id="d-167"></a>
+
+## D-167 Agents read the Node's resources and environment through one read (2026-10-27) — status: accepted, amended by [D-171](#d-171)
+
+- **Decision (owner, 27 October 2026):** **Planned (S15, slice 1).**
+  `node.resources.show` (`maia.node-resources/v1`) is a read with no
+  receipt. It reports:
+  - environment: Maia version, operating system, architecture, containment
+    mode and the executors the Node can launch;
+  - host: CPU count, load average (POSIX), CPU busy share since the previous
+    sample, memory total and available, and the Node service's cgroup limits
+    when set. These host-wide figures are visible to every caller on the
+    Node, which shares the host;
+  - disks: total and free bytes for the Node data root, the temporary
+    directory and the caller's Project checkouts, one entry per filesystem;
+  - capacity: process-tree admission, and the free slots of the Connections
+    the caller may use (no other Connection appears);
+  - Sessions: what the process-tree sampler measures (CPU time, memory where
+    the platform measures it, RSS on macOS and cgroup memory on Linux, and
+    process count) for each Session the caller may observe: its own Session,
+    an orchestrator's own children, and every Session for an operator.
+    Message reach ([D-166](#d-166)) is not an observation grant, so a peer in
+    reach shows no usage.
+
+  Each value is measured or absent with a reason, never a fabricated zero,
+  and each response states its sample's age. A read samples on demand, and
+  reads within 2 seconds reuse the sample. Only measurements are reused,
+  never authorization, and admission still decides atomically. A Session
+  credential gets disk roles with no path; no label or reason text reveals
+  one either.
+
+  Surfaces: `maia node resources` (with `--node` for any registered Node),
+  the worker MCP tool `show_node_resources` in both roles, and later the
+  dashboard's Servers view. Execution Nodes send the same record in their
+  heartbeat (MN), so placement reads it.
+
+- **Why:** agents plan parallel work and choose a Node without knowing the
+  host's free CPU, memory or disk. The Node already samples each worker's
+  process tree but offers no host read.
+- **Rejected:** a resource summary in every Session's instructions (it goes
+  stale and costs tokens every turn); a background sampler with history in
+  this slice (history belongs to T2 and S59); a third-party metrics agent.
+- **Consequences:** admission thresholds, per-Session disk use and fleet
+  history follow as their own S15 and S59 slices. The `show_node_resources` line
+  needs room in the worker Skill, which is at its 2 KiB cap: cut other text
+  or raise the cap after review.
+- **Links:** [S15](../ROADMAP.md#v1-external-brain-and-vendor-executors),
+  [shared resources](./maia-swarm/coordination.md#shared-resources-one-lease-table).
+
+<a id="d-168"></a>
+
+## D-168 Maia traces everything and keeps no copy of conversations (2026-10-27) — status: accepted
+
+- **Decision (owner, 27 October 2026):** **Planned (S12t).** Amends
+  [D-077](#d-077), [D-128](#d-128), [D-045](#d-045) and [D-046](#d-046).
+  - **Scope.** Harness Session conversations: turn prompts and responses,
+    items and tool results, peer messages, and questions and approvals with
+    their answers. Separately consented voice transcripts ([D-048](#d-048)),
+    other artifact classes and content another contract owns keep their own
+    rules.
+  - **The trace.** For every turn, item, tool call, message, question,
+    approval and receipt, the Node keeps:
+    - IDs, actors, sender and recipient;
+    - kind, state and outcome;
+    - times, sizes and usage;
+    - a digest of the content in a canonical form;
+    - a native reference (harness session and item), when one exists.
+
+    That is what "fully trace anything" means: while the trace is kept
+    (until S12r purges it when the Session is archived or 30 days after its
+    last activity, [D-128](#d-128), longer under a legal hold), Maia can show
+    what happened, who did it, in what order and with what outcome, and can
+    prove a claim about content by its digest. Receipts keep their own
+    retention after that. The
+    [trace and content classification](./maia-node/architecture.md#trace-and-content-classification)
+    names each field as trace, content held in transit, or never stored. A
+    field it does not name, a new extension field included, counts as
+    content until a reviewed change classifies it.
+
+  - **Content.** A harness's own files hold the only lasting copy. Content
+    reads go through the harness's reader ([D-078](#d-078)), check the digest
+    and mask on read. When a harness deletes or compacts its history, that
+    content is lost: the trace stays for its retention, and a read reports
+    `content_unavailable`.
+  - **Transit.** The Node holds content only while a delivery is open: a
+    turn's prompt, a peer message, or a question or approval and its answer.
+    It drops the content once both of these hold:
+    - the consumer has it: the harness accepted the turn, the recipient
+      acknowledged the message, or the requester accepted the resolution;
+    - the harness's reader returns it with a matching digest.
+
+    Until then the content stays held, so a crash of the Node or of the
+    harness process loses nothing. A matching read shows that the harness's
+    file holds the content, not that it reached the disk: a power loss before
+    the harness flushes it can still lose it. S12t uses an executor's
+    durable-commit signal where one exists and states the window for each
+    executor. An expired,
+    dead-lettered or cancelled delivery drops its content when it reaches
+    that state. When no harness can return the content (a `record-only`
+    question, or no native reference), the consumer's contract holds it until
+    the content is consumed or the delivery is abandoned.
+
+  - **Content another contract owns stays under that contract.** A typed
+    decision that an operation consumes, such as an option ID or an approval
+    verdict, is written into that operation's record. Run ledger objectives
+    and settlement evidence, evaluation verdicts and datasets (S62, S68),
+    Agent definitions, Routine templates, Project notes and Session titles
+    keep their own bounds and retention. A Session's default title is the
+    first line of its first prompt, cut to 80 characters: the one prompt
+    excerpt the Node keeps, and a person can rename it.
+  - **Receipts** keep their identity, request digest, authorization and an
+    outcome without content. A replayed command returns that content-free
+    projection: a turn's IDs, state, digests and native reference, with its
+    prompt only while its delivery is open, so a turn result's prompt becomes
+    optional. A duplicate answer compares the request digest and the
+    decision its operation recorded, never a stored snapshot. Each content
+    kind (prompt, response, each item kind, message, answer) has its own
+    digest domain, and a digest covers the full content, not a truncated
+    record.
+  - **Full transcripts and live streams stay available.** A person or an
+    authorized coordinator can load a Session's full transcript on demand:
+    every message, tool call, result and change, page by page, read from the
+    harness and checked against the trace. Attached viewers still receive
+    every delta and item live through the live lane ([D-077](#d-077)), in
+    memory only and under the same disclosure policy.
+- **Why:** the owner: "not the role of maia to save any transcript, they
+  stay in their harness files" and "maia should be able to fully trace
+  anything". A second copy becomes a second source of truth for personal
+  content and keeps unredacted command output at rest (D-077's accepted
+  risk).
+- **Rejected:** keeping content for 30 days (D-128); holding transit content
+  in memory only (a restart drops queued work); delivering only to a live,
+  idle recipient (work for a busy Session is refused); a Maia copy of
+  transcripts for legal hold (another transcript store).
+- **Consequences:**
+  - S12t inventories every field that holds conversation content: Session
+    stream records, turns, Session and orchestration messages, orchestration
+    questions, interactions and their resolutions, worker approvals and
+    command result snapshots.
+  - S12t replaces the turn snapshots that `turn.send` and interrupt receipts
+    store, and the snapshot an interaction's replay validates, with the
+    content-free projection; an interrupt receipt keeps its recovery flags.
+  - S12t switches one executor at a time, once that executor's reader
+    qualifies: a stable reference per item, bounded reads, and deterministic
+    reconstruction that matches the digest. An item kind the reader cannot
+    return is marked as such. Until an executor qualifies, its records keep
+    today's durable lane and are purged under D-128.
+  - The migration that purges stored content keeps whatever is still in
+    transit, runs with a preview and a receipt, and spares anything under a
+    legal hold once ORG6 exists.
+  - An operation that needs content checks for it at the time of use: a
+    context rebuild, a fork, a harness switch, an evaluator, a Routine check,
+    a search. Missing required content refuses with `content_unavailable`;
+    missing optional content is reported.
+  - S12t brings forward S65's masking of key values and key-shaped strings
+    for every content read.
+  - Maia cannot retain or hold native transcripts. A legal hold covers the
+    trace and the content in transit; holding a harness's own files needs
+    that harness's support, which none offers today.
+  - D-128's 30 days now apply to trace records.
+  - The planned telemetry `content` level is dropped ([D-045](#d-045),
+    [D-046](#d-046)): telemetry keeps metadata, measurements and outcomes,
+    never conversation content, on every release channel.
+- **Links:** [live Session item stream](./maia-node/architecture.md#live-session-item-stream),
+  [S12](../ROADMAP.md#v1-external-brain-and-vendor-executors), [D-078](#d-078).
+
+<a id="d-169"></a>
+
+## D-169 Transactions between people and agents are proven by a signed hash chain, not a blockchain (2026-10-27) — status: accepted
+
+- **Decision (owner, 27 October 2026):** **Planned (E2).** The threat it answers: someone who can
+  write the Node's database files, but does not hold its signing key,
+  changes, deletes or rolls back records. A stolen signing key or a
+  malicious Node is out of scope.
+  - **Chain.** Each receipt, event and trace record ([D-168](#d-168)) gets a
+    commitment: its sequence, kind, the digest of its payload and the digest
+    of the commitment before it. Commitments are append-only and outlive the
+    payloads they cover.
+  - **Checkpoints.** Each hour, at shutdown and before a backup, the Node
+    signs a checkpoint (sequence and chain head) with a key from the managed
+    secret store (E2a). It keeps the latest checkpoint outside the database
+    as well: next to the key, and on its Control Node for an Execution Node
+    (MN).
+  - **Sealed prefix, unsealed tail.** Records up to the latest checkpoint
+    are sealed; later ones are reported as unsealed, not proven. At startup
+    the Node verifies the chain against the latest checkpoint before it
+    signs again. A database behind that checkpoint (a rollback) or a chain
+    that disagrees with it fails closed until a person confirms a restore
+    (S63) or a fork, which is recorded with its own receipt.
+  - **Purges.** A purge (S12r, [D-038](#d-038)) deletes payloads, never
+    commitments, and appends a record naming what it deleted and the receipt
+    that authorized it. `maia journal verify` reports each record as present
+    and verified, deleted by an authorized purge, or missing unexpectedly,
+    and names the first failure.
+  - **Attribution.** A record proves what the Node attested: the actor it
+    authenticated, the Node-stamped sender, the content digest and the
+    recorded outcome of a confirmation, a peer message, a turn, an artifact
+    or a file change (identified by its Git object or content digest). It is
+    not a person's signature; participant signatures come only if
+    independent non-repudiation becomes a requirement.
+  - **Keyed digests.** Content digests are HMAC-SHA-256 with a key per
+    Workspace, over D-168's canonical form and digest domain, and name their
+    algorithm, canonical-form version and key ID. A keyed digest reveals
+    only equality within its Workspace. Every content-derived digest is
+    keyed, today's `inputDigest`, `outputDigest` and `request_digest`
+    included, and an idempotent retry compares under the key that wrote its
+    receipt. Rotation keeps old keys for verification only. With the key
+    unavailable or erased, a content check reports
+    `digest_key_unavailable` and a retry fails closed rather than starting
+    new work. Erasing a Workspace's key is a Workspace-wide erasure under
+    ORG6 that respects legal holds; the chain still verifies.
+  - **Across Nodes.** Execution Nodes append to their Control Node's chain
+    (MN). A receipt from another Node is that Node's signed assertion: the
+    receiver verifies the signature, not the content. Countersigned
+    checkpoints between independent Nodes, inclusion proofs for a third
+    party and anchoring in an external transparency log come later, each
+    with its own owner decision and an approved egress.
+- **Why:** the owner asked whether blockchain or ledger technology can
+  journal and guarantee transactions between people and agents. The
+  properties needed are evidence of tampering and rollback, attribution the
+  Node attests, and verification by another party. Hash chains, signatures
+  and checkpoints kept outside the database provide them. A blockchain adds
+  consensus among writers who distrust each other, and one authoritative
+  Node has no such writers. Its other costs are latency, a network of other
+  parties, fees or tokens, and permanent copies that erasure (ORG6) must be
+  able to remove.
+- **Rejected:** a public or permissioned blockchain; content on any ledger;
+  a signature on every record (checkpoints sign many records at once);
+  unkeyed content digests (anyone could confirm a guess at short content);
+  countersigning between Nodes now (it needs peer identity, availability
+  and fork contracts before a consumer exists).
+- **Consequences:**
+  - It meets E2's acceptance as that entry now states it: changing or
+    deleting a sealed audit record breaks verification at that record, and a
+    database rolled back behind the latest checkpoint fails startup.
+  - Someone who can write the database can still rewrite the unsealed tail,
+    at most one checkpoint interval of records.
+  - ORG5 searches and exports over the chain.
+  - A restored backup (S63) verifies against the checkpoint taken before
+    it, and the restore is a recorded fork.
+    - Implementation depends on the E2a key.
+- **Links:** [enterprise readiness](./enterprise-readiness.md),
+  [E2](../ROADMAP.md#enterprise-readiness-and-certification), [D-168](#d-168).
+
+<a id="d-170"></a>
+
+## D-170 Maia manages Skills with the `skills` CLI on every harness and reports whether each is up to date (2026-10-27) — status: accepted
+
+- **Decision (owner, 27 October 2026):** **Planned (S13).** Amends
+  [D-040](#d-040), and [D-039](#d-039) for Skills: they are no longer
+  configured in `.maia`. Skills are Maia's standard operating procedures
+  ([Skills](./skills.md)).
+  - Maia builds no Skill installer, lock or update checker. The pinned
+    `skills` CLI installs, checks and updates Skills for every harness.
+  - The Project's `skills-lock.json`, which the CLI writes and the Project
+    commits with the Skill folders, is the only Project pin; machine Skills
+    use the CLI's global lock. Maia keeps no second manifest, and
+    `.maia/skills` and `~/.maia/skills` leave the target layout.
+  - Maia reads `skills list --json` and the lock files and recomputes folder
+    hashes with the CLI's algorithm. It never parses the CLI's text output.
+  - Project and machine Skills load only from a lock; built-in, extension
+    and learned Skills keep their release, extension or version digest. An
+    unpinned Skill is a
+    discovery candidate until the CLI adds it to the lock, which replaces
+    D-040's trusted-Project fallback; resolution keeps the qualified
+    identities of [resolution and admission](./reference/contracts.md#resolution-and-admission),
+    with no shadowing.
+  - `skills.status` reports each Skill as `current`, `outdated`, `modified`,
+    `missing`, `unpinned` or `unchecked`, for each Project, Node and harness,
+    with the time of the last check and the Sessions still on an older
+    digest.
+  - `skills.check` runs the CLI's update in a scratch copy and compares the
+    scratch lock with the real one. It never runs at launch.
+  - `skills.update.preview` and `skills.update.confirm` run the CLI's update
+    in a worktree, refuse when the new hashes differ from the preview, and
+    leave the change for the Project's review with a receipt. Running
+    Sessions keep the Skills they launched with.
+- **Why:** the owner: "maia should manage like and with the npx skills (do
+  not reinvent) across harnesses, make sure versioning and all skills are up
+  to date or not". The CLI already knows each harness's Skills folders, keeps
+  a committed lock with folder hashes and checks sources for updates. A
+  second manifest would drift from that lock.
+- **Rejected:** a Maia manifest beside the lock (two pins drift); Maia-only
+  Skill folders that no harness reads; parsing the CLI's text output;
+  checking sources at each launch (the network on every launch); updating
+  Skills under running Sessions.
+- **Consequences:**
+  - D-040's release tests pin `skills list --json`, both lock formats and the
+    folder hash against the pinned CLI version.
+  - Until R11 AG1 moves it to the lock, local `maia agent` keeps reading its
+    pins from `.maia/maia.json`.
+  - Project Skills need a launch route for Codex and Claude Code workers
+    (FV4): [D-105](#d-105) turns Codex's own Skills list off, and the Claude
+    Code worker profile reads no Skills folder ([D-087](#d-087)).
+  - The CLI pin (1.7.0) moves only through a reviewed change.
+- **Links:** [Skills](./skills.md), [D-040](#d-040), [D-087](#d-087),
+  [D-105](#d-105), [S13](../ROADMAP.md#v1-external-brain-and-vendor-executors).
+
+<a id="d-171"></a>
+
+## D-171 Maia onboards every supported harness's sessions on its own and claims them when they end (2026-10-27) — status: accepted
+
+- **Decision (owner, 27 October 2026):** **Planned (S11b).** Amends [D-078](#d-078) and [D-167](#d-167). Maia is the one tool that manages every harness a person
+  uses, so sessions started outside Maia join it with no per-session step.
+  - **Discovery runs on its own.** The Node reads each supported harness
+    through D-078's readers (the Claude Agent SDK listing, `codex app-server`
+    `thread/list`) at start, on a bounded schedule run as a built-in Routine
+    (S30) and on demand (`maia import scan`). It adds no scheduler and never
+    parses vendor files.
+  - **Every session but Maia's own.** Interactive, background, scripted and
+    SDK sessions join, each labelled by origin; subagents join under their
+    parent. Sessions Maia launched are already Maia Sessions and are skipped.
+  - **On by default, owner-only.** Onboarding is on for a person's harnesses
+    on their own Node. Each onboarded session is visible only to the person
+    whose harness ran it until they share it into a team Workspace, a
+    receipted action. Joining a Project does not share it: until its owner shares it, discovery, history, resource and peer-directory reads enforce that person's ownership, and neither operator status nor Project membership overrides it (an exception to D-167's operator view). Turning onboarding off stops the scans, removes the unchanged hook entries Maia wrote, reports edited ones through the drift flow and keeps the claims.
+  - **Trace, not content.** An onboarded session keeps metadata and the
+    trace [D-168](#d-168) classifies; titles, prompts and history stay in
+    the harness and are read through `session.history.read`.
+  - **Projects.** A session in a repository registered as a Project joins
+    that Project. Any other session waits in the person's Unassigned list
+    with a proposed Project; one confirmation registers the repository and
+    moves its sessions in. Maia never creates a Project or admits a
+    repository's `.maia` on its own.
+  - **Claimed when it ends.** When the harness's evidence shows a session
+    ended (Claude's `sessions/<pid>.json` is gone; for Codex, which keeps no liveness Maia can read, a hook the person trusted reports the end of the latest run with no observation gap since), Maia claims it as a stopped Maia Session owned by that
+    person: once per executor and native ID (`session_adoptions`), with a
+    receipt. Claiming needs the vendor's system-default Connection and a
+    registered Project; until both exist the session stays observed. Nothing
+    runs until someone resumes it, and every resume rechecks liveness and
+    refuses with `adoption_refused` while another client runs it. Missing hook trust, an observation gap or stale evidence leaves a Codex session's liveness unknown; claiming and resuming it then need a fresh attestation, and a scan never repairs that. A person can release a claim; the session then stays observed and is claimed
+    again only when they resume it through Maia.
+  - **Live sessions are observed through hooks.** S13 installs Maia's
+    observation hook into each supported harness's user configuration as a
+    managed item (manifest, digest, compare-and-set, removed when onboarding
+    is off). A session a person starts in a vendor CLI then streams its
+    trace to the Node while it runs: read-only, with no control until it
+    ends. The hook fails open: a stopped or unreachable Node never blocks the harness; the next scan restores metadata, and the gap is recorded. Codex runs a hook only after the person trusts it and Maia never writes a trust hash, so S11b asks the person to trust its hook once. A hook in a session Maia
+    launched sends nothing, so nothing is traced twice.
+  - **Every harness.** Each executor that passes the
+    [executor qualification](./maia-node/architecture.md#executor-qualification)
+    ships its discovery source and hook: Claude Code and Codex first; Pi and
+    Maia agent (S23), Cursor (S33), Othertool3 (S34) and ACP agents (S31, S32)
+    with their slices.
+  - `session.adopt.preview` and `session.adopt.confirm` are Deprecated once
+    S11b ships; until then `maia session adopt` is the manual claim.
+- **Why:** the owner: "when a user use maia, is to take fully control over
+  all harness … i want a single tool that can manage them all", and "maia
+  should be able to onboard automatically any claude, codex, any harness
+  supported existing sessions". A preview and confirmation per session made
+  onboarding a chore. The safety they gave stays: the liveness check at
+  claim and resume keeps one controller per session, and D-168 keeps
+  content in the harness.
+- **Rejected:** driving or signalling a session another client runs (two
+  controllers; Maia never signals a process it did not launch, D-078);
+  sharing onboarded sessions with the Workspace by default (exposes a
+  person's session metadata without consent); creating Projects on its own
+  (admits a repository's `.maia` with no review); interactive sessions only
+  (misses background and scripted work); claiming only at first resume
+  (leaves ended sessions outside Routines, messages and lists); copying
+  transcripts ([D-078](#d-078), [D-168](#d-168)).
+- **Consequences:**
+  - A Codex scan appends to Codex's own logs (D-078), so the scheduled scan
+    runs minutes apart, never seconds; S11b's contract sets the default.
+  - The observation hook is the one item S13 writes into a person's
+    harness configuration by default; FV10's per-Session kit still leaves
+    nothing there.
+  - Each origin (background agents, scripted runs, SDK sessions) is claimed
+    as covered only after S11b shows its harness's reader lists it.
+  - A stale Claude pid record still reads as live and delays the claim
+    (D-078).
+- **Links:** [S11](../ROADMAP.md#v1-external-brain-and-vendor-executors),
+  [D-078](#d-078), [D-168](#d-168),
+  [harness configuration](./maia-node/harness-configuration.md),
+  [CLI](./reference/cli.md).
+
+<a id="d-172"></a>
+
+## D-172 Model tools follow the conventions agent SDKs share (2026-10-27) — status: accepted
+
+- **Decision (owner, 27 October 2026):** **Planned (TC1, then R11
+  AG2–AG3).** Every model-facing tool Maia defines for agents (the
+  coordinator and worker MCP servers and the Maia agent catalogue) follows
+  the conventions current agent SDKs share, so a tool reads the same to a
+  model whichever harness runs it. The realtime voice tool keeps its
+  reviewed two-action shape.
+  - **Names:** snake_case, verb first, at most 64 characters, matching
+    `^[a-z][a-z0-9_]*$` (`list_sessions`, `wait_turn`, `send_message`). The
+    protocol operation ID stays `noun.verb` (`session.list`); each
+    projection declares its tool name, and a mechanical check enforces the
+    format, uniqueness and one operation per tool. Dotted names such as
+    `process.start` are not valid tool names for the major model APIs.
+  - **Namespaces:** `__` separates a namespace from a tool. Maia's catalogue
+    tools are `maia__…`, a prefix nothing else may use; a Connection's or
+    tool server's tools are `<connection>__<tool>`. An MCP client adds its
+    own prefix, so `maia mcp` serves bare names.
+  - **Common built-ins:** a Maia tool with the same meaning uses the common
+    name and parameters: `read_file`, `write_file`, `edit_file`, `glob`,
+    `grep` (`pattern`, `path`, `glob`, `ignoreCase`, `literal`, `context`,
+    `limit` 50 by default and at most 200, `outputMode` `files_with_matches`,
+    `content` or `count`, and `truncated` in the result), `web_fetch`
+    (`url`), `web_search` and `ask_question`. A tool with other semantics
+    keeps its own verb-first name: Maia's argv-only `execution.shell.run` is
+    `run_command`, never `bash`, because it runs no shell. Vendor harnesses
+    keep their own built-in names; the trace maps each to its item kind.
+  - **Definition:** a `description` written for the model (what the tool
+    does and when to use it), an `inputSchema` in JSON Schema 2020-12
+    generated from the protocol schema, an `outputSchema` where the result
+    is typed, and optional fields left optional.
+  - **Results and errors:** results are JSON and bounded, with `truncated`
+    when cut; the model reads a short projection and automation reads the
+    typed result (the [model-tool envelope](./reference/cli.md#model-tool-envelope)).
+    Errors carry the protocol's lowercase snake codes (`role_denied`) with
+    `message`, `retryable` and an optional `hint` the model can act on. A
+    tool never retries on its own, and an external write carries an
+    idempotency key.
+  - **Progress:** a long call reports last-write-wins snapshots keyed by its
+    call ID and settles once, `completed`, `failed`, `cancelled` or
+    `interrupted`.
+  - **Deferred tools:** an activation with many tools lists the core ones;
+    `maia__search({ query, limit })` finds admitted tool-server tools, `maia__tool({ name, input })` calls one by its `<connection>__<tool>` name with the revision, digest and idempotency fields its catalogue row requires, `list_skills` lists eligible Skills and `maia__skill({ name })` loads a Skill body. Schemas stay in the
+    activation's context digest.
+  - **Already aligned, no rename:** Skills use the Agent Skills format
+    through the `skills` CLI ([D-170](#d-170)); events use lowercase
+    `family.verb` with camelCase fields.
+- **Why:** the owner: "for tools and else we should maximise have the same
+  conventions", naming an agent SDK whose tool conventions, by the owner's
+  account, other agent SDKs share. A model that learned these names and
+  shapes uses Maia's tools without extra instructions, and companies
+  building on Maia write tools one way. Renaming now, while every tool
+  surface is a source candidate or planned, costs least.
+- **Rejected:** names derived from operation IDs (`session_events_list`
+  reads noun first, and dotted names fail model APIs); the `bash` name for
+  an argv tool (one name, two meanings); a `maia_` prefix on MCP tools (the
+  client namespaces them already); renaming events from `completed` to
+  `settled` (churn with no gain for a model).
+- **Consequences:**
+  - TC1 renames the coordinator and worker MCP tools; `maia-orchestration`,
+    the `maia-worker` Skill (within its 2 KiB cap) and the voice
+    orchestrator prompt follow, and definitions stay generated from the
+    protocol registry.
+  - The R11 [model-tool catalogue](./reference/cli.md#model-tool-catalogue-llm-only)
+    uses these names, parameters and error codes. `maia__tool` is its one
+    tool with two operations: the Node routes a call to the read or
+    mutation operation that the target tool's admitted risk class names.
+  - S47e's per-tool approval declaration takes the shared vocabulary once
+    its semantics are verified against the source.
+- **Links:** [CLI reference](./reference/cli.md#model-tool-envelope),
+  [protocol](../packages/protocol/README.md), [D-170](#d-170).
+
+<a id="d-173"></a>
+
+## D-173 Maia keeps each harness's context and tool calls low and proves it with measurements (2026-10-27) — status: accepted
+
+- **Decision (owner, 27 October 2026):** **Planned (CE1, S26).** A harness
+  that Maia runs should spend fewer tokens and tool calls per task than the
+  same harness run on its own, and Maia shows that with numbers.
+  - **Lean per call, already in source.** Workers start with the user's MCP
+    servers, web search, Skill lists, plugin text and the Codex features that
+    run outside the profile turned off, with `settingSources: []` for Claude
+    Code and only their role's tools. The worker Skill body replaces Codex's
+    Skill list, about 300 tokens a call instead of about 5,000
+    ([harness configuration](./maia-node/harness-configuration.md)). This is
+    the baseline every later change is measured against.
+  - **Wait, never poll.** A coordinator waits for its children with one call
+    that ends when a waited turn settles, needs a person or reaches its
+    deadline, and the Node wakes a Session when a child settles or a message
+    arrives (S26, FV9). Today an orchestrator can only poll `turn_show`, and
+    an external coordinator's `turn_wait` holds at most 4 seconds, so a
+    five-minute child costs about 75 calls.
+  - **A fixed-context budget per role**, checked with no model call: the
+    instructions, Skill bodies and tool schemas each role and executor gets
+    at launch, pinned like the worker Skill cap. Text one role needs never
+    reaches another.
+  - **Measured, not assumed.** A lab suite records tokens (input, cached
+    input, output, reasoning), model calls, tool calls and pass rate per task
+    on a fixed task set, and replay evals cap the tool calls of Maia's own
+    Skills ([benchmarks](./benchmarks.md#suite-agent)). Reasoning effort,
+    prompt-cache lifetime, compaction threshold and vendor instructions a
+    role cannot use change per Agent only when a comparison shows fewer tokens or calls at an equal pass rate.
+  - **Context stats.** Each Session shows its model's window, the tokens in it and the share used, its fixed prefix and each compaction, from the harness's own report, with per-category counts where the harness gives them and never their text or paths ([D-168](#d-168)).
+- **Why:** the owner: "when using maia, claude/codex harness uses fewer tools
+  calls and fewer context consumption … how to ensure a even better behavior
+  from maia". A reference GUI for the same two harnesses, studied on 27
+  October 2026, runs each harness with its full default context and adds its
+  own tools; its gains come from orchestration instead: children wake their
+  parent rather than being polled, evals cap tool calls on real models, idle
+  threads compact before the prompt cache expires, and one model gets a lower
+  default reasoning effort. Maia already sends less per call; polling is
+  where it loses.
+- **Rejected:** a global default for effort or model (a setting per Agent,
+  adopted on evidence, keeps Maia from capping a harness); trimming a
+  vendor's system prompt beyond what its SDK supports (breaks harness
+  behavior across updates); model evals in CI (they spend model usage, and
+  [D-081](#d-081) keeps real Claude turns out of tests).
+- **Consequences:**
+  - The orchestrator paragraph leaves the workers' copy of the worker Skill
+    (about 60 tokens on every worker call).
+    - Lab runs reach models through the dev lab's endpoint, each approved by the owner.
+  - Both harnesses already report context: Codex's `thread/tokenUsage/updated` carries `modelContextWindow` (its app-server schema, checked on 27 October 2026), and the pinned Claude Agent SDK 0.3.285 has `getContextUsage`, whose summary mode makes no token-count calls. Maia decodes neither today.
+  - Claude settings that might cut fixed context (for example omitting
+    commit guidance for workers that cannot commit) are candidates for CE1c,
+    adopted only after the SDK honours them with `settingSources: []` and a
+    run shows the saving.
+- **Links:** [S26](../ROADMAP.md#executor-harnesses-and-agent-workflow),
+  [benchmarks](./benchmarks.md#suite-agent),
+  [harness configuration](./maia-node/harness-configuration.md),
+  [D-172](#d-172).

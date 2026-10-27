@@ -79,6 +79,10 @@ maia port lease list [--session <session-id>] [--limit <1..100>] [--after <curso
   digits, `-` and `_`, valid as a Docker Compose project name), `MAIA_PORT`,
   `MAIA_PORTS` for Pi Sessions, and a stable preferred port derived from the
   Project, worktree and name.
+- **Resources (S15, [D-167](../decisions.md#d-167)):** `maia node resources`
+  and the worker tool `show_node_resources` read the Node's environment, CPU,
+  memory, disks and capacity, and the usage of each Session the caller may
+  see, so an agent can size its work before it starts.
 - **Listener attribution (S15):** `maia port lease list [--port <n>] [--unleased]`
   joins listening sockets with leases and process trees: port, interface,
   process, command, Session, and how it was attributed (lease, tree, working
@@ -109,7 +113,8 @@ maia run ledger task settle <task-id> --run <run-id> --session <session-id> --ou
 }] }` with the local-v1 bounds (32 Tasks, 8 direct dependencies and
   dependents, depth 8) and no root or Dispatch Task.
 - A **dispatch** is one attempt at a Task on one running Codex or Claude Code
-  Session of the Run's Workspace. The Node queues the Task's objective as a
+  Session of the Run's execution workspace (`workspaceId`, the compatibility
+  name of an Execution Environment until R1b). The Node queues the Task's objective as a
   turn in the transaction that records the dispatch; wait on that turn with
   `session turn wait`. A Session holds one active dispatch at a time.
 - **Settle** records the outcome, the settled turn (the dispatched one or a
@@ -145,9 +150,10 @@ settled). `session list --all --attention` (`session.list` without a
 Project, with `attention: true`) pages through every Session of the Node that
 has one, by the same rule and the default stall window, and each
 `session.list` page names the attention value of its listed Sessions. Maia
-adds no planner or scheduler. Until the owner converges or
-retires the local-v1 Run, its Tasks and the ledger's keep separate tables and
-state names ([decision](../decisions.md#d-073)).
+adds no planner or scheduler. Until S19's follow-up converges the local-v1
+Run onto the ledger ([D-119](../decisions.md#d-119)), its Tasks and the
+ledger's keep separate tables and state names
+([decision](../decisions.md#d-073)).
 
 ## Isolation and review
 
@@ -192,15 +198,17 @@ a shared message board reached with one shared credential
   A person reads them with `maia project guard show` and changes them with
   `maia project guard set` (a preview, then a confirmation)
   (`project.guard.show` is also an MCP tool). A Session messages another
-  Session of its own Workspace by exact ID, through the Node's mailboxes
-  ([D-152](../decisions.md#d-152)); there is no broadcast board, LLM voting
-  or consensus.
+  Session by exact ID, through the Node's mailboxes; there is no broadcast
+  board, LLM voting or consensus. Today the recipient must share the
+  sender's checkout. Planned ([D-166](../decisions.md#d-166)): every Session
+  of the Project by default, and Projects of one Workspace whose guards both
+  set `messageReach: workspace`.
 - **Session mailboxes.** `session.message.send`, `session.inbox.check` and
   `session.inbox.ack` are in both Session roles and are the
   `session_message_send`, `session_inbox_check` and `session_inbox_ack`
   worker MCP tools. The Node names the sender from the credential, never from
-  a parameter, so a Session cannot send as another one, and a recipient in
-  another Workspace, unknown or ended is refused. Delivery stays in arrival
+  a parameter, so a Session cannot send as another one, and a recipient
+  outside its reach, unknown or ended is refused. Delivery stays in arrival
   order until the recipient acknowledges it, and the receipt names
   `actor_<sessionId>`. A recipient reads its inbox when it calls the tool;
   the Node does not wake an idle Session yet. Subject and body are peer
@@ -208,7 +216,12 @@ a shared message board reached with one shared credential
   `content: "untrusted_peer"`, and the tool text and the `maia-worker` Skill
   say the same. It grants no authority, consent or permission change, and the
   Node's authorization and confirmations still apply. The Skill also tells the
-  recipient to reply only when needed.
+  recipient to reply only when needed. Planned
+  ([D-168](../decisions.md#d-168)): the Node keeps a message's subject and
+  body only until the recipient acknowledges it and its harness's reader
+  returns them with a matching digest; the trace (IDs, sender,
+  recipient, sizes, digest, times) stays, and the harnesses' own transcripts
+  hold the text.
 - **Liveness belongs to the Node.** No worker heartbeats and no typing into
   terminals; agents use structured protocols.
 - **Fast, exact stops.** An emergency hold on one exact Project, Connection,
@@ -218,6 +231,48 @@ a shared message board reached with one shared credential
   there is no `all` target ([decision](../decisions.md#d-029)).
 - **Audit.** Every mutation has a receipt and an event with a timestamp;
   leases and holds are events too.
+
+## Sessions across servers
+
+The Node, not the machine, is the boundary. Every mailbox lives in its Node,
+so its Sessions message each other whichever worker process runs them, as on
+one system: today within one checkout, and with
+[D-166](../decisions.md#d-166) within a Project, or across Projects of one
+Workspace that both allow it. Sessions in different Nodes cannot message each
+other yet.
+
+```text
+Today                                 Planned (MN1-MN5)
+
+server A          server B            Control Node: one store, per-Session mailboxes
+Node A            Node B                |-- server A runs S1, S2
+S1 <-> S2   no    S3 <-> S4             '-- server B runs S3, S4
+                                      S1 <-> S3: same Project, same Node
+```
+
+- **Today (source candidate).** A Node runs all its workers on its own
+  machine. Several servers are several independent Nodes, each with its own
+  store, Workspaces and mailboxes. One CLI reaches each of them with
+  `maia --node <name>`, and `maia node list` reads them all
+  ([D-141](../decisions.md#d-141)). That is control, not a channel: a Session
+  in one Node cannot address a Session in another.
+- **Planned: one Node across servers.** With MN1 and its first placement
+  slice, an execution Node runs Sessions for one Control Node, which keeps
+  the only store
+  ([multi-server](../../ROADMAP.md#multi-server-worker-execution-within-one-control-domain),
+  [D-150](../decisions.md#d-150)). The mailboxes stay in the Control Node, so
+  the reach of [D-166](../decisions.md#d-166) applies on all of its servers
+  with no new mechanism. Files stay per server: the Control Node prepares each
+  checkout on the server that runs it and replicates nothing.
+- **Planned later: between Nodes.** Independent Nodes, and other
+  organizations' Nodes, exchange messages over A2A
+  ([A2A boundary](./architecture.md#a2a-boundary)). Each Node stamps and
+  receipts its own side, and no authority is shared.
+- **Limits in every case.** A Session reaches only the Sessions its reach
+  allows, by exact ID ([D-166](../decisions.md#d-166)), and there is no
+  broadcast. Links between exact Workspaces come in a later tier. A recipient reads its inbox when it calls the tool; waking it on
+  arrival is planned after S26. `maia project guard set` bounds the messages a
+  Session sends per minute.
 
 ## Skills
 
@@ -241,9 +296,6 @@ Worker Skills (injected into worker Sessions only):
 | `maia-worker`        | Exists for coding Sessions ([at launch](../maia-node/harness-configuration.md#worker-skill-at-launch)): the commands a Session credential reaches (context, status, port leases, child create), limits and exit codes. Planned: do the assigned task in the owned files; never start Sessions; ask the parent instead of the local question UI; read the inbox before new files, after tests and before the report; use `maia port lease` and `maia lock`; report contract: outcome, three-sentence summary, files changed, tests run, risks, long output by file reference. |
 | `maia-worker-review` | Check against the task and acceptance; findings with severity and file:line; no edits.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
-Authoring rules: the description is the trigger (third person, what and when,
-at most 1,024 characters); `SKILL.md` under 500 lines; references one level
-deep; exact commands for fragile sequences; at least three evaluation
-scenarios written before the Skill; no Skill changes under running agents.
-Coordination rules that matter for safety are enforced by the Node, not by
+How a Skill is written as a standard operating procedure, pinned, kept up to
+date and traced: [Skills](../skills.md). Coordination rules that matter for safety are enforced by the Node, not by
 Skill text: agents ignore rules written only in prompts.

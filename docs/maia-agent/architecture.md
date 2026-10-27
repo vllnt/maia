@@ -1,6 +1,6 @@
 # Maia Agent architecture
 
-Status: **Implemented** (verified in code): local `maia agent` on the official Pi SDK 1.0.0 with digest-pinned resources from `.maia/maia.json`. **Source candidate:** the `maia-agent-worker` managed worker, Node's two Pi Session adapters and `maia login <model-provider>` ([current implementation](#current-implementation)). **Planned:** the context and resource contract (R1, R11 AG1–AG3), owner-aware Sessions and delegation (R3), `maia session attach` (S12), coordinator learning (R4), agent-callable evaluation (R10a) and the daily Pi-harness replacement (R11). Everything outside "Current implementation" is target design.
+Status: **Source candidate:** local `maia agent` on the official Pi SDK 1.0.0 with digest-pinned resources from `.maia/maia.json`, the `maia-agent-worker` managed worker, Node's two Pi Session adapters and `maia login <model-provider>` ([current implementation](#current-implementation)). **Planned:** the context and resource contract (R1, R11 AG1–AG3), owner-aware Sessions and delegation (R3), `maia session attach` (S12), coordinator learning (R4), agent-callable evaluation (R10a) and the daily Pi-harness replacement (R11). Everything outside "Current implementation" is target design.
 
 ## Outcome
 
@@ -51,7 +51,7 @@ The [Agent README](../../packages/agent/README.md) is the package overview. The 
 - Every listed path is relative, stays inside its root, contains no symbolic links and matches its `sha256:` digest. A mismatch or an extension load error stops startup. `maia agent extension digest <path>` prints a digest.
 - `-e <path>` adds an explicit extension. `-ne` skips the configured Project extensions without resolving them; kernel extensions, explicit `-e` paths, Skills and `AGENTS.md` still load.
 - `AGENTS.md`: every `AGENTS.md` from the Project root down to the working directory loads at startup. Without `.maia/maia.json`, the root is the nearest `.git` ancestor, else the working directory. This differs from the [target](#instruction-sources): one root file plus at most one nearest nested file.
-- Agent definitions: Protocol `maia.agent-definition/v1` has `key`, `name`, `prompt` (at most 16 KiB), `provenance`, up to 32 `requestedOperationIds`, up to 32 `skillRefs` and `version`. Node resolves only the shipped `maia` v1 definition. `maia session create --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>` records that exact reference as metadata; starting a Session bound to a definition is refused with `command_not_implemented`.
+- Agent definitions: S49's Agent definition is the one public contract. The managed worker's protocol `maia.agent-definition/v1`, a compatibility contract that R11 AG1 maps onto S49 or retires, has `key`, `name`, `prompt` (at most 16 KiB), `provenance`, up to 32 `requestedOperationIds`, up to 32 `skillRefs` and `version`. Node resolves only the shipped `maia` v1 definition. `maia session create --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>` records that exact reference as metadata; starting a Session bound to a definition is refused with `command_not_implemented`.
 
 ### Managed worker and Node adapters
 
@@ -74,17 +74,17 @@ Local mode uses the same Pi interaction and extension contracts as managed mode.
 ### Managed mode
 
 ```text
-maia CLI/SDK -> Maia Node durable Agent Session -> disposable worker -> Maia Agent kernel -> in-memory Pi SDK session
+maia CLI/SDK -> Maia Node durable Agent Session -> disposable worker -> Maia Agent kernel -> Pi SDK session
 ```
 
-The worker receives one exact activation, rehydrates bounded Maia-owned history, streams structured events and disposes the Pi session. It never owns durable identity or SQLite state.
+The worker receives one exact activation, rebuilds bounded history from the agent's own Pi session through its reader, checked against the Node's trace (AG3a, [D-168](../decisions.md#d-168)), streams structured events and closes the Pi session. It never owns durable identity or SQLite state.
 
 ### Peer and coordinator Sessions (R3)
 
-- An Agent may start same-Project child or eligible peer Sessions through the registry-backed `agent` tool ([one peer-agent protocol](../maia-swarm/architecture.md#one-peer-agent-protocol)). Node and Swarm admit and persist managed requests. Local in-process supervision claims no durability or isolation.
+- An Agent may start same-Project child or eligible peer Sessions through the registry-backed agent tools (`start_agent` and its siblings) ([one peer-agent protocol](../maia-swarm/architecture.md#one-peer-agent-protocol)). Node and Swarm admit and persist managed requests. Local in-process supervision claims no durability or isolation.
 - Delegation only narrows authority. Swarm's peer-agent protocol owns the admission limits; the Agent definition narrows them further.
 - Cross-owner work uses [parent-mediated delegation](../maia-swarm/architecture.md#parent-mediated-delegation), never a sibling grant. Maia is the coordination hub through which agents and harnesses delegate ([decision](../decisions.md#d-001)).
-- Maia, Workspace and Project coordinators reuse the kernel as separate owners: each has its own principal, Session, context, instructions, Skills, tool manifest, credential handles and budgets ([decision](../decisions.md#d-005)). Reuse never shares a conversation. A Project sees no sibling Project; a Workspace sees only its own Projects. Workspace and global variants need explicit schemas before activation. Runtime isolation also needs the [Node containment contract](../maia-node/architecture.md#coordinator-owner-isolation).
+- Maia, Workspace and Project coordinators reuse the kernel as separate owners: each has its own principal, Session, context, instructions, Skills, tool manifest, credential handles and budgets ([decision](../decisions.md#d-005)). Reuse never shares a conversation. A Project reads no sibling Project's history, titles, memory or content, and discovers siblings only through the bounded peer directory when both Projects allow Workspace reach ([D-166](../decisions.md#d-166)); a Workspace sees only its own Projects. Workspace and global variants need explicit schemas before activation. Runtime isolation also needs the [Node containment contract](../maia-node/architecture.md#coordinator-owner-isolation).
 - Ordinary Workspace Sessions follow the [ownership contract](../reference/contracts.md#ordinary-workspace-session-ownership). Activation binds the real Workspace owner, never a fabricated Project. A conversation-only activation grants no shell or file access.
 
 ### Agent-callable evaluation (R10a)
@@ -98,7 +98,7 @@ Target definitions live in `.maia/agents/<id>/agent.jsonc` ([layout](../../ARCHI
 - `schemaVersion`, `id` and `displayName` identify the definition.
 - `model` selects an allowed `connectionRef` and a `modelId` resolved at validation.
 - `role` describes the Agent; it grants nothing.
-- `toolGrants` lists exact operation IDs. The `agent` router registers only when at least one of its mapped `session.*` operations is granted.
+- `toolGrants` lists exact operation IDs. Each agent tool registers only when its mapped `session.*` operation is granted.
 - `skills.eligibleRefs` lists exact Skill references. A definition cannot preload Skill bodies.
 - `peerPolicy` lists `mayStartRefs` and `mayMessageRefs`.
 - `homeSession: true` asks Swarm for one canonical home Session per exact owner and definition ([home Sessions](../maia-swarm/architecture.md#project-teams-and-home-sessions)).
@@ -176,6 +176,9 @@ Only the core contract has `trust: "system"` and `authorityClass: "authority-con
 Context lint reports a block whose normalized digest appears in both `AGENTS.md` and a Skill. Conflicting values for a closed-schema field are an error unless a narrower scope may override. Natural-language contradiction checks are optional advisories and never block activation.
 
 ### Progressive Skill loading
+
+This section owns the loader. What a Skill is, its scopes, pins and updates:
+[Skills](../skills.md).
 
 - Startup indexes only bounded Skill metadata: ID, description, source, digest and eligibility.
 - A Skill body loads only by an explicit eligible Skill ID from the user, a Routine or the Agent, through the typed Skill loader. The Agent may pick a Skill from metadata without the user naming it; picking never grants eligibility.
@@ -293,7 +296,7 @@ interface AgentActivationV1 {
 - The nested types are closed Protocol schemas, not local TypeScript types.
 - The activation is canonical JSON. Its digest is recorded on the attempt, worker handshake, terminal event and receipt. A retry creates a new attempt and assignment epoch but keeps the activation and command lineage.
 - Credentials travel only in a single-activation envelope over the private worker channel. They never appear in the manifest, transcript, prompt, event, log or receipt.
-- `shell` and `process` are absent unless an enforceable [execution profile](../maia-node/architecture.md#execution-profiles) is resolved. Pi is not a sandbox. If Node cannot enforce the profile, activation fails. Unsandboxed local execution is an operator-only mode that Project files, Skills or prompts cannot select.
+- `run_command` and the process tools are absent unless an enforceable [execution profile](../maia-node/architecture.md#execution-profiles) is resolved. Pi is not a sandbox. If Node cannot enforce the profile, activation fails. Unsandboxed local execution is an operator-only mode that Project files, Skills or prompts cannot select.
 
 ## Agent interfaces
 
@@ -311,8 +314,8 @@ Agent tool grants -> Project/operator narrowing -> adapter and execution-profile
 ```
 
 - Project text, `AGENTS.md`, Skills, prompts and tool output cannot add a tool or widen a grant. An unavailable tool is omitted, not described.
-- Every tool action maps to exactly one registry operation. Local mode uses an in-process implementation of the same authorization, revision, idempotency, result and receipt contracts. Consequential operations keep preview and confirmation.
-- Target results normalize to `maia.tool-result.v1`; today's Pi `details` objects are not stable schemas. The target replaces `bash` with a bounded `shell`. Web, MCP and memory adapters are absent by default.
+- Every tool action maps to exactly one registry operation, except `maia__tool`, whose admitted target risk class selects its read or mutation operation ([D-172](../decisions.md#d-172)). Local mode uses an in-process implementation of the same authorization, revision, idempotency, result and receipt contracts. Consequential operations keep preview and confirmation.
+- Target results normalize to `maia.tool-result.v1`; today's Pi `details` objects are not stable schemas. The target replaces `bash` with the bounded argv `run_command`. Web, MCP and memory adapters are absent by default.
 
 Client attachment is not a Session state ([attachments](../maia-node/architecture.md#ephemeral-client-attachments)):
 
@@ -324,7 +327,7 @@ Client attachment is not a Session state ([attachments](../maia-node/architectur
 
 ## External context and tool adapters
 
-Web, MCP and memory adapters (R11 AG3) are absent by default. Configuration outside the prompt resolves each into an admitted grant:
+Web, MCP and memory adapters (R11 AG3) are absent by default. S71 owns tool-server admission, credentials and transport; these adapters project its admitted servers and never run a second MCP broker. Configuration outside the prompt resolves each into an admitted grant:
 
 ```ts
 interface ExternalAdapterGrantV1 {
@@ -358,8 +361,8 @@ Kernel services are Effect services with `Layer`, `Scope`, typed errors and inte
 
 State:
 
-- Node's SQLite state is authoritative for managed lifecycle. Transcript evidence is append-only, bounded, redacted and recoverable. It excludes credentials, authorization headers, environment dumps, hidden reasoning and raw audio. Large results become artifact references.
-- Every managed Session streams through Node. The worker reports turn, tool and final-message transitions through its fenced control protocol and offers deltas, progress and debug records as bounded diagnostic batches. It never owns a client socket. Pressure may coalesce deltas with an explicit gap; final messages, effect outcomes, usage and terminal state stay durable. Stream design: [live Session item stream](../maia-node/architecture.md#live-session-item-stream).
+- Node's SQLite state is authoritative for managed lifecycle. Its trace is append-only, bounded and redacted; transcript content stays in the agent's own session files and is read through its reader ([D-168](../decisions.md#d-168)). The trace excludes credentials, authorization headers, environment dumps, hidden reasoning and raw audio.
+- Every managed Session streams through Node. The worker reports turn, tool and final-message transitions through its fenced control protocol and offers deltas, progress and debug records as bounded diagnostic batches. It never owns a client socket. Pressure may coalesce deltas with an explicit gap; final-message metadata, effect outcomes, usage and terminal state stay durable. Stream design: [live Session item stream](../maia-node/architecture.md#live-session-item-stream).
 
 Source map (current folders; new code follows the [source organization contract](../source-organization.md)):
 

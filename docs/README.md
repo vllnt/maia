@@ -22,6 +22,8 @@ Current source status lives in the [repository README](../README.md), the
 ## Swarm coordination
 
 - [Swarm coordination: primitives and Skills](./maia-swarm/coordination.md)
+- [Skills: standard operating procedures](./skills.md): writing, pinning,
+  keeping current, delivering and tracing Skills
 - [External brain and vendor executors (v1)](./maia-swarm/external-executors.md)
 - [Codex and Claude Code usability audit](./maia-swarm/usability-audit.md)
 - [Maia Swarm architecture](./maia-swarm/architecture.md)

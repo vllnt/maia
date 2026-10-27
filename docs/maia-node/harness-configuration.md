@@ -23,7 +23,8 @@ hand.
 ## Sources, layers and scopes
 
 - **Sources.** `~/.maia` (user) and `<project>/.maia` (project, versioned)
-  hold the intent. Per-OS and per-Node overrides live in the same files.
+  hold the intent. Skill pins are the exception: they are the `skills` CLI's
+  lock files ([Skills](../skills.md)). Per-OS and per-Node overrides live in the same files.
   Runtime state, including the ownership manifest, lives in the Maia home's
   runtime state, never in `.maia`.
 - **Layers.** Built-in < user < project < Session or turn. Each item is
@@ -39,20 +40,22 @@ hand.
 
 All are registry operations with SDK, Node, CLI and MCP bindings.
 
-| Operation        | Kind     | Purpose                                                                                                                      |
-| ---------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `config.resolve` | read     | The effective configuration for a harness, scope, Project and Node                                                           |
-| `config.plan`    | read     | The exact changes `apply` would make, per harness and file, with the reason for each and anything that cannot be represented |
-| `config.apply`   | mutation | Preview, confirmation, compare-and-set, receipt; backs up before any overwrite                                               |
-| `config.drift`   | read     | Managed items whose content changed since Maia wrote them, and Nodes whose applied digest differs from the desired one       |
-| `config.import`  | mutation | Adoption: proposes copying existing harness configuration into `.maia`; never moves files                                    |
+| Operation        | Kind     | Purpose                                                                                                                                    |
+| ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `config.resolve` | read     | The effective configuration for a harness, scope, Project and Node                                                                         |
+| `config.plan`    | read     | The exact changes `apply` would make, per harness and file, with the reason for each and anything that cannot be represented               |
+| `config.apply`   | mutation | Preview, confirmation, compare-and-set, receipt; backs up before any overwrite                                                             |
+| `config.drift`   | read     | Managed items whose content changed since Maia wrote them, and Nodes whose applied digest differs from the desired one                     |
+| `config.import`  | mutation | Adoption: proposes copying existing harness configuration into `.maia`, and Skills into the `skills` CLI's lock (D-170); never moves files |
 
 ## How an item reaches a harness
 
 For each item, use the first route that works:
 
-1. **Runtime injection** when Maia launches the harness: no file is written.
-   This is the only route for worker-only items.
+1. **Launch-scoped injection** when Maia launches the harness. Nothing
+   reaches the user's global configuration; an adapter may stage a private
+   or worktree file the harness needs (the worker Skill). This is the only
+   route for worker-only items.
 2. **Maia-owned whole files** in directories the harness merges (skills and
    agents directories, `~/.claude/rules/maia.md`, `.cursor/rules/maia-*.mdc`,
    Pi settings path arrays).
@@ -85,46 +88,21 @@ and check that no harness loads one Skill twice.
 
 ## Skills: installer and discovery
 
-**Installer: the `skills` CLI** (`vercel-labs/skills`). Maia runs it through
-`npx` with an exact pinned version, never `latest`:
+[Skills](../skills.md#install-pin-and-update-with-the-skills-cli) owns this
+([D-040](../decisions.md#d-040), [D-170](../decisions.md#d-170)). In short,
+`config.apply` runs the pinned `skills` CLI with `-a` for each harness the
+Project's Agents use on the Node, the CLI's `skills-lock.json` is the only
+pin, and `config.drift` reports Skills that are `modified` or `missing`
+against it. It covers shared and orchestrator-only Skills. Worker-only Skills
+are still injected at launch, and MCP, instructions and permissions still go
+through Maia's own adapters.
 
-```text
-DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 \
-  npx --yes skills@<pinned> add <source> --skill <name> -a <agent>... [-g] --copy -y
-```
-
-- Only `config.apply` runs it; `.maia` stays the source of truth (which
-  skills, from where, which version, which scope and harnesses). After each
-  run Maia checks the installed digests against the CLI's lock files
-  (`skills-lock.json` per project, `.skill-lock.json` per user) and records
-  them in its manifest; `config.drift` compares the same digests.
-- The pin moves only through a reviewed change, to a release that meets the
-  repository's minimum dependency age ([release process](../release.md)).
-  Telemetry is always off and copies are always used (`--copy`).
-- It covers shared and orchestrator-only Skills. Worker-only Skills are
-  still injected at launch, and MCP, instructions and permissions still go
-  through Maia's own adapters.
-- Before the first release, verify and pin with tests: it never overwrites a
-  hand-written Skill of the same name; exit codes and a machine-readable
-  `list`; no Skill is loaded twice when both `.agents/skills` and
-  `.claude/skills` exist (Cursor reads both); behavior offline and on Windows.
-  A missing network or npm cache fails `config.apply` with a stated reason.
-
-**Discovery fallback to `.agents/skills`.** Maia's own agent loads Skills in
-this order, the first name found winning (as Pi does), and reports shadowed
-names:
-
-1. `<project>/.maia/skills` (pinned);
-2. `.agents/skills` from the working directory up to the repository root;
-3. `~/.maia/skills`;
-4. `~/.agents/skills`.
-
-Fallback Skills are not pinned, so they load only in a Project the user has
-marked trusted, a decision recorded once. Each Session receipt lists the
-Skills it loaded with their digests, and `config.import` can pin a fallback
-Skill into `.maia`. Worker Sessions keep the Skills resolved at launch. Maia
-projects Skills separately only for harnesses that do not read
-`.agents/skills`, such as Claude Code (`.claude/skills`).
+Before the first release, verify and pin with tests: it never overwrites a
+hand-written Skill of the same name; its exit codes; `skills list --json`, both
+lock formats and the folder hash; no Skill loads twice when both
+`.agents/skills` and `.claude/skills` exist (Cursor reads both); behavior
+offline and on Windows. A missing network or npm cache fails `config.apply`
+with a stated reason.
 
 ## Worker Skill at launch
 
@@ -136,7 +114,7 @@ they get none, except an orchestrator, which gets the Skill whatever its
 access: Claude as the launch plugin, Codex as developer instructions, and no
 worktree copy. The reviewed copy is
 [`plugins/maia/worker-skills/maia-worker/SKILL.md`](../../plugins/maia/worker-skills/maia-worker/SKILL.md)
-(at most 1,792 bytes), outside the orchestrator plugin's `skills` folder so the
+(at most 2 KiB), outside the orchestrator plugin's `skills` folder so the
 user's own harness never loads it. It ends with a short orchestrator-only
 paragraph ([D-151](../decisions.md#d-151)); a worker's MCP server lists no
 child tools. The Node embeds the same bytes, a test keeps them equal, and
@@ -264,8 +242,9 @@ true`, and exact `mcp__maia_worker__<tool>` names in `allowedTools` and the
   every operation. Worker tools derive from the existing role table, including `session_list`
   restricted to the credential's Project, and `session_message_send`,
   `session_inbox_check` and `session_inbox_ack`, which act as the credential's
-  own Session and reach only its Workspace
-  ([D-152](../decisions.md#d-152)). These three are not coordinator tools: the
+  own Session and today reach only Sessions of its own execution workspace
+  (checkout); Project reach and mutual Workspace opt-in are planned
+  ([D-166](../decisions.md#d-166)). These three are not coordinator tools: the
   coordinator principal has no Session to send as.
 
 Config formats were checked against Codex's official
@@ -287,8 +266,9 @@ qualifies this slice yet.
 4. **Harness-owned keys stay untouched**: Claude's local approvals, Codex's
    `[hooks.state]`, project trust and tool approvals, Pi's `/mcp` toggles.
    They are overlays, not drift. Maia never writes a trust hash.
-5. **Drift** goes through preview and an explicit choice: adopt into `.maia`,
-   overwrite after a backup, detach, or skip.
+5. **Drift** goes through preview and an explicit choice: adopt into `.maia`
+   (a Skill into the `skills` CLI's lock), overwrite after a backup, detach,
+   or skip.
 6. **One Skill name everywhere**, recorded in the manifest and
    `metadata.maia-id`.
 7. **Copies, not symlinks**, by default (harness edit tools, Windows and

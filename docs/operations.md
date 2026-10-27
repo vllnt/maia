@@ -498,7 +498,9 @@ time and classification. At startup:
 - a digest or chain mismatch quarantines the segment, holds the affected
   Project and requires an explicit repair operation with a receipt.
 
-Inline event content is bounded to 64 KiB; larger content becomes an encrypted
+Session conversation content is held only in transit
+([D-168](./decisions.md#d-168)). Other inline event content is bounded to
+64 KiB; larger content becomes an encrypted
 [artifact](./reference/contracts.md#artifact-and-data-lifecycle) after
 classification and redaction. Runtime evidence never lives beside
 `.maia/agents` or `.maia/routines`. An explicit export may write under the
@@ -926,8 +928,9 @@ Human and system-service observation scopes never flow into model Sessions.
 Apply the [coordinator discovery ceilings](./maia-swarm/architecture.md#coordinator-ownership-and-visibility)
 before filtering, traversal, counts, sampling, export and cache lookup. A
 Project cannot learn that a sibling exists through IDs, logs, correlation
-links, errors, counts or cursors; a Workspace cannot discover other
-Workspaces. Parent mediation keeps full protected audit lineage but projects
+links, errors, counts or cursors, except through the bounded peer directory
+when both Projects allow Workspace reach ([D-166](./decisions.md#d-166)); a
+Workspace cannot discover other Workspaces. Parent mediation keeps full protected audit lineage but projects
 only admitted content. Non-disclosure never destroys provenance. Recheck
 revocation on replay, page fetch, evaluation and context loading.
 Qualification includes PF-22/DF-22 and PF-24/DF-24.
@@ -1048,8 +1051,9 @@ plus the evidence watermark and required-edge coverage. Hidden reasoning
 appears only as bounded metadata such as duration and token usage. From it a
 developer can prove which turn runs, what input produced it, which worker owns
 it, which tools ran, why it stopped and whether all required evidence is
-durable. Content needs a separate content grant; the base timeline always
-shows lifecycle and correlation evidence.
+durable. Content needs a separate content grant and resolves through the harness's
+reader, so it may be unavailable ([D-168](./decisions.md#d-168)); the base
+timeline always shows lifecycle and correlation evidence.
 
 ### Health state
 

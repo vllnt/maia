@@ -100,10 +100,10 @@ artifact. `apps/site` is documentation and marketing only.
 
 Maia has two `.maia` scopes. Neither belongs to one component.
 
-| Scope        | Location                | Purpose                                                                               | Versioned |
-| ------------ | ----------------------- | ------------------------------------------------------------------------------------- | --------- |
-| user/machine | `~/.maia/`              | machine defaults, Project inventory, reusable Agents/Skills/Routines, safe references | no        |
-| Project      | `<project-root>/.maia/` | portable versioned intent for one Project                                             | yes       |
+| Scope        | Location                | Purpose                                                                            | Versioned |
+| ------------ | ----------------------- | ---------------------------------------------------------------------------------- | --------- |
+| user/machine | `~/.maia/`              | machine defaults, Project inventory, reusable Agents and Routines, safe references | no        |
+| Project      | `<project-root>/.maia/` | portable versioned intent for one Project                                          | yes       |
 
 Today the Node resolves `config.jsonc` and `profiles/<name>.jsonc` from both
 scopes (`services/node/src/configuration`), and the agent reads its resources
@@ -120,9 +120,12 @@ profiles, runtime files) is specified in [release](./docs/release.md)
   config.jsonc          machine-local defaults (Maia coordinator Agent, capacity, timezone, Connection refs)
   projects.jsonc        Project inventory: stable Project ID -> exact root on this machine
   agents/<agent-id>/agent.jsonc
-  skills/<skill-id>/SKILL.md
   routines/<routine-id>/routine.jsonc
 ```
+
+Skills are not in `.maia`: the `skills` CLI installs them where each harness
+reads them and pins them in its lock files ([Skills](./docs/skills.md),
+[decision](./docs/decisions.md#d-170)).
 
 - The inventory accepts absolute canonical paths only: no globs, environment
   interpolation, home expansion or duplicate active roots. Repository entries
@@ -143,21 +146,22 @@ profiles, runtime files) is specified in [release](./docs/release.md)
 
 ```text
 AGENTS.md
+skills-lock.json
+.agents/skills/<skill-id>/SKILL.md   (and .claude/skills/<skill-id>/SKILL.md)
 .maia/
   config.jsonc
   agents/<agent-id>/agent.jsonc, EVAL.md
-  skills/<skill-id>/SKILL.md
   routines/<routine-id>/routine.jsonc, EVAL.md
 ```
 
-| Input                            | Consumer                                | Contract                                                                          |
-| -------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------- |
-| `.maia/config.jsonc`             | Protocol, Swarm, Node, Agent, Providers | Project identity, defaults, limits, context, maintenance, allowed Connection refs |
-| `.maia/agents/*/agent.jsonc`     | Swarm and Agent                         | Agent definitions, tool grants, Skills, peer policy, limits, home-Session intent  |
-| `.maia/skills/*/SKILL.md`        | Agent                                   | task procedures loaded progressively by exact ID                                  |
-| `.maia/routines/*/routine.jsonc` | Swarm                                   | manual or cron start-or-wake intent and target Agent                              |
-| Agent/Routine `EVAL.md`          | Node evaluation                         | evaluator-only rubric, never Agent context                                        |
-| root `AGENTS.md`                 | Agent context compiler                  | minimal repository instructions, never authority or configuration                 |
+| Input                             | Consumer                                | Contract                                                                          |
+| --------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------- |
+| `.maia/config.jsonc`              | Protocol, Swarm, Node, Agent, Providers | Project identity, defaults, limits, context, maintenance, allowed Connection refs |
+| `.maia/agents/*/agent.jsonc`      | Swarm and Agent                         | Agent definitions, tool grants, Skills, peer policy, limits, home-Session intent  |
+| `skills-lock.json`, Skill folders | every harness and the Agent             | standard operating procedures, pinned by folder hash ([Skills](./docs/skills.md)) |
+| `.maia/routines/*/routine.jsonc`  | Swarm                                   | manual or cron start-or-wake intent and target Agent                              |
+| Agent/Routine `EVAL.md`           | Node evaluation                         | evaluator-only rubric, never Agent context                                        |
+| root `AGENTS.md`                  | Agent context compiler                  | minimal repository instructions, never authority or configuration                 |
 
 ```text
 repository .maia candidate

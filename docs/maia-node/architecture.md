@@ -71,9 +71,9 @@ no remote runtime or startup flag exists today.
   Agent adapter. It never opens Control SQLite, runs Swarm planning, accepts
   product-client mutations or takes business authority from cached
   assignments.
-- It connects outbound over the existing authenticated HTTP/WebSocket
-  transport to one pinned Control Node and serves no inbound worker-control
-  API. Registry-owned machine operations carry assignment reads,
+- It connects outbound to one pinned Control Node over the worker transport
+  that D-150 leaves to an owner decision (authenticated HTTP/WebSocket is the
+  proposal) and serves no inbound worker-control API. Registry-owned machine operations carry assignment reads,
   acknowledgements, renewals, control instructions and evidence;
   notifications only trigger authoritative reads.
 - After reconnect or restart it reconciles the exact assignment and worker
@@ -169,7 +169,10 @@ separate, and none inherits another's rights:
 
 Enrollment requires the verified local owner and an authenticated, explicitly
 confirmed administrator operation; the local profile bearer alone is not
-enrollment authority. Team invitations and cross-Control-Node clients may come
+enrollment authority. First-version exception (D-150): enrollment is the
+D-136 terminal ceremony, and revoke and narrow use the local operator bearer,
+each attributed to its actor, until the managed administrator credential
+replaces both. Team invitations and cross-Control-Node clients may come
 later, but owner bootstrap, managed admin authorization, machine grants,
 revocation and transport boundaries cannot be skipped. Pairing, certificates
 and rotation are in [operations](../operations.md#identity-enrollment-and-secrets).
@@ -238,7 +241,8 @@ owns admission, the v1 HTTP profile and status mapping.
 ## Coordinator owner isolation
 
 The [Swarm ownership contract](../maia-swarm/architecture.md#coordinator-ownership-and-visibility)
-sets discovery ceilings: a Project sees no sibling Projects; a Workspace sees
+sets discovery ceilings: a Project sees no sibling Projects beyond the peer
+directory of reachable Sessions ([D-166](../decisions.md#d-166)); a Workspace sees
 only its own Project directory, not other Workspaces; Maia sees its authorized
 Workspace directory and permitted summaries. Human portfolio and internal
 system-service permissions are separate principals, never ambient grants to a
@@ -473,7 +477,7 @@ stale epoch and request-ID reuse with different input are typed failures.
 
 ### Execution profiles
 
-The model-facing `shell` and `process` tools are absent unless the activation
+The model-facing `run_command` and process tools are absent unless the activation
 resolves an enforceable profile:
 
 ```ts
@@ -522,7 +526,7 @@ Neither renaming nor host enrollment grants environment access, and
 environment preparation is a separate trusted operation that grants no worker
 write authority. Report read-only qualification separately from remote coding.
 
-Managed `shell`/`process` stays unavailable until a concrete OS containment
+Managed `run_command` and process tools stay unavailable until a concrete OS containment
 adapter passes filesystem, process, network, resource, secret and escape tests
 on the target platform. Adding one needs a decision entry, a new capability ID,
 clean-host evidence and no weakening fallback.
@@ -688,7 +692,11 @@ PubSub, coalescing deltas every 33 ms and keeping each open item's current
 text, so a late viewer sees a
 partial answer at once. The durable lane commits finished items and
 checkpoints about every 400 ms in batched transactions, never one row per
-token. Live delivery does not wait for the durable commit.
+token. Live delivery does not wait for the durable commit. Planned (S12t,
+[D-168](../decisions.md#d-168)): the durable lane keeps a trace without
+content (kind, IDs, sizes, digest, times and a native reference into the
+harness's own session), and a replay or snapshot reads finished items' text
+through the harness's reader.
 
 **Attach order.** Subscribe to the live lane first, then replay from the
 client's cursor, or send a snapshot when the gap exceeds 1,000 records or
@@ -757,7 +765,8 @@ re-exports it unchanged.
   16,384 records or 32 MiB pending.
 - Records keep commands, arguments, output, diffs and absolute paths as the
   harness reported them, without redaction, and nothing purges them yet
-  ([decision](../decisions.md#d-077)).
+  ([decision](../decisions.md#d-077)); S12t keeps only the trace
+  ([D-168](../decisions.md#d-168)).
 - A full attachment queue (256 records or 2 MiB) fails that queue: the viewer
   gets `resync` once its socket drains, or the socket closes with 4429 if it
   stays stalled past the write deadline. Either way it reattaches after its
@@ -768,6 +777,52 @@ client: p50 30–40 ms, p95 under 100 ms (coalescing window, loopback, one frame
 of rendering). Remote over SSH: add one-way network latency. A CI benchmark
 with a synthetic harness (1 and 100 Sessions) timestamps ingest and render and
 fails above the local p95 budget.
+
+#### Trace and content classification
+
+Planned (S12t, [D-168](../decisions.md#d-168)). The Node keeps the trace,
+holds content only while its delivery is open, and never stores the rest.
+The live lane still carries content to attached viewers in memory.
+
+| Data                        | Trace (kept)                                                                                                            | Content (in transit only)                                                                                  | Never stored                                                              |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Turn identity and lifecycle | sequence, turn, Session, command and runtime turn IDs, state, revisions, times                                          |                                                                                                            |                                                                           |
+| Prompt                      | digest, size, native reference, delivery state                                                                          | the prompt until its delivery closes                                                                       | a settled copy                                                            |
+| Response                    | digest, size, native reference, completion                                                                              | live buffers                                                                                               | settled text in turns, receipts or stream records                         |
+| Failure                     | reason, code, a fixed sentence Maia wrote                                                                               |                                                                                                            | vendor or provider error text                                             |
+| Item                        | item and turn IDs, epoch, sequence, schema version, kind, status, times, sizes, `truncated`, digest, native reference   | message text, reasoning summary, tool arguments and output, command text, diffs, paths, approval summaries | settled copies                                                            |
+| Tool, command, file change  | admitted tool name, exit code, change kind and count                                                                    | as Item                                                                                                    |                                                                           |
+| Extension                   | allowlisted typed fields with namespace and version                                                                     | every other field                                                                                          | `extension.data` kept whole                                               |
+| Receipt and event           | command, receipt, actor and target IDs, method, revisions, cursors, times, request digest, authorization, outcome       | content embedded while its delivery is open                                                                | a settled turn or interaction snapshot                                    |
+| Interrupt receipt           | `nativeRequired`, `persistPhase`, `runtimeTurnId`, turn identity                                                        | as Receipt                                                                                                 |                                                                           |
+| Usage                       | input, cached input, output, reasoning and total tokens; model calls; model, cost and duration with their source        |                                                                                                            | invented zeros                                                            |
+| Typed decision              | option ID or verdict, in the consuming operation's record                                                               | an answer until its operation accepts it                                                                   |                                                                           |
+| Peer message                | message and delivery IDs, sender and recipient Session IDs, actors, lifecycle, times, sizes, digests, native references | subject and body, under D-168's transit rule                                                               |
+| Question and approval       | interaction and approval IDs, actors, kind, lifecycle, times, digests, the typed outcome                                | question text, options and free-text answers, under D-168's transit rule                                   |
+| Excluded                    |                                                                                                                         |                                                                                                            | credentials, auth headers, environment dumps, hidden reasoning, raw audio |
+
+- A field this table does not name, a new extension field included, is
+  content until a reviewed change classifies it.
+- Each content kind (prompt, response, each item kind, message, answer) has
+  its own digest domain, and a digest covers the full content, not the
+  truncated record.
+- The Session title, the first line of the first prompt cut to 80
+  characters, is the one prompt excerpt kept.
+
+#### Executor qualification
+
+An executor's stored content is cut over to the trace only after its reader
+passes four checks: a stable reference for each item, bounded page reads,
+reconstruction that matches the trace's digests, and a list of the item kinds
+it cannot return. Until then its records keep today's durable lane under
+D-128.
+
+| Executor                 | Reader                                                           | Durable native source                                                                  | Status             |
+| ------------------------ | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------ |
+| Codex                    | `codex app-server` thread reads ([D-078](../decisions.md#d-078)) | its own rollout files                                                                  | to qualify, S12t   |
+| Claude Code              | Claude Agent SDK session reads (D-078)                           | its own session files                                                                  | to qualify, S12t   |
+| Pi and Maia agent        | Pi's session reader                                              | none for the managed worker, which keeps its Pi session in memory today; AG3a adds one | after S23 and AG3a |
+| Othertool3, Cursor and ACP | each server's or protocol's reads                                | per harness                                                                            | with S31, S33, S34 |
 
 ### Ephemeral client attachments
 
@@ -846,12 +901,15 @@ them into [one home](../release.md#one-home-maia).
   lose truth when a worktree moves.
 - There is one redacted event ledger per Session. A transcript is a
   rebuildable projection whose rows cite exact source event IDs; it accepts no
-  independent writes.
+  independent writes. Under [D-168](../decisions.md#d-168) the ledger holds
+  the trace, and a transcript view reads its content through the harness's
+  reader.
 
 ## JSONL commit and recovery protocol
 
-Planned; decided, but no roadmap slice schedules it yet. Evidence lives in the
-profile state:
+Planned; decided, but no roadmap slice schedules it yet. Under D-169, receipts, events and traces share its one journal integrity contract, and these
+files export that journal; they are never a separately written audit history.
+Evidence lives in the profile state:
 
 ```text
 evidence/<project-id>/<owner-type>/<owner-id>/
@@ -881,8 +939,9 @@ threshold; evidence is never silently dropped.
 Trace records are `eventType`-discriminated safe DTOs. Classification and
 redaction happen before the aggregate transaction. Secrets, credentials, auth
 headers, environment dumps, hidden reasoning, raw audio and unrestricted tool
-output are never persisted; large policy-allowed content becomes an encrypted
-artifact reference. Retention expires content and artifacts while keeping
+output are never persisted; Session conversation content stays only in
+transit ([D-168](../decisions.md#d-168)), and other large policy-allowed
+content becomes an encrypted artifact reference. Retention expires content and artifacts while keeping
 minimum receipt/event integrity metadata, and deletion writes a tombstone
 receipt. Encryption keys are Node/operator-owned, identified by key ID and
 rotated by rewriting to a new segment, never in place.
@@ -1119,7 +1178,8 @@ instruction.
   covers exact identity, expiry, policy, target revisions and current source
   access.
 - Persist only permitted payloads or minimal references/digests. Submitted
-  text follows Session retention; voice transcripts stay opt-in and raw audio
+  text is held only in transit, then lives in the harness's transcript
+  ([D-168](../decisions.md#d-168)); voice transcripts stay opt-in and raw audio
   is not retained by default. Graphs, journals and evaluation caches must not
   become transcript-retention backdoors, and expired ephemeral speech context
   is not restored from hidden model logs. Retention and deletion apply to

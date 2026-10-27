@@ -71,10 +71,11 @@ the Node stamps identity from the bearer token.
 | `off`      | warning and error diagnostics only                                             |                        |
 | `basic`    | metrics, usage, outcomes and timings; closed values and Maia ids, no free text | on                     |
 | `detailed` | harness OpenTelemetry events, debug spans                                      | off                    |
-| `content`  | redacted prompts and tool details, per Project and time-boxed                  | off                    |
 
-Nightly and development builds collect every level so the people building
-Maia see everything; the data still never leaves the machine. Their first run
+Nightly and development builds collect `basic` and `detailed` so the people
+building Maia see everything Maia measures; the data still never leaves the
+machine. No level keeps conversation content: prompts, responses and tool
+output stay in the harness's own files ([D-168](../decisions.md#d-168)). Their first run
 says so plainly and shows how to lower the level (`maia telemetry level`).
 
 Export is a capability, off by default on every channel, with preview,
@@ -83,7 +84,7 @@ standard tools read, or a push to an endpoint the user names. Another user's
 data reaches you only as an exported, consented aggregate.
 
 **Retention**: diagnostics 7 days and at most 25 MiB; 1-minute metrics 7 days,
-then hourly for 90 days; events 30 days; CI 90 days; content 7 days; the whole
+then hourly for 90 days; events 30 days; CI 90 days; the whole
 store capped at 1 GiB, oldest first, each eviction recorded.
 
 **Reads**: `telemetry.status`, `telemetry.query` over named views (`usage`,

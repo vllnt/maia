@@ -3,7 +3,9 @@
 Status: planned (S73, and S61 as the first Maia extension). The
 [roadmap](../../ROADMAP.md#agent-operations) owns order and entry conditions;
 the open choices are in [D-114](../decisions.md#d-114). "Maia extension" is
-distinct from Pi's own extensions, which stay off on every Maia path (D-067).
+distinct from Pi's own extensions: Pi's built-in codemode, llama.cpp, MCP and
+tool-search extensions never load (D-067), and a Project's own Pi extensions
+load only in `maia agent`, pinned by digest in `.maia/maia.json`.
 
 A Maia extension packages things Maia already has so a Workspace can add them
 in one reviewed step. It contributes bounded capabilities and never becomes
@@ -17,7 +19,7 @@ Every part is optional, and each maps to an existing primitive:
 
 | Part              | Primitive               | How it becomes active                                      |
 | ----------------- | ----------------------- | ---------------------------------------------------------- |
-| Skills            | Skills (S22 format)     | Loaded progressively by Agents granted the extension       |
+| Skills            | [Skills](../skills.md)  | Loaded progressively by Agents granted the extension       |
 | Agent templates   | Agents (S49)            | A person creates an Agent from one; it is then a copy      |
 | Routine templates | Routines (S50)          | A person creates a Routine from one; it is then a copy     |
 | Rules             | Workspace rules (S54)   | Proposed in the install preview; added only if confirmed   |
@@ -49,7 +51,11 @@ SHA-256 digest of the canonical archive. The manifest declares:
   the grants its service needs.
 
 Contents are inert data. Tool servers and services are digest-pinned
-executables or images that run only inside S47 sandboxes.
+executables or images that run only inside S47 sandboxes. Each part carries
+the same identity and digest fields as feature contributions and the admitted
+Project snapshot (`ResourceProvenanceV1` in the
+[Agent architecture](../maia-agent/architecture.md#progressive-skill-loading)),
+so admission has one vocabulary and no second package format.
 
 ## The seven contracts
 
