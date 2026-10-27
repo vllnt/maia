@@ -25,6 +25,7 @@ void test("documentation changes run the format and policy checks", () => {
       "format (2 changed file(s))",
       "lint policy",
       "documentation policy",
+      "registry parity",
       "growth budget",
     ],
   );
@@ -42,7 +43,7 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
     reason: "cli",
   });
   const packages = steps.at(-2);
-  assert.deepEqual(steps.map(({ name }) => name).slice(3), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(4), [
     "tooling tests",
     "packages: lint, typecheck, build, test",
     "growth budget",
@@ -57,7 +58,7 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
 void test("root changes run every check without package filters", () => {
   const steps = plan({ kind: "all", reason: "turbo.json" });
   assert.deepEqual(steps[0]?.arguments, ["format:check"]);
-  assert.deepEqual(steps.map(({ name }) => name).slice(3), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(4), [
     "tooling lint",
     "tooling typecheck",
     "tooling tests",

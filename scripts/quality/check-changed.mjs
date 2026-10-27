@@ -142,6 +142,11 @@ const policySteps = (root, changedPaths, scope) => [
     command: process.execPath,
     name: "documentation policy",
   },
+  {
+    arguments: [join(root, "scripts/quality/registry-parity.mjs")],
+    command: process.execPath,
+    name: "registry parity",
+  },
 ];
 
 /** Last, so a budget overrun never hides a failing check. @param {string} root @param {string} base @returns {GateStep} */

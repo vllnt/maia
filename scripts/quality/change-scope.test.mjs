@@ -64,6 +64,40 @@ void test("documentation outside packages selects no package", () => {
   assert.equal(classify([]).kind, "none");
 });
 
+void test("Markdown that no task reads or ships selects no package", () => {
+  const documentation = [
+    "apps/README.md",
+    "third-party/README.md",
+    ".agents/rules/model-routing.md",
+    "packages/protocol/AGENTS.md",
+    "packages/protocol/src/session-guard/README.md",
+    "apps/client/src/platform/desktop/README.md",
+  ];
+  assert.deepEqual(classify(documentation), {
+    kind: "none",
+    reason: "6 changed path(s) touch no package",
+  });
+});
+
+void test("Markdown that code reads or ships still selects its readers", () => {
+  [
+    "apps/cli/README.md",
+    "apps/site/app/example/page.md",
+    ".agents/skills/example/SKILL.md",
+    "plugins/maia/references/usage.md",
+    "scripts/fixtures/maia-core-skills/negative/claims-planned-as-implemented.md",
+  ].forEach((path) => {
+    assert.notEqual(classify([path]).kind, "none", path);
+  });
+  const guidance = classify([
+    "apps/cli/guidance/maia-orchestration/references/usage.md",
+  ]);
+  assert.deepEqual(guidance.kind === "packages" ? guidance.names : [], [
+    "@maiaos/cli",
+    "@maiaos/protocol",
+  ]);
+});
+
 void test("root configuration, tooling and workflows select every package", () => {
   [
     "pnpm-lock.yaml",
@@ -71,8 +105,6 @@ void test("root configuration, tooling and workflows select every package", () =
     "eslint.config.mjs",
     "scripts/lib/process.mjs",
     ".github/workflows/ci.yml",
-    "third-party/README.md",
-    "apps/README.md",
   ].forEach((path) => {
     const scope = classify(["apps/cli/src/index.ts", path]);
     assert.equal(scope.kind, "all", path);
@@ -238,6 +270,10 @@ void test("a path plan runs on a matching path or unknown changes", () => {
         "none of 2 changed path(s) match services/node/native/**, .github/workflows/ci.yml",
       run: false,
     },
+  );
+  assert.equal(
+    planForPaths({ paths: ["services/node/native/README.md"] }, globs).run,
+    false,
   );
   assert.equal(planForPaths({ error: "no base" }, globs).run, true);
 });

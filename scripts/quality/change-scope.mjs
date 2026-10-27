@@ -80,9 +80,17 @@ const usage = `Usage:
 const isRecord = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Paths that feed no package task; the static checks still cover them. @param {string} path */
+/** Markdown that code reads: Skill bundles, test fixtures and site pages. */
+const markdownInputPattern =
+  /(?:^|\/)SKILL\.md$|^(?:apps\/cli\/guidance|apps\/site|plugins|scripts\/fixtures)\//u;
+
+/**
+ * Paths that feed no package task; the documentation and lint policies still
+ * check them at every scope. @param {string} path
+ */
 export const isDocumentationPath = (path) =>
-  path.startsWith("docs/") || (!path.includes("/") && path.endsWith(".md"));
+  path.startsWith("docs/") ||
+  (path.endsWith(".md") && !markdownInputPattern.test(path));
 
 /**
  * Whether a repository path matches a `$TURBO_ROOT$` input glob. A trailing
@@ -138,10 +146,11 @@ export const readRootInputs = (configuration) => {
  */
 const attributePath = (path, { packages, rootInputs }) => {
   const owner = owningPackage(path, packages);
+  /** A package's root README.md ships in its tarball. */
+  const shipped = owner !== undefined && path === `${owner.path}/README.md`;
+  if (isDocumentationPath(path) && !shipped) return { names: [] };
   if (owner === undefined) {
-    return isDocumentationPath(path)
-      ? { names: [] }
-      : { global: `${path} is outside every workspace package` };
+    return { global: `${path} is outside every workspace package` };
   }
   const inputs = rootInputs.filter(({ glob }) => matchesRootInput(path, glob));
   if (inputs.some(({ packageName }) => packageName === undefined)) {
@@ -530,8 +539,10 @@ export const planForPaths = (changes, globs) => {
   if ("error" in changes) {
     return { reason: `${changes.error}; running`, run: true };
   }
-  const matching = changes.paths.filter((path) =>
-    globs.some((glob) => matchesRootInput(path, glob)),
+  const matching = changes.paths.filter(
+    (path) =>
+      !isDocumentationPath(path) &&
+      globs.some((glob) => matchesRootInput(path, glob)),
   );
   const count = String(changes.paths.length);
   return matching.length === 0

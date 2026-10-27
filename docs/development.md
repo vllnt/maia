@@ -471,11 +471,16 @@ cannot affect it. The change is the diff from a base:
   passes. Without such a commit in the last 100, or if it is not an ancestor,
   everything runs.
 
-A path inside a package selects that package, its dependents, and any package
-whose task declares the path as a `$TURBO_ROOT$` input in `turbo.json`. Any
-other path except `docs/` and root Markdown selects every package. A
-documentation-only change runs the quality job alone; format and the lint and
-documentation policies always run. Jobs restore the pnpm store and the
+Everything under `docs/` selects no package, and neither does other Markdown,
+except the Markdown that code reads or ships: Skill files (`SKILL.md`), the
+CLI guidance, the site, plugins, test fixtures and each package's root
+`README.md`, which its tarball carries. Any other path inside a package
+selects that package, its dependents, and any package whose task declares the
+path as a `$TURBO_ROOT$` input in `turbo.json`; any other path outside the
+packages selects every package. A documentation-only change runs only the
+scope, quality and growth jobs in CI, and only format, the lint and
+documentation policies, registry parity and the growth budget before a push;
+those checks run for every change. Jobs restore the pnpm store and the
 newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. The E2E job installs the Playwright browsers while the client
 builds. The scope and growth jobs run on GitHub-hosted runners, which start in
