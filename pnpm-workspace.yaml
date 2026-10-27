@@ -34,6 +34,10 @@ overrides:
   # xcode 3.0.1 (Expo config plugins) asks for uuid ^7.0.3, fixed in 11.1.1
   # (GHSA-w5hq-g745-h8pq); xcode only calls uuid.v4().
   "xcode>uuid": 11.1.1
+  # Pi pins undici 8.10.2 exactly (still in Pi 1.4.0); 8.12.2, the same major,
+  # fixes GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685 and GHSA-f72v-6w45-q472.
+  # Remove once Pi pins 8.12.2 or later.
+  "undici@>=8.0.0 <8.12.2": 8.12.2
 
 peerDependencyRules:
   # @vllnt/ui brings @hookform/resolvers, whose optional Effect peer is v3;
