@@ -11,7 +11,7 @@ import { runWithCliServices } from "../testing/cli.js";
 
 import { makeRoutineCliClient } from "./client.js";
 
-void test("routine client validates all eight inputs before discovery", () =>
+void test("routine client validates all ten inputs before discovery", () =>
   runWithCliServices(
     Effect.gen(function* () {
       const discoveries: string[] = [];
@@ -53,6 +53,8 @@ void test("routine client validates all eight inputs before discovery", () =>
         () => client.resumeRoutine(transition),
         () => client.previewRoutineDisable(transition),
         () => client.confirmRoutineDisable({ ...transition, ...confirmation }),
+        () => client.previewRoutineRun(transition),
+        () => client.confirmRoutineRun({ ...transition, ...confirmation }),
       ];
       yield* Effect.forEach(operations, (operation) =>
         Effect.gen(function* () {

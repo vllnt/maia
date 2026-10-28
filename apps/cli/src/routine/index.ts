@@ -5,5 +5,6 @@ export {
   runRoutineList,
   runRoutinePause,
   runRoutineResume,
+  runRoutineRun,
   runRoutineShow,
 } from "./commands.js";

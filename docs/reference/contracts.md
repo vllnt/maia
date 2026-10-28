@@ -674,9 +674,9 @@ queues. Two operations join the `session` feature (schemas in
 
 ### Scheduled Session operations
 
-**Source candidate** (S30). Eight release-disabled operations
+**Source candidate** (S30). Ten release-disabled operations
 (`releaseQualified: false`) in the `routine` feature
-(`packages/protocol/src/routine`); the Node store is migration 64. Decision:
+(`packages/protocol/src/routine`); the Node store is migration 65. Decision:
 [D-142](../decisions.md#d-142).
 
 | Operation                 | Risk          | Confirmation              | Receipt  | SDK method              | Exposure         |
@@ -689,6 +689,8 @@ queues. Two operations join the `session` feature (schemas in
 | `routine.resume`          | reversible    | none                      | required | `resumeRoutine`         | CLI              |
 | `routine.disable.preview` | reversible    | none                      | none     | `previewRoutineDisable` | CLI              |
 | `routine.disable.confirm` | consequential | `trusted-client-required` | required | `confirmRoutineDisable` | CLI              |
+| `routine.run.preview`     | reversible    | none                      | none     | `previewRoutineRun`     | CLI              |
+| `routine.run.confirm`     | consequential | `trusted-client-required` | required | `confirmRoutineRun`     | CLI              |
 
 - A routine is `routine_` plus 32 hex characters, derived from the actor and the
   create `commandId`, so a retried create names the same routine. States are
@@ -723,7 +725,8 @@ queues. Two operations join the `session` feature (schemas in
 - Each due slot records one `routine_fires` row, the evidence of what happened:
   `launching`, then `started` with the Session and first turn, or `failed` with
   reason `connection_disabled`, `held`, `launch_failed`, `outcome_unknown`,
-  `saturated` or `workspace_unavailable`, or `skipped` with reason `overlap`.
+  `routine_not_active`, `saturated` or `workspace_unavailable`, or `skipped`
+  with reason `overlap`.
   `routine.show` returns the newest 20, and each started fire carries the first
   turn's current state and, when that turn failed, `failureReason` and the
   runtime's `failure` (code and message) as `turn.show` carries them. The claim
@@ -740,6 +743,29 @@ queues. Two operations join the `session` feature (schemas in
   Each scheduler tick stops the live Session of a settled fire
   whose turns are all its own and finished, through `session.stop` at the
   revision the eligibility query read.
+- A manual run (FV8) fires an `active` routine once now. It starts a Session,
+  so it previews first, as `disable` does: `routine.run.preview` binds the
+  actor, command ID, routine ID and `expectedRevision` and returns the
+  routine's name, `inputDigest`, a one-time `proof` and a 2-minute expiry.
+  `routine.run.confirm` spends that proof in one transaction that requires the
+  same revision, judges the run as the next cron fire would be judged, records
+  a `launching` fire with `triggerKind: "manual"` and `scheduledAt` at the
+  record time, and its receipt (target type `routine_fire`; the fire ID
+  derives from the actor and `commandId`). The scheduler's next tick claims it and launches it through the
+  cron path, so there is no second scheduler. The claim judges it again, as it
+  judges a cron slot: a routine paused or disabled since the run fails it
+  with `routine_not_active`, a hold with `held`, a disabled Connection with
+  `connection_disabled`. A due cron slot is judged first in that claim, so a
+  slot that meets an unsettled manual fire is `skipped` with `overlap`, and a
+  run never moves `nextFireAt`. Only cron fires keep one
+  row per slot. A replay with the same `commandId` and proof returns the same
+  fire; other values, or a stale, expired or spent proof or another revision,
+  fail with `storage_conflict`. The preview and the confirmation refuse and
+  record nothing with `routine_busy` (retryable) while the previous fire's
+  first turn is unsettled, `routine_not_active`, `held`,
+  `connection_disabled` or `resource_not_found`; a refused confirmation keeps
+  its proof until it expires. An unclaimed manual fire survives a restart for
+  the next tick to judge. Neither operation is a coordinator tool.
 - The scheduler acts as the Node's automation (an actor kind with no
   credential, one ID per purpose). Its receipts name
   `actor_node-automation_routine-scheduler_<routineId>`, never

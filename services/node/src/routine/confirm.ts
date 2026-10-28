@@ -4,6 +4,8 @@ import {
   type RoutineCreatePreviewResult,
   type RoutineDisablePreviewResult,
   routineDisablePreviewResultSchema,
+  type RoutineRunPreviewResult,
+  routineRunPreviewResultSchema,
   routineSchema,
 } from "@maiaos/protocol";
 
@@ -15,6 +17,7 @@ import {
 } from "../storage/journal/index.js";
 
 import type { RoutineRequest } from "./contract.js";
+import { requireRunnable } from "./fires.js";
 import {
   consumePreview,
   createBinding,
@@ -46,6 +49,19 @@ export type DisablePreviewRequest = Extract<
   RoutineRequest,
   { method: "routine.disable.preview" }
 >;
+export type RunConfirmRequest = Extract<
+  RoutineRequest,
+  { method: "routine.run.confirm" }
+>;
+/** The previewed changes: a disable and a run. */
+type PreviewRequest = Extract<
+  RoutineRequest,
+  { method: "routine.disable.preview" | "routine.run.preview" }
+>;
+type ConfirmRequest = Extract<
+  RoutineRequest,
+  { method: "routine.disable.confirm" | "routine.run.confirm" }
+>;
 
 /** Exact replay survives proof consumption and expiry, so it binds the request alone. */
 export const createIdentity = (
@@ -69,10 +85,10 @@ export const createIdentity = (
   ),
 });
 
-/** A disable confirmation also binds its digest and proof, so a replay with other ones conflicts. */
+/** A disable or run confirmation also binds its digest and proof, so a replay with other ones conflicts. */
 export const transitionIdentity = (
   actorId: string,
-  request: TransitionRequest,
+  request: RunConfirmRequest | TransitionRequest,
 ) => {
   const { method, parameters } = request;
   return {
@@ -280,55 +296,81 @@ const transitionCommand = (
   targetType: ROUTINE_AGGREGATE_TYPE,
 });
 
-/** The exact intent a disable confirmation must repeat. */
-const disableBinding = (
+/** The exact intent a disable or run confirmation must repeat. */
+const confirmBinding = (
   actorId: string,
-  parameters: DisablePreviewRequest["parameters"],
+  parameters: PreviewRequest["parameters"],
+  method: ConfirmRequest["method"],
 ) => ({
   actorId,
   commandId: parameters.commandId,
   expectedRevision: parameters.expectedRevision,
-  method: "routine.disable.confirm",
+  method,
   routineId: parameters.routineId,
 });
 
-/** Disable ends the schedule for good, so a person previews it first; the preview names the routine. */
-export const previewDisable = (
+/** A preview checks what its confirmation will check, and names that confirmation. */
+const admitPreview = (
   context: RoutineStoreContext,
-  request: DisablePreviewRequest,
-): RoutineDisablePreviewResult =>
-  inImmediateTransaction(context.database, () => {
-    const { parameters } = request;
-    const current = readRoutine(context.database, parameters.routineId);
+  current: Routine,
+  { method, parameters }: PreviewRequest,
+) => {
+  if (method === "routine.disable.preview") {
     requireTransitionable(context, current, {
       method: "routine.disable.confirm",
       parameters,
     });
-    const value = routineDisablePreviewResultSchema.parse({
+    return {
+      confirmation: "routine.disable.confirm",
+      schema: routineDisablePreviewResultSchema,
+    } as const;
+  }
+  requireRunnable(context.database, current, parameters.expectedRevision);
+  return {
+    confirmation: "routine.run.confirm",
+    schema: routineRunPreviewResultSchema,
+  } as const;
+};
+
+/**
+ * Disable ends the schedule for good and a run starts a Session, so a person
+ * previews either first; the preview names the routine.
+ */
+export const previewConfirmed = (
+  context: RoutineStoreContext,
+  request: PreviewRequest,
+): RoutineDisablePreviewResult | RoutineRunPreviewResult =>
+  inImmediateTransaction(context.database, () => {
+    const { method, parameters } = request;
+    const current = readRoutine(context.database, parameters.routineId);
+    const { confirmation, schema } = admitPreview(context, current, request);
+    const value = schema.parse({
       ...parameters,
-      ...issuance(context, disableBinding(context.actorId, parameters)),
-      method: "routine.disable.preview",
+      ...issuance(
+        context,
+        confirmBinding(context.actorId, parameters, confirmation),
+      ),
+      method,
       name: current.name,
     });
     retainPreview(context.database, value);
     return value;
   });
 
-/** A disable confirmation spends the one-time proof of its own preview. */
-const spendDisableProof = (
+/** A disable or run confirmation spends the one-time proof of its own preview. */
+export const spendConfirmationProof = (
   context: RoutineStoreContext,
-  parameters: Extract<
-    TransitionRequest,
-    { method: "routine.disable.confirm" }
-  >["parameters"],
+  { method, parameters }: ConfirmRequest,
 ): void => {
   const preview = readPreview(
     context.database,
     parameters.proof,
-    "routine.disable.preview",
+    method === "routine.run.confirm"
+      ? "routine.run.preview"
+      : "routine.disable.preview",
   );
   requireFreshProof({
-    binding: disableBinding(context.actorId, parameters),
+    binding: confirmBinding(context.actorId, parameters, method),
     context,
     preview,
     request: parameters,
@@ -343,7 +385,7 @@ export const commitTransition = (
 ): PersistedCommandResult =>
   inImmediateTransaction(context.database, () => {
     if (request.method === "routine.disable.confirm")
-      spendDisableProof(context, request.parameters);
+      spendConfirmationProof(context, request);
     const routine = transitioned(
       context,
       readRoutine(context.database, request.parameters.routineId),

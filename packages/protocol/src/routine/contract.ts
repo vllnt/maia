@@ -16,6 +16,9 @@ import {
   routineListResultEffectSchema,
   routinePauseResultEffectSchema,
   routineResumeResultEffectSchema,
+  routineRunConfirmParametersEffectSchema,
+  routineRunConfirmResultEffectSchema,
+  routineRunPreviewResultEffectSchema,
   routineScheduleEffectSchema,
   routineShowParametersEffectSchema,
   routineShowResultEffectSchema,
@@ -127,6 +130,26 @@ export const routineDisableConfirmResultSchema = makeEffectRuntimeSchema(
 );
 export type RoutineDisableConfirmResult = InferRuntimeSchema<
   typeof routineDisableConfirmResultSchema
+>;
+
+/** A run preview takes the transition input; its confirmation adds the proof. */
+export const routineRunPreviewResultSchema = makeEffectRuntimeSchema(
+  routineRunPreviewResultEffectSchema,
+);
+export type RoutineRunPreviewResult = InferRuntimeSchema<
+  typeof routineRunPreviewResultSchema
+>;
+export const routineRunConfirmParametersSchema = makeEffectRuntimeSchema(
+  routineRunConfirmParametersEffectSchema,
+);
+export type RoutineRunConfirmParameters = InferRuntimeSchema<
+  typeof routineRunConfirmParametersSchema
+>;
+export const routineRunConfirmResultSchema = makeEffectRuntimeSchema(
+  routineRunConfirmResultEffectSchema,
+);
+export type RoutineRunConfirmResult = InferRuntimeSchema<
+  typeof routineRunConfirmResultSchema
 >;
 
 export {

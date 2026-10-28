@@ -8,6 +8,8 @@ import type {
   RoutineListResult,
   RoutinePauseResult,
   RoutineResumeResult,
+  RoutineRunConfirmResult,
+  RoutineRunPreviewResult,
   RoutineShowResult,
 } from "@maiaos/sdk";
 
@@ -21,6 +23,8 @@ export type RoutineResult =
   | RoutineListResult
   | RoutinePauseResult
   | RoutineResumeResult
+  | RoutineRunConfirmResult
+  | RoutineRunPreviewResult
   | RoutineShowResult;
 
 /** JSON output is the lossless SDK result; text keeps one line per routine or fire. */
@@ -56,6 +60,7 @@ const causeText = ({ failure, failureReason }: RoutineFire): string => {
 const fireRow = (fire: RoutineFire): string =>
   [
     fire.scheduledAt,
+    fire.triggerKind,
     fire.outcome,
     fire.reason ?? "-",
     fire.sessionId ?? "-",
@@ -75,6 +80,7 @@ const formatShow = ({ fires, routine }: RoutineShowResult): string =>
       empty: "No fires yet.",
       headers: [
         "SCHEDULED",
+        "TRIGGER",
         "OUTCOME",
         "REASON",
         "SESSION",
@@ -90,8 +96,9 @@ const formatPreview = (result: RoutineCreatePreviewResult): string =>
     .map((fire) => `next\t${fire}\n`)
     .join("")}`;
 
-const formatDisablePreview = (result: RoutineDisablePreviewResult): string =>
-  `${result.routineId}\t${result.expiresAt}\t${cell(result.name)}\n`;
+const formatChangePreview = (
+  result: RoutineDisablePreviewResult | RoutineRunPreviewResult,
+): string => `${result.routineId}\t${result.expiresAt}\t${cell(result.name)}\n`;
 
 type Changed =
   | RoutineCreateConfirmResult
@@ -102,6 +109,14 @@ type Changed =
 /** The last column is the next fire: `-` while the routine does not fire. */
 const formatChanged = ({ delivery, receipt, routine }: Changed): string =>
   `${routine.id}\t${routine.state}\t${routine.revision}\t${receipt.receiptId}\t${delivery}\t${routine.nextFireAt ?? "-"}\n`;
+
+/** The fire waits for the Node's next tick; `routine show` follows it. */
+const formatRun = ({
+  delivery,
+  fire,
+  receipt,
+}: RoutineRunConfirmResult): string =>
+  `${fire.id}\t${fire.outcome}\t${fire.routineId}\t${receipt.receiptId}\t${delivery}\n`;
 
 /** Human text never carries the preview proof; `--json` does, for confirmation. */
 export const formatRoutineResult = ({ result }: CliRoutineResult): string => {
@@ -119,11 +134,14 @@ export const formatRoutineResult = ({ result }: CliRoutineResult): string => {
     case "routine.create.preview":
       return formatPreview(result);
     case "routine.disable.preview":
-      return formatDisablePreview(result);
+    case "routine.run.preview":
+      return formatChangePreview(result);
     case "routine.create.confirm":
     case "routine.pause":
     case "routine.resume":
     case "routine.disable.confirm":
       return formatChanged(result);
+    case "routine.run.confirm":
+      return formatRun(result);
   }
 };

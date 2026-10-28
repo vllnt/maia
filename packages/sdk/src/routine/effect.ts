@@ -9,13 +9,16 @@ import {
   type RoutineDisableConfirmParameters,
   routineDisableConfirmResultSchema,
   type RoutineDisablePreviewParameters,
-  type RoutineDisablePreviewResult,
   routineDisablePreviewResultSchema,
   type RoutineListParameters,
   type RoutineListResult,
   routineListResultSchema,
   routinePauseResultSchema,
   routineResumeResultSchema,
+  type RoutineRunConfirmParameters,
+  type RoutineRunConfirmResult,
+  routineRunConfirmResultSchema,
+  routineRunPreviewResultSchema,
   type RoutineShowParameters,
   type RoutineShowResult,
   routineShowResultSchema,
@@ -108,16 +111,34 @@ const parseShow = (
   return result;
 };
 
-/** A disable preview names the routine, revision and command it answers. */
-const parseDisablePreview = (
+/** A disable or run preview names the routine, revision and command it answers. */
+const parseTransitionPreview =
+  <TResult extends RoutineTransitionParameters>(schema: {
+    readonly parse: (value: unknown) => TResult;
+  }) =>
+  (value: unknown, parameters: RoutineTransitionParameters): TResult => {
+    const result = schema.parse(value);
+    requireMatch(
+      result.commandId === parameters.commandId &&
+        result.expectedRevision === parameters.expectedRevision &&
+        result.routineId === parameters.routineId,
+    );
+    return result;
+  };
+const parseDisablePreview = parseTransitionPreview(
+  routineDisablePreviewResultSchema,
+);
+const parseRunPreview = parseTransitionPreview(routineRunPreviewResultSchema);
+
+/** A confirmed run names the routine and command it answers. */
+const parseRun = (
   value: unknown,
-  parameters: RoutineDisablePreviewParameters,
-): RoutineDisablePreviewResult => {
-  const result = routineDisablePreviewResultSchema.parse(value);
+  parameters: RoutineRunConfirmParameters,
+): RoutineRunConfirmResult => {
+  const result = routineRunConfirmResultSchema.parse(value);
   requireMatch(
-    result.commandId === parameters.commandId &&
-      result.expectedRevision === parameters.expectedRevision &&
-      result.routineId === parameters.routineId,
+    result.fire.routineId === parameters.routineId &&
+      result.receipt.commandId === parameters.commandId,
   );
   return result;
 };
@@ -210,6 +231,16 @@ const payloadOf = {
   resume: (
     parameters: RoutineTransitionParameters,
   ): LocalNodeRequestPayload => ({ method: "routine.resume", parameters }),
+  run: (parameters: RoutineRunConfirmParameters): LocalNodeRequestPayload => ({
+    method: "routine.run.confirm",
+    parameters,
+  }),
+  runPreview: (
+    parameters: RoutineTransitionParameters,
+  ): LocalNodeRequestPayload => ({
+    method: "routine.run.preview",
+    parameters,
+  }),
   show: (parameters: RoutineShowParameters): LocalNodeRequestPayload => ({
     method: "routine.show",
     parameters,
@@ -220,12 +251,13 @@ const parseDisable = parseChange(routineDisableConfirmResultSchema);
 const parsePause = parseChange(routinePauseResultSchema);
 const parseResume = parseChange(routineResumeResultSchema);
 
-/** Scheduled Session operations: a person confirms changes and coordinators read. */
+/** Scheduled Session operations: a person confirms changes; coordinators read. */
 export const makeRoutineOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): EffectClient<RoutineClient, MaiaClientError | TError> => ({
   confirmRoutineCreate: change(request, payloadOf.create, parseConfirmation),
   confirmRoutineDisable: change(request, payloadOf.disable, parseDisable),
+  confirmRoutineRun: change(request, payloadOf.run, parseRun),
   listRoutines: query(request, payloadOf.list, parseList),
   pauseRoutine: change(request, payloadOf.pause, parsePause),
   previewRoutineCreate: query(request, payloadOf.createPreview, parsePreview),
@@ -234,6 +266,7 @@ export const makeRoutineOperations = <TError>(
     payloadOf.disablePreview,
     parseDisablePreview,
   ),
+  previewRoutineRun: query(request, payloadOf.runPreview, parseRunPreview),
   resumeRoutine: change(request, payloadOf.resume, parseResume),
   showRoutine: query(request, payloadOf.show, parseShow),
 });

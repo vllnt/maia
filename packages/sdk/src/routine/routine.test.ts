@@ -239,6 +239,77 @@ void test("routine SDK rejects a read bound to another request and reports an un
   );
 });
 
+void test("routine SDK previews and confirms a run, binding each answer to its request", async () => {
+  const fireId = `fire_${"e".repeat(32)}`;
+  const runPreview = { ...disablePreview, method: "routine.run.preview" };
+  const ran = {
+    delivery: "new",
+    fire: {
+      id: fireId,
+      outcome: "launching",
+      recordedAt: at,
+      routineId,
+      scheduledAt: at,
+      triggerKind: "manual",
+    },
+    method: "routine.run.confirm",
+    receipt: {
+      ...receipt("routine.run.confirm", transition.commandId),
+      aggregateRevision: "1",
+      target: { id: fireId, type: "routine_fire" },
+    },
+  } as const;
+  const seen: unknown[] = [];
+  const capture = (payload: unknown) => {
+    seen.push(payload);
+  };
+  assert.deepEqual(
+    await clientFor(runPreview, capture).previewRoutineRun(transition, options),
+    runPreview,
+  );
+  assert.deepEqual(
+    await clientFor(ran, capture).confirmRoutineRun(
+      disableConfirmInput,
+      options,
+    ),
+    ran,
+  );
+  assert.deepEqual(seen, [
+    { method: "routine.run.preview", parameters: transition },
+    { method: "routine.run.confirm", parameters: disableConfirmInput },
+  ]);
+  await assert.rejects(
+    clientFor(disablePreview).previewRoutineRun(transition, options),
+  );
+  await assert.rejects(
+    clientFor({ ...runPreview, expectedRevision: "2" }).previewRoutineRun(
+      transition,
+      options,
+    ),
+    code("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor({
+      ...ran,
+      fire: { ...ran.fire, routineId: `routine_${"c".repeat(32)}` },
+    }).confirmRoutineRun(disableConfirmInput, options),
+    code("outcome_unknown"),
+  );
+  await assert.rejects(
+    clientFor({
+      ...ran,
+      receipt: { ...ran.receipt, commandId: "command_other" },
+    }).confirmRoutineRun(disableConfirmInput, options),
+    code("outcome_unknown"),
+  );
+  await assert.rejects(
+    clientFor(ran).confirmRoutineRun(
+      { ...disableConfirmInput, routineId: "routine_x" },
+      options,
+    ),
+  );
+});
+
 void test("routine SDK validates input before transport", async () => {
   let calls = 0;
   const client = clientFor(preview, () => {

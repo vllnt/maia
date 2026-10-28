@@ -89,6 +89,8 @@ const inventoryRows = [
   [1, "routine.resume", "resumeRoutine"],
   [1, "routine.disable.preview", "previewRoutineDisable"],
   [1, "routine.disable.confirm", "confirmRoutineDisable"],
+  [1, "routine.run.preview", "previewRoutineRun"],
+  [1, "routine.run.confirm", "confirmRoutineRun"],
   [1, "interaction.create", "createInteraction"],
   [1, "interaction.list", "listInteractions"],
   [1, "interaction.show", "showInteraction"],

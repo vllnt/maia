@@ -389,10 +389,28 @@ it.effect(
         yield* Effect.forEach(denied, (method) =>
           postFor(origin, [bearer, coordinator], { method, parameters: {} }),
         ),
-      ).toEqual([
-        { code: "role_denied", status: 403 },
-        { code: "role_denied", status: 403 },
-      ]);
+      ).toEqual(denied.map(() => ({ code: "role_denied", status: 403 })));
+      const transition = {
+        commandId: "command_run",
+        expectedRevision: "1",
+        routineId: `routine_${"a".repeat(32)}`,
+      };
+      const runRoutine = [
+        { method: "routine.run.preview", parameters: transition },
+        {
+          method: "routine.run.confirm",
+          parameters: {
+            ...transition,
+            inputDigest: `sha256:${"a".repeat(64)}`,
+            proof: "p".repeat(43),
+          },
+        },
+      ];
+      expect(
+        yield* Effect.forEach(runRoutine, (request) =>
+          postFor(origin, [bearer, coordinator], request),
+        ),
+      ).toEqual(runRoutine.map(() => ({ code: "role_denied", status: 403 })));
       expect(reached).toEqual(["connection.show"]);
     }).pipe(Effect.scoped),
 );

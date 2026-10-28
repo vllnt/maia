@@ -62,6 +62,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "routine.disable.confirm",
   "routine.pause",
   "routine.resume",
+  "routine.run.confirm",
   "run.create",
   "run.dispatch.settle-terminal",
   "run.inbox.ack",

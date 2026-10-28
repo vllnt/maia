@@ -54,7 +54,7 @@ void test("routine list text says so when there is none", () => {
   );
 });
 
-void test("routine show text lists each fire with its outcome, reason and Session", () => {
+void test("routine show text lists each fire with its trigger, outcome, reason and Session", () => {
   const result: RoutineShowResult = {
     fires: [
       {
@@ -64,6 +64,7 @@ void test("routine show text lists each fire with its outcome, reason and Sessio
         recordedAt: at,
         routineId,
         scheduledAt: "2026-10-01T00:15:00.000Z",
+        triggerKind: "manual",
       },
       {
         id: `fire_${"d".repeat(32)}`,
@@ -73,6 +74,7 @@ void test("routine show text lists each fire with its outcome, reason and Sessio
         routineId,
         scheduledAt: "2026-10-01T00:00:00.000Z",
         sessionId: "session_01",
+        triggerKind: "cron",
         turnId: "turn_01",
         turnState: "completed",
       },
@@ -88,6 +90,7 @@ void test("routine show text lists each fire with its outcome, reason and Sessio
         routineId,
         scheduledAt: "2026-09-30T23:45:00.000Z",
         sessionId: "session_02",
+        triggerKind: "cron",
         turnId: "turn_02",
         turnState: "failed",
       },
@@ -98,14 +101,17 @@ void test("routine show text lists each fire with its outcome, reason and Sessio
   const text = formatRoutineResult({ command: result.method, result });
   assert.match(text, /^\S+\tactive\trevision=1\tTriage�queue\n/u);
   assert.match(text, /\nschedule\t\*\/15 \* \* \* \* UTC\n/u);
-  assert.match(text, /2026-10-01T00:15:00.000Z +failed +held +- +- +0 +-\n/u);
   assert.match(
     text,
-    /2026-10-01T00:00:00.000Z +started +- +session_01 +completed +2 +-\n/u,
+    /2026-10-01T00:15:00.000Z +manual +failed +held +- +- +0 +-\n/u,
   );
   assert.match(
     text,
-    /2026-09-30T23:45:00.000Z +started +- +session_02 +failed +0 +runtime_failed \(provider_unavailable\): The vendor�refused\.\n/u,
+    /2026-10-01T00:00:00.000Z +cron +started +- +session_01 +completed +2 +-\n/u,
+  );
+  assert.match(
+    text,
+    /2026-09-30T23:45:00.000Z +cron +started +- +session_02 +failed +0 +runtime_failed \(provider_unavailable\): The vendor�refused\.\n/u,
   );
 });
 
@@ -158,7 +164,7 @@ void test("routine show text says so when nothing fired", () => {
   );
 });
 
-void test("routine disable preview text names the routine and its expiry, and blanks control bytes in the name", () => {
+void test("routine disable and run preview text names the routine and its expiry, and blanks control bytes in the name", () => {
   const result: RoutineDisablePreviewResult = {
     actorId: "actor_local_user",
     commandId: "command_disable",
@@ -174,4 +180,6 @@ void test("routine disable preview text names the routine and its expiry, and bl
   const text = formatRoutineResult({ command: result.method, result });
   assert.equal(text, `${routineId}\t2026-10-01T00:00:30.000Z\tTriage�queue\n`);
   assert.equal(text.includes(result.proof), false);
+  const run = { ...result, method: "routine.run.preview" } as const;
+  assert.equal(formatRoutineResult({ command: run.method, result: run }), text);
 });

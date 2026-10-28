@@ -24,6 +24,9 @@ import {
   routineListResultSchema,
   routinePauseResultSchema,
   routineResumeResultSchema,
+  routineRunConfirmParametersSchema,
+  routineRunConfirmResultSchema,
+  routineRunPreviewResultSchema,
   routineSchema,
   routineShowResultSchema,
   routineTransitionParametersSchema,
@@ -80,8 +83,26 @@ const started = {
   routineId,
   scheduledAt: at,
   sessionId: "session_01",
+  triggerKind: "cron",
   turnId: "turn_01",
   turnState: "running",
+} as const;
+const fireId = `fire_${"e".repeat(32)}`;
+const ran = {
+  delivery: "new",
+  fire: {
+    id: fireId,
+    outcome: "launching",
+    recordedAt: at,
+    routineId,
+    scheduledAt: at,
+    triggerKind: "manual",
+  },
+  method: "routine.run.confirm",
+  receipt: {
+    ...receipt("routine.run.confirm"),
+    target: { id: fireId, type: "routine_fire" },
+  },
 } as const;
 const preview = {
   ...create,
@@ -295,8 +316,10 @@ describe("routine shapes", () => {
         { ...bare, outcome: "failed", reason: "overlap" },
         { ...bare, outcome: "launching", turnId: "turn_01" },
         { ...started, missed: 0 },
+        { ...started, triggerKind: "scheduled" },
+        { ...started, missed: 1, triggerKind: "manual" },
       ]),
-    ).toEqual(Array.from({ length: 8 }, () => false));
+    ).toEqual(Array.from({ length: 10 }, () => false));
   });
 
   it("carries why the first turn failed, as `turn show` does", () => {
@@ -387,6 +410,42 @@ describe("routine results and receipts", () => {
     ).toBe(false);
   });
 
+  it("previews a manual run and binds its confirmation to the launching fire and receipt", () => {
+    const runPreview = { ...disablePreview, method: "routine.run.preview" };
+    expect(routineRunPreviewResultSchema.safeParse(runPreview).success).toBe(
+      true,
+    );
+    expect(
+      accepts(routineRunPreviewResultSchema, [
+        disablePreview,
+        { ...runPreview, expiresAt: at },
+        { ...runPreview, name: undefined },
+      ]),
+    ).toEqual([false, false, false]);
+    expect(
+      accepts(routineRunConfirmParametersSchema, [
+        { commandId: "command_03", expectedRevision: "1", routineId },
+        { commandId: "command_03", inputDigest: digest, proof, routineId },
+      ]),
+    ).toEqual([false, false]);
+    expect(routineRunConfirmResultSchema.safeParse(ran).success).toBe(true);
+    expect(
+      accepts(routineRunConfirmResultSchema, [
+        { ...ran, fire: { ...ran.fire, triggerKind: "cron" } },
+        { ...ran, fire: { ...started, triggerKind: "manual" } },
+        { ...ran, receipt: { ...ran.receipt, method: "routine.pause" } },
+        { ...ran, receipt: receipt("routine.run.confirm") },
+        {
+          ...ran,
+          receipt: {
+            ...ran.receipt,
+            target: { id: `fire_${"f".repeat(32)}`, type: "routine_fire" },
+          },
+        },
+      ]),
+    ).toEqual([false, false, false, false, false]);
+  });
+
   it("returns each transition in its own state", () => {
     const resumed = {
       ...paused,
@@ -422,7 +481,7 @@ describe("routine operations", () => {
       ["routine.show", { routineId }],
       ["routine.create.preview", create],
       ["routine.create.confirm", { ...create, inputDigest: digest, proof }],
-      ...(["pause", "resume", "disable.preview"] as const).map(
+      ...(["pause", "resume", "disable.preview", "run.preview"] as const).map(
         (verb) =>
           [
             `routine.${verb}`,
@@ -433,6 +492,16 @@ describe("routine operations", () => {
         "routine.disable.confirm",
         {
           commandId: "command_02",
+          expectedRevision: "1",
+          inputDigest: digest,
+          proof,
+          routineId,
+        },
+      ],
+      [
+        "routine.run.confirm",
+        {
+          commandId: "command_03",
           expectedRevision: "1",
           inputDigest: digest,
           proof,
@@ -452,6 +521,7 @@ describe("routine operations", () => {
       true,
     );
     expect(localNodeSuccessResultSchema.safeParse(paused).success).toBe(true);
+    expect(localNodeSuccessResultSchema.safeParse(ran).success).toBe(true);
   });
 
   it("is CLI-first: reads reach the coordinator, mutations stay human-only", () => {
@@ -506,17 +576,40 @@ describe("routine operations", () => {
         false,
         "human-only",
       ],
+      [
+        "routine.run.preview",
+        "reversible",
+        true,
+        false,
+        true,
+        false,
+        "human-only",
+      ],
+      [
+        "routine.run.confirm",
+        "consequential",
+        true,
+        true,
+        true,
+        false,
+        "human-only",
+      ],
     ]);
-    expect(COORDINATOR_TOOL_OPERATIONS).toEqual(
-      expect.arrayContaining(["routine.list", "routine.show"]),
-    );
-    expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("routine.pause");
+    expect(
+      COORDINATOR_TOOL_OPERATIONS.filter((method) =>
+        method.startsWith("routine."),
+      ),
+    ).toEqual(["routine.list", "routine.show"]);
     expect(ROUTINE_FEATURE.operations[2].policy.confirmation).toBe("none");
     expect(
       ROUTINE_FEATURE.operations
         .filter(({ policy }) => policy.confirmation !== "none")
         .map(({ method }) => method),
-    ).toEqual(["routine.create.confirm", "routine.disable.confirm"]);
+    ).toEqual([
+      "routine.create.confirm",
+      "routine.disable.confirm",
+      "routine.run.confirm",
+    ]);
   });
 
   it("filters receipts on the mutations only", () => {
@@ -526,6 +619,7 @@ describe("routine operations", () => {
         "routine.disable.confirm",
         "routine.pause",
         "routine.resume",
+        "routine.run.confirm",
       ]),
     );
     expect(RECEIPT_LIST_NON_FILTER_METHODS).toEqual(
@@ -533,6 +627,7 @@ describe("routine operations", () => {
         "routine.create.preview",
         "routine.disable.preview",
         "routine.list",
+        "routine.run.preview",
         "routine.show",
       ]),
     );

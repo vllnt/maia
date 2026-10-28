@@ -245,6 +245,9 @@ import type {
   RoutineListResult,
   RoutinePauseResult,
   RoutineResumeResult,
+  RoutineRunConfirmParameters,
+  RoutineRunConfirmResult,
+  RoutineRunPreviewResult,
   RoutineShowParameters,
   RoutineShowResult,
   RoutineTransitionParameters,
@@ -642,6 +645,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"routine.list", RoutineListParameters>
   | LocalNodeRequest<"routine.pause", RoutineTransitionParameters>
   | LocalNodeRequest<"routine.resume", RoutineTransitionParameters>
+  | LocalNodeRequest<"routine.run.confirm", RoutineRunConfirmParameters>
+  | LocalNodeRequest<"routine.run.preview", RoutineTransitionParameters>
   | LocalNodeRequest<"routine.show", RoutineShowParameters>
   | LocalNodeRequest<"run.create", OrchestrationRunCreateParameters>
   | LocalNodeRequest<
@@ -969,6 +974,8 @@ export type LocalNodeSuccessResult =
   | RoutineListResult
   | RoutinePauseResult
   | RoutineResumeResult
+  | RoutineRunConfirmResult
+  | RoutineRunPreviewResult
   | RoutineShowResult
   | RunLedgerCreateResult
   | RunLedgerListResult

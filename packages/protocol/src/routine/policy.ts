@@ -9,10 +9,13 @@ export const MAX_ROUTINE_SHOWN_FIRES = 20;
 /** Upcoming fires a create preview lists. */
 export const MAX_ROUTINE_PREVIEW_FIRES = 3;
 
-/** Typed codes a refused create answers with. */
+/** Typed codes a refused create or manual run answers with. */
 export const ROUTINE_ERROR_CODES = [
+  "connection_disabled",
+  "routine_busy",
   "routine_interval_too_short",
   "routine_limit_reached",
+  "routine_not_active",
   "routine_schedule_invalid",
 ] as const;
 
@@ -23,6 +26,7 @@ export const ROUTINE_FIRE_REASONS = [
   "launch_failed",
   "outcome_unknown",
   "overlap",
+  "routine_not_active",
   "saturated",
   "workspace_unavailable",
 ] as const;

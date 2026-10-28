@@ -588,6 +588,8 @@ const makeDefaultCliDependencies = (
         "resumeRoutine",
         "previewRoutineDisable",
         "confirmRoutineDisable",
+        "previewRoutineRun",
+        "confirmRoutineRun",
       ],
     },
   ),

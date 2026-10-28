@@ -959,6 +959,7 @@ a stored template and send its first turn
 … routine pause <routine-id> --expected-revision <revision> [--command-id <id>]
 … routine resume <routine-id> --expected-revision <revision> [--command-id <id>]
 … routine disable <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin]
+… routine run <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin]
 ```
 
 - `routine create` is two-phase over `routine.create.preview` and
@@ -991,15 +992,30 @@ a stored template and send its first turn
   (with `--json`). Without a flag and without a terminal the command exits 64
   and names the flags. A preview expires after 2 minutes. Create a new routine to
   schedule again.
+- `routine run` fires an `active` routine once now, as its schedule would. It
+  starts a Session, so it is two-phase over `routine.run.preview` and
+  `routine.run.confirm`, with the flags, prompt and stdin of `routine disable`.
+  The confirmation records a `launching` fire with trigger `manual`
+  and a receipt, and the Node's next tick launches it through the same path,
+  holds, guards and Session cap. That tick judges it again: a pause, disable,
+  hold or disabled Connection since the run fails it with its reason. The
+  output is the fire ID, outcome, routine, receipt and delivery; `routine show`
+  follows the fire. The same `--command-id` and proof return the first fire.
+  A refused preview or confirmation records nothing and exits 75 with
+  `routine_busy` while the previous fire's first turn is unsettled, or with
+  `held`; 70 with `routine_not_active` (paused or disabled) or
+  `connection_disabled`; 66 for an unknown routine. It never moves the next fire.
 - `routine list` and `routine show` also reach coordinators as the MCP tools
   `routine_list` and `routine_show`; every change is human-only.
 - `routine show` lists the newest 20 fires, newest first: scheduled time,
-  outcome (`started`, `skipped`, `failed`, or `launching` while the Session is
+  trigger (`cron` or `manual`), outcome (`started`, `skipped`, `failed`, or `launching` while the Session is
   created), typed reason, Session, first-turn state, `missed` slots folded
   into a catch-up and, when the first turn failed, its cause: the failure reason
   (for example `runtime_failed`) with the runtime's code and message when it
   gave them. A fire skipped while the previous first turn is unsettled has
   reason `overlap`. A failed fire has reason `held`, `connection_disabled`,
+  `routine_not_active` (a manual fire whose routine was paused or disabled
+  before it launched),
   `saturated` (the Node has no free active Session slot), `workspace_unavailable`,
   `launch_failed` or `outcome_unknown`; the next tick is the retry. `session show`
   on the fire's Session says why a launch failed.

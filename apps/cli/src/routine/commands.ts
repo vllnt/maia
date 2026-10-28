@@ -3,6 +3,9 @@ import {
   routineCreatePreviewParametersSchema,
   routineDisableConfirmParametersSchema,
   type RoutineDisablePreviewResult,
+  routineRunConfirmParametersSchema,
+  type RoutineRunPreviewResult,
+  type RoutineTransitionParameters,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
@@ -20,7 +23,11 @@ import {
   TWO_PHASE_FLAGS,
   writeNodeResult,
 } from "../command-line/index.js";
-import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
+import type {
+  CliNodeEffect,
+  CliNodeResult,
+  ParameterSchema,
+} from "../local-node/index.js";
 
 import {
   readRoutineList,
@@ -105,19 +112,8 @@ export const runRoutineResume = (
     ),
   );
 
-/** What a person reads before disabling a routine for good at a terminal. */
-const DISABLE_PROMPT = {
-  describe: (preview: RoutineDisablePreviewResult): string =>
-    `Disable routine ${preview.routineId} "${preview.name}" at revision ${preview.expectedRevision}. It fires no more Sessions and cannot be resumed.\n`,
-  question: "Disable this routine for good?",
-};
-
-/** The confirmation fields of a disable preview; the routine name is preview-side. */
-const disableConfirmation = (preview: object) =>
-  confirmParameters(routineDisableConfirmParametersSchema, preview, ["name"]);
-
-/** The disable options and how this run confirms; a piped preview names the routine, so no ID. */
-const readDisable = (tokens: readonly string[], context: CommandContext) => {
+/** The options of a previewed change and how this call confirms; a piped preview names the routine, so no ID. */
+const readPreviewed = (tokens: readonly string[], context: CommandContext) => {
   const parsed = parseOptions(
     tokens,
     ROUTINE_TRANSITION_OPTIONS,
@@ -128,37 +124,78 @@ const readDisable = (tokens: readonly string[], context: CommandContext) => {
   return { mode, parsed };
 };
 
+type Previewed = RoutineDisablePreviewResult | RoutineRunPreviewResult;
+
+/** A change the Node previews and a person confirms, and what they read first. */
+type PreviewedChange<TPreview extends Previewed, TParameters> = {
+  readonly confirm?: (parameters: TParameters) => CliNodeEffect<RoutineResult>;
+  readonly describe: (preview: TPreview) => string;
+  readonly preview?: (
+    input: RoutineTransitionParameters,
+  ) => CliNodeEffect<TPreview>;
+  readonly question: string;
+  readonly schema: ParameterSchema<TParameters>;
+  readonly verb: string;
+};
+
 /**
- * `maia routine disable <routine-id>`: the Node previews the routine, then a
- * person confirms, or `--confirm-stdin` confirms a piped preview.
+ * The Node previews the routine, then a person confirms, or `--dry-run`
+ * previews and `--confirm-stdin` confirms a piped preview.
  */
+const runPreviewed = <TPreview extends Previewed, TParameters>(
+  tokens: readonly string[],
+  context: CommandContext,
+  change: PreviewedChange<TPreview, TParameters>,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { mode, parsed } = readPreviewed(tokens, context);
+    const { confirm, preview, schema, verb } = change;
+    if (confirm === undefined || preview === undefined)
+      return yield* new CliArgumentError(`Routine ${verb} is unavailable.`);
+    return yield* runTwoPhase({
+      confirm: (value) =>
+        Effect.flatMap(confirmParameters(schema, value, ["name"]), confirm),
+      context,
+      mode,
+      preview: () =>
+        Effect.flatMap(readRoutineTransitionInput(parsed), preview),
+      prompt: change,
+      writeConfirm: (result) => write(result, context),
+      writePreview: (result) => write(result, context),
+    });
+  });
+
+/** `maia routine disable <routine-id>`: final, so a person confirms its preview. */
 export const runRoutineDisable = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
-  Effect.gen(function* () {
-    const { mode, parsed } = readDisable(tokens, context);
-    const { confirmRoutineDisable, previewRoutineDisable } =
-      context.dependencies;
-    if (
-      confirmRoutineDisable === undefined ||
-      previewRoutineDisable === undefined
-    )
-      return yield* new CliArgumentError("Routine disable is unavailable.");
-    return yield* runTwoPhase({
-      confirm: (preview) =>
-        Effect.flatMap(disableConfirmation(preview), confirmRoutineDisable),
-      context,
-      mode,
-      preview: () =>
-        Effect.flatMap(
-          readRoutineTransitionInput(parsed),
-          previewRoutineDisable,
-        ),
-      prompt: DISABLE_PROMPT,
-      writeConfirm: (result) => write(result, context),
-      writePreview: (result) => write(result, context),
-    });
+  runPreviewed(tokens, context, {
+    confirm: context.dependencies.confirmRoutineDisable,
+    describe: (preview: RoutineDisablePreviewResult) =>
+      `Disable routine ${preview.routineId} "${preview.name}" at revision ${preview.expectedRevision}. It fires no more Sessions and cannot be resumed.\n`,
+    preview: context.dependencies.previewRoutineDisable,
+    question: "Disable this routine for good?",
+    schema: routineDisableConfirmParametersSchema,
+    verb: "disable",
+  });
+
+/**
+ * `maia routine run <routine-id>`: a manual fire starts a Session, so a person
+ * confirms its preview; the Node's next tick launches it.
+ */
+export const runRoutineRun = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  runPreviewed(tokens, context, {
+    confirm: context.dependencies.confirmRoutineRun,
+    describe: (preview: RoutineRunPreviewResult) =>
+      `Run routine ${preview.routineId} "${preview.name}" at revision ${preview.expectedRevision} now; it starts one Session.\n`,
+    preview: context.dependencies.previewRoutineRun,
+    question: "Run this routine now?",
+    schema: routineRunConfirmParametersSchema,
+    verb: "run",
   });
 
 /** `maia routine create`: the schedule arrives on standard input and a preview binds it. */

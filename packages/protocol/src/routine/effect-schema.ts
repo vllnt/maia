@@ -94,10 +94,11 @@ export const routineEffectSchema = Schema.Struct({
 );
 
 /**
- * One scheduled slot and its outcome: `launching` while the Node creates the
- * Session, `started` after the first turn lands, `skipped` for an overlap and
- * `failed` with a typed reason. `missed` counts the earlier slots a Node
- * outage folded into this catch-up fire.
+ * One scheduled slot, or one manual run, and its outcome: `launching` while
+ * the Node creates the Session, `started` after the first turn lands,
+ * `skipped` for an overlap and `failed` with a typed reason. `missed` counts
+ * the earlier slots a Node outage folded into this catch-up fire. A manual
+ * fire's `scheduledAt` is when the Node recorded the run.
  */
 export const routineFireEffectSchema = Schema.Struct({
   /** What the runtime reported when the first turn failed, as `turn show` carries it. */
@@ -111,6 +112,7 @@ export const routineFireEffectSchema = Schema.Struct({
   routineId: routineIdentifier,
   scheduledAt: recordedAtEffectSchema,
   sessionId: Schema.optional(id),
+  triggerKind: Schema.Literals(["cron", "manual"]),
   turnId: Schema.optional(id),
   /** The first turn's state when `show` read it. */
   turnState: Schema.optional(
@@ -127,6 +129,8 @@ export const routineFireEffectSchema = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (value) => {
+      if (value.triggerKind === "manual" && value.missed !== undefined)
+        return false;
       switch (value.outcome) {
         case "launching":
           return value.reason === undefined && value.turnId === undefined;
@@ -241,7 +245,7 @@ export const routineCreateConfirmResultEffectSchema = Schema.Struct({
   ),
 );
 
-/** Pause, resume and the disable preview take the same compare-and-set input. */
+/** Pause, resume and the disable and run previews take the same compare-and-set input. */
 const transitionFields = {
   commandId: id,
   expectedRevision: revision,
@@ -250,20 +254,32 @@ const transitionFields = {
 export const routineTransitionParametersEffectSchema =
   Schema.Struct(transitionFields);
 
-/** Disable ends the schedule for good, so the Node previews it and a person confirms. */
+/**
+ * Disable ends the schedule for good and a run starts a Session, so the Node
+ * previews either one and a person confirms.
+ */
 export const routineDisablePreviewParametersEffectSchema =
   routineTransitionParametersEffectSchema;
 export const routineDisableConfirmParametersEffectSchema = Schema.Struct({
   ...transitionFields,
   ...confirmation,
 });
-/** The preview names the routine a person is about to disable. */
-export const routineDisablePreviewResultEffectSchema = Schema.Struct({
-  ...transitionFields,
-  ...issued,
-  method: Schema.Literal("routine.disable.preview"),
-  name: displayNameEffectSchema,
-}).check(expiresAfterIssue);
+export const routineRunConfirmParametersEffectSchema =
+  routineDisableConfirmParametersEffectSchema;
+/** The preview names the routine a person is about to disable or run. */
+const transitionPreview = <TMethod extends string>(method: TMethod) =>
+  Schema.Struct({
+    ...transitionFields,
+    ...issued,
+    method: Schema.Literal(method),
+    name: displayNameEffectSchema,
+  }).check(expiresAfterIssue);
+export const routineDisablePreviewResultEffectSchema = transitionPreview(
+  "routine.disable.preview",
+);
+export const routineRunPreviewResultEffectSchema = transitionPreview(
+  "routine.run.preview",
+);
 const transitionResult = <TMethod extends string>(
   method: TMethod,
   state: typeof routineStateEffectSchema.Type,
@@ -293,6 +309,24 @@ export const routineResumeResultEffectSchema = transitionResult(
 export const routineDisableConfirmResultEffectSchema = transitionResult(
   "routine.disable.confirm",
   "disabled",
+);
+
+/** The manual fire a confirmed run recorded; the scheduler's next tick launches it. */
+export const routineRunConfirmResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  fire: routineFireEffectSchema,
+  method: Schema.Literal("routine.run.confirm"),
+  receipt: commandReceiptEffectSchema,
+}).check(
+  Schema.makeFilter(
+    ({ fire, receipt }) =>
+      fire.triggerKind === "manual" &&
+      fire.outcome === "launching" &&
+      receipt.method === "routine.run.confirm" &&
+      receipt.target.type === "routine_fire" &&
+      receipt.target.id === fire.id,
+    { expected: "a launching manual fire matching its receipt" },
+  ),
 );
 
 export const routineRequestEffectSchema = Schema.Union([
@@ -328,6 +362,14 @@ export const routineRequestEffectSchema = Schema.Union([
     method: Schema.Literal("routine.disable.confirm"),
     parameters: routineDisableConfirmParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("routine.run.preview"),
+    parameters: routineTransitionParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.run.confirm"),
+    parameters: routineRunConfirmParametersEffectSchema,
+  }),
 ]);
 export const routineResultEffectSchema = Schema.Union([
   routineListResultEffectSchema,
@@ -338,4 +380,6 @@ export const routineResultEffectSchema = Schema.Union([
   routineResumeResultEffectSchema,
   routineDisablePreviewResultEffectSchema,
   routineDisableConfirmResultEffectSchema,
+  routineRunPreviewResultEffectSchema,
+  routineRunConfirmResultEffectSchema,
 ]);

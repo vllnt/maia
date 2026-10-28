@@ -10,7 +10,7 @@ import {
 } from "../testing/database.js";
 
 import type { RoutineRequest, RoutineResult } from "./contract.js";
-import { claimDueFires } from "./fires.js";
+import { claimDueFires, settleFire } from "./fires.js";
 import type { RoutineStoreContext } from "./preview.js";
 import { executeRoutineStoreRequest } from "./store.js";
 
@@ -120,17 +120,22 @@ const previewDisable = (
   return result;
 };
 
+/** The fields a disable or run confirmation repeats from its preview. */
+const confirming = (
+  value: Omit<ReturnType<typeof previewDisable>, "method">,
+) => ({
+  commandId: value.commandId,
+  expectedRevision: value.expectedRevision,
+  inputDigest: value.inputDigest,
+  proof: value.proof,
+  routineId: value.routineId,
+});
+
 const disableRequest = (
   value: ReturnType<typeof previewDisable>,
 ): Extract<RoutineRequest, { method: "routine.disable.confirm" }> => ({
   method: "routine.disable.confirm",
-  parameters: {
-    commandId: value.commandId,
-    expectedRevision: value.expectedRevision,
-    inputDigest: value.inputDigest,
-    proof: value.proof,
-    routineId: value.routineId,
-  },
+  parameters: confirming(value),
 });
 
 const disabling = (commandId: string, routine: Routine) => ({
@@ -147,6 +152,89 @@ const disable = (database: DatabaseSync, input: TransitionInput) => {
 };
 
 const conflict = expect.objectContaining({ code: "storage_conflict" });
+
+const previewRun = (
+  database: DatabaseSync,
+  input: TransitionInput,
+  now?: string,
+) => {
+  const result = run(
+    database,
+    { method: "routine.run.preview", parameters: input },
+    now,
+  );
+  if (result.method !== "routine.run.preview") throw new Error("preview");
+  return result;
+};
+const confirmRun = (
+  database: DatabaseSync,
+  value: ReturnType<typeof previewRun>,
+  now?: string,
+) => {
+  const result = run(
+    database,
+    { method: "routine.run.confirm", parameters: confirming(value) },
+    now,
+  );
+  if (result.method !== "routine.run.confirm") throw new Error("run");
+  return result;
+};
+/** Runs through its preview and confirmation, as the Node requires. */
+const runRoutine = (
+  database: DatabaseSync,
+  routine: Routine,
+  commandId: string,
+) => confirmRun(database, previewRun(database, disabling(commandId, routine)));
+const count = (database: DatabaseSync, sql: string): unknown =>
+  database.prepare(sql).get()?.value;
+const firesRecorded = (database: DatabaseSync) =>
+  count(database, "SELECT COUNT(*) AS value FROM routine_fires");
+const runReceipts = (database: DatabaseSync) =>
+  count(
+    database,
+    "SELECT COUNT(*) AS value FROM command_receipts WHERE method = 'routine.run.confirm'",
+  );
+/** An enabled Connection `connection_1` for project routines to name. */
+const insertConnection = (database: DatabaseSync, at: string) =>
+  database
+    .prepare(
+      `INSERT INTO connections(connection_id, name, executor, config_root_kind,
+         config_root_path, state, max_concurrent_sessions, revision, created_at, updated_at)
+       VALUES ('connection_1', 'one', 'codex-cli', 'system-default', NULL,
+         'enabled', 2, 1, ?, ?)`,
+    )
+    .run(at, at);
+/** An active hold on `project_01`. */
+const placeHold = (database: DatabaseSync, at: string) => {
+  database.exec(
+    `INSERT INTO holds(hold_id, reason, running, state, revision, created_at, updated_at)
+       VALUES ('hold_${"a".repeat(32)}', 'Freeze', 'keep', 'active', 1, '${at}', '${at}');
+     INSERT INTO hold_targets(hold_id, target_kind, target_id, position)
+       VALUES ('hold_${"a".repeat(32)}', 'project', 'project_01', 0);`,
+  );
+};
+const viaConnection = {
+  template: {
+    connectionId: "connection_1",
+    projectId: "project_01",
+    prompt: "Go.",
+  },
+};
+const settledFires = (database: DatabaseSync) =>
+  database
+    .prepare(
+      "SELECT routine_id AS routineId, outcome, COALESCE(reason, '') AS reason FROM routine_fires ORDER BY sequence",
+    )
+    .all();
+
+/** A refused run throws its typed code and retryability. */
+const expectRefused = (
+  action: () => unknown,
+  code: string,
+  retryable = false,
+) => {
+  expect(action).toThrow(expect.objectContaining({ code, retryable }));
+};
 
 describe("routine store", () => {
   let database: DatabaseSync;
@@ -632,6 +720,280 @@ describe("routine store", () => {
         parameters: { routineId: `routine_${"0".repeat(32)}` },
       }),
     ).toThrow(expect.objectContaining({ code: "resource_not_found" }));
+  });
+
+  describe("run", () => {
+    it("previews a run, then records one launching manual fire for its proof and replays it by command ID", () => {
+      const { routine } = create(database, "command_routine_run");
+      const input = disabling("command_run_1", routine);
+      const previewed = previewRun(database, input);
+      expect(previewed).toMatchObject({
+        ...input,
+        actorId,
+        method: "routine.run.preview",
+        name: "Morning digest",
+      });
+      expect([firesRecorded(database), runReceipts(database)]).toEqual([0, 0]);
+      const first = confirmRun(database, previewed);
+      expect(first).toMatchObject({
+        delivery: "new",
+        fire: {
+          outcome: "launching",
+          routineId: routine.id,
+          triggerKind: "manual",
+        },
+        receipt: {
+          actorId,
+          method: "routine.run.confirm",
+          target: { id: first.fire.id, type: "routine_fire" },
+        },
+      });
+      const again = confirmRun(database, previewed);
+      expect(again).toMatchObject({
+        delivery: "duplicate",
+        fire: first.fire,
+        receipt: { receiptId: first.receipt.receiptId },
+      });
+      expect([firesRecorded(database), runReceipts(database)]).toEqual([1, 1]);
+      expect(() =>
+        confirmRun(database, { ...previewed, expectedRevision: "2" }),
+      ).toThrow(conflict);
+      const shown = run(database, {
+        method: "routine.show",
+        parameters: { routineId: routine.id },
+      });
+      expect(shown).toMatchObject({ fires: [first.fire], routine });
+    });
+
+    it("refuses a stale, expired, tampered or other-method proof and records nothing", () => {
+      const { routine } = create(database, "command_routine_proof");
+      const previewed = previewRun(database, disabling("command_run", routine));
+      const disablePreview = previewDisable(
+        database,
+        disabling("command_run_off", routine),
+      );
+      [
+        { ...previewed, proof: "x".repeat(43) },
+        { ...previewed, inputDigest: `sha256:${"0".repeat(64)}` },
+        { ...previewed, proof: disablePreview.proof },
+        { ...previewed, commandId: "command_run_other" },
+      ].forEach((value) => {
+        expect(() => confirmRun(database, value)).toThrow(conflict);
+      });
+      expect(() =>
+        run(
+          database,
+          disableRequest({ ...previewed, method: "routine.disable.preview" }),
+        ),
+      ).toThrow(conflict);
+      expect(() =>
+        confirmRun(database, previewed, previewed.expiresAt),
+      ).toThrow(conflict);
+      expect([firesRecorded(database), runReceipts(database)]).toEqual([0, 0]);
+    });
+
+    it("refuses a confirmation after the revision moved since its preview", () => {
+      const { routine } = create(database, "command_routine_revision");
+      const previewed = previewRun(database, disabling("command_run", routine));
+      transition(
+        database,
+        "routine.pause",
+        disabling("command_revision_pause", routine),
+      );
+      transition(database, "routine.resume", {
+        ...disabling("command_revision_resume", routine),
+        expectedRevision: "2",
+      });
+      expect(() => confirmRun(database, previewed)).toThrow(conflict);
+      expect(() =>
+        previewRun(database, disabling("command_run_stale", routine)),
+      ).toThrow(conflict);
+      expect([firesRecorded(database), runReceipts(database)]).toEqual([0, 0]);
+    });
+
+    it("refuses while the previous fire is unsettled, as a cron fire skips, and keeps the proof for a retry", () => {
+      const { routine } = create(database, "command_routine_busy");
+      const waiting = previewRun(
+        database,
+        disabling("command_run_busy_2", routine),
+      );
+      const first = runRoutine(database, routine, "command_run_busy_1");
+      expectRefused(
+        () => previewRun(database, disabling("command_run_busy_3", routine)),
+        "routine_busy",
+        true,
+      );
+      expectRefused(() => confirmRun(database, waiting), "routine_busy", true);
+      expect([firesRecorded(database), runReceipts(database)]).toEqual([1, 1]);
+      claimDueFires(database, tick(), 32);
+      settleFire(database, {
+        fireId: first.fire.id,
+        now: tick(),
+        settlement: { outcome: "failed", reason: "launch_failed" },
+      });
+      expect(confirmRun(database, waiting).delivery).toBe("new");
+      expect([firesRecorded(database), runReceipts(database)]).toEqual([2, 2]);
+    });
+
+    it("refuses a paused, disabled, held, disabled-Connection or unknown routine and records nothing", () => {
+      const at = tick();
+      insertConnection(database, at);
+      const paused = create(database, "command_routine_paused", {
+        paused: true,
+      }).routine;
+      const disabled = create(database, "command_routine_disabled").routine;
+      disable(database, disabling("command_routine_disable_run", disabled));
+      const connected = create(
+        database,
+        "command_routine_connection",
+        viaConnection,
+      ).routine;
+      const connectedPreview = previewRun(
+        database,
+        disabling("command_run_connection", connected),
+      );
+      database.exec("UPDATE connections SET state = 'disabled', revision = 2");
+      expectRefused(
+        () => previewRun(database, disabling("command_run_paused", paused)),
+        "routine_not_active",
+      );
+      expectRefused(
+        () =>
+          previewRun(database, {
+            ...disabling("command_run_disabled", disabled),
+            expectedRevision: "2",
+          }),
+        "routine_not_active",
+      );
+      expectRefused(
+        () => confirmRun(database, connectedPreview),
+        "connection_disabled",
+      );
+      expectRefused(
+        () =>
+          previewRun(database, {
+            ...disabling("command_run_unknown", paused),
+            routineId: `routine_${"9".repeat(32)}`,
+          }),
+        "resource_not_found",
+      );
+      const held = create(database, "command_routine_held").routine;
+      const heldPreview = previewRun(
+        database,
+        disabling("command_run_held", held),
+      );
+      placeHold(database, at);
+      expectRefused(() => confirmRun(database, heldPreview), "held");
+      expectRefused(
+        () => previewRun(database, disabling("command_run_held_2", held)),
+        "held",
+      );
+      expect([firesRecorded(database), runReceipts(database)]).toEqual([0, 0]);
+    });
+
+    it("judges a manual fire again at its claim, so a pause, disable, disabled Connection or hold since the run fails it", () => {
+      insertConnection(database, tick());
+      const paused = create(database, "command_routine_claim_paused").routine;
+      const disabled = create(database, "command_routine_claim_off").routine;
+      const connected = create(
+        database,
+        "command_routine_claim_connection",
+        viaConnection,
+      ).routine;
+      [paused, disabled, connected].forEach((routine) =>
+        runRoutine(database, routine, `command_claim_${routine.id}`),
+      );
+      transition(
+        database,
+        "routine.pause",
+        disabling("command_claim_pause", paused),
+      );
+      disable(database, disabling("command_claim_disable", disabled));
+      database.exec("UPDATE connections SET state = 'disabled', revision = 2");
+      expect(claimDueFires(database, tick(), 32)).toEqual({
+        claimed: [],
+        failed: [],
+      });
+      const held = create(database, "command_routine_claim_held").routine;
+      runRoutine(database, held, "command_claim_held");
+      placeHold(database, tick());
+      expect(claimDueFires(database, tick(), 32)).toEqual({
+        claimed: [],
+        failed: [],
+      });
+      expect(settledFires(database)).toEqual([
+        {
+          outcome: "failed",
+          reason: "routine_not_active",
+          routineId: paused.id,
+        },
+        {
+          outcome: "failed",
+          reason: "routine_not_active",
+          routineId: disabled.id,
+        },
+        {
+          outcome: "failed",
+          reason: "connection_disabled",
+          routineId: connected.id,
+        },
+        { outcome: "failed", reason: "held", routineId: held.id },
+      ]);
+    });
+
+    it("isolates a manual claim that throws, so the tick's other claims still commit", () => {
+      const { routine } = create(database, "command_routine_isolated");
+      const orphan = `routine_${"e".repeat(32)}`;
+      const at = tick();
+      database.exec("PRAGMA foreign_keys = OFF");
+      database
+        .prepare(
+          `INSERT INTO routine_fires(fire_id, routine_id, trigger_kind, scheduled_at,
+             outcome, recorded_at, updated_at)
+           VALUES (?, ?, 'manual', ?, 'launching', ?, ?)`,
+        )
+        .run(`fire_${"e".repeat(32)}`, orphan, at, at, at);
+      database.exec("PRAGMA foreign_keys = ON");
+      const claims = claimDueFires(database, String(routine.nextFireAt), 32);
+      expect(claims.failed).toEqual([
+        { code: "resource_not_found", routineId: orphan },
+      ]);
+      expect(claims.claimed).toEqual([
+        expect.objectContaining({ routineId: routine.id }),
+      ]);
+    });
+
+    it("lets the next claim launch a manual fire once, judging a due slot at the same instant first", () => {
+      const { routine } = create(database, "command_routine_race");
+      const slot = "2026-10-01T09:15:00.000Z";
+      const ran = confirmRun(
+        database,
+        previewRun(database, disabling("command_run_race", routine), slot),
+        slot,
+      );
+      expect(ran.fire.scheduledAt).toBe(slot);
+      const claims = claimDueFires(database, slot, 32);
+      expect(claims.claimed).toEqual([
+        {
+          fireId: ran.fire.id,
+          routineId: routine.id,
+          scheduledAt: slot,
+          template: routine.template,
+        },
+      ]);
+      expect(claimDueFires(database, slot, 32).claimed).toEqual([]);
+      expect(
+        database
+          .prepare(
+            "SELECT trigger_kind AS kind, outcome, COALESCE(reason, '') AS reason FROM routine_fires ORDER BY sequence",
+          )
+          .all(),
+      ).toEqual([
+        { kind: "manual", outcome: "launching", reason: "" },
+        { kind: "cron", outcome: "skipped", reason: "overlap" },
+      ]);
+      expect(nextFireAt(database)).toBe("2026-10-01T09:30:00.000Z");
+    });
   });
 
   it("shows why a fired turn failed and still reads a cause the protocol cannot carry", () => {

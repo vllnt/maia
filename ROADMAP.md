@@ -1584,7 +1584,7 @@ with S31 and S32.
   `maia routine`; MCP read; Desktop list. R8 keeps connectors and the attention
   inbox. Status: **Source candidate** (23 Oct 2026): the registered Routine operations, the
   Node scheduler (which also stops each finished routine Session to free its
-  slot), SDK, `maia routine` and the MCP read tools; the Desktop list is not
+  slot), SDK, `maia routine` with FV8's `routine run` and the MCP read tools; the Desktop list is not
   built. Ships as the first Routines (S50)
   ([D-142](docs/decisions.md#d-142)).
 - **S31.** Generic Agent Client Protocol (ACP) executor adapter. One Effect

@@ -1138,3 +1138,178 @@ describe("routine scheduler", () => {
     ),
   );
 });
+
+type Revised = { readonly id: string; readonly revision: string };
+
+/** Previews a run at the routine's revision; the effect it yields confirms it. */
+const runConfirmation = (
+  operations: RoutineDatabaseOperations,
+  routine: Revised,
+  commandId: string,
+) =>
+  Effect.gen(function* () {
+    const parameters = {
+      commandId,
+      expectedRevision: routine.revision,
+      routineId: routine.id,
+    };
+    const previewed = yield* send(operations, {
+      method: "routine.run.preview",
+      parameters,
+    });
+    if (previewed.method !== "routine.run.preview")
+      return yield* Effect.die("preview");
+    const { inputDigest, proof } = previewed;
+    return send(operations, {
+      method: "routine.run.confirm",
+      parameters: { ...parameters, inputDigest, proof },
+    });
+  });
+/** Previews a run and confirms it, as a person does. */
+const runNow = (
+  operations: RoutineDatabaseOperations,
+  routine: Revised,
+  commandId = "command_run",
+) => Effect.flatten(runConfirmation(operations, routine, commandId));
+const kinds = (database: DatabaseSync) =>
+  database
+    .prepare(
+      `SELECT trigger_kind AS kind, outcome, COALESCE(reason, '') AS reason
+       FROM routine_fires ORDER BY sequence`,
+    )
+    .all();
+
+describe("manual routine fire", () => {
+  const SLOT = "2026-10-03T10:15:00.000Z";
+
+  it.effect("launches at the next tick through the scheduler's launcher", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { database, launches, loop, operations, routine, scheduler } =
+          yield* setup((db) => recordingLauncher(db, "completed"));
+        yield* runNow(operations, routine);
+        yield* TestClock.adjust("5 seconds");
+        yield* scheduler.idle;
+        expect(launches.count()).toBe(1);
+        expect(kinds(database)).toEqual([
+          { kind: "manual", outcome: "started", reason: "" },
+        ]);
+        yield* Fiber.interrupt(loop);
+      }),
+    ),
+  );
+
+  it.effect.each(["runFirst", "tickFirst", "together"] as const)(
+    "launches once when a run and the cron slot meet at one instant (%s)",
+    (order) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, operations, routine, scheduler } =
+            yield* setup((db) => recordingLauncher(db, "running"));
+          yield* Fiber.interrupt(loop);
+          yield* TestClock.setTime(Date.parse(SLOT));
+          const run = Effect.exit(runNow(operations, routine));
+          const orders = {
+            runFirst: Effect.tap(run, () => scheduler.tick),
+            tickFirst: scheduler.tick.pipe(Effect.andThen(run)),
+            together: Effect.all([run, scheduler.tick], {
+              concurrency: "unbounded",
+            }).pipe(Effect.map(([exit]) => exit)),
+          };
+          const ran = yield* orders[order];
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          const recorded = kinds(database);
+          expect(
+            recorded.filter(({ outcome }) => outcome === "started"),
+          ).toHaveLength(1);
+          if (ran._tag === "Failure")
+            expect(recorded).toEqual([
+              { kind: "cron", outcome: "started", reason: "" },
+            ]);
+          else
+            expect(recorded).toEqual([
+              { kind: "manual", outcome: "started", reason: "" },
+              { kind: "cron", outcome: "skipped", reason: "overlap" },
+            ]);
+          if (order === "tickFirst")
+            expect(ran).toMatchObject({
+              _tag: "Failure",
+              cause: { reasons: [{ error: { code: "routine_busy" } }] },
+            });
+        }),
+      ),
+  );
+
+  it.effect(
+    "waits across a restart until a tick claims it, then launches once",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, launches, loop, operations, routine, scheduler } =
+            yield* setup((db) => recordingLauncher(db, "completed"));
+          yield* Fiber.interrupt(loop);
+          yield* runNow(operations, routine);
+          expect(yield* operations.failStaleRoutineLaunches()).toBe(0);
+          const restarted = yield* Effect.forkChild(scheduler.run);
+          yield* TestClock.adjust("5 seconds");
+          yield* scheduler.idle;
+          expect(launches.count()).toBe(1);
+          expect(kinds(database)).toEqual([
+            { kind: "manual", outcome: "started", reason: "" },
+          ]);
+          yield* Fiber.interrupt(restarted);
+        }),
+      ),
+  );
+
+  it.effect(
+    "answers two concurrent confirmations of one run with one fire and one receipt",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database, loop, operations, routine } = yield* setup((db) =>
+            recordingLauncher(db, "completed"),
+          );
+          yield* Fiber.interrupt(loop);
+          const confirm = yield* runConfirmation(
+            operations,
+            routine,
+            "command_run_race",
+          );
+          const answers = yield* Effect.all([confirm, confirm], {
+            concurrency: "unbounded",
+          });
+          const ran = answers.map((answer) =>
+            answer.method === "routine.run.confirm" ? answer : undefined,
+          );
+          expect(ran.map((answer) => answer?.delivery).toSorted()).toEqual([
+            "duplicate",
+            "new",
+          ]);
+          expect(ran[0]?.receipt).toEqual(ran[1]?.receipt);
+          expect(ran[0]?.fire).toEqual(ran[1]?.fire);
+          expect(kinds(database)).toEqual([
+            { kind: "manual", outcome: "launching", reason: "" },
+          ]);
+        }),
+      ),
+  );
+
+  it.effect("records a claimed launch a crash cut short as unknown", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { database, loop, operations, routine } = yield* setup((db) =>
+          recordingLauncher(db, "completed"),
+        );
+        yield* Fiber.interrupt(loop);
+        yield* runNow(operations, routine);
+        yield* operations.claimDueRoutineFires(32);
+        expect(yield* operations.failStaleRoutineLaunches()).toBe(1);
+        expect(kinds(database)).toEqual([
+          { kind: "manual", outcome: "failed", reason: "outcome_unknown" },
+        ]);
+      }),
+    ),
+  );
+});

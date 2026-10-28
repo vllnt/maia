@@ -5,6 +5,7 @@ import {
   routineDisableConfirmParametersSchema,
   routineDisablePreviewParametersSchema,
   routineListParametersSchema,
+  routineRunConfirmParametersSchema,
   routineShowParametersSchema,
   routineTransitionParametersSchema,
 } from "@maiaos/sdk";
@@ -61,6 +62,10 @@ const OPERATIONS = {
     routineDisableConfirmParametersSchema,
     (client) => client.confirmRoutineDisable,
   ),
+  confirmRoutineRun: change(
+    routineRunConfirmParametersSchema,
+    (client) => client.confirmRoutineRun,
+  ),
   listRoutines: read(
     routineListParametersSchema,
     (client) => client.listRoutines,
@@ -77,6 +82,10 @@ const OPERATIONS = {
     routineDisablePreviewParametersSchema,
     (client) => client.previewRoutineDisable,
   ),
+  previewRoutineRun: read(
+    routineTransitionParametersSchema,
+    (client) => client.previewRoutineRun,
+  ),
   resumeRoutine: change(
     routineTransitionParametersSchema,
     (client) => client.resumeRoutine,
@@ -91,10 +100,12 @@ const OPERATIONS = {
 export const makeRoutineCliClient = (node: CliNodeOperations) => ({
   confirmRoutineCreate: OPERATIONS.confirmRoutineCreate(node),
   confirmRoutineDisable: OPERATIONS.confirmRoutineDisable(node),
+  confirmRoutineRun: OPERATIONS.confirmRoutineRun(node),
   listRoutines: OPERATIONS.listRoutines(node),
   pauseRoutine: OPERATIONS.pauseRoutine(node),
   previewRoutineCreate: OPERATIONS.previewRoutineCreate(node),
   previewRoutineDisable: OPERATIONS.previewRoutineDisable(node),
+  previewRoutineRun: OPERATIONS.previewRoutineRun(node),
   resumeRoutine: OPERATIONS.resumeRoutine(node),
   showRoutine: OPERATIONS.showRoutine(node),
 });

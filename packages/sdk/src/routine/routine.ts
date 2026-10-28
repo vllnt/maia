@@ -11,6 +11,9 @@ import type {
   RoutineListResult,
   RoutinePauseResult,
   RoutineResumeResult,
+  RoutineRunConfirmParameters,
+  RoutineRunConfirmResult,
+  RoutineRunPreviewResult,
   RoutineShowParameters,
   RoutineShowResult,
   RoutineTransitionParameters,
@@ -33,6 +36,10 @@ export type RoutineClient = {
     parameters: RoutineDisableConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<RoutineDisableConfirmResult>;
+  readonly confirmRoutineRun: (
+    parameters: RoutineRunConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<RoutineRunConfirmResult>;
   readonly listRoutines: (
     parameters: RoutineListParameters,
     options: LocalNodeRequestOptions,
@@ -49,6 +56,10 @@ export type RoutineClient = {
     parameters: RoutineDisablePreviewParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<RoutineDisablePreviewResult>;
+  readonly previewRoutineRun: (
+    parameters: RoutineTransitionParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<RoutineRunPreviewResult>;
   readonly resumeRoutine: (
     parameters: RoutineTransitionParameters,
     options: LocalNodeRequestOptions,
@@ -91,6 +102,10 @@ export {
   type RoutineListResult,
   type RoutinePauseResult,
   type RoutineResumeResult,
+  type RoutineRunConfirmParameters,
+  routineRunConfirmParametersSchema,
+  type RoutineRunConfirmResult,
+  type RoutineRunPreviewResult,
   type RoutineSchedule,
   routineSchema,
   type RoutineShowParameters,

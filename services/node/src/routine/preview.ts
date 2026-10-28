@@ -6,6 +6,7 @@ import {
   MAX_ROUTINE_PREVIEW_FIRES,
   type RoutineCreatePreviewResult,
   type RoutineDisablePreviewResult,
+  type RoutineRunPreviewResult,
   type RoutineTemplate,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
@@ -35,9 +36,11 @@ export type CreateConfirmRequest = Extract<
 >;
 type CreateInput = (CreateConfirmRequest | CreatePreviewRequest)["parameters"];
 
-/** The two previews a confirmation can spend. */
+/** The previews a confirmation can spend. */
 export type RoutinePreview =
-  RoutineCreatePreviewResult | RoutineDisablePreviewResult;
+  | RoutineCreatePreviewResult
+  | RoutineDisablePreviewResult
+  | RoutineRunPreviewResult;
 
 /** Long enough to read a schedule's next fires, short enough to stay a live decision. */
 const previewTtlMs = 120_000;

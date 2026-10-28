@@ -2,7 +2,7 @@ import type { TreeFragment } from "../../command-tree/index.js";
 
 const routine = () => import("../index.js");
 
-/** Scheduled Sessions: cron-fired Sessions from a stored template. */
+/** Scheduled Sessions: cron-fired, or run on demand, from a stored template. */
 export const ROUTINE_TREE: TreeFragment = {
   groups: [["routine", "Cron-scheduled Sessions on exact Projects."]],
   leaves: [
@@ -30,6 +30,18 @@ export const ROUTINE_TREE: TreeFragment = {
       "routine.show",
       "Show a routine and its latest fires.",
       { run: [routine, "runRoutineShow"] },
+    ],
+    [
+      "routine run <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin]",
+      1,
+      ["routine.run.preview", "routine.run.confirm"],
+      "Run a routine now, after a preview.",
+      {
+        example:
+          "maia --json routine run <routine-id> --expected-revision 1 --dry-run",
+        kind: "two-phase",
+        run: [routine, "runRoutineRun"],
+      },
     ],
     [
       "routine pause <routine-id> --expected-revision <revision> [--command-id <id>]",

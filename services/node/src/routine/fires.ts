@@ -10,14 +10,14 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { findActiveHold } from "../hold/index.js";
+import { findActiveHold, heldError } from "../hold/index.js";
 import { nodeAutomationActorId } from "../node-automation/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
 } from "../runtime/errors/index.js";
 
-import { ROUTINE_ROW_SELECT, routineFromRow } from "./record.js";
+import { readRoutine, ROUTINE_ROW_SELECT, routineFromRow } from "./record.js";
 import { type DueSlot, dueSlot, parseSchedule } from "./schedule.js";
 
 type FireReason = NonNullable<RoutineFire["reason"]>;
@@ -61,6 +61,7 @@ const decodeFireRow = Schema.decodeUnknownSync(
     routineId: Schema.String,
     scheduledAt: Schema.String,
     sessionId: nullable,
+    triggerKind: Schema.String,
     turnId: nullable,
     turnState: nullable,
   }),
@@ -68,7 +69,8 @@ const decodeFireRow = Schema.decodeUnknownSync(
 
 const FIRE_SELECT = `SELECT f.fire_id AS id, f.missed, f.outcome, f.reason,
   f.recorded_at AS recordedAt, f.routine_id AS routineId,
-  f.scheduled_at AS scheduledAt, f.session_id AS sessionId, f.turn_id AS turnId,
+  f.scheduled_at AS scheduledAt, f.session_id AS sessionId,
+  f.trigger_kind AS triggerKind, f.turn_id AS turnId,
   t.state AS turnState, t.failure_reason AS failureReason,
   t.failure_code AS failureCode, t.failure_message AS failureMessage
   FROM routine_fires f LEFT JOIN session_turns t ON t.turn_id = f.turn_id`;
@@ -100,6 +102,7 @@ const fireFromRow = (row: unknown): RoutineFire => {
     routineId: value.routineId,
     scheduledAt: value.scheduledAt,
     ...present("sessionId", value.sessionId),
+    triggerKind: value.triggerKind,
     ...present("turnId", value.turnId),
     ...present("turnState", value.turnState),
   });
@@ -153,15 +156,24 @@ type Verdict =
   | { readonly outcome: "failed" | "skipped"; readonly reason: FireReason }
   | { readonly outcome: "launching" };
 
-/** Holds and a disabled Connection fail the fire; an unsettled previous fire skips it. */
-const admit = (database: DatabaseSync, routine: Routine): Verdict => {
-  const { id, template } = routine;
+/** A hold or a disabled Connection fails any fire of the routine now. */
+const blocker = (
+  database: DatabaseSync,
+  { template }: Routine,
+): "connection_disabled" | "held" | undefined => {
   const { connectionId, projectId } = template;
   if (findActiveHold(database, { connectionId, projectId }) !== undefined)
-    return { outcome: "failed", reason: "held" };
-  if (connectionDisabled(database, connectionId))
-    return { outcome: "failed", reason: "connection_disabled" };
-  if (previousFireUnsettled(database, id))
+    return "held";
+  return connectionDisabled(database, connectionId)
+    ? "connection_disabled"
+    : undefined;
+};
+
+/** Holds and a disabled Connection fail the fire; an unsettled previous fire skips it. */
+const admit = (database: DatabaseSync, routine: Routine): Verdict => {
+  const reason = blocker(database, routine);
+  if (reason !== undefined) return { outcome: "failed", reason };
+  if (previousFireUnsettled(database, routine.id))
     return { outcome: "skipped", reason: "overlap" };
   return { outcome: "launching" };
 };
@@ -221,6 +233,73 @@ const claimOne = (
     : [];
 };
 
+/** A manual run names its fire from the actor's command, so a retried run names the same fire. */
+export const manualFireIdOf = (actorId: string, commandId: string): string =>
+  `fire_${createHash("sha256").update(`manual|${actorId}|${commandId}`).digest("hex").slice(0, 32)}`;
+
+/**
+ * A run needs the revision the caller read. Where a cron fire would fail or
+ * skip now, a manual run refuses and records nothing.
+ */
+export const requireRunnable = (
+  database: DatabaseSync,
+  routine: Routine,
+  expectedRevision: string,
+): void => {
+  const { connectionId, projectId } = routine.template;
+  if (routine.revision !== expectedRevision)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The routine cannot run at that revision.",
+    );
+  if (routine.state !== "active")
+    throw makeNodeRuntimeError(
+      "routine_not_active",
+      `Routine ${routine.id} is ${routine.state}; only an active routine runs.`,
+    );
+  const hold = findActiveHold(database, { connectionId, projectId });
+  if (hold !== undefined) throw heldError(hold);
+  if (connectionDisabled(database, connectionId))
+    throw makeNodeRuntimeError(
+      "connection_disabled",
+      `Connection ${connectionId ?? ""} is disabled; enable it to run the routine.`,
+    );
+  if (previousFireUnsettled(database, routine.id))
+    throw makeNodeRuntimeError(
+      "routine_busy",
+      `Routine ${routine.id}'s previous fire has not settled; run it again after it does.`,
+      true,
+    );
+};
+
+/**
+ * Records a manual fire of an active routine as launching, inside the
+ * caller's transaction, under the verdict a cron fire would get now. The
+ * scheduler's next tick claims and launches it.
+ */
+export const recordManualFire = (
+  database: DatabaseSync,
+  input: {
+    readonly expectedRevision: string;
+    readonly fireId: string;
+    readonly now: string;
+    readonly routine: Routine;
+  },
+): RoutineFire => {
+  const { expectedRevision, fireId, now, routine } = input;
+  requireRunnable(database, routine, expectedRevision);
+  database
+    .prepare(
+      `INSERT INTO routine_fires(fire_id, routine_id, trigger_kind, scheduled_at,
+         outcome, recorded_at, updated_at)
+       VALUES (?, ?, 'manual', ?, 'launching', ?, ?)`,
+    )
+    .run(fireId, routine.id, now, now, now);
+  return fireFromRow(
+    statement(database, `${FIRE_SELECT} WHERE f.fire_id = ?`).get(fireId),
+  );
+};
+
 /** A routine whose claim failed, with the error code; the rest of its batch still claimed. */
 export type ClaimFailure = {
   readonly code: string;
@@ -236,12 +315,12 @@ export type DueClaims = {
 /** One routine's claim in a savepoint, so a failure undoes that routine's writes and no other. */
 const claimIsolated = (
   database: DatabaseSync,
-  routine: Routine,
-  now: string,
+  routineId: string,
+  claim: () => readonly ClaimedFire[],
 ): DueClaims => {
   database.exec("SAVEPOINT claim_routine");
   try {
-    const claimed = claimOne(database, routine, now);
+    const claimed = claim();
     database.exec("RELEASE claim_routine");
     return { claimed, failed: [] };
   } catch (error) {
@@ -252,7 +331,7 @@ const claimIsolated = (
       "storage_failed",
       "The routine could not be claimed.",
     );
-    return { claimed: [], failed: [{ code, routineId: routine.id }] };
+    return { claimed: [], failed: [{ code, routineId }] };
   }
 };
 
@@ -261,7 +340,91 @@ const mergeClaims = (left: DueClaims, right: DueClaims): DueClaims => ({
   failed: [...left.failed, ...right.failed],
 });
 
-/** Claims the fires due at `now`, the oldest first, at most `limit` routines. */
+const decodeUnclaimed = Schema.decodeUnknownSync(
+  Schema.Struct({
+    fireId: Schema.String,
+    routineId: Schema.String,
+    scheduledAt: Schema.String,
+  }),
+);
+
+/**
+ * Claims one manual fire, judged again now as a cron claim is: a routine
+ * paused or disabled since the run, a hold or a disabled Connection fails it
+ * instead of launching it. The fire is itself the unsettled one, so no overlap.
+ */
+const claimManual = (
+  database: DatabaseSync,
+  fire: ReturnType<typeof decodeUnclaimed>,
+  now: string,
+): readonly ClaimedFire[] => {
+  const routine = readRoutine(database, fire.routineId);
+  const reason =
+    routine.state === "active"
+      ? blocker(database, routine)
+      : "routine_not_active";
+  database
+    .prepare(
+      `UPDATE routine_fires SET claimed_at = ?, outcome = ?,
+         reason = NULLIF(?, ''), updated_at = ? WHERE fire_id = ?`,
+    )
+    .run(
+      now,
+      reason === undefined ? "launching" : "failed",
+      reason ?? "",
+      now,
+      fire.fireId,
+    );
+  return reason === undefined ? [{ ...fire, template: routine.template }] : [];
+};
+
+/** Claims the oldest manual fires no tick has claimed yet, at most `limit`, each in its savepoint. */
+const claimManualFires = (
+  database: DatabaseSync,
+  now: string,
+  limit: number,
+): DueClaims =>
+  database
+    .prepare(
+      `SELECT fire_id AS fireId, routine_id AS routineId,
+         scheduled_at AS scheduledAt FROM routine_fires
+       WHERE trigger_kind = 'manual' AND claimed_at IS NULL
+       ORDER BY sequence LIMIT ?`,
+    )
+    .all(limit)
+    .map((row) => decodeUnclaimed(row))
+    .map((fire) =>
+      claimIsolated(database, fire.routineId, () =>
+        claimManual(database, fire, now),
+      ),
+    )
+    .reduce(mergeClaims, { claimed: [], failed: [] });
+
+/** Claims the routines due at `now`, the oldest first, at most `limit`, each in its savepoint. */
+const claimDueRoutines = (
+  database: DatabaseSync,
+  now: string,
+  limit: number,
+): DueClaims =>
+  statement(
+    database,
+    `${ROUTINE_ROW_SELECT} WHERE state = 'active' AND next_fire_at <= ?
+     ORDER BY next_fire_at, sequence LIMIT ?`,
+  )
+    .all(now, limit)
+    .map(routineFromRow)
+    .map((routine) =>
+      claimIsolated(database, routine.id, () =>
+        claimOne(database, routine, now),
+      ),
+    )
+    .reduce(mergeClaims, { claimed: [], failed: [] });
+
+/**
+ * Claims the fires due at `now`, the oldest first, at most `limit` routines,
+ * then manual fires with the rest of `limit`. The claim judges a due slot
+ * first, so a waiting manual fire makes it skip as an overlap.
+ */
 export const claimDueFires = (
   database: DatabaseSync,
   now: string,
@@ -269,15 +432,11 @@ export const claimDueFires = (
 ): DueClaims => {
   database.exec("BEGIN IMMEDIATE");
   try {
-    const claims = statement(
-      database,
-      `${ROUTINE_ROW_SELECT} WHERE state = 'active' AND next_fire_at <= ?
-       ORDER BY next_fire_at, sequence LIMIT ?`,
-    )
-      .all(now, limit)
-      .map(routineFromRow)
-      .map((routine) => claimIsolated(database, routine, now))
-      .reduce(mergeClaims, { claimed: [], failed: [] });
+    const due = claimDueRoutines(database, now, limit);
+    const claims = mergeClaims(
+      due,
+      claimManualFires(database, now, limit - due.claimed.length),
+    );
     database.exec("COMMIT");
     return claims;
   } catch (error) {
@@ -430,7 +589,8 @@ const sentFirstTurns = (database: DatabaseSync) =>
  * A launch cannot outlive its process. The first turn's command id is the
  * fire's id plus `.send`, so a launching fire whose own scheduler sent that
  * turn to its attached Session resumes as started with it. Any other launching
- * fire at start is unknown; the count is those.
+ * fire at start is unknown; the count is those. A manual fire no tick claimed
+ * never launched, so it waits for the next claim.
  */
 export const failStaleLaunches = (
   database: DatabaseSync,
@@ -447,7 +607,8 @@ export const failStaleLaunches = (
     database
       .prepare(
         `UPDATE routine_fires SET outcome = 'failed', reason = 'outcome_unknown',
-           updated_at = ? WHERE outcome = 'launching'`,
+           updated_at = ? WHERE outcome = 'launching'
+           AND (trigger_kind = 'cron' OR claimed_at IS NOT NULL)`,
       )
       .run(now).changes,
   );

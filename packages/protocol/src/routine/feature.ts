@@ -200,6 +200,52 @@ export const ROUTINE_FEATURE_OPERATIONS = [
     },
     sdk: { client: "local-node", operation: "confirmRoutineDisable" },
   },
+  {
+    method: "routine.run.preview",
+    nodeHandler: "routine",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview", "routine"],
+    projections: {
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "previewRoutineRun" },
+  },
+  {
+    method: "routine.run.confirm",
+    nodeHandler: "routine",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-reconcilable",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt", "routine"],
+    projections: {
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "confirmRoutineRun" },
+  },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
 export const ROUTINE_FEATURE: MaiaOperationsFeature<

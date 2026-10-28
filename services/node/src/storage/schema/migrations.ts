@@ -79,6 +79,7 @@ import {
   migrationFiftyTwoSql,
 } from "../migrations/v050-v059/index.js";
 import {
+  migrationSixtyFiveSql,
   migrationSixtyFourSql,
   migrationSixtyOneSql,
   migrationSixtySql,
@@ -1114,6 +1115,12 @@ const migrations: readonly Migration[] = [
     name: "scheduled-sessions",
     sql: migrationSixtyFourSql,
     version: 64,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtyFiveSql),
+    name: "manual-routine-fires",
+    sql: migrationSixtyFiveSql,
+    version: 65,
   },
 ];
 

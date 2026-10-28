@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 import type { CliNodeResult } from "../local-node/index.js";
 import {
+  type ScriptedAnswer,
   scriptedConnection,
   scriptedConnector,
   scriptedDependencies,
@@ -42,6 +43,7 @@ const fire = {
   recordedAt: at,
   routineId,
   scheduledAt: "2026-10-01T00:15:00.000Z",
+  triggerKind: "cron",
 } as const;
 const createInput = {
   commandId: "command_create",
@@ -104,6 +106,34 @@ const transitionCase = (action: "pause" | "resume") => ({
   operation: `${action}Routine`,
   result: { ...paused, method: `routine.${action}` },
 });
+
+/** Running previews first; the confirmation records a launching manual fire the Node's next tick launches. */
+const runPreview = {
+  ...transitionInput,
+  ...issued,
+  method: "routine.run.preview",
+  name: routine.name,
+} as const;
+const manualFire = {
+  id: `fire_${"f".repeat(32)}`,
+  outcome: "launching",
+  recordedAt: at,
+  routineId,
+  scheduledAt: at,
+  triggerKind: "manual",
+} as const;
+const ran = {
+  delivery: "new",
+  fire: manualFire,
+  method: "routine.run.confirm",
+  receipt: {
+    ...receipt,
+    aggregateRevision: "1",
+    method: "routine.run.confirm",
+    target: { id: manualFire.id, type: "routine_fire" },
+  },
+} as const;
+const ranText = `${manualFire.id}\tlaunching\t${routineId}\treceipt_01\tnew\n`;
 
 /** Disabling previews first: the Node names the routine, then a confirmation spends the proof. */
 const disablePreview = {
@@ -215,6 +245,18 @@ const cases = [
     operation: "confirmRoutineDisable",
     result: disabled,
   },
+  {
+    action: ["run", ...transitionArguments, "--dry-run"],
+    input: transitionInput,
+    operation: "previewRoutineRun",
+    result: runPreview,
+  },
+  {
+    action: ["run", "--confirm-stdin"],
+    input: disableConfirmation,
+    operation: "confirmRoutineRun",
+    result: ran,
+  },
 ] as const;
 
 /** Standard input is `input` as JSON; with an `answer`, a person at the terminal gives it to each question. */
@@ -253,7 +295,7 @@ const capture = (input?: unknown, answer?: string) => {
   return { asked, io, stderr, stdout };
 };
 
-/** The disable leaf needs both of its operations wired; the one a case does not call must never run. */
+/** A previewed leaf needs both of its operations wired; the one a case does not call must never run. */
 const unused = () => Effect.die(new Error("This operation must not run."));
 
 const dependencies = (
@@ -263,6 +305,9 @@ const dependencies = (
   ({
     ...(operation.endsWith("RoutineDisable")
       ? { confirmRoutineDisable: unused, previewRoutineDisable: unused }
+      : {}),
+    ...(operation.endsWith("RoutineRun")
+      ? { confirmRoutineRun: unused, previewRoutineRun: unused }
       : {}),
     [operation]: run,
   }) as Partial<CliDependencies> as CliDependencies;
@@ -336,6 +381,9 @@ const invalidSyntax = [
   ["list", "--limit", "101"],
   ["pause"],
   ["pause", routineId],
+  ["run"],
+  ["run", routineId, "extra"],
+  ["run", routineId, "--expected-revision", "1"],
   ["create", "--dry-run"],
   ["create", "--confirm-stdin", "--yes"],
 ] as const;
@@ -765,4 +813,140 @@ void test("an unverified disable confirmation keeps its exact recovery command I
     confirming.output.stderr.join("").includes(confirmation.proof),
     false,
   );
+});
+
+void test("routine run shows a person the routine, then confirms the run they read", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const calls: unknown[] = [];
+      const answer = (value: RoutineResult) => (input: unknown) =>
+        Effect.sync(() => {
+          calls.push(input);
+          return { ok: true as const, value };
+        });
+      const cli = makeCli({
+        confirmRoutineRun: answer(ran),
+        previewRoutineRun: answer(runPreview),
+      } as Partial<CliDependencies> as CliDependencies);
+      const output = capture(undefined, "y");
+      assert.equal(
+        yield* cli(
+          ["routine", "run", ...transitionArguments],
+          "0.0.0",
+          output.io,
+        ),
+        0,
+      );
+      assert.deepEqual(calls, [transitionInput, disableConfirmation]);
+      assert.deepEqual(output.asked, ["Run this routine now? [y/N] "]);
+      assert.match(
+        output.stderr.join(""),
+        /Run routine routine_a+ "Quarter hour" at revision 1 now; it starts one Session\./u,
+      );
+      assert.equal(output.stdout.join(""), ranText);
+    }),
+  ));
+
+/** The Node answers a run preview for the command ID it received. */
+const runPreviewAnswer = (payload: unknown): ScriptedAnswer => ({
+  ok: true,
+  result: {
+    ...runPreview,
+    ...(payload as { readonly parameters: object }).parameters,
+  },
+});
+
+void test("routine run previews with a fresh command ID, then sends the exact confirmation, over the protocol", async () => {
+  const previewing = viaNode((requests) =>
+    scriptedTransport(runPreviewAnswer, requests),
+  );
+  assert.equal(
+    await previewing.run([
+      "--json",
+      "routine",
+      "run",
+      routineId,
+      "--expected-revision",
+      "1",
+      "--dry-run",
+    ]),
+    0,
+  );
+  const [request] = previewing.requests as [
+    { readonly parameters: { readonly commandId: string } },
+  ];
+  const { commandId } = request.parameters;
+  assert.match(commandId, /^command_/u);
+  assert.deepEqual(previewing.requests, [
+    {
+      method: "routine.run.preview",
+      parameters: { ...transitionInput, commandId },
+    },
+  ]);
+  const confirming = viaNode(
+    (requests) =>
+      scriptedTransport(() => ({ ok: true, result: ran }), requests),
+    runPreview,
+  );
+  assert.equal(
+    await confirming.run(["--json", "routine", "run", "--confirm-stdin"]),
+    0,
+  );
+  assert.deepEqual(confirming.requests, [
+    { method: "routine.run.confirm", parameters: disableConfirmation },
+  ]);
+  assert.deepEqual(JSON.parse(confirming.output.stdout.join("")), {
+    ok: true,
+    result: { command: "routine.run.confirm", result: ran },
+  });
+});
+
+[
+  { code: "routine_busy", exit: 75, retryable: true },
+  { code: "held", exit: 75, retryable: true },
+  { code: "routine_not_active", exit: 70, retryable: false },
+  { code: "connection_disabled", exit: 70, retryable: false },
+  { code: "resource_not_found", exit: 66, retryable: false },
+].forEach(({ code, exit, retryable }) => {
+  void test(`a routine run the Node refuses with ${code} exits ${String(exit)} and names the code`, async () => {
+    const node = viaNode((requests) =>
+      scriptedTransport(
+        () => ({ error: { code, message: "Refused.", retryable }, ok: false }),
+        requests,
+      ),
+    );
+    assert.equal(
+      await node.run([
+        "--json",
+        "routine",
+        "run",
+        ...transitionArguments,
+        "--dry-run",
+      ]),
+      exit,
+    );
+    assert.deepEqual(node.requests, [
+      { method: "routine.run.preview", parameters: transitionInput },
+    ]);
+    assert.deepEqual(node.output.stdout, []);
+    assert.equal(JSON.parse(node.output.stderr.join("")).error.code, code);
+  });
+});
+
+void test("an unverified routine run confirmation keeps its command ID to retry with", async () => {
+  const node = viaNode(
+    () => ({
+      request: () =>
+        Promise.reject(new MaiaClientError("outcome_unknown", "Lost.")),
+    }),
+    runPreview,
+  );
+  assert.equal(
+    await node.run(["--json", "routine", "run", "--confirm-stdin"]),
+    76,
+  );
+  assert.deepEqual(JSON.parse(node.output.stderr.join("")).recovery, {
+    commandId: transitionInput.commandId,
+  });
+  assert.equal(node.output.stderr.join("").includes(confirmation.proof), false);
 });
