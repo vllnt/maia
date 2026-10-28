@@ -758,8 +758,8 @@ queues. Two operations join the `session` feature (schemas in
   record time, and its receipt (target type `routine_fire`; the fire ID
   derives from the actor and `commandId`). The scheduler's next tick claims it and launches it through the
   cron path, so there is no second scheduler. The claim judges it again, as it
-  judges a cron slot: a routine paused or disabled since the run fails it
-  with `routine_not_active`, a hold with `held`, a disabled Connection with
+  judges a cron slot: a routine not active at the claim fails it with
+  `routine_not_active`, a hold with `held`, a disabled Connection with
   `connection_disabled`. A due cron slot is judged first in that claim, so a
   slot that meets an unsettled manual fire is `skipped` with `overlap`, and a
   run never moves `nextFireAt`. Only cron fires keep one

@@ -1582,7 +1582,7 @@ with S31 and S32.
   Node was down run at most once at start. Minimum interval 15 minutes; at most
   20 enabled schedules per Project. Holds (S20) and guards apply. SDK; CLI
   `maia routine`; MCP read; Desktop list. R8 keeps connectors and the attention
-  inbox. Status: **Source candidate** (23 Oct 2026): the registered Routine operations, the
+  inbox. Status: **Source candidate** (28 Oct 2026): the registered Routine operations, the
   Node scheduler (which also stops each finished routine Session to free its
   slot), SDK, `maia routine` with FV8's `routine run` and the MCP read tools; the Desktop list is not
   built. Ships as the first Routines (S50)

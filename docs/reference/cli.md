@@ -1000,9 +1000,10 @@ a stored template and send its first turn
   `routine.run.confirm`, with the flags, prompt and stdin of `routine disable`.
   The confirmation records a `launching` fire with trigger `manual`
   and a receipt, and the Node's next tick launches it through the same path,
-  holds, guards and Session cap. That tick judges it again: a pause, disable,
-  hold or disabled Connection since the run fails it with its reason. The
-  output is the fire ID, outcome, routine, receipt and delivery; `routine show`
+  holds, guards and Session cap. That tick judges it again: a routine that
+  is not active then, a hold or a disabled Connection fails it with its
+  reason. The output is the fire ID, outcome, routine, receipt and delivery;
+  `routine show`
   follows the fire. The same `--command-id` and proof return the first fire.
   A refused preview or confirmation records nothing and exits 75 with
   `routine_busy` while the previous fire's first turn is unsettled, or with
@@ -1017,8 +1018,8 @@ a stored template and send its first turn
   (for example `runtime_failed`) with the runtime's code and message when it
   gave them. A fire skipped while the previous first turn is unsettled has
   reason `overlap`. A failed fire has reason `held`, `connection_disabled`,
-  `routine_not_active` (a manual fire whose routine was paused or disabled
-  before it launched),
+  `routine_not_active` (a manual fire whose routine is not active at the
+  claim),
   `saturated` (the Node has no free active Session slot), `workspace_unavailable`,
   `launch_failed` or `outcome_unknown`; the next tick is the retry. `session show`
   on the fire's Session says why a launch failed.
