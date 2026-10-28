@@ -20,7 +20,7 @@ D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-1
 D-087, D-105, D-114, D-121, D-124, D-127, D-170); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
-D-089, D-109, D-161); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
+D-089, D-109, D-161, D-175); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
 D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160); execution
 authorizations (D-060, D-129).
 
@@ -3954,7 +3954,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-141"></a>
 
-## D-141 Several servers share one CLI over `--node` and `node list`; ssh never trusts a host key on first use (2026-10-23) — status: accepted
+## D-141 Several servers share one CLI over `--node` and `node list`; ssh never trusts a host key on first use (2026-10-23) — status: accepted, amended by [D-175](#d-175)
 
 - **Decision:** until MN1 enrolls remote Nodes, one CLI manages several
   servers, each running its own loopback-only Node, through what
@@ -4507,7 +4507,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-161"></a>
 
-## D-161 `maia dashboard` is a terminal operator view over every registered Node (2026-10-24) — status: accepted
+## D-161 `maia dashboard` is a terminal operator view over every registered Node (2026-10-24) — status: accepted, amended by [D-175](#d-175)
 
 - **Decision (owner, 23 and 24 October 2026):** **Planned.**
   `maia dashboard [--plain]` is a CLI `composite` leaf over bounded, paginated reads of every
@@ -5255,3 +5255,178 @@ PATH` until a person installed one by hand. Shipping it in the release
   [S66](../ROADMAP.md#agent-operations),
   [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
   [routine model](./maia-swarm/architecture.md#routine-model).
+
+<a id="d-175"></a>
+
+## D-175 Maia builds its own terminal multiplexer, in Rust, before the first version (2026-10-28) — status: accepted
+
+- **Decision (owner, 28 October 2026):** **Planned (TM0–TM11).** Amends
+  [D-161](#d-161) and [D-141](#d-141).
+  - **Direction.** The owner manages Projects on several servers from the
+    `maia` CLI and a terminal, not from Desktop. Maia builds its own terminal
+    multiplexer, rather than driving othertool1, and it replaces the terminal
+    workspace manager the owner uses today. The milestone comes before
+    FV1–FV11 on the critical path. It runs on [D-141](#d-141)'s independent
+    Nodes over SSH, so it waits for neither the worker transport nor MN1.
+  - **What a person sees.**
+    - A sidebar of Nodes, Workspaces and Projects. Each row rolls up what
+      needs a person.
+    - Tabs, at least one per open Project.
+    - Panes split right or down. A pane shows either a Node terminal or a
+      Maia Session view. A terminal runs whatever the person starts: a
+      shell, a build, or Claude Code or Codex in its own interface.
+    - A person uses it for any terminal work, as with othertool1.
+    - **Keys:** the prefix is Ctrl-b; pressing it twice sends Ctrl-b to the
+      program. After the prefix:
+      - `v` and `-` split;
+      - `h` `j` `k` `l` move focus;
+      - `z` zooms and `x` closes the pane;
+      - `c` opens a tab and `1`–`9` select one;
+      - `[` enters copy mode;
+      - `w` lists Projects and `g` opens go-to;
+      - `d` detaches and `?` lists the keys.
+    - **Mouse:** it selects, scrolls and resizes.
+    - **Overrides** live in D-161's file.
+  - **Who drives it.**
+    - People: keys, the mouse and `maia terminal` commands.
+    - Agents: tools for the terminals they open themselves (TM7).
+    - An agent prompts another agent through Sessions (turn send and wait,
+      S26; messages, S17), never by typing into its terminal.
+  - **Where state lives.**
+    - The Node owns each terminal's identity, Project, owner, controller
+      lease and lifecycle. It records their metadata and receipts, never
+      output.
+    - The Node's native process host, one helper per launched process, owns
+      each PTY. A terminal's helper also runs its screen engine, in memory:
+      the screen and a bounded scrollback (10,000 lines by default, set per
+      Node). It answers snapshots, text reads and waits, and draws frames.
+    - Terminal output is never written to SQLite or anywhere else on disk.
+      A migration deletes the stored output (`terminal_live_chunks`) and its
+      limits (TM2a). Until the screen engine lands (TM2b), a bounded buffer
+      in memory serves reads. A Node restart loses buffered output. A stream
+      from a cursor the buffer no longer holds gets the existing `gap` event
+      (`cursor_expired`); TM2a freezes the same signal for reads. Cursors
+      keep counting across a restart.
+    - The client keeps only the person's layout, in `$MAIA_HOME`. Closing
+      the client, losing the SSH link or sleeping the computer stops
+      nothing. Reopening rebuilds the layout and reattaches.
+  - **Frames, not bytes.**
+    - A client receives drawn frames, only for the panes it shows. A frame
+      holds the changed rows, coalesced to the client's frame rate.
+    - A client gets a full frame when it starts and whenever it falls
+      behind, and nothing for hidden panes. So the volume of a program's
+      output never reaches the client.
+    - Pane output reaches the person's terminal only as cells the client
+      draws. A pane cannot write the clipboard, pass sequences through or
+      change the title, and its links open only on the person's action.
+    - The client writes the clipboard (OSC 52) only on the person's action.
+  - **Footprint (TM0).**
+    - The target: Maia's multiplexer uses less CPU, memory and disk than
+      othertool1, and than the owner's current tool, on the same machine, base
+      included.
+    - What counts: everything Maia runs for it: the client, each terminal's
+      helper, and the Node with its base. A breakdown shows the Node's base
+      on its own line and never subtracts it.
+    - Disk: total writes are compared with the other tools. Separately, a
+      run fails if any terminal output is written. Metadata and receipts
+      count in the totals.
+    - A benchmark measures this before the screen engine is picked, and
+      again in every TM slice after.
+  - **Rust.**
+    - Every new native part is Rust, the language Desktop's shell already
+      uses: the client, and the screen engine. The engine links into the
+      existing C process host through a C ABI.
+    - The client is a native binary for each platform, shipped with the CLI.
+      `maia terminal attach` and the multiplexer start it.
+    - It reaches Nodes through a Rust binding generated from the protocol
+      registry: the same operations, errors and transports as `@maiaos/sdk`,
+      checked by registry parity, and no business authority. TM4 freezes
+      that binding.
+    - The screen engine is picked from TM0's measurements of
+      Rust-reachable engines the owner approves, against a headless
+      baseline.
+    - Each crate needs the owner's approval when its slice adds it.
+  - **Alpha 1.** The owner's goal: from one terminal, a person and their
+    agents run Claude Code and Codex on several servers as if on one machine.
+    - They attach and detach from any computer.
+    - They manage cron Routines per Project, grouped by Workspace, without
+      naming a server.
+    - Every action is a CLI command with JSON output, and a model tool
+      unless it is human-only: a person's terminals and Routine mutations.
+    - Alpha 1 is TM0–TM11 with S30 qualified. A Routine owned by a
+      Workspace itself follows R3.
+  - **One address space (TM11).** When `--node` is absent, an exact
+    Workspace, Project, Session or Routine ID selects the one registered Node
+    that holds it.
+    - A mutation still reaches exactly one Node.
+    - An ID that two Nodes hold is refused, never guessed.
+    - A read of an exact ID selects one Node the same way. A list without
+      `--node` or an exact target merges every Node, and each row is
+      labeled.
+    - `--node` stays, to narrow a list or settle a refusal.
+  - **Platforms.**
+    - The client runs on macOS, Linux and Windows, on x64 and arm64.
+    - Live Node terminals are a macOS arm64 source candidate today.
+    - Linux follows in TM1a.
+    - Windows follows in TM1b, through ConPTY. This amends RL7's exclusion
+      of a native Windows Node for terminals. RL7's Windows CLI joins TM10's
+      prerequisites.
+  - **Safety.**
+    - **A person's terminal:**
+      - Only a person creates one, in a trusted client, as today.
+      - It runs as the Node's account with the person's authority, as an
+        SSH login does.
+      - No agent can read or write it.
+      - It does not authorize agent work on that host. D-150's key custody
+        holds: no Session, and so no agent terminal, runs on a control
+        Node's host that keeps the keys.
+    - **An agent's terminal** belongs to its Session:
+      - It runs inside the Session's containment, at most 4 per Session by
+        default, and ends with the Session.
+      - It appears in its Project as an unfocused pane, and a person can
+        take its controller lease.
+      - S12t masks the agent's reads. Inputs and reads are traced without
+        content ([D-168](#d-168)).
+      - Every wait has a deadline. A wait that timed out does not prove its
+        input was not delivered.
+- **Why:**
+  - The owner prefers a terminal to Desktop. They want one tool for people
+    and agents across servers.
+  - othertool1 and the owner's current tool keep their state outside Maia. They
+    cannot apply Maia's grants or show Workspaces and Projects.
+  - Frames and an in-memory screen engine keep CPU, memory and disk low.
+    However much a program prints, the client pays only for frames, and
+    nothing is written per byte.
+  - Storing no output also removes the copy of an agent conversation that a
+    native harness shows in a terminal ([D-168](#d-168)).
+- **Rejected:**
+  - othertool1 as the pane engine: its state and authority sit outside the Node.
+  - Raw bytes to clients: every client would need its own emulator, and a
+    pane's escape sequences could reach the person's terminal.
+  - A TypeScript client. An idle Node.js process uses 43 MiB, while an idle
+    othertool1 server here uses about 5 MiB (both observed on one Linux machine,
+    28 October 2026).
+  - Keeping terminal output on disk, even bounded.
+  - Plugins, user commands, screen-based agent detection and automatic rule
+    updates in this milestone.
+- **Consequences:**
+  - **D-161, amended.** `maia dashboard` stays the TypeScript view of
+    Sessions, approvals and the launcher. It opens as a pane, paying its
+    Node.js memory only while open.
+    - D1-prep, D1a0, D1a1, D1a2 and D2a–D2c join this milestone where it
+      needs them.
+    - D1b and the later views stay in Phase 5.
+  - The multiplexer client joins the clients that reach the Node only
+    through public operations, through the generated Rust binding
+    (AGENTS.md).
+  - Work moves from other slices:
+    - FV8's `routine run` → TM9.
+    - S14's streams over the bridge → TM3.
+    - S14's `node rename`, `node disable` and `enable` → TM9.
+    - S21's ownership rules start with agent terminals (TM7).
+  - **Linux** needs an interactive terminal tier like macOS's, and a shell
+    allow-list in place of the `/bin/zsh` pin (TM1a).
+  - **Screen engine:** the owner picks it from TM0's numbers.
+- **Links:** [roadmap](../ROADMAP.md#terminal-multiplexer--tm0tm11),
+  [benchmark](./benchmarks.md#suite-terminal),
+  [dashboard](#d-161), [trace without content](#d-168).

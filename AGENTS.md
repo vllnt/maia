@@ -78,8 +78,10 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
 - Build each vertical slice in this order: protocol registry -> `@maiaos/sdk`
   -> Maia Node -> CLI -> agent/voice -> Desktop/mobile projections.
 - CLI, the Expo renderer, native mobile and Desktop reach Maia Node only
-  through public `@maiaos/sdk` operations and explicit platform transports. No
-  product client creates a parallel backend or authority path.
+  through public `@maiaos/sdk` operations and explicit platform transports.
+  The terminal multiplexer's Rust client uses a binding generated from the
+  same registry ([D-175](./docs/decisions.md#d-175)). No product client creates
+  a parallel backend or authority path.
 - The CLI is the first complete client. UI work is never a prerequisite for
   Node or orchestration correctness.
 - Keep packages few and cohesive. Extract a package only when at least two real
@@ -145,8 +147,10 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
 - SDK methods, CLI commands, Node handlers, HTTP routes, Realtime voice tools,
   agent tools and app actions are generated from that registry or mechanically
   checked against it.
-- `@maiaos/sdk` is the only product-client request boundary. It transports
-  typed operations and never owns business authority.
+- `@maiaos/sdk` is the only TypeScript product-client request boundary; the
+  multiplexer's Rust client uses the binding generated from the same registry
+  ([D-175](./docs/decisions.md#d-175)). Both transport typed operations and
+  never own business authority.
 - Never implement a business operation directly in a voice prompt, React
   component, Tauri command, Expo module, mobile adapter or A2A handler.
 - An operation is incomplete until its protocol entry with risk and exposure

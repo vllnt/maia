@@ -219,6 +219,48 @@ runs it; `trend` values compare only with a run of the same task set, models,
 reasoning settings and harness versions, recorded in its manifest, and never
 fail.
 
+### Suite `terminal`
+
+Planned (TM0, [D-175](./decisions.md#d-175)). It compares Maia's terminal
+multiplexer with other terminal multiplexers on one machine. The owner's
+target: Maia uses less CPU, memory and disk than othertool1 in every scenario, base
+included.
+
+| Metric                     | Measures                                                                              | Owner           | Unit  | Better | Noise  | Warn       | Fail       |
+| -------------------------- | ------------------------------------------------------------------------------------- | --------------- | ----- | ------ | ------ | ---------- | ---------- |
+| `terminal.cpu.ms`          | CPU time across every process of the tool during a scenario                           | quality tooling | ms    | lower  | timing | +20%       | above othertool1 |
+| `terminal.memory.bytes`    | Peak proportional memory (PSS on Linux) summed across the tool's processes            | quality tooling | bytes | lower  | timing | +10%       | above othertool1 |
+| `terminal.disk.bytes`      | Bytes the tool's processes write during a scenario, metadata and receipts included    | quality tooling | bytes | lower  | timing | any growth | above othertool1 |
+| `terminal.echo.ms`         | Keystroke to echo, p95, local and over SSH                                            | quality tooling | ms    | lower  | timing | +20%       |            |
+| `terminal.attach.ms`       | Time from attach until all 10 panes have drawn their first full frame                 | quality tooling | ms    | lower  | timing | +20%       |            |
+| `terminal.node.base.bytes` | The Node's own memory with no terminal open: a breakdown line, also inside the totals | quality tooling | bytes | lower  | timing | +10%       |            |
+
+A run fails, whatever its numbers, if any terminal output reaches the disk
+(TM2a). Every Maia process counts, the Node's base included; the breakdown
+shows that base on its own line.
+
+The scenarios, every one run under the same conditions on every tool:
+
+- the same terminal size, scrollback limit and shell;
+- idle panes (1, 10 and 50);
+- 100 MiB printed in a visible pane and in a hidden one;
+- a redraw-heavy full-screen stream like an agent's interface, in 4 panes;
+- 100,000 lines of scrollback;
+- attaching to 10 panes.
+
+How it runs:
+
+- **Tools:** the suite drives othertool1 and GNU screen through their command
+  lines. Any other multiplexer comes from a command a person configures
+  outside the repository, and its results stay there.
+- **Scenarios and screen engines:** each scenario starts from a fresh state
+  directory. The screen engine candidates are measured alone too, the same
+  bytes in, one screen out, for the owner's pick before TM2b.
+- **Platforms:** Linux first. macOS and Windows report their closest memory
+  measure (physical footprint, private working set), named in the snapshot.
+- **Who runs it:** `pnpm metrics` does not collect this suite, because it
+  starts other tools; a person or the dev lab runs it.
+
 ## Snapshot `maia.metrics/v1`
 
 One measurement run of one revision on one machine, validated with Effect

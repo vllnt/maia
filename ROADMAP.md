@@ -8,7 +8,7 @@ VPS and enrolled servers; evaluators score and route the work; every
 configuration and policy change is previewed, confirmed and receipted. Agents
 operate the system within their grants through the CLI, SDK, MCP and API; people
 confirm consequential changes and manage the system through a personal agent by
-chat or voice, or through Desktop, mobile and, after S52's decision, web.** The master VPS is the
+chat or voice, or through the terminal, Desktop, mobile and, after S52's decision, web.** The master VPS is the
 authoritative Control Node in this deployment; closing Desktop does not lose
 server-owned work. Missing connectivity must never look like success. The global
 Maia coordinator belongs to the user within that authority; clients share its
@@ -197,7 +197,7 @@ One short serialized window fixes that:
 | Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                                | Enterprise   |
 | Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                                 | Phase 3, 5   |
 | Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                            | Phase 5      |
-| Terminal dashboard          | D0; D1-prep P1–P5; D1a0, D1a1, D1a2; D1b; D2a–D2c; later views after S50, S60a, S59 and G1                                                                                        | Phase 5      |
+| Terminal multiplexer        | TM0, TM1a, TM2a, TM3, TM11; TM2b; TM4; TM5–TM9 with D1-prep, D1a0–D1a2, D2a–D2c; TM1b; TM10; D1b and later views after S50, S60a, S59, G1                                         | FV           |
 
 A remaining slice missing from this table is a defect the SH1 planner reports.
 "FV" is the [first version](#first-version--fv1fv11); "Cutover" is the
@@ -205,7 +205,9 @@ A remaining slice missing from this table is a defect the SH1 planner reports.
 
 Critical path (each arrow waits for what precedes it):
 
-- S30 and S2 → FV1–FV11 (with MN1, its minimal placement slice, E2a's Linux
+- S30 → TM9; TM0–TM11, the
+  [terminal multiplexer](#terminal-multiplexer--tm0tm11) (D-175), then with S2
+  → FV1–FV11 (with MN1, its minimal placement slice, E2a's Linux
   backend, S12e and S12f's summary) → the lab → a short soak on Maia's own
   repository → the factory cutover (D-150)
 - S47a → S47b on Linux → S61a's Connection and reads (the cutover path takes
@@ -215,7 +217,9 @@ Critical path (each arrow waits for what precedes it):
 - R1 → R3 → R8a; T1–T3, S56's run spans and R8a → S74; S74 and S61a → SH2
 - RL0–RL3 → RL4 → RL6 (with S70) → SH3
 
-Milestones, in order: SH0 now, the [first version](#first-version--fv1fv11),
+Milestones, in order: SH0 now, the
+[terminal multiplexer](#terminal-multiplexer--tm0tm11), the
+[first version](#first-version--fv1fv11),
 the factory cutover (D-150), then SH1, SH2 (the factory's read-only shadow runs
 beside it) and the breadth of Phases 3–6. Neither the first version nor the
 cutover waits for SH1 or SH2.
@@ -251,23 +255,27 @@ Entry conditions hold and no owner decision is pending:
   (D-126), then DX1, DX3 and DX7 with PD0
   ([DX](#dx--agent-developer-experience-and-ci-gates)).
 - **Parallel delivery and dogfood:** PD0 first, then SH0
-  ([self-hosting](#self-hosting--sh0sh3)); then the first version and the
-  factory cutover's critical path first
+  ([self-hosting](#self-hosting--sh0sh3)); then the terminal multiplexer, the
+  first version and the factory cutover's critical path first
   ([first version](#first-version--fv1fv11),
   [factory cutover](#the-owners-factory-cutover)).
-- **First version:** FV2, FV6 and FV7 start from main; the rest follow the
-  prerequisites the section names.
+- **Terminal multiplexer (Alpha 1):** TM0, TM1a, TM2a, TM3's Session streams,
+  TM9's `routine run` and TM11
+  ([terminal multiplexer](#terminal-multiplexer--tm0tm11)).
+- **First version:** after the terminal multiplexer (D-175), FV2, FV6 and FV7
+  start from main; the rest follow the prerequisites the section names.
 - **Observability:** T0–T2 and S56, T3 once S19 and S22 qualify
   ([telemetry](#local-telemetry-t0t7)).
 
 ### Decisions that block work
 
 The critical path's owner decisions are settled (D-056 and D-118 to D-128, 22
-October 2026), except the worker transport.
+October 2026), except the worker transport and the screen engine.
 
 | Decision                                                                         | Unblocks                            |
 | -------------------------------------------------------------------------------- | ----------------------------------- |
 | Worker transport: how a worker reaches its control Node (first version, D-150)   | FV remote workers, MN1 placement    |
+| Screen engine, picked from TM0's measurements (D-175)                            | TM2b                                |
 | Browser client decision entry, deferred until DP2 ships (owner, 22 October 2026) | S52, S64, web views of S56/S59/S67  |
 | Node-sent goal continuations where a harness has no native goal (D-123)          | S69                                 |
 | One Session spanning harnesses (open; separate Sessions need none)               | S60 continuity                      |
@@ -310,9 +318,58 @@ Maia's own development is its first factory
 - **SH3** after RL6: the dogfood Node takes each nightly that passes its
   gates without losing a run.
 
+### Terminal multiplexer — TM0–TM11
+
+**Planned**, first (owner direction, 28 October 2026,
+[D-175](./docs/decisions.md#d-175)). Maia's own terminal multiplexer, in Rust,
+for macOS, Linux and Windows, using less CPU, memory and disk than othertool1. It
+runs on D-141's Nodes over SSH, and needs neither the worker transport nor MN1.
+
+**Alpha 1** is TM0–TM11 with S30 qualified. From one terminal, a person and
+their agents:
+
+- run Claude Code and Codex on several servers;
+- attach and detach from any computer;
+- manage Project Routines grouped by Workspace, without naming a server.
+
+Each action is a CLI command with JSON output, and a model tool unless it is
+human-only: a person's terminals and Routine mutations. Workspace-owned Routines
+follow R3.
+
+| Slice | Deliverable                                                                                                                                       | Waits for                          |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| TM0   | Benchmark `pnpm metrics --suite terminal` ([suite](./docs/benchmarks.md#suite-terminal)): Maia, othertool1, GNU screen and the screen engine candidates | main                               |
+| TM1a  | Linux terminals: PTY path, interactive tier, shell allow-list, a program instead of the shell, a Project's worktree or root                       | main                               |
+| TM1b  | Windows terminals through ConPTY; amends RL7's exclusion of a native Windows Node                                                                 | TM1a's contract                    |
+| TM2a  | Terminal output in a bounded memory buffer, never in SQLite; a migration drops `terminal_live_chunks`; a Node restart loses it                    | main                               |
+| TM2b  | Rust screen engine per terminal in the process host: snapshots, text reads, waits, frames                                                         | TM0's engine pick; TM2a to qualify |
+| TM3   | Frames and Session items streamed over one SSH bridge per Node: a full frame after lag; dimmed panes and capped backoff when a link drops         | main; RL2 to qualify; frames: TM2b |
+| TM4   | Rust client and `maia terminal attach <id>`: one pane, extended keys, mouse, resize, controller takeover, detach                                  | TM2b, TM3                          |
+| TM5   | Panes and tabs: splits, focus, zoom, resize, prefix key, closing a pane apart from its terminal, layout restore                                   | TM4; D1a2                          |
+| TM6   | Workspace and Project views: a sidebar from a Node attention read, a tab per Project, go-to by state, Session panes                               | TM5; D1a1, D2a, D2b                |
+| TM7   | Agent terminals: an agent opens, writes to, reads, waits on, closes and lists its own, as model tools and `maia terminal` commands                | TM2b, TM6, S12t                    |
+| TM8   | Copy mode: vi motions, search, mouse selection, copying on the person's action                                                                    | TM5                                |
+| TM9   | FV8's `routine run`; a Routine view per Project (D2c); `node rename`, `disable`, `enable`                                                         | S30; views: TM6                    |
+| TM10  | Qualification: every TM0 scenario below othertool1 and the owner's comparator on all three platforms; the owner's daily work moves to Maia              | TM0–TM9, TM11; RL7's Windows CLI   |
+| TM11  | One address space: an exact Workspace, Project, Session or Routine ID selects its Node; lists merge every Node                                    | main                               |
+
+Contracts freeze before each slice starts:
+
+- **TM1:** each platform's tier and shell allow-list, proven on the lab VM and on
+  Windows.
+- **TM2a:** `terminal.read` reports the `cursor_expired` gap; cursors survive a
+  restart.
+- **TM2b:** frames and their bounds; reads (visible, recent); waits (a pattern,
+  or the exit).
+- **TM4:** key encoding, takeover, D-161's exits, the binaries, the Rust binding.
+- **TM5:** D-175's keys.
+- **TM7:** ownership, the cap, containment, takeover, deadlines, the trace.
+- **TM11:** the refusal when two Nodes hold one ID.
+
 ### First version — FV1–FV11
 
-**Planned**, next (owner direction, 23 October 2026, D-150): one Node, two
+**Planned**, after the [terminal multiplexer](#terminal-multiplexer--tm0tm11)
+(owner direction, 23 October 2026, D-150; order, 28 October 2026, D-175): one Node, two
 Workspaces, and Routines with Skills that run Claude Code and Codex Sessions on
 the owner's remote servers and workers. It runs on host containment and does
 not wait for S47. The rollout order is in the
@@ -345,7 +402,7 @@ other filters, such as type and assignee, apply on top):
 | FV5   | The first part of S61a: GitHub App Connection, a generic issue list and show, Node-owned publish (commit, push, pull request, merge under a D-116 grant)         | S2, FV5a, E2a's Linux backend            |
 | FV6   | A configurable Node session cap, replacing the fixed 8                                                                                                           | main                                     |
 | FV7   | Dev-lab scenario with bare remotes and a fake GitHub on loopback                                                                                                 | main; the full run: MN1                  |
-| FV8   | `routine run <id>`: a manual fire                                                                                                                                | S30                                      |
+| FV8   | `routine run <id>`: a manual fire; ships in TM9 (D-175)                                                                                                          | S30                                      |
 | FV9   | S17 messaging for vendor Sessions (D-152, D-166): the mailbox tools for Session credentials first, the wake after S26                                            | main; the wake: S26                      |
 | FV10  | A per-Session Maia kit: Claude Code in-process observation hooks and FV4's Skills, each recorded with its digest and removed with the Session                    | FV4, S12e                                |
 | FV11  | Run caps, the first part of S65: wall time, turns, tokens and cost on a Routine, Agent or Workspace; the Node enforces them, fails closed and receipts each stop | S30, S12f summary                        |
@@ -564,8 +621,11 @@ Client projections and the personal agent, each after its CLI path:
   its CLI path ([DP2](#full-desktop-app--dp2)).
 - **R11** Pi replacement: dogfood milestone
   ([R11](#r11--replace-the-daily-pi-harness)).
-- **Terminal dashboard** `maia dashboard` (D-161), a parallel lane that never
-  blocks FV1–FV11 or the cutover. **D0** decision entries and docs.
+- **Terminal dashboard** `maia dashboard` (D-161, amended by D-175): its
+  Session view, approvals and launcher open as panes of the
+  [terminal multiplexer](#terminal-multiplexer--tm0tm11), and D1a1, D1a2 and
+  D2a–D2c join that milestone ahead of the first version; D1b and the later
+  views stay here. **D0** decision entries and docs.
   **D1-prep**, which also fixes Desktop: P1 per-Node freshness,
   authentication and reconnect backoff; P2 Workspace and Project to Node
   maps; P3 the SDK's `epoch_changed`; P4 publishing `@maiaos/client-core`
@@ -891,7 +951,7 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   ([D-080](./docs/decisions.md#d-080)); Desktop addresses registered Nodes over
   the same bridge with a Node label, filter and per-Node New Session, polling
   them every 15 s ([D-088](./docs/decisions.md#d-088)); next: RL2, S12 streams
-  over the bridge, then `maia node rename` and `maia node disable | enable`:
+  over the bridge (TM3), then `maia node rename` and `maia node disable | enable` (TM9):
   registration only, with a revision check and a receipt; holding a Node's
   execution stays with S20.
 - **S15.** Host and agent observability: machine CPU, memory, disk, temporary
@@ -969,7 +1029,8 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   projecting the specified `execution.process.*` contract; processes tied to
   their Session, a port lease taken automatically, bounded logs, and a bounded
   wait for a pattern in a process's output (`logs --follow --match`); an agent
-  stops only its own processes. Status: Later.
+  stops only its own processes. Status: Later; its ownership rules start
+  with agent terminals (TM7, [D-175](./docs/decisions.md#d-175)).
 - **S22.** Skills catalog: orchestrator `maia-orchestration`, `maia-swarm-plan`,
   `maia-swarm-supervise`, `maia-swarm-review`; worker `maia-worker`,
   `maia-worker-review`; each with at least three evaluation scenarios and
@@ -3151,7 +3212,7 @@ canary and nightly builds; stable and next stay blocked until the owner lifts
 | RL4   | Update checks in the Node, notices in the CLI; `maia update` (side-by-side install, preflight, drain, backup, switch, restart, verify, rollback, receipt); `auto`/`notify`/`off` policies; `maia node update --host` for remote Nodes                                                                                                                                      | Dependent on RL0–RL3; the offline `release update` (install and select on a stopped profile) is a source candidate (D-140)                                                    |
 | RL5   | Desktop: signed Tauri updater with one feed per channel, Node update from the app                                                                                                                                                                                                                                                                                          | Dependent on RL1 and the owner's signing identities and public release host                                                                                                   |
 | RL6   | Seamless updates: `auto` no longer needs an idle Node; the update pauses work (S70), switches, verifies and resumes it, or rolls back and resumes; maintenance windows; pools one Node at a time from a canary; new harness versions after a person's approval. [Design](./docs/release.md#seamless-updates-planned)                                                       | Dependent on RL4 and S70; pools on MN4 and S66                                                                                                                                |
-| RL7   | Windows CLI and SDK, connecting to a Node on macOS, Linux or WSL2; Windows Desktop only after a remote-only bootstrap, transport, credential custody and a reviewed Windows confirmation dialog exist, failing closed until then as Linux does; no native Windows Node host in v1                                                                                          | CLI and SDK after RL3–RL4; Desktop after DP2a and that design                                                                                                                 |
+| RL7   | Windows CLI and SDK, connecting to a Node on macOS, Linux or WSL2; Windows Desktop only after a remote-only bootstrap, transport, credential custody and a reviewed Windows confirmation dialog exist, failing closed until then as Linux does; no native Windows Node host in v1 but TM1b's terminals (D-175)                                                             | CLI and SDK after RL3–RL4; Desktop after DP2a and that design                                                                                                                 |
 | RL8   | Security releases: a `security` mark (severity, advisory ID), installable on every supported channel within hours; a signed advisory and revocation feed the Node and CLI verify, cache and enforce; receipted auto-update under owner policy, staged across a fleet; compromised-dependency runbook and daily scan. [Design](./docs/release.md#security-releases-planned) | CI half now; Node and CLI after RL4; fleet after MN1 and RL6                                                                                                                  |
 
 ### Maia Cloud
