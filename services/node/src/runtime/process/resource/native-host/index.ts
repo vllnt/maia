@@ -5,6 +5,12 @@ export {
 } from "./adapter.js";
 export { nativeHostCapability, nativeHostTargetSource } from "./capability.js";
 export {
+  CgroupDelegation,
+  cgroupDelegationLayer,
+  type CgroupDelegationState,
+  makeCgroupDelegation,
+} from "./cgroup-delegation.js";
+export {
   type NativeProcessHostAdapterService,
   type NativeProcessHostObservedSnapshot,
   type NativeProcessHostPrepared,

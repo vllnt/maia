@@ -242,6 +242,61 @@ describe("local-node process-resource status", () => {
     ).toBe(false);
   });
 
+  it("reports missing cgroup delegation only without containment or admission", () => {
+    const undelegated = {
+      ...status,
+      processResources: {
+        ...processResources,
+        admission: { ...processResources.admission, state: "unavailable" },
+        capability: {
+          hardLimitEnforcement: "unavailable",
+          metricSampling: "unavailable",
+          mode: "unavailable",
+          observedPressureTermination: "disabled",
+          releaseQualified: false,
+          sourceCandidate: false,
+        },
+        nextStep: "run_node_in_delegated_cgroup",
+        pressure: "cgroup_delegation_unavailable",
+      },
+    } as const;
+    const accepts = (processResourcesOverride: object) =>
+      localNodeStatusResultSchema.safeParse({
+        ...undelegated,
+        processResources: {
+          ...undelegated.processResources,
+          ...processResourcesOverride,
+        },
+      }).success;
+
+    expect(localNodeStatusResultSchema.parse(undelegated)).toEqual(undelegated);
+    // The defect: hard limits claimed while every launch fails closed.
+    expect(accepts({ capability: processResources.capability })).toBe(false);
+    expect(
+      accepts({
+        capability: {
+          hardLimitEnforcement: "enforced",
+          metricSampling: "host_sampled",
+          mode: "hard_containment",
+          observedPressureTermination: "disabled",
+          releaseQualified: false,
+          sourceCandidate: true,
+        },
+      }),
+    ).toBe(false);
+    expect(accepts({ admission: processResources.admission })).toBe(false);
+    expect(accepts({ nextStep: "verify_native_host" })).toBe(false);
+    expect(
+      localNodeStatusResultSchema.safeParse({
+        ...status,
+        processResources: {
+          ...processResources,
+          nextStep: "run_node_in_delegated_cgroup",
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it("rejects capability claims that mix unavailable and source-candidate fields", () => {
     expect(
       localNodeStatusResultSchema.safeParse({

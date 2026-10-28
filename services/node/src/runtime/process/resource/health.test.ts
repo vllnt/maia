@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ManagedProcessResourceSnapshot } from "./contract/index.js";
 import {
+  hardContainmentProcessResourceCapability,
   macosCooperativeProcessResourceCapability,
   type ProcessResourceManagerHealthInput,
   projectProcessResourceManagerHealth,
@@ -169,6 +170,43 @@ describe("ProcessResourceManager health projection", () => {
       nextStep: "verify_native_host",
       pressure: "warning",
     });
+  });
+
+  it("reports missing cgroup delegation over hard containment and cleanup state", () => {
+    const health = projectProcessResourceManagerHealth({
+      ...healthyInput,
+      admissionUsedTrees: 1,
+      capability: hardContainmentProcessResourceCapability,
+      cleanupUnknownTrees: 1,
+      fencedTrees: 1,
+      launchBlocker: "cgroup_delegation_unavailable",
+      observations: unsampledProcessResourceObservations(1),
+      trackedTrees: 1,
+    });
+    expect(health).toMatchObject({
+      admission: { availableTrees: 127, state: "unavailable", usedTrees: 1 },
+      capability: unavailableProcessResourceCapability,
+      cleanupUnknownTrees: 1,
+      nextStep: "run_node_in_delegated_cgroup",
+      pressure: "cgroup_delegation_unavailable",
+    });
+    expect(
+      localNodeStatusResultSchema.safeParse({
+        instanceId: "instance_health_undelegated",
+        lifecycle: "ready",
+        method: "node.status",
+        pid: 42,
+        processResources: health,
+        profile: "default",
+        startedAt: "2026-10-28T00:00:00.000Z",
+        storage: {
+          integrity: "ok",
+          journalMode: "wal",
+          schemaTag: "maia.node-storage/v14",
+          schemaVersion: 14,
+        },
+      }).success,
+    ).toBe(true);
   });
 
   it("projects latest target availability and escalates declared-budget warnings without termination authority", () => {

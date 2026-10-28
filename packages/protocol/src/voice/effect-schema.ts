@@ -267,10 +267,12 @@ export const voiceOrchestratorToolResultEffectSchema = Schema.Union([
           "inspect_cleanup_unknown",
           "inspect_observed_pressure",
           "none",
+          "run_node_in_delegated_cgroup",
           "verify_native_host",
         ]),
         pressure: Schema.Literals([
           "admission_degraded",
+          "cgroup_delegation_unavailable",
           "cleanup_unknown",
           "healthy",
           "observed_pressure",

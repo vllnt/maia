@@ -172,6 +172,67 @@ void test("human status shows a degraded capacity and the ownership counts when 
   assert.match(text, /next step: inspect cleanup-unknown terminals/u);
 });
 
+void test("status names missing cgroup delegation instead of hard limits, for humans and JSON", async () => {
+  const undelegated = {
+    ...NODE_STATUS,
+    processResources: {
+      ...NODE_STATUS.processResources,
+      admission: {
+        ...NODE_STATUS.processResources.admission,
+        state: "unavailable",
+      },
+      capability: {
+        hardLimitEnforcement: "unavailable",
+        metricSampling: "unavailable",
+        mode: "unavailable",
+        observedPressureTermination: "disabled",
+        releaseQualified: false,
+        sourceCandidate: false,
+      },
+      nextStep: "run_node_in_delegated_cgroup",
+      pressure: "cgroup_delegation_unavailable",
+    },
+  } as const;
+  const text = formatHumanStatus({ command: "status", node: undelegated });
+  assert.match(
+    text,
+    /process resources: cgroup_delegation_unavailable \(unavailable; hard limits unavailable\)\n/u,
+  );
+  assert.match(text, /capacity: 0\/128 process trees in use; unavailable\n/u);
+  assert.match(
+    text,
+    /next step: restart the Node in a cgroup delegated to its user: a systemd user unit with Delegate=yes and DelegateSubgroup=node, or systemd-run --user -p Delegate=yes -p DelegateSubgroup=node\n/u,
+  );
+  assert.doesNotMatch(text, /healthy|enforced/u);
+
+  const json = createIo();
+  assert.equal(
+    await runWithCliServices(
+      runNodeStatus([], {
+        dependencies: makeDependencies(() => Effect.succeed(undelegated)),
+        io: json.io,
+        json: true,
+        version: "0.0.0",
+      }),
+    ),
+    0,
+  );
+  const parsed = JSON.parse(json.stdout.join("")) as {
+    result: ReturnType<typeof projectStatusResult>;
+  };
+  assert.deepEqual(parsed.result.processResources, {
+    admission: { capacity: 128, state: "unavailable", usedTrees: 0 },
+    capability: {
+      hardLimitEnforcement: "unavailable",
+      mode: "unavailable",
+      releaseQualified: false,
+    },
+    nextStep: "run_node_in_delegated_cgroup",
+    pressure: "cgroup_delegation_unavailable",
+    warningTrees: 0,
+  });
+});
+
 void test("renders bounded human and JSON status results", async () => {
   const human = createIo();
   const json = createIo();

@@ -257,10 +257,12 @@ export type ProcessResourceManagerHealth = {
     | "inspect_cleanup_unknown"
     | "inspect_observed_pressure"
     | "none"
+    | "run_node_in_delegated_cgroup"
     | "verify_native_host";
   readonly observations: ProcessResourceObservations;
   readonly pressure:
     | "admission_degraded"
+    | "cgroup_delegation_unavailable"
     | "cleanup_unknown"
     | "healthy"
     | "observed_pressure"

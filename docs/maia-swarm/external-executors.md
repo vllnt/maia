@@ -804,7 +804,8 @@ Every worker tree runs under hard containment:
   helper dies.
 - Launches need cgroup v2 at `/sys/fs/cgroup` and a delegated parent cgroup
   owned by the Node's user with the `cpu`, `memory` and `pids` controllers;
-  otherwise they fail closed with `cgroup_delegation_unavailable`. The
+  otherwise they fail closed with `cgroup_delegation_unavailable`, and
+  `maia status` reports that reason instead of hard containment. The
   supported setup is a systemd user unit with `Delegate=yes` and
   `DelegateSubgroup=node`.
 

@@ -63,7 +63,12 @@ for persisted data; the compatibility matrix and release notes.
   principal with its `machine` block (`MachinePrincipal`,
   `maia.invocation-context/v1` unchanged because no Node emits it before MN1
   enrollment: an older reader refuses a machine projection, which no deployed
-  Node sends). An error that carries a key its reader does not
+  Node sends). The `node.status` process-resource values
+  `cgroup_delegation_unavailable` (`pressure`) and
+  `run_node_in_delegated_cgroup` (`nextStep`) are such additions: a Linux Node
+  outside a delegated cgroup sends them, and an older reader refuses that
+  status instead of showing hard containment that every launch would refuse.
+  An error that carries a key its reader does not
   know is rejected as invalid, and a bridge failure frame then keeps only the
   bridge's own code.
 - Mixed-version order: deploy a backward-readable Node; migrate durable

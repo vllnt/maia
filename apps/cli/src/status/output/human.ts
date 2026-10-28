@@ -17,6 +17,8 @@ const processResourceNextStep = (
       return "inspect per-tree pressure warnings; termination stays disabled";
     case "none":
       return "none";
+    case "run_node_in_delegated_cgroup":
+      return "restart the Node in a cgroup delegated to its user: a systemd user unit with Delegate=yes and DelegateSubgroup=node, or systemd-run --user -p Delegate=yes -p DelegateSubgroup=node";
     case "verify_native_host":
       return "verify the native process host";
   }

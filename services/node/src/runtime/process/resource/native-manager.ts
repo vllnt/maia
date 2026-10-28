@@ -60,6 +60,8 @@ import {
   nativeHostPlatformForTarget,
 } from "./native-host/artifact/index.js";
 import {
+  CgroupDelegation,
+  type CgroupDelegationState,
   nativeHostCapability,
   nativeHostTargetSource,
   type NativeManagedLifecycle,
@@ -97,6 +99,8 @@ type NativeManagerState = {
   readonly accounting: Ref.Ref<NativeManagerAccounting>;
   readonly adapter: NativeProcessHostAdapterService;
   readonly attachmentOwners: Map<string, string>;
+  /** The Linux launch prerequisite; other targets never read it. */
+  readonly cgroupDelegation: Effect.Effect<CgroupDelegationState>;
   readonly entries: Map<string, NativeManagerEntry>;
   readonly fibers: FiberSet.FiberSet;
   readonly targetTriple: ProcessHostTargetTriple;
@@ -1376,8 +1380,19 @@ const observeEntry = (state: NativeManagerState, entry: NativeManagerEntry) =>
         })),
       );
 
+const launchBlocker = (state: NativeManagerState) =>
+  nativeHostTargetSource(state.targetTriple, "hard_containment") ===
+  "linux_cgroup"
+    ? state.cgroupDelegation.pipe(
+        Effect.map((delegation) =>
+          delegation === "delegated" ? {} : { launchBlocker: delegation },
+        ),
+      )
+    : Effect.succeed({});
+
 const managerHealth = Effect.fn("ProcessResourceManager.nativeHealth")(
   function* (state: NativeManagerState) {
+    const blocker = yield* launchBlocker(state);
     const accounting = yield* Ref.get(state.accounting);
     const observations = yield* Effect.forEach(
       trackedEntries(state, accounting),
@@ -1395,6 +1410,7 @@ const managerHealth = Effect.fn("ProcessResourceManager.nativeHealth")(
         : macosCooperativeProcessResourceCapability,
       cleanupUnknownTrees: accounting.cleanupUnknownTrees,
       fencedTrees: accounting.fencedTrees,
+      ...blocker,
       observations: projectProcessResourceObservations(observations),
       trackedTrees: accounting.trackedTreeIds.size,
       watcherFibers: accounting.watcherTreeIds.size,
@@ -1429,7 +1445,7 @@ const validateManagerAdapter = (
 const makeNativeManagerState = Effect.fnUntraced(function* (
   adapter: NativeProcessHostAdapterService,
   targetTriple: ProcessHostTargetTriple,
-): Effect.fn.Return<NativeManagerState, never, Scope.Scope> {
+): Effect.fn.Return<NativeManagerState, never, CgroupDelegation | Scope.Scope> {
   return {
     accounting: yield* Ref.make<NativeManagerAccounting>({
       activeTrees: 0,
@@ -1441,6 +1457,7 @@ const makeNativeManagerState = Effect.fnUntraced(function* (
     }),
     adapter,
     attachmentOwners: new Map(),
+    cgroupDelegation: (yield* CgroupDelegation).state,
     entries: new Map(),
     fibers: yield* FiberSet.make(),
     targetTriple,
@@ -1531,7 +1548,7 @@ export const makeNativeProcessResourceManager = Effect.fn(
 ): Effect.fn.Return<
   ProcessResourceManagerService,
   NodeRuntimeError,
-  Scope.Scope
+  CgroupDelegation | Scope.Scope
 > {
   yield* validateManagerAdapter(adapter);
   const state = yield* makeNativeManagerState(adapter, targetTriple);

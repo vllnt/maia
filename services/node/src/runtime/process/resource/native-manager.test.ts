@@ -30,10 +30,12 @@ import {
   inspectManagedPiWorkerArtifact,
   issueInvocationAttachmentLaunchAuthorization,
 } from "./launch/index.js";
-import type {
-  NativeProcessHostAdapterService,
-  NativeProcessHostObservedSnapshot,
-  NativeProcessHostProcess,
+import {
+  CgroupDelegation,
+  type CgroupDelegationState,
+  type NativeProcessHostAdapterService,
+  type NativeProcessHostObservedSnapshot,
+  type NativeProcessHostProcess,
 } from "./native-host/index.js";
 import {
   PROCESS_HOST_REQUIRED_TARGET_LIMIT_BITMAP,
@@ -506,10 +508,17 @@ const makeFakeHarness = Effect.fn("NativeManagerTest.makeHarness")(function* (
 });
 
 type ManagerTestOptions = {
+  readonly cgroupDelegation?: CgroupDelegationState;
   readonly runtimeIdentity?: NativeManagerRuntimeIdentity;
   readonly targetTriple?:
     "darwin-arm64" | "linux-arm64" | "linux-x64" | "win32-x64";
 };
+
+const fixedCgroupDelegation = (state: CgroupDelegationState) =>
+  Effect.provideService(
+    CgroupDelegation,
+    CgroupDelegation.of({ state: Effect.succeed(state) }),
+  );
 
 const withManager = <TValue, TError>(
   harness: FakeHarness,
@@ -524,7 +533,7 @@ const withManager = <TValue, TError>(
       options.targetTriple ?? "darwin-arm64",
       options.runtimeIdentity ?? darwinRuntime,
     ).pipe(Effect.flatMap(use)),
-  );
+  ).pipe(fixedCgroupDelegation(options.cgroupDelegation ?? "delegated"));
 
 const waitForActiveCount = Effect.fn("NativeManagerTest.waitForActive")(
   function* (
@@ -1233,6 +1242,74 @@ describe("native ProcessResourceManager integration", () => {
     });
   });
 
+  it("reports missing cgroup delegation on Linux and ignores it elsewhere", async () => {
+    const healthFor = (
+      targetTriple: NonNullable<ManagerTestOptions["targetTriple"]>,
+      cgroupDelegation: CgroupDelegationState,
+    ) =>
+      Effect.gen(function* () {
+        const harness = yield* makeFakeHarness();
+        return yield* withManager(harness, (manager) => manager.health, {
+          cgroupDelegation,
+          targetTriple,
+        });
+      });
+    const result = await Effect.runPromise(
+      Effect.all({
+        darwin: healthFor("darwin-arm64", "cgroup_delegation_unavailable"),
+        linuxArmUndelegated: healthFor(
+          "linux-arm64",
+          "cgroup_delegation_unavailable",
+        ),
+        linuxDelegated: healthFor("linux-x64", "delegated"),
+        linuxUndelegated: healthFor(
+          "linux-x64",
+          "cgroup_delegation_unavailable",
+        ),
+        windows: healthFor("win32-x64", "cgroup_delegation_unavailable"),
+      }),
+    );
+
+    expect(result.linuxDelegated).toMatchObject({
+      admission: { state: "available" },
+      capability: {
+        hardLimitEnforcement: "enforced",
+        mode: "hard_containment",
+      },
+      nextStep: "none",
+      pressure: "healthy",
+    });
+    [result.linuxUndelegated, result.linuxArmUndelegated].forEach(
+      (undelegated) => {
+        expect(undelegated).toMatchObject({
+          admission: {
+            availableTrees: processResourcePolicy.maximumActiveTrees,
+            state: "unavailable",
+            usedTrees: 0,
+          },
+          capability: {
+            hardLimitEnforcement: "unavailable",
+            mode: "unavailable",
+          },
+          nextStep: "run_node_in_delegated_cgroup",
+          pressure: "cgroup_delegation_unavailable",
+        });
+      },
+    );
+    expect(result.darwin).toMatchObject({
+      capability: { mode: "macos_cooperative" },
+      pressure: "healthy",
+    });
+    expect(result.windows).toMatchObject({
+      capability: {
+        hardLimitEnforcement: "enforced",
+        mode: "hard_containment",
+      },
+      pressure: "healthy",
+    });
+    expect(Object.values(result).every(protocolAcceptsHealth)).toBe(true);
+  });
+
   it("settles a clean natural exit through the Effect-owned watcher", async () => {
     const active = await Effect.runPromise(
       Effect.gen(function* () {
@@ -1588,7 +1665,7 @@ describe("native ProcessResourceManager integration", () => {
               "darwin-arm64",
               darwinRuntime,
             ),
-          ),
+          ).pipe(fixedCgroupDelegation("delegated")),
         );
       }),
     );

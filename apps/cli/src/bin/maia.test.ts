@@ -169,8 +169,10 @@ const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_435_159;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Hard ceiling on the standalone executable. A change to it names its decision
-// in the decision log, which keeps the measured history (latest: D-161).
-const STANDALONE_CEILING_BYTES = 353 * 1024;
+// in the decision log, which keeps the measured history. D-181: the honest
+// cgroup delegation status measures 361,484 bytes, 212 over main's 361,272,
+// and the ceiling rises by 1 KiB from 361,472 (353 KiB) to 362,496 (354 KiB).
+const STANDALONE_CEILING_BYTES = 354 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

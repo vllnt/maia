@@ -350,6 +350,19 @@ test("tool results are bounded, proof-free, and cannot claim an execution receip
     schemaVersion: "maia.voice-tool-result/v1",
     status: "ok",
   } as const;
+  const undelegatedStatusResult = {
+    ...statusResult,
+    data: {
+      ...statusResult.data,
+      processResources: {
+        activeTrees: 0,
+        admissionState: "unavailable",
+        cleanupUnknownTrees: 0,
+        nextStep: "run_node_in_delegated_cgroup",
+        pressure: "cgroup_delegation_unavailable",
+      },
+    },
+  } as const;
   [confirmationRequired, statusResult].forEach((value) => {
     const parsed = voiceOrchestratorToolResultSchema.parse(value);
     const encoded = JSON.stringify(parsed);
@@ -359,6 +372,10 @@ test("tool results are bounded, proof-free, and cannot claim an execution receip
     );
     assert.doesNotMatch(encoded, /proof|credential|token/u);
   });
+  assert.deepEqual(
+    voiceOrchestratorToolResultSchema.parse(undelegatedStatusResult),
+    undelegatedStatusResult,
+  );
   assert.equal(
     voiceOrchestratorToolResultSchema.safeParse({
       ...confirmationRequired,

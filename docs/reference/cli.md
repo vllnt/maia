@@ -354,6 +354,9 @@ Plus `help`, `version`, `completion`, `doctor` and the
 
 - `node status` reports Node readiness with storage and process health;
   `--json` returns a compact projection. `maia status` is a shortcut for it.
+  On Linux, a Node outside a delegated cgroup reports process resources as
+  `cgroup_delegation_unavailable` with next step
+  `run_node_in_delegated_cgroup`, because every launch would fail closed.
 - `node monitor` prints a loopback monitor URL carrying a short-lived
   bootstrap token.
 - `doctor` is a read-only check of this installation, the Node and the worker

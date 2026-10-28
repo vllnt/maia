@@ -333,11 +333,13 @@ const localNodeProcessResourcesStructEffectSchema = Schema.Struct({
     "inspect_cleanup_unknown",
     "inspect_observed_pressure",
     "none",
+    "run_node_in_delegated_cgroup",
     "verify_native_host",
   ]),
   observations: processResourceObservationsEffectSchema,
   pressure: Schema.Literals([
     "admission_degraded",
+    "cgroup_delegation_unavailable",
     "cleanup_unknown",
     "healthy",
     "observed_pressure",
@@ -368,6 +370,19 @@ const processResourceMetricIsConsistent = (
   );
 };
 
+/**
+ * Without a delegated cgroup the Linux helper refuses every launch, so the
+ * projection claims no containment and admits nothing.
+ */
+const cgroupDelegationIsConsistent = (
+  value: typeof localNodeProcessResourcesStructEffectSchema.Type,
+): boolean =>
+  (value.pressure === "cgroup_delegation_unavailable") ===
+    (value.nextStep === "run_node_in_delegated_cgroup") &&
+  (value.pressure !== "cgroup_delegation_unavailable" ||
+    (value.capability.mode === "unavailable" &&
+      value.admission.state === "unavailable"));
+
 const processResourceProjectionIsConsistent = (
   value: typeof localNodeProcessResourcesStructEffectSchema.Type,
 ): boolean => {
@@ -389,6 +404,7 @@ const processResourceProjectionIsConsistent = (
     value.fencedTrees <= value.cleanupUnknownTrees &&
     value.supervision.watcherFibers <= value.supervision.trackedTrees &&
     value.observations.treeCount === value.supervision.trackedTrees &&
+    cgroupDelegationIsConsistent(value) &&
     observedMetrics.every((metric) =>
       processResourceMetricIsConsistent(metric, value.observations.treeCount),
     )
