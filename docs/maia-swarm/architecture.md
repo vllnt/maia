@@ -553,6 +553,19 @@ dispatching -> outcome-unknown -> reconciling -> session-linked|blocked|failed
   pending-tick cap; overflow is recorded as `blocked`, never queued silently.
   Catch-up applies to cron only; an event that arrives during a hold is
   recorded as `skipped`.
+- **Gates** ([D-174](../decisions.md#d-174)). A cron trigger may name a gate,
+  a command a person sets in the Routine's definition, and one exact admitted
+  Agent definition it runs as. After S47b the Node runs it in a sandbox at
+  that Agent's placement, with that Agent's grants and network policy, for at
+  most 60 seconds and 64 KiB of output. Exit 0 with no output records the
+  tick as `skipped` with reason `gate_empty` and starts no Session; exit 0
+  with output runs the Routine, and the steps without `after` read that
+  output the way they read event data: size-bounded, masked and marked
+  untrusted. Any other
+  exit or a timeout records `failed` with a typed reason. A gated cron may
+  fire every minute; empty ticks are counted per Routine and hour, not kept
+  one by one. The gate decides only whether the trigger fires; steps still
+  have no conditions.
 - **Event data.** The Node stores each accepted event by ID. A step reads it
   only through a run-scoped read that returns the source's schema-declared
   fields, size-bounded and marked untrusted. Event text is data: it never

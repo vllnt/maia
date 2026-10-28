@@ -14,7 +14,7 @@ decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
-D-122, D-123, D-145, D-150, D-167); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
+D-122, D-123, D-145, D-150, D-167, D-174); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173); agent, context and retention
 (D-035–D-038, D-069, D-128, D-168, D-169); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127, D-170); home, release, compatibility and
@@ -1598,7 +1598,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 
 <a id="d-075"></a>
 
-## D-075 Coding Sessions write in a Node-created worktree of their own (2026-10-02) — status: accepted
+## D-075 Coding Sessions write in a Node-created worktree of their own (2026-10-02) — status: accepted, amended by [D-174](#d-174)
 
 - **Decision:** a coding Session (S5) is a vendor executor Session created
   with a base ref. The Node creates a worktree Workspace for it through the
@@ -5200,3 +5200,58 @@ PATH` until a person installed one by hand. Shipping it in the release
   [benchmarks](./benchmarks.md#suite-agent),
   [harness configuration](./maia-node/harness-configuration.md),
   [D-172](#d-172).
+
+<a id="d-174"></a>
+
+## D-174 Routine gates, sandboxed Project setup and Session moves to a server (2026-10-28) — status: accepted
+
+- **Decision (owner, 28 October 2026):** three mechanics join existing slices;
+  none adds a slice.
+  - **Routine gates (S50).** A cron trigger may name a gate: a command a
+    person sets in the Routine's versioned definition, never one a model
+    writes. The gate names one exact admitted Agent definition, and the Node
+    runs it in a sandbox at that Agent's placement (S47b), with that Agent's
+    grants and network policy and nothing more, for at most 60 seconds and
+    64 KiB of output; the steps without `after` read its output. Exit 0 with no output ends the fire as
+    `skipped` with reason `gate_empty`, and no Session starts; exit 0 with
+    output runs the step and passes the output to it as bounded, untrusted
+    input that S12t masks; any other exit or a timeout fails the fire with a typed
+    reason. A gated Routine may fire every minute instead of every 15, and
+    its empty fires are counted per Routine and hour rather than stored as
+    runs. The no-overlap rule is unchanged.
+  - **Sandboxed Project setup (S47b).** The Project setup command
+    ([D-075](#d-075)) runs inside the Session's sandbox before its first
+    turn, as the worker user under the Session's network policy, within
+    today's 15 minutes. A failed setup fails that launch, and the Session's
+    next launch runs it again, at most 3 attempts in all; the last 64 KiB of
+    its output stays with the setup outcome and is read through the
+    Session's trace, masked by S12t. The command is still recorded when the
+    worktree is created, so a worker's branch cannot plant one, and an edit
+    to `.maia/worktree.json` reaches only new Sessions.
+  - **Session moves to a server (S66).** A move runs in both directions
+    between an Execution Node on a person's computer and a server's, so a
+    person moves a Session before closing a laptop and back later; it is
+    previewed, confirmed and receipted. Each harness qualifies carrying its
+    native session on its own (Codex, Claude Code and Pi first), and the
+    preview refuses a target Node without that harness version or the
+    Session's Connection. An onboarded Session ([D-171](#d-171)), once
+    claimed, moves like any other.
+- **Why:** the owner chose these after comparing Maia with a hosted product
+  that runs coding agents in cloud sandboxes (28 October 2026). A gate lets a
+  Routine poll a source that has no S51 connector without paying for a model
+  turn on each fire; S51 stays the push path. Running setup in the sandbox
+  removes the reason the Node refuses setup commands today, so workers get
+  the Project's toolchain. A move to a server keeps work going while a
+  laptop sleeps, through S66's existing between-turns handoff.
+- **Rejected:** running a gate unsandboxed on the Node host; letting a model
+  author a gate; pushing an edited setup command to existing Sessions;
+  migrating a live process instead of moving between turns.
+- **Consequences:**
+  - D-075's refusal of setup commands outside tests holds until S47b runs
+    them in the sandbox; Sessions without a sandbox keep it.
+  - Gates and sandboxed setup wait for S47b; gates also wait for S50.
+- **Links:** [Routines](../ROADMAP.md#agents-routines-and-triggers),
+  [S47](../ROADMAP.md#s47-openshell-containment),
+  [S66](../ROADMAP.md#agent-operations),
+  [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
+  [routine model](./maia-swarm/architecture.md#routine-model).

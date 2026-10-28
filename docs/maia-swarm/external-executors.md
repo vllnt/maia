@@ -332,6 +332,10 @@ A coding Session (S5) writes code in a worktree of its own
   output drained). A Node whose process manager admits no Project command
   (today every Node outside tests: the execution command authority is test-only) fails such a launch closed with
   `command_not_implemented`; the Session's `worktree.setup` reads `failed`.
+  Planned with S47b ([D-174](../decisions.md#d-174)): the setup command runs
+  inside the Session's sandbox before its first turn; a failed setup runs
+  again on the Session's next launch, at most 3 attempts in all, and its last
+  64 KiB of output stays with the outcome, read through the Session's trace.
 
 - Writes stay in the worktree. Codex runs profile `maia-write`. Claude Code
   gets the editors, whose real target (through the nearest existing folder,

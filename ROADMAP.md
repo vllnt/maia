@@ -1321,7 +1321,9 @@ check. S47b: Codex and Claude Code in a pinned sandbox image, with the Session
 worktree and the Git directories it needs mounted, a Codex policy (OpenShell
 ships none), API-key and gateway Connections, approvals mapped, and today's
 launch limits (CPU, memory, process count, wall time) and cleanup proof carried
-by the sandbox. S47c: S23 Pi and Maia agent, S31–S34 harnesses and S21
+by the sandbox; the Project setup command runs inside the sandbox before the
+first turn, with at most 3 attempts across launches and its last 64 KiB of
+output kept with the outcome ([D-174](./docs/decisions.md#d-174)). S47c: S23 Pi and Maia agent, S31–S34 harnesses and S21
 processes; managed `run_command` and process tools open once the escape suite passes
 ([execution profiles](./docs/maia-node/architecture.md#execution-profiles)). R2
 and every slice waiting for S47 need only S47a and S47b; each S47c integration
@@ -1839,7 +1841,15 @@ with event sources, never with code in the Node
   and an optional escalation person; ORG4's two-person rule applies. Cron and
   manual triggers; pause, resume, run now, and run history with live step
   status, each run a sub-tree with paged history (D-163). S30's schedules ship
-  as the first Routines.
+  as the first Routines. After S47b, a cron trigger may name a gate
+  ([D-174](./docs/decisions.md#d-174)): a person-set command run in a sandbox
+  as one exact Agent named by the gate, with that Agent's placement and
+  grants, whose output alone
+  decides whether a Session starts, so a Routine polls a source without an
+  S51 connector at no model cost and may fire every minute. Acceptance for
+  the gate, under a test clock: an empty gate starts no Session and counts
+  one skip; a gate's output reaches the step masked; a timeout fails the fire
+  with a typed reason; an ungated trigger under 15 minutes is refused.
 - **S51 Event triggers.** Event sources and one ingest operation (SDK and CLI,
   no model tool): a source posts typed events with its own revocable
   credential, so a GitHub App connector can start a Routine. Each connector is
@@ -2025,7 +2035,13 @@ assigns each requested feature to a slice or marks it open or not planned.
   approval) and personal data in datasets (GDPR, E3).
 - **S66 Session move and sleep.** Move a Session to another Node between
   turns: drain, fence, carry its worktree and native session by digest, and
-  resume there (MN4 handoff, never live process migration). An idle
+  resume there (MN4 handoff, never live process migration). Moves run both
+  ways between an Execution Node on a person's computer and a server's, so
+  work continues while a laptop sleeps; each harness qualifies its native
+  session carry on its own (Codex, Claude Code and Pi first), the preview
+  refuses a Node without that harness or the Session's Connection, and a
+  claimed onboarded Session moves like any other
+  ([D-174](./docs/decisions.md#d-174)). An idle
   Session's harness stops after a set time and resumes on the next turn.
 - **S70 Pause and resume.** Pause exact Sessions, runs and Projects, then
   Routines, Agents, task trees and Execution Nodes with their slices; at most

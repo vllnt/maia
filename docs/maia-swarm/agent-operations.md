@@ -86,7 +86,10 @@ layers for state, and built-CLI tests for the CLI path.
 - **S66 Session move and sleep.** A move happens only between turns and keeps
   the native session and the worktree digest; an interrupted move leaves the
   Session on exactly one Node; a sleeping Session resumes on its next turn
-  with no lost item.
+  with no lost item. A Session moved from a person's computer to a server and
+  back resumes on each with no lost item, per qualified harness; a move to a
+  Node without the Session's harness version or Connection is refused at
+  preview ([D-174](../decisions.md#d-174)).
 - **S68 Datasets to custom models.** A dataset row without a confirmed policy,
   or with an unmasked secret, is refused; a tuning job never starts outside its
   budget; a tuned model that does not beat its base on its admission evals

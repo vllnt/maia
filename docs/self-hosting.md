@@ -32,7 +32,8 @@ and on this repository, so their cutover meets problems already fixed.
       branch that changes `.github/` is published only after a person reviews
       it. A person reviews and merges.
   - Workers run the gates themselves once S47b's sandbox image carries the
-    toolchain, or once the owner admits Project setup commands.
+    toolchain, or once S47b runs Project setup commands inside the sandbox
+    ([D-174](./decisions.md#d-174)).
 - **SH1, Maia runs its own roadmap (after S49, S50, S53, S65 and R8a).**
   Maia's own Agents and Routines take over planning, building and review:
   the loop below, with the planner on a schedule and on demand (S50). Until

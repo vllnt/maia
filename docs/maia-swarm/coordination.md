@@ -162,7 +162,8 @@ Source candidate (S5; details in
 Session works in its own worktree from a base ref. Creation copies the
 git-ignored files the Project lists in `.maia/worktree.json` (such as `.env`);
 the Project's setup command runs before the first launch where the Node admits
-Project commands. `session diff [--stat]` shows the change against the base;
+Project commands, and inside the Session's sandbox from S47b
+([D-174](../decisions.md#d-174)). `session diff [--stat]` shows the change against the base;
 `session archive` stops the Session, commits its work to the kept branch, and
 an hour later the Node removes the worktree with a cleanup proof. Integration
 (rebase, test, merge or pull request) needs a person's confirmation; from
