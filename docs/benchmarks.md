@@ -108,19 +108,47 @@ change is also significant (p < 0.01) on one machine, and never fails.
 
 ### Suite `node`
 
-| Metric                           | Measures                                                                            | Owner          | Unit | Better | Noise  | Warn                       | Fail |
-| -------------------------------- | ----------------------------------------------------------------------------------- | -------------- | ---- | ------ | ------ | -------------------------- | ---- |
-| `node.start.bootstrap.p95.ms`    | Node process start to bootstrap, p95 of 30 starts (startup budget)                  | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `node.start.readiness.p95.ms`    | Node start to authenticated readiness, p95 of 30 starts                             | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `node.start.database.p95.ms`     | The `database` startup phase (SQLite open and migrate), p95 of 30 starts            | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `node.request.status.p95.ms`     | Authenticated loopback status read through the SDK, p95                             | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `node.request.cli_status.p95.ms` | `maia status` against a running Node, p95                                           | apps/cli       | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `node.request.mutation.p95.ms`   | An accepted authenticated loopback mutation, p95 (needs a Node benchmark) (planned) | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `port_lease.acquire.p95.ms`      | S16 port lease grant on a file database, p95 of 1,000 cycles                        | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `hold.admission.p95.ms`          | S20 held admission rejection in process, p95 of 30 trials                           | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `hold.admission_http.p95.ms`     | S20 held admission rejection over authenticated HTTP from the built CLI, p95 of 20  | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `hold.fence.p95.ms`              | S20 stop fence including runtime end, p95 of 30 trials                              | services/node  | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
-| `agent.worker.cold_start.ms`     | Managed Pi worker spawn to its initialized event, median of 3 cold starts           | packages/agent | ms   | lower  | timing | +1 ms and +10%, p < 0.01   |      |
+| Metric                           | Measures                                                                           | Owner          | Unit  | Better | Noise  | Warn                       | Fail |
+| -------------------------------- | ---------------------------------------------------------------------------------- | -------------- | ----- | ------ | ------ | -------------------------- | ---- |
+| `node.start.bootstrap.p95.ms`    | Node process start to bootstrap, p95 of 30 starts (startup budget)                 | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.start.readiness.p95.ms`    | Node start to authenticated readiness, p95 of 30 starts                            | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.start.database.p95.ms`     | The `database` startup phase (SQLite open and migrate), p95 of 30 starts           | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.request.status.p95.ms`     | Authenticated loopback status read through the SDK, p95                            | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.request.cli_status.p95.ms` | `maia status` against a running Node, p95                                          | apps/cli       | ms    | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.request.mutation.p95.ms`   | An accepted authenticated loopback mutation, p95 (planned, RN0)                    | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `port_lease.acquire.p95.ms`      | S16 port lease grant on a file database, p95 of 1,000 cycles                       | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `hold.admission.p95.ms`          | S20 held admission rejection in process, p95 of 30 trials                          | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `hold.admission_http.p95.ms`     | S20 held admission rejection over authenticated HTTP from the built CLI, p95 of 20 | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `hold.fence.p95.ms`              | S20 stop fence including runtime end, p95 of 30 trials                             | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `agent.worker.cold_start.ms`     | Managed Pi worker spawn to its initialized event, median of 3 cold starts          | packages/agent | ms    | lower  | timing | +1 ms and +10%, p < 0.01   |      |
+| `node.idle.memory.bytes`         | Node PSS after 60 idle seconds, no Session or terminal (planned, TM0)              | services/node  | bytes | lower  | timing | +10%                       |      |
+| `node.idle.cpu.ms`               | Node CPU time over 60 idle seconds (planned, RN0)                                  | services/node  | ms    | lower  | timing | +20%                       |      |
+| `node.idle.disk.bytes`           | Bytes the Node writes over 10 idle minutes (planned, RN0)                          | services/node  | bytes | lower  | timing | any growth                 |      |
+| `node.request.throughput.rps`    | Status reads per second from 8 concurrent SDK clients (planned, RN0)               | services/node  | rps   | higher | timing | -10%                       |      |
+| `node.install.bytes`             | A server install: runtime, Node and helpers (planned, RN0)                         | services/node  | bytes | lower  | exact  | +5%                        |      |
+
+The Rust Node ([D-179](./decisions.md#d-179)) is judged on this suite:
+
+- **What counts:** the Node and its process hosts, never Pi workers.
+  - Memory is PSS on Linux. macOS and Windows report their closest
+    measure, named in the snapshot, as the `terminal` suite does.
+  - Disk is `write_bytes` from `/proc/<pid>/io` over 3 runs.
+- **Throughput:** 30 seconds after a 5-second warm-up, 5 runs. The clients
+  share the host with the Node, so both Nodes pay their cost alike.
+- **Install:** the unpacked bytes one platform's server install needs: the
+  Node, its process hosts and helpers, and the Node.js runtime and Pi
+  packages the worker needs.
+- **Startup:** the Rust Node reports the same startup phases, `database`
+  included.
+- **Two Nodes, one run:**
+  - TM0 adds `node.idle.memory.bytes` and records its accepted value. RN0
+    adds the rest and records the TypeScript Node's values on the
+    development host as the baseline.
+  - Each RN step runs the suite against both Nodes, as the subjects
+    `node-ts` and `node-rust`, on one machine with the alternating rounds of
+    [Comparison](#comparison).
+  - RN5 needs no metric past its warn threshold against `node-ts`, and it
+    publishes the whole table.
 
 ### Suite `observation`
 
@@ -223,21 +251,30 @@ fail.
 
 Planned (TM0, [D-175](./decisions.md#d-175)). It compares Maia's terminal
 multiplexer with other terminal multiplexers on one machine. The owner's
-target: Maia uses less CPU, memory and disk than othertool1 in every scenario, base
-included.
+target ([D-177](./decisions.md#d-177)): in every scenario, each terminal and
+each pane costs less CPU, memory and disk than in othertool1.
 
 | Metric                     | Measures                                                                              | Owner           | Unit  | Better | Noise  | Warn       | Fail       |
 | -------------------------- | ------------------------------------------------------------------------------------- | --------------- | ----- | ------ | ------ | ---------- | ---------- |
-| `terminal.cpu.ms`          | CPU time across every process of the tool during a scenario                           | quality tooling | ms    | lower  | timing | +20%       | above othertool1 |
-| `terminal.memory.bytes`    | Peak proportional memory (PSS on Linux) summed across the tool's processes            | quality tooling | bytes | lower  | timing | +10%       | above othertool1 |
-| `terminal.disk.bytes`      | Bytes the tool's processes write during a scenario, metadata and receipts included    | quality tooling | bytes | lower  | timing | any growth | above othertool1 |
+| `terminal.cpu.ms`          | CPU time across every process of the tool during a scenario, less Maia's idle Node    | quality tooling | ms    | lower  | timing | +20%       | above othertool1 |
+| `terminal.memory.bytes`    | Peak PSS on Linux summed across the tool's processes, less Maia's idle Node           | quality tooling | bytes | lower  | timing | +10%       | above othertool1 |
+| `terminal.disk.bytes`      | Bytes the tool's processes write in a scenario, receipts included, less the idle Node | quality tooling | bytes | lower  | timing | any growth | above othertool1 |
 | `terminal.echo.ms`         | Keystroke to echo, p95, local and over SSH                                            | quality tooling | ms    | lower  | timing | +20%       |            |
 | `terminal.attach.ms`       | Time from attach until all 10 panes have drawn their first full frame                 | quality tooling | ms    | lower  | timing | +20%       |            |
-| `terminal.node.base.bytes` | The Node's own memory with no terminal open: a breakdown line, also inside the totals | quality tooling | bytes | lower  | timing | +10%       |            |
+| `terminal.node.base.bytes` | The idle Node's memory with no terminal open, as `node.idle.memory.bytes` reports it  | quality tooling | bytes | lower  | timing | +10%       | +10%       |
 
 A run fails, whatever its numbers, if any terminal output reaches the disk
-(TM2a). Every Maia process counts, the Node's base included; the breakdown
-shows that base on its own line.
+(TM2a). The comparison rules:
+
+- **A terminal's cost:** the scenario's total across every Maia process,
+  minus the same Node idle with no terminal open for as long as the scenario
+  runs. The suite measures that idle Node itself for each scenario.
+- **A pane's cost:** that cost divided by the scenario's panes.
+- **Against othertool1:** both costs must be below othertool1's in the same run, and othertool1
+  counts all its processes.
+- **The Node's base:** budgeted on its own line. It fails when it grows more
+  than 10% above the value `node.idle.memory.bytes` accepted. Every report
+  shows the totals and the base too.
 
 The scenarios, every one run under the same conditions on every tool:
 

@@ -185,19 +185,20 @@ One short serialized window fixes that:
   the owner can turn on a merge queue; a merge queue and a code-owners file stay
   optional repository settings (D-124).
 
-| Lane                        | Slices, in dependency order                                                                                                                                                       | Leads to     |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, G1, S69, S54; S60's harness switching, S21, S42's previews | FV, then SH1 |
-| Containment and harnesses   | S13, S11b, S47a; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23 then S12c for Pi, S25, S31–S41; S47e, S47f, S47d; R11                                           | SH2          |
-| Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                    | SH2          |
-| Observability and control   | T0–T3, S56, S15, S20, S70, S12t, S12r, S12e, S12f, S16, CE1; S59, R8a; S74; the rest of R8, T4–T7                                                                                 | SH2          |
-| Release and fleet           | RL0–RL3; RL2's handshake, RL4, RL8, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                                 | SH3          |
-| First version               | FV1–FV11, with MN1, its minimal placement slice, E2a's Linux backend, S12e and S12f's summary                                                                                     | Cutover      |
-| Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1, SDK1, TC1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                  | Every lane   |
-| Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                                | Enterprise   |
-| Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                                 | Phase 3, 5   |
-| Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                            | Phase 5      |
-| Terminal multiplexer        | TM0, TM1a, TM2a, TM3, TM11; TM2b; TM4; TM5–TM9 with D1-prep, D1a0–D1a2, D2a–D2c; TM1b; TM10; D1b and later views after S50, S60a, S59, G1                                         | FV           |
+| Lane                        | Slices, in dependency order                                                                                                                                                       | Leads to                 |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, G1, S69, S54; S60's harness switching, S21, S42's previews | FV, then SH1             |
+| Containment and harnesses   | S13, S11b, S47a; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23 then S12c for Pi, S25, S31–S41; S47e, S47f, S47d; R11                                           | SH2                      |
+| Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                    | SH2                      |
+| Observability and control   | T0–T3, S56, S15, S20, S70, S12t, S12r, S12e, S12f, S16, CE1; S59, R8a; S74; the rest of R8, T4–T7                                                                                 | SH2                      |
+| Release and fleet           | RL0–RL3; RL2's handshake, RL4, RL8, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                                 | SH3                      |
+| First version               | FV1–FV11, with MN1, its minimal placement slice, E2a's Linux backend, S12e and S12f's summary                                                                                     | Cutover                  |
+| Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1, SDK1, TC1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                  | Every lane               |
+| Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                                | Enterprise               |
+| Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                                 | Phase 3, 5               |
+| Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                            | Phase 5                  |
+| Rust Node                   | RN0; RN1, RN2; RN3; RN4; RN5                                                                                                                                                      | `services/node` replaced |
+| Terminal multiplexer        | TM0, TM1a, TM2a, TM3, TM11; TM2b; TM4; TM5–TM9 with D1-prep, D1a0–D1a2, D2a–D2c; TM1b; TM10; D1b and later views after S50, S60a, S59, G1                                         | FV                       |
 
 A remaining slice missing from this table is a defect the SH1 planner reports.
 "FV" is the [first version](#first-version--fv1fv11); "Cutover" is the
@@ -262,6 +263,8 @@ Entry conditions hold and no owner decision is pending:
 - **Terminal multiplexer (Alpha 1):** TM0, TM1a, TM2a, TM3's Session streams,
   TM9's `routine run` and TM11
   ([terminal multiplexer](#terminal-multiplexer--tm0tm11)).
+- **Rust Node:** RN0 once the toolchain is installed
+  ([Rust Node](#rust-node--rn0rn5), D-179).
 - **First version:** after the terminal multiplexer (D-175), FV2, FV6 and FV7
   start from main; the rest follow the prerequisites the section names.
 - **Observability:** T0–T2 and S56, T3 once S19 and S22 qualify
@@ -322,8 +325,9 @@ Maia's own development is its first factory
 
 **Planned**, first (owner direction, 28 October 2026,
 [D-175](./docs/decisions.md#d-175)). Maia's own terminal multiplexer, in Rust,
-for macOS, Linux and Windows, using less CPU, memory and disk than othertool1. It
-runs on D-141's Nodes over SSH, and needs neither the worker transport nor MN1.
+for macOS, Linux and Windows, using less CPU, memory and disk per terminal
+than othertool1. It runs on D-141's Nodes over SSH, and needs neither the worker
+transport nor MN1.
 
 **Alpha 1** is TM0–TM11 with S30 qualified. From one terminal, a person and
 their agents:
@@ -333,8 +337,8 @@ their agents:
 - manage Project Routines grouped by Workspace, without naming a server.
 
 Each action is a CLI command with JSON output, and a model tool unless it is
-human-only: a person's terminals and Routine mutations. Workspace-owned Routines
-follow R3.
+human-only, like a person's terminals (D-178). Workspace-owned Routines follow
+R3.
 
 | Slice | Deliverable                                                                                                                                       | Waits for                          |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
@@ -349,8 +353,8 @@ follow R3.
 | TM6   | Workspace and Project views: a sidebar from a Node attention read, a tab per Project, go-to by state, Session panes                               | TM5; D1a1, D2a, D2b                |
 | TM7   | Agent terminals: an agent opens, writes to, reads, waits on, closes and lists its own, as model tools and `maia terminal` commands                | TM2b, TM6, S12t                    |
 | TM8   | Copy mode: vi motions, search, mouse selection, copying on the person's action                                                                    | TM5                                |
-| TM9   | FV8's `routine run`; a Routine view per Project (D2c); `node rename`, `disable`, `enable`                                                         | S30; views: TM6                    |
-| TM10  | Qualification: every TM0 scenario below othertool1 and the owner's comparator on all three platforms; the owner's daily work moves to Maia              | TM0–TM9, TM11; RL7's Windows CLI   |
+| TM9   | FV8's `routine run`; agents' Routine tools as configured (D-178); a Routine view per Project (D2c); `node rename`, `disable`, `enable`            | S30; views: TM6                    |
+| TM10  | Qualification: each terminal below othertool1 and the Node's base within budget (D-177) on all three platforms; the owner's daily work moves to Maia    | TM0–TM9, TM11; RL7's Windows CLI   |
 | TM11  | One address space: an exact Workspace, Project, Session or Routine ID selects its Node; lists merge every Node                                    | main                               |
 
 Contracts freeze before each slice starts:
@@ -365,6 +369,23 @@ Contracts freeze before each slice starts:
 - **TM5:** D-175's keys.
 - **TM7:** ownership, the cap, containment, takeover, deadlines, the trace.
 - **TM11:** the refusal when two Nodes hold one ID.
+
+### Rust Node — RN0–RN5
+
+**Planned**, in parallel with Alpha 1 ([D-179](./docs/decisions.md#d-179)). A
+Rust Node grows to parity beside the TypeScript Node, then replaces
+`services/node`; Alpha 1 ships on the TypeScript Node. Both reach clients
+through the same registry operations, and every step reports the `node`
+suite for both Nodes in one run against RN0's baseline.
+
+| Slice | Deliverable                                                                                                                                                                                               | Waits for                  |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| RN0   | Pinned toolchain, root Cargo workspace (`crates/`), gate and CI steps; `crates/protocol` generated from the registry with parity; the TypeScript Node's baseline, with the metrics the `node` suite lacks | main; crate approvals      |
+| RN1   | Process host in Rust, replacing the C helper under the same frames and lifecycle tests                                                                                                                    | RN0                        |
+| RN2   | Rust Node core: the store at the same schema, discovery, auth, `node.status`; the contract suite runs against both Nodes                                                                                  | RN0                        |
+| RN3   | Sessions, workers and the SSH bridge                                                                                                                                                                      | RN1, RN2                   |
+| RN4   | The remaining subsystems, one per step, in the order RN2's contract coverage sets                                                                                                                         | RN3                        |
+| RN5   | Profiles switch to the Rust Node and `services/node` is deleted; the full before-and-after table is published; migrations move to Rust; the release contract (D-134)                                      | RN4; every metric no worse |
 
 ### First version — FV1–FV11
 
@@ -740,7 +761,9 @@ The slices:
   person's access is the union of their own and their teams' grants. Custom
   roles use permissions generated from the registry's scopes and risk
   classes. Nobody grants a role above their own, and widening one's own
-  access needs another person's confirmation. `access explain` names the
+  access needs another person's confirmation. Agents are principals too, each
+  with an accountable person and a role on its Node never above that person's
+  ([D-180](./docs/decisions.md#d-180)). `access explain` names the
   grants behind each allow or deny. The last owner cannot leave or be
   demoted, suspended, deactivated or deprovisioned. Each member gets their own
   attention inbox (extending R8), task assignments and mentions (S53) and
@@ -763,7 +786,8 @@ The slices:
   integrations, each with an accountable person, exact scopes never above that
   person's grants, an expiry and rotation; personal access tokens whose grants
   their person issues, never above that person's own (as in S67). Admins list
-  and revoke both. Neither can confirm: only people confirm.
+  and revoke both. Each confirms only what its role allows (D-180); an
+  extension's never confirms.
 - **ORG4 Approval policies and access reviews.** Per scope and risk class,
   the role that may confirm each operation; a two-person rule for chosen
   operations, where the requester never confirms their own request; for a
@@ -776,7 +800,7 @@ The slices:
   approval (S67) never satisfies a two-person rule. Roles also limit which
   Connections, models and tools their holders' work may use (E5). An access
   review is a Routine (S50) that lists each grant for a named person to keep
-  or revoke. Extends person-only confirmation (S1).
+  or revoke. Roles replace person-only confirmation (S1, D-180).
 - **ORG5 Audit, usage and administration.** Audit search over receipts and
   events by person, agent, scope, operation and time, with a dated catalog
   of audit events, export, and streaming to a security monitoring system as
@@ -2292,18 +2316,18 @@ Use explicit native/framework exceptions, never blanket source ignores. Legacy
 violations stay visible in the shrink-only [baseline](./docs/source-organization.md#legacy-baseline)
 until the owning migration closes; new violations fail at once.
 
-| Phase                                            | Deliverable and owner                                                                                                                                                                                                                                                                                                                           | Entry / exit and product mapping                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **SO0 — baseline / Next**                        | Integration and scope owners freeze current hashes, peer ownership, exports, runner discovery, budgets and existing failures. Recheck the historical audit; do not assume its nine parity findings still apply.                                                                                                                                 | Exact bounded scope, retained baseline and independent review path; no takeover or dirty-tree reset.                                                                                                                                                                                                                                                                                   |
-| **SO1 — parity and status / Next**               | Protocol/SDK/CLI tooling closes actual registry/help drift and reconciles component status. Preserve authored request-binding checks while reducing duplicated metadata.                                                                                                                                                                        | Current-target parity and contract tests pass; source-present, integrated, verified and release-qualified stay distinct. R0.                                                                                                                                                                                                                                                           |
-| **SO1a — tooling hardening / Next**              | Quality/ESLint, hook, build and package owners close the open [review gaps](./docs/source-organization.md#so1a--tooling-hardening-before-structural-migration); partly closed by SO1b.                                                                                                                                                          | SO0; reliable discovery/cache/staged checks, boundary/framework fixtures, meaningful scope review, config-policy agreement and parser guards. Independent evidence gates SO2 per affected surface.                                                                                                                                                                                     |
-| **SO2 — structural pilot / Dependent per scope** | The SDK `node/` and `voice/` splits in [remaining target splits](./docs/source-organization.md#remaining-target-splits-so6); the earlier pilot moves are done (SO6a–g). Move implementation/tests together; indexes export only; public package imports stay stable.                                                                            | SO0/SO1 plus accepted SO1a checks for the affected surface; nested tests collected, scoped checks and public artifact/import parity pass. Structural moves separate from behavior fixes.                                                                                                                                                                                               |
-| **SO3 — request lifecycle / Dependent**          | SDK and client-core consolidate Effect-owned orchestration, cleanup and uncertain mutation acknowledgements behind the existing public facade.                                                                                                                                                                                                  | Pre/post-dispatch cancellation, timeout, malformed/correlation failures, original-key reconciliation and affected mutation regression tests. No blind replay or loss of operation-specific binding.                                                                                                                                                                                    |
-| **SO4 — client isolation / Dependent**           | R1/R7 protocol/SDK/Node owners separate local focus from command authority and replace refresh-driven global voice-context eviction with owned bounded admission.                                                                                                                                                                               | Two-client target/refresh races, stale/wrong-owner denial, reconnect and durable-work survival; R1b wire compatibility retained. PF/DF-28 qualifies the declared multi-client minimum.                                                                                                                                                                                                 |
-| **SO5 — observation delivery / Dependent**       | Node/SDK observation owners separate commit wake-up from heartbeat, bound each observer and preserve control/worker fairness.                                                                                                                                                                                                                   | Event-after-empty-read regression, real replay/gap/cancel/slow-consumer tests, bounded overload and measured existing latency/DF-28 budgets. R1/R9.                                                                                                                                                                                                                                    |
-| **SO6 — remaining scopes / Incremental**         | The other listed splits (client-core `observation/` with its slice, CLI root composition); keep React thin and native adapters explicit, and remove obsolete internal forwarders after consumer migration.                                                                                                                                      | Per-scope contract/build/import/renderer checks; measured artifact/startup impact where relevant. Full layout completion requires zero outstanding structural errors, not suppressions.                                                                                                                                                                                                |
-| **SO7 — presentation / Dependent**               | R9a owners qualify dependencies/catalogs, migrate deterministic product composition, then qualify Jev-backed AI mode after R10a.                                                                                                                                                                                                                | PF/DF-27 view parity and PF/DF-28 isolation/fault/performance evidence. Trusted authored components, Effect Schema and provider-down operation remain required.                                                                                                                                                                                                                        |
-| **MF0 — modular features M0 / Source candidate** | Each feature descriptor sits beside its protocol scope; one `projections.coordinator` field replaces `agent` (D-102); coordinator tools and allowlist derive from descriptors; the `receipt.list` filter is type-checked against them (D-113); Node dispatch uses context-preserving adapters; the SDK checks bindings instead of copying them. | 40 tools (now in registry order) and 7 worker tools equal main; receipt partition equal (80/96 now); registry parity 0; CLI standalone +5,084 bytes (ceiling 345 KiB). D-113: the receipt filter and SDK typed-call lists are static lists type-checked against the descriptors, so the web renderer sheds them (−58,943 raw, −9,925 gzip bytes; CLI −252). Next: M1 with CLI slice 1. |
+| Phase                                            | Deliverable and owner                                                                                                                                                                                                                                                | Entry / exit and product mapping                                                                                                                                                                    |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **SO0 — baseline / Next**                        | Integration and scope owners freeze current hashes, peer ownership, exports, runner discovery, budgets and existing failures. Recheck the historical audit; do not assume its nine parity findings still apply.                                                      | Exact bounded scope, retained baseline and independent review path; no takeover or dirty-tree reset.                                                                                                |
+| **SO1 — parity and status / Next**               | Protocol/SDK/CLI tooling closes actual registry/help drift and reconciles component status. Preserve authored request-binding checks while reducing duplicated metadata.                                                                                             | Current-target parity and contract tests pass; source-present, integrated, verified and release-qualified stay distinct. R0.                                                                        |
+| **SO1a — tooling hardening / Next**              | Quality/ESLint, hook, build and package owners close the open [review gaps](./docs/source-organization.md#so1a--tooling-hardening-before-structural-migration); partly closed by SO1b.                                                                               | SO0; reliable discovery/cache/staged checks, boundary/framework fixtures, meaningful scope review, config-policy agreement and parser guards. Independent evidence gates SO2 per affected surface.  |
+| **SO2 — structural pilot / Dependent per scope** | The SDK `node/` and `voice/` splits in [remaining target splits](./docs/source-organization.md#remaining-target-splits-so6); the earlier pilot moves are done (SO6a–g). Move implementation/tests together; indexes export only; public package imports stay stable. | SO0/SO1 plus accepted SO1a checks for the affected surface; nested tests collected, scoped checks and public artifact/import parity pass. Structural moves separate from behavior fixes.            |
+| **SO3 — request lifecycle / Dependent**          | SDK and client-core consolidate Effect-owned orchestration, cleanup and uncertain mutation acknowledgements behind the existing public facade.                                                                                                                       | Pre/post-dispatch cancellation, timeout, malformed/correlation failures, original-key reconciliation and affected mutation regression tests. No blind replay or loss of operation-specific binding. |
+| **SO4 — client isolation / Dependent**           | R1/R7 protocol/SDK/Node owners separate local focus from command authority and replace refresh-driven global voice-context eviction with owned bounded admission.                                                                                                    | Two-client target/refresh races, stale/wrong-owner denial, reconnect and durable-work survival; R1b wire compatibility retained. PF/DF-28 qualifies the declared multi-client minimum.              |
+| **SO5 — observation delivery / Dependent**       | Node/SDK observation owners separate commit wake-up from heartbeat, bound each observer and preserve control/worker fairness.                                                                                                                                        | Event-after-empty-read regression, real replay/gap/cancel/slow-consumer tests, bounded overload and measured existing latency/DF-28 budgets. R1/R9.                                                 |
+| **SO6 — remaining scopes / Incremental**         | The other listed splits (client-core `observation/` with its slice, CLI root composition); keep React thin and native adapters explicit, and remove obsolete internal forwarders after consumer migration.                                                           | Per-scope contract/build/import/renderer checks; measured artifact/startup impact where relevant. Full layout completion requires zero outstanding structural errors, not suppressions.             |
+| **SO7 — presentation / Dependent**               | R9a owners qualify dependencies/catalogs, migrate deterministic product composition, then qualify Jev-backed AI mode after R10a.                                                                                                                                     | PF/DF-27 view parity and PF/DF-28 isolation/fault/performance evidence. Trusted authored components, Effect Schema and provider-down operation remain required.                                     |
+| **MF0 — modular features M0 / Source candidate** | Each feature descriptor sits beside its protocol scope; `projections.coordinator` replaces `agent` (D-102); coordinator tools and the allowlist derive from descriptors; Node dispatch keeps context; the SDK checks bindings instead of copying them.               | 40 coordinator and 7 worker tools equal main; parity 0; D-113 checks the receipt filter and SDK call lists against descriptors. Next: M1 with CLI slice 1.                                          |
 
 Done phases SO1b, SO1c and SO6a–SO6g are in
 [source organization](./docs/source-organization.md#completed-phases).

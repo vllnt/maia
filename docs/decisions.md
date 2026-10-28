@@ -14,14 +14,14 @@ decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
-D-122, D-123, D-145, D-150, D-167, D-174); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
-D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173); agent, context and retention
+D-122, D-123, D-145, D-150, D-167, D-174, D-180); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
+D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178); agent, context and retention
 (D-035–D-038, D-069, D-128, D-168, D-169); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127, D-170); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
-D-089, D-109, D-161, D-175); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
-D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160); execution
+D-089, D-109, D-161, D-175, D-177); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
+D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179); execution
 authorizations (D-060, D-129).
 
 <a id="d-001"></a>
@@ -4057,7 +4057,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-142"></a>
 
-## D-142 A Routine fire is a recorded, at-most-once launch; disable is terminal (2026-10-23) — status: accepted, amended by [D-163](#d-163)
+## D-142 A Routine fire is a recorded, at-most-once launch; disable is terminal (2026-10-23) — status: accepted, amended by [D-163](#d-163) and [D-178](#d-178)
 
 - **Decision:** Maia Node owns the schedule. A 5-second tick on the Effect
   clock makes at most 32 launch attempts, fresh claims first and pending
@@ -4079,7 +4079,8 @@ PATH` until a person installed one by hand. Shipping it in the release
   fire attached and its receipt is a `turn.send` by that routine's scheduler
   actor; a person who sends that command ID elsewhere changes nothing. Any
   other fire becomes `failed` with `outcome_unknown`; it is never relaunched. `routine disable` is
-  terminal and, like create, previews, then a person confirms; `pause` and
+  terminal and, like create, previews, then a person confirms (an agent, as
+  [D-178](#d-178) configures); `pause` and
   `resume` are the reversible states. Each preview binds the actor, command ID,
   Routine ID and, for create, the name, schedule, template and initial state,
   expires after 120 seconds, and is the only way to create or disable a
@@ -5258,7 +5259,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-175"></a>
 
-## D-175 Maia builds its own terminal multiplexer, in Rust, before the first version (2026-10-28) — status: accepted
+## D-175 Maia builds its own terminal multiplexer, in Rust, before the first version (2026-10-28) — status: accepted, amended by [D-177](#d-177) and [D-178](#d-178)
 
 - **Decision (owner, 28 October 2026):** **Planned (TM0–TM11).** Amends
   [D-161](#d-161) and [D-141](#d-141).
@@ -5352,7 +5353,8 @@ PATH` until a person installed one by hand. Shipping it in the release
     - They manage cron Routines per Project, grouped by Workspace, without
       naming a server.
     - Every action is a CLI command with JSON output, and a model tool
-      unless it is human-only: a person's terminals and Routine mutations.
+      unless it is human-only: a person's terminals. Routine mutations
+      follow [D-178](#d-178).
     - Alpha 1 is TM0–TM11 with S30 qualified. A Routine owned by a
       Workspace itself follows R3.
   - **One address space (TM11).** When `--node` is absent, an exact
@@ -5430,3 +5432,249 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [roadmap](../ROADMAP.md#terminal-multiplexer--tm0tm11),
   [benchmark](./benchmarks.md#suite-terminal),
   [dashboard](#d-161), [trace without content](#d-168).
+
+<a id="d-177"></a>
+
+## D-177 The terminal footprint is measured per terminal against othertool1; the Node's base is its own line (2026-10-28) — status: accepted
+
+- **Decision (owner, 28 October 2026):** this amends D-175's footprint rule.
+  - Each terminal's and each pane's CPU, memory and disk must be below
+    othertool1's in the same run.
+    - A terminal's cost is the scenario's total across every Maia process,
+      minus the same Node idle with no terminal open for as long as the
+      scenario runs.
+    - A pane's cost is that cost divided by the scenario's panes.
+  - The Node's base (idle, no terminal) is its own line,
+    `terminal.node.base.bytes`. It reports `node.idle.memory.bytes`, which
+    holds the accepted value.
+    - A run fails when the base grows more than 10% above that value.
+    - TM10 records a target to shrink it.
+    - Every report shows the totals and the base as well; neither is hidden.
+  - Terminal output written to disk still fails a run at any size.
+- **Why:** a first run of TM0's suite on the development host, not yet
+  merged, measured othertool1 at about 4 MiB idle and a running Node at about
+  111 MiB PSS (28 October 2026). The Node already runs
+  for Sessions, Routines and the fleet, so what a terminal adds is the cost a
+  person pays for the multiplexer. A total against othertool1 can't pass while the
+  Node runs on Node.js. [D-179](#d-179)'s Rust Node is how the base shrinks.
+- **Rejected:** totals against othertool1, which can't be met with today's Node;
+  totals against the owner's current tool.
+- **Consequences:** the `terminal` suite's failure rules change. Results for
+  other tools stay outside the repository.
+- **Links:** [D-175](#d-175),
+  [benchmark](./benchmarks.md#suite-terminal),
+  [roadmap](../ROADMAP.md#terminal-multiplexer--tm0tm11).
+
+<a id="d-178"></a>
+
+## D-178 Agents manage Routines as configured; by default they have full control (2026-10-28) — status: accepted
+
+- **Decision (owner, 28 October 2026):** **Planned (TM9).** "both based on
+  configuration, by default agents have full control". Routine changes are
+  human-only until TM9 ships this.
+  - A Project's `.maia/config.jsonc` sets how far agents manage its
+    Routines: `full`, `propose` or `read`.
+    - The setting is read only from the Project's admitted `.maia`
+      revision.
+    - Without a setting it is `full`, by the owner's choice. This is an
+      explicit exception to failing closed.
+    - A Project with no admitted revision resolves to `read`, as does a
+      setting that cannot be read or is invalid.
+    - Existing Projects without a setting become `full` when TM9 ships.
+  - `full`: an agent creates, pauses, resumes, runs and disables the
+    Project's Routines through the operations a person uses. Create, run and
+    disable take a preview, then a confirmation, compare-and-set and a
+    receipt. Pause and resume take compare-and-set and a receipt, as they do
+    for a person.
+    - The agent confirms its own preview, through the same CLI or tool a
+      person uses. A coordinator ([D-086](#d-086)) such as Claude Code or
+      Codex confirms like a Session.
+    - Its confirmation is bound to the preview's digest, actor, revision,
+      expiry and target. It is valid only while the Project's setting is
+      still `full` when it confirms.
+    - Roles on each Node later decide which people and agents may confirm
+      ([D-180](#d-180)).
+    - `disable` stays terminal ([D-142](#d-142)). An agent's disable preview
+      says the Routine cannot be resumed, and pause is the reversible choice.
+    - Edit joins the list once the registry has an edit operation. Today a
+      Routine changes by disable and create.
+  - `propose`: an agent's preview waits until a person confirms it in a
+    trusted client.
+  - `read`: agents only read and list.
+  - Bounds that hold at every setting:
+    - An agent is a coordinator ([D-086](#d-086)) or a Session credential.
+      A coordinator reaches the Projects its operator's grant covers. A
+      Session reaches only the Projects it is granted.
+    - A Routine an agent writes may name only:
+      - a Connection the Project's admitted `.maia` allows;
+      - an executor the agent's own grant permits.
+    - Both are checked at preview and again at confirm. The prompt runs with
+      the fire's Project-only authority ([D-142](#d-142)).
+    - A Session's own confirmation is refused in these cases, and its
+      preview then waits for a person, as under `propose`:
+      - its turn has loaded untrusted content, as the
+        [standing approvals](../ROADMAP.md#personal-agent) rule defines it;
+      - its Session was started by a Routine's fire.
+    - Every change is in the [D-168](#d-168) trace, with the agent as actor.
+    - Only a person changes the setting, through `.maia` admission in a
+      trusted client. An agent may propose a change but never admits one.
+      This bound stays under roles ([D-180](#d-180)).
+- **Why:** the owner wants Maia fully manageable by people and agents, and
+  Routines are how work gets automated. The setting lets a team require a
+  person.
+- **Rejected:**
+  - Human-only Routine changes (the old rule).
+  - Agent control with no setting to restrict it.
+  - A `full` default that also covers invalid settings.
+  - A person-only rule for coordinators. People and agents use the same
+    CLI, so roles decide ([D-180](#d-180)).
+  - Coordinator-created Routines that start paused.
+- **Consequences:**
+  - Routine confirm operations gain a second confirmation class: an agent's
+    confirmation, valid only under `full`.
+    - `trusted-client-required` stays for `propose`, `read` and invalid
+      settings.
+    - The coordinator registry's rule that confirming previews stays with a
+      person changes for Routine operations only.
+    - A worker's approvals and questions stay with a person
+      ([D-086](#d-086)).
+  - Coordinator and Session tools gain the Routine operations above (TM9). `routine run` arrives in TM9 as a
+    preview and a confirm. Each new operation needs its
+    own protocol entry, SDK method, handler, receipt and contract tests.
+  - The CLI reference's "every change is human-only" holds until TM9 lands.
+  - Alpha 1's model tools exclude only actions that stay human-only, such as
+    a person's terminals.
+  - Workspace-owned Routines still follow R3.
+- **Links:** [D-086](#d-086), [D-142](#d-142), [D-175](#d-175),
+  [D-180](#d-180), [Routines](../ROADMAP.md#agents-routines-and-triggers).
+
+<a id="d-179"></a>
+
+## D-179 Maia Node moves to Rust on a parallel track, in a Cargo workspace beside pnpm (2026-10-28) — status: accepted
+
+- **Decision (owner, 28 October 2026):** "maia node/servers should run on
+  rust instead of node", starting now, alongside Alpha 1.
+  - **Two tracks.** Alpha 1 ships on the TypeScript Node. A Rust Node grows
+    beside it to parity, then replaces `services/node`, which is deleted
+    once every scenario runs on the Rust Node.
+  - **One contract.** `packages/protocol` stays the only source of
+    operations, schemas, errors, risk and exposure. A generator writes
+    `crates/protocol` from it, and registry parity fails the gate on any
+    drift. TypeScript clients reach either Node through the same operations,
+    transports and errors, so the switch is invisible to them.
+  - **Parity is measured.**
+    - Contract tests target the operations and run against both Nodes.
+    - Discovery files and the `MAIA_HOME` layout get their own parity check.
+    - A subsystem moves only when the Rust Node passes its tests and is no
+      worse in the footprint suite.
+    - An operation added during the track lands in TypeScript first. The
+      Rust Node refuses it until it reaches parity, and RN5 needs every one.
+  - **Numbers before and after.** RN0 measures the TypeScript Node's
+    baseline on the development host with the `node` suite, plus what it
+    lacks today: idle memory (PSS), idle CPU, idle disk writes, throughput
+    under concurrent clients, mutation latency and the server install's
+    size. Every RN step runs the suite against both Nodes in the same run
+    and reports each change with the benchmark's comparison statistics. The
+    switch (RN5) publishes the whole table. It needs no metric past its warn
+    threshold and a lower memory base.
+  - **One authority at a time.**
+    - A profile runs exactly one Node. Both Nodes take the same exclusive
+      lock in `MAIA_HOME`, and a test proves a second Node is refused.
+    - Until RN5, the TypeScript Node creates and migrates every store.
+    - The Rust Node never migrates. It opens a store only at a schema
+      version it implements and refuses any other.
+    - So switching a profile, or switching it back, is a stop and a start,
+      with no migration in between.
+    - RN5 moves the migrations to Rust, each one proven on fixture stores.
+  - **Rust where it pays.** Every new native part is Rust: the Node, the
+    process host (ported from C), the screen engine and the terminal client.
+    The Pi worker stays a Node.js process the Node launches, because Pi
+    ships as official npm packages. TypeScript stays for the registry,
+    `@maiaos/sdk`, the CLI, client-core and the Desktop and mobile renderers
+    until a crate replaces one.
+    - If TM2b lands first, RN1 ports its link to the screen engine.
+    - If RN1 lands first, TM2b links the engine into the Rust process host.
+  - **Layout.** A root `Cargo.toml` workspace keeps every new crate under
+    `crates/`, beside the pnpm workspace, with a pinned toolchain
+    (`rust-toolchain.toml`). Desktop's Tauri crate stays in
+    `apps/desktop/src-tauri`. The gate runs cargo fmt, clippy and test for
+    the crates that changed. Each crate's dependencies need the owner's
+    approval ([D-175](#d-175)).
+  - **Release.** RN5 also needs the Rust Node's release contract:
+    - the platform build matrix;
+    - signing;
+    - the `@maiaos/node` package that ships it ([D-134](#d-134)).
+  - **Organization.** The owner asked for a monorepo that people and agents
+    navigate, change and verify easily, reorganized where that helps. An
+    audit sets the target layout. Moves land in small steps once the
+    in-flight branches merge, and
+    [source organization](./source-organization.md) records them.
+- **Why:** in a first, unmerged run, a running Node used about 111 MiB, against othertool1's 4 MiB
+  ([D-177](#d-177)). A Rust Node shrinks that base and the server install,
+  and the owner prefers Rust "where ever we can". A parallel track keeps
+  Alpha 1 on time.
+- **Rejected:**
+  - rewriting the Node before Alpha 1, because Alpha 1 would wait months;
+  - starting only after Alpha 1;
+  - Rust beside each component's TypeScript;
+  - moving every folder before the audit;
+  - running two Nodes on one profile.
+- **Consequences:**
+  - The Effect rules still bind all TypeScript. RN0 freezes the Rust
+    conventions in source organization and AGENTS.md.
+  - The development host and CI gain a pinned Rust toolchain.
+  - The Rust track has its own implementers, and Alpha 1's order is
+    unchanged.
+- **Links:** [roadmap](../ROADMAP.md#rust-node--rn0rn5),
+  [benchmark](./benchmarks.md#suite-node), [D-175](#d-175),
+  [D-177](#d-177).
+
+<a id="d-180"></a>
+
+## D-180 People and agents are principals with roles on their Node; a role decides who confirms (2026-10-28) — status: accepted
+
+- **Decision (owner, 28 October 2026):** "ai agents and human, can use maia
+  cli, so technically both can confirm, maia is full cli controllable, later
+  we will have access control/account/role based via node so can fully
+  control … human and agents will be role controlled via their related
+  node". This amends S1's person-only confirmation and the roadmap's ORG1,
+  ORG3 and ORG4.
+  - **Today.** People and agents drive the same CLI and API. Whoever holds a
+    principal's credential acts as that principal. A rule that only a person
+    confirms therefore binds only the callers the Node can tell apart: the
+    coordinator principal ([D-086](#d-086)) and Session credentials.
+  - **Planned (ORG1, ORG3).** Every person and agent is a principal with an
+    account and a role on the Node it belongs to.
+    - An agent principal (a coordinator, Session, Routine, service account or
+      token) has an accountable person. Its role is never above that
+      person's, as ORG1 already rules for people. An extension's service
+      account never confirms, whatever its role.
+    - A role decides what its holder may read, preview and confirm, per scope
+      and risk class (ORG4).
+    - Person-only becomes a policy an organization sets per role, not a fixed
+      rule. ORG4's two-person rule stays: where a policy names one, the
+      requester never confirms its own request.
+    - Where a slice says only a person confirms, S48's goals for example,
+      that stays the default until ORG4 lets an organization set it.
+  - **Bounds under every role:**
+    - A confirmation binds the operation, input digest, actor, revision,
+      expiry and target.
+    - Receipts and the [D-168](#d-168) trace name the actor.
+    - Widening one's own access needs another person's confirmation, as in
+      ORG1. An agent never grants or widens a role.
+    - A worker's approvals and questions stay with a person
+      ([D-086](#d-086)).
+    - Extension services never confirm
+      ([extensions](./maia-swarm/extensions.md)).
+- **Why:** Maia is fully controllable from the CLI by people and agents
+  alike. A person-only rule the Node cannot enforce gives false assurance.
+  Roles on each Node give the control.
+- **Rejected:**
+  - Person-only confirmation as a fixed rule.
+  - An agent's role above its accountable person's.
+- **Consequences:**
+  - Under [D-178](#d-178)'s `full`, coordinators confirm their own Routine
+    previews too.
+  - The roadmap's ORG1, ORG3 and ORG4 treat agents as principals with roles.
+- **Links:** [D-086](#d-086), [D-178](#d-178),
+  [organizations](../ROADMAP.md#organizations-and-people).

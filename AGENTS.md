@@ -138,6 +138,11 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
 - The [`maia-effect` rules](./docs/effect.md) enforce this in every workspace
   `src/` and name each replacement; adapters are allow-listed, and legacy gaps
   only shrink in the baseline.
+- These rules bind TypeScript. New Rust crates live in the root Cargo
+  workspace under `crates/` ([D-179](./docs/decisions.md#d-179)); Desktop's
+  Tauri crate stays in `apps/desktop`. They follow the conventions RN0
+  freezes in
+  [source organization](./docs/source-organization.md#framework-and-native-code).
 
 ## One operation contract
 

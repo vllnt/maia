@@ -160,6 +160,11 @@ an oversized folder by lifecycle, trust or behavior. The thresholds live in one
   files keep their platform boundary. No TypeScript indexes in native code,
   generated output, assets or documentation. ESLint checks do not cover Rust or
   Swift organization.
+- Planned ([D-179](./decisions.md#d-179)): every Rust crate lives under
+  `crates/` in a root Cargo workspace beside the pnpm workspace. RN0 freezes
+  the crate conventions here (naming, module layout, lints, error types and
+  where `unsafe` may appear), and the gate checks them with cargo fmt and
+  clippy.
 
 ## Responsibility map
 

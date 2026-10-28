@@ -34,7 +34,7 @@ tool outside its tool servers, Node code, a client view or a grant. A new
 operation or credential kind is a Node change through the protocol registry,
 as for every feature. A service uses only public SDK operations under its
 service account, so it can read and write what its grants allow and can
-never confirm; only people confirm. A sandbox provider is a service implementing the Node's fixed
+never confirm. A sandbox provider is a service implementing the Node's fixed
 sandbox provider contract (S47f), not Node code.
 
 ## Package
