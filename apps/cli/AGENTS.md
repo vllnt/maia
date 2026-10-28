@@ -30,8 +30,8 @@ the [CLI README](./README.md) and the
 - The release entry is a standalone tree-shaken executable under the hard
   ceiling `STANDALONE_CEILING_BYTES` in `src/bin/maia.test.ts`, with an
   external map, metafile, notices, and digest-bound SBOM. Each raise names its
-  decision in the [decision log](../../docs/decisions.md) (the latest: D-161,
-  D-160, D-148, D-142). Preserve its copied-artifact proof and measure both executable and
+  decision in the [decision log](../../docs/decisions.md) (the latest: D-181,
+  D-161, D-160, D-148, D-142). Preserve its copied-artifact proof and measure both executable and
   package/install growth.
 - Use Effect v4 for non-trivial command execution, cancellation, resources,
   timeouts, and typed operational failures. Keep parsing and formatting pure.

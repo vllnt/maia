@@ -21,7 +21,7 @@ D-087, D-105, D-114, D-121, D-124, D-127, D-170); home, release, compatibility a
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109, D-161, D-175, D-177); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
-D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179); execution
+D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181); execution
 authorizations (D-060, D-129).
 
 <a id="d-001"></a>
@@ -5678,3 +5678,30 @@ PATH` until a person installed one by hand. Shipping it in the release
   - The roadmap's ORG1, ORG3 and ORG4 treat agents as principals with roles.
 - **Links:** [D-086](#d-086), [D-178](#d-178),
   [organizations](../ROADMAP.md#organizations-and-people).
+
+<a id="d-181"></a>
+
+## D-181 Alpha 1 lanes raise the CLI standalone ceiling by their measured growth, to at most 385 KiB (2026-10-28) — status: accepted
+
+- **Decision (owner, 28 October 2026):** each Alpha 1 change that passes
+  `STANDALONE_CEILING_BYTES` in `apps/cli/src/bin/maia.test.ts` raises it by
+  its own measured growth. The dashboard lane is one of these lanes.
+  - The raise is the growth, rounded up to the next KiB.
+  - The "from" and "to" bytes go in the comment beside the constant and in
+    the squash message. The "from" figure is `main` at the change's merge
+    base.
+  - The package's packed growth is approved the same way, in the existing
+    review comments.
+  - All raises together stay at or under 385 KiB (394,240 bytes). Going
+    past that needs a new decision and a CLI cold-start measurement.
+  - A change raises nothing before it measures. A change that fits leaves
+    the ceiling alone.
+- **Why:** each Alpha 1 lane fits 353 KiB (361,472 bytes) alone, but
+  together they reach about 361–366 KiB. The standalone payload is
+  compressed, so trimming source moves its size by hundreds of bytes either
+  way ([D-160](#d-160)). Measured raises keep each lane's cost attributed.
+- **Rejected:**
+  - Holding 353 KiB and cutting each lane to fit. That slows Alpha 1.
+  - One raise to 385 KiB with no accounting per change.
+- **Links:** [CLI rules](../apps/cli/AGENTS.md), [D-154](#d-154),
+  [D-160](#d-160), [D-161](#d-161).

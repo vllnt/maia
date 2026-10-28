@@ -169,8 +169,8 @@ same few files, so parallel pull requests conflict and rebase each other.
 One short serialized window fixes that:
 
 - The CLI bundle test pins exact bytes, a hash, the unpacked size and the
-  entry count, under a 355 KiB hard ceiling with 732 bytes left, raised 14
-  times so far. PD0 sets an explicit budget for the remaining roadmap with a
+  entry count, under a hard ceiling raised only by measured growth, to
+  385 KiB at most ([D-181](./docs/decisions.md#d-181)). PD0 sets an explicit budget for the remaining roadmap with a
   recorded reason, or splits the bundle, and keeps only that budget plus
   M0's per-change record.
 - The existing per-feature registry (`MAIA_FEATURE_REGISTRY`, 90 of about
