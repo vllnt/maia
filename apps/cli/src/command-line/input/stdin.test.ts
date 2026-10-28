@@ -6,7 +6,7 @@ import * as Stream from "effect/Stream";
 
 import { CliArgumentError } from "./arguments.js";
 import type { BoundedStdinRequest } from "./stdin.js";
-import { readBoundedStdin as readBoundedStream } from "./stdin.js";
+import { readBoundedStdin as readBoundedStream, replayStdin } from "./stdin.js";
 
 /** Reads an async iterable the way the process reads its stdin stream. */
 const readBoundedStdin = (
@@ -126,5 +126,19 @@ void test("rejects invalid UTF-8 after bounded collection", async () => {
       maxChunks: 1,
     }),
     /valid UTF-8/u,
+  );
+});
+
+void test("a replayed input serves each later read within that read's own bound", async () => {
+  const replay = replayStdin("x".repeat(9000));
+  const preview = { label: "preview", maxBytes: 65_536, maxChunks: 256 };
+  const served = await Effect.runPromise(replay(preview));
+  assert.equal(served.length, 9000);
+  const input = { label: "routine input", maxBytes: 8192, maxChunks: 32 };
+  const refused = await Effect.runPromise(Effect.flip(replay(input)));
+  assert.ok(refused instanceof CliArgumentError);
+  assert.equal(
+    refused.message,
+    "Standard input exceeds the bounded routine input limit.",
   );
 });

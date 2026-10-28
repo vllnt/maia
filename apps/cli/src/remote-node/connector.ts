@@ -135,6 +135,12 @@ const asRecorded = (node: RemoteNodeRecord, bridge: NodeBridge) => {
       );
 };
 
+/** Why a Node that is not ready refuses; a failed record clears with `maia node remove`. */
+const notReady = ({ name, state }: RemoteNodeRecord): string =>
+  state === "install_failed" || state === "remove_failed"
+    ? `it is ${state}, not ready: remove it with 'maia node remove ${name}'.`
+    : `it is ${state}, not ready.`;
+
 /**
  * Opens the SSH stdio bridge to a ready Node in `scope`: the bridge must
  * greet as the recorded profile. Anything else fails closed, with a fixed
@@ -146,9 +152,7 @@ export const openRemoteBridge = (
   ssh: SshLayer = spawner,
 ): Effect.Effect<RemoteBridge, MaiaClientError> => {
   if (node.state !== "ready")
-    return Effect.fail(
-      unreachable(node.name, `it is ${node.state}, not ready.`),
-    );
+    return Effect.fail(unreachable(node.name, notReady(node)));
   const read = { reader: NO_SSH_STDERR };
   return Effect.gen(function* () {
     const handle = yield* spawnBridge(node);

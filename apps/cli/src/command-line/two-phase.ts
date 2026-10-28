@@ -1,4 +1,6 @@
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 
 import type { CliNodeResult } from "../local-node/index.js";
 
@@ -7,6 +9,7 @@ import {
   CliArgumentError,
   parseOptions,
   recoverStdin,
+  replayStdin,
   requirePositionals,
 } from "./input/index.js";
 import { decodeJsonText } from "./json.js";
@@ -69,7 +72,12 @@ export const readTwoPhaseMode = (
 ): TwoPhaseMode =>
   requestedTwoPhaseMode(flags, offersYes) ?? promptOrRefuse(context, offersYes);
 
-const MAX_PREVIEW_BYTES = 64 * 1024;
+/** A piped preview's bounds, the largest input a two-phase leaf reads. */
+const PIPED_PREVIEW = {
+  label: "preview",
+  maxBytes: 64 * 1024,
+  maxChunks: 256,
+} as const;
 
 const invalidPreview = () =>
   new CliArgumentError(
@@ -98,15 +106,48 @@ export const readPipedPreview = (
     const stdin = context.io.stdin;
     if (stdin === undefined)
       return yield* new CliArgumentError("Standard input is unavailable.");
-    const text = yield* stdin({
-      label: "preview",
-      maxBytes: MAX_PREVIEW_BYTES,
-      maxChunks: 256,
-    });
+    const text = yield* stdin(PIPED_PREVIEW);
     const preview = unwrapPreview(yield* decodeJsonText(text, invalidPreview));
     return typeof preview === "object" && preview !== null
       ? preview
       : yield* invalidPreview();
+  });
+
+/**
+ * Reads a two-phase leaf's standard input once, before the leaf runs, so a
+ * route sees the ID it names: the input as JSON (a piped preview unwrapped)
+ * and the command, whose stdin serves that input again. A failed read fails
+ * the leaf's own read, which reports it as before.
+ */
+export const peekStdin = (
+  context: CommandContext,
+): Effect.Effect<{
+  readonly context: CommandContext;
+  readonly input: unknown;
+}> =>
+  Effect.gen(function* () {
+    const { io } = context;
+    if (io.stdin === undefined) return { context, input: undefined };
+    const read = yield* Effect.exit(io.stdin(PIPED_PREVIEW));
+    if (Exit.isFailure(read)) {
+      if (Cause.hasInterruptsOnly(read.cause)) return yield* Effect.interrupt;
+      const { cause } = read;
+      return {
+        context: {
+          ...context,
+          io: { ...io, stdin: () => Effect.failCause(cause) },
+        },
+        input: undefined,
+      };
+    }
+    const input = yield* Effect.orElseSucceed(
+      decodeJsonText(read.value, invalidPreview),
+      () => ({}),
+    );
+    return {
+      context: { ...context, io: { ...io, stdin: replayStdin(read.value) } },
+      input: unwrapPreview(input),
+    };
   });
 
 /** What a confirmation takes from a preview, checked by its parameters' schema. */
@@ -333,7 +374,7 @@ const confirmPreview = <TConfirmParameters, TConfirm, TRequirements>(
  * so no person can answer a prompt: `--input-stdin --dry-run` previews and
  * `--confirm-stdin` confirms that preview piped back.
  */
-const readInputMode = (
+export const readInputMode = (
   tokens: readonly string[],
 ): "confirm-stdin" | "dry-run" => {
   const parsed = parseOptions(

@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 import type { CliNodeResult } from "../local-node/index.js";
 import {
+  NO_REMOTE_NODES,
   type ScriptedAnswer,
   scriptedConnection,
   scriptedConnector,
@@ -746,6 +747,7 @@ const viaNode = (
   const cli = makeCli(
     scriptedDependencies(
       scriptedConnector(scriptedConnection(transport(requests))),
+      NO_REMOTE_NODES,
     ),
   );
   return {

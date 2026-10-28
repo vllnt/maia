@@ -28,6 +28,7 @@ import type {
   WorkspaceShowResult,
 } from "@maiaos/sdk";
 
+import { formatMerged, type ListedNode } from "../../address-space/index.js";
 import {
   cell,
   type CliIo,
@@ -173,16 +174,32 @@ export type CliWorkspaceResult =
       readonly result: WorkspaceShowResult;
     };
 
+type ListedProject = ProjectListResult["items"][number];
+
+const projectRow = (project: ListedProject): string =>
+  `${project.id}\t${cell(project.name)}\t${project.revision}`;
+
+const PROJECT_TABLE = {
+  empty: "No Projects. Register one with: maia project register <path>",
+  headers: ["PROJECT", "NAME", "REVISION"],
+};
+
 const formatProjectList = (result: ProjectListResult): string =>
-  formatRows(
-    result.items,
-    (project: ProjectListResult["items"][number]) =>
-      `${project.id}\t${cell(project.name)}\t${project.revision}`,
-    {
-      empty: "No Projects. Register one with: maia project register <path>",
-      headers: ["PROJECT", "NAME", "REVISION"],
-    },
-  );
+  formatRows(result.items, projectRow, PROJECT_TABLE);
+
+/** Every Node's Projects, each labeled with its Node, and each Node's next page or failure. */
+export type CliProjectList = {
+  readonly command: "project.list";
+  readonly result: {
+    readonly items: readonly (ListedProject & { readonly node: string })[];
+    readonly method: "project.list";
+    readonly nodes: readonly ListedNode[];
+  };
+};
+
+/** A merged list leads with a NODE column and ends with each Node's next page or failure. */
+export const formatProjectLists = ({ result }: CliProjectList): string =>
+  formatMerged(result, projectRow, PROJECT_TABLE);
 
 const formatProjectContextList = (result: ProjectContextListResult): string =>
   formatRows(

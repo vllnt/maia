@@ -4,6 +4,7 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  LOCAL_NODE,
   parseOptions,
   reportError,
   requirePositionals,
@@ -141,6 +142,7 @@ const remoteLoginRefusal = (
   context: CommandContext,
 ): CliArgumentError | undefined =>
   context.node === undefined ||
+  context.node === LOCAL_NODE ||
   target === "claude" ||
   target === "codex" ||
   target === "gateway"

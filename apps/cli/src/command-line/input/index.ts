@@ -27,4 +27,5 @@ export {
   type BoundedStdinRequest,
   readBoundedStdin,
   recoverStdin,
+  replayStdin,
 } from "./stdin.js";

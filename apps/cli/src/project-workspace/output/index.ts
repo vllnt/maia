@@ -1,8 +1,10 @@
 export {
   type CliExecutionResult,
+  type CliProjectList,
   type CliProjectResult,
   type CliWorkspaceResult,
   formatExecutionResult,
+  formatProjectLists,
   formatProjectResult,
   formatWorkspaceResult,
   writeExecutionResult,

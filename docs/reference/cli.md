@@ -40,7 +40,8 @@ no current command changes meaning before then.
    protocol feature descriptors ([decision](../decisions.md#d-103)).
 2. CLI, SDK, MCP, voice and model tools project the same operation-owned data.
 3. Lists are bounded and cursor-paginated: `--limit`, `--after <cursor>`, and
-   `nextCursor` in the result. Cursors are opaque.
+   `nextCursor` in the result. Cursors are opaque. A list that merges Nodes
+   gives each Node's cursor in `result.nodes`.
 4. Consequential mutations use exact IDs, expected revisions, a command ID
    (idempotency key), preview and human confirmation where the operation
    requires it, and a receipt. Only `setup`, `node install` and `node remove`
@@ -113,7 +114,60 @@ set`) and, for a remote Node, `--remote-profile` (`node install`). `version`,
   `maia node install|list|remove`
   rejects it, and so does a Session credential (`role_denied`).
   `maia --node <name> login codex|claude` runs the pinned vendor sign-in on
-  that host over `ssh -t`.
+  that host over `ssh -t`. `--node local` names this machine's Node, so no
+  remote Node takes the name `local`.
+- Without `--node`, the commands below address every Node (D-175): this
+  machine's and each registered remote Node, four at a time and 12 s each,
+  as `maia node list` asks them. Every other command acts on this machine's
+  Node, as before; so does a command under a Session credential or
+  `MAIA_NODE`, and every command when no remote Node is registered (or this
+  machine's Node keeps no registry). Which Node takes an ID follows
+  client-core's routing rule, the one Desktop uses.
+  - An exact ID selects the one Node that holds it, for a read and a
+    mutation alike:
+    - a Project ID: `project show`, `project guard show|set`
+      (`--confirm-stdin` by the piped preview's `projectId`),
+      `routine create` (both phases, by the input's `template.projectId`),
+      and `--project` on `project context record|list`, `workspace list`,
+      `routine list`, `session list` and `session create`;
+    - a Workspace ID: `workspace show|select`,
+      `workspace execution show|set|clear`, `workspace membership attach`,
+      and `--workspace` on `terminal create|list`;
+    - a terminal ID: `terminal show|read|resize|signal|close`,
+      `terminal controller acquire|release`, `terminal input write`, and
+      `--terminal` on `terminal events list` and
+      `terminal controller request create|show`;
+    - a Routine ID: `routine show|pause|resume|disable|run` (`--confirm-stdin`
+      by the piped preview's `routineId`);
+    - a Session ID: `session show|rename|start|stop|resume|archive`.
+
+    The CLI asks the Nodes on every command and keeps no answer. Text
+    output prints `node: <name> (holds <id>)` on stderr; JSON adds a
+    `resolved` entry with `"argument": "--node"`, the Node as `id` and the
+    ID as `reference`. ID prefixes and names still resolve on this
+    machine's Node, and the command acts there. A list scoped this way
+    reads the holder alone and keeps its own shape. `project register` and
+    `workspace repository attach` name a path, and a path names a machine,
+    so they act on this machine's Node unless `--node` names another; so do
+    `project create|rename`, `session create --workspace` and the other
+    Session commands.
+
+  - It never guesses: an ID two Nodes hold is `node_ambiguous` (exit 64), an
+    ID no Node holds `resource_not_found` (exit 66), and an ID a Node that
+    did not answer could hold is `node_unavailable` (exit 69, retryable),
+    each naming the Nodes. The JSON error adds `nodes`, each Node's `state`:
+    `holds`, `absent` or `unavailable`. `--node` settles any of them. A
+    remote Node that is not `ready` gives its state, and an `install_failed`
+    or `remove_failed` one names `maia node remove <name>`.
+  - `project list`, `routine list` without `--project` and
+    `session list --all` with remote Nodes merge every Node: each row
+    carries its `node`, text output adds a `NODE` column, and
+    `result.nodes` gives each Node's `nextCursor` or `error`. A Node that
+    fails shows as its own error, labeled with its Node (text:
+    `error: <node>: <message>`), beside the others' rows, with `"ok": false`
+    and that failure's exit code. A cursor pages one Node, so there `--after`
+    needs `--node`. A list on one Node, `--node` included, keeps its own
+    shape: no labels, `nextCursor` at the top.
 - `--no-input` forbids prompts: a command that would ask a person fails with
   exit 64 and names its flags.
 - `MAIA_PROFILE`, `MAIA_NODE` and `MAIA_NO_INPUT` stand in for `--profile`,
@@ -212,10 +266,18 @@ Error codes are lowercase protocol codes (`invalid_argument`,
 `maia: <message>`, then the usage and hint of a usage error or, for an
 unknown outcome, the `maia receipt show` command to run.
 
+The CLI owns two codes of its own, for what it decides before or instead of a
+Node (no protocol operation returns them):
+
+| Code               | Exit | Meaning                                                                                                                                                  |
+| ------------------ | ---: | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node_unavailable` |   69 | No Node answered: the local Node is not running, a remote Node is not `ready` or its bridge failed, or a Node that could hold an exact ID did not answer |
+| `node_ambiguous`   |   64 | Two Nodes hold an exact ID; `--node <name>` chooses one                                                                                                  |
+
 | Exit | Meaning                                                                |
 | ---: | ---------------------------------------------------------------------- |
 |    0 | success                                                                |
-|   64 | usage error: invalid argument or unknown command                       |
+|   64 | usage error: invalid argument, unknown command or an ID on two Nodes   |
 |   66 | resource not found                                                     |
 |   69 | Maia Node unavailable, or an unsupported Node.js runtime               |
 |   70 | other failure, a waited turn that failed, or a failed `doctor` check   |
@@ -261,7 +323,8 @@ every command in `commands`.
   request slots were full) four times with short jittered backoff and the
   same request body before it exits 75; an `account` refusal (an account's
   Session slots or vendor limit) exits 75 at once.
-- Lists take `--limit` and `--after <cursor>`; pass `nextCursor` as `--after`.
+- Lists take `--limit` and `--after <cursor>`; pass `nextCursor` as `--after`,
+  and with a merged list's `result.nodes` entry, its `node` as `--node`.
 - An explicit flag wins over its environment variable (`MAIA_PROFILE`,
   `MAIA_NODE`, `MAIA_NO_INPUT`), which wins over the default.
 - A resource argument takes a full ID, a unique ID prefix or a unique name or
@@ -410,7 +473,8 @@ Plus `help`, `version`, `completion`, `doctor` and the
   (`-` when none), and text output adds the title.
 - A list command's text output is a plain table: a header row, then one row
   per item with columns aligned by two spaces and no borders, then
-  `next: --after <cursor>` when another page follows. Approval, question,
+  `next: --after <cursor>` when another page follows (a merged list prints
+  `next: --node <name> --after <cursor>` per Node). Approval, question,
   terminal, model and inbox reads keep their own text; scripts use `--json`.
   `session create`, `session show`, `session start`, `session stop`,
   `session resume`, `session turn send`, `cancel`, `interrupt`, `show` and `wait`, `project show` and

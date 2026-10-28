@@ -7,13 +7,15 @@ import { LOCAL_NODE } from "../node-registry/index.js";
 
 import { combineCockpits } from "./combine.js";
 import type { PortfolioIndex } from "./portfolio-index.js";
-import { nodeIdOf, type RouteKind } from "./routing.js";
+import { holderAmong, nodeIdOf, type RouteKind } from "./routing.js";
 import { elsewhere, fixtureIndex, stateOf, vps } from "./testing/two-nodes.js";
 
-const KINDS: readonly RouteKind[] = ["project", "session"];
+/** The kinds a portfolio index holds; it keeps no Routines. */
+const KINDS = ["project", "session"] as const satisfies readonly RouteKind[];
+type IndexedKind = (typeof KINDS)[number];
 
 /** The first Project and Session ID of an index. */
-const firstIds = (index: PortfolioIndex): Record<RouteKind, string> => ({
+const firstIds = (index: PortfolioIndex): Record<IndexedKind, string> => ({
   project: [...index.projects.keys()][0] ?? "",
   session: [...index.sessions.keys()][0] ?? "",
 });
@@ -25,7 +27,7 @@ const routed = (index: PortfolioIndex, kind: RouteKind, id: string) => {
 };
 
 /** Where an action on each kind of target goes, Project first. */
-const routedAll = (index: PortfolioIndex, ids: Record<RouteKind, string>) =>
+const routedAll = (index: PortfolioIndex, ids: Record<IndexedKind, string>) =>
   KINDS.map((kind) => routed(index, kind, ids[kind]));
 
 const combined = (first: PortfolioIndex, second: PortfolioIndex) =>
@@ -158,5 +160,57 @@ void test("an ID two Nodes held routes to the remaining Node once the other leav
         "remote:vps",
         "remote:vps",
       ]);
+    }),
+  ));
+
+/** Where a live-routed action goes, or why no Node takes it and which Nodes say so. */
+const held = (
+  states: Readonly<Record<string, "absent" | "holds" | "unavailable">>,
+) => {
+  const result = holderAmong(
+    "routine",
+    "routine_01",
+    Object.entries(states).map(([node, state]) => ({ node, state })),
+  );
+  return Result.isSuccess(result)
+    ? result.success
+    : { nodes: result.failure.nodes, reason: result.failure.reason };
+};
+
+void test("asked live, an ID routes to its one holder and is never guessed", () => {
+  assert.equal(held({ alpha: "holds", local: "absent" }), "alpha");
+  assert.deepEqual(held({ alpha: "holds", beta: "holds", local: "absent" }), {
+    nodes: ["alpha", "beta"],
+    reason: "ambiguous",
+  });
+  assert.deepEqual(held({ alpha: "absent", local: "absent" }), {
+    nodes: undefined,
+    reason: "unknown",
+  });
+});
+
+void test("asked live, a Node that did not answer could hold the ID, so nothing routes", () => {
+  assert.deepEqual(
+    held({ alpha: "holds", beta: "unavailable", gamma: "unavailable" }),
+    { nodes: ["beta", "gamma"], reason: "unavailable" },
+  );
+  assert.deepEqual(
+    held({ alpha: "holds", beta: "holds", gamma: "unavailable" }),
+    {
+      nodes: ["alpha", "beta"],
+      reason: "ambiguous",
+    },
+  );
+});
+
+void test("a portfolio index keeps no Routines: the combined view refuses one, a single Node takes it", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const local = yield* fixtureIndex;
+      assert.equal(
+        routed(combined(local, local), "routine", "routine_01"),
+        "unknown",
+      );
+      assert.equal(routed(local, "routine", "routine_01"), "local");
     }),
   ));

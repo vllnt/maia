@@ -24,6 +24,7 @@ import {
   type CommandEffect,
   confirmParameters,
   jsonLine,
+  LOCAL_NODE,
   missingArgument,
   type ParsedOptions,
   parseOptions,
@@ -117,6 +118,15 @@ const optionalBinaries = (options: ReadonlyMap<string, string>) => {
 
 const CONFIRM_FLAGS = new Set(["--yes", ...TWO_PHASE_FLAGS]);
 
+/** `local` names this machine's own Node, so no remote Node takes it. */
+const readName = (name: string): string => {
+  if (name === LOCAL_NODE)
+    throw new CliArgumentError(
+      "The name 'local' is this machine's Node: name the Node with --name <name>.",
+    );
+  return name;
+};
+
 const readAdd = ({ options, positionals }: ParsedOptions) => {
   requirePositionals(positionals, 1);
   const host = positionals[0] ?? "";
@@ -129,7 +139,7 @@ const readAdd = ({ options, positionals }: ParsedOptions) => {
       ...optionalBinaries(options),
       host,
       keep: readKeep(options.get("--keep")),
-      name: options.get("--name") ?? nameFromHost(host),
+      name: readName(options.get("--name") ?? nameFromHost(host)),
       nodeRuntime: resolve(process.cwd(), runtime),
       profile: options.get("--remote-profile") ?? "default",
       release: resolve(process.cwd(), release),

@@ -13,6 +13,7 @@ import {
   type CliResolution,
   type CliServices,
   type CommandContext,
+  LOCAL_NODE,
   parseOptions,
   reportError,
   tokenizeArguments,
@@ -67,8 +68,8 @@ const kindOf = (placeholder: string | undefined): Kind | undefined => {
   return isKind(word) ? word : undefined;
 };
 
-/** A full ID needs no resolution and works under a Session credential. */
-const isExactId = (kind: Kind, value: string): boolean =>
+/** A full ID needs no resolution, works under a Session credential and routes to its Node. */
+export const isExactId = (kind: string, value: string): boolean =>
   new RegExp(`^${kind}_[0-9a-f]{32}$`, "u").test(value);
 
 type Target = {
@@ -144,30 +145,33 @@ const placeOf = (grammar: Grammar, role: Placed, position: number): Located => {
   };
 };
 
-/** The resource references among the tokens, each with where it sits. */
-const targetsOf = (
+type Placement = Located & { readonly reference: string };
+
+/** Every non-flag token: the argument it fills, where it sits and its value. */
+const placementsOf = (
   grammar: Grammar,
   tokens: readonly string[],
   roles: readonly ArgumentToken[],
-): readonly Target[] => {
+): readonly Placement[] => {
   const kept = roles.filter((role): role is Placed => role.kind !== "flag");
   const positionals: readonly Placed[] = kept.filter(
     (role) => role.kind === "positional",
   );
-  return kept.flatMap((role) => {
+  return kept.map((role) => {
     const place = placeOf(grammar, role, positionals.indexOf(role));
-    const { inline, kind } = place;
-    return kind === undefined
-      ? []
-      : [
-          {
-            ...place,
-            kind,
-            reference: valueOf(tokens[role.index] ?? "", inline),
-          },
-        ];
+    return {
+      ...place,
+      reference: valueOf(tokens[role.index] ?? "", place.inline),
+    };
   });
 };
+
+/** The resource references among the placements. */
+const targetsOf = (placements: readonly Placement[]): readonly Target[] =>
+  placements.flatMap((place) => {
+    const { kind } = place;
+    return kind === undefined ? [] : [{ ...place, kind }];
+  });
 
 const flagsOf = (arguments_: readonly TreeArgument[]): ReadonlySet<string> =>
   new Set(
@@ -201,14 +205,31 @@ const locate = (
         flagsOf(arguments_),
       );
       const roles = tokenizeArguments(tokens, valueOptions);
+      const placements = placementsOf(grammar, tokens, roles);
       return {
         given: new Set(
           roles.flatMap((role) => ("name" in role ? [role.name] : [])),
         ),
-        targets: targetsOf(grammar, tokens, roles),
+        placements,
+        targets: targetsOf(placements),
       };
     },
   });
+
+/**
+ * The value the tokens give one argument of the usage, a value option or a
+ * positional, if any. A malformed command is a usage error before any request.
+ */
+export const argumentValue = (
+  usage: string,
+  tokens: readonly string[],
+  argument: string,
+): Effect.Effect<string | undefined, CliArgumentError> =>
+  Effect.map(
+    locate(parseUsage(usage).args, tokens),
+    ({ placements }) =>
+      placements.find((place) => place.argument === argument)?.reference,
+  );
 
 /**
  * A required scope option missing from the command: its required group
@@ -584,7 +605,8 @@ export const resolveLeafArguments = ({
   const { call } = context.dependencies;
   if (call === undefined) return Effect.succeed(settled(unresolved(tokens)));
   const { args } = parseUsage(usage);
-  const path = context.node === undefined ? cwd : undefined;
+  const path =
+    context.node === undefined || context.node === LOCAL_NODE ? cwd : undefined;
   return locate(args, tokens).pipe(
     Effect.flatMap(({ given, targets }) =>
       given.has("--attached")
@@ -610,7 +632,8 @@ export type PreparedLeaf =
 
 /**
  * The leaf's tokens with exact IDs, and its context carrying what changed:
- * a person reads each resolution on standard error, JSON gets `resolved`.
+ * a person reads each resolution on standard error, JSON gets `resolved`
+ * after the Node a route chose.
  */
 export const prepareLeaf = (
   input: LeafArguments,
@@ -625,7 +648,9 @@ export const prepareLeaf = (
       });
     return {
       context:
-        changed.length === 0 ? context : { ...context, resolved: changed },
+        changed.length === 0
+          ? context
+          : { ...context, resolved: [...(context.resolved ?? []), ...changed] },
       ok: true,
       tokens: outcome.tokens,
     };

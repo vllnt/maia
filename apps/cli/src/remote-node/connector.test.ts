@@ -91,7 +91,10 @@ void test("a Node that is not ready is refused before ssh runs, and nothing fall
     nodes: [registeredNode("a", { state: "install_failed" })],
     ssh,
   });
-  assert.match(failure, /install_failed, not ready/u);
+  assert.match(
+    failure,
+    /install_failed, not ready: remove it with 'maia node remove a'\./u,
+  );
   assert.deepEqual(ssh.spawned, []);
   assert.equal(opened.count, 1);
 });

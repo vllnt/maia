@@ -13,6 +13,7 @@ import type {
   RoutineShowResult,
 } from "@maiaos/sdk";
 
+import { formatMerged, type ListedNode } from "../../address-space/index.js";
 import { cell, formatRows, withNextPage } from "../../command-line/index.js";
 
 export type RoutineResult =
@@ -110,6 +111,25 @@ type Changed =
 const formatChanged = ({ delivery, receipt, routine }: Changed): string =>
   `${routine.id}\t${routine.state}\t${routine.revision}\t${receipt.receiptId}\t${delivery}\t${routine.nextFireAt ?? "-"}\n`;
 
+const ROUTINE_HEADERS = ["ROUTINE", "STATE", "NEXT FIRE", "SCHEDULE", "NAME"];
+
+/** Every Node's routines, each labeled with its Node, and each Node's next page or failure. */
+export type CliRoutineList = {
+  readonly command: "routine.list";
+  readonly result: {
+    readonly items: readonly (Routine & { readonly node: string })[];
+    readonly method: "routine.list";
+    readonly nodes: readonly ListedNode[];
+  };
+};
+
+/** A merged list leads with a NODE column and ends with each Node's next page or failure. */
+export const formatRoutineList = ({ result }: CliRoutineList): string =>
+  formatMerged(result, routineRow, {
+    empty: "No routines.",
+    headers: ROUTINE_HEADERS,
+  });
+
 /** The fire waits for the Node's next tick; `routine show` follows it. */
 const formatRun = ({
   delivery,
@@ -125,7 +145,7 @@ export const formatRoutineResult = ({ result }: CliRoutineResult): string => {
       return withNextPage(
         formatRows(result.items, routineRow, {
           empty: "No routines.",
-          headers: ["ROUTINE", "STATE", "NEXT FIRE", "SCHEDULE", "NAME"],
+          headers: ROUTINE_HEADERS,
         }),
         result.nextCursor,
       );

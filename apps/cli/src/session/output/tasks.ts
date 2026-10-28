@@ -1,5 +1,6 @@
 import type { SessionCreationOutcome, SessionListResult } from "@maiaos/sdk";
 
+import { formatMerged, type ListedNode } from "../../address-space/index.js";
 import {
   cell,
   fields,
@@ -69,6 +70,21 @@ export const formatSessionTasks = ({ items }: CliSessionTasksResult): string =>
         },
       );
 
+type ListedSession = SessionListResult["items"][number];
+
+const SESSION_HEADERS = ["SESSION", "STATE", "WORKSPACE", "ATTENTION", "TITLE"];
+
+const sessionCells = (
+  session: ListedSession,
+  attention: string | undefined,
+): readonly string[] => [
+  session.id,
+  session.state,
+  session.workspaceId,
+  attention ?? "-",
+  cell(session.title ?? "-"),
+];
+
 /** A table of Sessions: ID, state, Workspace, why one needs a person and title. */
 export const formatSessionList = (result: SessionListResult): string => {
   const attention = new Map(
@@ -77,19 +93,48 @@ export const formatSessionList = (result: SessionListResult): string => {
   return withNextPage(
     formatRows(
       result.items,
-      (session) =>
-        tab([
-          session.id,
-          session.state,
-          session.workspaceId,
-          attention.get(session.id) ?? "-",
-          cell(session.title ?? "-"),
-        ]),
-      {
-        empty: "No Sessions.",
-        headers: ["SESSION", "STATE", "WORKSPACE", "ATTENTION", "TITLE"],
-      },
+      (session) => tab(sessionCells(session, attention.get(session.id))),
+      { empty: "No Sessions.", headers: SESSION_HEADERS },
     ),
     result.nextCursor,
+  );
+};
+
+type Labeled<TValue> = TValue & { readonly node: string };
+
+/** Every Node's Sessions and attention, each labeled with its Node, and each Node's next page or failure. */
+export type CliSessionList = {
+  readonly attention?: readonly Labeled<
+    NonNullable<SessionListResult["attention"]>[number]
+  >[];
+  readonly items: readonly Labeled<ListedSession>[];
+  readonly method: "session.list";
+  readonly nodes: readonly ListedNode[];
+};
+
+const sessionKey = (node: string, id: string) => `${node} ${id}`;
+
+/** A merged list leads with a NODE column and ends with each Node's next page or failure. */
+export const formatMergedSessions = ({
+  result,
+}: {
+  readonly result: CliSessionList;
+}): string => {
+  const attention = new Map(
+    (result.attention ?? []).map((item) => [
+      sessionKey(item.node, item.sessionId),
+      item.attention,
+    ]),
+  );
+  return formatMerged(
+    result,
+    (session) =>
+      tab(
+        sessionCells(
+          session,
+          attention.get(sessionKey(session.node, session.id)),
+        ),
+      ),
+    { empty: "No Sessions.", headers: SESSION_HEADERS },
   );
 };

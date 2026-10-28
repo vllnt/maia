@@ -1,20 +1,24 @@
-import { Data, Result } from "effect";
+import * as Data from "effect/Data";
+import * as Result from "effect/Result";
 
 import { ALL_NODES } from "./combine.js";
 import type { PortfolioIndex } from "./portfolio-index.js";
 
 /** What an action can target. */
-export type RouteKind = "project" | "session";
+export type RouteKind =
+  "project" | "routine" | "session" | "terminal" | "workspace";
 
 /**
- * Why no one Node can take an action: the combined view holds no such target,
- * or more than one Node's index holds that ID and nothing says which one it
- * names.
+ * Why no one Node can take an action: no Node holds the target, more than one
+ * Node holds that ID and nothing says which one it names, or a Node that could
+ * hold it did not answer. `nodes` names the holders or the Nodes that did not
+ * answer, when the answers say.
  */
 export class NodeRouteError extends Data.TaggedError("NodeRouteError")<{
   readonly id: string;
   readonly kind: RouteKind;
-  readonly reason: "ambiguous" | "unknown";
+  readonly nodes?: readonly string[];
+  readonly reason: "ambiguous" | "unavailable" | "unknown";
 }> {}
 
 const holders = (index: PortfolioIndex, kind: RouteKind) => {
@@ -23,6 +27,10 @@ const holders = (index: PortfolioIndex, kind: RouteKind) => {
       return { nodes: index.projectNodes, shared: index.shared?.projects };
     case "session":
       return { nodes: index.sessionNodes, shared: index.shared?.sessions };
+    case "routine":
+    case "terminal":
+    case "workspace":
+      return {};
   }
 };
 
@@ -48,4 +56,46 @@ export const nodeIdOf = (
   if (shared?.has(id) === true)
     return Result.fail(new NodeRouteError({ id, kind, reason: "ambiguous" }));
   return Result.succeed(node.nodeId);
+};
+
+/** What one Node answered when asked whether it holds an ID. */
+export type NodeHolding = {
+  readonly node: string;
+  readonly state: "absent" | "holds" | "unavailable";
+};
+
+/**
+ * The one Node an action goes to once every Node answered: the same rule as
+ * `nodeIdOf`, from each Node's own answer instead of an index, so it also
+ * covers Routines and a target past an index's cut. Two holders are
+ * ambiguous; a Node that could hold the ID and did not answer leaves it
+ * unresolved, never absent; no holder is unknown.
+ */
+export const holderAmong = (
+  kind: RouteKind,
+  id: string,
+  holdings: readonly NodeHolding[],
+): Result.Result<string, NodeRouteError> => {
+  const named = (state: NodeHolding["state"]) =>
+    holdings
+      .filter((holding) => holding.state === state)
+      .map(({ node }) => node);
+  const [holder, ...others] = named("holds");
+  const silent = named("unavailable");
+  if (holder !== undefined && others.length > 0)
+    return Result.fail(
+      new NodeRouteError({
+        id,
+        kind,
+        nodes: [holder, ...others],
+        reason: "ambiguous",
+      }),
+    );
+  if (silent.length > 0)
+    return Result.fail(
+      new NodeRouteError({ id, kind, nodes: silent, reason: "unavailable" }),
+    );
+  return holder === undefined
+    ? Result.fail(new NodeRouteError({ id, kind, reason: "unknown" }))
+    : Result.succeed(holder);
 };

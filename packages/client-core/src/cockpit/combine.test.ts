@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 
 import { LOCAL_NODE } from "../node-registry/index.js";
 import { scriptedClient } from "../testing/scripted-client.js";
 
 import type { CockpitState } from "./cockpit.js";
-import { ALL_NODES, combineCockpits, readRemoteNodes } from "./combine.js";
+import {
+  ALL_NODES,
+  combineCockpits,
+  combinePages,
+  readRemoteNodes,
+} from "./combine.js";
 import type { PortfolioIndex } from "./portfolio-index.js";
 import {
   initialPortfolioList,
@@ -226,3 +231,35 @@ void test("registered remote Nodes come from node.remote.list, removed ones left
       ]);
     }),
   ));
+
+void test("a merged list labels each row and each Node's next page or failure with its Node", () => {
+  const failure = { code: "node_unavailable", message: "Node beta is down." };
+  assert.deepEqual(
+    combinePages([
+      {
+        node: "local",
+        page: Result.succeed({ items: [{ id: "routine_01" }] }),
+      },
+      {
+        node: "alpha",
+        page: Result.succeed({
+          items: [{ id: "routine_01" }, { id: "routine_02" }],
+          nextCursor: "cursor_2",
+        }),
+      },
+      { node: "beta", page: Result.fail(failure) },
+    ]),
+    {
+      items: [
+        { id: "routine_01", node: "local" },
+        { id: "routine_01", node: "alpha" },
+        { id: "routine_02", node: "alpha" },
+      ],
+      nodes: [
+        { node: "local" },
+        { nextCursor: "cursor_2", node: "alpha" },
+        { error: failure, node: "beta" },
+      ],
+    },
+  );
+});

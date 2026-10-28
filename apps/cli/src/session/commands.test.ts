@@ -9,6 +9,7 @@ import {
   absentNodeConnector,
   answeringTransport,
   exactReference,
+  NO_REMOTE_NODES,
   scriptedCall,
   scriptedConnection,
   scriptedConnector,
@@ -1353,6 +1354,7 @@ const runLifecycle = async (argv: readonly string[]) => {
   const calls: (readonly [string, unknown])[] = [];
   const output: string[] = [];
   const dependencies = scriptedDependencies(absentNodeConnector, {
+    ...NO_REMOTE_NODES,
     resumeSession: (input) =>
       Effect.sync(() => {
         calls.push(["resume", input]);
@@ -1445,6 +1447,7 @@ const runObserve = async (argv: readonly string[]) => {
   const calls: unknown[] = [];
   const stdout: string[] = [];
   const dependencies = scriptedDependencies(absentNodeConnector, {
+    ...NO_REMOTE_NODES,
     observeSessions: (input) =>
       Effect.sync(() => {
         calls.push(input);
@@ -1567,6 +1570,7 @@ const runList = async (argv: readonly string[]) => {
   const calls: unknown[] = [];
   const out: string[] = [];
   const dependencies = scriptedDependencies(absentNodeConnector, {
+    ...NO_REMOTE_NODES,
     listSessions: (input) =>
       Effect.sync(() => {
         calls.push(input);
@@ -1647,6 +1651,7 @@ const runStartWait = async (state: "failed" | "running" | "starting") => {
   const waited: unknown[] = [];
   const out: string[] = [];
   const dependencies = scriptedDependencies(absentNodeConnector, {
+    ...NO_REMOTE_NODES,
     awaitSessionRunning: (input) =>
       Effect.sync(() => {
         waited.push(input);

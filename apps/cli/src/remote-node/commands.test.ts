@@ -479,6 +479,21 @@ void test("--node names a registered Node for Node-backed commands only", async 
   assert.deepEqual(node.calls, []);
 });
 
+void test("no remote Node takes the name 'local', which names this machine's Node", async () => {
+  const node = scriptedNode();
+  const refusals = await Promise.all(
+    [
+      [...ADD, "--name", "local", "--json"],
+      ["node", "install", "local", ...ADD.slice(3), "--json"],
+    ].map((argv) => runCli(argv, node)),
+  );
+  refusals.forEach((refused) => {
+    assert.equal(refused.code, 64);
+    assert.match(refused.stderr, /'local' is this machine's Node/u);
+  });
+  assert.deepEqual(node.calls, []);
+});
+
 void test("names come from hosts, and a remote sign-in quotes every value", () => {
   assert.equal(nameFromHost("ubuntu@10.0.0.5"), "10-0-0-5");
   assert.equal(nameFromHost("VPS-Master"), "vps-master");

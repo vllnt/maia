@@ -11,8 +11,10 @@ export {
 } from "./human.js";
 export { formatSessionObservation } from "./observe.js";
 export {
+  type CliSessionList,
   type CliSessionTaskItem,
   type CliSessionTasksResult,
+  formatMergedSessions,
   formatSessionList,
   formatSessionTasks,
 } from "./tasks.js";

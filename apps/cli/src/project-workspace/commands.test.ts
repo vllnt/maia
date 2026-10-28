@@ -3,7 +3,7 @@ import test from "node:test";
 
 import * as Effect from "effect/Effect";
 
-import type { CliDependencies, CliIo } from "../index.js";
+import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 import { makeTestCli, unexpected } from "../testing/cli.js";
 
 const createIo = (stdin?: CliIo["stdin"]) => {
@@ -300,7 +300,7 @@ void test("parses compact commands through injected project operations", async (
 
 void test("parses multi-project Workspace control with exact revision fences", async () => {
   const inputs: unknown[] = [];
-  const cli = makeTestCli(
+  const cli = makeCli(
     makeDependencies({
       attachWorkspaceMembership: (input) => {
         inputs.push(input);
@@ -317,47 +317,50 @@ void test("parses multi-project Workspace control with exact revision fences", a
     }),
   );
 
-  const exitCodes = await Promise.all(
-    [
+  const exitCodes = await Effect.runPromise(
+    Effect.forEach(
       [
-        "workspace",
-        "membership",
-        "attach",
-        "workspace_01",
-        "--project",
-        "project_02",
-        "--repository",
-        "repository_02",
-        "--expected-workspace-revision",
-        "1",
-        "--expected-context-revision",
-        "3",
-        "--command-id",
-        "command_attach",
-        "--json",
+        [
+          "workspace",
+          "membership",
+          "attach",
+          "workspace_01",
+          "--project",
+          "project_02",
+          "--repository",
+          "repository_02",
+          "--expected-workspace-revision",
+          "1",
+          "--expected-context-revision",
+          "3",
+          "--command-id",
+          "command_attach",
+          "--json",
+        ],
+        [
+          "workspace",
+          "select",
+          "workspace_01",
+          "--project",
+          "project_02",
+          "--repository",
+          "repository_02",
+          "--expected-active-workspace-id",
+          "workspace_01",
+          "--expected-active-context-revision",
+          "4",
+          "--expected-workspace-revision",
+          "2",
+          "--expected-context-revision",
+          "4",
+          "--command-id",
+          "command_select",
+          "--json",
+        ],
+        ["workspace", "context", "show", "--json"],
       ],
-      [
-        "workspace",
-        "select",
-        "workspace_01",
-        "--project",
-        "project_02",
-        "--repository",
-        "repository_02",
-        "--expected-active-workspace-id",
-        "workspace_01",
-        "--expected-active-context-revision",
-        "4",
-        "--expected-workspace-revision",
-        "2",
-        "--expected-context-revision",
-        "4",
-        "--command-id",
-        "command_select",
-        "--json",
-      ],
-      ["workspace", "context", "show", "--json"],
-    ].map((arguments_) => cli(arguments_, "0.0.0", createIo().io)),
+      (arguments_) => cli(arguments_, "0.0.0", createIo().io),
+    ),
   );
   assert.deepEqual(exitCodes, [69, 69, 69]);
 

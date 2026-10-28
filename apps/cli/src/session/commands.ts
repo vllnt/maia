@@ -2,6 +2,7 @@ import type {
   SessionCreateResult,
   SessionInboxAckResult,
   SessionInboxCheckResult,
+  SessionListResult,
   SessionMessageSendResult,
   SessionResumeResult,
   SessionStartResult,
@@ -20,6 +21,12 @@ import {
 import { Effect } from "effect";
 
 import {
+  listEach,
+  mergeLists,
+  type NodeAnswer,
+  writeMerged,
+} from "../address-space/index.js";
+import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
@@ -31,6 +38,7 @@ import {
   readPageSize,
   requirePositionals,
 } from "../command-line/index.js";
+import type { CliNodeResult } from "../local-node/index.js";
 
 import type {
   CreateSessionInput,
@@ -42,7 +50,7 @@ import {
   type SessionTaskSource,
   type SessionTasksRequest,
 } from "./create-tasks.js";
-import { writeSessionResult } from "./output/index.js";
+import { formatMergedSessions, writeSessionResult } from "./output/index.js";
 
 const SESSION_CREATE_OPTIONS = new Set([
   "--agent",
@@ -412,19 +420,62 @@ const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
   };
 };
 
+const writeSessionList = (
+  result: CliNodeResult<SessionListResult>,
+  context: CommandContext,
+): number =>
+  writeSessionResult(result, context, (value) => ({
+    command: "session.list",
+    result: value,
+  }));
+
+/**
+ * `maia session list`: one Node's Sessions as before, or, with `--all`,
+ * without `--node` and with remote Nodes, every Node's, each labeled with
+ * its Node. A Project's Sessions are on the Node its route chose.
+ */
 export const runSessionList = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const result = yield* context.dependencies.listSessions(
-      readSessionList(tokens),
-    );
-    return writeSessionResult(result, context, (value) => ({
-      command: "session.list",
-      result: value,
-    }));
+    const input = readSessionList(tokens);
+    if (input.projectId !== undefined)
+      return writeSessionList(
+        yield* context.dependencies.listSessions(input),
+        context,
+      );
+    return yield* listEach<SessionListResult>(context, {
+      merged: (answers) => writeMergedSessions(context, answers),
+      paged: input.afterCursor !== "0",
+      read: (dependencies) => dependencies.listSessions(input),
+      sole: (result) => writeSessionList(result, context),
+    });
   });
+
+/** Every Node's Sessions and attention, each labeled with its Node. */
+const writeMergedSessions = (
+  context: CommandContext,
+  answers: readonly NodeAnswer<SessionListResult>[],
+): number => {
+  const { items, nodes } = mergeLists(answers);
+  const attention = answers.flatMap(({ node, result }) =>
+    result.ok
+      ? (result.value.attention ?? []).map((item) => ({ ...item, node }))
+      : [],
+  );
+  const result = {
+    ...(attention.length === 0 ? {} : { attention }),
+    items,
+    method: "session.list" as const,
+    nodes,
+  };
+  return writeMerged(
+    context,
+    { command: "session.list" as const, result },
+    formatMergedSessions,
+  );
+};
 
 export const runSessionShow = (
   tokens: readonly string[],

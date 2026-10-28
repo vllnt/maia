@@ -1,6 +1,7 @@
 import {
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
   type ProjectContextRecordResult,
+  type ProjectListResult,
   type ProjectRegisterResult,
   type WorkspaceExecutionConfigureResult,
   type WorkspaceExecutionSelection,
@@ -8,6 +9,7 @@ import {
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
+import { listEach, mergeLists, writeMerged } from "../address-space/index.js";
 import {
   CliArgumentError,
   type CommandContext,
@@ -30,6 +32,7 @@ import type {
   SelectWorkspaceInput,
 } from "./client.js";
 import {
+  formatProjectLists,
   writeExecutionResult,
   writeProjectResult,
   writeWorkspaceResult,
@@ -80,6 +83,10 @@ export const runProjectRegister = (
     }));
   });
 
+/**
+ * `maia project list`: one Node's Projects as before, or, without `--node`
+ * and with remote Nodes, every Node's, each labeled with its Node.
+ */
 export const runProjectList = (
   tokens: readonly string[],
   context: CommandContext,
@@ -87,14 +94,28 @@ export const runProjectList = (
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
     requirePositionals(parsed.positionals, 0);
-    const result = yield* context.dependencies.listProjects({
+    const input = {
       afterCursor: readCursor(parsed.options.get("--after")),
       limit: readPageSize(parsed.options.get("--limit")),
+    };
+    return yield* listEach<ProjectListResult>(context, {
+      merged: (answers) =>
+        writeMerged(
+          context,
+          {
+            command: "project.list",
+            result: { ...mergeLists(answers), method: "project.list" },
+          },
+          formatProjectLists,
+        ),
+      paged: input.afterCursor !== "0",
+      read: (dependencies) => dependencies.listProjects(input),
+      sole: (result) =>
+        writeProjectResult(result, context, (value) => ({
+          command: "project.list",
+          result: value,
+        })),
     });
-    return writeProjectResult(result, context, (value) => ({
-      command: "project.list",
-      result: value,
-    }));
   });
 
 export const runProjectShow = (

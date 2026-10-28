@@ -14,3 +14,11 @@ export const REFERENCE_USAGE = new RegExp(
   `<(?:[a-z]+-)*?(?:${KINDS})(?:-id)?>`,
   "u",
 );
+
+/**
+ * A leaf's route: the argument whose exact ID selects the one Node that
+ * holds it (D-175), `<routine-id>` or a scope option such as `--project`.
+ * The kind is the first group.
+ */
+export const ROUTE_ARGUMENT =
+  /^(?:--|<(?:[a-z]+-)*?)(project|routine|session|terminal|workspace)(?:-id>)?$/u;

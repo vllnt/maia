@@ -11,6 +11,7 @@ import {
   type CliServices,
   type CommandContext,
   type CommandEffect,
+  LOCAL_NODE,
   parseArguments,
   type ParsedArguments,
   readGlobalValue,
@@ -172,28 +173,44 @@ const resolveOptions = (
   };
 };
 
+/** The remote Node `--node` names; `local` names this machine's own Node. */
+const remoteName = (parsed: ParsedArguments): string | undefined =>
+  parsed.node === LOCAL_NODE ? undefined : parsed.node;
+
 const resolveInvocationDependencies = (
   source: CliDependencySource,
   parsed: ParsedArguments,
   scope?: Scope.Scope,
 ): CliDependencies => {
+  const name = remoteName(parsed);
   if (typeof source !== "function") {
-    if (parsed.profile !== undefined || parsed.node !== undefined)
+    if (parsed.profile !== undefined || name !== undefined)
       throw new CliArgumentError(
         "This CLI dependency binding does not support '--profile' or '--node'.",
       );
     return source;
   }
-  return parsed.node === undefined || scope === undefined
+  return name === undefined || scope === undefined
     ? source(parsed.profile)
-    : source(parsed.profile, { name: parsed.node, scope });
+    : source(parsed.profile, { name, scope });
 };
+
+/** How a command reaches each registered remote Node, for the commands that address every Node. */
+const nodeBinder = (
+  source: CliDependencySource,
+  profile: string | undefined,
+  scope: Scope.Scope | undefined,
+): Pick<CommandContext, "bindNode"> =>
+  typeof source === "function" && scope !== undefined
+    ? { bindNode: (name) => source(profile, { name, scope }) }
+    : {};
 
 const commandContext = (
   input: CliInvocation,
   parsed: ParsedArguments,
   scope?: Scope.Scope,
 ): CommandContext => ({
+  ...nodeBinder(input.dependencies, parsed.profile, scope),
   dependencies: resolveInvocationDependencies(
     input.dependencies,
     parsed,
@@ -323,15 +340,15 @@ const withCliServices = <TValue>(
  * Resolves the leaf's references and missing scope through the Node, then
  * runs it with exact IDs; a person sees each resolution on standard error.
  */
-const runResolved = (
+const runPrepared = (
   leaf: TreeNode,
   rest: readonly string[],
   context: CommandContext,
-): Effect.Effect<number, CliArgumentError> => {
+): CommandEffect => {
   const usage = leaf.forms[0]?.usage ?? "";
   if (!REFERENCE_USAGE.test(usage) || context.dependencies.call === undefined)
-    return withCliServices(leafProgram(leaf, rest, context));
-  const program = Effect.promise(() => import("../reference/index.js")).pipe(
+    return leafProgram(leaf, rest, context);
+  return Effect.promise(() => import("../reference/index.js")).pipe(
     Effect.flatMap((module) =>
       module.prepareLeaf({
         context,
@@ -346,7 +363,36 @@ const runResolved = (
         : Effect.succeed(prepared.exitCode),
     ),
   );
-  return withCliServices(program);
+};
+
+/**
+ * Runs the leaf on the Node its route's exact ID selects, when it declares a
+ * route (D-175), then resolves its references there.
+ */
+const runResolved = (
+  leaf: TreeNode,
+  rest: readonly string[],
+  context: CommandContext,
+): Effect.Effect<number, CliArgumentError> => {
+  const { forms, route } = leaf;
+  const prepared = (bound: CommandContext) => runPrepared(leaf, rest, bound);
+  if (
+    route === undefined ||
+    context.node !== undefined ||
+    context.bindNode === undefined
+  )
+    return withCliServices(prepared(context));
+  const routed = {
+    argument: route,
+    tokens: rest,
+    usage: forms[0]?.usage ?? "",
+  };
+  return withCliServices(
+    Effect.flatMap(
+      Effect.promise(() => import("../address-space/index.js")),
+      (module) => module.routeLeaf(context, routed, prepared),
+    ),
+  );
 };
 
 const runParsed = (
@@ -363,13 +409,11 @@ const runParsed = (
       !parsed.json
     )
       input.io.stderr(`node: ${resolved.node} (MAIA_NODE)\n`);
-    const run = (scope?: Scope.Scope) =>
+    const run = (scope: Scope.Scope) =>
       Effect.suspend(() =>
         runResolved(leaf, rest, commandContext(input, resolved, scope)),
       );
-    return yield* resolved.node === undefined
-      ? run()
-      : Effect.scoped(Effect.flatMap(Effect.scope, run));
+    return yield* Effect.scoped(Effect.flatMap(Effect.scope, run));
   });
 };
 

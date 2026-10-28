@@ -24,6 +24,7 @@ import { makeTestCli, runTestCli, testEnvironment } from "../testing/cli.js";
 import { CLI_NODE_OPERATION_INVENTORY } from "../testing/node-operation-registry.js";
 import {
   absentNodeConnector,
+  NO_REMOTE_NODES,
   scriptedDependencies,
 } from "../testing/scripted-node.js";
 
@@ -662,6 +663,7 @@ void test("interrupting a pending Node operation writes nothing and ends interru
       const started = yield* Deferred.make<boolean>();
       const cli = makeCli(
         scriptedDependencies(absentNodeConnector, {
+          ...NO_REMOTE_NODES,
           listProjects: () =>
             Deferred.succeed(started, true).pipe(Effect.andThen(Effect.never)),
         }),

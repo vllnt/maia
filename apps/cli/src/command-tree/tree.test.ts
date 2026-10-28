@@ -7,7 +7,11 @@ import {
 } from "../testing/node-operation-registry.js";
 
 import { parseUsage } from "./grammar.js";
-import { REFERENCE_PLACEHOLDER, REFERENCE_USAGE } from "./placeholder.js";
+import {
+  REFERENCE_PLACEHOLDER,
+  REFERENCE_USAGE,
+  ROUTE_ARGUMENT,
+} from "./placeholder.js";
 import {
   commandTree,
   createTreeDigest,
@@ -441,6 +445,24 @@ void test("starts every option after a space, bracket, parenthesis or bar", () =
     treeUsages().filter((usage) => /[^\s[(|]--/u.test(usage)),
     [],
   );
+});
+
+void test("every route names one argument of its leaf's usage that takes an ID of a routed kind", () => {
+  const routed = treeNodes().filter((node) => node.route !== undefined);
+  assert.ok(routed.length > 0);
+  const wrong = routed.flatMap(({ forms, path, route = "" }) => {
+    const argument = parseUsage(forms[0]?.usage ?? "").args.find(
+      ({ name }) => name === route,
+    );
+    const placeholder = argument?.value ?? argument?.name ?? "";
+    const kind = ROUTE_ARGUMENT.exec(route)?.[1];
+    return kind !== undefined &&
+      forms.length === 1 &&
+      placeholder.endsWith(`${kind}-id>`)
+      ? []
+      : [path.join(" ")];
+  });
+  assert.deepEqual(wrong, []);
 });
 
 void test("the dispatcher's reference check agrees with the resolver's placeholders on every leaf", () => {

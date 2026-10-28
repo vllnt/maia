@@ -47,6 +47,8 @@ export type LeafExtra = {
   readonly node?: true;
   /** `--node` does not apply: the leaf manages this machine's Node registry. */
   readonly remote?: false;
+  /** The argument whose exact ID selects the one Node that holds it, without `--node` (D-175). */
+  readonly route?: string;
   readonly run: RunnerReference;
 };
 

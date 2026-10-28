@@ -22,14 +22,14 @@ export const ROUTINE_TREE: TreeFragment = {
       1,
       "routine.list",
       "List routines.",
-      { run: [routine, "runRoutineList"] },
+      { route: "--project", run: [routine, "runRoutineList"] },
     ],
     [
       "routine show <routine-id>",
       1,
       "routine.show",
       "Show a routine and its latest fires.",
-      { run: [routine, "runRoutineShow"] },
+      { route: "<routine-id>", run: [routine, "runRoutineShow"] },
     ],
     [
       "routine run <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin]",
@@ -40,6 +40,7 @@ export const ROUTINE_TREE: TreeFragment = {
         example:
           "maia --json routine run <routine-id> --expected-revision 1 --dry-run",
         kind: "two-phase",
+        route: "<routine-id>",
         run: [routine, "runRoutineRun"],
       },
     ],
@@ -48,14 +49,14 @@ export const ROUTINE_TREE: TreeFragment = {
       1,
       "routine.pause",
       "Pause a routine; it fires no Session until resumed.",
-      { run: [routine, "runRoutinePause"] },
+      { route: "<routine-id>", run: [routine, "runRoutinePause"] },
     ],
     [
       "routine resume <routine-id> --expected-revision <revision> [--command-id <id>]",
       1,
       "routine.resume",
       "Resume a paused routine from its next slot.",
-      { run: [routine, "runRoutineResume"] },
+      { route: "<routine-id>", run: [routine, "runRoutineResume"] },
     ],
     [
       "routine disable <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin]",
@@ -66,6 +67,7 @@ export const ROUTINE_TREE: TreeFragment = {
         example:
           "maia --json routine disable <routine-id> --expected-revision 1 --dry-run",
         kind: "two-phase",
+        route: "<routine-id>",
         run: [routine, "runRoutineDisable"],
       },
     ],

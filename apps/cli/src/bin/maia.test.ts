@@ -82,7 +82,12 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // 1,500 more. Reviewed for the dashboard foundation (D-161): the dashboard
 // scope adds 4,794 packed bytes over 460,482; this review approves 4,900 more.
 // Reviewed for the D1a1 Tree (D-161): the renderer modules add 4,470 packed
-// bytes over 465,276; this review approves 4,500 more.
+// bytes over 465,276; this review approves 4,500 more. Reviewed for one
+// address space across Nodes (D-175, TM11): the address-space scope, the
+// routing hook at leaf dispatch, the Node-labeled Project, routine and
+// Session lists, routine and Session creation on a Project's Node and
+// client-core's routing add 9,998 packed bytes over 469,379; this review
+// approves 10,000 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -103,7 +108,8 @@ const APPROVED_PACKED_BYTES =
   16_000 +
   1500 +
   4900 +
-  4500;
+  4500 +
+  10_000;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -162,17 +168,21 @@ const EXIT_ENTRY_DELTA = 2;
 // status-bar, terminal, tree and tree-model), each a module and its
 // declaration.
 const DASHBOARD_ENTRY_DELTA = 20;
-// Re-measured after the footprint cleanup (D-154): the package packs to
-// 458,205 bytes and unpacks to 1,435,159 (463 entries).
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 458_205;
-const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_435_159;
+// D-175 (TM11): the address-space scope (address-space and its index), each a
+// module and its declaration.
+const ADDRESS_SPACE_ENTRY_DELTA = 4;
+// Re-measured for one address space across Nodes (D-175, TM11), as D-154
+// and D-181 ask of the next slice: merged with main at 1bc43284, the package
+// packs to 480,981 bytes and unpacks to 1,507,494 (489 entries).
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 480_981;
+const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_507_494;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Hard ceiling on the standalone executable. A change to it names its decision
-// in the decision log, which keeps the measured history. D-181: the honest
-// cgroup delegation status measures 361,484 bytes, 212 over main's 361,272,
-// and the ceiling rises by 1 KiB from 361,472 (353 KiB) to 362,496 (354 KiB).
-const STANDALONE_CEILING_BYTES = 354 * 1024;
+// in the decision log, which keeps the measured history. D-181: TM11 (D-175)
+// measures 365,440 bytes, 3,956 over main's 361,484, and the ceiling rises by
+// 4 KiB from 362,496 (354 KiB) to 366,592 (358 KiB).
+const STANDALONE_CEILING_BYTES = 358 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -403,7 +413,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       AGENTS_ENTRY_DELTA +
       ROUTINE_ENTRY_DELTA +
       EXIT_ENTRY_DELTA +
-      DASHBOARD_ENTRY_DELTA -
+      DASHBOARD_ENTRY_DELTA +
+      ADDRESS_SPACE_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });

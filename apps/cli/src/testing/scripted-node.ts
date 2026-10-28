@@ -116,6 +116,18 @@ export const scriptedConnector =
 export const absentNodeConnector: CliNodeConnector = () =>
   Effect.fail(new Error("No Node in this test."));
 
+/**
+ * A local Node that registered no remote Node: a command that addresses
+ * every Node addresses it alone.
+ */
+export const NO_REMOTE_NODES: Pick<CliDependencies, "listRemoteNodes"> = {
+  listRemoteNodes: () =>
+    Effect.succeed({
+      ok: true,
+      value: { method: "node.remote.list", nodes: [] },
+    }),
+};
+
 /** Without a reference, a scripted Node has no registered folder and no selection. */
 const NO_DEFAULT: ScriptedAnswer = {
   error: {

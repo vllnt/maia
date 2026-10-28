@@ -6,6 +6,7 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  LOCAL_NODE,
   parseOptions,
   writeNodeResult,
 } from "../command-line/index.js";
@@ -39,7 +40,9 @@ const readParameters = (
     );
   const projectId = parsed.options.get("--project");
   const path =
-    context.node === undefined ? workingFolder(context.io.cwd) : undefined;
+    context.node === undefined || context.node === LOCAL_NODE
+      ? workingFolder(context.io.cwd)
+      : undefined;
   if (reference === undefined)
     return { kind, ...(path === undefined ? {} : { path }) };
   return { kind, reference, ...(projectId === undefined ? {} : { projectId }) };

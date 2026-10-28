@@ -3,6 +3,7 @@ export {
   type CliServices,
   type CommandContext,
   type CommandEffect,
+  LOCAL_NODE,
 } from "./context.js";
 export {
   argumentsAreBounded,
@@ -34,19 +35,30 @@ export {
   type CliResolution,
   type CliSuccessOutput,
   type CliSuccessResult,
+  exitCodeOf,
   type NodeResultPresenter,
   reportError,
   writeNodeResult,
   writeSuccess,
 } from "./output.js";
-export { block, cell, fields, formatRows, tab, withNextPage } from "./rows.js";
+export {
+  block,
+  cell,
+  type CliTable,
+  fields,
+  formatRows,
+  tab,
+  withNextPage,
+} from "./rows.js";
 export {
   askToConfirm,
   canPrompt,
   confirmationOf,
   confirmParameters,
   EXIT_CANCELLED,
+  peekStdin,
   promptOrRefuse,
+  readInputMode,
   readPipedPreview,
   readTwoPhaseMode,
   requestedTwoPhaseMode,

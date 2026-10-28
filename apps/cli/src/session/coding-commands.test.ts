@@ -7,6 +7,7 @@ import type { CliIo } from "../index.js";
 import { makeTestCli } from "../testing/cli.js";
 import {
   absentNodeConnector,
+  NO_REMOTE_NODES,
   scriptedDependencies,
 } from "../testing/scripted-node.js";
 
@@ -92,6 +93,7 @@ const runCoding = async (
   const calls: (readonly [string, unknown])[] = [];
   const output: string[] = [];
   const dependencies = scriptedDependencies(absentNodeConnector, {
+    ...NO_REMOTE_NODES,
     archiveSession: (input) =>
       Effect.sync(() => {
         calls.push(["archive", input]);

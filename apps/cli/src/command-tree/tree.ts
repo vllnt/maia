@@ -44,6 +44,8 @@ export type TreeNode = {
   readonly path: readonly string[];
   /** `--node` does not apply. */
   readonly remote?: false;
+  /** The argument whose exact ID selects the Node that holds it. */
+  readonly route?: string;
   readonly run?: RunnerReference;
   readonly summary: string;
 };
@@ -117,6 +119,7 @@ type MutableNode = {
   operations: TreeOperation[];
   path: string[];
   remote?: false;
+  route?: string;
   run?: RunnerReference;
   summary: string;
 };
@@ -153,6 +156,7 @@ const addLeaf = (root: MutableNode, row: LeafRow): void => {
   node.run = extra.run;
   if (extra.node !== undefined) node.node = extra.node;
   if (extra.remote !== undefined) node.remote = extra.remote;
+  if (extra.route !== undefined) node.route = extra.route;
   if (extra.example !== undefined) node.example = extra.example;
 };
 

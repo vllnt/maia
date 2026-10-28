@@ -29,6 +29,7 @@ export const SESSION_TREE: TreeFragment = {
       {
         example:
           "maia --json session create --executor codex-cli --message 'Fix the build' --command-id create-1",
+        route: "--project",
         run: [session, "runSessionCreate"],
       },
     ],
@@ -39,6 +40,7 @@ export const SESSION_TREE: TreeFragment = {
       "List Sessions of a Project, or all of them.",
       {
         example: "maia --json session list --all --attention",
+        route: "--project",
         run: [session, "runSessionList"],
       },
     ],
@@ -49,6 +51,7 @@ export const SESSION_TREE: TreeFragment = {
       "Show one Session.",
       {
         example: "maia --json session show session_1",
+        route: "<session-id>",
         run: [session, "runSessionShow"],
       },
     ],
@@ -60,6 +63,7 @@ export const SESSION_TREE: TreeFragment = {
       {
         example:
           "maia --json session rename session_1 --title 'Fix the build' --expected-revision 2",
+        route: "<session-id>",
         run: [session, "runSessionRename"],
       },
     ],
@@ -71,6 +75,7 @@ export const SESSION_TREE: TreeFragment = {
       {
         example:
           "maia --json session start session_1 --expected-revision 1 --command-id start-1 --wait",
+        route: "<session-id>",
         run: [session, "runSessionStart"],
       },
     ],
@@ -82,6 +87,7 @@ export const SESSION_TREE: TreeFragment = {
       {
         example:
           "maia --json session stop session_1 --expected-revision 2 --command-id stop-1",
+        route: "<session-id>",
         run: [session, "runSessionStop"],
       },
     ],
@@ -90,7 +96,7 @@ export const SESSION_TREE: TreeFragment = {
       1,
       "session.resume",
       "Resume a stopped Session.",
-      { run: [session, "runSessionResume"] },
+      { route: "<session-id>", run: [session, "runSessionResume"] },
     ],
     [
       "session archive <session-id> --expected-revision <revision> [--command-id <id>]",
@@ -100,6 +106,7 @@ export const SESSION_TREE: TreeFragment = {
       {
         example:
           "maia --json session archive session_1 --expected-revision 3 --command-id archive-1",
+        route: "<session-id>",
         run: [session, "runSessionArchive"],
       },
     ],

@@ -3,6 +3,7 @@ import {
   routineCreatePreviewParametersSchema,
   routineDisableConfirmParametersSchema,
   type RoutineDisablePreviewResult,
+  type RoutineListResult,
   routineRunConfirmParametersSchema,
   type RoutineRunPreviewResult,
   type RoutineTransitionParameters,
@@ -10,12 +11,21 @@ import {
 import * as Effect from "effect/Effect";
 
 import {
+  listEach,
+  mergeLists,
+  onHolder,
+  onInputHolder,
+  writeMerged,
+} from "../address-space/index.js";
+import {
   CliArgumentError,
   type CliServices,
   type CommandContext,
   type CommandEffect,
   confirmParameters,
   parseOptions,
+  readInputMode,
+  readPipedPreview,
   readTwoPhaseMode,
   requirePositionals,
   runInputTwoPhase,
@@ -36,7 +46,11 @@ import {
   readRoutineTransitionInput,
   ROUTINE_TRANSITION_OPTIONS,
 } from "./input.js";
-import { formatRoutineResult, type RoutineResult } from "./output/index.js";
+import {
+  formatRoutineList,
+  formatRoutineResult,
+  type RoutineResult,
+} from "./output/index.js";
 
 const write = (
   result: CliNodeResult<RoutineResult>,
@@ -60,18 +74,40 @@ const run = <TInput>(
   );
 };
 
-/** `maia routine list`. */
+const missing = () => Effect.die(new Error("Missing routine client."));
+
+/**
+ * `maia routine list`: one Node's routines as before, or, without `--node`,
+ * `--project` and with remote Nodes, every Node's, each labeled with its
+ * Node. A Project's routines are on the Node its route chose.
+ */
 export const runRoutineList = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
-  Effect.suspend(() =>
-    run(
-      context.dependencies.listRoutines,
-      Effect.succeed(readRoutineList(tokens)),
-      context,
-    ),
-  );
+  Effect.gen(function* () {
+    const input = readRoutineList(tokens);
+    if (input.projectId !== undefined)
+      return yield* run(
+        context.dependencies.listRoutines,
+        Effect.succeed(input),
+        context,
+      );
+    return yield* listEach<RoutineListResult>(context, {
+      merged: (answers) =>
+        writeMerged(
+          context,
+          {
+            command: "routine.list",
+            result: { ...mergeLists(answers), method: "routine.list" },
+          },
+          formatRoutineList,
+        ),
+      paged: input.afterCursor !== undefined,
+      read: (dependencies) => dependencies.listRoutines?.(input) ?? missing(),
+      sole: (result) => write(result, context),
+    });
+  });
 
 /** `maia routine show <routine-id>`. */
 export const runRoutineShow = (
@@ -126,30 +162,76 @@ const readPreviewed = (tokens: readonly string[], context: CommandContext) => {
 
 type Previewed = RoutineDisablePreviewResult | RoutineRunPreviewResult;
 
-/** A change the Node previews and a person confirms, and what they read first. */
-type PreviewedChange<TPreview extends Previewed, TParameters> = {
+/** The two phases of a previewed change, as the Node a call runs on supplies them. */
+type Phases<TPreview extends Previewed, TParameters> = {
   readonly confirm?: (parameters: TParameters) => CliNodeEffect<RoutineResult>;
-  readonly describe: (preview: TPreview) => string;
   readonly preview?: (
     input: RoutineTransitionParameters,
   ) => CliNodeEffect<TPreview>;
+};
+
+/** A change the Node previews and a person confirms, and what they read first. */
+type PreviewedChange<
+  TPreview extends Previewed,
+  TParameters extends { readonly routineId: string },
+> = {
+  readonly describe: (preview: TPreview) => string;
+  readonly phases: (context: CommandContext) => Phases<TPreview, TParameters>;
   readonly question: string;
   readonly schema: ParameterSchema<TParameters>;
   readonly verb: string;
 };
 
 /**
- * The Node previews the routine, then a person confirms, or `--dry-run`
- * previews and `--confirm-stdin` confirms a piped preview.
+ * Confirms a piped preview on the Node that holds the routine it names: the
+ * routine ID arrives on standard input, so no route sees it.
  */
-const runPreviewed = <TPreview extends Previewed, TParameters>(
+const confirmPiped = <
+  TPreview extends Previewed,
+  TParameters extends { readonly routineId: string },
+>(
+  context: CommandContext,
+  change: PreviewedChange<TPreview, TParameters>,
+): CommandEffect =>
+  Effect.flatMap(
+    Effect.flatMap(readPipedPreview(context), (value) =>
+      confirmParameters(change.schema, value, ["name"]),
+    ),
+    (confirmation) =>
+      onHolder(
+        context,
+        { id: confirmation.routineId, kind: "routine" },
+        (bound) => {
+          const { confirm } = change.phases(bound);
+          if (confirm === undefined)
+            return Effect.fail(
+              new CliArgumentError(`Routine ${change.verb} is unavailable.`),
+            );
+          return Effect.map(confirm(confirmation), (result) =>
+            write(result, bound),
+          );
+        },
+      ),
+  );
+
+/**
+ * The Node previews the routine, then a person confirms, or `--dry-run`
+ * previews and `--confirm-stdin` confirms a piped preview on the Node that
+ * holds the routine it names.
+ */
+const runPreviewed = <
+  TPreview extends Previewed,
+  TParameters extends { readonly routineId: string },
+>(
   tokens: readonly string[],
   context: CommandContext,
   change: PreviewedChange<TPreview, TParameters>,
 ): CommandEffect =>
   Effect.gen(function* () {
     const { mode, parsed } = readPreviewed(tokens, context);
-    const { confirm, preview, schema, verb } = change;
+    if (mode === "confirm-stdin") return yield* confirmPiped(context, change);
+    const { schema, verb } = change;
+    const { confirm, preview } = change.phases(context);
     if (confirm === undefined || preview === undefined)
       return yield* new CliArgumentError(`Routine ${verb} is unavailable.`);
     return yield* runTwoPhase({
@@ -171,10 +253,12 @@ export const runRoutineDisable = (
   context: CommandContext,
 ): CommandEffect =>
   runPreviewed(tokens, context, {
-    confirm: context.dependencies.confirmRoutineDisable,
     describe: (preview: RoutineDisablePreviewResult) =>
       `Disable routine ${preview.routineId} "${preview.name}" at revision ${preview.expectedRevision}. It fires no more Sessions and cannot be resumed.\n`,
-    preview: context.dependencies.previewRoutineDisable,
+    phases: ({ dependencies }) => ({
+      confirm: dependencies.confirmRoutineDisable,
+      preview: dependencies.previewRoutineDisable,
+    }),
     question: "Disable this routine for good?",
     schema: routineDisableConfirmParametersSchema,
     verb: "disable",
@@ -189,28 +273,49 @@ export const runRoutineRun = (
   context: CommandContext,
 ): CommandEffect =>
   runPreviewed(tokens, context, {
-    confirm: context.dependencies.confirmRoutineRun,
     describe: (preview: RoutineRunPreviewResult) =>
       `Run routine ${preview.routineId} "${preview.name}" at revision ${preview.expectedRevision} now; it starts one Session.\n`,
-    preview: context.dependencies.previewRoutineRun,
+    phases: ({ dependencies }) => ({
+      confirm: dependencies.confirmRoutineRun,
+      preview: dependencies.previewRoutineRun,
+    }),
     question: "Run this routine now?",
     schema: routineRunConfirmParametersSchema,
     verb: "run",
   });
 
-/** `maia routine create`: the schedule arrives on standard input and a preview binds it. */
+/** A routine input routes by the Project its fires start Sessions in. */
+const ROUTINE_INPUT_ROUTE = {
+  idOf: (input: object): unknown => {
+    const template: unknown = Reflect.get(input, "template");
+    return typeof template === "object" && template !== null
+      ? Reflect.get(template, "projectId")
+      : undefined;
+  },
+  kind: "project",
+} as const;
+
+/**
+ * `maia routine create`: the schedule arrives on standard input and a preview
+ * binds it. Both phases run on the Node that holds the input's Project.
+ */
 export const runRoutineCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
-  runInputTwoPhase({
-    confirm: context.dependencies.confirmRoutineCreate,
-    confirmSchema: routineCreateConfirmParametersSchema,
-    context,
-    label: "routine input",
-    preview: context.dependencies.previewRoutineCreate,
-    previewOnly: ["nextFires", "routineId"],
-    previewSchema: routineCreatePreviewParametersSchema,
-    tokens,
-    write: (result) => write(result, context),
+  Effect.suspend(() => {
+    readInputMode(tokens);
+    return onInputHolder(context, ROUTINE_INPUT_ROUTE, (bound) =>
+      runInputTwoPhase({
+        confirm: bound.dependencies.confirmRoutineCreate,
+        confirmSchema: routineCreateConfirmParametersSchema,
+        context: bound,
+        label: "routine input",
+        preview: bound.dependencies.previewRoutineCreate,
+        previewOnly: ["nextFires", "routineId"],
+        previewSchema: routineCreatePreviewParametersSchema,
+        tokens,
+        write: (result) => write(result, bound),
+      }),
+    );
   });

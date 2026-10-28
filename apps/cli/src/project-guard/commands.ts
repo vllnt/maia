@@ -4,12 +4,14 @@ import {
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
+import { onHolder } from "../address-space/index.js";
 import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
   confirmParameters,
   parseOptions,
+  readPipedPreview,
   readTwoPhaseMode,
   requirePositionals,
   runTwoPhase,
@@ -56,8 +58,31 @@ const GUARD_PROMPT = {
 };
 
 /**
+ * Confirms a piped guard preview on the Node that holds the Project it
+ * names: the Project ID arrives on standard input, so no route sees it.
+ */
+const confirmPipedGuards = (context: CommandContext): CommandEffect =>
+  Effect.flatMap(
+    Effect.flatMap(readPipedPreview(context), confirmGuardParameters),
+    (confirmation) =>
+      onHolder(
+        context,
+        { id: confirmation.projectId, kind: "project" },
+        (bound) => {
+          const confirm = bound.dependencies.confirmProjectGuard;
+          if (confirm === undefined)
+            return Effect.fail(
+              new CliArgumentError("Project guards are unavailable."),
+            );
+          return Effect.map(confirm(confirmation), write(bound));
+        },
+      ),
+  );
+
+/**
  * `maia project guard set <project-id>`: the Node previews the new guards,
- * then a person confirms, or `--confirm-stdin` confirms a piped preview.
+ * then a person confirms, or `--confirm-stdin` confirms a piped preview on
+ * the Node that holds the Project it names.
  */
 export const runProjectGuardSet = (
   tokens: readonly string[],
@@ -70,7 +95,10 @@ export const runProjectGuardSet = (
       new Set(TWO_PHASE_FLAGS),
     );
     const mode = readTwoPhaseMode(parsed.flags, context);
-    if (mode === "confirm-stdin") requirePositionals(parsed.positionals, 0);
+    if (mode === "confirm-stdin") {
+      requirePositionals(parsed.positionals, 0);
+      return yield* confirmPipedGuards(context);
+    }
     const { confirmProjectGuard, previewProjectGuard } = context.dependencies;
     if (confirmProjectGuard === undefined || previewProjectGuard === undefined)
       return yield* new CliArgumentError("Project guards are unavailable.");

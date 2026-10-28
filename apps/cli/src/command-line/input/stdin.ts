@@ -72,6 +72,12 @@ export const readBoundedStdin = (
     Effect.flatMap(decodeUtf8),
   );
 
+/** Standard input read once, served again within each later read's own bounds. */
+export const replayStdin =
+  (text: string) =>
+  (request: BoundedStdinRequest): Effect.Effect<string, CliArgumentError> =>
+    Effect.as(collectChunk(request, { bytes: 0, chunks: [] }, text), text);
+
 /**
  * A command's own stdin failure: any failure of the read, a stream error
  * included, becomes `recover(error)`; interruption stays interruption.

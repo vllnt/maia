@@ -34,8 +34,18 @@ export type {
   LifecycleResult,
 } from "./cockpit.js";
 export { makeCockpit, OBSERVE_CAP } from "./cockpit.js";
-export type { NodeCockpitState, RemoteNodeSummary } from "./combine.js";
-export { ALL_NODES, combineCockpits, readRemoteNodes } from "./combine.js";
+export type {
+  NodeCockpitState,
+  NodePage,
+  PagedNode,
+  RemoteNodeSummary,
+} from "./combine.js";
+export {
+  ALL_NODES,
+  combineCockpits,
+  combinePages,
+  readRemoteNodes,
+} from "./combine.js";
 export type {
   ConnectionSummary,
   CreationDispatch,
@@ -140,8 +150,8 @@ export {
   reducePortfolioList,
   runtimeStatus,
 } from "./portfolio-list.js";
-export type { RouteKind } from "./routing.js";
-export { nodeIdOf, NodeRouteError } from "./routing.js";
+export type { NodeHolding, RouteKind } from "./routing.js";
+export { holderAmong, nodeIdOf, NodeRouteError } from "./routing.js";
 export type { TriageSelection } from "./triage.js";
 export {
   emptySelection,

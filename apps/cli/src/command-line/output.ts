@@ -1,3 +1,4 @@
+import type { NodeHolding } from "@maiaos/client-core/cockpit";
 import type { ProtocolError } from "@maiaos/sdk";
 import type * as Effect from "effect/Effect";
 
@@ -75,6 +76,8 @@ export type CliUsageHint = {
 
 export type CliErrorOutput = Partial<CliUsageHint> & {
   readonly error: ProtocolError;
+  /** Each Node's answer, when no one Node could take an ID. */
+  readonly nodes?: readonly NodeHolding[];
   readonly ok: false;
   readonly recovery?: CliMutationRecovery;
 };
@@ -89,6 +92,7 @@ export type OutputContext = {
 };
 
 type ErrorContext = OutputContext & {
+  readonly nodes?: readonly NodeHolding[];
   readonly recovery?: CliMutationRecovery;
   readonly usage?: CliUsageHint;
 };
@@ -132,11 +136,12 @@ const formatRecovery = ({ commandId, profile }: CliMutationRecovery): string =>
     : `Outcome unknown. Start the Node of profile ${profile}, then read the receipt:\n  maia-node --desktop --profile ${profile}\n  maia --profile ${profile} receipt show ${commandId}\n`;
 
 const writeError = (error: ProtocolError, context: ErrorContext): void => {
-  const { io, json, recovery, usage: hint } = context;
+  const { io, json, nodes, recovery, usage: hint } = context;
   if (json) {
     const output: CliErrorOutput = {
       error,
       ok: false,
+      ...(nodes === undefined ? {} : { nodes }),
       ...(recovery === undefined ? {} : { recovery }),
       ...hint,
     };
@@ -169,17 +174,24 @@ const PERMISSION_ERROR_CODES: ReadonlySet<string> = new Set([
   "role_denied",
 ]);
 
+/** `node_ambiguous`: two Nodes hold the ID; `--node` settles it. */
+const USAGE_ERROR_CODES: ReadonlySet<string> = new Set([
+  "command_not_implemented",
+  "invalid_argument",
+  "node_ambiguous",
+]);
+
 export const reportError = (
   error: ProtocolError,
   context: ErrorContext,
 ): number => {
   writeError(error, context);
-  if (
-    error.code === "invalid_argument" ||
-    error.code === "command_not_implemented"
-  ) {
-    return EXIT_USAGE;
-  }
+  return exitCodeOf(error);
+};
+
+/** The exit code a command reports for `error`. */
+export const exitCodeOf = (error: ProtocolError): number => {
+  if (USAGE_ERROR_CODES.has(error.code)) return EXIT_USAGE;
   if (
     error.code === "resource_not_found" ||
     error.code === "port_lease_not_found"
