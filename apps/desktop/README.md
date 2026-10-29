@@ -128,7 +128,9 @@ Without the key, text works and microphone startup fails closed.
   Failures reach the renderer as `node_connecting` or `node_unreachable` with
   ssh's last line. The bridge carries no observation stream yet, so the
   cockpit reloads a remote Node every 15 seconds. Desktop never adds a Node;
-  the cockpit shows the `maia node install` command.
+  the cockpit shows the `maia node install` command. A Node recorded with
+  `maia node register` ([D-176](../../docs/decisions.md#d-176)) has no
+  install root, so Desktop refuses it as an invalid record for now.
 
 ## Dictation
 

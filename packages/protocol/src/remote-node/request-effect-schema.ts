@@ -104,6 +104,17 @@ const install = {
   release: remoteNodeLocalPathEffectSchema,
 };
 
+/** A running Node to register: its host, its name and where its bridge is. */
+const register = {
+  commandId: protocolIdentifierEffectSchema,
+  host: remoteNodeSshHostEffectSchema,
+  /** The bridge launcher; absent, install's layout under the remote HOME. */
+  launcherPath: Schema.optional(remoteNodePathEffectSchema),
+  name: remoteNodeNameEffectSchema,
+  /** The profile the Node must greet as; absent, any (`default` for the layout). */
+  profile: Schema.optional(remoteNodeProfileEffectSchema),
+};
+
 const remove = {
   commandId: protocolIdentifierEffectSchema,
   expectedRevision: revision,
@@ -128,6 +139,16 @@ export const remoteNodeListParametersEffectSchema = Schema.Struct({
   includeRemoved: Schema.optional(Schema.Boolean),
 });
 
+export const remoteNodeRegisterPreviewParametersEffectSchema =
+  Schema.Struct(register);
+
+export const remoteNodeRegisterConfirmParametersEffectSchema = Schema.Struct({
+  ...register,
+  inputDigest: digest,
+  planDigest: digest,
+  proof,
+});
+
 export const remoteNodeRemovePreviewParametersEffectSchema =
   Schema.Struct(remove);
 
@@ -150,6 +171,14 @@ export const remoteNodeRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("node.remote.list"),
     parameters: remoteNodeListParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("node.remote.register.preview"),
+    parameters: remoteNodeRegisterPreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("node.remote.register.confirm"),
+    parameters: remoteNodeRegisterConfirmParametersEffectSchema,
   }),
   Schema.Struct({
     method: Schema.Literal("node.remote.remove.preview"),

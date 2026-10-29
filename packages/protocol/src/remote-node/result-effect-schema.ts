@@ -122,10 +122,22 @@ export const remoteNodeInstallPlanEffectSchema = Schema.Struct({
   uploadBytes: count,
 });
 
+/** An installed Node names its root and unit; a registered one has neither. */
+const originMatches = (value: {
+  readonly origin?: "registered";
+  readonly root?: string;
+  readonly unitName?: string;
+}) =>
+  value.origin === "registered"
+    ? value.root === undefined && value.unitName === undefined
+    : value.root !== undefined && value.unitName !== undefined;
+
 /**
- * A registered remote Node. `installing` and `removing` are running on this
- * Node now; `install_failed` and `remove_failed` carry the error; `removed`
- * keeps the record, so the name and its receipts stay readable.
+ * A remote Node in the registry. `installing` and `removing` are running on
+ * this Node now; `install_failed` and `remove_failed` carry the error;
+ * `removed` keeps the record, so the name and its receipts stay readable.
+ * Origin `registered` is a running Node registered without an install;
+ * without an origin, this Node installed it.
  */
 export const remoteNodeRecordEffectSchema = Schema.Struct({
   createdAt: recordedAtEffectSchema,
@@ -138,6 +150,7 @@ export const remoteNodeRecordEffectSchema = Schema.Struct({
   launcherPath: remoteNodePathEffectSchema,
   maiaVersion: Schema.optional(text(64)),
   name: remoteNodeNameEffectSchema,
+  origin: Schema.optional(Schema.Literal("registered")),
   profile: remoteNodeProfileEffectSchema,
   releaseId: Schema.optional(remoteNodeReleaseIdEffectSchema),
   /** What an uninstall left on the host: sign-ins and, without purge, state. */
@@ -145,7 +158,7 @@ export const remoteNodeRecordEffectSchema = Schema.Struct({
     Schema.Array(text(512)).check(Schema.isMaxLength(64)),
   ),
   revision: aggregateRevisionEffectSchema,
-  root: remoteNodePathEffectSchema,
+  root: Schema.optional(remoteNodePathEffectSchema),
   schemaVersion: Schema.Literal(REMOTE_NODE_SCHEMA_VERSION),
   state: Schema.Literals([
     "installing",
@@ -155,8 +168,21 @@ export const remoteNodeRecordEffectSchema = Schema.Struct({
     "removed",
     "remove_failed",
   ]),
-  unitName,
+  unitName: Schema.optional(unitName),
   updatedAt: recordedAtEffectSchema,
+}).check(Schema.makeFilter(originMatches));
+
+/**
+ * What a register records from the Node's greeting. `planDigest` covers it,
+ * so a Node that restarted or changed since the preview refuses the
+ * confirmation.
+ */
+export const remoteNodeRegisterPlanEffectSchema = Schema.Struct({
+  host: remoteNodeSshHostEffectSchema,
+  instanceId: protocolIdentifierEffectSchema,
+  launcherPath: remoteNodePathEffectSchema,
+  maiaVersion: text(64),
+  profile: remoteNodeProfileEffectSchema,
 });
 
 const target = {
@@ -203,6 +229,15 @@ export const remoteNodeInstallPreviewResultEffectSchema = Schema.Union([
   }).check(Schema.makeFilter(forward)),
 ]);
 
+export const remoteNodeRegisterPreviewResultEffectSchema = Schema.Struct({
+  ...issued,
+  commandId: protocolIdentifierEffectSchema,
+  method: Schema.Literal("node.remote.register.preview"),
+  name: remoteNodeNameEffectSchema,
+  plan: remoteNodeRegisterPlanEffectSchema,
+  planDigest: digest,
+}).check(Schema.makeFilter(forward));
+
 const confirmed = {
   actorId: protocolIdentifierEffectSchema,
   commandId: protocolIdentifierEffectSchema,
@@ -223,6 +258,11 @@ const receiptMatches = (value: {
   value.receipt.method === value.method &&
   value.receipt.target.type === REMOTE_NODE_AGGREGATE_TYPE &&
   value.receipt.target.id === value.node.name;
+
+export const remoteNodeRegisterConfirmResultEffectSchema = Schema.Struct({
+  ...confirmed,
+  method: Schema.Literal("node.remote.register.confirm"),
+}).check(Schema.makeFilter(receiptMatches));
 
 export const remoteNodeInstallConfirmResultEffectSchema = Schema.Struct({
   ...confirmed,
@@ -248,10 +288,11 @@ export const remoteNodeRemovePreviewResultEffectSchema = Schema.Struct({
   expectedRevision: aggregateRevisionEffectSchema,
   method: Schema.Literal("node.remote.remove.preview"),
   name: remoteNodeNameEffectSchema,
+  origin: Schema.optional(Schema.Literal("registered")),
   purge: Schema.Boolean,
-  root: remoteNodePathEffectSchema,
-  unitName,
-}).check(Schema.makeFilter(forward));
+  root: Schema.optional(remoteNodePathEffectSchema),
+  unitName: Schema.optional(unitName),
+}).check(Schema.makeFilter(forward), Schema.makeFilter(originMatches));
 
 export const remoteNodeRemoveConfirmResultEffectSchema = Schema.Struct({
   ...confirmed,
@@ -262,6 +303,8 @@ export const remoteNodeResultEffectSchema = Schema.Union([
   remoteNodeInstallPreviewResultEffectSchema,
   remoteNodeInstallConfirmResultEffectSchema,
   remoteNodeListResultEffectSchema,
+  remoteNodeRegisterPreviewResultEffectSchema,
+  remoteNodeRegisterConfirmResultEffectSchema,
   remoteNodeRemovePreviewResultEffectSchema,
   remoteNodeRemoveConfirmResultEffectSchema,
 ]);

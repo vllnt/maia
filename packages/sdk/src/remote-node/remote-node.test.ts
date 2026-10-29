@@ -237,3 +237,115 @@ void test("remote Node SDK rejects an answer for another command, Node or purge"
       ),
     ),
   ));
+
+const register = {
+  commandId: "command_01",
+  host: "lab-1",
+  launcherPath: "/home/me/lab/1/bridge",
+  name: "vps",
+};
+const registerPreview = {
+  actorId: "actor_local_user",
+  commandId: "command_01",
+  expiresAt: later,
+  inputDigest: digest,
+  issuedAt: at,
+  method: "node.remote.register.preview",
+  name: "vps",
+  plan: {
+    host: "lab-1",
+    instanceId: "instance_01",
+    launcherPath: register.launcherPath,
+    maiaVersion: "0.0.0",
+    profile: "dev-lab-1",
+  },
+  planDigest: digest,
+  proof,
+};
+const registerConfirm = {
+  ...register,
+  inputDigest: digest,
+  planDigest: digest,
+  proof,
+};
+const registeredNode = {
+  createdAt: at,
+  executors: [],
+  host: "lab-1",
+  launcherPath: register.launcherPath,
+  maiaVersion: "0.0.0",
+  name: "vps",
+  origin: "registered",
+  profile: "dev-lab-1",
+  revision: "1",
+  schemaVersion: "maia.remote-node/v1",
+  state: "ready",
+  updatedAt: at,
+};
+const registered = {
+  ...installed,
+  method: "node.remote.register.confirm",
+  node: registeredNode,
+  receipt: receipt("node.remote.register.confirm"),
+};
+
+void test("remote Node SDK maps register losslessly and rejects an answer for another Node", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const payloads: unknown[] = [];
+      const { launcherPath: _launcherPath, ...layout } = register;
+      const preview = yield* Effect.promise(() =>
+        clientFor(registerPreview, (payload) =>
+          payloads.push(payload),
+        ).previewRemoteNodeRegister(register, options),
+      );
+      // Without a launcher, the Node names the one install's layout resolves.
+      const resolved = yield* Effect.promise(() =>
+        clientFor(registerPreview).previewRemoteNodeRegister(layout, options),
+      );
+      const confirmed = yield* Effect.promise(() =>
+        clientFor(registered, (payload) =>
+          payloads.push(payload),
+        ).confirmRemoteNodeRegister(registerConfirm, options),
+      );
+      assert.deepEqual(
+        [preview, resolved, confirmed],
+        [registerPreview, registerPreview, registered],
+      );
+      assert.deepEqual(payloads, [
+        { method: "node.remote.register.preview", parameters: register },
+        { method: "node.remote.register.confirm", parameters: registerConfirm },
+      ]);
+      const plan = registerPreview.plan;
+      yield* Effect.forEach(
+        [
+          () =>
+            clientFor({
+              ...registerPreview,
+              plan: { ...plan, launcherPath: "/home/me/lab/2/bridge" },
+            }).previewRemoteNodeRegister(register, options),
+          () =>
+            clientFor({
+              ...registerPreview,
+              plan: { ...plan, host: "lab-2" },
+            }).previewRemoteNodeRegister(layout, options),
+          () =>
+            clientFor(registerPreview).previewRemoteNodeRegister(
+              { ...register, profile: "other" },
+              options,
+            ),
+          () =>
+            clientFor({
+              ...registered,
+              node: { ...record, state: "ready" },
+            }).confirmRemoteNodeRegister(registerConfirm, options),
+          () =>
+            clientFor({
+              ...registered,
+              node: { ...registeredNode, host: "lab-2" },
+            }).confirmRemoteNodeRegister(registerConfirm, options),
+        ],
+        (call) => Effect.promise(() => assert.rejects(call(), invalidResponse)),
+      );
+    }),
+  ));

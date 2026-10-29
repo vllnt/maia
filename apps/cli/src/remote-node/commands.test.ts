@@ -468,6 +468,7 @@ void test("--node names a registered Node for Node-backed commands only", async 
   const node = scriptedNode();
   const cases = [
     ["--node", "vps", "node", "list"],
+    ["--node", "vps", "node", "register", "lab-host"],
     ["--node", "Bad_Name", "status"],
     ["--node", "vps", "version"],
     ["--node", "vps", "--node", "other", "status"],
@@ -475,7 +476,7 @@ void test("--node names a registered Node for Node-backed commands only", async 
   const codes = await Promise.all(
     cases.map((argv) => runCli(argv, node).then((result) => result.code)),
   );
-  assert.deepEqual(codes, [64, 64, 64, 64]);
+  assert.deepEqual(codes, [64, 64, 64, 64, 64]);
   assert.deepEqual(node.calls, []);
 });
 
@@ -709,4 +710,248 @@ void test("--node signs in only that Node's accounts and runs no attached operat
   assert.match(results[2]?.stderr ?? "", /login <claude\|codex\|gateway>/u);
   assert.match(results[3]?.stderr ?? "", /cannot run with --node/u);
   assert.deepEqual(node.calls, []);
+});
+
+const registeredRecord = {
+  createdAt: at,
+  executors: [],
+  host: "lab-1",
+  launcherPath: "/lab/1/bridge",
+  maiaVersion: "0.0.0",
+  name: "lab-1",
+  origin: "registered",
+  profile: "dev-lab-1",
+  revision: "1",
+  schemaVersion: "maia.remote-node/v1",
+  state: "ready",
+  updatedAt: at,
+} as const;
+const registerPreview = {
+  actorId: "actor_local_user",
+  commandId: "command_03",
+  expiresAt: later,
+  inputDigest: digest,
+  issuedAt: at,
+  method: "node.remote.register.preview",
+  name: "lab-1",
+  plan: {
+    host: "lab-1",
+    instanceId: "instance_lab_1",
+    launcherPath: "/lab/1/bridge",
+    maiaVersion: "0.0.0",
+    profile: "dev-lab-1",
+  },
+  planDigest: digest,
+  proof,
+};
+const registerConfirmed = {
+  actorId: "actor_local_user",
+  commandId: "command_03",
+  delivery: "new",
+  inputDigest: digest,
+  method: "node.remote.register.confirm",
+  node: registeredRecord,
+  receipt: {
+    ...receipt("node.remote.register.confirm"),
+    commandId: "command_03",
+    target: { id: "lab-1", type: "remote_node" },
+  },
+};
+const REGISTER = [
+  "node",
+  "register",
+  "lab-1",
+  "--launcher",
+  "/lab/1/bridge",
+  "--command-id",
+  "command_03",
+];
+const callOf = (node: ReturnType<typeof scriptedNode>, method: string) =>
+  node.calls.find((call) => call.method === method)?.parameters;
+const registering = () =>
+  scriptedNode([
+    ["node.remote.register.confirm", [registerConfirmed]],
+    ["node.remote.register.preview", [registerPreview]],
+  ]);
+
+void test("node register previews the running Node, and its piped preview confirms exactly that", async () => {
+  const node = registering();
+  const planned = await runCli([...REGISTER, "--json", "--dry-run"], node);
+  assert.equal(planned.code, 0);
+  assert.deepEqual(callOf(node, "node.remote.register.preview"), {
+    commandId: "command_03",
+    host: "lab-1",
+    launcherPath: "/lab/1/bridge",
+    name: "lab-1",
+  });
+  assert.equal(callOf(node, "node.remote.register.confirm"), undefined);
+  const result = await runCli(
+    ["node", "register", "--confirm-stdin", "--json"],
+    node,
+    { stdin: () => Effect.succeed(planned.stdout) },
+  );
+  assert.equal(result.code, 0);
+  assert.deepEqual(callOf(node, "node.remote.register.confirm"), {
+    commandId: "command_03",
+    host: "lab-1",
+    inputDigest: digest,
+    launcherPath: "/lab/1/bridge",
+    name: "lab-1",
+    planDigest: digest,
+    proof,
+  });
+  assert.match(result.stdout, /"origin":"registered"/u);
+});
+
+void test("node register without --launcher lets the Node find it, shows a person the record and asks", async () => {
+  const node = registering();
+  const asked: string[] = [];
+  const result = await runCli(
+    [
+      "node",
+      "register",
+      "lab-1",
+      "--remote-profile",
+      "dev-lab-1",
+      "--command-id",
+      "command_03",
+    ],
+    node,
+    {
+      interactive: true,
+      prompt: (question) => {
+        asked.push(question);
+        return Effect.succeed("y");
+      },
+    },
+  );
+  assert.equal(result.code, 0);
+  assert.deepEqual(asked, ["Register the Node on lab-1 as lab-1? [y/N] "]);
+  assert.equal(
+    result.stdout,
+    [
+      "Register lab-1: maia-node 0.0.0 running on lab-1, profile dev-lab-1",
+      "  bridge   /lab/1/bridge",
+      "  instance instance_lab_1",
+      "lab-1 is ready: maia-node 0.0.0 on lab-1.",
+      "Next: maia --node lab-1 status",
+      "",
+    ].join("\n"),
+  );
+  assert.deepEqual(callOf(node, "node.remote.register.preview"), {
+    commandId: "command_03",
+    host: "lab-1",
+    name: "lab-1",
+    profile: "dev-lab-1",
+  });
+  assert.deepEqual(callOf(node, "node.remote.register.confirm"), {
+    commandId: "command_03",
+    host: "lab-1",
+    inputDigest: digest,
+    name: "lab-1",
+    planDigest: digest,
+    profile: "dev-lab-1",
+    proof,
+  });
+});
+
+void test("node register refuses the name local, --yes and a missing person before greeting any host", async () => {
+  const node = registering();
+  const local = await runCli(
+    [...REGISTER, "--name", "local", "--dry-run"],
+    node,
+  );
+  assert.equal(local.code, 64);
+  assert.match(local.stderr, /The name 'local' is this machine's Node/u);
+  const unattended = await runCli([...REGISTER, "--yes"], node);
+  assert.equal(unattended.code, 64);
+  const noPerson = await runCli(REGISTER, node);
+  assert.equal(noPerson.code, 64);
+  assert.match(noPerson.stderr, /pipe that preview to '--confirm-stdin'\./u);
+  assert.deepEqual(node.calls, [], "no host is greeted for nobody");
+});
+
+void test("node register reports the Node's refusal and confirms nothing", async () => {
+  const calls: Call[] = [];
+  const refusing = {
+    calls,
+    connection: scriptedConnection(
+      scriptedTransport((payload) => {
+        calls.push(payload as Call);
+        return {
+          error: {
+            code: "transport_failed",
+            message:
+              'ssh does not trust the host key of lab-1, and Maia never trusts one on first use. Verify its fingerprint, add it with "ssh lab-1", then retry.',
+            retryable: false,
+          },
+          ok: false,
+        };
+      }),
+    ),
+  };
+  const refused = await runCli([...REGISTER, "--dry-run", "--json"], refusing);
+  assert.equal(refused.code, 70);
+  assert.match(refused.stderr, /"code":"transport_failed"/u);
+  assert.match(refused.stderr, /never trusts one on first use/u);
+  assert.deepEqual(
+    calls.map((call) => call.method),
+    ["node.remote.register.preview"],
+  );
+});
+
+void test("node remove forgets a registered Node and says it keeps running", async () => {
+  const forgotten = {
+    ...registerConfirmed,
+    commandId: "command_04",
+    method: "node.remote.remove.confirm",
+    node: { ...registeredRecord, revision: "2", state: "removed" },
+    receipt: {
+      ...registerConfirmed.receipt,
+      commandId: "command_04",
+      method: "node.remote.remove.confirm",
+    },
+  };
+  const node = scriptedNode([
+    [
+      "node.remote.list",
+      [{ method: "node.remote.list", nodes: [registeredRecord] }],
+    ],
+    ["node.remote.remove.confirm", [forgotten]],
+    [
+      "node.remote.remove.preview",
+      [
+        {
+          actorId: "actor_local_user",
+          commandId: "command_04",
+          expectedRevision: "1",
+          expiresAt: later,
+          host: "lab-1",
+          inputDigest: digest,
+          issuedAt: at,
+          method: "node.remote.remove.preview",
+          name: "lab-1",
+          origin: "registered",
+          profile: "dev-lab-1",
+          proof,
+          purge: false,
+        },
+      ],
+    ],
+  ]);
+  const dry = await runCli(
+    ["node", "remove", "lab-1", "--dry-run", "--command-id", "command_04"],
+    node,
+  );
+  assert.equal(dry.code, 0);
+  assert.equal(dry.stdout, "Forget lab-1? The Node on lab-1 keeps running.\n");
+  const result = await runCli(
+    ["node", "remove", "lab-1", "--yes", "--command-id", "command_04"],
+    node,
+  );
+  assert.equal(result.code, 0);
+  assert.equal(
+    result.stdout,
+    "lab-1 is forgotten; the Node on lab-1 keeps running.\n",
+  );
 });

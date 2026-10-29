@@ -18,7 +18,7 @@ D-122, D-123, D-145, D-150, D-167, D-174, D-180); orchestration and CLI (D-026�
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178); agent, context and retention
 (D-035–D-038, D-069, D-128, D-168, D-169); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127, D-170); home, release, compatibility and
-hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141);
+hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109, D-161, D-175, D-177, D-183); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
 D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182); execution
@@ -1844,7 +1844,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 
 <a id="d-080"></a>
 
-## D-080 The local Node registers remote Nodes and the CLI reaches them over the SSH bridge (2026-10-02) — status: accepted
+## D-080 The local Node registers remote Nodes and the CLI reaches them over the SSH bridge (2026-10-02) — status: accepted, amended by [D-176](#d-176)
 
 - **Decision:** the local Node owns `node.remote.install` and
   `node.remote.remove` (preview, then a confirmation bound to the plan
@@ -5432,6 +5432,69 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [roadmap](../ROADMAP.md#terminal-multiplexer--tm0tm11),
   [benchmark](./benchmarks.md#suite-terminal),
   [dashboard](#d-161), [trace without content](#d-168).
+
+<a id="d-176"></a>
+
+## D-176 A running Node can be registered with a CLI without installing it (2026-10-28) — status: accepted
+
+- **Decision:** `maia node register <ssh-host>` (`node.remote.register`)
+  records a Maia Node that already runs on a host, so `--node <name>` reaches
+  it like an installed one.
+  - **Preview.** The local Node opens the SSH bridge with the ssh arguments
+    `--node` uses (`BatchMode`, strict host-key checking) and reads the
+    greeting. `--launcher` names the bridge launcher; without it, the local
+    Node reads the remote `HOME` once over the same arguments and greets
+    install's default layout, `~/.maia/profiles/<profile>/bridge` (profile
+    `default` unless `--remote-profile` names one). The preview shows the absolute
+    launcher, profile, instance and version. It refuses an untrusted host key
+    and names `ssh <host>` as the remedy, a bridge that speaks another
+    protocol, a profile other than `--remote-profile` (`profile_mismatch`), a
+    name in use, and a host and launcher another record already holds,
+    installed or registered (`node_already_registered`). The CLI refuses the
+    name `local` with TM11's shared check.
+  - **Confirm.** The confirmation binds the inputs, the plan digest (host,
+    launcher, profile, instance and version), the actor, the registry
+    revision and a two-minute expiry. Apply greets the previewed launcher
+    again and refuses with `node_changed` when another instance, profile or
+    version answers. It records the Node `ready` with origin `registered` and
+    returns a receipt; a retry with the same command ID returns that receipt
+    without reaching the host.
+  - **Lifecycle.** A registered Node has no root, unit or pinned executors.
+    `node.remote.remove` forgets it and never reaches the host; `--purge` and
+    `node.remote.install` under its name refuse, and `login` refuses because
+    nothing is pinned.
+  - **Exposure.** Human-only, like install and remove. A person answers y/N;
+    a script pipes `--json --dry-run` into `--confirm-stdin`. There is no
+    `--yes`.
+- **Why:** a Node a person started on a server (the dev lab, a host set up by
+  hand) was unreachable: the registry reached `ready` only through an
+  install. Registering reuses the registry, the bridge and the two-phase
+  confirmation, and adds no authority.
+- **Rejected:**
+  - A direct SQLite seed: it skips the preview, the confirmation and the
+    receipt, and records a Node nobody greeted.
+  - Trusting the host key on first use: [D-141](#d-141) keeps strict host
+    keys; a person verifies the key with `ssh <host>` first.
+- **Consequences:**
+  - A migration lets a remote Node preview bind
+    `node.remote.register.confirm`.
+  - Three error codes are new: `profile_mismatch`,
+    `node_already_registered` and `node_changed`. The other refusals reuse
+    install's `transport_failed` and `storage_conflict`.
+  - A registered record keeps its launcher in the registry's root column,
+    which may not be empty; the launcher keys its live target as the root
+    keys an installed one.
+  - The HOME read and the greeting share 4 seconds, so a preview answers
+    inside one Node API request.
+  - The record keeps no instance ID. A restart between preview and apply
+    refuses with `node_changed`; a later restart goes unnoticed.
+  - The already-registered check compares the ssh host as written, so two
+    aliases of one machine can register the same Node under two names.
+  - Desktop refuses a registered Node as an invalid record until its reader
+    accepts a record without a root.
+- **Links:** [remote Node install](./operations.md#remote-node-install),
+  [roadmap S14](../ROADMAP.md#v1-external-brain-and-vendor-executors),
+  [CLI](./reference/cli.md#remote-nodes).
 
 <a id="d-177"></a>
 

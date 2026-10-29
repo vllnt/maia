@@ -1,4 +1,7 @@
-import type { RemoteNodeRecord } from "@maiaos/protocol";
+import type {
+  RemoteNodeRecord,
+  RemoteNodeRegisterPlan,
+} from "@maiaos/protocol";
 import {
   Clock,
   Deferred,
@@ -13,6 +16,7 @@ import {
 } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { RemoteCommand } from "../command/index.js";
 import {
   type HostFacts,
@@ -32,6 +36,7 @@ import {
 
 import type { InstallInput } from "./contract.js";
 import { previewKey } from "./contract.js";
+import { type GreetingTarget, greetRemoteNode } from "./greeting.js";
 import type { JobOutcome, RemoteNodeStore } from "./store.js";
 import { planDigest } from "./summary.js";
 
@@ -64,6 +69,10 @@ const MAX_ERROR_LENGTH = 2048;
  */
 export type RemoteNodeJobs = {
   readonly awaitJob: (name: string, waitMs: number) => Effect.Effect<void>;
+  /** The greeting of a running Node, over the bridge `--node` opens. */
+  readonly greet: (
+    target: GreetingTarget,
+  ) => Effect.Effect<RemoteNodeRegisterPlan, NodeRuntimeError>;
   readonly preview: (
     input: InstallInput,
     waitMs: number,
@@ -198,7 +207,9 @@ const removeJob = (input: {
   readonly node: RemoteNodeRecord;
   readonly purge: boolean;
 }): Effect.Effect<JobOutcome, never, RemoteCommand> =>
-  rootOf(input.node.root).pipe(
+  // A registered Node has no root, and its removal starts no job; a missing
+  // root fails closed in rootOf (remove_failed) and uninstalls nothing.
+  rootOf(input.node.root ?? "").pipe(
     Effect.flatMap((root) =>
       uninstallRemoteNode({
         profile: input.node.profile,
@@ -373,6 +384,7 @@ export const makeRemoteNodeJobs = (
     };
     return {
       awaitJob: awaitJob(state),
+      greet: (target) => onHost(state, target.host, greetRemoteNode(target)),
       preview: preview(state),
       startInstall: (job) =>
         runJob(state, {

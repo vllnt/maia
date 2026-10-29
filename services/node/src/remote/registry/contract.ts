@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type {
   LocalNodeRequestPayload,
   LocalNodeSuccessResult,
+  RemoteNodeRegisterPlan,
 } from "@maiaos/protocol";
 
 export type RemoteNodeRequest = Extract<
@@ -12,6 +13,14 @@ export type RemoteNodeRequest = Extract<
 export type RemoteNodeResult = Extract<
   LocalNodeSuccessResult,
   { readonly method: `node.remote.${string}` }
+>;
+export type RegisterPreviewRequest = Extract<
+  RemoteNodeRequest,
+  { readonly method: "node.remote.register.preview" }
+>;
+export type RegisterConfirmRequest = Extract<
+  RemoteNodeRequest,
+  { readonly method: "node.remote.register.confirm" }
 >;
 export type InstallPreviewRequest = Extract<
   RemoteNodeRequest,
@@ -79,6 +88,46 @@ export const installInputDigest = (input: {
     ]),
   )}`;
 
+export type RegisterInput = RegisterPreviewRequest["parameters"];
+
+/** Covers every field of a register plan, the Node's instance included. */
+export const registerPlanDigest = (plan: RemoteNodeRegisterPlan): string =>
+  `sha256:${sha256(
+    JSON.stringify([
+      plan.host,
+      plan.launcherPath,
+      plan.profile,
+      plan.instanceId,
+      plan.maiaVersion,
+    ]),
+  )}`;
+
+/**
+ * The digest a register confirmation binds: actor, command, every input, the
+ * greeting's plan digest and the registry revision the preview read.
+ */
+export const registerInputDigest = (input: {
+  readonly actorId: string;
+  readonly expectedRevision: bigint;
+  readonly parameters: RegisterInput;
+  readonly planDigest: string;
+}): string =>
+  `sha256:${sha256(
+    JSON.stringify([
+      "node.remote.register.confirm",
+      input.actorId,
+      input.parameters.commandId,
+      [
+        input.parameters.name,
+        input.parameters.host,
+        input.parameters.launcherPath ?? "",
+        input.parameters.profile ?? "",
+      ],
+      input.planDigest,
+      input.expectedRevision.toString(),
+    ]),
+  )}`;
+
 export const removeInputDigest = (input: {
   readonly actorId: string;
   readonly parameters: RemovePreviewRequest["parameters"];
@@ -97,9 +146,12 @@ export const removeInputDigest = (input: {
 /** A command id bound to its actor, method and exact input, the proof included. */
 export const confirmCommandIdentity = (
   actorId: string,
-  request: InstallConfirmRequest | RemoveConfirmRequest,
+  request:
+    InstallConfirmRequest | RegisterConfirmRequest | RemoveConfirmRequest,
 ) => {
-  const { proof, waitMs: _waitMs, ...input } = request.parameters;
+  const { proof, ...input } = request.parameters;
+  // A wait changes how long a request waits, never what it does.
+  const keys = Object.keys(input).filter((key) => key !== "waitMs");
   return {
     actorId,
     commandId: request.parameters.commandId,
@@ -108,7 +160,7 @@ export const confirmCommandIdentity = (
       JSON.stringify([
         request.method,
         actorId,
-        JSON.stringify(input, Object.keys(input).toSorted()),
+        JSON.stringify(input, keys.toSorted()),
         sha256(proof),
       ]),
     ),

@@ -26,6 +26,8 @@ export {
   type ArtifactFile,
   checksumLines,
   CLI_FILE,
+  DEFAULT_INSTALL_PROFILE,
+  DEFAULT_INSTALL_ROOT,
   DEFAULT_KEEP_RELEASES,
   HELPER_FILE,
   type InstallLock,

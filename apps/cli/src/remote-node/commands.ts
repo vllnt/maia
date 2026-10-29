@@ -8,6 +8,8 @@ import {
   type RemoteNodeInstallPreviewParameters,
   type RemoteNodeInstallPreviewResult,
   type RemoteNodeRecord,
+  type RemoteNodeRegisterConfirmParameters,
+  remoteNodeRegisterConfirmParametersSchema,
   type RemoteNodeRemoveConfirmParameters,
   remoteNodeRemoveConfirmParametersSchema,
 } from "@maiaos/sdk";
@@ -43,7 +45,13 @@ import {
 } from "../local-node/index.js";
 
 import { withReachability } from "./reachability.js";
-import { installedText, listText, planText, removedText } from "./text.js";
+import {
+  installedText,
+  listText,
+  planText,
+  registerPlanText,
+  removedText,
+} from "./text.js";
 
 /** Each request long-polls this long, under the Node API's 5 s deadline. */
 const WAIT_MS = 3500;
@@ -163,7 +171,7 @@ type Planned<TParameters, TPreview> = {
 };
 
 /** A piped plan's request with the preview's digests and proof, as its confirmation takes them. */
-const pipedPlan = (piped: object): object => {
+const pipedPlan = (piped: object, longPolled = true): object => {
   const parameters: unknown = Reflect.get(piped, "parameters");
   const preview: unknown = Reflect.get(piped, "preview");
   if (
@@ -179,7 +187,7 @@ const pipedPlan = (piped: object): object => {
     inputDigest: Reflect.get(preview, "inputDigest"),
     ...(planDigest === undefined ? {} : { planDigest }),
     proof: Reflect.get(preview, "proof"),
-    waitMs: WAIT_MS,
+    ...(longPolled ? { waitMs: WAIT_MS } : {}),
   };
 };
 
@@ -330,6 +338,107 @@ export const runNodeInstall = (
     context,
   );
 
+const REGISTER_OPTIONS = new Set([
+  "--command-id",
+  "--launcher",
+  "--name",
+  "--remote-profile",
+]);
+
+const readRegister = ({ options, positionals }: ParsedOptions) => {
+  requirePositionals(positionals, 1);
+  const host = positionals[0] ?? "";
+  const launcherPath = options.get("--launcher");
+  const profile = options.get("--remote-profile");
+  return {
+    commandId: options.get("--command-id"),
+    parameters: {
+      host,
+      ...(launcherPath === undefined ? {} : { launcherPath }),
+      name: readName(options.get("--name") ?? nameFromHost(host)),
+      ...(profile === undefined ? {} : { profile }),
+    },
+  };
+};
+
+/** One request: a register records what the Node already greeted with. */
+const finishRegister = (
+  context: CommandContext,
+  confirmation: RemoteNodeRegisterConfirmParameters,
+) =>
+  Effect.gen(function* () {
+    const result = yield* required(
+      operation(context.dependencies.confirmRemoteNodeRegister)(confirmation),
+    );
+    write(
+      context,
+      { command: "node.remote.register.confirm", result },
+      installedText(result.node),
+    );
+    return exitFor(result.node);
+  });
+
+const confirmPipedRegister = (context: CommandContext) =>
+  Effect.gen(function* () {
+    const piped = yield* readPipedPreview(context);
+    return yield* finishRegister(
+      context,
+      yield* confirmParameters(
+        remoteNodeRegisterConfirmParametersSchema,
+        pipedPlan(piped, false),
+      ),
+    );
+  });
+
+/** Greets the running Node and prints the record its confirmation writes. */
+const planRegister = (context: CommandContext, parsed: ParsedOptions) =>
+  Effect.gen(function* () {
+    const input = readRegister(parsed);
+    const commandId = yield* commandIdentifier(input.commandId);
+    const parameters = { ...input.parameters, commandId };
+    const preview = yield* required(
+      operation(context.dependencies.previewRemoteNodeRegister)(parameters),
+    );
+    write(
+      context,
+      {
+        command: "node.remote.register.preview",
+        result: { parameters, preview },
+      },
+      registerPlanText(preview),
+    );
+    return { parameters, preview };
+  });
+
+/** `maia node register <host>`: greet the running Node, preview its record, confirm. */
+export const runNodeRegister = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  guarded(
+    Effect.gen(function* () {
+      const parsed = parseOptions(
+        tokens,
+        REGISTER_OPTIONS,
+        new Set(TWO_PHASE_FLAGS),
+      );
+      const requested = requestedTwoPhaseMode(parsed.flags);
+      if (requested === "confirm-stdin")
+        return yield* confirmPipedRegister(context);
+      // Refuse before reaching the host when no person can confirm.
+      const mode = requested ?? promptOrRefuse(context);
+      const { parameters, preview } = yield* planRegister(context, parsed);
+      if (mode === "dry-run") return 0;
+      const question = `Register the Node on ${parameters.host} as ${parameters.name}?`;
+      if (!(yield* confirmed(context, question, mode)))
+        return cancelled(context);
+      const { inputDigest, planDigest, proof } = preview;
+      const proven = { inputDigest, planDigest, proof };
+      return yield* finishRegister(context, { ...parameters, ...proven });
+    }),
+    context,
+  );
+
 /** `maia node list`: the remote Nodes this machine registered, with reachability. */
 export const runNodeList = (
   tokens: readonly string[],
@@ -371,10 +480,14 @@ const readRemove = ({ flags, options, positionals }: ParsedOptions) => {
   };
 };
 
-const removeQuestion = (node: RemoteNodeRecord, purge: boolean): string =>
-  purge
+const removeQuestion = (node: RemoteNodeRecord, purge: boolean): string => {
+  // A registered Node has no install root: remove forgets it.
+  if (node.root === undefined)
+    return `Forget ${node.name}? The Node on ${node.host} keeps running.`;
+  return purge
     ? `Uninstall ${node.name} from ${node.host}:${node.root} and DELETE profile ${node.profile}'s state (its database)? Sign-ins there stay.`
     : `Uninstall ${node.name} from ${node.host}:${node.root}? Profile ${node.profile}'s state stays for a later add.`;
+};
 
 const registered = (context: CommandContext, name: string) =>
   Effect.flatMap(

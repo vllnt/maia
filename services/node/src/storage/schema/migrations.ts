@@ -82,6 +82,7 @@ import {
   migrationSixtyFiveSql,
   migrationSixtyFourSql,
   migrationSixtyOneSql,
+  migrationSixtySixSql,
   migrationSixtySql,
   migrationSixtyThreeSql,
   migrationSixtyTwoSql,
@@ -1121,6 +1122,12 @@ const migrations: readonly Migration[] = [
     name: "manual-routine-fires",
     sql: migrationSixtyFiveSql,
     version: 65,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtySixSql),
+    name: "remote-node-register-previews",
+    sql: migrationSixtySixSql,
+    version: 66,
   },
 ];
 

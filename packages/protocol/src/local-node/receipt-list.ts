@@ -49,6 +49,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "interaction.create",
   "interaction.respond",
   "node.remote.install.confirm",
+  "node.remote.register.confirm",
   "node.remote.remove.confirm",
   "port.lease.acquire",
   "port.lease.release",

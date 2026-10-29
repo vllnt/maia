@@ -102,20 +102,21 @@ short `Did you mean 'maia ...'?` and runs nothing.
 - `--profile <name>` selects an existing local Maia Node profile for that
   invocation only (default `default`). It is not a configuration or
   execution profile: those are `--execution-profile` (`workspace execution
-set`) and, for a remote Node, `--remote-profile` (`node install`). `version`,
+set`) and, for a remote Node, `--remote-profile` (`node install`, `node register`). `version`,
   `completion`, `maia agent` and model-provider login reject it; help ignores
   it.
 - `--node <name>` routes a Node-backed command,
   `maia mcp` included, to a remote Node the local Node registered
-  (`maia node install`), through one SSH stdio bridge per invocation. It
+  (`maia node install` or `maia node register`), through one SSH stdio bridge per invocation. It
   takes one exact registered name (no prefix, no `all`), needs the Node
   `ready` and fails closed (`node_unavailable`, exit 69) without falling back
   to the local Node; a mutation previews and confirms against that Node.
-  `maia node install|list|remove`
+  `maia node install|register|list|remove`
   rejects it, and so does a Session credential (`role_denied`).
   `maia --node <name> login codex|claude` runs the pinned vendor sign-in on
-  that host over `ssh -t`. `--node local` names this machine's Node, so no
-  remote Node takes the name `local`.
+  that host over `ssh -t`; a registered Node has none pinned, so it refuses.
+  `--node local` names this machine's Node, so no remote Node takes the name
+  `local`.
 - Without `--node`, the commands below address every Node (D-175): this
   machine's and each registered remote Node, four at a time and 12 s each,
   as `maia node list` asks them. Every other command acts on this machine's
@@ -530,29 +531,35 @@ Plus `help`, `version`, `completion`, `doctor` and the
 
 #### Remote Nodes
 
-The remote Nodes this Node installed over SSH (S14,
+The remote Nodes this Node installed or registered over SSH (S14,
 [decision](../decisions.md#d-080), [operations](../operations.md#remote-node-install)).
 `node install` previews (probe and plan), asks for confirmation and waits until
-the Node is ready; `node list` adds the reachability this CLI observes now,
+the Node is ready; `node register` records a Node already running on the
+host: it greets that Node over the bridge `--node` uses, through the launcher
+`--launcher` names or install's layout under the remote `HOME`, previews what
+it records and records it `ready` once confirmed
+([decision](../decisions.md#d-176)); `node list` adds the reachability this CLI observes now,
 for every ready host at once (its text `STATE` shows `unreachable` or `stale`
 for a ready host that did not answer as recorded, never `ready`): the release, lifecycle, pressure and tree use
 (`used/capacity`) the Node greeted with, its pid and latency, or the reason the
 host failed, and one failing host never fails the others
 ([decision](../decisions.md#d-141)); `node remove` uninstalls, and `--purge`
-also deletes the profile's state. SSH never accepts an unknown or changed host
+also deletes the profile's state; for a registered Node it forgets the
+record and leaves the Node running. SSH never accepts an unknown or changed host
 key for the destination: trust it once with `ssh <host>` first. A failing host
 shows one fixed reason, never what `ssh` printed, and a failed install step
 shows no raw command diagnostic from the host (validated facts such as paths
 still appear, and `login` shows its own `ssh -t` session)
 ([limits](../operations.md#remote-node-install)).
-`install` and `remove` are two-phase: at a terminal they preview and ask y/N,
-`--yes` skips the question for a script, `--dry-run` only previews, and
+`install`, `register` and `remove` are two-phase: at a terminal they preview and ask y/N,
+`--yes` skips the question for a script (install and remove only), `--dry-run` only previews, and
 `--confirm-stdin` confirms a preview piped back. `--json` prints one lossless
 result.
 
 ```text
 … node install <host> --release <maia-node.release.json> --node-runtime <node> [--name <name>] [--root <dir>] [--remote-profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 … node list [--all]
+… node register <host> [--launcher <path>] [--name <name>] [--remote-profile <name>] [--command-id <id>] [--dry-run | --confirm-stdin]
 … node remove <node> [--purge] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 ```
 

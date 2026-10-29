@@ -160,7 +160,8 @@ runs local workers. Closing Desktop never stops server-owned work. Laptop sleep
 and Control Node outage are distinct stale/recovery cases. There is no automatic
 local authority fallback. Until pairing exists, Desktop reaches a Node
 registered with `maia node install` over the SSH stdio bridge, exactly as
-`maia --node` does ([D-088](../decisions.md#d-088)).
+`maia --node` does ([D-088](../decisions.md#d-088)); it refuses one
+recorded with `maia node register` for now ([D-176](../decisions.md#d-176)).
 
 The Control Node is the only authority for identity, health, lifecycle, policy,
 Sessions, scheduling, operation results, confirmations, events and receipts.

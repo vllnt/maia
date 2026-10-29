@@ -5,6 +5,10 @@ import {
   remoteNodeInstallPreviewResultSchema,
   remoteNodeListResultSchema,
   type RemoteNodeRecord,
+  type RemoteNodeRegisterConfirmParameters,
+  remoteNodeRegisterConfirmResultSchema,
+  type RemoteNodeRegisterPreviewParameters,
+  remoteNodeRegisterPreviewResultSchema,
   type RemoteNodeRemoveConfirmParameters,
   remoteNodeRemoveConfirmResultSchema,
   type RemoteNodeRemovePreviewParameters,
@@ -89,6 +93,65 @@ const parseRemoveConfirmation = (
   return result;
 };
 
+/** The Node a register names: its host, and its launcher when the caller named one. */
+const registerMatches = (
+  found: { readonly host: string; readonly launcherPath: string },
+  parameters: RemoteNodeRegisterPreviewParameters,
+): boolean =>
+  found.host === parameters.host &&
+  (parameters.launcherPath === undefined ||
+    found.launcherPath === parameters.launcherPath);
+
+const parseRegisterPreview = (
+  value: unknown,
+  parameters: RemoteNodeRegisterPreviewParameters,
+) => {
+  const result = remoteNodeRegisterPreviewResultSchema.parse(value);
+  requireMatch(
+    result.commandId === parameters.commandId &&
+      result.name === parameters.name &&
+      registerMatches(result.plan, parameters) &&
+      (parameters.profile === undefined ||
+        result.plan.profile === parameters.profile),
+  );
+  return result;
+};
+
+const parseRegisterConfirmation = (
+  value: unknown,
+  parameters: RemoteNodeRegisterConfirmParameters,
+) => {
+  const result = remoteNodeRegisterConfirmResultSchema.parse(value);
+  requireMatch(
+    result.commandId === parameters.commandId &&
+      result.inputDigest === parameters.inputDigest &&
+      nodeMatches(result.node, parameters) &&
+      result.node.origin === "registered" &&
+      registerMatches(result.node, parameters),
+  );
+  return result;
+};
+
+const makeRemoteNodeRegisterOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Pick<
+  EffectClient<RemoteNodeClient, TError>,
+  "confirmRemoteNodeRegister" | "previewRemoteNodeRegister"
+> => ({
+  confirmRemoteNodeRegister: (parameters, options) =>
+    request(
+      { method: "node.remote.register.confirm", parameters },
+      { parse: (value) => parseRegisterConfirmation(value, parameters) },
+      options,
+    ),
+  previewRemoteNodeRegister: (parameters, options) =>
+    request(
+      { method: "node.remote.register.preview", parameters },
+      { parse: (value) => parseRegisterPreview(value, parameters) },
+      options,
+    ),
+});
+
 const makeRemoteNodeReadOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): Pick<EffectClient<RemoteNodeClient, TError>, "listRemoteNodes"> => ({
@@ -146,5 +209,6 @@ export const makeRemoteNodeOperations = <TError>(
 ): EffectClient<RemoteNodeClient, TError> => ({
   ...makeRemoteNodeReadOperations(request),
   ...makeRemoteNodeInstallOperations(request),
+  ...makeRemoteNodeRegisterOperations(request),
   ...makeRemoteNodeRemoveOperations(request),
 });

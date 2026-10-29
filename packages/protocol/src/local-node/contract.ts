@@ -227,6 +227,10 @@ import type {
   RemoteNodeInstallPreviewResult,
   RemoteNodeListParameters,
   RemoteNodeListResult,
+  RemoteNodeRegisterConfirmParameters,
+  RemoteNodeRegisterConfirmResult,
+  RemoteNodeRegisterPreviewParameters,
+  RemoteNodeRegisterPreviewResult,
   RemoteNodeRemoveConfirmParameters,
   RemoteNodeRemoveConfirmResult,
   RemoteNodeRemovePreviewParameters,
@@ -594,6 +598,14 @@ export type LocalNodeRequestPayload =
       RemoteNodeInstallPreviewParameters
     >
   | LocalNodeRequest<"node.remote.list", RemoteNodeListParameters>
+  | LocalNodeRequest<
+      "node.remote.register.confirm",
+      RemoteNodeRegisterConfirmParameters
+    >
+  | LocalNodeRequest<
+      "node.remote.register.preview",
+      RemoteNodeRegisterPreviewParameters
+    >
   | LocalNodeRequest<
       "node.remote.remove.confirm",
       RemoteNodeRemoveConfirmParameters
@@ -965,6 +977,8 @@ export type LocalNodeSuccessResult =
   | RemoteNodeInstallConfirmResult
   | RemoteNodeInstallPreviewResult
   | RemoteNodeListResult
+  | RemoteNodeRegisterConfirmResult
+  | RemoteNodeRegisterPreviewResult
   | RemoteNodeRemoveConfirmResult
   | RemoteNodeRemovePreviewResult
   | RoutineCreateConfirmResult

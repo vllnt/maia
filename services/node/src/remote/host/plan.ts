@@ -17,6 +17,9 @@ import {
 import { MAIA_VERSION_PATTERN, PROFILE_PATTERN, unitNameFor } from "./quote.js";
 
 export const PLAN_SCHEMA = "maia.remote-install-plan/v1";
+/** Where an install lives and the profile it serves when the caller names neither. */
+export const DEFAULT_INSTALL_ROOT = "~/.maia";
+export const DEFAULT_INSTALL_PROFILE = "default";
 export const DEFAULT_KEEP_RELEASES = 3;
 export const MAX_KEEP_RELEASES = 8;
 export const MIN_KEEP_RELEASES = 2;

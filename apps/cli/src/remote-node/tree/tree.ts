@@ -7,7 +7,7 @@ const bootstrap = () => import("../../team-workspace/index.js");
 
 const nodeStatus = [status, "runNodeStatus"] as const;
 
-/** This Node's status, admin page and first owner, and the remote Nodes it installs over SSH. */
+/** This Node's status, admin page and first owner, and the remote Nodes it installs or registers over SSH. */
 export const NODE_TREE: TreeFragment = {
   groups: [["node", "This Node, and remote Nodes over SSH (--node <name>)."]],
   leaves: [
@@ -51,6 +51,13 @@ export const NODE_TREE: TreeFragment = {
       ["node.remote.install.preview", "node.remote.install.confirm"],
       "Install Maia Node on a remote host over SSH.",
       { kind: "two-phase", remote: false, run: [remote, "runNodeInstall"] },
+    ],
+    [
+      "node register <host> [--launcher <path>] [--name <name>] [--remote-profile <name>] [--command-id <id>] [--dry-run | --confirm-stdin]",
+      1,
+      ["node.remote.register.preview", "node.remote.register.confirm"],
+      "Register a Maia Node already running on a host.",
+      { kind: "two-phase", remote: false, run: [remote, "runNodeRegister"] },
     ],
     [
       "node list [--all]",

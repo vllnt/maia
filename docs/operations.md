@@ -163,6 +163,7 @@ Nodes and runs their installs; the CLI drives it:
 ```sh
 maia node install <ssh-host> --release <linux-x64 stage>/maia-node.release.json --node-runtime <node 24.22.1 linux-x64> \
   [--name <name>] [--root ~/.maia] [--remote-profile default] [--keep 3] [--codex-bin <path>] [--claude-bin <path>] [--yes]
+maia node register <ssh-host> [--launcher <absolute path>] [--name <name>] [--remote-profile <name>] [--dry-run | --confirm-stdin]
 maia node list [--all]
 maia node remove <node> [--purge] [--yes]
 maia --node <name> <command>        # status, session …, mcp, login codex|claude
@@ -172,7 +173,20 @@ maia --node <name> <command>        # status, session …, mcp, login codex|clau
 shows the plan with the pinned executors and any change from the last
 install, asks for confirmation and waits until the Node is ready; the
 confirmation binds the plan digest, so a host or artifact that changed in
-between stops the install before any write. `node list` adds what the CLI
+between stops the install before any write. `node register` records a Node
+that already runs on the host, whoever started it
+([D-176](./decisions.md#d-176)): the local Node opens the same SSH bridge
+`--node` opens and runs the bridge launcher (the program that starts
+`maia-node bridge` there). Without `--launcher`, it reads the remote `HOME`
+once and uses install's layout, `~/.maia/profiles/<profile>/bridge`. It shows
+the launcher and the greeting it read (profile, instance and version), and
+refuses an untrusted host key, a bridge that speaks another protocol, a
+profile other than `--remote-profile`, a name in use (`local` included) and
+a host and launcher another name already holds. The confirmation greets
+again and refuses if another Node instance answers, for example after a
+restart. A registered Node has no install state: `node remove` forgets it
+and leaves it running, `--purge` and `node install` under its name refuse,
+and `login` refuses because Maia pinned no executors there. `node list` adds what the CLI
 observes now: `reachable` (the Node's lifecycle, pressure and tree use, pid and
 bridge latency), `stale` (another
 release answers), `unknown` (no answer in 12 s), `unreachable` with the

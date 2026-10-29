@@ -21,6 +21,8 @@ import {
   remoteNodeInstallConfirmParametersEffectSchema,
   remoteNodeInstallPreviewParametersEffectSchema,
   remoteNodeListParametersEffectSchema,
+  remoteNodeRegisterConfirmParametersEffectSchema,
+  remoteNodeRegisterPreviewParametersEffectSchema,
   remoteNodeRemoveConfirmParametersEffectSchema,
   remoteNodeRemovePreviewParametersEffectSchema,
 } from "./request-effect-schema.js";
@@ -34,6 +36,9 @@ import {
   remoteNodeInstallPreviewResultEffectSchema,
   remoteNodeListResultEffectSchema,
   remoteNodeRecordEffectSchema,
+  remoteNodeRegisterConfirmResultEffectSchema,
+  remoteNodeRegisterPlanEffectSchema,
+  remoteNodeRegisterPreviewResultEffectSchema,
   remoteNodeRemoveConfirmResultEffectSchema,
   remoteNodeRemovePreviewResultEffectSchema,
 } from "./result-effect-schema.js";
@@ -86,6 +91,36 @@ export const remoteNodeInstallConfirmResultSchema = make(
 export type RemoteNodeInstallConfirmResult = InferRuntimeSchema<
   typeof remoteNodeInstallConfirmResultSchema
 >;
+export const remoteNodeRegisterPlanSchema = make(
+  remoteNodeRegisterPlanEffectSchema,
+);
+export type RemoteNodeRegisterPlan = InferRuntimeSchema<
+  typeof remoteNodeRegisterPlanSchema
+>;
+export const remoteNodeRegisterPreviewParametersSchema = make(
+  remoteNodeRegisterPreviewParametersEffectSchema,
+);
+export type RemoteNodeRegisterPreviewParameters = InferRuntimeSchema<
+  typeof remoteNodeRegisterPreviewParametersSchema
+>;
+export const remoteNodeRegisterPreviewResultSchema = make(
+  remoteNodeRegisterPreviewResultEffectSchema,
+);
+export type RemoteNodeRegisterPreviewResult = InferRuntimeSchema<
+  typeof remoteNodeRegisterPreviewResultSchema
+>;
+export const remoteNodeRegisterConfirmParametersSchema = make(
+  remoteNodeRegisterConfirmParametersEffectSchema,
+);
+export type RemoteNodeRegisterConfirmParameters = InferRuntimeSchema<
+  typeof remoteNodeRegisterConfirmParametersSchema
+>;
+export const remoteNodeRegisterConfirmResultSchema = make(
+  remoteNodeRegisterConfirmResultEffectSchema,
+);
+export type RemoteNodeRegisterConfirmResult = InferRuntimeSchema<
+  typeof remoteNodeRegisterConfirmResultSchema
+>;
 export const remoteNodeListParametersSchema = make(
   remoteNodeListParametersEffectSchema,
 );
@@ -131,6 +166,20 @@ export const bridgeServerFrameSchema = make(bridgeServerFrameEffectSchema);
 export type BridgeServerFrame = InferRuntimeSchema<
   typeof bridgeServerFrameSchema
 >;
+
+/**
+ * Why the registry refuses a register beyond install's own refusals (a
+ * taken name is `storage_conflict`, ssh or a bridge that never greets is
+ * `transport_failed`): the Node greets as another profile than the one
+ * asked, another name already holds the same Node, or another Node greets
+ * at confirmation than at preview.
+ */
+export const REMOTE_NODE_ERROR_CODES = [
+  "node_already_registered",
+  "node_changed",
+  "profile_mismatch",
+] as const;
+export type RemoteNodeErrorCode = (typeof REMOTE_NODE_ERROR_CODES)[number];
 
 // Keep public declarations independent of the private Effect schema modules.
 export const BRIDGE_PROTOCOL: "maia.node.stdio/v1" = bridgeProtocol;

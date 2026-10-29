@@ -5,6 +5,10 @@ import type {
   RemoteNodeInstallPreviewResult,
   RemoteNodeListParameters,
   RemoteNodeListResult,
+  RemoteNodeRegisterConfirmParameters,
+  RemoteNodeRegisterConfirmResult,
+  RemoteNodeRegisterPreviewParameters,
+  RemoteNodeRegisterPreviewResult,
   RemoteNodeRemoveConfirmParameters,
   RemoteNodeRemoveConfirmResult,
   RemoteNodeRemovePreviewParameters,
@@ -19,12 +23,16 @@ import type {
 
 import { makeRemoteNodeOperations } from "./effect.js";
 
-/** The local Node's registry of remote Nodes it installed over SSH. */
+/** The local Node's registry of remote Nodes: installed over SSH, or registered running. */
 export type RemoteNodeClient = {
   readonly confirmRemoteNodeInstall: (
     parameters: RemoteNodeInstallConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<RemoteNodeInstallConfirmResult>;
+  readonly confirmRemoteNodeRegister: (
+    parameters: RemoteNodeRegisterConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<RemoteNodeRegisterConfirmResult>;
   readonly confirmRemoteNodeRemove: (
     parameters: RemoteNodeRemoveConfirmParameters,
     options: LocalNodeRequestOptions,
@@ -37,6 +45,10 @@ export type RemoteNodeClient = {
     parameters: RemoteNodeInstallPreviewParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<RemoteNodeInstallPreviewResult>;
+  readonly previewRemoteNodeRegister: (
+    parameters: RemoteNodeRegisterPreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<RemoteNodeRegisterPreviewResult>;
   readonly previewRemoteNodeRemove: (
     parameters: RemoteNodeRemovePreviewParameters,
     options: LocalNodeRequestOptions,
@@ -63,6 +75,13 @@ export {
   remoteNodeListParametersSchema,
   type RemoteNodeListResult,
   type RemoteNodeRecord,
+  type RemoteNodeRegisterConfirmParameters,
+  remoteNodeRegisterConfirmParametersSchema,
+  type RemoteNodeRegisterConfirmResult,
+  type RemoteNodeRegisterPlan,
+  type RemoteNodeRegisterPreviewParameters,
+  remoteNodeRegisterPreviewParametersSchema,
+  type RemoteNodeRegisterPreviewResult,
   type RemoteNodeRemoveConfirmParameters,
   remoteNodeRemoveConfirmParametersSchema,
   type RemoteNodeRemoveConfirmResult,

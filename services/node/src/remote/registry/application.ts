@@ -14,6 +14,10 @@ import {
   type InstallInput,
   installInputDigest,
   type InstallPreviewRequest,
+  type RegisterConfirmRequest,
+  registerInputDigest,
+  registerPlanDigest,
+  type RegisterPreviewRequest,
   type RemoteNodeRequest,
   type RemoteNodeResult,
   type RemoveConfirmRequest,
@@ -181,6 +185,52 @@ const confirmInstall = Effect.fn("RemoteNode.confirmInstall")(function* (
   return yield* afterJob(context, request, confirmed);
 });
 
+/** Greets the running Node and issues the confirmation of what a register records. */
+const previewRegister = Effect.fn("RemoteNode.previewRegister")(function* (
+  context: Context,
+  request: RegisterPreviewRequest,
+) {
+  const { actorId, jobs, store } = context;
+  const { method, parameters } = request;
+  const { commandId, name } = parameters;
+  yield* store.admitRegister(parameters);
+  const plan = yield* jobs.greet(parameters);
+  const planDigest = registerPlanDigest(plan);
+  const issued = yield* store.issueRegisterPreview({
+    actorId,
+    commandId,
+    inputDigestFor: (expectedRevision) =>
+      registerInputDigest({
+        actorId,
+        expectedRevision,
+        parameters,
+        planDigest,
+      }),
+    name,
+    plan,
+  });
+  return { ...issued, commandId, method, name, plan, planDigest };
+});
+
+/** Reconciles a retry without ssh; otherwise greets the previewed launcher again and records the Node. */
+const confirmRegister = Effect.fn("RemoteNode.confirmRegister")(function* (
+  context: Context,
+  request: RegisterConfirmRequest,
+) {
+  const { actorId, jobs, store } = context;
+  const { method } = request;
+  const admitted = yield* store.admitRegisterConfirm({ actorId, request });
+  if ("replay" in admitted) return { ...admitted.replay, method };
+  const { host, launcherPath } = admitted.plan;
+  const observed = yield* jobs.greet({ host, launcherPath });
+  const confirmed = yield* store.confirmRegister({
+    actorId,
+    observed,
+    request,
+  });
+  return { ...confirmed, method };
+});
+
 const previewRemove = Effect.fn("RemoteNode.previewRemove")(function* (
   context: Context,
   request: RemovePreviewRequest,
@@ -189,14 +239,16 @@ const previewRemove = Effect.fn("RemoteNode.previewRemove")(function* (
     actorId: context.actorId,
     request,
   });
+  const { host, origin, profile, root, unitName } = node;
   return {
     ...request.parameters,
     ...issued,
-    host: node.host,
+    host,
     method: request.method,
-    profile: node.profile,
-    root: node.root,
-    unitName: node.unitName,
+    ...(origin === undefined ? {} : { origin }),
+    profile,
+    ...(root === undefined ? {} : { root }),
+    ...(unitName === undefined ? {} : { unitName }),
   };
 });
 
@@ -209,7 +261,7 @@ const confirmRemove = Effect.fn("RemoteNode.confirmRemove")(function* (
     Effect.tap(
       context.store.confirmRemove({ actorId: context.actorId, request }),
       (result) =>
-        result.delivery === "new"
+        result.delivery === "new" && result.node.state === "removing"
           ? context.jobs.startRemove({
               commandId: parameters.commandId,
               node: result.node,
@@ -234,6 +286,10 @@ const execute = (
       return context.store
         .list(request.parameters.includeRemoved ?? false)
         .pipe(Effect.map((nodes) => ({ method: request.method, nodes })));
+    case "node.remote.register.confirm":
+      return confirmRegister(context, request);
+    case "node.remote.register.preview":
+      return previewRegister(context, request);
     case "node.remote.remove.confirm":
       return confirmRemove(context, request);
     case "node.remote.remove.preview":

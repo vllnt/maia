@@ -17,6 +17,11 @@ import {
   remoteNodeInstallPreviewParametersSchema,
   remoteNodeInstallPreviewResultSchema,
   remoteNodeListResultSchema,
+  remoteNodeRecordSchema,
+  remoteNodeRegisterConfirmParametersSchema,
+  remoteNodeRegisterConfirmResultSchema,
+  remoteNodeRegisterPreviewParametersSchema,
+  remoteNodeRegisterPreviewResultSchema,
   remoteNodeRemoveConfirmResultSchema,
   remoteNodeRemovePreviewParametersSchema,
   remoteNodeRemovePreviewResultSchema,
@@ -89,7 +94,7 @@ const receipt = (method: string) => ({
 });
 
 describe("remote Node operations", () => {
-  it("registers five operations, the previews and confirmations human-only", () => {
+  it("registers seven operations, the previews and confirmations human-only", () => {
     expect(
       Object.entries(LOCAL_NODE_METHOD_EXPOSURE).filter(([method]) =>
         method.startsWith("node.remote."),
@@ -98,6 +103,8 @@ describe("remote Node operations", () => {
       ["node.remote.install.confirm", "human-only"],
       ["node.remote.install.preview", "human-only"],
       ["node.remote.list", "unsupported"],
+      ["node.remote.register.confirm", "human-only"],
+      ["node.remote.register.preview", "human-only"],
       ["node.remote.remove.confirm", "human-only"],
       ["node.remote.remove.preview", "human-only"],
     ]);
@@ -105,6 +112,12 @@ describe("remote Node operations", () => {
       receiptListParametersSchema.safeParse({
         limit: 1,
         method: "node.remote.install.confirm",
+      }).success,
+    ).toBe(true);
+    expect(
+      receiptListParametersSchema.safeParse({
+        limit: 1,
+        method: "node.remote.register.confirm",
       }).success,
     ).toBe(true);
   });
@@ -304,6 +317,127 @@ describe("remote Node operations", () => {
         parameters: {},
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("registering a running Node", () => {
+  const register = {
+    commandId: "command_03",
+    host: "lab-1",
+    launcherPath: "/home/me/lab/1/bridge",
+    name: "lab-1",
+  };
+  const plan = {
+    host: "lab-1",
+    instanceId: "instance_0123456789abcdef",
+    launcherPath: register.launcherPath,
+    maiaVersion: "0.0.0",
+    profile: "dev-lab-1",
+  };
+  const registered = {
+    createdAt: at,
+    executors: [],
+    host: "lab-1",
+    launcherPath: register.launcherPath,
+    maiaVersion: "0.0.0",
+    name: "lab-1",
+    origin: "registered",
+    profile: "dev-lab-1",
+    revision: "1",
+    schemaVersion: "maia.remote-node/v1",
+    state: "ready",
+    updatedAt: at,
+  } as const;
+
+  it("takes an optional plain launcher path and refuses an escaping or relative one", () => {
+    const { launcherPath: _launcherPath, ...layout } = register;
+    expect(
+      [register, layout, { ...register, profile: "dev-lab-1" }].map(
+        (good) =>
+          remoteNodeRegisterPreviewParametersSchema.safeParse(good).success,
+      ),
+    ).toEqual([true, true, true]);
+    expect(
+      [
+        { ...register, launcherPath: "relative/bridge" },
+        { ...register, launcherPath: "/home/me/../bridge" },
+        { ...register, launcherPath: "/home/me/my bridge" },
+        { ...register, launcherPath: "/home/me/$(id)" },
+        { ...register, launcherPath: "~/.maia/profiles/default/bridge" },
+        { ...register, host: "-oProxyCommand=sh" },
+        { ...register, profile: "-x" },
+        { ...register, root: "~/.maia" },
+      ].filter(
+        (bad) =>
+          remoteNodeRegisterPreviewParametersSchema.safeParse(bad).success,
+      ),
+    ).toEqual([]);
+    const confirm = { ...register, inputDigest: digest, planDigest: digest };
+    expect(
+      [confirm, { ...confirm, proof: "p".repeat(43) }].map(
+        (value) =>
+          remoteNodeRegisterConfirmParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([false, true]);
+  });
+
+  it("previews what it records and ties the receipt to the Node", () => {
+    const preview = {
+      actorId: "actor_local_user",
+      commandId: "command_03",
+      expiresAt: later,
+      inputDigest: digest,
+      issuedAt: at,
+      method: "node.remote.register.preview",
+      name: "lab-1",
+      plan,
+      planDigest: digest,
+      proof: "p".repeat(43),
+    };
+    expect(
+      [
+        preview,
+        { ...preview, expiresAt: at },
+        { ...preview, plan: { ...plan, root: "/home/me/.maia" } },
+      ].map(
+        (value) =>
+          remoteNodeRegisterPreviewResultSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, false, false]);
+    expect(localNodeSuccessResultSchema.safeParse(preview).success).toBe(true);
+    const confirmed = {
+      actorId: "actor_local_user",
+      commandId: "command_01",
+      delivery: "new",
+      inputDigest: digest,
+      method: "node.remote.register.confirm",
+      node: { ...registered, name: "vps" },
+      receipt: receipt("node.remote.register.confirm"),
+    };
+    expect(
+      [
+        confirmed,
+        { ...confirmed, receipt: receipt("node.remote.install.confirm") },
+      ].map(
+        (value) =>
+          remoteNodeRegisterConfirmResultSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, false]);
+  });
+
+  it("records a registered Node without a root or unit, and an installed one with both", () => {
+    expect(
+      [
+        registered,
+        record,
+        { ...record, origin: "installed" },
+        { ...registered, root: "/home/me/.maia" },
+        { ...registered, unitName: "maia-node-default.service" },
+        { ...record, origin: "registered" },
+        { ...record, root: undefined },
+        { ...registered, origin: undefined },
+      ].map((value) => remoteNodeRecordSchema.safeParse(value).success),
+    ).toEqual([true, true, false, false, false, false, false, false]);
   });
 });
 

@@ -848,9 +848,11 @@ const makeDefaultCliDependencies = (
       ...binding,
       names: [
         "confirmRemoteNodeInstall",
+        "confirmRemoteNodeRegister",
         "confirmRemoteNodeRemove",
         "listRemoteNodes",
         "previewRemoteNodeInstall",
+        "previewRemoteNodeRegister",
         "previewRemoteNodeRemove",
       ],
     },

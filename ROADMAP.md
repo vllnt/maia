@@ -981,7 +981,8 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   compatibility, an SSH stdio bridge carries requests and S12 streams, and the
   CLI, MCP and Desktop address several Nodes; the caller chooses the Node for
   each Session, reading capacity from S15 (placement policy lives in Skills).
-  Status: Source candidate: `maia node add | list | remove`, CLI and MCP
+  Status: Source candidate: `maia node install | register | list | remove`
+  (register: a running Node, [D-176](./docs/decisions.md#d-176)), CLI and MCP
   `--node` over the SDK's SSH bridge, pinned executors; run on the VPS
   ([D-080](./docs/decisions.md#d-080)); Desktop addresses registered Nodes over
   the same bridge with a Node label, filter and per-Node New Session, polling

@@ -161,7 +161,11 @@ const settle = (state: State, frame: BridgeServerFrame) => {
 const onLine = (state: State) => (line: FrameLine) => {
   const frame = line._tag === "Line" ? decodeServerFrame(line.text) : undefined;
   if (frame === undefined) {
-    return Effect.fail(protocolInvalid("The bridge sent an invalid frame."));
+    // Before the greeting, this is why the bridge never greeted.
+    const invalid = protocolInvalid("The bridge sent an invalid frame.");
+    return Deferred.fail(state.hello, invalid).pipe(
+      Effect.andThen(Effect.fail(invalid)),
+    );
   }
   return Deferred.isDone(state.hello).pipe(
     Effect.flatMap((greeted) =>

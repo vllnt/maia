@@ -8,8 +8,10 @@ import {
   remoteNodeInstallPlanSchema,
   type RemoteNodeRecord,
   remoteNodeRecordSchema,
+  type RemoteNodeRegisterPlan,
+  remoteNodeRegisterPlanSchema,
 } from "@maiaos/protocol";
-import { Effect, Schema, type Semaphore } from "effect";
+import { DateTime, Effect, Schema, type Semaphore } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
 import {
@@ -30,6 +32,10 @@ import {
   hashOf,
   type InstallConfirmRequest,
   installInputDigest,
+  type RegisterConfirmRequest,
+  type RegisterInput,
+  registerInputDigest,
+  registerPlanDigest,
   type RemoveConfirmRequest,
   removeInputDigest,
   type RemovePreviewRequest,
@@ -42,8 +48,11 @@ const MAXIMUM_NODES = 64;
 const BUSY_STATES = new Set(["installing", "removing"]);
 
 type ConfirmMethod =
-  "node.remote.install.confirm" | "node.remote.remove.confirm";
-type ConfirmRequest = InstallConfirmRequest | RemoveConfirmRequest;
+  | "node.remote.install.confirm"
+  | "node.remote.register.confirm"
+  | "node.remote.remove.confirm";
+type ConfirmRequest =
+  InstallConfirmRequest | RegisterConfirmRequest | RemoveConfirmRequest;
 
 const conflict = (message: string) =>
   makeNodeRuntimeError("storage_conflict", message);
@@ -127,20 +136,20 @@ const writeRecord = (
   jobCommandId: string,
 ): void => {
   const value = remoteNodeRecordSchema.parse(record);
-  database
-    .prepare(UPSERT)
-    .run(
-      value.name,
-      value.host,
-      value.root,
-      value.profile,
-      value.state,
-      BigInt(value.revision),
-      jobCommandId,
-      JSON.stringify(value),
-      value.createdAt,
-      value.updatedAt,
-    );
+  database.prepare(UPSERT).run(
+    value.name,
+    value.host,
+    // NOT NULL `root` holds a registered Node's launcher: it has no root,
+    // and its launcher keys its live target as a root keys an installed one.
+    value.root ?? value.launcherPath,
+    value.profile,
+    value.state,
+    BigInt(value.revision),
+    jobCommandId,
+    JSON.stringify(value),
+    value.createdAt,
+    value.updatedAt,
+  );
 };
 
 const requireIdle = (current: RemoteNodeRecord | undefined): void => {
@@ -162,14 +171,90 @@ const requireSameTarget = (
       current.profile !== target.profile)
   )
     throw conflict(
-      `${current.name} already names ${current.host}:${current.root} (profile ${current.profile}); remove it first or choose another --name.`,
+      `${current.name} already names ${current.host}:${current.root ?? current.launcherPath} (profile ${current.profile}); remove it first or choose another --name.`,
     );
+};
+
+type Launcher = {
+  readonly host: string;
+  readonly launcherPath: string;
+  readonly name: string;
+};
+
+/** The live record that reaches this host's launcher under another name. */
+const launcherOwner = (
+  database: DatabaseSync,
+  input: Launcher,
+): string | undefined => {
+  const row = database
+    .prepare(
+      `SELECT name FROM remote_nodes WHERE host = ? AND state != 'removed'
+       AND json_extract(record_json, '$.launcherPath') = ? AND name != ?`,
+    )
+    .get(input.host, input.launcherPath, input.name);
+  return row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String }))(row)
+        .name;
+};
+
+const requireRoom = (
+  database: DatabaseSync,
+  current: RemoteNodeRecord | undefined,
+): void => {
+  if (
+    current === undefined &&
+    listRecords(database, true).length >= MAXIMUM_NODES
+  )
+    throw conflict(`The registry holds ${String(MAXIMUM_NODES)} Nodes.`);
+};
+
+const alreadyRegistered = (input: Launcher, owner: string) =>
+  makeNodeRuntimeError(
+    "node_already_registered",
+    `${owner} already reaches the Node behind ${input.host}:${input.launcherPath}; use --node ${owner}, or remove it first.`,
+  );
+
+/**
+ * Refuses a name in use, a full registry, or a Node that a live record of
+ * either origin already reaches under another name: the same host and
+ * launcher, which an install's plan names too. A preview without a launcher
+ * checks it once the greeting resolves one, in the same transaction as its
+ * write.
+ */
+const requireRegistrable = (
+  database: DatabaseSync,
+  input: Omit<Launcher, "launcherPath"> & { readonly launcherPath?: string },
+): RemoteNodeRecord | undefined => {
+  const current = readRecord(database, input.name);
+  if (current !== undefined && current.state !== "removed")
+    throw conflict(
+      `${input.name} already names ${current.host} (${current.state}); remove it first or choose another --name.`,
+    );
+  const { launcherPath } = input;
+  if (launcherPath !== undefined) {
+    const owner = launcherOwner(database, { ...input, launcherPath });
+    if (owner !== undefined)
+      throw alreadyRegistered({ ...input, launcherPath }, owner);
+  }
+  requireRoom(database, current);
+  return current;
+};
+
+/** The target an install plan resolved for this host and name. */
+const planTarget = (
+  host: string,
+  name: string,
+  plan: RemoteNodeInstallPlan,
+): Target & Launcher => {
+  const { launcherPath, profile, root } = plan;
+  return { host, launcherPath, name, profile, root };
 };
 
 /** Whether a new install may target this name now; the registry's own rules. */
 const requireInstallable = (
   database: DatabaseSync,
-  input: Target & { readonly name: string },
+  input: Target & Launcher,
 ): RemoteNodeRecord | undefined => {
   const current = readRecord(database, input.name);
   requireIdle(current);
@@ -179,11 +264,9 @@ const requireInstallable = (
     throw conflict(
       `${input.host}:${input.root} (profile ${input.profile}) is registered as ${owner}.`,
     );
-  if (
-    current === undefined &&
-    listRecords(database, true).length >= MAXIMUM_NODES
-  )
-    throw conflict(`The registry holds ${String(MAXIMUM_NODES)} Nodes.`);
+  const registered = launcherOwner(database, input);
+  if (registered !== undefined) throw alreadyRegistered(input, registered);
+  requireRoom(database, current);
   return current;
 };
 
@@ -203,7 +286,7 @@ type PreviewInsert = {
   readonly method: ConfirmMethod;
   readonly name: string;
   readonly now: string;
-  readonly plan?: RemoteNodeInstallPlan;
+  readonly plan?: RemoteNodeInstallPlan | RemoteNodeRegisterPlan;
 };
 
 const requirePreviewRoom = (database: DatabaseSync, input: PreviewInsert) => {
@@ -414,13 +497,8 @@ const confirmInstall = (database: DatabaseSync, check: InstallCheck) => {
   if (replay !== undefined) return confirmedResult(database, check, replay);
   const preview = requirePreview(database, check);
   const plan = confirmedPlan(check, preview);
-  const { host, name, profile } = check.request.parameters;
-  const current = requireInstallable(database, {
-    host,
-    name,
-    profile,
-    root: plan.root,
-  });
+  const { host, name } = check.request.parameters;
+  const current = requireInstallable(database, planTarget(host, name, plan));
   const { expectedRevision } = preview;
   if (revisionOf(current) !== expectedRevision)
     throw conflict(`${name} changed since its preview; preview it again.`);
@@ -477,11 +555,136 @@ const confirmRemove = (
     {
       ...current,
       revision: (expectedRevision + 1n).toString(),
-      state: "removing",
+      // The registry forgets a registered Node; nothing runs on its host.
+      state: current.origin === "registered" ? "removed" : "removing",
       updatedAt: check.now,
     },
   );
   return confirmedResult(database, check, persisted);
+};
+
+type RegisterConfirmCheck = ProofCheck & {
+  readonly request: RegisterConfirmRequest;
+};
+
+const registeredRecord = (
+  plan: RemoteNodeRegisterPlan,
+  input: { readonly name: string; readonly now: string; revision: bigint },
+): RemoteNodeRecord => ({
+  createdAt: input.now,
+  executors: [],
+  host: plan.host,
+  launcherPath: plan.launcherPath,
+  maiaVersion: plan.maiaVersion,
+  name: input.name,
+  origin: "registered",
+  profile: plan.profile,
+  revision: input.revision.toString(),
+  schemaVersion: REMOTE_NODE_SCHEMA_VERSION,
+  state: "ready",
+  updatedAt: input.now,
+});
+
+/** The plan a register preview stored, when the confirmation's digest still covers it. */
+const previewedPlan = (database: DatabaseSync, check: RegisterConfirmCheck) => {
+  const { expectedRevision, planJson } = requirePreview(database, check);
+  const { inputDigest, planDigest, ...parameters } = check.request.parameters;
+  const digest = registerInputDigest({
+    actorId: check.actorId,
+    expectedRevision,
+    parameters,
+    planDigest,
+  });
+  if (digest !== inputDigest) throw staleConfirmation();
+  const plan = remoteNodeRegisterPlanSchema.parse(decodeJson(planJson));
+  return { expectedRevision, plan };
+};
+
+/**
+ * The plan digest covers the Node's instance, so a Node that restarted, or
+ * another Node behind the launcher, refuses.
+ */
+const requireSameNode = (
+  observed: RemoteNodeRegisterPlan,
+  plan: RemoteNodeRegisterPlan,
+  planDigest: string,
+): void => {
+  if (registerPlanDigest(observed) !== planDigest)
+    throw makeNodeRuntimeError(
+      "node_changed",
+      `The Node behind ${plan.host}:${plan.launcherPath} changed since the preview (it restarted, or another Node answers there); preview it again.`,
+    );
+};
+
+/** Records a running Node as `ready`, or a retry's prior result. */
+const confirmRegister = (
+  database: DatabaseSync,
+  check: RegisterConfirmCheck & {
+    /** What the Node greets with now, read again for the confirmation. */
+    readonly observed: RemoteNodeRegisterPlan;
+  },
+) => {
+  const { actorId, now, observed, request } = check;
+  const replay = findPersistedCommand(
+    database,
+    confirmCommandIdentity(actorId, request),
+  );
+  if (replay !== undefined) return confirmedResult(database, check, replay);
+  const { expectedRevision, plan } = previewedPlan(database, check);
+  const { name, planDigest } = request.parameters;
+  requireSameNode(observed, plan, planDigest);
+  const current = requireRegistrable(database, { ...plan, name });
+  if (revisionOf(current) !== expectedRevision)
+    throw conflict(`${name} changed since its preview; preview it again.`);
+  const revision = expectedRevision + 1n;
+  const record = registeredRecord(plan, { name, now, revision });
+  const persisted = commitConfirmed(
+    database,
+    { ...check, expectedRevision },
+    record,
+  );
+  return confirmedResult(database, check, persisted);
+};
+
+type RegisterPreviewInput = {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly inputDigestFor: (expectedRevision: bigint) => string;
+  readonly name: string;
+  readonly plan: RemoteNodeRegisterPlan;
+};
+
+const issueRegisterPreview = (
+  database: DatabaseSync,
+  input: RegisterPreviewInput & { readonly now: string },
+): Issued => {
+  const { inputDigestFor, name, plan } = input;
+  const expectedRevision = revisionOf(
+    requireRegistrable(database, { ...plan, name }),
+  );
+  return insertPreview(database, {
+    ...input,
+    expectedRevision,
+    inputDigest: inputDigestFor(expectedRevision),
+    method: "node.remote.register.confirm",
+  });
+};
+
+/**
+ * Before any ssh at confirmation: the prior result, so a retry reconciles
+ * without reaching the host, or the plan whose launcher it greets again.
+ */
+const admitRegisterConfirm = (
+  database: DatabaseSync,
+  check: RegisterConfirmCheck,
+): RegisterAdmission => {
+  const replay = findPersistedCommand(
+    database,
+    confirmCommandIdentity(check.actorId, check.request),
+  );
+  return replay === undefined
+    ? { plan: previewedPlan(database, check).plan }
+    : { replay: confirmedResult(database, check, replay) };
 };
 
 /** How a job ends: the record's next state and what changed with it. */
@@ -591,6 +794,11 @@ const interruptJobs = (database: DatabaseSync, now: string): void => {
 
 type ConfirmResult = ReturnType<typeof confirmedResult>;
 
+/** What a register confirmation does before ssh: replay, or greet this plan. */
+type RegisterAdmission =
+  | { readonly plan: RemoteNodeRegisterPlan }
+  | { readonly replay: ConfirmResult };
+
 type InstallPreviewInput = {
   readonly actorId: string;
   readonly commandId: string;
@@ -602,9 +810,22 @@ type InstallPreviewInput = {
 
 /** The remote Node registry over the Node database, serialized with every write. */
 export type RemoteNodeStore = {
+  /** Before any ssh: refuses a name or launcher a register cannot take. */
+  readonly admitRegister: (
+    parameters: RegisterInput,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly admitRegisterConfirm: (input: {
+    readonly actorId: string;
+    readonly request: RegisterConfirmRequest;
+  }) => Effect.Effect<RegisterAdmission, NodeRuntimeError>;
   readonly confirmInstall: (input: {
     readonly actorId: string;
     readonly request: InstallConfirmRequest;
+  }) => Effect.Effect<ConfirmResult, NodeRuntimeError>;
+  readonly confirmRegister: (input: {
+    readonly actorId: string;
+    readonly observed: RemoteNodeRegisterPlan;
+    readonly request: RegisterConfirmRequest;
   }) => Effect.Effect<ConfirmResult, NodeRuntimeError>;
   readonly confirmRemove: (input: {
     readonly actorId: string;
@@ -614,6 +835,9 @@ export type RemoteNodeStore = {
   readonly interruptJobs: Effect.Effect<void, NodeRuntimeError>;
   readonly issueInstallPreview: (
     input: InstallPreviewInput,
+  ) => Effect.Effect<Issued, NodeRuntimeError>;
+  readonly issueRegisterPreview: (
+    input: RegisterPreviewInput,
   ) => Effect.Effect<Issued, NodeRuntimeError>;
   readonly issueRemovePreview: (input: {
     readonly actorId: string;
@@ -636,12 +860,7 @@ const issueInstallPreview = (
 ): Issued => {
   const { host, inputDigestFor, name, plan } = input;
   const expectedRevision = revisionOf(
-    requireInstallable(database, {
-      host,
-      name,
-      profile: plan.profile,
-      root: plan.root,
-    }),
+    requireInstallable(database, planTarget(host, name, plan)),
   );
   return insertPreview(database, {
     ...input,
@@ -661,6 +880,10 @@ const issueRemovePreview = (
 ) => {
   const { parameters } = input.request;
   const node = requireRemovable(database, parameters);
+  if (node.origin === "registered" && parameters.purge)
+    throw conflict(
+      `${node.name} is registered, not installed: Maia holds no install state there to purge. Remove it without --purge.`,
+    );
   const issued = insertPreview(database, {
     actorId: input.actorId,
     commandId: parameters.commandId,
@@ -673,14 +896,48 @@ const issueRemovePreview = (
   return { issued, node };
 };
 
+type StoreWrite = <TValue>(
+  operation: (now: string) => TValue,
+) => Effect.Effect<TValue, NodeRuntimeError>;
+
+/** Reads at the store clock's now, without the write lock. */
+const readNow = <TValue>(operation: (now: string) => TValue) =>
+  Effect.flatMap(DateTime.now, (now) =>
+    wrapStoreRead(() => operation(DateTime.formatIso(now))),
+  );
+
+/** The store's operations for a running Node it registers. */
+const registerOperations = (
+  database: DatabaseSync,
+  write: StoreWrite,
+): Pick<
+  RemoteNodeStore,
+  | "admitRegister"
+  | "admitRegisterConfirm"
+  | "confirmRegister"
+  | "issueRegisterPreview"
+> => ({
+  admitRegister: (parameters) =>
+    wrapStoreRead(() => {
+      requireRegistrable(database, parameters);
+    }),
+  admitRegisterConfirm: (admit) =>
+    readNow((now) => admitRegisterConfirm(database, { ...admit, now })),
+  confirmRegister: (confirm) =>
+    write((now) => confirmRegister(database, { ...confirm, now })),
+  issueRegisterPreview: (preview) =>
+    write((now) => issueRegisterPreview(database, { ...preview, now })),
+});
+
 export const makeRemoteNodeStore = (input: {
   readonly database: DatabaseSync;
   readonly semaphore: Semaphore.Semaphore;
 }): RemoteNodeStore => {
   const { database, semaphore } = input;
-  const write = <TValue>(operation: (now: string) => TValue) =>
+  const write: StoreWrite = (operation) =>
     wrapStoreWrite(semaphore, Effect.void, operation);
   return {
+    ...registerOperations(database, write),
     confirmInstall: (confirm) =>
       write((now) => confirmInstall(database, { ...confirm, now })),
     confirmRemove: (confirm) =>

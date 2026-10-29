@@ -143,6 +143,8 @@ const inventoryRows = [
   [1, "node.remote.install.preview", "previewRemoteNodeInstall"],
   [1, "node.remote.install.confirm", "confirmRemoteNodeInstall"],
   [1, "node.remote.list", "listRemoteNodes"],
+  [1, "node.remote.register.preview", "previewRemoteNodeRegister"],
+  [1, "node.remote.register.confirm", "confirmRemoteNodeRegister"],
   [1, "node.remote.remove.preview", "previewRemoteNodeRemove"],
   [1, "node.remote.remove.confirm", "confirmRemoteNodeRemove"],
   [2, "node.shutdown", "shutdown"],

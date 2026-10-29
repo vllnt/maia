@@ -8,6 +8,8 @@ import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { serveBridge } from "./bridge/index.js";
 import { sshRemoteCommand } from "./command/index.js";
 import {
+  DEFAULT_INSTALL_PROFILE as DEFAULT_PROFILE,
+  DEFAULT_INSTALL_ROOT as DEFAULT_ROOT,
   DEFAULT_KEEP_RELEASES,
   MAX_KEEP_RELEASES,
   MIN_KEEP_RELEASES,
@@ -29,8 +31,6 @@ import {
 const EXIT_SOFTWARE = 70;
 const MAX_ARGUMENTS = 16;
 const MAX_ARGUMENT_LENGTH = 1024;
-const DEFAULT_ROOT = "~/.maia";
-const DEFAULT_PROFILE = "default";
 
 export type RemoteCommandLine =
   | (RemoteTarget & {

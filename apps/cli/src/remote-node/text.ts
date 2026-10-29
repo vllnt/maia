@@ -3,6 +3,7 @@ import type {
   RemoteNodeInstallPlan,
   RemoteNodeInstallPreviewResult,
   RemoteNodeRecord,
+  RemoteNodeRegisterPreviewResult,
 } from "@maiaos/sdk";
 
 import { cell, formatRows } from "../command-line/index.js";
@@ -77,6 +78,17 @@ export const planText = (preview: RemoteNodeInstallPreviewResult): string => {
   ]);
 };
 
+/** What a register records: the Node as it greeted, nothing installed. */
+export const registerPlanText = ({
+  name,
+  plan,
+}: RemoteNodeRegisterPreviewResult): string =>
+  textLines([
+    `Register ${name}: maia-node ${plan.maiaVersion} running on ${plan.host}, profile ${plan.profile}`,
+    `  bridge   ${plan.launcherPath}`,
+    `  instance ${plan.instanceId}`,
+  ]);
+
 const stateLines = (node: RemoteNodeRecord): readonly string[] => [
   `${node.name} is ${node.state}.`,
   ...(node.error === undefined
@@ -94,8 +106,12 @@ export const installedText = (node: RemoteNodeRecord): string =>
       : stateLines(node),
   );
 
-export const removedText = (node: RemoteNodeRecord): string =>
-  textLines(
+export const removedText = (node: RemoteNodeRecord): string => {
+  if (node.state === "removed" && node.origin === "registered")
+    return textLines([
+      `${node.name} is forgotten; the Node on ${node.host} keeps running.`,
+    ]);
+  return textLines(
     node.state === "removed"
       ? [
           `${node.name} is removed from ${node.host}.`,
@@ -105,6 +121,7 @@ export const removedText = (node: RemoteNodeRecord): string =>
         ]
       : stateLines(node),
   );
+};
 
 const reachabilityText = (reachability: Reachability): string =>
   reachability.state === "reachable"

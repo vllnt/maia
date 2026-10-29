@@ -87,7 +87,9 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // routing hook at leaf dispatch, the Node-labeled Project, routine and
 // Session lists, routine and Session creation on a Project's Node and
 // client-core's routing add 9,998 packed bytes over 469,379; this review
-// approves 10,000 more.
+// approves 10,000 more. Reviewed for node register (D-176, D-181): the
+// command, its SDK methods and protocol schemas add 2,094 packed bytes over
+// 469,379; this review approves 2,100 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -109,7 +111,8 @@ const APPROVED_PACKED_BYTES =
   1500 +
   4900 +
   4500 +
-  10_000;
+  10_000 +
+  2100;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -171,11 +174,11 @@ const DASHBOARD_ENTRY_DELTA = 20;
 // D-175 (TM11): the address-space scope (address-space and its index), each a
 // module and its declaration.
 const ADDRESS_SPACE_ENTRY_DELTA = 4;
-// Re-measured for one address space across Nodes (D-175, TM11), as D-154
-// and D-181 ask of the next slice: merged with main at 1bc43284, the package
-// packs to 480,981 bytes and unpacks to 1,507,494 (489 entries).
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 480_981;
-const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_507_494;
+// Re-measured for node register (D-176), as D-154 and D-181 ask of the next
+// slice: merged with main at 834be5f1, the package packs to 482,501 bytes and
+// unpacks to 1,517,256 (489 entries).
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 482_501;
+const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_517_256;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Hard ceiling on the standalone executable. A change to it names its decision
