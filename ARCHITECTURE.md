@@ -58,6 +58,12 @@ receipts are preserved.
    presentation-only site and remote workers are replaceable clients or
    capacity ([decision](./docs/decisions.md#d-049)).
 
+Maia Node remains TypeScript/Effect. Rust is limited to the terminal screen
+engine/client and the native process/PTY host; Desktop retains its Tauri
+shell ([D-182](./docs/decisions.md#d-182)). Native hosts are bounded adapters,
+and the terminal client uses the registry-generated binding. Authorization,
+durable state, orchestration and database migrations stay in the Node.
+
 The external-brain flow today (Claude Code or Codex drives workers through the
 `maia` plugin):
 

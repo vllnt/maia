@@ -20,8 +20,8 @@ D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-1
 D-087, D-105, D-114, D-121, D-124, D-127, D-170); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
-D-089, D-109, D-161, D-175, D-177); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
-D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181); execution
+D-089, D-109, D-161, D-175, D-177, D-183); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
+D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182); execution
 authorizations (D-060, D-129).
 
 <a id="d-001"></a>
@@ -5259,7 +5259,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-175"></a>
 
-## D-175 Maia builds its own terminal multiplexer, in Rust, before the first version (2026-10-28) — status: accepted, amended by [D-177](#d-177) and [D-178](#d-178)
+## D-175 Maia builds its own terminal multiplexer, in Rust, before the first version (2026-10-28) — status: accepted, amended by [D-177](#d-177), [D-178](#d-178), [D-182](#d-182) and [D-183](#d-183)
 
 - **Decision (owner, 28 October 2026):** **Planned (TM0–TM11).** Amends
   [D-161](#d-161) and [D-141](#d-141).
@@ -5435,7 +5435,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-177"></a>
 
-## D-177 The terminal footprint is measured per terminal against othertool1; the Node's base is its own line (2026-10-28) — status: accepted
+## D-177 The terminal footprint is measured per terminal against othertool1; the Node's base is its own line (2026-10-28) — status: accepted, amended by [D-182](#d-182)
 
 - **Decision (owner, 28 October 2026):** this amends D-175's footprint rule.
   - Each terminal's and each pane's CPU, memory and disk must be below
@@ -5456,7 +5456,8 @@ PATH` until a person installed one by hand. Shipping it in the release
   111 MiB PSS (28 October 2026). The Node already runs
   for Sessions, Routines and the fleet, so what a terminal adds is the cost a
   person pays for the multiplexer. A total against othertool1 can't pass while the
-  Node runs on Node.js. [D-179](#d-179)'s Rust Node is how the base shrinks.
+  Node runs on Node.js. [D-182](#d-182) keeps the Node in TypeScript/Effect;
+  reducing its base is measured work within that runtime.
 - **Rejected:** totals against othertool1, which can't be met with today's Node;
   totals against the owner's current tool.
 - **Consequences:** the `terminal` suite's failure rules change. Results for
@@ -5550,7 +5551,7 @@ PATH` until a person installed one by hand. Shipping it in the release
 
 <a id="d-179"></a>
 
-## D-179 Maia Node moves to Rust on a parallel track, in a Cargo workspace beside pnpm (2026-10-28) — status: accepted
+## D-179 Maia Node moves to Rust on a parallel track, in a Cargo workspace beside pnpm (2026-10-28) — status: superseded by [D-182](#d-182)
 
 - **Decision (owner, 28 October 2026):** "maia node/servers should run on
   rust instead of node", starting now, alongside Alpha 1.
@@ -5625,7 +5626,7 @@ PATH` until a person installed one by hand. Shipping it in the release
   - The development host and CI gain a pinned Rust toolchain.
   - The Rust track has its own implementers, and Alpha 1's order is
     unchanged.
-- **Links:** [roadmap](../ROADMAP.md#rust-node--rn0rn5),
+- **Links:** [revised native track](../ROADMAP.md#rust-terminal-and-process-host--rn0rn1),
   [benchmark](./benchmarks.md#suite-node), [D-175](#d-175),
   [D-177](#d-177).
 
@@ -5705,3 +5706,92 @@ PATH` until a person installed one by hand. Shipping it in the release
   - One raise to 385 KiB with no accounting per change.
 - **Links:** [CLI rules](../apps/cli/AGENTS.md), [D-154](#d-154),
   [D-160](#d-160), [D-161](#d-161).
+
+<a id="d-182"></a>
+
+## D-182 Maia Node stays TypeScript/Effect; Rust is limited to the terminal and native process/PTY host (2026-10-29) — status: accepted
+
+- **Decision (owner, 29 October 2026):** "we stay with typescript/effect as
+  before, only using rust for terminal + native process/PTY host". Supersedes
+  [D-179](#d-179) and amends [D-175](#d-175) and [D-177](#d-177).
+  - **Node.** `services/node` remains the single TypeScript/Effect runtime
+    authority: validation, authorization, durable state, Sessions, workers,
+    orchestration, receipts and database migrations. The registry, SDK, CLI,
+    agent and client business logic keep their TypeScript/Effect boundaries.
+  - **Rust.** TM2b's terminal screen engine, TM4's terminal client and RN1's
+    native process/PTY host are the approved scope. Desktop keeps its existing
+    Tauri shell. Native hosts own bounded OS resources under the Node's
+    interface; neither a host nor a client gains business authority.
+  - **Retained groundwork.** RN0 keeps the pinned toolchain, root Cargo
+    workspace under `crates/`, Rust gates and CI, the terminal client's
+    registry-generated protocol binding and parity checks, and the Node's
+    performance baseline. Desktop's Tauri crate stays in
+    `apps/desktop/src-tauri`. RN0 freezes Rust conventions in source
+    organization; dependency and crate approvals still apply.
+  - **Host replacement.** RN1 ports the C process/PTY helper behind the same
+    bounded protocol and lifecycle tests, including failure and cleanup paths.
+    RN1 and TM2b may land in either order: preserve an existing engine link,
+    or link the engine into the Rust host. Compare the complete Node/helper
+    footprint before and after; the TypeScript Node is present on both sides.
+  - **Containment.** S47 still replaces worker containment with OpenShell.
+    Its retirement scope covers replaced worker-containment machinery, not
+    the terminal/PTY or screen-host responsibilities. Agent terminals remain
+    inside their Session's containment; a native host is no alternate policy
+    or execution authority.
+  - **Removed track.** RN2–RN5, a second Rust Node, store parity, profile
+    cutover and moving database migrations to Rust leave the active roadmap.
+    The terminal-first delivery order remains; [D-183](#d-183) adds an early
+    dogfood checkpoint before full Alpha 1 qualification.
+- **Why:** the owner wants a usable system quickly and Rust at the native
+  terminal/process boundary. Keeping the current runtime avoids duplicating
+  operations and state during a full server rewrite. Performance work starts
+  from measured bottlenecks and compares complete workloads; a fixed idle
+  runtime cost alone does not justify replacing the Node.
+- **Rejected:** a parallel Rust Node rewrite and migration handoff; extending
+  Rust into SDK, CLI or application business logic; treating a process host
+  as another backend or policy owner.
+- **Consequences:** the native track is RN0–RN1, alongside TM2b and TM4.
+  Node startup, idle footprint, throughput and mutation measurements remain
+  useful without a second server. This decision changes the plan; it does
+  not activate a new runtime or qualify unmerged work.
+- **Links:** [roadmap](../ROADMAP.md#rust-terminal-and-process-host--rn0rn1),
+  [layers](../ARCHITECTURE.md#layers),
+  [source organization](./source-organization.md#framework-and-native-code),
+  [benchmarks](./benchmarks.md#suite-node).
+
+<a id="d-183"></a>
+
+## D-183 Deliver a usable Linux-hosted dogfood checkpoint before full Alpha 1 qualification (2026-10-29) — status: accepted
+
+- **Decision (owner, 29 October 2026):** prioritize the first usable dogfood
+  release, then close the gaps in the owner's actual daily workflows until
+  Maia replaces the current terminal workspace manager. Amends
+  [D-175](#d-175)'s milestone order by adding an earlier checkpoint.
+  - Qualify an installable Linux-hosted path on an explicit client platform:
+    Claude Code and Codex across registered Nodes, Project/Workspace views and
+    panes, send/wait/read, approvals and failures, detach/reconnect, and
+    manual/scheduled Project Routines with exact-ID routing.
+  - Prove a real task on Maia's repository as a person and as an agent.
+    Exercise client disconnect and Node restart, report what survives and
+    what needs an explicit resume, and publish exact commands and gaps.
+  - Inventory the owner's daily workflows and migrate them gradually with
+    recovery steps. Broader platforms and the complete factory feature set
+    follow where those workflows do not require them; each scheduled job
+    has exactly one active scheduler during cutover.
+  - Full Alpha 1, all-platform qualification and the factory cutover retain
+    their acceptance requirements. Authentication, grants, containment,
+    confirmations, receipts and credential custody remain prerequisites for
+    each supported workflow. [D-182](#d-182)'s language boundary applies.
+- **Why:** the owner wants a system they can use as soon as possible, then
+  a complete replacement for their current daily tool. A smaller qualified
+  path provides early use and evidence without waiting for every platform
+  or factory feature.
+- **Rejected:** waiting for full all-platform Alpha 1 before any daily use;
+  calling a partial workflow full replacement; lowering safety or recovery
+  requirements to reach the checkpoint.
+- **Consequences:** the manager session ships small reviewed slices toward
+  the checkpoint first, with explicit limitations. Complete replacement is
+  proven against the workflow inventory, not inferred from this checkpoint.
+- **Links:** [delivery sequence](../ROADMAP.md#start-now),
+  [terminal multiplexer](../ROADMAP.md#terminal-multiplexer--tm0tm11),
+  [first version](../ROADMAP.md#first-version--fv1fv11), [D-150](#d-150).

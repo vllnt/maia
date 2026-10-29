@@ -160,11 +160,13 @@ an oversized folder by lifecycle, trust or behavior. The thresholds live in one
   files keep their platform boundary. No TypeScript indexes in native code,
   generated output, assets or documentation. ESLint checks do not cover Rust or
   Swift organization.
-- Planned ([D-179](./decisions.md#d-179)): every Rust crate lives under
-  `crates/` in a root Cargo workspace beside the pnpm workspace. RN0 freezes
-  the crate conventions here (naming, module layout, lints, error types and
-  where `unsafe` may appear), and the gate checks them with cargo fmt and
-  clippy.
+- Planned ([D-182](./decisions.md#d-182)): new Rust crates for the terminal
+  screen engine/client, native process/PTY host and registry-generated binding
+  live under `crates/` in a root Cargo workspace beside pnpm. Desktop's
+  existing Tauri crate stays in `apps/desktop/src-tauri`. RN0 freezes the crate
+  conventions here (naming, module layout, lints, error types and where
+  `unsafe` may appear), and the gate checks them with cargo fmt and clippy.
+  `services/node` and its database migrations remain TypeScript/Effect.
 
 ## Responsibility map
 

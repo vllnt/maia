@@ -132,33 +132,35 @@ a run measures more than 10% above the accepted value of
 | `node.request.throughput.rps`    | Status reads per second from 8 concurrent SDK clients (planned, RN0)               | services/node  | rps   | higher | timing | -10%                       |      |
 | `node.install.bytes`             | A server install: runtime, Node and helpers (planned, RN0)                         | services/node  | bytes | lower  | exact  | +5%                        |      |
 
-The Rust Node ([D-179](./decisions.md#d-179)) is judged on this suite:
+Node and native-host changes ([D-182](./decisions.md#d-182)) are judged on
+this suite:
 
-- **What counts:** the Node and its process hosts, never Pi workers.
+- **What counts:** the TypeScript Node and its complete process-host/helper
+  tree, never Pi workers. Active-workload comparisons include the hosts they
+  launch, alongside the idle Node baseline.
   - Memory is PSS on Linux. macOS and Windows report their closest
     measure, named in the snapshot, as the `terminal` suite does.
   - Disk is `write_bytes` from `/proc/<pid>/io` over 3 runs.
 - **Throughput:** 30 seconds after a 5-second warm-up, 5 runs. The clients
-  share the host with the Node, so both Nodes pay their cost alike.
+  share the host with the Node in both the baseline and candidate.
 - **Install:** the unpacked bytes one platform's server install needs: the
   Node, its process hosts and helpers, and the Node.js runtime and Pi
   packages the worker needs.
-- **Startup:** the Rust Node reports the same startup phases, `database`
-  included.
-- **Two Nodes, one run:**
+- **Startup:** preserve the Node's startup phases, `database` included.
+- **Baseline and comparison:**
   - TM0 adds `node.idle.memory.bytes`. The catalog
     (`scripts/metrics/catalog/catalog.mjs`) holds its accepted value, from
     the development host (Linux x64, 28 October 2026). Its warning needs
     `--runs 3`: with each side spread over the whole 99–102 MiB band, a 10%
     growth reaches p ≈ 0.04 with two samples a side and p ≈ 0.002 with
     three.
-  - RN0 adds the rest and records the TypeScript Node's values on the
-    development host as the baseline.
-  - Each RN step runs the suite against both Nodes, as the subjects
-    `node-ts` and `node-rust`, on one machine with the alternating rounds of
-    [Comparison](#comparison).
-  - RN5 needs no metric past its warn threshold against `node-ts`, and it
-    publishes the whole table.
+  - RN0 adds the remaining planned metrics and records the TypeScript
+    Node's values on the development host as the baseline.
+  - RN1 and terminal-host changes compare the same TypeScript Node before
+    and after the change, on one machine with the alternating rounds of
+    [Comparison](#comparison). Publish the table and explain each metric
+    past its warning threshold. The terminal suite's failure rules still
+    apply; there is no Rust Node comparison or Node cutover gate.
 
 ### Suite `observation`
 

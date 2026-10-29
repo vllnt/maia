@@ -185,20 +185,20 @@ One short serialized window fixes that:
   the owner can turn on a merge queue; a merge queue and a code-owners file stay
   optional repository settings (D-124).
 
-| Lane                        | Slices, in dependency order                                                                                                                                                       | Leads to                 |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, G1, S69, S54; S60's harness switching, S21, S42's previews | FV, then SH1             |
-| Containment and harnesses   | S13, S11b, S47a; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23 then S12c for Pi, S25, S31–S41; S47e, S47f, S47d; R11                                           | SH2                      |
-| Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                    | SH2                      |
-| Observability and control   | T0–T3, S56, S15, S20, S70, S12t, S12r, S12e, S12f, S16, CE1; S59, R8a; S74; the rest of R8, T4–T7                                                                                 | SH2                      |
-| Release and fleet           | RL0–RL3; RL2's handshake, RL4, RL8, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                                 | SH3                      |
-| First version               | FV1–FV11, with MN1, its minimal placement slice, E2a's Linux backend, S12e and S12f's summary                                                                                     | Cutover                  |
-| Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1, SDK1, TC1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                  | Every lane               |
-| Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                                | Enterprise               |
-| Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                                 | Phase 3, 5               |
-| Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                            | Phase 5                  |
-| Rust Node                   | RN0; RN1, RN2; RN3; RN4; RN5                                                                                                                                                      | `services/node` replaced |
-| Terminal multiplexer        | TM0, TM1a, TM2a, TM3, TM11; TM2b; TM4; TM5–TM9 with D1-prep, D1a0–D1a2, D2a–D2c; TM1b; TM10; D1b and later views after S50, S60a, S59, G1                                         | FV                       |
+| Lane                        | Slices, in dependency order                                                                                                                                                       | Leads to             |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| Workflow runtime            | S26, S28, S29, S30; S27, S49, S17, S42's show and handoff, S19's convergence; S50; S51, S53, S65, S55, S63, S48; S60a, G1, S69, S54; S60's harness switching, S21, S42's previews | FV, then SH1         |
+| Containment and harnesses   | S13, S11b, S47a; S47b on Linux, then macOS; R2, S57b, S47c with each harness, S23 then S12c for Pi, S25, S31–S41; S47e, S47f, S47d; R11                                           | SH2                  |
+| Integrations                | S24 for Pi and Maia agent, S57a; S61a; S75, S71; S73a–S73f, S61b, S72; R5; S43                                                                                                    | SH2                  |
+| Observability and control   | T0–T3, S56, S15, S20, S70, S12t, S12r, S12e, S12f, S16, CE1; S59, R8a; S74; the rest of R8, T4–T7                                                                                 | SH2                  |
+| Release and fleet           | RL0–RL3; RL2's handshake, RL4, RL8, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                                 | SH3                  |
+| First version               | FV1–FV11, with MN1, its minimal placement slice, E2a's Linux backend, S12e and S12f's summary                                                                                     | Cutover              |
+| Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1, SDK1, TC1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                  | Every lane           |
+| Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                                | Enterprise           |
+| Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                                 | Phase 3, 5           |
+| Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                            | Phase 5              |
+| Rust terminal/process host  | RN0; RN1 (alongside the terminal track)                                                                                                                                           | Terminal multiplexer |
+| Terminal multiplexer        | TM0, TM1a, TM2a, TM3, TM11; TM2b; TM4; TM5–TM9 with D1-prep, D1a0–D1a2, D2a–D2c; TM1b; TM10; D1b and later views after S50, S60a, S59, G1                                         | FV                   |
 
 A remaining slice missing from this table is a defect the SH1 planner reports.
 "FV" is the [first version](#first-version--fv1fv11); "Cutover" is the
@@ -224,6 +224,14 @@ Milestones, in order: SH0 now, the
 the factory cutover (D-150), then SH1, SH2 (the factory's read-only shadow runs
 beside it) and the breadth of Phases 3–6. Neither the first version nor the
 cutover waits for SH1 or SH2.
+
+**Early dogfood checkpoint** ([D-183](./docs/decisions.md#d-183)): ship an
+installable Linux-hosted Claude Code/Codex path before full Alpha 1. Qualify
+its client, fleet routing, panes, approvals, manual/scheduled Project Routines
+and disconnect/restart recovery on Maia's own repository; publish commands
+and gaps. Then migrate daily workflows gradually, one scheduler per job.
+Full Alpha 1 and factory cutover retain their gates; each supported workflow
+keeps the existing security and credential-custody requirements.
 
 ### Start now
 
@@ -263,8 +271,8 @@ Entry conditions hold and no owner decision is pending:
 - **Terminal multiplexer (Alpha 1):** TM0, TM1a, TM2a, TM3's Session streams,
   TM9's `routine run` and TM11
   ([terminal multiplexer](#terminal-multiplexer--tm0tm11)).
-- **Rust Node:** RN0 once the toolchain is installed
-  ([Rust Node](#rust-node--rn0rn5), D-179).
+- **Rust terminal and process host:** RN0 once the toolchain is installed
+  ([native track](#rust-terminal-and-process-host--rn0rn1), D-182).
 - **First version:** after the terminal multiplexer (D-175), FV2, FV6 and FV7
   start from main; the rest follow the prerequisites the section names.
 - **Observability:** T0–T2 and S56, T3 once S19 and S22 qualify
@@ -370,22 +378,25 @@ Contracts freeze before each slice starts:
 - **TM7:** ownership, the cap, containment, takeover, deadlines, the trace.
 - **TM11:** the refusal when two Nodes hold one ID.
 
-### Rust Node — RN0–RN5
+### Rust terminal and process host — RN0–RN1
 
-**Planned**, in parallel with Alpha 1 ([D-179](./docs/decisions.md#d-179)). A
-Rust Node grows to parity beside the TypeScript Node, then replaces
-`services/node`; Alpha 1 ships on the TypeScript Node. Both reach clients
-through the same registry operations, and every step reports the `node`
-suite for both Nodes in one run against RN0's baseline.
+**Planned**, alongside Alpha 1 ([D-182](./docs/decisions.md#d-182)). Maia
+Node stays in `services/node` on TypeScript/Effect, including authorization,
+durable state, orchestration and database migrations. Rust is limited to the
+terminal screen engine/client (TM2b, TM4) and the native process/PTY host;
+Desktop keeps its existing Tauri shell. These are bounded adapters or clients,
+with no independent business authority.
 
-| Slice | Deliverable                                                                                                                                                                                               | Waits for                  |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| RN0   | Pinned toolchain, root Cargo workspace (`crates/`), gate and CI steps; `crates/protocol` generated from the registry with parity; the TypeScript Node's baseline, with the metrics the `node` suite lacks | main; crate approvals      |
-| RN1   | Process host in Rust, replacing the C helper under the same frames and lifecycle tests                                                                                                                    | RN0                        |
-| RN2   | Rust Node core: the store at the same schema, discovery, auth, `node.status`; the contract suite runs against both Nodes                                                                                  | RN0                        |
-| RN3   | Sessions, workers and the SSH bridge                                                                                                                                                                      | RN1, RN2                   |
-| RN4   | The remaining subsystems, one per step, in the order RN2's contract coverage sets                                                                                                                         | RN3                        |
-| RN5   | Profiles switch to the Rust Node and `services/node` is deleted; the full before-and-after table is published; migrations move to Rust; the release contract (D-134)                                      | RN4; every metric no worse |
+| Slice | Deliverable                                                                                                                              | Waits for             |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| RN0   | Pinned toolchain, Cargo workspace (`crates/`), gates/CI, registry-generated terminal binding with parity, Node baseline metrics          | main; crate approvals |
+| RN1   | Replace the C process/PTY helper in Rust under the same bounded protocol and lifecycle tests; compare the complete Node/helper footprint | RN0                   |
+
+RN1 and TM2b may land in either order, preserving the screen-engine link.
+Node keeps validation, lifecycle and receipts. S47 replaces worker containment
+while retaining terminal/PTY and screen hosting; agent terminals stay inside
+Session containment. The former RN2–RN5 Node rewrite and migration handoff
+leave the plan.
 
 ### First version — FV1–FV11
 
@@ -1181,8 +1192,9 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
   fixture verified by the owner; in-window check pending.
 - **S47.** OpenShell containment, mandatory on every Node: every agent run in a
   Node-supervised OpenShell sandbox; Maia policy is the only authored policy,
-  compiled per Session into OpenShell policy; native process hosts and vendor OS
-  sandboxes retire. [Spec](#s47-openshell-containment). Status: Planned (owner
+  compiled per Session into OpenShell policy; replaced worker-containment
+  machinery and vendor OS sandboxes retire, while terminal/PTY and screen
+  hosting remain (D-182). [Spec](#s47-openshell-containment). Status: Planned (owner
   direction, 22 Oct 2026): dependency approved (D-116), official SDK path
   decided (D-118); qualification pending.
 
@@ -1422,10 +1434,12 @@ stream, file sync, network policy, destroy, usage) that Maia verified extensions
 implement for hosted sandbox services; an Agent or Routine step names its
 placement, the provider runs Maia's compiled policy with its Connection's
 credential, and the S47 escape suite passes on it before admission (D-116).
-S47d: delete the native process hosts, the cooperative tier and the vendor
-sandbox profiles, then update the architecture, security and README docs. S47d
-and the mandatory switch wait for the subscription design below, unless the
-owner records that subscription Sessions end at S47d.
+S47d: delete the replaced native worker-containment machinery, the cooperative
+tier and the vendor sandbox profiles, then update the architecture, security
+and README docs. Keep the terminal/PTY and screen host (D-182); an agent
+terminal still runs inside its Session's containment. S47d and the mandatory
+switch wait for the subscription design below, unless the owner records that
+subscription Sessions end at S47d.
 
 **Entry conditions.** No owner decision remains (D-116, D-118). S47a's own
 decision entry records the containment parts of D-015, D-018, D-019 and D-110
