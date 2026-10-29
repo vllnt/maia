@@ -577,6 +577,12 @@ describe("full Node API listener write pressure", () => {
 });
 
 const slowReaderToken = Buffer.alloc(32, 23).toString("base64url");
+/**
+ * Hang guards: the resume case waits about 5 s of live time (4.9–5.4 s idle,
+ * against 0.24 s for a disconnect), so a fixture guard of 8 s fired at load.
+ */
+const SLOW_READER_HANG_GUARD = "50 seconds";
+const SLOW_READER_TEST_TIMEOUT_MS = 60_000;
 const messageId = "request_slow_http";
 const recordedAt = "2026-09-04T00:00:00.000Z";
 // A schema-valid fixture, not a persisted receipt or execution qualification.
@@ -748,7 +754,7 @@ const runSlowReaderTest = <TError>(
   Effect.runPromise(
     program.pipe(
       Effect.raceFirst(
-        TestClock.withLive(Effect.sleep("8 seconds")).pipe(
+        TestClock.withLive(Effect.sleep(SLOW_READER_HANG_GUARD)).pipe(
           Effect.andThen(
             Effect.fail(new Error("HTTP slow-reader fixture timed out.")),
           ),
@@ -857,6 +863,6 @@ describe("full-listener unary slow reader", () => {
           );
         }),
       ),
-    10_000,
+    SLOW_READER_TEST_TIMEOUT_MS,
   );
 });

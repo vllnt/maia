@@ -313,6 +313,8 @@ const expectEphemeraRemoved = (fixture: ProfileFixture) =>
   });
 
 const describeBuilt = process.platform === "win32" ? describe.skip : describe;
+/** A hang guard: the test starts two built Nodes and takes 2.2–2.5 s idle. */
+const BUILT_PROFILES_TEST_TIMEOUT_MS = 30_000;
 
 describeBuilt("ordinary built Node profile isolation", () => {
   effectIt.live(
@@ -508,5 +510,6 @@ describeBuilt("ordinary built Node profile isolation", () => {
           });
         }),
       ).pipe(Effect.provide(platformLayer)),
+    BUILT_PROFILES_TEST_TIMEOUT_MS,
   );
 });

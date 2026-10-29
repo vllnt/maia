@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { makeNodeRuntimeError } from "../../errors/index.js";
 
@@ -28,6 +28,10 @@ import {
   makeCooperativeTestLaunchAdmission,
 } from "./test-runtime-layer.js";
 import { makeTestProcessResourceManager } from "./testing.js";
+
+// A hang guard: the tests spawn Node and hash its 127 MB executable, up to
+// 2.8 s idle on Linux.
+vi.setConfig({ testTimeout: 30_000 });
 
 const request = (
   workingDirectory: string,

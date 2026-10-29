@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { it as effectIt } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import {
   migrationFourteenFreshSql,
@@ -21,6 +21,10 @@ import {
   readPragmaNumber,
   readPragmaString,
 } from "./migrations.js";
+
+// A hang guard: the tests migrate SQLite databases up to the latest schema,
+// up to 1.5 s idle, and each new migration adds to that.
+vi.setConfig({ testTimeout: 15_000 });
 
 const recordedAt = "2026-09-07T01:00:00.000Z";
 const historicalFourteenChecksum =

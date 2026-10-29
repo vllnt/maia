@@ -37,17 +37,21 @@ const NODE_BIN_PATH = fileURLToPath(
 const CLI_BIN_PATH = fileURLToPath(
   new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
-const PROCESS_DEADLINE_MS = 8000;
+/** A hang guard per step: a Node start takes 2.5 s at load 7, a deadline run 5.7 s. */
+const PROCESS_DEADLINE_MS = 60_000;
+/** SIGTERM cleanup must end inside vitest's 10 s hook timeout, then SIGKILL. */
+const CLEANUP_DEADLINE_MS = 8000;
 const PROCESS_MAX_OUTPUT_BYTES = 64 * 1024;
 /** A process table with the command column reaches 70 KB on a busy machine. */
 const PROCESS_TABLE_MAX_BYTES = 1024 * 1024;
 /**
  * Each test starts the built Node up to three times and runs the built CLI
  * between starts. Off macOS every start verifies the managed Pi worker and
- * hashes its interpreter, so one test takes up to about 16 s on a Linux host;
- * each step keeps its own deadline.
+ * hashes its interpreter, so one test takes up to about 17 s idle on a Linux
+ * host; this hang guard is ten times that, and each step and each
+ * shutdown keeps its own.
  */
-const BUILT_NODE_TEST_TIMEOUT_MS = 30_000;
+const BUILT_NODE_TEST_TIMEOUT_MS = 180_000;
 const children = new Set<ChildProcess>();
 const roots = new Set<string>();
 
@@ -62,12 +66,13 @@ type RunningNode = {
 const withDeadline = async <TValue>(
   promise: Promise<TValue>,
   label: string,
+  deadlineMs = PROCESS_DEADLINE_MS,
 ): Promise<TValue> => {
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       reject(new Error(`${label} exceeded its deadline.`));
-    }, PROCESS_DEADLINE_MS);
+    }, deadlineMs);
   });
   try {
     return await Promise.race([promise, deadline]);
@@ -87,7 +92,7 @@ const stopChild = async (child: ChildProcess): Promise<void> => {
   if (child.exitCode !== null || child.signalCode !== null) return;
   child.kill("SIGTERM");
   try {
-    await withDeadline(waitForExit(child), "node cleanup");
+    await withDeadline(waitForExit(child), "node cleanup", CLEANUP_DEADLINE_MS);
   } catch {
     child.kill("SIGKILL");
     await waitForExit(child);
@@ -677,7 +682,7 @@ it("persists unavailable execution selection across built CLI, SDK, and restart"
   expect(nodeDescendants(node)).toEqual(descendantsBeforePlacement);
 
   await client.shutdown({ messageId: "request_execution_shutdown" });
-  expect(await waitForExit(node.child)).toBe(0);
+  expect(await withDeadline(waitForExit(node.child), "node shutdown")).toBe(0);
   const restarted = await startNode(node.root);
   const restartedConnection = await connectNodeApi({
     profile: "default",
@@ -741,7 +746,9 @@ it("persists unavailable execution selection across built CLI, SDK, and restart"
   });
   expect(clearedState.binding).toBeUndefined();
   await restartedClient.shutdown({ messageId: "request_execution_shutdown_2" });
-  expect(await waitForExit(restarted.child)).toBe(0);
+  expect(
+    await withDeadline(waitForExit(restarted.child), "node shutdown"),
+  ).toBe(0);
 });
 
 it("places one built Attempt with replay, restart, and no process effect", async () => {
@@ -781,7 +788,7 @@ it("places one built Attempt with replay, restart, and no process effect", async
   await connection.client.shutdown({
     messageId: "request_attempt_placement_seed_shutdown",
   });
-  expect(await waitForExit(node.child)).toBe(0);
+  expect(await withDeadline(waitForExit(node.child), "node shutdown")).toBe(0);
 
   const location = resolveCurrentLocalNodeProfileLocation({
     profile: "default",
@@ -894,7 +901,9 @@ it("places one built Attempt with replay, restart, and no process effect", async
   await restartedConnection.client.shutdown({
     messageId: "request_attempt_placement_restart_shutdown",
   });
-  expect(await waitForExit(restarted.child)).toBe(0);
+  expect(
+    await withDeadline(waitForExit(restarted.child), "node shutdown"),
+  ).toBe(0);
 
   const finalNode = await startNode(restarted.root);
   const finalConnection = await connectNodeApi({
@@ -912,7 +921,9 @@ it("places one built Attempt with replay, restart, and no process effect", async
   await finalConnection.client.shutdown({
     messageId: "request_attempt_placement_final_shutdown",
   });
-  expect(await waitForExit(finalNode.child)).toBe(0);
+  expect(
+    await withDeadline(waitForExit(finalNode.child), "node shutdown"),
+  ).toBe(0);
 });
 
 it("rejects a symlink-replaced registered folder before bind mutation", async () => {
@@ -971,7 +982,7 @@ it("rejects a symlink-replaced registered folder before bind mutation", async ()
   await connection.client.shutdown({
     messageId: "request_execution_replacement_shutdown",
   });
-  expect(await waitForExit(node.child)).toBe(0);
+  expect(await withDeadline(waitForExit(node.child), "node shutdown")).toBe(0);
 });
 
 it.skipIf(process.platform !== "linux")(
@@ -999,7 +1010,7 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
         ["MAIA_NODE_TEST_SECRET"]: secret,
       },
     });
-    const sentinel = spawn("/bin/sleep", ["30"], { stdio: "ignore" });
+    const sentinel = spawn("/bin/sleep", ["infinity"], { stdio: "ignore" });
     children.add(sentinel);
     const repository = await initializeGitRepository();
     const registered = runCli(node, [
@@ -1144,7 +1155,9 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
     await connection.client.shutdown({
       messageId: "request_execution_run_shutdown",
     });
-    expect(await waitForExit(node.child)).toBe(0);
+    expect(await withDeadline(waitForExit(node.child), "node shutdown")).toBe(
+      0,
+    );
     const restarted = await startNode(root, {
       environment: {
         ["MAIA_NODE_TEST_EXECUTION_COMMAND"]: "1",
@@ -1178,7 +1191,9 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
     await restartedConnection.client.shutdown({
       messageId: "request_execution_run_restart_shutdown",
     });
-    expect(await waitForExit(restarted.child)).toBe(0);
+    expect(
+      await withDeadline(waitForExit(restarted.child), "node shutdown"),
+    ).toBe(0);
   },
 );
 
@@ -1309,7 +1324,7 @@ it("reads one bounded registered file with denial and restart replay", async () 
   await connection.client.shutdown({
     messageId: "request_file_read_shutdown",
   });
-  expect(await waitForExit(node.child)).toBe(0);
+  expect(await withDeadline(waitForExit(node.child), "node shutdown")).toBe(0);
 
   const restarted = await startNode(node.root, {
     environment: {
@@ -1338,7 +1353,9 @@ it("reads one bounded registered file with denial and restart replay", async () 
   await restartedConnection.client.shutdown({
     messageId: "request_file_read_restart_shutdown",
   });
-  expect(await waitForExit(restarted.child)).toBe(0);
+  expect(
+    await withDeadline(waitForExit(restarted.child), "node shutdown"),
+  ).toBe(0);
 });
 
 it("projects one folder-bound instance after execution selection", async () => {
@@ -1429,7 +1446,7 @@ it("projects one folder-bound instance after execution selection", async () => {
   await connection.client.shutdown({
     messageId: "request_execution_instance_shutdown",
   });
-  expect(await waitForExit(node.child)).toBe(0);
+  expect(await withDeadline(waitForExit(node.child), "node shutdown")).toBe(0);
 
   const restarted = await startNode(node.root);
   const restartedShow = runCli(restarted, [
@@ -1452,5 +1469,7 @@ it("projects one folder-bound instance after execution selection", async () => {
   await restartedConnection.client.shutdown({
     messageId: "request_execution_instance_restart_shutdown",
   });
-  expect(await waitForExit(restarted.child)).toBe(0);
+  expect(
+    await withDeadline(waitForExit(restarted.child), "node shutdown"),
+  ).toBe(0);
 });

@@ -141,6 +141,11 @@ const runCli = (root: string, profile?: string) =>
   ]).pipe(Effect.flatMap(awaitResult));
 
 const describeBuilt = process.platform === "win32" ? describe.skip : describe;
+/**
+ * A hang guard: each profile starts the built Node and runs the built CLI
+ * three times, 3.6–4.1 s idle; each step keeps its own deadline.
+ */
+const BUILT_STATUS_TEST_TIMEOUT_MS = 40_000;
 
 describeBuilt.each(["default", "built-cli-secondary"])(
   "built CLI status with ordinary Node profile %s",
@@ -286,6 +291,7 @@ describeBuilt.each(["default", "built-cli-secondary"])(
             });
           }),
         ).pipe(Effect.provide(platformLayer)),
+      BUILT_STATUS_TEST_TIMEOUT_MS,
     );
   },
 );
