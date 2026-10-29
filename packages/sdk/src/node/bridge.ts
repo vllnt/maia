@@ -1,4 +1,5 @@
 import {
+  type BridgeRequestFrame,
   type BridgeServerFrame,
   localNodeOperationErrorCodeSchema,
   type LocalNodeStatusResult,
@@ -21,10 +22,7 @@ import {
   type LocalNodeEffectClient,
   makeLocalNodeEffectClient,
 } from "../client/effect.js";
-import {
-  type MaiaEffectTransport,
-  makeLocalNodeEffectRequester,
-} from "../request/effect.js";
+import { makeLocalNodeEffectRequester } from "../request/effect.js";
 import {
   MaiaClientError,
   type MaiaClientErrorCode,
@@ -60,6 +58,12 @@ export type NodeBridge = {
   readonly client: LocalNodeEffectClient;
   /** True once the bridge's output ended: every later request fails. */
   readonly closed: Effect.Effect<boolean>;
+  /**
+   * The same operations as an external coordinator's (`maia mcp`): each
+   * request carries the coordinator mark, so the Node admits the coordinator
+   * tool operations alone, as on loopback.
+   */
+  readonly coordinator: LocalNodeEffectClient;
   readonly hello: BridgeHello;
   /** The Promise transport: `createLocalNodeClient(bridge.transport)`. */
   readonly transport: MaiaTransport;
@@ -242,13 +246,18 @@ const notSent = (): MaiaClientError =>
 const dispatch = (
   state: State,
   envelope: ProtocolRequestEnvelope<unknown>,
+  principal: BridgeRequestFrame["principal"],
 ): Effect.Effect<unknown, MaiaClientError> =>
   Effect.gen(function* () {
     const deferred = yield* Deferred.make<unknown, MaiaClientError>();
     state.pending.set(envelope.messageId, deferred);
     const sent = yield* Queue.offer(
       state.outgoing,
-      encodeFrame({ envelope: { ...envelope }, type: "request" }),
+      encodeFrame({
+        envelope: { ...envelope },
+        ...(principal === undefined ? {} : { principal }),
+        type: "request",
+      }),
     );
     return sent
       ? yield* Deferred.await(deferred)
@@ -266,13 +275,24 @@ const dispatch = (
 const request = (
   state: State,
   envelope: ProtocolRequestEnvelope<unknown>,
+  principal?: BridgeRequestFrame["principal"],
 ): Effect.Effect<unknown, MaiaClientError> =>
   Effect.suspend(() => {
     const refused = admissionFailure(state, envelope.messageId);
     return refused === undefined
-      ? dispatch(state, envelope)
+      ? dispatch(state, envelope, principal)
       : Effect.fail(refused);
   });
+
+const clientOver = (
+  state: State,
+  principal?: BridgeRequestFrame["principal"],
+): LocalNodeEffectClient =>
+  makeLocalNodeEffectClient(
+    makeLocalNodeEffectRequester({
+      request: (envelope) => request(state, envelope, principal),
+    }),
+  );
 
 const startStreams = (state: State, handle: ChildProcessHandle) =>
   Effect.all(
@@ -339,14 +359,10 @@ export const openNodeBridge = (
       state,
       options.helloDeadline ?? DEFAULT_HELLO_DEADLINE,
     );
-    const effectTransport: MaiaEffectTransport = {
-      request: (envelope) => request(state, envelope),
-    };
     return {
-      client: makeLocalNodeEffectClient(
-        makeLocalNodeEffectRequester(effectTransport),
-      ),
+      client: clientOver(state),
       closed: Effect.sync(() => state.closed),
+      coordinator: clientOver(state, "coordinator"),
       hello,
       transport: transportFor(state),
     };

@@ -890,7 +890,8 @@ list` appends the reason and detail to `session.runtime.failed` and
   stdio for Claude Code or Codex (its server test initializes with MCP protocol
   2025-06-18). An invalid argument names the failing field in the error
   message. It exposes no human-only operation except
-  `turn.send`, and reaches the Node as the coordinator principal: the Node
+  `turn.send`, and reaches the Node as the coordinator principal, with
+  `--node` too (the SSH stdio bridge carries the mark): the Node
   admits the coordinator tool operations and refuses every other one with
   `role_denied`, so a coordinator never answers an approval or confirms a
   preview

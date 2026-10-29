@@ -6,6 +6,10 @@ import type { RemoteNodeRecord } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
+  type CliNodeOperations,
+  makeCliNodeOperations,
+} from "../local-node/index.js";
+import {
   scriptedConnection,
   scriptedConnector,
   scriptedTransport,
@@ -16,20 +20,33 @@ import { fakeSsh, registeredNode } from "./testing/fake-ssh.js";
 
 const VERSION = "0.1.0-nightly.20261023.1";
 
-/** A local Node whose registry lists `nodes`, counting how often the CLI opens it. */
+/**
+ * A local Node whose registry lists `nodes`, counting how often the CLI opens
+ * it. Like a Node, it refuses the registry to a coordinator: node.remote.list
+ * is no coordinator tool.
+ */
 const registry = (nodes: readonly RemoteNodeRecord[]) => {
   const opened = { count: 0 };
-  const node = scriptedConnector(
-    scriptedConnection(
-      scriptedTransport(() => ({
-        ok: true,
-        result: { method: "node.remote.list", nodes },
-      })),
-    ),
-  );
-  const local: typeof node = (options) => {
+  const node = (marked: boolean) =>
+    scriptedConnector(
+      scriptedConnection(
+        scriptedTransport(() =>
+          marked
+            ? {
+                error: {
+                  code: "role_denied",
+                  message: "No.",
+                  retryable: false,
+                },
+                ok: false,
+              }
+            : { ok: true, result: { method: "node.remote.list", nodes } },
+        ),
+      ),
+    );
+  const local: ReturnType<typeof node> = (options) => {
     opened.count += 1;
-    return node(options);
+    return node(options.principal !== undefined)(options);
   };
   return { local, opened };
 };
@@ -136,5 +153,40 @@ void test("a host whose key ssh refuses fails closed with a fixed reason, never 
   assert.equal(
     /SECRET123|\/home\/maia|token=|Host key verification/u.test(failure),
     false,
+  );
+});
+
+/** One `node.status` request through `operations`. */
+const status = (operations: CliNodeOperations) =>
+  operations.runNodeClientOperation((client, options) =>
+    client.status(options),
+  );
+
+void test("over one bridge, a coordinator's request carries the coordinator mark (maia --node a mcp) and an operator's carries none", async () => {
+  const ssh = fakeSsh([["ubuntu@a", { kind: "ready", version: VERSION }]]);
+  const { local } = registry([registeredNode("a")]);
+  const answered = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const node = makeCliNodeOperations({
+          connector: makeRemoteNodeConnector({
+            local,
+            name: "a",
+            scope: yield* Effect.scope,
+            ssh: ssh.layer,
+          }),
+          remote: true,
+        });
+        const coordinator = yield* status(node.asCoordinator());
+        const operator = yield* status(node);
+        return [coordinator.ok, operator.ok];
+      }),
+    ).pipe(Effect.provide(NodeCrypto.layer)),
+  );
+  assert.deepEqual(answered, [true, true]);
+  assert.equal(ssh.spawned.length, 1);
+  assert.deepEqual(
+    ssh.frames.map((frame) => frame.principal),
+    ["coordinator", undefined],
   );
 });

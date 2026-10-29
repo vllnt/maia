@@ -1,5 +1,6 @@
 import {
   BRIDGE_PROTOCOL,
+  type BridgeRequestFrame,
   type BridgeServerFrame,
   type LocalNodeStatusResult,
   MAX_BRIDGE_FRAME_BYTES,
@@ -40,6 +41,8 @@ export type BridgeServerOptions = {
 };
 
 type Connected = {
+  /** The same loopback transport with the coordinator mark beside the bearer. */
+  readonly coordinator: MaiaTransport;
   readonly status: LocalNodeStatusResult;
   readonly transport: MaiaTransport;
 };
@@ -80,7 +83,8 @@ const discover = (options: BridgeServerOptions) =>
 /**
  * Discovers this host's Node the way every local client does (descriptor,
  * credential and an authenticated node.status identity proof), then keeps a
- * loopback HTTP transport to it. The credential stays in this process.
+ * loopback HTTP transport to it, and one that marks a coordinator's requests.
+ * The credential stays in this process.
  */
 const connect = (
   options: BridgeServerOptions,
@@ -97,12 +101,14 @@ const connect = (
         ),
       ),
     );
+    const loopback = { credential, endpoint: connection.descriptor.endpoint };
     return {
-      status: connection.status,
-      transport: createNodeApiTransport({
-        credential,
-        endpoint: connection.descriptor.endpoint,
+      coordinator: createNodeApiTransport({
+        ...loopback,
+        principal: "coordinator",
       }),
+      status: connection.status,
+      transport: createNodeApiTransport(loopback),
     };
   });
 
@@ -162,11 +168,10 @@ const forward = (
     Effect.catch((error) => Effect.succeed(failureFrame(messageId, error))),
   );
 
-type Session = {
+type Session = Pick<Connected, "coordinator" | "transport"> & {
   readonly fibers: FiberSet.FiberSet<unknown, never>;
   readonly output: Output;
   readonly permits: Semaphore.Semaphore;
-  readonly transport: MaiaTransport;
 };
 
 const saturated = (messageId: string): BridgeServerFrame =>
@@ -185,19 +190,22 @@ const reply = (session: Session, frame: BridgeServerFrame) =>
  * Forwards one request on its own fiber while a permit is free, and answers
  * `saturated` inline otherwise. Inline replies wait for room in the output
  * queue, so a client that writes without reading stops the bridge reading
- * instead of growing its memory.
+ * instead of growing its memory. A coordinator's request goes with the
+ * coordinator mark, which narrows the bearer's authority on the Node.
  */
 const handleRequest = (
   session: Session,
-  messageId: string,
-  envelope: Record<string, unknown>,
-): Effect.Effect<void> =>
-  session.permits.takeIfAvailable(1).pipe(
+  { envelope, principal }: BridgeRequestFrame,
+): Effect.Effect<void> => {
+  const messageId = String(envelope.messageId);
+  const transport =
+    principal === undefined ? session.transport : session.coordinator;
+  return session.permits.takeIfAvailable(1).pipe(
     Effect.flatMap((admitted): Effect.Effect<unknown> =>
       admitted
         ? FiberSet.run(
             session.fibers,
-            forward(session.transport, messageId, envelope).pipe(
+            forward(transport, messageId, envelope).pipe(
               Effect.flatMap((frame) => reply(session, frame)),
               Effect.ensuring(session.permits.release(1)),
             ),
@@ -206,6 +214,7 @@ const handleRequest = (
     ),
     Effect.asVoid,
   );
+};
 
 const handleLine =
   (session: Session) =>
@@ -219,11 +228,7 @@ const handleLine =
       line._tag === "Line" ? decodeRequestFrame(line.text) : undefined;
     return frame === undefined
       ? Effect.fail(new BridgeProtocolViolation({ reason: "frame_invalid" }))
-      : handleRequest(
-          session,
-          String(frame.envelope.messageId),
-          frame.envelope,
-        );
+      : handleRequest(session, frame);
   };
 
 const exitFor = (
@@ -244,6 +249,7 @@ const serveRequests = (
 ) =>
   Effect.gen(function* () {
     const session: Session = {
+      coordinator: connected.coordinator,
       fibers: yield* FiberSet.make<unknown, never>(),
       output,
       permits: yield* Semaphore.make(MAX_BRIDGE_IN_FLIGHT),

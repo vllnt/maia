@@ -109,6 +109,30 @@ describe("SSH stdio bridge against a real Node", () => {
     }),
   );
 
+  live(
+    "marks a coordinator's request, so the Node refuses it every operation but the coordinator tools; an unmarked request stays the operator's",
+    () =>
+      Effect.gen(function* () {
+        const bridge = yield* openNodeBridge(
+          yield* spawnBridge(BRIDGE_TEST_PROFILE),
+        );
+        const refused = yield* bridge.coordinator
+          .listRemoteNodes({}, { messageId: "bridge_coordinator_remote" })
+          .pipe(Effect.flip);
+        expect(refused).toMatchObject({ remoteError: { code: "role_denied" } });
+        const leases = yield* bridge.coordinator.listPortLeases(
+          { limit: 10 },
+          { messageId: "bridge_coordinator_leases" },
+        );
+        expect(leases.method).toBe("port.lease.list");
+        const nodes = yield* bridge.client.listRemoteNodes(
+          {},
+          { messageId: "bridge_operator_remote" },
+        );
+        expect(nodes.method).toBe("node.remote.list");
+      }),
+  );
+
   live("answers concurrent requests by correlation", () =>
     Effect.gen(function* () {
       const bridge = yield* openNodeBridge(

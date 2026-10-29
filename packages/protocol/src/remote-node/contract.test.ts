@@ -93,6 +93,14 @@ const receipt = (method: string) => ({
   updatedAt: at,
 });
 
+/** Whether a request frame with this `principal` decodes. */
+const markedFrame = (principal: unknown): boolean =>
+  bridgeRequestFrameSchema.safeParse({
+    envelope: { messageId: "m1" },
+    principal,
+    type: "request",
+  }).success;
+
 describe("remote Node operations", () => {
   it("registers seven operations, the previews and confirmations human-only", () => {
     expect(
@@ -480,6 +488,22 @@ describe("SSH stdio bridge frames", () => {
     expect(
       bridgeRequestFrameSchema.safeParse({
         envelope: { messageId: "" },
+        type: "request",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("marks a request as the coordinator's and nothing else", () => {
+    expect(
+      ["coordinator", "operator", "session", ""].map((principal) =>
+        markedFrame(principal),
+      ),
+    ).toEqual([true, false, false, false]);
+    // An unknown field fails too: that is how a bridge built before the mark refuses it.
+    expect(
+      bridgeRequestFrameSchema.safeParse({
+        envelope: { messageId: "m1" },
+        headers: { principal: "operator" },
         type: "request",
       }).success,
     ).toBe(false);

@@ -1,10 +1,13 @@
 import { Buffer } from "node:buffer";
 
-import type { RemoteNodeRecord } from "@maiaos/sdk";
+import { MAIA_PROTOCOL_VERSION, type RemoteNodeRecord } from "@maiaos/sdk";
+import { decodeRequestFrame } from "@maiaos/sdk/node/effect";
+import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as ChildProcess from "effect/process/ChildProcess";
 import * as Spawner from "effect/process/ChildProcessSpawner";
+import * as Queue from "effect/Queue";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
@@ -34,7 +37,13 @@ export type SpawnedSsh = {
   readonly script: string;
 };
 
+/** One request frame as the bridge client wrote it. */
+export type BridgeRequestFrame = NonNullable<
+  ReturnType<typeof decodeRequestFrame>
+>;
+
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 const frameLine = (frame: object): Uint8Array =>
   encoder.encode(`${JSON.stringify(frame)}\n`);
@@ -57,10 +66,62 @@ const unavailableFrame = (
     type: "unavailable",
   });
 
+/** The Node's answer to a `node.status` request, the one request a fake Node answers. */
+const statusReply = (
+  host: FakeHost,
+  { envelope }: BridgeRequestFrame,
+): Uint8Array | undefined => {
+  const { messageId, payload } = envelope;
+  const status =
+    typeof payload === "object" &&
+    payload !== null &&
+    "method" in payload &&
+    payload.method === "node.status";
+  return host.kind === "ready" && status
+    ? frameLine({
+        envelope: {
+          correlationId: messageId,
+          kind: "response",
+          messageId: "response_01",
+          payload: { ok: true, result: host.status ?? NODE_STATUS },
+          protocolVersion: MAIA_PROTOCOL_VERSION,
+        },
+        type: "response",
+      })
+    : undefined;
+};
+
+/** Records each request frame the bridge client writes, and queues the Node's answer, if any. */
+const readFrames = (
+  host: FakeHost,
+  frames: BridgeRequestFrame[],
+  replies: Queue.Queue<Uint8Array, Cause.Done>,
+) =>
+  Sink.forEach((chunk: Uint8Array) =>
+    Effect.forEach(
+      decoder
+        .decode(chunk)
+        .split("\n")
+        .flatMap((line) => decodeRequestFrame(line) ?? []),
+      (frame) => {
+        frames.push(frame);
+        const reply = statusReply(host, frame);
+        return reply === undefined ? Effect.void : Queue.offer(replies, reply);
+      },
+      { discard: true },
+    ),
+  );
+
 /** A Node's bridge stays open after it greets; a refusal ends the output after ssh printed why. */
-const stdoutOf = (host: FakeHost) => {
+const stdoutOf = (
+  host: FakeHost,
+  replies: Queue.Queue<Uint8Array, Cause.Done>,
+) => {
   if (host.kind === "ready")
-    return Stream.concat(Stream.make(greeting(host)), Stream.never);
+    return Stream.concat(
+      Stream.make(greeting(host)),
+      Stream.fromQueue(replies),
+    );
   if (host.kind === "unavailable")
     return Stream.concat(Stream.make(unavailableFrame(host)), Stream.never);
   return host.kind === "silent"
@@ -74,7 +135,11 @@ const stderrChunks = (stderr: readonly string[] | string): Uint8Array[] =>
     encoder.encode(chunk),
   );
 
-const handleFor = (host: FakeHost) =>
+const handleFor = (
+  host: FakeHost,
+  frames: BridgeRequestFrame[],
+  replies: Queue.Queue<Uint8Array, Cause.Done>,
+) =>
   Spawner.makeHandle({
     all: Stream.empty,
     exitCode:
@@ -90,8 +155,8 @@ const handleFor = (host: FakeHost) =>
       host.kind === "refuse"
         ? Stream.fromIterable(stderrChunks(host.stderr))
         : Stream.empty,
-    stdin: Sink.drain,
-    stdout: stdoutOf(host),
+    stdin: readFrames(host, frames, replies),
+    stdout: stdoutOf(host, replies),
     unref: Effect.succeed(Effect.void),
   });
 
@@ -111,13 +176,24 @@ const spawnOf = (command: ChildProcess.Command): SpawnedSsh => {
 
 type Count = { peak: number; running: number };
 
+/** A host outside the fake's list: ssh refuses it as it refuses an unknown host key. */
+const UNKNOWN_HOST: FakeHost = {
+  kind: "refuse",
+  stderr: "Host key verification failed.",
+};
+
 /** Opens a process that counts as running until the scope it opened in closes. */
-const counted = (count: Count, open: () => ReturnType<typeof handleFor>) =>
+const counted = (
+  count: Count,
+  open: (
+    replies: Queue.Queue<Uint8Array, Cause.Done>,
+  ) => ReturnType<typeof handleFor>,
+) =>
   Effect.acquireRelease(
-    Effect.sync(() => {
+    Effect.map(Queue.unbounded<Uint8Array, Cause.Done>(), (replies) => {
       count.running += 1;
       count.peak = Math.max(count.peak, count.running);
-      return open();
+      return open(replies);
     }),
     () =>
       Effect.sync(() => {
@@ -127,32 +203,30 @@ const counted = (count: Count, open: () => ReturnType<typeof handleFor>) =>
 
 /**
  * A deterministic stand-in for `ssh`: a Layer that answers each spawn from the
- * host named after `--` and records the command it runs. A host outside
- * `hosts` refuses like an unknown host key does. `running()` counts the
- * processes whose scope is still open, and `peak()` the most that ran at once.
+ * host named after `--` and records the command it runs and, in `frames`,
+ * each request frame it carries. A host outside `hosts` refuses like an
+ * unknown host key does. `running()` counts the processes whose scope is
+ * still open, and `peak()` the most that ran at once.
  */
 export const fakeSsh = (
   hosts: readonly (readonly [host: string, behavior: FakeHost])[],
 ) => {
   const byHost = new Map(hosts);
   const spawned: SpawnedSsh[] = [];
+  const frames: BridgeRequestFrame[] = [];
   const count: Count = { peak: 0, running: 0 };
   const layer = Layer.succeed(
     Spawner.ChildProcessSpawner,
     Spawner.make((command) => {
       const spawn = spawnOf(command);
       spawned.push(spawn);
-      return counted(count, () =>
-        handleFor(
-          byHost.get(spawn.host) ?? {
-            kind: "refuse",
-            stderr: "Host key verification failed.",
-          },
-        ),
+      return counted(count, (replies) =>
+        handleFor(byHost.get(spawn.host) ?? UNKNOWN_HOST, frames, replies),
       );
     }),
   );
   return {
+    frames,
     layer,
     peak: () => count.peak,
     running: () => count.running,

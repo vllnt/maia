@@ -78,6 +78,8 @@ export const readRemoteNode = (
 export type RemoteBridge = {
   readonly client: LocalNodeEffectClient;
   readonly closed: Effect.Effect<boolean>;
+  /** The same Node as an external coordinator: each request carries the coordinator mark. */
+  readonly coordinator: LocalNodeEffectClient;
   readonly status: LocalNodeStatusResult;
   readonly version: string;
 };
@@ -122,11 +124,12 @@ const reasonOf = (
 
 /** The bridge's Node, when it greets as the recorded profile. */
 const asRecorded = (node: RemoteNodeRecord, bridge: NodeBridge) => {
-  const { client, closed, hello } = bridge;
+  const { client, closed, coordinator, hello } = bridge;
   return hello.status.profile === node.profile
     ? Effect.succeed({
         client,
         closed,
+        coordinator,
         status: hello.status,
         version: hello.version,
       })
@@ -176,7 +179,8 @@ export const openRemoteBridge = (
  * Routes a command to a registered Node: the local Node names its host and
  * launcher, and one bridge serves the requests of this invocation (two
  * concurrent first requests may each open one); a closed bridge reopens on
- * the next request.
+ * the next request. A coordinator's connection (`maia mcp`) marks each of its
+ * requests, so the remote Node admits the coordinator tool operations alone.
  */
 export const makeRemoteNodeConnector = (input: {
   readonly local?: CliNodeConnector;
@@ -186,11 +190,16 @@ export const makeRemoteNodeConnector = (input: {
 }): CliNodeConnector => {
   const local = input.local ?? connectLocalNode;
   const cache: { bridge?: RemoteBridge } = {};
-  const open = (options: NodeApiEffectDiscoveryOptions) =>
+  // Finding the host is this CLI's own step, so it reads the registry as the
+  // operator; a coordinator's mark goes on the requests the remote Node serves.
+  const open = ({
+    principal: _mark,
+    ...operator
+  }: NodeApiEffectDiscoveryOptions) =>
     Effect.gen(function* () {
       const cached = cache.bridge;
       if (cached !== undefined && !(yield* cached.closed)) return cached;
-      const node = yield* readRemoteNode(local, options, input.name);
+      const node = yield* readRemoteNode(local, operator, input.name);
       const bridge = yield* openRemoteBridge(node, input.scope, input.ssh);
       cache.bridge = bridge;
       return bridge;
@@ -198,7 +207,8 @@ export const makeRemoteNodeConnector = (input: {
   return (options): Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =>
     open(options).pipe(
       Effect.map((bridge) => ({
-        client: bridge.client,
+        client:
+          options.principal === undefined ? bridge.client : bridge.coordinator,
         status: bridge.status,
       })),
     );

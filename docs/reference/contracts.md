@@ -70,7 +70,11 @@ for persisted data; the compatibility matrix and release notes.
   status instead of showing hard containment that every launch would refuse.
   An error that carries a key its reader does not
   know is rejected as invalid, and a bridge failure frame then keeps only the
-  bridge's own code.
+  bridge's own code. The bridge `request` frame's `principal` (`coordinator`)
+  is another: an older bridge closes on a marked frame as invalid. A newer
+  bridge forwards the mark as `x-maia-principal`, which every published Node
+  enforces; a Node built before that header ignores it, so the bridge and its
+  Node run from the same install.
 - Mixed-version order: deploy a backward-readable Node; migrate durable
   schemas; deploy worker and SDK/CLI projections; enable new operations; remove
   the old reader only after restore and downgrade-refusal tests.

@@ -1,12 +1,18 @@
 import * as Schema from "effect/Schema";
 
-import { MAX_NODE_API_BODY_BYTES } from "../local-node/node-api/index.js";
+import {
+  MAX_NODE_API_BODY_BYTES,
+  NODE_API_COORDINATOR_PRINCIPAL,
+} from "../local-node/node-api/index.js";
 
 /**
  * The SSH stdio bridge carries the Node API's own request and response
  * envelopes, one JSON object per line, between a client and
  * `maia-node bridge` on the Node's host. The bridge adds a ready handshake
- * and transport failures and never rewrites an envelope.
+ * and transport failures and never rewrites an envelope. A request frame
+ * marked `coordinator` reaches the Node with the coordinator mark beside the
+ * host's bearer, as on loopback: the mark narrows that authority to the
+ * coordinator tool operations and never widens it.
  */
 export const BRIDGE_PROTOCOL = "maia.node.stdio/v1";
 
@@ -36,6 +42,7 @@ const envelopeWith = (field: "correlationId" | "messageId") =>
 
 export const bridgeRequestFrameEffectSchema = Schema.Struct({
   envelope: envelopeWith("messageId"),
+  principal: Schema.optional(Schema.Literal(NODE_API_COORDINATOR_PRINCIPAL)),
   type: Schema.Literal("request"),
 });
 

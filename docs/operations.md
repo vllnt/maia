@@ -376,7 +376,11 @@ Maia's sentence for its `reason`, never its `message`. The bridge relays the Nod
 per line, over the loopback HTTP transport. The bearer stays on the host and
 nothing listens beyond the Node's loopback port. It admits 8 requests in
 flight and 1 MiB plus 64 KiB per frame; a malformed or oversized frame closes
-it, and end of input drains it. The wire is `maia.node.stdio/v1`; its frame
+it, and end of input drains it. A request frame marked `principal:
+"coordinator"` (`maia --node <name> mcp`) goes to the Node with
+`x-maia-principal: coordinator` beside the bearer, so the Node admits the
+coordinator tool operations alone, as on loopback; the mark only narrows the
+bearer's authority. The wire is `maia.node.stdio/v1`; its frame
 schemas are `bridgeRequestFrameSchema` and `bridgeServerFrameSchema` in
 `@maiaos/protocol`. The client side is the SDK's
 `MaiaTransport`. Every log line goes to standard error; standard output
