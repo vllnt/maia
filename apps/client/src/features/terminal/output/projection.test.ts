@@ -10,6 +10,7 @@ import {
   acquiredTerminalRevision,
   cursorStateAfterTerminalEventGap,
   findTerminalEventGap,
+  hasTerminalReadGap,
   terminalGapRecoveryGuidance,
 } from "./projection.ts";
 
@@ -47,4 +48,14 @@ void test("an event gap never becomes an output chunk cursor", () => {
   );
   assert.match(terminalGapRecoveryGuidance, /resync is not active/u);
   assert.match(terminalGapRecoveryGuidance, /maia terminal read/u);
+});
+
+void test("a read gap is output loss that needs a resync", () => {
+  assert.equal(
+    hasTerminalReadGap({
+      gap: { oldestAvailableCursor: "7", reason: "cursor_expired" },
+    }),
+    true,
+  );
+  assert.equal(hasTerminalReadGap({}), false);
 });

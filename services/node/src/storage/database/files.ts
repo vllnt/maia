@@ -9,12 +9,19 @@ import {
   opendir,
   rm,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+
+import { Effect } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
-import { sqlitePolicy, verifyIntegrity } from "../schema/index.js";
+import {
+  finishScrub,
+  isScrubPending,
+  sqlitePolicy,
+  verifyIntegrity,
+} from "../schema/index.js";
 
 const MAX_BACKUP_COUNT = 8;
 const MAX_BACKUP_DIRECTORY_ENTRIES = 64;
@@ -224,3 +231,94 @@ export const createMigrationBackup = async (
     throw error;
   }
 };
+
+const lift = <TValue>(attempt: () => Promise<TValue>) =>
+  Effect.tryPromise({ catch: (error) => error, try: attempt });
+
+const isMissing = (error: unknown): boolean =>
+  error instanceof Error && "code" in error && error.code === "ENOENT";
+
+/**
+ * Deletes the stored terminal output from one open backup and rewrites its
+ * file. The tables stay, so rolling back to the earlier version still works;
+ * the delete cascades to the output events and the accounting triggers zero
+ * the counters, as an eviction does. A backup without the table holds none.
+ */
+const scrubStoredOutput = (backup: DatabaseSync): void => {
+  const stores =
+    backup
+      .prepare(
+        "SELECT 1 FROM sqlite_schema WHERE name = 'terminal_live_chunks'",
+      )
+      .get() !== undefined;
+  if (!stores) return;
+  backup.exec("PRAGMA secure_delete = ON");
+  backup.exec("DELETE FROM terminal_live_chunks");
+  backup.exec("VACUUM");
+  checkpointForBackup(backup);
+};
+
+const scrubBackup = Effect.fn("scrubBackup")(function* (path: string) {
+  yield* lift(() => ensureOwnedRegularFile(path));
+  const sqlite = yield* lift(() => import("node:sqlite"));
+  yield* Effect.acquireUseRelease(
+    Effect.try({
+      catch: (error) => error,
+      try: () =>
+        new sqlite.DatabaseSync(path, {
+          allowExtension: false,
+          enableDoubleQuotedStringLiterals: false,
+          enableForeignKeyConstraints: true,
+        }),
+    }),
+    (backup) =>
+      Effect.try({
+        catch: (error) => error,
+        try: () => {
+          scrubStoredOutput(backup);
+        },
+      }),
+    (backup) =>
+      Effect.sync(() => {
+        backup.close();
+      }),
+  );
+  yield* lift(() => verifyBackup(path));
+  yield* lift(() => removeBackupSidecars(path));
+});
+
+/**
+ * Finishes a pending terminal output scrub (D-175): removes the output from
+ * every migration backup, then ends the retry marker. A failure leaves the
+ * marker, so the next start repeats the main-file rewrite and this scrub. The
+ * marker ends after a checkpoint moved the rewritten pages into the main file. The
+ * scrub rewrites every backup that has the table, even an empty one, because
+ * an earlier run may have deleted the rows and stopped before the rewrite.
+ */
+export const scrubMigrationBackups = Effect.fn("scrubMigrationBackups")(
+  function* (database: DatabaseSync, paths: ResolvedProfilePaths) {
+    if (!isScrubPending(database)) return;
+    const entries = yield* lift(() =>
+      collectBackupEntries(join(paths.stateDirectory, "migration-backups")),
+    ).pipe(
+      Effect.catchIf(isMissing, () =>
+        Effect.succeed<readonly BackupEntry[]>([]),
+      ),
+    );
+    yield* Effect.forEach(
+      entries,
+      ({ path }) =>
+        scrubBackup(path).pipe(
+          Effect.mapError(() =>
+            makeNodeRuntimeError(
+              "storage_failed",
+              `The terminal output could not be scrubbed from the backup ${basename(path)}. Move it out of state/migration-backups/ to start the Node.`,
+            ),
+          ),
+        ),
+      { discard: true },
+    );
+    checkpointForBackup(database);
+    finishScrub(database);
+  },
+);

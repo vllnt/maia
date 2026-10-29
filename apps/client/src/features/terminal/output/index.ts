@@ -10,5 +10,7 @@ export {
 export {
   acquiredTerminalRevision,
   findTerminalEventGap,
+  hasTerminalReadGap,
   terminalGapRecoveryGuidance,
+  terminalOutputGapGuidance,
 } from "./projection.ts";

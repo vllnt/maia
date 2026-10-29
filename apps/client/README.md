@@ -83,6 +83,10 @@ shows. The Session page streams the conversation, answers approval requests
 through the native sheet and puts its composer in the shell's dock. Both docks offer on-device dictation on Desktop
 (macOS): a microphone, `mod+shift+D` and Escape. The live-terminal client is
 retained in `src/features/terminal` but not mounted.
+A retry after an output fence re-delivers from cursor `0` onto the same
+screen, because the renderer has no reset. The first product caller must add
+one: a reset path on `TerminalRendererProps` that calls xterm `reset()` and
+clears the output queue.
 
 Desktop also lists Sessions from this computer and the remote Nodes registered
 with `maia node install`, with a Node label and filter. New Session selects its Node

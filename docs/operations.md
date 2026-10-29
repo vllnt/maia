@@ -473,7 +473,14 @@ Implemented today ([policy](../services/node/src/storage/schema/policy.ts),
   **Source candidate**);
 - before a schema migration: WAL checkpoint (a reader that blocks it fails the
   start with a retryable `storage_failed` instead of a stale backup), copy to
-  `migration-backups/`, verify the copy, migrate, verify again.
+  `migration-backups/`, verify the copy, migrate, verify again. A migration
+  that drops content leaves a `storage_scrub_pending` marker until it has
+  rewritten the database and scrubbed that content from the backups, so a
+  failed or interrupted run repeats at the next start (the start fails
+  closed until it succeeds). If one backup cannot be scrubbed, the error names
+  it: move that file out of `state/migration-backups/` to start the Node. Maia
+  never deletes a backup for you, since it may be your only way back. Normal
+  use keeps at most 9 backups in the directory, well under its 64-entry bound.
 
 Target rules:
 

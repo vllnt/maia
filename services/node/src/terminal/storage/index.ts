@@ -24,9 +24,6 @@ export {
   type TerminalPlatform,
 } from "./create.js";
 export {
-  appendLiveTerminalOutput,
-  type AppendLiveTerminalOutputInput,
-  type AppendLiveTerminalOutputResult,
   claimLiveTerminalMutationDispatch,
   type LiveTerminalLaunchContext,
   type LiveTerminalMutationIdentity,
@@ -41,7 +38,6 @@ export {
   listTerminalEvents,
   listTerminals,
   readLiveTerminalSession,
-  readTerminalChunks,
   showTerminal,
 } from "./record/index.js";
 export { terminalCreateRequestDigest } from "./request-digest.js";

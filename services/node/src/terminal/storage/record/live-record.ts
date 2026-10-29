@@ -34,7 +34,6 @@ export const LIVE_TERMINAL_EXECUTION_CAPABILITY: LiveTerminalExecutionCapability
   });
 
 const liveSessionRowSchema = Schema.Struct({
-  chunkHead: Schema.String,
   cleanupReason: Schema.NullOr(Schema.String),
   cleanupState: Schema.String,
   columns: Schema.Number,
@@ -64,7 +63,6 @@ const liveSessionSelect = `SELECT session.terminal_id AS id,
   session.cleanup_reason AS cleanupReason,
   CAST(session.revision AS TEXT) AS revision,
   CAST(session.event_head AS TEXT) AS eventHead,
-  CAST(session.chunk_head AS TEXT) AS chunkHead,
   CAST(session.mutation_head AS TEXT) AS mutationHead,
   session.columns, session.rows,
   CAST(session.exit_code AS TEXT) AS exitCode,
@@ -160,6 +158,10 @@ const exitFromRow = (row: LiveSessionRow) => {
   };
 };
 
+/**
+ * `chunkHead` counts stored output, and the Node stores none (D-175), so it
+ * stays 0; `terminal.read` reports the in-memory output head.
+ */
 export const liveTerminalSessionFromRow = (
   row: LiveSessionRow,
 ): LiveTerminalSession => {
@@ -167,7 +169,7 @@ export const liveTerminalSessionFromRow = (
   const exit = exitFromRow(row);
   return liveTerminalSessionSchema.parse({
     capability: LIVE_TERMINAL_EXECUTION_CAPABILITY,
-    chunkHead: row.chunkHead,
+    chunkHead: "0",
     cleanup,
     createdAt: row.createdAt,
     eventHead: row.eventHead,

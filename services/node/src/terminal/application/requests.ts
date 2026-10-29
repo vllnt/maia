@@ -19,7 +19,6 @@ type TerminalRequest = Extract<
       | "terminal.create"
       | "terminal.events.list"
       | "terminal.list"
-      | "terminal.read"
       | "terminal.show";
   }
 >;
@@ -91,8 +90,6 @@ export const executeTerminalRequest = Effect.fn("Terminal.executeRequest")(
         return yield* database.listTerminalEvents(request.parameters);
       case "terminal.list":
         return yield* database.listTerminals(request.parameters);
-      case "terminal.read":
-        return yield* database.readTerminal(request.parameters);
       case "terminal.show":
         return yield* database.showTerminal(request.parameters.terminalId);
     }

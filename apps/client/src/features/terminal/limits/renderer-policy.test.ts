@@ -10,7 +10,7 @@ import {
   isTerminalViewportAllowed,
   mountedTerminalRendererCount,
   terminalRendererPolicy,
-} from "./policy.ts";
+} from "./renderer-policy.ts";
 
 void test("terminal renderer resources stay bounded across sixteen terminal tabs", () => {
   assert.deepEqual(terminalRendererPolicy, {

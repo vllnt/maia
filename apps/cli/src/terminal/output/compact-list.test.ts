@@ -433,6 +433,27 @@ void test("read keeps bytesBase64, cursors, and generation without per-chunk cap
   assert.doesNotMatch(JSON.stringify(eight), /capability/u);
 });
 
+void test("read keeps a gap and leads its human rows with it", () => {
+  const gap = {
+    oldestAvailableCursor: "2",
+    reason: "cursor_expired",
+    recovery: "resync-required",
+  } as const;
+  const compact = projectTerminalReadResult({
+    gap,
+    headChunkCursor: "2",
+    items: [{ ...outputChunk, cursor: "2" }],
+    method: "terminal.read",
+    terminalId: liveTerminal.id,
+  });
+  assert.deepEqual(compact.gap, gap);
+  assertAlphabetical(compact);
+  assert.equal(
+    formatTerminalRead(compact),
+    `gap\tcursor_expired\t2\n2\t${outputChunk.bytesBase64}\n`,
+  );
+});
+
 void test("events keep type, cursor, and gap/cleanup/exit discriminators", () => {
   const protocol: TerminalEventsListResult = {
     headTerminalCursor: "4",

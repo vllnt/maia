@@ -372,7 +372,7 @@ describe("v9 live Terminal storage constraints", () => {
     database.close();
   });
 
-  test("preserves generations and enforces exact chunk, event, and operation sequence", () => {
+  test("preserves generations and enforces exact event and operation sequence", () => {
     const terminalId = "terminal_live_sequence";
     insertRunningLive(database, terminalId);
 
@@ -389,31 +389,12 @@ describe("v9 live Terminal storage constraints", () => {
         .run(terminalId, digest, recordedAt, recordedAt),
     );
 
-    const bytes = Buffer.from("one\n", "utf8");
-    database
-      .prepare(
-        `INSERT INTO terminal_live_chunks(
-          terminal_id, chunk_cursor, generation, content, byte_length,
-          line_count, content_digest, recorded_at
-        ) VALUES (?, 1, 1, ?, ?, 1, ?, ?)`,
-      )
-      .run(terminalId, bytes, bytes.byteLength, digest, recordedAt);
-    assert.throws(() =>
-      database
-        .prepare(
-          `INSERT INTO terminal_live_chunks(
-            terminal_id, chunk_cursor, generation, content, byte_length,
-            line_count, content_digest, recorded_at
-          ) VALUES (?, 3, 1, ?, ?, 1, ?, ?)`,
-        )
-        .run(terminalId, bytes, bytes.byteLength, digest, recordedAt),
-    );
     database
       .prepare(
         `INSERT INTO terminal_live_events(
-          terminal_id, event_cursor, generation, event_type, chunk_cursor,
+          terminal_id, event_cursor, generation, event_type,
           metadata_json, recorded_at
-        ) VALUES (?, 1, 1, 'output', 1, '{}', ?)`,
+        ) VALUES (?, 1, 1, 'cleanup', '{}', ?)`,
       )
       .run(terminalId, recordedAt);
     assert.throws(() =>
@@ -447,23 +428,22 @@ describe("v9 live Terminal storage constraints", () => {
       (
         database
           .prepare(
-            `SELECT count(*) AS count FROM terminal_live_chunks
+            `SELECT count(*) AS count FROM terminal_live_events
              WHERE terminal_id = ? AND generation = 1`,
           )
           .get(terminalId) as { readonly count: number }
       ).count,
       1,
     );
-    assert.throws(() =>
-      database
-        .prepare(
-          `INSERT INTO terminal_live_events(
-            terminal_id, event_cursor, generation, event_type, chunk_cursor,
-            metadata_json, recorded_at
-          ) VALUES (?, 2, 2, 'output', 1, '{}', ?)`,
-        )
-        .run(terminalId, recordedAt),
+    const insertNextEvent = database.prepare(
+      `INSERT INTO terminal_live_events(
+        terminal_id, event_cursor, generation, event_type,
+        metadata_json, recorded_at
+      ) VALUES (?, 2, 2, ?, '{}', ?)`,
     );
+    // Output is never stored (D-175), so no output event exists.
+    assert.throws(() => insertNextEvent.run(terminalId, "output", recordedAt));
+    insertNextEvent.run(terminalId, "cleanup", recordedAt);
   });
 
   test("keeps unknown tombstones fenced and retains immutable kind markers", () => {

@@ -10,9 +10,9 @@ import {
   MIN_TERMINAL_COLUMNS,
   MIN_TERMINAL_ROWS,
 } from "../client";
+import { terminalRendererPolicy } from "../limits/index.ts";
 
 import { createTerminalOutputQueue } from "./output-queue";
-import { terminalRendererPolicy } from "./policy";
 import type { TerminalRendererProps } from "./renderer";
 import { acquireTerminalXtermStyles } from "./xterm-styles";
 

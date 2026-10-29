@@ -27,6 +27,7 @@ const makeRecordingRuntime = (calls: RoutedCall[]) => {
     close: route("close"),
     create: route("create"),
     failure: Effect.fail(makeNodeRuntimeError("internal_error", "failure")),
+    read: route("read"),
     releaseController: route("releaseController"),
     requestController: route("requestController"),
     resize: route("resize"),

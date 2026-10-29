@@ -82,6 +82,7 @@ import {
   migrationSixtyFiveSql,
   migrationSixtyFourSql,
   migrationSixtyOneSql,
+  migrationSixtySevenSql,
   migrationSixtySixSql,
   migrationSixtySql,
   migrationSixtyThreeSql,
@@ -1129,6 +1130,12 @@ const migrations: readonly Migration[] = [
     sql: migrationSixtySixSql,
     version: 66,
   },
+  {
+    checksum: migrationChecksum(migrationSixtySevenSql),
+    name: "terminal-output-in-memory",
+    sql: migrationSixtySevenSql,
+    version: 67,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = migrations.length;
@@ -1466,6 +1473,37 @@ const isFreshV14Eligible = (input: {
     )
     .get() === undefined;
 
+/** Whether a scrubbing migration's rewrite or backup scrub has yet to finish. */
+export const isScrubPending = (database: DatabaseSync): boolean =>
+  database
+    .prepare("SELECT 1 FROM sqlite_schema WHERE name = 'storage_scrub_pending'")
+    .get() !== undefined;
+
+/**
+ * Rewrites the database while a migration's retry marker exists. The Node main open calls it; other callers apply migrations and never rewrite or contend, so no freed
+ * page keeps the content it dropped once the next checkpoint moves the
+ * rewritten pages into the main file. `VACUUM` cannot run inside the
+ * migration transaction, so a crash or failure after the commit leaves the
+ * marker, and the next start repeats the rewrite. A database created fresh
+ * rewrites once, so every route reaches the same schema.
+ */
+export const rewriteIfScrubPending = (database: DatabaseSync): void => {
+  if (isScrubPending(database)) database.exec("VACUUM");
+};
+
+/** Ends the retry marker once the rewrite and the backup scrub both finished. */
+export const finishScrub = (database: DatabaseSync): void => {
+  database.exec("DROP TABLE IF EXISTS storage_scrub_pending");
+};
+
+const verifyCurrentSchema = (
+  database: DatabaseSync,
+  targetVersion: number,
+): void => {
+  verifyAppliedMigrations(database, targetVersion);
+  verifySchemaTag(database, targetVersion);
+};
+
 const applyMigrationBatch = (input: MigrationBatchInput): void => {
   const { database, targetVersion } = input;
   const currentVersion = requireSupportedVersion(database, targetVersion);
@@ -1476,8 +1514,7 @@ const applyMigrationBatch = (input: MigrationBatchInput): void => {
     currentVersion === targetVersion &&
     applicationId === sqlitePolicy.applicationId
   ) {
-    verifyAppliedMigrations(database, targetVersion);
-    verifySchemaTag(database, targetVersion);
+    verifyCurrentSchema(database, targetVersion);
     return;
   }
   database.exec("BEGIN IMMEDIATE");

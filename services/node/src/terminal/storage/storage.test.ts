@@ -9,7 +9,6 @@ import { createTerminal } from "./create.js";
 import {
   listTerminalEvents,
   listTerminals,
-  readTerminalChunks,
   showTerminal,
 } from "./record/index.js";
 import { terminalCreateRequestDigest } from "./request-digest.js";
@@ -78,14 +77,6 @@ describe("durable terminal contract", () => {
     assert.equal(events.headTerminalCursor, "1");
     assert.equal(firstEvent.eventType, "terminal.create.rejected");
     assert.equal(firstEvent.payload.code, "terminal_containment_unsupported");
-    assert.deepEqual(
-      readTerminalChunks(database, {
-        afterChunkCursor: "0",
-        limit: 1,
-        terminalId: created.terminal.id,
-      }).items,
-      [],
-    );
   });
 
   test("replays duplicates and distinguishes unsupported Windows", () => {
@@ -107,7 +98,7 @@ describe("durable terminal contract", () => {
     assert.equal(duplicate.receipt.receiptId, first.receipt.receiptId);
   });
 
-  test("rejects cursors ahead of durable heads", () => {
+  test("rejects event cursors ahead of the durable head", () => {
     const requestDigest = terminalCreateRequestDigest(parameters);
     const created = createTerminal(
       database,
@@ -125,18 +116,6 @@ describe("durable terminal contract", () => {
       makeNodeRuntimeError(
         "storage_conflict",
         "The terminal event cursor is ahead of the durable terminal head.",
-      ),
-    );
-    assert.throws(
-      () =>
-        readTerminalChunks(database, {
-          afterChunkCursor: "1",
-          limit: 1,
-          terminalId: created.terminal.id,
-        }),
-      makeNodeRuntimeError(
-        "storage_conflict",
-        "The terminal chunk cursor is ahead of the durable terminal head.",
       ),
     );
   });

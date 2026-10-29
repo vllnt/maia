@@ -28,6 +28,8 @@ import type {
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type { LiveTerminalMutationRecord } from "../storage/live/index.js";
 
+import type { LiveTerminalOutputService } from "./output.js";
+
 export type ActiveTerminal = {
   readonly generation: number;
   readonly mutationAdmission: Semaphore.Semaphore;
@@ -48,6 +50,7 @@ export type LiveTerminalRuntimeState = {
   readonly inspector: RepositoryInspector["Service"];
   readonly launchAdmission: Semaphore.Semaphore;
   readonly manager: ProcessResourceManagerService;
+  readonly output: LiveTerminalOutputService;
   readonly scope: Scope.Scope;
 };
 

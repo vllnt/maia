@@ -22,6 +22,8 @@ import {
   type LiveTerminalWriteResult,
   liveTerminalWriteResultSchema,
   MAX_TERMINAL_LAUNCH_CONCURRENCY,
+  type TerminalReadParameters,
+  type TerminalReadResult,
 } from "@maiaos/protocol";
 import {
   Context,
@@ -40,6 +42,7 @@ import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
 
 import { createLiveTerminal } from "./launch.js";
 import { performLiveTerminalNative } from "./native-control.js";
+import { makeLiveTerminalOutput } from "./output.js";
 import {
   type LiveTerminalRuntimeState,
   signalLiveTerminalFatal,
@@ -56,6 +59,10 @@ export type LiveTerminalRuntimeService = {
     parameters: LiveTerminalCreateParameters,
   ) => Effect.Effect<LiveTerminalCreateResult, NodeRuntimeError>;
   readonly failure: Effect.Effect<never, NodeRuntimeError>;
+  /** `terminal.read`: this runtime's memory holds the output, never storage. */
+  readonly read: (
+    parameters: TerminalReadParameters,
+  ) => Effect.Effect<TerminalReadResult, NodeRuntimeError>;
   readonly releaseController: (
     parameters: LiveTerminalControllerReleaseParameters,
   ) => Effect.Effect<LiveTerminalControllerReleaseResult, NodeRuntimeError>;
@@ -203,6 +210,14 @@ const runtimeService = (
   ...nativeSessionOperations(state),
   create: (parameters) => createLiveTerminal(state, parameters),
   failure: Deferred.await(state.fatal),
+  read: (parameters) =>
+    input.database
+      .showTerminal(parameters.terminalId)
+      .pipe(
+        Effect.flatMap(({ terminal }) =>
+          state.output.read(terminal, parameters),
+        ),
+      ),
   write: (parameters) =>
     nativeResult({
       method: "terminal.input.write",
@@ -224,6 +239,7 @@ export const makeLiveTerminalRuntime = Effect.fn("LiveTerminal.makeRuntime")(
       inspector: input.inspector,
       launchAdmission: yield* Semaphore.make(MAX_TERMINAL_LAUNCH_CONCURRENCY),
       manager: input.manager,
+      output: yield* makeLiveTerminalOutput(),
       scope: yield* Effect.scope,
     };
     yield* FiberSet.run(state.fibers, runControllerPolicyClock(state));

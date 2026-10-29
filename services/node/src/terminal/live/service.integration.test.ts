@@ -19,6 +19,7 @@ import { makePosixNativeProcessHostBootstrap } from "../../runtime/process/resou
 import { NodeDatabase } from "../../storage/database/index.js";
 import { configureDatabase } from "../../storage/schema/index.js";
 import { seedSessionTestProject } from "../../testing/database.js";
+import { tablesHoldingOutput } from "../../testing/stored-output.js";
 
 import { makeLiveTerminalRuntime } from "./service.js";
 
@@ -166,7 +167,7 @@ const waitForOutput = Effect.fn("LiveTerminalIntegration.waitForOutput")(
     const value = yield* read();
     if (value.includes("MAIA_LIVE_TERMINAL_NODE_OK")) return value;
     if (remaining === 0) {
-      return yield* Effect.die("The live Terminal marker was not persisted.");
+      return yield* Effect.die("The live Terminal marker did not arrive.");
     }
     yield* Effect.sleep("25 millis");
     return yield* waitForOutput(read, remaining - 1);
@@ -282,8 +283,8 @@ describeDarwin("macOS live Terminal node foundation", () => {
           }
           const duplicateWrite = yield* runtime.write(writeParameters);
           const output = yield* waitForOutput(() =>
-            database
-              .readTerminal({
+            runtime
+              .read({
                 afterChunkCursor: "0",
                 limit: 8,
                 terminalId,
@@ -360,7 +361,7 @@ describeDarwin("macOS live Terminal node foundation", () => {
       result.events.items.some(
         (event) => "type" in event && event.type === "output",
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(result.activeCount).toBe(0);
 
     const persisted = new DatabaseSync(paths.databasePath, { readOnly: true });
@@ -385,6 +386,10 @@ describeDarwin("macOS live Terminal node foundation", () => {
            OR instr(result_json, 'MAIA_LIVE_TERMINAL_NODE_OK') > 0`,
       )
       .get();
+    const outputColumns = tablesHoldingOutput(
+      persisted,
+      Buffer.from("MAIA_LIVE_TERMINAL_NODE_OK"),
+    );
     persisted.close();
     expect(mutations).toEqual([
       {
@@ -428,5 +433,6 @@ describeDarwin("macOS live Terminal node foundation", () => {
       byteLength: Buffer.byteLength("printf 'MAIA_LIVE_TERMINAL_NODE_OK\\n'\n"),
     });
     expect(rawInputCopies).toEqual({ count: 0 });
+    expect(outputColumns).toEqual([]);
   });
 });

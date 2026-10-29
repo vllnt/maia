@@ -13,29 +13,31 @@ import type {
   TerminalShowResult,
 } from "../client";
 import {
+  inspectTerminalRendererRetention,
+  isTerminalRendererOutputBatchAllowed,
+} from "../limits/index.ts";
+import {
   advanceTerminalOutputCursor,
   decodeTerminalBase64,
   findTerminalEventGap,
+  hasTerminalReadGap,
   terminalGapRecoveryGuidance,
   terminalLineFeedCount,
   type TerminalOutputBatch,
-} from "../output";
-import {
-  inspectTerminalRendererRetention,
-  isTerminalRendererOutputBatchAllowed,
-} from "../renderer";
+  terminalOutputGapGuidance,
+} from "../output/index.ts";
 
-import { projectTerminalOperatorError } from "./error-projection";
+import { projectTerminalOperatorError } from "./error-projection.ts";
 import type { TerminalSessionViewEvent } from "./machine";
 import {
   fenceTerminalSession,
   type TerminalSessionRecoveryReason,
-} from "./recovery";
+} from "./recovery.ts";
 import {
   isCurrentTerminalGeneration,
   resetTerminalSessionResources,
   type TerminalSessionResourceRef,
-} from "./resources";
+} from "./resources.ts";
 
 const pollIntervalMs = 200;
 const pollPageSize = 8;
@@ -46,26 +48,26 @@ export type RunTerminalEffect = <TValue, TError>(
   options: LaunchOptions<TValue, TError>,
 ) => void;
 
-type PollCursor = {
+export type PollCursor = {
   readonly chunk: string;
   readonly event: string;
   readonly exited: boolean;
 };
 const pollStopped = Symbol("poll-stopped");
 type PollResult = PollCursor | typeof pollStopped;
-type PollPage = {
+export type PollPage = {
   readonly events: TerminalEventsListResult;
   readonly read: TerminalReadResult;
 };
-type PollContextBase = {
+export type PollContextBase = {
   readonly generation: number;
   readonly input: ConnectionInput;
   readonly service: TerminalClientService;
   readonly signal: AbortSignal;
 };
-type PollContext = PollContextBase & { readonly cursor: PollCursor };
+export type PollContext = PollContextBase & { readonly cursor: PollCursor };
 
-type ConnectionInput = {
+export type ConnectionInput = {
   readonly clearOutput: (deliveryId?: number) => void;
   readonly connectionKey: number;
   readonly enabled: boolean;
@@ -94,6 +96,7 @@ const stopPolling = (
   detail: string,
   reason: TerminalSessionRecoveryReason,
 ): void => {
+  input.resources.current.outputCursor = undefined;
   fenceTerminalSession(input, reason, detail);
 };
 
@@ -277,6 +280,26 @@ const isTerminalDrainComplete = (page: PollPage, next: PollCursor): boolean =>
   page.read.nextChunkCursor === undefined &&
   page.events.nextTerminalCursor === undefined;
 
+const commitOutputCursor = (
+  input: ConnectionInput,
+  advanced: PollCursor | undefined,
+): PollCursor | undefined => {
+  if (advanced !== undefined)
+    input.resources.current.outputCursor = {
+      chunk: advanced.chunk,
+      terminalId: input.terminalId,
+    };
+  return advanced;
+};
+
+const stopForRejectedOutput = (input: ConnectionInput): void => {
+  stopPolling(
+    input,
+    retentionDetail("output_saturated"),
+    "output-resync-required",
+  );
+};
+
 const finishPollPage = (
   context: PollContext,
   page: PollPage,
@@ -288,11 +311,7 @@ const finishPollPage = (
     return;
   if (delivery !== undefined) input.clearOutput(delivery.deliveryId);
   if (delivery?.accepted === false) {
-    stopPolling(
-      input,
-      retentionDetail("output_saturated"),
-      "output-resync-required",
-    );
+    stopForRejectedOutput(input);
     return;
   }
   commitOutputRetention(input, retention);
@@ -301,11 +320,15 @@ const finishPollPage = (
     cursor,
     applyTerminalEvents(input, page.events),
   );
+  const advanced = commitOutputCursor(
+    input,
+    advanceTerminalOutputCursor(next, delivery?.accepted ?? true),
+  );
   if (isTerminalDrainComplete(page, next)) {
     input.setDetail("Terminal exited. Durable scrollback is complete.");
     return;
   }
-  return advanceTerminalOutputCursor(next, delivery?.accepted ?? true);
+  return advanced;
 };
 
 type PollPageAdmission =
@@ -318,16 +341,32 @@ type PollPageAdmission =
       readonly reason: TerminalSessionRecoveryReason;
     };
 
+const droppedOutputNotice = new TextEncoder().encode(
+  "\r\n[Earlier output was dropped: the Node keeps a bounded buffer.]\r\n",
+);
+
 const admitPollPage = (
   input: ConnectionInput,
   page: PollPage,
+  cursor: PollCursor,
 ): PollPageAdmission => {
   if (findTerminalEventGap(page.events.items) !== undefined)
     return {
       detail: terminalGapRecoveryGuidance,
       reason: "event-resync-required",
     };
-  const chunks = decodedChunks(page.read);
+  // A gap on a fresh view's first page means the Node never kept the older
+  // output. A gap later in the stream means the pane lost output it expected.
+  const freshView = cursor.chunk === "0";
+  if (hasTerminalReadGap(page.read) && !freshView)
+    return {
+      detail: terminalOutputGapGuidance,
+      reason: "output-resync-required",
+    };
+  const chunks = [
+    ...(hasTerminalReadGap(page.read) ? [droppedOutputNotice] : []),
+    ...decodedChunks(page.read),
+  ];
   const retention = inspectOutputRetention(input, chunks);
   return retention.state === "accept"
     ? { chunks, retention }
@@ -337,14 +376,14 @@ const admitPollPage = (
       };
 };
 
-const projectPollPage = (
+export const projectPollPage = (
   context: PollContext,
   page: PollPage,
 ): Effect.Effect<PollResult> => {
-  const { generation, input, signal } = context;
+  const { cursor, generation, input, signal } = context;
   if (!isCurrentTerminalGeneration(input.resources.current, generation, signal))
     return Effect.succeed(pollStopped);
-  const admission = admitPollPage(input, page);
+  const admission = admitPollPage(input, page, cursor);
   if ("reason" in admission)
     return haltPollPage(input, admission.detail, admission.reason);
   const { chunks, retention } = admission;
@@ -378,12 +417,21 @@ const nextPollPage = (
     Effect.flatMap(waitForNextPoll),
   );
 
-const pollTerminal = (context: PollContextBase, initiallyExited: boolean) => {
-  let cursor: PollCursor = {
-    chunk: "0",
+/** Resumes after the last accepted chunk of this terminal, else starts fresh. */
+export const initialPollCursor = (
+  input: ConnectionInput,
+  exited: boolean,
+): PollCursor => {
+  const committed = input.resources.current.outputCursor;
+  return {
+    chunk: committed?.terminalId === input.terminalId ? committed.chunk : "0",
     event: "0",
-    exited: initiallyExited,
+    exited,
   };
+};
+
+const pollTerminal = (context: PollContextBase, initiallyExited: boolean) => {
+  let cursor = initialPollCursor(context.input, initiallyExited);
   let polling = true;
   return Effect.whileLoop({
     body: () => nextPollPage(context, cursor),

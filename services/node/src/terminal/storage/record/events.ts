@@ -136,16 +136,11 @@ const enforceEventPageBytes = (result: TerminalEventsListResult): void => {
   );
 };
 
+/** Output is never stored, so no durable event carries it (D-175). */
 type LiveEventRow = {
-  readonly content: null | Uint8Array;
   readonly cursor: string;
   readonly eventType:
-    | "cleanup"
-    | "controller-revoked"
-    | "exit"
-    | "gap"
-    | "lifecycle-transition"
-    | "output";
+    "cleanup" | "controller-revoked" | "exit" | "gap" | "lifecycle-transition";
   readonly generation: number;
   readonly metadataJson: string;
   readonly recordedAt: string;
@@ -157,16 +152,12 @@ const readLiveEventRows = (
 ): readonly LiveEventRow[] =>
   database
     .prepare(
-      `SELECT CAST(event.event_cursor AS TEXT) AS cursor, event.generation,
-        event.event_type AS eventType, event.metadata_json AS metadataJson,
-        event.recorded_at AS recordedAt, chunk.content
-       FROM terminal_live_events event
-       LEFT JOIN terminal_live_chunks chunk
-         ON chunk.terminal_id = event.terminal_id
-        AND chunk.chunk_cursor = event.chunk_cursor
-        AND chunk.generation = event.generation
-       WHERE event.terminal_id = ? AND event.event_cursor > ?
-       ORDER BY event.event_cursor LIMIT ?`,
+      `SELECT CAST(event_cursor AS TEXT) AS cursor, generation,
+        event_type AS eventType, metadata_json AS metadataJson,
+        recorded_at AS recordedAt
+       FROM terminal_live_events
+       WHERE terminal_id = ? AND event_cursor > ?
+       ORDER BY event_cursor LIMIT ?`,
     )
     .all(
       parameters.terminalId,
@@ -174,24 +165,12 @@ const readLiveEventRows = (
       parameters.limit + 1,
     ) as unknown as readonly LiveEventRow[];
 
-const liveEventContent = (row: LiveEventRow): Record<string, unknown> => {
-  const metadata = JSON.parse(row.metadataJson) as Record<string, unknown>;
-  if (row.eventType !== "output") return metadata;
-  if (row.content === null) {
-    throw makeNodeRuntimeError(
-      "storage_corrupt",
-      "The durable Terminal output event lost its referenced chunk.",
-    );
-  }
-  return { bytesBase64: Buffer.from(row.content).toString("base64") };
-};
-
 const projectLiveEvent = (
   row: LiveEventRow,
   terminal: Exclude<ReturnType<typeof readTerminal>, { state: "unavailable" }>,
 ) =>
   terminalEventSchema.parse({
-    ...liveEventContent(row),
+    ...(JSON.parse(row.metadataJson) as Record<string, unknown>),
     capability: terminal.capability,
     cursor: row.cursor,
     recordedAt: row.recordedAt,

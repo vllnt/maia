@@ -238,6 +238,7 @@ const terminalRuntime: LiveTerminalRuntimeService = {
   close: () => routedFailure("terminal.session.close"),
   create: () => routedFailure("terminal.create"),
   failure: Effect.never,
+  read: () => routedFailure("terminal.read"),
   releaseController: () => routedFailure("terminal.controller.release"),
   requestController: () => routedFailure("terminal.controller.request"),
   resize: () => routedFailure("terminal.session.resize"),
@@ -1279,6 +1280,29 @@ describe("local control feature dispatch", () => {
     expect(interactive).toMatchObject({
       code: "storage_conflict",
       message: "terminal.create",
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("reads terminal output from the live runtime, never from storage", async () => {
+    const calls: string[] = [];
+    const failure = await executeWith(
+      withServices(activatedServices, {
+        database: recording("database", calls),
+      }),
+      {
+        method: "terminal.read",
+        parameters: {
+          afterChunkCursor: "0",
+          limit: 1,
+          terminalId: "terminal_live",
+        },
+      },
+      "command_terminal_read",
+    );
+    expect(failure).toMatchObject({
+      code: "storage_conflict",
+      message: "terminal.read",
     });
     expect(calls).toEqual([]);
   });

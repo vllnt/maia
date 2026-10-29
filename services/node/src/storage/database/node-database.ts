@@ -58,8 +58,6 @@ import type {
   TerminalEventsListResult,
   TerminalListParameters,
   TerminalListResult,
-  TerminalReadParameters,
-  TerminalReadResult,
   TerminalShowResult,
   Turn,
   TurnCancelParameters,
@@ -276,9 +274,6 @@ import {
   type TerminalPlatform,
 } from "../../terminal/storage/index.js";
 import {
-  appendLiveTerminalOutput,
-  type AppendLiveTerminalOutputInput,
-  type AppendLiveTerminalOutputResult,
   claimLiveTerminalMutationDispatch,
   type LiveTerminalMutationIdentity,
   type LiveTerminalMutationRecord,
@@ -291,7 +286,6 @@ import {
   listTerminalEvents,
   listTerminals,
   readLiveTerminalSession,
-  readTerminalChunks,
   showTerminal,
 } from "../../terminal/storage/record/index.js";
 import {
@@ -316,6 +310,7 @@ import {
   readPragmaNumber,
   readPragmaString,
   readSchemaTag,
+  rewriteIfScrubPending,
   schemaTagForVersion,
   verifyIntegrity,
 } from "../schema/index.js";
@@ -324,6 +319,7 @@ import {
   createMigrationBackup,
   ensureOwnedRegularFile,
   prepareDatabaseFile,
+  scrubMigrationBackups,
 } from "./files.js";
 import { inspectDatabaseFile } from "./inspect.js";
 import {
@@ -394,9 +390,6 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly parameters: LiveTerminalControllerAcquireParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<LiveTerminalControllerAcquireResult, NodeRuntimeError>;
-    readonly appendLiveTerminalOutput: (
-      input: Omit<AppendLiveTerminalOutputInput, "recordedAt">,
-    ) => Effect.Effect<AppendLiveTerminalOutputResult, NodeRuntimeError>;
     readonly applyCodexIntegrationAuthorization: (input: {
       readonly commandId: string;
       readonly planId: string;
@@ -624,9 +617,6 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readSessionIdentity: (
       sessionId: string,
     ) => Effect.Effect<PersistedSessionIdentity, NodeRuntimeError>;
-    readonly readTerminal: (
-      input: TerminalReadParameters,
-    ) => Effect.Effect<TerminalReadResult, NodeRuntimeError>;
     readonly readTurnInterrupt: (
       commandId: string,
     ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
@@ -877,6 +867,20 @@ const backUpIfRequired = (input: MigrationBackupInput) =>
       })
     : Effect.void;
 
+const scrubBackupsIfPending = (
+  database: DatabaseSync,
+  paths: ResolvedProfilePaths,
+) =>
+  scrubMigrationBackups(database, paths).pipe(
+    Effect.mapError((error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "The terminal output could not be scrubbed from the Maia migration backups. The next start retries.",
+      ),
+    ),
+  );
+
 const migrateAndVerify = (
   database: DatabaseSync,
   targetVersion: number,
@@ -891,6 +895,7 @@ const migrateAndVerify = (
       ),
     try: () => {
       applyMigrations(database, targetVersion, appliedAt);
+      rewriteIfScrubPending(database);
       verifyIntegrity(database);
       if (readPragmaString(database, "PRAGMA journal_mode") !== "wal") {
         throw new TypeError(
@@ -1500,11 +1505,7 @@ const makeTerminalOperations = (
   semaphore: Semaphore.Semaphore,
 ): Pick<
   NodeDatabaseResource,
-  | "createTerminal"
-  | "listTerminalEvents"
-  | "listTerminals"
-  | "readTerminal"
-  | "showTerminal"
+  "createTerminal" | "listTerminalEvents" | "listTerminals" | "showTerminal"
 > => ({
   createTerminal: (input) =>
     withSessionWrite(
@@ -1516,8 +1517,6 @@ const makeTerminalOperations = (
     wrapSessionRead(() => listTerminalEvents(database, input)),
   listTerminals: (input) =>
     wrapSessionRead(() => listTerminals(database, input)),
-  readTerminal: (input) =>
-    wrapSessionRead(() => readTerminalChunks(database, input)),
   showTerminal: (terminalId) =>
     wrapSessionRead(() => showTerminal(database, terminalId)),
 });
@@ -1527,7 +1526,6 @@ type LiveTerminalStorageOperations = Pick<
   | "acknowledgeLiveTerminalCreate"
   | "acknowledgeLiveTerminalNativeMutation"
   | "acquireLiveTerminalController"
-  | "appendLiveTerminalOutput"
   | "claimLiveTerminalMutationDispatch"
   | "markLiveTerminalMutationAttempted"
   | "prepareLiveTerminalCreate"
@@ -1725,21 +1723,6 @@ const makeLiveTerminalCommandOperations = (
   ...makeLiveTerminalSettlementOperations(database, semaphore),
 });
 
-const makeAppendLiveTerminalOutput = (
-  database: DatabaseSync,
-  semaphore: Semaphore.Semaphore,
-) =>
-  Effect.fn("NodeDatabase.appendLiveTerminalOutput")(function* (
-    input: Omit<AppendLiveTerminalOutputInput, "recordedAt">,
-  ): Effect.fn.Return<AppendLiveTerminalOutputResult, NodeRuntimeError> {
-    return yield* withSessionWrite(
-      semaphore,
-      "The live Terminal output could not be persisted.",
-      (recordedAt) =>
-        appendLiveTerminalOutput(database, { ...input, recordedAt }),
-    );
-  });
-
 const persistLiveTerminalDispatchClaim = (
   database: DatabaseSync,
   input: LiveTerminalMutationIdentity,
@@ -1851,7 +1834,6 @@ const makeLiveTerminalStorageOperations = (
   semaphore: Semaphore.Semaphore,
 ): LiveTerminalStorageOperations => ({
   ...makeLiveTerminalCommandOperations(database, semaphore),
-  appendLiveTerminalOutput: makeAppendLiveTerminalOutput(database, semaphore),
   claimLiveTerminalMutationDispatch: makeClaimLiveTerminalMutationDispatch(
     database,
     semaphore,
@@ -2178,6 +2160,7 @@ const initializeDatabase = Effect.fn("NodeDatabase.initialize")(function* (
     targetVersion,
   });
   yield* migrateAndVerify(database, targetVersion, appliedAt);
+  yield* scrubBackupsIfPending(database, paths);
   if (targetVersion >= 14) {
     yield* Effect.try({
       catch: (error) =>

@@ -183,6 +183,7 @@ type CliTerminalChunk = {
 export type CliTerminalReadResult = {
   readonly command: "terminal.read";
   readonly count: number;
+  readonly gap?: TerminalReadResult["gap"];
   readonly headChunkCursor: TerminalReadResult["headChunkCursor"];
   readonly items: readonly CliTerminalChunk[];
   readonly nextChunkCursor?: TerminalReadResult["nextChunkCursor"];
@@ -438,6 +439,7 @@ export const projectTerminalReadResult = (
 ): CliTerminalReadResult => ({
   command: "terminal.read",
   count: value.items.length,
+  ...(value.gap === undefined ? {} : { gap: value.gap }),
   headChunkCursor: value.headChunkCursor,
   items: value.items.map(projectTerminalChunk),
   ...(value.nextChunkCursor === undefined

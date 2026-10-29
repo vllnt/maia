@@ -198,4 +198,33 @@ describe("terminal contract", () => {
       false,
     );
   });
+
+  test("reports output the Node no longer holds as an exact read gap", () => {
+    const page = {
+      headChunkCursor: "9",
+      items: [],
+      method: "terminal.read",
+      terminalId: "terminal_01",
+    } as const;
+    const gap = {
+      oldestAvailableCursor: "7",
+      reason: "cursor_expired",
+      recovery: "resync-required",
+    } as const;
+
+    assert.deepEqual(terminalReadResultSchema.parse({ ...page, gap }).gap, gap);
+    assert.equal(terminalReadResultSchema.parse(page).gap, undefined);
+    [
+      { ...gap, reason: "backpressure" },
+      { ...gap, recovery: "resume" },
+      { ...gap, oldestAvailableCursor: "-1" },
+      { oldestAvailableCursor: "7", reason: "cursor_expired" },
+      { ...gap, requestedAfterCursor: "1" },
+    ].forEach((invalid) => {
+      assert.equal(
+        terminalReadResultSchema.safeParse({ ...page, gap: invalid }).success,
+        false,
+      );
+    });
+  });
 });

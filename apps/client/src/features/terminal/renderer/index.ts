@@ -4,5 +4,5 @@ export {
   isTerminalRendererWriteChunkAllowed,
   isTerminalTitleAllowed,
   isTerminalViewportAllowed,
-} from "./policy";
+} from "../limits/index.ts";
 export { TerminalRenderer } from "./renderer";

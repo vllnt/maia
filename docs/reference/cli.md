@@ -1414,6 +1414,23 @@ Candidates for R0, R1 and R1a.
 … terminal controller acquire <terminal-id> --request <controller-request-id> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
 ```
 
+`terminal read` pages output the Node holds in memory and never writes to
+SQLite ([D-175](../decisions.md#d-175)). The buffer keeps at most 8 MiB and
+50,000 lines per terminal, and 128 MiB and 131,072 chunks across terminals,
+and drops the oldest chunks first. A Node restart discards it. When output
+after `--after` is gone, evicted or lost with a restart, the page holds what
+is left and carries `gap` (`reason: cursor_expired`,
+`recovery: resync-required`, `oldestAvailableCursor`); human output leads
+with a `gap` row. A cursor past the head fails with `storage_conflict`.
+Cursors keep counting across a restart: each terminal generation numbers its
+chunks in its own cursor range, so a cursor from before a restart gets the
+`gap`, never `storage_conflict`, and never repeats. The upgrade that removed
+stored output also deletes it from every `migration-backups/` file and
+rewrites them, keeping the rest so a rollback still works. **Planned:** when
+`terminal.session.delete` ships (it is unsupported today), delete frees the
+terminal's output buffer entry, and a test proves its bytes and per-terminal
+state are gone.
+
 The remaining terminal mutations each require the controller fence
 `--controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]`:
 

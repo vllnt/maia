@@ -224,7 +224,20 @@ export const terminalEventsListResultEffectSchema = Schema.Struct({
   ),
 );
 
+/**
+ * Output after the requested cursor that the Node no longer holds: its
+ * bounded buffer evicted it, or an earlier Node process took it along
+ * (D-175). The page then starts at `oldestAvailableCursor`, or stays empty
+ * with the head there when the Node holds no output.
+ */
+const terminalReadGapEffectSchema = Schema.Struct({
+  oldestAvailableCursor: aggregateRevisionEffectSchema,
+  reason: Schema.Literal("cursor_expired"),
+  recovery: Schema.Literal("resync-required"),
+});
+
 export const terminalReadResultEffectSchema = Schema.Struct({
+  gap: Schema.optional(terminalReadGapEffectSchema),
   headChunkCursor: aggregateRevisionEffectSchema,
   items: Schema.Array(terminalChunkEffectSchema).check(
     Schema.isMaxLength(MAX_TERMINAL_CHUNK_PAGE_SIZE),

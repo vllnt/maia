@@ -1,5 +1,3 @@
-import { Buffer } from "node:buffer";
-
 import { MAX_TERMINAL_CLOSE_WAIT_MS } from "@maiaos/protocol";
 import { Deferred, Effect, FiberSet, Semaphore, Stream } from "effect";
 
@@ -9,12 +7,8 @@ import type { ManagedInteractiveTerminalProcess } from "../../runtime/process/re
 import {
   type ActiveTerminal,
   type LiveTerminalRuntimeState,
-  sha256,
   signalLiveTerminalFatal,
 } from "./runtime-state.js";
-
-const lineCount = (bytes: Uint8Array): number =>
-  bytes.reduce((count, byte) => count + (byte === 10 ? 1 : 0), 0);
 
 type SupervisionInput = {
   readonly entry: ActiveTerminal;
@@ -29,13 +23,12 @@ type DrainInput = SupervisionInput & {
   >;
 };
 
+/** Output goes to the in-memory buffer, never to storage (D-175). */
 const drainOutput = (input: DrainInput) =>
-  Stream.runForEach(input.entry.process.standardOutput, (chunk) =>
-    input.state.database.appendLiveTerminalOutput({
-      content: Buffer.from(chunk),
-      contentDigest: sha256(chunk),
+  Stream.runForEach(input.entry.process.standardOutput, (bytes) =>
+    input.state.output.append({
+      bytes,
       generation: input.entry.generation,
-      lineCount: lineCount(chunk),
       terminalId: input.terminalId,
     }),
   ).pipe(
@@ -46,7 +39,7 @@ const drainOutput = (input: DrainInput) =>
             signalLiveTerminalFatal(
               input.state,
               error,
-              "The live Terminal output could not be durably recorded.",
+              "The live Terminal output could not be read.",
             ),
           ),
           Effect.asVoid,
@@ -109,6 +102,7 @@ export const superviseLiveTerminalProcess = Effect.fn(
     mutationAdmission: yield* Semaphore.make(1),
     process: process_,
   };
+  yield* state.output.open(terminalId, entry.generation);
   const outputDone = yield* Deferred.make<
     true,
     ReturnType<typeof makeNodeRuntimeError>

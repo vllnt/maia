@@ -991,6 +991,52 @@ void test("routes the durable unavailable terminal contract", async () => {
   ]);
 });
 
+const clientReturning = (result: unknown) =>
+  createLocalNodeClient({
+    request(envelope) {
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_terminal_read_gap",
+        payload: { ok: true, result },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+
+void test("delivers a terminal read gap and rejects a malformed one", async () => {
+  const page = {
+    headChunkCursor: "140737488355328",
+    items: [],
+    method: "terminal.read",
+    terminalId: "terminal_01",
+  } as const;
+  const gap = {
+    oldestAvailableCursor: "140737488355328",
+    reason: "cursor_expired",
+    recovery: "resync-required",
+  } as const;
+  const parameters = {
+    afterChunkCursor: "5",
+    limit: 8,
+    terminalId: "terminal_01",
+  } as const;
+
+  assert.deepEqual(
+    await clientReturning({ ...page, gap }).readTerminal(parameters, {
+      messageId: "request_terminal_read_gap",
+    }),
+    { ...page, gap },
+  );
+  await assert.rejects(
+    clientReturning({
+      ...page,
+      gap: { ...gap, reason: "backpressure" },
+    }).readTerminal(parameters, { messageId: "request_terminal_read_bad" }),
+    isClientError("invalid_response"),
+  );
+});
+
 void test("exposes exactly the bounded Desktop terminal client surface", () => {
   const client = createLocalNodeClient({
     request: () => Promise.reject(new Error("must not be called")),

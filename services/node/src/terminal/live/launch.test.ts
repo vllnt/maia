@@ -54,6 +54,7 @@ import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
 
 import { liveTerminalLaunchInternals } from "./launch.js";
 import { performLiveTerminalNative } from "./native-control.js";
+import { makeLiveTerminalOutput } from "./output.js";
 import type {
   ActiveTerminal,
   LiveTerminalRuntimeState,
@@ -471,6 +472,7 @@ const makeState = Effect.fn("LiveTerminalTest.makeState")(function* (
     inspector,
     launchAdmission: yield* Semaphore.make(2),
     manager,
+    output: yield* makeLiveTerminalOutput(),
     scope: yield* Effect.scope,
   };
 });

@@ -153,7 +153,11 @@ export const formatTerminalEvents = (
   result: CliTerminalEventsResult<CliOutputAudience>,
 ): string => formatRows(result.items, formatTerminalEvent);
 
+/** A lost cursor leads with a gap row naming the oldest output still held. */
 export const formatTerminalRead = (result: CliTerminalReadResult): string =>
+  (result.gap === undefined
+    ? ""
+    : `gap\t${result.gap.reason}\t${cell(result.gap.oldestAvailableCursor)}\n`) +
   formatRows(
     result.items,
     (chunk) => `${cell(chunk.cursor)}\t${chunk.bytesBase64}`,

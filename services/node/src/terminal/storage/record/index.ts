@@ -3,7 +3,7 @@ export {
   LIVE_TERMINAL_EXECUTION_CAPABILITY,
   readLiveTerminalSession,
 } from "./live-record.js";
-export { listTerminals, readTerminalChunks, showTerminal } from "./queries.js";
+export { listTerminals, showTerminal } from "./queries.js";
 export { statementWithBigInts, TERMINAL_AGGREGATE_TYPE } from "./record.js";
 export {
   advanceLiveTerminalSqliteInteger,

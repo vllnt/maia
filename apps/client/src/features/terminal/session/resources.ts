@@ -16,6 +16,12 @@ export type TerminalSessionResources = {
   generation: number;
   inputSequence: number;
   mutationSemaphore: Semaphore.Semaphore;
+  /**
+   * The last output chunk cursor the renderer accepted. It survives a
+   * reconnect, so a retry resumes after what the screen shows; a resync
+   * clears it and a new renderer starts without one.
+   */
+  outputCursor?: { readonly chunk: string; readonly terminalId: string };
   /** Identifies each output batch this session hands to its renderer. */
   outputDeliverySequence: number;
   pendingMutations: number;

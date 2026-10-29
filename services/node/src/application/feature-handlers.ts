@@ -203,13 +203,18 @@ const isInteractiveTerminalCreate = (
 ): request is InteractiveTerminalCreate =>
   request.method === "terminal.create" && "mode" in request.parameters;
 
+/** The live runtime holds terminal output in memory, so it serves `terminal.read`. */
 const executeTerminalControlRequest = (
   services: ControlServices,
   request: FeatureControlRequest<"terminal">,
-) =>
-  isInteractiveTerminalCreate(request)
+) => {
+  if (request.method === "terminal.read") {
+    return services.terminal.read(request.parameters);
+  }
+  return isInteractiveTerminalCreate(request)
     ? executeLiveTerminalRequest(services.terminal, request)
     : executeTerminalRequest(services.database, request);
+};
 
 const executeDiscoveryControlRequest = (
   services: ControlServices,
