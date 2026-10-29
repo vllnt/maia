@@ -54,6 +54,7 @@ export const SAFETY_TREE: TreeFragment = {
       "Show the receipt of one command ID.",
       {
         example: "maia --json receipt show create-1",
+        route: "<command-id>",
         run: [receipt, "runReceiptShow"],
       },
     ],

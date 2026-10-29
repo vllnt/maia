@@ -4,6 +4,7 @@ export {
   type ListedNode,
   mergeLists,
   type NodeAnswer,
+  nodeLines,
   onHolder,
   onInputHolder,
   type RoutedLeaf,

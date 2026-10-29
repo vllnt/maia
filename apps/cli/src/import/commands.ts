@@ -4,13 +4,13 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
-  jsonLine,
   parseOptions,
   readTwoPhaseMode,
   reportError,
   requirePositionals,
   runTwoPhase,
   TWO_PHASE_FLAGS,
+  writeSuccess,
 } from "../command-line/index.js";
 import type { CliNodeResult } from "../local-node/index.js";
 
@@ -37,13 +37,9 @@ const write = <TValue>(
   },
 ): number => {
   if (!response.ok) return reportError(response.error, context);
-  context.io.stdout(
-    context.json
-      ? jsonLine({
-          ok: true,
-          result: { command: output.command, result: response.value },
-        })
-      : output.format(response.value),
+  const { value } = response;
+  writeSuccess({ command: output.command, result: value }, context, () =>
+    output.format(value),
   );
   return 0;
 };

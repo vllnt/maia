@@ -133,25 +133,49 @@ set`) and, for a remote Node, `--remote-profile` (`node install`, `node register
       `routine list`, `session list` and `session create`;
     - a Workspace ID: `workspace show|select`,
       `workspace execution show|set|clear`, `workspace membership attach`,
-      and `--workspace` on `terminal create|list`;
+      and `--workspace` on `terminal create|list` and `session create`
+      (`session create` takes one of `--project` and `--workspace`; both
+      refuse with exit 64 before any Node is asked);
     - a terminal ID: `terminal show|read|resize|signal|close`,
       `terminal controller acquire|release`, `terminal input write`, and
       `--terminal` on `terminal events list` and
       `terminal controller request create|show`;
     - a Routine ID: `routine show|pause|resume|disable|run` (`--confirm-stdin`
       by the piped preview's `routineId`);
-    - a Session ID: `session show|rename|start|stop|resume|archive`.
+    - a Session ID: `session show|rename|start|stop|resume|archive|diff|attach`,
+      `session history read` (a `claude:` or `codex:` ID reads this
+      machine), `session turn queue`, and `--session` on
+      `session turn send`, `session events list` and
+      `session approval list`;
+    - an approval ID: `session approval show|approve|deny|answer`. The
+      decision still needs a person at an interactive terminal; the CLI
+      reads the request on its holder and answers it there. It asks the
+      Nodes first, so a caller that is no person meets a silent or
+      ambiguous Node's refusal before its own;
+    - a turn ID: `session turn show|wait|cancel|interrupt`. `turn wait`
+      routes by its first turn ID, so the turns it waits for share one Node;
+    - a command ID: `receipt show`. A command ID is the caller's own key, not
+      a Node-made ID, so every well-formed one asks every Node; two Nodes can
+      hold the same key, and then the command refuses as below.
+
+    `session attach` reads a stream, and the SSH bridge carries requests,
+    not streams: for a Session on a remote Node, routed or named with
+    `--node`, it refuses with `command_not_implemented` (exit 64) and names
+    `session turn wait` and `session turn show --include-content` instead.
 
     The CLI asks the Nodes on every command and keeps no answer. Text
     output prints `node: <name> (holds <id>)` on stderr; JSON adds a
     `resolved` entry with `"argument": "--node"`, the Node as `id` and the
     ID as `reference`. ID prefixes and names still resolve on this
-    machine's Node, and the command acts there. A list scoped this way
+    machine's Node, and the command acts there; with remote Nodes
+    registered, the CLI first reads the registry, and a not-found then
+    adds the line (JSON: `hint`) "Names and prefixes resolve on this
+    machine's Node; pass --node <name> or use an exact ID." A list scoped
+    this way
     reads the holder alone and keeps its own shape. `project register` and
     `workspace repository attach` name a path, and a path names a machine,
     so they act on this machine's Node unless `--node` names another; so do
-    `project create|rename`, `session create --workspace` and the other
-    Session commands.
+    `project create|rename` and the Session commands not named above.
 
   - It never guesses: an ID two Nodes hold is `node_ambiguous` (exit 64), an
     ID no Node holds `resource_not_found` (exit 66), and an ID a Node that
@@ -160,15 +184,19 @@ set`) and, for a remote Node, `--remote-profile` (`node install`, `node register
     `holds`, `absent` or `unavailable`. `--node` settles any of them. A
     remote Node that is not `ready` gives its state, and an `install_failed`
     or `remove_failed` one names `maia node remove <name>`.
-  - `project list`, `routine list` without `--project` and
-    `session list --all` with remote Nodes merge every Node: each row
-    carries its `node`, text output adds a `NODE` column, and
-    `result.nodes` gives each Node's `nextCursor` or `error`. A Node that
-    fails shows as its own error, labeled with its Node (text:
-    `error: <node>: <message>`), beside the others' rows, with `"ok": false`
-    and that failure's exit code. A cursor pages one Node, so there `--after`
-    needs `--node`. A list on one Node, `--node` included, keeps its own
-    shape: no labels, `nextCursor` at the top.
+  - `project list`, `routine list` without `--project`,
+    `session list --all` and `session approval list` without `--session`
+    with remote Nodes merge every Node (approvals: every Node's pending
+    requests before the resolved ones `--all` adds, each text entry led by
+    its Node): each row carries its `node`, text output adds a `NODE`
+    column, and `result.nodes` gives each Node's `nextCursor` or `error`. A
+    Node that fails shows as its own error, labeled with its Node (text:
+    `error: <node>: <message>`), beside the others' rows, with `"ok": false`,
+    that failure as the top-level `error`, and its exit code. `--limit`
+    bounds each Node's page. A cursor pages one Node, so there `--after`
+    needs `--node`. A list on one Node,
+    `--node` included, keeps its own shape: no labels, `nextCursor` at the
+    top.
 - `--no-input` forbids prompts: a command that would ask a person fails with
   exit 64 and names its flags.
 - `MAIA_PROFILE`, `MAIA_NODE` and `MAIA_NO_INPUT` stand in for `--profile`,
@@ -225,6 +253,10 @@ turn's `state` and `satisfied`) and exits 70, 74 or 76.
 A `session create` task batch with a refused or unknown item prints
 `"ok": false` with the same `result` (every item, a Session that failed to
 start with its `error.failure` code and message) on stdout and exits 70 or 76.
+Its top-level `error` is the first failed item's: the `failure` code and
+message when the Node gave one, else the stopped step's code. A merged list
+with a failed Node does the same with that Node's error, so `error.code` is
+set whenever `ok` is false.
 
 ```json
 {

@@ -6,6 +6,7 @@ import { Effect, Ref } from "effect";
 
 import { type CliIo, makeCli } from "../../index.js";
 import {
+  NO_REMOTE_NODES,
   scriptedConnection,
   scriptedConnector,
   scriptedDependencies,
@@ -126,7 +127,10 @@ const fixture = (
         ),
     };
     const cli = makeCli(
-      scriptedDependencies(scriptedConnector(scriptedConnection(transport))),
+      scriptedDependencies(
+        scriptedConnector(scriptedConnection(transport)),
+        NO_REMOTE_NODES,
+      ),
     );
     return {
       requests,

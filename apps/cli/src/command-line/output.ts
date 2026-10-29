@@ -61,6 +61,8 @@ export type CliResolution = {
 };
 
 export type CliSuccessOutput = {
+  /** With `ok: false`, the first failure, so `.error.code` reads as it does for a refusal. */
+  readonly error?: ProtocolError;
   /** `false` when the command ran but some of its work failed; the exit code says which. */
   readonly ok: boolean;
   /** The references and defaults the CLI resolved, when it resolved any. */
@@ -84,6 +86,8 @@ export type CliErrorOutput = Partial<CliUsageHint> & {
 
 /** Where a leaf writes: its terminal, whether it prints JSON and what the CLI resolved for it. */
 export type OutputContext = {
+  /** A batch's or merged read's first failure, written beside `ok: false`. */
+  readonly error?: ProtocolError;
   readonly io: CliIo;
   readonly json: boolean;
   /** `false` for a batch that ran with a failed item; its result still lists every item on stdout. */
@@ -93,6 +97,8 @@ export type OutputContext = {
 
 type ErrorContext = OutputContext & {
   readonly nodes?: readonly NodeHolding[];
+  /** What a `resource_not_found` adds: names resolve on this Node while others exist. */
+  readonly notFoundHint?: string;
   readonly recovery?: CliMutationRecovery;
   readonly usage?: CliUsageHint;
 };
@@ -103,11 +109,12 @@ export type CliCommandOutput = CliSuccessResult;
 /** Writes one success: the JSON envelope, or the leaf's own human text. */
 export const writeSuccess = <TResult extends CliCommandOutput>(
   result: TResult,
-  { io, json, ok = true, resolved = [] }: OutputContext,
+  { error, io, json, ok = true, resolved = [] }: OutputContext,
   human: (result: TResult) => string,
 ): void => {
   if (json) {
     const output: CliSuccessOutput = {
+      ...(ok || error === undefined ? {} : { error }),
       ok,
       ...(resolved.length === 0 ? {} : { resolved }),
       result,
@@ -136,13 +143,16 @@ const formatRecovery = ({ commandId, profile }: CliMutationRecovery): string =>
     : `Outcome unknown. Start the Node of profile ${profile}, then read the receipt:\n  maia-node --desktop --profile ${profile}\n  maia --profile ${profile} receipt show ${commandId}\n`;
 
 const writeError = (error: ProtocolError, context: ErrorContext): void => {
-  const { io, json, nodes, recovery, usage: hint } = context;
+  const { io, json, nodes, notFoundHint, recovery, usage: hint } = context;
+  const notFound =
+    error.code === "resource_not_found" ? notFoundHint : undefined;
   if (json) {
     const output: CliErrorOutput = {
       error,
       ok: false,
       ...(nodes === undefined ? {} : { nodes }),
       ...(recovery === undefined ? {} : { recovery }),
+      ...(notFound === undefined ? {} : { hint: notFound }),
       ...hint,
     };
     io.stderr(jsonLine(output));
@@ -150,7 +160,10 @@ const writeError = (error: ProtocolError, context: ErrorContext): void => {
   }
   const usage = formatUsageHint(error, hint);
   const recoveryHint = recovery === undefined ? "" : formatRecovery(recovery);
-  io.stderr(`maia: ${cell(error.message)}\n${recoveryHint}${usage}`);
+  const notFoundLine = notFound === undefined ? "" : `${notFound}\n`;
+  io.stderr(
+    `maia: ${cell(error.message)}\n${notFoundLine}${recoveryHint}${usage}`,
+  );
 };
 
 /**

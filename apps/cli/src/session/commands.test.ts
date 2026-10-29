@@ -1514,6 +1514,7 @@ void test("session create --role reaches the Node; another role is refused befor
           ),
         ),
       ),
+      NO_REMOTE_NODES,
     ),
   );
   const created = createIo();

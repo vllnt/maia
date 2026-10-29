@@ -6,7 +6,7 @@ import {
   type PagedNode,
   type RouteKind,
 } from "@maiaos/client-core/cockpit";
-import type { ProtocolError } from "@maiaos/sdk";
+import { type ProtocolError, receiptGetParametersSchema } from "@maiaos/sdk";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -15,6 +15,7 @@ import * as Result from "effect/Result";
 
 import {
   cell,
+  CliArgumentError,
   type CliCommandOutput,
   type CliDependencies,
   type CliTable,
@@ -27,7 +28,7 @@ import {
   reportError,
   writeSuccess,
 } from "../command-line/index.js";
-import { ROUTE_ARGUMENT } from "../command-tree/index.js";
+import { type LeafRoute, ROUTE_ARGUMENT } from "../command-tree/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
 import { argumentValue, isExactId } from "../reference/index.js";
 
@@ -215,6 +216,26 @@ const refusalOf = (
   }
 };
 
+const LOCAL_NAMES =
+  "Names and prefixes resolve on this machine's Node; pass --node <name> or use an exact ID.";
+
+/**
+ * A name or prefix resolves on the Node the command addresses. With remote
+ * Nodes registered, a not-found says so; when the registry read fails, the
+ * command runs without the hint.
+ */
+const onAddressedNode = (
+  context: CommandContext,
+  run: (bound: CommandContext) => CommandEffect,
+): CommandEffect =>
+  Effect.flatMap(addressSpace(context), (space) =>
+    run(
+      space.ok && space.value.length > 1
+        ? { ...context, notFoundHint: LOCAL_NAMES }
+        : context,
+    ),
+  );
+
 /** The ID a command targets and its kind. */
 type HeldId = { readonly id: string; readonly kind: RouteKind };
 
@@ -225,14 +246,25 @@ const PROBES: Readonly<
     (dependencies: CliDependencies, id: string) => CliNodeEffect<unknown>
   >
 > = {
+  approval: (dependencies, approvalId) =>
+    dependencies.showApproval?.({ approvalId }) ??
+    Effect.die(new Error("Missing approval client.")),
+  command: (dependencies, id) => dependencies.getReceipt(id),
   project: (dependencies, id) => dependencies.showProject(id),
   routine: (dependencies, routineId) =>
     dependencies.showRoutine?.({ routineId }) ??
     Effect.die(new Error("Missing routine client.")),
   session: (dependencies, id) => dependencies.showSession(id),
   terminal: (dependencies, id) => dependencies.showTerminal(id),
+  turn: (dependencies, id) => dependencies.showTurn(id),
   workspace: (dependencies, id) => dependencies.showWorkspace(id),
 };
+
+/** Whether an ID routes: an exact ID of its kind, or any command ID `receipt.get` accepts (the caller's own key, never a name or prefix). */
+const routes = ({ id, kind }: HeldId): boolean =>
+  kind === "command"
+    ? receiptGetParametersSchema.safeParse({ commandId: id }).success
+    : isExactId(kind, id);
 
 const isRouteKind = (word: string): word is RouteKind =>
   Object.hasOwn(PROBES, word);
@@ -261,7 +293,7 @@ const findHolder = (
 
 /**
  * Runs `run` on the one Node that holds the ID, read or mutation alike. An
- * exact ID routes; a name or prefix runs on the Node the command addresses,
+ * exact ID or a command ID routes; a name or prefix runs on the Node the command addresses,
  * where it resolves as before. Without `--node` it asks every Node with the
  * kind's show read, and client-core's routing rule picks the holder: two
  * holders, or a Node that could hold the ID and did not answer, refuse.
@@ -274,7 +306,7 @@ export const onHolder = (
   run: (bound: CommandContext) => CommandEffect,
 ): CommandEffect =>
   Effect.gen(function* () {
-    if (!isExactId(held.kind, held.id)) return yield* run(context);
+    if (!routes(held)) return yield* onAddressedNode(context, run);
     const space = yield* addressSpace(context);
     if (!space.ok) return reportError(space.error, context);
     const [only, ...others] = space.value;
@@ -325,31 +357,44 @@ export const onInputHolder = (
           : run(replayed);
       });
 
-/** The leaf a route dispatches: its usage, the tokens after its path, and its route argument. */
+/** The leaf a route dispatches: its usage, the tokens after its path, and its route argument or alternatives. */
 export type RoutedLeaf = {
-  readonly argument: string;
+  readonly argument: LeafRoute;
   readonly tokens: readonly string[];
   readonly usage: string;
 };
 
 /**
- * The routing hook at leaf dispatch (D-175): when the leaf's route argument
- * holds an exact ID, the leaf runs on the one Node that holds it. A name, a
- * prefix, a folder default or no value (a piped preview names its own ID)
- * leaves the leaf on the Node the command addresses, where references
- * resolve as before. A malformed command is a usage error before the CLI
- * asks any Node, and a route of no known kind is a defect, never a guess.
+ * The routing hook at leaf dispatch (D-175): when the leaf's route argument,
+ * or the one of its alternatives the command gives, holds an exact ID, the
+ * leaf runs on the one Node that holds it. A name, a prefix, a folder
+ * default or no value (a piped preview names its own ID) leaves the leaf on
+ * the Node the command addresses, where references resolve as before. A
+ * malformed command is a usage error before the CLI asks any Node, and a
+ * route of no known kind is a defect, never a guess.
  */
 export const routeLeaf = (
   context: CommandContext,
   { argument, tokens, usage }: RoutedLeaf,
   run: (bound: CommandContext) => CommandEffect,
 ): CommandEffect => {
-  const kind = ROUTE_ARGUMENT.exec(argument)?.[1] ?? "";
-  if (!isRouteKind(kind))
-    return Effect.die(new Error(`No route kind for ${argument}.`));
-  return Effect.flatMap(argumentValue(usage, tokens, argument), (id) =>
-    id === undefined ? run(context) : onHolder(context, { id, kind }, run),
+  const names = [argument].flat();
+  const kinds = names.map((name) => ROUTE_ARGUMENT.exec(name)?.[1] ?? "");
+  if (!kinds.every(isRouteKind))
+    return Effect.die(new Error(`No route kind for ${names.join(" or ")}.`));
+  return Effect.flatMap(
+    Effect.forEach(names, (name) => argumentValue(usage, tokens, name)),
+    (values) => {
+      if (values.filter((value) => value !== undefined).length > 1)
+        return Effect.fail(
+          new CliArgumentError(`Give one of ${names.join(" or ")}.`),
+        );
+      const index = values.findIndex((value) => value !== undefined);
+      const [id, kind] = [values[index], kinds[index]];
+      return id === undefined || kind === undefined
+        ? run(context)
+        : onHolder(context, { id, kind }, run);
+    },
   );
 };
 
@@ -369,8 +414,8 @@ export const mergeLists = <TItem extends object>(
     })),
   );
 
-/** After a merged table: each Node's next page, and each Node that failed, labeled with its Node. */
-const nodeLines = (nodes: readonly ListedNode[]): string =>
+/** After merged rows: each Node's next page, and each Node that failed, labeled with its Node. */
+export const nodeLines = (nodes: readonly ListedNode[]): string =>
   nodes
     .map(({ error, nextCursor, node }) => {
       if (error !== undefined)
@@ -415,7 +460,14 @@ export const writeMerged = <
   const [failed] = output.result.nodes.flatMap(({ error }) =>
     error === undefined ? [] : [error],
   );
-  writeSuccess(output, { ...context, ok: failed === undefined }, text);
+  writeSuccess(
+    output,
+    {
+      ...context,
+      ...(failed === undefined ? { ok: true } : { error: failed, ok: false }),
+    },
+    text,
+  );
   return failed === undefined ? 0 : exitCodeOf(failed);
 };
 

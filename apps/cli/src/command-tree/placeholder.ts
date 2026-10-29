@@ -17,8 +17,8 @@ export const REFERENCE_USAGE = new RegExp(
 
 /**
  * A leaf's route: the argument whose exact ID selects the one Node that
- * holds it (D-175), `<routine-id>` or a scope option such as `--project`.
- * The kind is the first group.
+ * holds it (D-175), `<routine-id>`, `<session-id|codex:<id>>` or a scope
+ * option such as `--project`. The kind is the first group.
  */
 export const ROUTE_ARGUMENT =
-  /^(?:--|<(?:[a-z]+-)*?)(project|routine|session|terminal|workspace)(?:-id>)?$/u;
+  /^(?:--|<(?:[a-z]+-)*?)(approval|command|project|routine|session|terminal|turn|workspace)(?:-id(?:\|.+)?>)?$/u;

@@ -5,6 +5,8 @@ import type {
   ApprovalShowResult,
 } from "@maiaos/sdk";
 
+import { type ListedNode, nodeLines } from "../../../address-space/index.js";
+
 export type ApprovalCliResult =
   ApprovalListResult | ApprovalRespondResult | ApprovalShowResult;
 
@@ -44,6 +46,27 @@ const formatList = (result: ApprovalListResult): string =>
   result.items.length === 0
     ? "No worker waits on a person.\n"
     : `${result.items.map(describeApproval).join("\n")}\n`;
+
+/** Every Node's approvals, each labeled with its Node, and each Node that failed. */
+export type CliMergedApprovals = {
+  readonly items: readonly (Approval & { readonly node: string })[];
+  readonly method: "approval.list";
+  readonly nodes: readonly ListedNode[];
+};
+
+/** Each request's first line starts with its Node; a failed Node prints its own error line. */
+export const formatMergedApprovals = ({
+  result,
+}: {
+  readonly result: CliMergedApprovals;
+}): string =>
+  `${formatList({
+    items: result.items.map((item) => ({
+      ...item,
+      approvalId: `${item.node}\t${item.approvalId}`,
+    })),
+    method: "approval.list",
+  })}${nodeLines(result.nodes)}`;
 
 export const formatApprovalResult = ({ result }: CliApprovalResult): string => {
   if (result.method === "approval.list") return formatList(result);

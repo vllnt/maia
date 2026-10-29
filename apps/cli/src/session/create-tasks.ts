@@ -1,6 +1,7 @@
 import {
   MAX_SESSION_CREATION_TASKS,
   MAX_TURN_INPUT_BYTES,
+  type ProtocolError,
   type SessionCreationInput,
   type SessionCreationOutcome,
   type SessionCreationPlan,
@@ -156,6 +157,25 @@ const exitCode = (items: readonly CliSessionTaskItem[]): number => {
     : EXIT_REFUSED;
 };
 
+/**
+ * The first failed item as the batch's error: why its Session failed when
+ * the Node said, else the code of the step that stopped it.
+ */
+const batchError = (
+  items: readonly CliSessionTaskItem[],
+): ProtocolError | undefined => {
+  const failed = items.find((item) => item.error !== undefined);
+  if (failed?.error === undefined) return undefined;
+  const { code, failure, kind, operationId, retryable } = failed.error;
+  return {
+    code: failure?.code ?? code ?? kind,
+    message:
+      failure?.message ??
+      `Line ${String(failed.line)} stopped at ${operationId}: ${code ?? kind}.`,
+    retryable,
+  };
+};
+
 /** Writes every item; the batch is `ok` when no item failed or is unknown. */
 const writeBatch = (
   plan: SessionCreationPlan,
@@ -164,12 +184,13 @@ const writeBatch = (
 ): number => {
   const items = outcomes.map((outcome) => reportItem(plan, outcome));
   const code = exitCode(items);
+  const error = batchError(items);
   writeSuccess(
     {
       command: "session.create.tasks",
       result: { items, workspaceId: plan.workspaceId },
     },
-    { ...context, ok: code === 0 },
+    { ...context, ...(error === undefined ? {} : { error }), ok: code === 0 },
     ({ result }) => formatSessionTasks(result),
   );
   return code;

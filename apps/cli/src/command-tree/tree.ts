@@ -14,6 +14,7 @@ import { TERMINAL_TREE } from "../terminal/tree/index.js";
 
 import { LOCAL_TREE } from "./local.js";
 import type {
+  LeafRoute,
   LeafRow,
   RunnerReference,
   TreeFragment,
@@ -44,8 +45,8 @@ export type TreeNode = {
   readonly path: readonly string[];
   /** `--node` does not apply. */
   readonly remote?: false;
-  /** The argument whose exact ID selects the Node that holds it. */
-  readonly route?: string;
+  /** The argument, or one of the alternative arguments, whose exact ID selects the Node that holds it. */
+  readonly route?: LeafRoute;
   readonly run?: RunnerReference;
   readonly summary: string;
 };
@@ -119,7 +120,7 @@ type MutableNode = {
   operations: TreeOperation[];
   path: string[];
   remote?: false;
-  route?: string;
+  route?: LeafRoute;
   run?: RunnerReference;
   summary: string;
 };

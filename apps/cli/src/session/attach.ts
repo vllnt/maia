@@ -15,6 +15,7 @@ import {
   type CommandContext,
   type CommandEffect,
   jsonLine,
+  LOCAL_NODE,
   parseOptions,
   reportError,
   requirePositionals,
@@ -42,6 +43,13 @@ const NODE_UNAVAILABLE: ProtocolError = {
   message: "The Session stream is unavailable.",
   retryable: true,
 };
+
+/** The SSH bridge carries requests, not a Session's stream, so attach reaches no remote Node. */
+const remoteAttach = (node: string): ProtocolError => ({
+  code: "command_not_implemented",
+  message: `Attaching to a Session on Node ${node} is not implemented: its SSH bridge carries requests, not streams. Follow the Session with 'maia session turn wait' and 'maia session turn show --include-content'.`,
+  retryable: false,
+});
 
 /** `<epoch>:<sequence>`; an epoch may itself contain colons. */
 export const readAttachCursor = (
@@ -185,6 +193,8 @@ export const runSessionAttach = (
     requirePositionals(parsed.positionals, 1);
     const [sessionId = ""] = parsed.positionals;
     const after = readAttachCursor(parsed.options.get("--after"));
+    const { node = LOCAL_NODE } = context;
+    if (node !== LOCAL_NODE) return reportError(remoteAttach(node), context);
     const view =
       after === undefined
         ? initialSessionAttachView

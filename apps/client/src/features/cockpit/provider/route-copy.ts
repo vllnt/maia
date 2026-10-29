@@ -1,10 +1,13 @@
 import type { NodeRouteError, RouteKind } from "@maiaos/client-core/cockpit";
 
 const NOUN: Readonly<Record<RouteKind, string>> = {
+  approval: "approval",
+  command: "command",
   project: "Project",
   routine: "Routine",
   session: "Session",
   terminal: "terminal",
+  turn: "turn",
   workspace: "Workspace",
 };
 

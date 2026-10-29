@@ -89,7 +89,11 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // client-core's routing add 9,998 packed bytes over 469,379; this review
 // approves 10,000 more. Reviewed for node register (D-176, D-181): the
 // command, its SDK methods and protocol schemas add 2,094 packed bytes over
-// 469,379; this review approves 2,100 more.
+// 469,379; this review approves 2,100 more. Reviewed for the agent loop
+// across Nodes (D-175, TM11b, D-181): routing by turn, command and approval
+// ID, the merged approval list, the first failure as the top-level error and
+// the names hint add 1,640 packed bytes over 482,501; this review approves
+// 1,700 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -112,7 +116,8 @@ const APPROVED_PACKED_BYTES =
   4900 +
   4500 +
   10_000 +
-  2100;
+  2100 +
+  1700;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -174,18 +179,20 @@ const DASHBOARD_ENTRY_DELTA = 20;
 // D-175 (TM11): the address-space scope (address-space and its index), each a
 // module and its declaration.
 const ADDRESS_SPACE_ENTRY_DELTA = 4;
-// Re-measured for node register (D-176), as D-154 and D-181 ask of the next
-// slice: merged with main at 834be5f1, the package packs to 482,501 bytes and
-// unpacks to 1,517,256 (489 entries).
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 482_501;
-const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_517_256;
+// Re-measured for the agent loop across Nodes (D-175, TM11b), as D-154 and
+// D-181 ask of the next slice: merged with main at 47e7489f, the package
+// packs to 484,141 bytes and unpacks to 1,523,210 (489 entries).
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 484_141;
+const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_523_210;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Hard ceiling on the standalone executable. A change to it names its decision
 // in the decision log, which keeps the measured history. D-181: TM11 (D-175)
 // measures 365,440 bytes, 3,956 over main's 361,484, and the ceiling rises by
-// 4 KiB from 362,496 (354 KiB) to 366,592 (358 KiB).
-const STANDALONE_CEILING_BYTES = 358 * 1024;
+// 4 KiB from 362,496 (354 KiB) to 366,592 (358 KiB). D-181: TM11b (D-175)
+// measures 367,068 bytes, 692 over main's 366,376 at 47e7489f, and the
+// ceiling rises by 1 KiB from 366,592 (358 KiB) to 367,616 (359 KiB).
+const STANDALONE_CEILING_BYTES = 359 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

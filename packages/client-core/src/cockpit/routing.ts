@@ -4,9 +4,16 @@ import * as Result from "effect/Result";
 import { ALL_NODES } from "./combine.js";
 import type { PortfolioIndex } from "./portfolio-index.js";
 
-/** What an action can target. */
+/** What an action can target; a command ID names the receipt of one mutation. */
 export type RouteKind =
-  "project" | "routine" | "session" | "terminal" | "workspace";
+  | "approval"
+  | "command"
+  | "project"
+  | "routine"
+  | "session"
+  | "terminal"
+  | "turn"
+  | "workspace";
 
 /**
  * Why no one Node can take an action: no Node holds the target, more than one
@@ -27,8 +34,11 @@ const holders = (index: PortfolioIndex, kind: RouteKind) => {
       return { nodes: index.projectNodes, shared: index.shared?.projects };
     case "session":
       return { nodes: index.sessionNodes, shared: index.shared?.sessions };
+    case "approval":
+    case "command":
     case "routine":
     case "terminal":
+    case "turn":
     case "workspace":
       return {};
   }

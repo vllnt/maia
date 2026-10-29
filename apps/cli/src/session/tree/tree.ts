@@ -29,7 +29,7 @@ export const SESSION_TREE: TreeFragment = {
       {
         example:
           "maia --json session create --executor codex-cli --message 'Fix the build' --command-id create-1",
-        route: "--project",
+        route: ["--project", "--workspace"],
         run: [session, "runSessionCreate"],
       },
     ],
@@ -117,6 +117,7 @@ export const SESSION_TREE: TreeFragment = {
       "Show the changes a coding Session made.",
       {
         example: "maia session diff session_1 --stat",
+        route: "<session-id>",
         run: [session, "runSessionDiff"],
       },
     ],
@@ -137,6 +138,7 @@ export const SESSION_TREE: TreeFragment = {
       "Follow a Session's live items.",
       {
         example: "maia session attach session_1",
+        route: "<session-id>",
         run: [session, "runSessionAttach"],
       },
     ],
@@ -145,14 +147,17 @@ export const SESSION_TREE: TreeFragment = {
       0,
       "session.events.list",
       "List a Session's events.",
-      { run: [session, "runSessionEventsList"] },
+      { route: "--session", run: [session, "runSessionEventsList"] },
     ],
     [
       "session history read <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]",
       1,
       "session.history.read",
       "Read a Session's or vendor session's history.",
-      { run: [discovery, "runHistoryRead"] },
+      {
+        route: "<session-id|claude:<id>|codex:<id>>",
+        run: [discovery, "runHistoryRead"],
+      },
     ],
     [
       "session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>] [--dry-run] | --confirm-stdin)",
@@ -202,6 +207,7 @@ export const SESSION_TREE: TreeFragment = {
       {
         example:
           "printf %s 'Explain the build' | maia --json session turn send --session session_1 --prompt-stdin --expected-revision 2 --command-id send-1",
+        route: "--session",
         run: [turn, "runTurnSend"],
       },
     ],
@@ -212,6 +218,7 @@ export const SESSION_TREE: TreeFragment = {
       "List the running turn and the queued turns in dispatch order.",
       {
         example: "maia --json session turn queue session_1",
+        route: "<session-id>",
         run: [turn, "runTurnQueue"],
       },
     ],
@@ -223,6 +230,7 @@ export const SESSION_TREE: TreeFragment = {
       {
         example:
           "maia --json session turn cancel turn_2 --expected-turn-revision 1 --command-id cancel-turn-2",
+        route: "<turn-id>",
         run: [turn, "runTurnCancel"],
       },
     ],
@@ -233,6 +241,7 @@ export const SESSION_TREE: TreeFragment = {
       "Show one turn, its usage and, with --include-content, its text.",
       {
         example: "maia --json session turn show turn_1 --include-content",
+        route: "<turn-id>",
         run: [turn, "runTurnShow"],
       },
     ],
@@ -243,6 +252,7 @@ export const SESSION_TREE: TreeFragment = {
       "Wait for turns to finish; a failed turn exits non-zero.",
       {
         example: "maia --json session turn wait turn_1 --timeout 10m",
+        route: "<turn-id>",
         run: [turn, "runTurnWait"],
       },
     ],
@@ -254,6 +264,7 @@ export const SESSION_TREE: TreeFragment = {
       {
         example:
           "maia --json session turn interrupt turn_1 --expected-session-revision 4 --command-id stop-turn-1",
+        route: "<turn-id>",
         run: [turn, "runTurnInterrupt"],
       },
     ],
@@ -264,6 +275,7 @@ export const SESSION_TREE: TreeFragment = {
       "List what workers wait on a person for.",
       {
         example: "maia --json session approval list --all",
+        route: "--session",
         run: [approval, "runApprovalList"],
       },
     ],
@@ -272,7 +284,7 @@ export const SESSION_TREE: TreeFragment = {
       1,
       "approval.show",
       "Show one approval request.",
-      { run: [approval, "runApprovalShow"] },
+      { route: "<approval-id>", run: [approval, "runApprovalShow"] },
     ],
     [
       "session approval approve <approval-id> [--for-session] [--command-id <id>]",
@@ -283,6 +295,7 @@ export const SESSION_TREE: TreeFragment = {
         example:
           "maia session approval approve approval_1 --command-id approve-1",
         kind: "discriminant",
+        route: "<approval-id>",
         run: [approval, "runApprovalApprove"],
       },
     ],
@@ -291,14 +304,22 @@ export const SESSION_TREE: TreeFragment = {
       1,
       "approval.respond",
       "Deny a worker's request.",
-      { kind: "discriminant", run: [approval, "runApprovalDeny"] },
+      {
+        kind: "discriminant",
+        route: "<approval-id>",
+        run: [approval, "runApprovalDeny"],
+      },
     ],
     [
       "session approval answer <approval-id> (--text <answer> | --option <option-id>) [--command-id <id>]",
       1,
       "approval.respond",
       "Answer a worker's question.",
-      { kind: "discriminant", run: [approval, "runApprovalAnswer"] },
+      {
+        kind: "discriminant",
+        route: "<approval-id>",
+        run: [approval, "runApprovalAnswer"],
+      },
     ],
     [
       "session interaction create --input-stdin",

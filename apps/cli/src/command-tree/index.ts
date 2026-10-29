@@ -25,6 +25,7 @@ export {
 } from "./placeholder.js";
 export type {
   GroupRow,
+  LeafRoute,
   LeafRow,
   LeafRunner,
   RunnerReference,

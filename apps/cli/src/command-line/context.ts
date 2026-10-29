@@ -477,6 +477,8 @@ export type CommandContext = {
   readonly json: boolean;
   /** The Node `--node` addresses, if any: `local` or a registered remote Node. */
   readonly node?: string;
+  /** Set when a name or prefix resolves on this machine's Node while remote Nodes exist; a not-found prints it. */
+  readonly notFoundHint?: string;
   /** The Node profile that `--profile` selected, if any. */
   readonly profile?: string;
   /** The references and defaults the CLI resolved before the leaf ran. */

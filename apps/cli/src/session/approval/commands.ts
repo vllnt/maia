@@ -1,6 +1,16 @@
-import type { Approval, ApprovalRespondParameters } from "@maiaos/sdk";
+import type {
+  Approval,
+  ApprovalListResult,
+  ApprovalRespondParameters,
+} from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
+import {
+  listEach,
+  mergeLists,
+  type NodeAnswer,
+  writeMerged,
+} from "../../address-space/index.js";
 import {
   CliArgumentError,
   type CommandContext,
@@ -19,6 +29,7 @@ import {
   type ApprovalCliResult,
   describeApproval,
   formatApprovalResult,
+  formatMergedApprovals,
 } from "./output/index.js";
 
 type ApprovalVerb = "answer" | "approve" | "deny";
@@ -43,7 +54,32 @@ const readLimit = (value: string | undefined): number => {
   return Number(value);
 };
 
-/** `maia session approval list`. */
+/**
+ * Every Node's approvals, each labeled with its Node: the pending ones of
+ * every Node first, then the resolved ones `--all` adds.
+ */
+const writeMergedApprovals = (
+  context: CommandContext,
+  answers: readonly NodeAnswer<ApprovalListResult>[],
+): number => {
+  const { items, nodes } = mergeLists(answers);
+  const pending = items.filter((item) => item.status === "pending");
+  const result = {
+    items: [...pending, ...items.filter((item) => item.status !== "pending")],
+    method: "approval.list" as const,
+    nodes,
+  };
+  return writeMerged(
+    context,
+    { command: "approval.list" as const, result },
+    formatMergedApprovals,
+  );
+};
+
+/**
+ * `maia session approval list`: a Session's approvals on the Node its route
+ * chose, or, without `--session`, every Node's, each labeled with its Node.
+ */
 export const runApprovalList = (
   tokens: readonly string[],
   context: CommandContext,
@@ -55,16 +91,21 @@ export const runApprovalList = (
   );
   requirePositionals(parsed.positionals, 0);
   const session = parsed.options.get("--session");
-  const { listApprovals } = context.dependencies;
-  if (listApprovals === undefined) return missing("list");
-  return Effect.map(
-    listApprovals({
-      limit: readLimit(parsed.options.get("--limit")),
-      ...(parsed.flags.has("--all") ? { pendingOnly: false } : {}),
-      ...(session === undefined ? {} : { sessionId: session }),
-    }),
-    write(context),
-  );
+  const input = {
+    limit: readLimit(parsed.options.get("--limit")),
+    ...(parsed.flags.has("--all") ? { pendingOnly: false } : {}),
+    ...(session === undefined ? {} : { sessionId: session }),
+  };
+  const read = (dependencies: CommandContext["dependencies"]) =>
+    dependencies.listApprovals?.(input) ?? missing("list");
+  if (session !== undefined)
+    return Effect.map(read(context.dependencies), write(context));
+  return listEach<ApprovalListResult>(context, {
+    merged: (answers) => writeMergedApprovals(context, answers),
+    paged: false,
+    read,
+    sole: write(context),
+  });
 };
 
 /** `maia session approval show <approval-id>`. */

@@ -345,7 +345,14 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
     { outcomes: () => [lost] },
   );
   assert.equal(unknown.code, 76);
-  assert.equal((JSON.parse(unknown.out) as { ok: boolean }).ok, false);
+  assert.deepEqual(
+    (JSON.parse(unknown.out) as { error: unknown; ok: boolean }).error,
+    {
+      code: "outcome_unknown",
+      message: "Line 1 stopped at turn.send: outcome_unknown.",
+      retryable: true,
+    },
+  );
   assert.deepEqual(
     (
       JSON.parse(unknown.out) as {
@@ -443,10 +450,16 @@ void test("a Session that failed to start reports why, and the batch is not ok",
   });
   assert.equal(json.code, 70);
   const parsed = JSON.parse(json.out) as {
+    error: unknown;
     ok: boolean;
     result: { result: { items: { error: unknown }[] } };
   };
   assert.equal(parsed.ok, false);
+  assert.deepEqual(parsed.error, {
+    code: "worker_start_failed",
+    message: "The Codex CLI would not start.",
+    retryable: false,
+  });
   assert.deepEqual(parsed.result.result.items[0]?.error, doomed.error);
   const text = await runTasks(argv, { outcomes: () => [doomed] });
   assert.equal(
@@ -454,6 +467,10 @@ void test("a Session that failed to start reports why, and the batch is not ok",
     "stage:   refused\nsession: session_0\nerror:   session.show:session_failed (worker_start_failed: The Codex CLI would not start.)\n",
   );
   const ok = await runTasks(["--json", ...argv]);
+  assert.deepEqual(Object.keys(JSON.parse(ok.out) as object).toSorted(), [
+    "ok",
+    "result",
+  ]);
   assert.equal((JSON.parse(ok.out) as { ok: boolean }).ok, true);
 });
 

@@ -447,18 +447,27 @@ void test("starts every option after a space, bracket, parenthesis or bar", () =
   );
 });
 
-void test("every route names one argument of its leaf's usage that takes an ID of a routed kind", () => {
+void test("every route names arguments of its leaf's usage that take an ID of a routed kind, alternatives of one group", () => {
   const routed = treeNodes().filter((node) => node.route !== undefined);
   assert.ok(routed.length > 0);
-  const wrong = routed.flatMap(({ forms, path, route = "" }) => {
-    const argument = parseUsage(forms[0]?.usage ?? "").args.find(
-      ({ name }) => name === route,
-    );
-    const placeholder = argument?.value ?? argument?.name ?? "";
-    const kind = ROUTE_ARGUMENT.exec(route)?.[1];
-    return kind !== undefined &&
+  const wrong = routed.flatMap(({ forms, path, route = [] }) => {
+    const arguments_ = parseUsage(forms[0]?.usage ?? "").args;
+    const named = [route].flat().map((name) => ({
+      argument: arguments_.find((argument) => argument.name === name),
+      kind: ROUTE_ARGUMENT.exec(name)?.[1],
+    }));
+    const groups = new Set(named.map(({ argument }) => argument?.oneOf));
+    const routable = named.every(({ argument, kind }) => {
+      const placeholder = argument?.value ?? argument?.name ?? "";
+      return (
+        kind !== undefined &&
+        placeholder.startsWith("<") &&
+        ROUTE_ARGUMENT.exec(placeholder)?.[1] === kind
+      );
+    });
+    return routable &&
       forms.length === 1 &&
-      placeholder.endsWith(`${kind}-id>`)
+      (named.length === 1 || (groups.size === 1 && !groups.has(undefined)))
       ? []
       : [path.join(" ")];
   });

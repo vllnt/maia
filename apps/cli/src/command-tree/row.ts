@@ -25,6 +25,9 @@ export type TreeLeafKind =
   | "shortcut"
   | "two-phase";
 
+/** A route argument, or alternatives such as `--project` and `--workspace`, of which a command gives one. */
+export type LeafRoute = readonly [string, string] | string;
+
 /** Runs one leaf with the tokens after its path. */
 export type LeafRunner = (
   tokens: readonly string[],
@@ -47,8 +50,8 @@ export type LeafExtra = {
   readonly node?: true;
   /** `--node` does not apply: the leaf manages this machine's Node registry. */
   readonly remote?: false;
-  /** The argument whose exact ID selects the one Node that holds it, without `--node` (D-175). */
-  readonly route?: string;
+  /** The argument whose exact ID selects the one Node that holds it, without `--node` (D-175); alternatives route by the one given. */
+  readonly route?: LeafRoute;
   readonly run: RunnerReference;
 };
 
