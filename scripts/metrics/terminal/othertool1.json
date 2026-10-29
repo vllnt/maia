@@ -1,0 +1,82 @@
+{
+  "name": "othertool1",
+  "executables": ["othertool1"],
+  "environment": { "OTHERTOOL1_TMPDIR": "{state}" },
+  "files": {
+    "othertool1.conf": "set -g default-shell {shell}\nset -g default-command \"exec {shell}\"\nset -g history-limit {scrollback}\nset -g status off\n"
+  },
+  "open": {
+    "command": [
+      "othertool1",
+      "-L",
+      "{session}",
+      "-f",
+      "{state}/othertool1.conf",
+      "new-session",
+      "-d",
+      "-s",
+      "bench",
+      "-x",
+      "{columns}",
+      "-y",
+      "{rows}",
+      "-P",
+      "-F",
+      "#{pane_id}"
+    ],
+    "capture": { "pane": "" }
+  },
+  "visiblePane": {
+    "command": [
+      "othertool1",
+      "-L",
+      "{session}",
+      "split-window",
+      "-d",
+      "-v",
+      "-t",
+      "bench",
+      "-P",
+      "-F",
+      "#{pane_id}",
+      ";",
+      "select-layout",
+      "-t",
+      "bench",
+      "even-vertical"
+    ],
+    "capture": { "pane": "" }
+  },
+  "hiddenPane": {
+    "command": [
+      "othertool1",
+      "-L",
+      "{session}",
+      "new-window",
+      "-d",
+      "-t",
+      "bench",
+      "-P",
+      "-F",
+      "#{pane_id}"
+    ],
+    "capture": { "pane": "" }
+  },
+  "run": [
+    "othertool1",
+    "-L",
+    "{session}",
+    "send-keys",
+    "-t",
+    "{pane}",
+    "-l",
+    "{line}",
+    ";",
+    "send-keys",
+    "-t",
+    "{pane}",
+    "Enter"
+  ],
+  "attach": ["othertool1", "-L", "{session}", "attach-session", "-t", "bench"],
+  "stop": [["othertool1", "-L", "{session}", "kill-server"]]
+}

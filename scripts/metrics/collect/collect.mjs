@@ -53,6 +53,7 @@ import {
   publicPackSizes,
   standaloneSizes,
 } from "./size.mjs";
+import { nodeIdleSamples, terminalSamples } from "./terminal.mjs";
 
 /**
  * `pnpm metrics`: one snapshot of the current checkout. Exact suites measure
@@ -66,7 +67,7 @@ import {
 /** @typedef {import("../snapshot/index.mjs").Snapshot} Snapshot */
 /** @typedef {import("./runtime.mjs").Sample} Sample */
 /** @typedef {Readonly<{ name: string; path: string }>} WorkspacePackage */
-/** @typedef {Readonly<{ home: string; root: string; workspaces: ReadonlyArray<WorkspacePackage> }>} CollectContext */
+/** @typedef {Readonly<{ home: string; quick?: boolean; root: string; workspaces: ReadonlyArray<WorkspacePackage> }>} CollectContext */
 
 /**
  * @typedef {Readonly<
@@ -95,6 +96,7 @@ export const suiteCollectors = Object.freeze({
     { runs: 1, sample: portLeaseSamples, warmup: false },
     { runs: 1, sample: holdSamples, warmup: false },
     { runs: 3, sample: piWorkerStartSamples, warmup: false },
+    { runs: 1, sample: nodeIdleSamples, warmup: false },
   ],
   observation: [{ runs: 1, sample: observationSamples, warmup: false }],
   size: [
@@ -110,6 +112,7 @@ export const suiteCollectors = Object.freeze({
     },
   ],
   startup: [{ runs: 10, sample: cliStartSamples, warmup: true }],
+  terminal: [{ runs: 1, sample: terminalSamples, warmup: false }],
 });
 
 /**
@@ -274,9 +277,10 @@ export const createSnapshot = ({ measurements, root, suites }) =>
     suites,
   });
 
-/** @param {string} root @param {string} home @returns {CollectContext} */
-export const contextFor = (root, home) => ({
+/** @param {string} root @param {string} home @param {boolean} [quick] @returns {CollectContext} */
+export const contextFor = (root, home, quick = false) => ({
   home,
+  quick,
   root,
   workspaces: listWorkspacePackages(root, []),
 });
@@ -338,10 +342,12 @@ export const loadNote = () => {
     : "";
 };
 
-export const usage = `Usage: pnpm metrics [--suite <names>|all] [--runs <n>] [--build]
+export const usage = `Usage: pnpm metrics [--suite <names>|all] [--runs <n>] [--build] [--quick]
 
-Suites (default ${defaultSuites.join(",")}):
-${allSuites.map((suite) => `  ${suite.padEnd(12)}${suiteDescriptions[suite]}`).join("\n")}`;
+Suites (default ${defaultSuites.join(",")}; all leaves out terminal):
+${allSuites.map((suite) => `  ${suite.padEnd(12)}${suiteDescriptions[suite]}`).join("\n")}
+
+  --quick     terminal suite only: short windows and small outputs, a smoke run under a minute`;
 
 /**
  * `--runs` as `{ runs }`, or nothing when absent.
@@ -360,13 +366,13 @@ export const parseRuns = (value) => {
 /**
  * Measures this checkout and records its snapshot, folded into an earlier
  * snapshot of the same revision; returns this run's measurements.
- * @param {Readonly<{ runs?: number; suites: ReadonlyArray<Suite> }>} options
+ * @param {Readonly<{ quick?: boolean; runs?: number; suites: ReadonlyArray<Suite> }>} options
  * @returns {Snapshot}
  */
-export const snapshotCheckout = ({ runs, suites }) => {
+export const snapshotCheckout = ({ quick = false, runs, suites }) => {
   const measurements = withThrowawayHome((home) =>
     collectMeasurements({
-      context: contextFor(repositoryRoot, home),
+      context: contextFor(repositoryRoot, home, quick),
       ...(runs === undefined ? {} : { runs }),
       suites,
     }),
@@ -385,6 +391,7 @@ const run = () => {
     options: {
       build: { type: "boolean" },
       help: { type: "boolean" },
+      quick: { type: "boolean" },
       runs: { type: "string" },
       suite: { type: "string" },
     },
@@ -397,7 +404,11 @@ const run = () => {
   const suites =
     values.suite === undefined ? defaultSuites : parseSuites(values.suite);
   if (values.build === true) buildCheckout(repositoryRoot);
-  const snapshot = snapshotCheckout({ ...parseRuns(values.runs), suites });
+  const snapshot = snapshotCheckout({
+    ...parseRuns(values.runs),
+    quick: values.quick === true,
+    suites,
+  });
   console.info(renderSnapshotTable(snapshot));
   const note = loadNote();
   if (note !== "") console.info(`\n${note}`);

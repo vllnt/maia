@@ -119,6 +119,7 @@ void test("collects every suite of the catalog", () => {
     "observation",
     "size",
     "startup",
+    "terminal",
   ]);
 });
 

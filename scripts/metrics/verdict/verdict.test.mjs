@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { findMetric } from "../catalog/index.mjs";
+import { summarize } from "../statistics/index.mjs";
+
 import { compareMeasurement, compareSnapshots, exceeds } from "./verdict.mjs";
 
 /** @typedef {import("../snapshot/index.mjs").Measurement} Measurement */
@@ -141,7 +144,7 @@ void test("tests interleaved wall time with Welch's t-test", () => {
   assert.equal(verdict(help([60]), help([70])).verdict, "insufficient");
 });
 
-void test("wall time from another run only trends, and timing never fails", () => {
+void test("wall time from another run only trends, and its change never fails", () => {
   const stored = verdict(help([60, 61]), help([90, 91]), { mode: "stored" });
   assert.equal(stored.verdict, "trend");
   assert.equal(stored.delta, 30);
@@ -149,6 +152,59 @@ void test("wall time from another run only trends, and timing never fails", () =
     acceptances: new Map([["cli.start.help.ms", "a heavier help index"]]),
   });
   assert.equal(accepted.verdict, "accepted");
+});
+
+/** @param {ReadonlyArray<number>} bytes as fractions of the accepted value */
+const nodeBase = (bytes) => {
+  const accepted = findMetric("terminal.node.base.bytes")?.ceiling?.accepted;
+  assert.ok(accepted !== undefined);
+  /** @type {ReadonlyArray<number>} */
+  const samples = bytes.map((fraction) => Math.round(fraction * accepted));
+  return {
+    metric: "terminal.node.base.bytes",
+    samples: /** @type {readonly [number, ...number[]]} */ (samples),
+    value: summarize(samples).median,
+  };
+};
+
+void test("the Node's idle base fails more than 10% above its accepted value, whatever the base measured (D-177)", () => {
+  // Two PRs of +9% each: the second one compares well with its base.
+  const once = nodeBase([1.089, 1.09, 1.091]);
+  const twice = nodeBase([1.187, 1.188, 1.189]);
+  const failed = verdict(once, twice);
+  assert.equal(failed.verdict, "fail");
+  assert.match(failed.note ?? "", /10% above the accepted/u);
+  assert.equal(failed.base, once.value, "the base stays beside it");
+  assert.equal(failed.delta, twice.value - once.value);
+  assert.equal(verdict(undefined, twice).verdict, "fail", "a new metric");
+  assert.equal(verdict(once, twice, { mode: "stored" }).verdict, "fail");
+  assert.equal(
+    verdict(once, nodeBase([1.11])).verdict,
+    "fail",
+    "one sample, with no significance test",
+  );
+  const accepted = verdict(once, twice, {
+    acceptances: new Map([["terminal.node.base.bytes", "a new cache"]]),
+  });
+  assert.equal(accepted.verdict, "accepted");
+  assert.match(accepted.note ?? "", /^accepted: a new cache; past /u);
+  assert.equal(accepted.base, once.value);
+});
+
+void test("below its ceiling, the Node's idle base against the base checkout is a report line, never a warning or a failure", () => {
+  const once = nodeBase([1.089, 1.09, 1.091]);
+  assert.equal(
+    verdict(nodeBase([0.99, 1, 1.01]), once).verdict,
+    "unchanged",
+    "+9% over the base",
+  );
+  assert.equal(
+    verdict(nodeBase([0.899, 0.9, 0.901]), nodeBase([1.049, 1.05, 1.051]))
+      .verdict,
+    "unchanged",
+    "+17% over the base warns nowhere: the ceiling is the rule",
+  );
+  assert.equal(verdict(once, once, { mode: "stored" }).verdict, "trend");
 });
 
 void test("reports unavailable, platform-bound and uncatalogued metrics", () => {

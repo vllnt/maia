@@ -61,7 +61,13 @@ import {
 export const comparisonSchemaVersion = "maia.metrics-comparison/v1";
 
 /** Suites whose collectors read built output. @type {ReadonlySet<Suite>} */
-const builtSuites = new Set(["node", "observation", "size", "startup"]);
+export const builtSuites = new Set([
+  "node",
+  "observation",
+  "size",
+  "startup",
+  "terminal",
+]);
 
 export const usage = `Usage: pnpm metrics:compare [--base <ref> | --snapshot <file>] [--suite <names>|all] [--runs <n>] [--build] [--keep-worktree]
 

@@ -10,11 +10,11 @@
  */
 
 /**
- * @typedef {"coverage" | "dx" | "health" | "lab" | "node" | "observation" | "size" | "startup"} Suite
+ * @typedef {"coverage" | "dx" | "health" | "lab" | "node" | "observation" | "size" | "startup" | "terminal"} Suite
  * @typedef {"bytes" | "count" | "min" | "ms" | "percent" | "s"} Unit
  * @typedef {"higher" | "lower"} Direction
  * @typedef {"exact" | "timing"} Noise
- * @typedef {"export" | "job" | "package"} SubjectKind
+ * @typedef {"export" | "job" | "package" | "scenario"} SubjectKind
  */
 
 /**
@@ -24,7 +24,14 @@
  */
 
 /**
+ * The accepted value past whose `relative` margin a run fails, whatever the
+ * base measured.
+ * @typedef {Readonly<{ accepted: number; relative: number }>} Ceiling
+ */
+
+/**
  * @typedef {Readonly<{
+ *   ceiling?: Ceiling;
  *   description: string;
  *   direction: Direction;
  *   fail?: Threshold;
@@ -52,6 +59,7 @@ export const suites = Object.freeze([
   "coverage",
   "dx",
   "lab",
+  "terminal",
 ]);
 
 /** What `pnpm metrics` runs without `--suite`: seconds, not minutes. */
@@ -70,6 +78,8 @@ export const suiteDescriptions = Object.freeze({
   observation: "the S12a observation benchmark (about four minutes)",
   size: "artifact, package, bundle, declaration and install sizes",
   startup: "CLI cold start",
+  terminal:
+    "terminal multiplexers (othertool1, GNU screen) under the same scenarios, Linux; only when named (about 10 minutes, --quick under one)",
 });
 
 const sizeWarn = { absolute: 1024, relative: 0.005 };
@@ -80,6 +90,13 @@ const anyIncrease = { absolute: 1, relative: 0 };
 const fastTiming = { absolute: 2, relative: 0.05 };
 const benchmarkTiming = { absolute: 0.5, relative: 0.1 };
 const durationTiming = { absolute: 1, relative: 0.1 };
+const tenPercent = { absolute: 0, relative: 0.1 };
+/**
+ * node.idle.memory.bytes as accepted on the development host (Linux x64,
+ * 28 October 2026): 102 MiB. terminal.node.base.bytes fails a run more than
+ * 10% above it (D-177).
+ */
+const nodeIdleAccepted = { accepted: 106_883_072, relative: 0.1 };
 
 /** @param {string} id @param {MetricFields} fields @returns {MetricDefinition} */
 const bytes = (id, fields) => ({
@@ -355,6 +372,12 @@ const runtimeMetrics = [
     owner: "packages/agent",
     warn: durationTiming,
   }),
+  timing("node.idle.memory.bytes", {
+    description: "Node PSS after 3 idle minutes, no Session or terminal (TM0)",
+    owner: node,
+    unit: "bytes",
+    warn: tenPercent,
+  }),
   timing("observation.commit_to_subscriber.p95.ms", {
     description: "S12a commit to subscriber after idle gaps, p95 of 100",
     owner: node,
@@ -447,6 +470,70 @@ const labMetrics = [
   }),
 ];
 
+/** @param {string} id @param {Omit<MetricFields, "owner">} fields @returns {MetricDefinition} */
+const terminalTiming = (id, fields) =>
+  timing(id, {
+    owner: tooling,
+    subject: "scenario",
+    suite: "terminal",
+    ...fields,
+  });
+
+/**
+ * One row per tool and scenario. A pane's row is the terminal's over the
+ * scenario's panes (D-177); the gate against othertool1 waits for Maia's rows (TM2b).
+ * @type {ReadonlyArray<MetricDefinition>}
+ */
+const terminalMetrics = [
+  terminalTiming("terminal.cpu.ms", {
+    description: "CPU time of the tool's processes during a scenario's window",
+    warn: { absolute: 10, relative: 0.2 },
+  }),
+  terminalTiming("terminal.memory.bytes", {
+    description: "Peak PSS on Linux summed across the tool's processes",
+    unit: "bytes",
+    warn: { absolute: 1024 * 1024, relative: 0.1 },
+  }),
+  terminalTiming("terminal.disk.bytes", {
+    description: "Bytes the tool's processes write to storage during a window",
+    unit: "bytes",
+    warn: anyIncrease,
+  }),
+  terminalTiming("terminal.pane.cpu.ms", {
+    description: "terminal.cpu.ms over the scenario's panes",
+    warn: { absolute: 10, relative: 0.2 },
+  }),
+  terminalTiming("terminal.pane.memory.bytes", {
+    description: "terminal.memory.bytes over the scenario's panes",
+    unit: "bytes",
+    warn: { absolute: 1024 * 1024, relative: 0.1 },
+  }),
+  terminalTiming("terminal.pane.disk.bytes", {
+    description: "terminal.disk.bytes over the scenario's panes",
+    unit: "bytes",
+    warn: anyIncrease,
+  }),
+  terminalTiming("terminal.echo.ms", {
+    description: "Keystroke to echo through an attached client, p95, local",
+    warn: { absolute: 1, relative: 0.2 },
+  }),
+  terminalTiming("terminal.attach.ms", {
+    description:
+      "Client start until all 10 panes have drawn their first frame, median",
+    warn: { absolute: 10, relative: 0.2 },
+  }),
+  timing("terminal.node.base.bytes", {
+    ceiling: nodeIdleAccepted,
+    description:
+      "The idle Node's memory with no terminal open, as node.idle.memory.bytes measures it",
+    owner: tooling,
+    suite: "terminal",
+    unit: "bytes",
+    // The ceiling is this row's rule: no warning against the base.
+    warn: undefined,
+  }),
+];
+
 /** @type {ReadonlyArray<MetricDefinition>} */
 export const metricCatalog = Object.freeze([
   ...sizeMetrics,
@@ -454,6 +541,7 @@ export const metricCatalog = Object.freeze([
   ...runtimeMetrics,
   ...developerMetrics,
   ...labMetrics,
+  ...terminalMetrics,
 ]);
 
 const byId = new Map(metricCatalog.map((metric) => [metric.id, metric]));
@@ -461,9 +549,12 @@ const byId = new Map(metricCatalog.map((metric) => [metric.id, metric]));
 /** @param {string} id @returns {MetricDefinition | undefined} */
 export const findMetric = (id) => byId.get(id);
 
-/** @param {string} value @returns {ReadonlyArray<Suite>} */
+/** `all` leaves out terminal, which starts other tools. @param {string} value @returns {ReadonlyArray<Suite>} */
 export const parseSuites = (value) => {
-  const names = value === "all" ? suites : value.split(",");
+  const names =
+    value === "all"
+      ? suites.filter((suite) => suite !== "terminal")
+      : value.split(",");
   const unknown = names.filter(
     (name) => !suites.includes(/** @type {Suite} */ (name)),
   );

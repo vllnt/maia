@@ -14,9 +14,11 @@ import { compareMeans, summarize } from "../statistics/index.mjs";
  *   failure or warning into `accepted`.
  * - `timing` metrics, `same-machine` mode (interleaved runs on one host):
  *   Welch's t-test; `warn` needs p < 0.01 and a change past `warn`. Timing
- *   never fails a run.
+ *   never fails a run on its change.
  * - `timing` metrics, `stored` mode (a snapshot from another run or host):
  *   `trend`, never a verdict: wall time does not compare across machines.
+ * - A metric with a `ceiling` fails, in either mode, when the head measures
+ *   past it, whatever the base measured: the Node's idle base (D-177).
  */
 
 /** @typedef {import("../catalog/index.mjs").MetricDefinition} MetricDefinition */
@@ -234,6 +236,37 @@ const availableOutcome = ({
 };
 
 /**
+ * A head past its metric's ceiling fails, unless a trailer accepts it; the
+ * row keeps the base beside it.
+ * @param {Readonly<{ acceptance: string | undefined; base: Measurement | undefined; head: Measurement }>} input
+ * @returns {Outcome | undefined} undefined when it has no ceiling or stays below
+ */
+const ceilingOutcome = ({ acceptance, base, head }) => {
+  const ceiling = findMetric(head.metric)?.ceiling;
+  const value = valueOf(head);
+  if (ceiling === undefined || value === undefined) return;
+  const limit = ceiling.accepted * (1 + ceiling.relative);
+  if (value <= limit) return;
+  const past = `past ${String(Math.round(limit))}, ${String(ceiling.relative * 100)}% above the accepted ${String(ceiling.accepted)}`;
+  const baseValue = base === undefined ? undefined : valueOf(base);
+  const delta = baseValue === undefined ? 0 : value - baseValue;
+  const beside =
+    baseValue === undefined
+      ? {}
+      : {
+          base: baseValue,
+          delta,
+          ...(baseValue === 0 ? {} : { relative: delta / baseValue }),
+        };
+  /** @type {Pick<Outcome, "note" | "verdict">} */
+  const outcome =
+    acceptance === undefined
+      ? { note: past, verdict: "fail" }
+      : { note: `accepted: ${acceptance}; ${past}`, verdict: "accepted" };
+  return { ...beside, head: value, ...outcome };
+};
+
+/**
  * The base of a measurement the head has and the base lacks. A new package
  * of an exact per-package metric the base measured (its dependencies or its
  * npm pack) starts from zero, so a new package's dependencies meet the same
@@ -277,6 +310,9 @@ export const compareMeasurement = ({
     identity.subject === undefined ? {} : { subject: identity.subject };
   const row = { key, metric: identity.metric, ...subject };
   if (head === undefined) return { ...row, verdict: "removed" };
+  const acceptance = acceptances.get(key) ?? acceptances.get(head.metric);
+  const ceiling = ceilingOutcome({ acceptance, base, head });
+  if (ceiling !== undefined) return { ...row, ...ceiling };
   const compared = base ?? zeroBase(head, baseHasMetric);
   if (compared === undefined) return { ...row, verdict: "new" };
   const context = { acceptances, head, key, mode, platformsDiffer };

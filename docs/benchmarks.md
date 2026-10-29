@@ -17,7 +17,8 @@ the policy that fails or warns is the same locally and in CI.
 pnpm metrics                                # size, health, startup -> .artifacts/metrics/<sha>.json
 pnpm metrics --suite node,observation       # the existing Node benchmarks (minutes)
 pnpm coverage                               # line and branch coverage per package (minutes)
-pnpm metrics --suite all --build            # every suite, after building
+pnpm metrics --suite all --build            # every suite but terminal, after building
+pnpm metrics --suite terminal [--quick]     # othertool1 and GNU screen, Linux (10 minutes; --quick under one)
 pnpm metrics:compare                        # HEAD against its merge base with origin/main, same machine
 pnpm metrics:compare --base origin/main~3 --runs 20
 pnpm metrics:compare --snapshot <file>      # against a stored snapshot, as CI does
@@ -62,7 +63,11 @@ same platform; `timing` values are wall time; `trend` values come from model
 runs, compare only with a run of the same workload and are reported, never
 failed. Warn and fail thresholds count
 a change when it is worse by both amounts. Wall time warns only when the
-change is also significant (p < 0.01) on one machine, and never fails.
+change is also significant (p < 0.01) on one machine, and its change never
+fails. `terminal.node.base.bytes`, the Node's idle memory, fails instead when
+a run measures more than 10% above the accepted value of
+`node.idle.memory.bytes`, whatever the base measured
+([D-177](./decisions.md#d-177)).
 
 ### Suite `size`
 
@@ -121,7 +126,7 @@ change is also significant (p < 0.01) on one machine, and never fails.
 | `hold.admission_http.p95.ms`     | S20 held admission rejection over authenticated HTTP from the built CLI, p95 of 20 | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
 | `hold.fence.p95.ms`              | S20 stop fence including runtime end, p95 of 30 trials                             | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
 | `agent.worker.cold_start.ms`     | Managed Pi worker spawn to its initialized event, median of 3 cold starts          | packages/agent | ms    | lower  | timing | +1 ms and +10%, p < 0.01   |      |
-| `node.idle.memory.bytes`         | Node PSS after 60 idle seconds, no Session or terminal (planned, TM0)              | services/node  | bytes | lower  | timing | +10%                       |      |
+| `node.idle.memory.bytes`         | Node PSS after 3 idle minutes, no Session or terminal (TM0)                        | services/node  | bytes | lower  | timing | +10%                       |      |
 | `node.idle.cpu.ms`               | Node CPU time over 60 idle seconds (planned, RN0)                                  | services/node  | ms    | lower  | timing | +20%                       |      |
 | `node.idle.disk.bytes`           | Bytes the Node writes over 10 idle minutes (planned, RN0)                          | services/node  | bytes | lower  | timing | any growth                 |      |
 | `node.request.throughput.rps`    | Status reads per second from 8 concurrent SDK clients (planned, RN0)               | services/node  | rps   | higher | timing | -10%                       |      |
@@ -141,8 +146,13 @@ The Rust Node ([D-179](./decisions.md#d-179)) is judged on this suite:
 - **Startup:** the Rust Node reports the same startup phases, `database`
   included.
 - **Two Nodes, one run:**
-  - TM0 adds `node.idle.memory.bytes` and records its accepted value. RN0
-    adds the rest and records the TypeScript Node's values on the
+  - TM0 adds `node.idle.memory.bytes`. The catalog
+    (`scripts/metrics/catalog/catalog.mjs`) holds its accepted value, from
+    the development host (Linux x64, 28 October 2026). Its warning needs
+    `--runs 3`: with each side spread over the whole 99–102 MiB band, a 10%
+    growth reaches p ≈ 0.04 with two samples a side and p ≈ 0.002 with
+    three.
+  - RN0 adds the rest and records the TypeScript Node's values on the
     development host as the baseline.
   - Each RN step runs the suite against both Nodes, as the subjects
     `node-ts` and `node-rust`, on one machine with the alternating rounds of
@@ -249,54 +259,129 @@ fail.
 
 ### Suite `terminal`
 
-Planned (TM0, [D-175](./decisions.md#d-175)). It compares Maia's terminal
-multiplexer with other terminal multiplexers on one machine. The owner's
-target ([D-177](./decisions.md#d-177)): in every scenario, each terminal and
-each pane costs less CPU, memory and disk than in othertool1.
+Source candidate (TM0, [D-175](./decisions.md#d-175)). It compares Maia's
+terminal multiplexer with other terminal multiplexers on one machine. The
+owner's target ([D-177](./decisions.md#d-177)): in every scenario, each
+terminal and each pane costs less CPU, memory and disk than in othertool1. Maia has
+no row yet: its rows and their failures against othertool1 come with its
+multiplexer (TM2b). Until then only the Node's base can fail.
 
-| Metric                     | Measures                                                                              | Owner           | Unit  | Better | Noise  | Warn       | Fail       |
-| -------------------------- | ------------------------------------------------------------------------------------- | --------------- | ----- | ------ | ------ | ---------- | ---------- |
-| `terminal.cpu.ms`          | CPU time across every process of the tool during a scenario, less Maia's idle Node    | quality tooling | ms    | lower  | timing | +20%       | above othertool1 |
-| `terminal.memory.bytes`    | Peak PSS on Linux summed across the tool's processes, less Maia's idle Node           | quality tooling | bytes | lower  | timing | +10%       | above othertool1 |
-| `terminal.disk.bytes`      | Bytes the tool's processes write in a scenario, receipts included, less the idle Node | quality tooling | bytes | lower  | timing | any growth | above othertool1 |
-| `terminal.echo.ms`         | Keystroke to echo, p95, local and over SSH                                            | quality tooling | ms    | lower  | timing | +20%       |            |
-| `terminal.attach.ms`       | Time from attach until all 10 panes have drawn their first full frame                 | quality tooling | ms    | lower  | timing | +20%       |            |
-| `terminal.node.base.bytes` | The idle Node's memory with no terminal open, as `node.idle.memory.bytes` reports it  | quality tooling | bytes | lower  | timing | +10%       | +10%       |
+| Metric                       | Measures                                                                              | Owner           | Unit  | Better | Noise  | Warn            | Fail                         |
+| ---------------------------- | ------------------------------------------------------------------------------------- | --------------- | ----- | ------ | ------ | --------------- | ---------------------------- |
+| `terminal.cpu.ms`            | A terminal's CPU time: every process of the tool during a scenario's window           | quality tooling | ms    | lower  | timing | +10 ms and +20% | above othertool1 (TM2b)            |
+| `terminal.memory.bytes`      | A terminal's peak PSS on Linux, summed across the tool's processes                    | quality tooling | bytes | lower  | timing | +1 MiB and +10% | above othertool1 (TM2b)            |
+| `terminal.disk.bytes`        | Bytes the tool's processes write to storage during a window                           | quality tooling | bytes | lower  | timing | any growth      | above othertool1 (TM2b)            |
+| `terminal.pane.cpu.ms`       | `terminal.cpu.ms` over the scenario's panes                                           | quality tooling | ms    | lower  | timing | +10 ms and +20% | above othertool1 (TM2b)            |
+| `terminal.pane.memory.bytes` | `terminal.memory.bytes` over the scenario's panes                                     | quality tooling | bytes | lower  | timing | +1 MiB and +10% | above othertool1 (TM2b)            |
+| `terminal.pane.disk.bytes`   | `terminal.disk.bytes` over the scenario's panes                                       | quality tooling | bytes | lower  | timing | any growth      | above othertool1 (TM2b)            |
+| `terminal.echo.ms`           | Keystroke to echo through an attached client, p95, local (over SSH: planned)          | quality tooling | ms    | lower  | timing | +1 ms and +20%  |                              |
+| `terminal.attach.ms`         | Client start until all 10 panes have drawn their first frame, median                  | quality tooling | ms    | lower  | timing | +10 ms and +20% |                              |
+| `terminal.node.base.bytes`   | The idle Node's memory with no terminal open, as `node.idle.memory.bytes` measures it | quality tooling | bytes | lower  | timing |                 | +10% over the accepted value |
 
-A run fails, whatever its numbers, if any terminal output reaches the disk
-(TM2a). The comparison rules:
+The comparison rules:
 
-- **A terminal's cost:** the scenario's total across every Maia process,
-  minus the same Node idle with no terminal open for as long as the scenario
-  runs. The suite measures that idle Node itself for each scenario.
-- **A pane's cost:** that cost divided by the scenario's panes.
+- **A terminal's cost:** the scenario's total across every process of the
+  tool. othertool1, GNU screen and other tools run no Node, so their cost is their
+  total. Maia's rows (TM2b) will subtract the same Node idle with no terminal
+  open for as long as the scenario runs, measured for each scenario.
+- **A pane's cost:** that cost divided by the scenario's panes, the
+  `terminal.pane.*` rows. They count every pane the scenario opens:
+  `print-hidden` counts its visible pane too.
 - **Against othertool1:** both costs must be below othertool1's in the same run, and othertool1
-  counts all its processes.
-- **The Node's base:** budgeted on its own line. It fails when it grows more
-  than 10% above the value `node.idle.memory.bytes` accepted. Every report
-  shows the totals and the base too.
+  counts all its processes. The check comes with Maia's rows (TM2b), and so
+  does the rule that a run fails, whatever its numbers, if any terminal
+  output reaches the disk (TM2a).
+- **The Node's base:** its own line. A full run starts the checkout's built
+  Node with a throwaway home and profile, leaves it idle with no Session or
+  terminal for 3 minutes after it is ready and reads its PSS, as
+  `node.idle.memory.bytes` does in the `node` suite; `--quick` reports it
+  unavailable. A run fails when it measures more than 10% above the accepted
+  value of `node.idle.memory.bytes`, whatever the base measured.
+  `pnpm metrics:compare --base` measures each checkout's own Node and shows
+  the two side by side, a line that never fails. Every report shows the
+  totals and the base too.
 
-The scenarios, every one run under the same conditions on every tool:
+Each row's subject is the tool and the scenario, such as `othertool1/idle-10`
+(`othertool1/quick/idle-10` with `--quick`). The scenarios, the same on every
+tool:
 
-- the same terminal size, scrollback limit and shell;
-- idle panes (1, 10 and 50);
-- 100 MiB printed in a visible pane and in a hidden one;
-- a redraw-heavy full-screen stream like an agent's interface, in 4 panes;
-- 100,000 lines of scrollback;
-- attaching to 10 panes.
+| Scenario                       | What the panes do                                                                                                                                                  | Full run (`--quick`)             | Metrics              |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- | -------------------- |
+| `idle-1`, `idle-10`, `idle-50` | Shells at their prompt: one visible pane, the others in windows the client does not show                                                                           | 20 s window (1 s)                | CPU, memory, disk    |
+| `print-visible`                | Colored log lines printed in the visible pane                                                                                                                      | 100 MiB (4 MiB), then 1 s        | CPU, memory, disk    |
+| `print-hidden`                 | The same lines in a hidden pane                                                                                                                                    | 100 MiB (4 MiB), then 1 s        | CPU, memory, disk    |
+| `redraw-4`                     | Four visible panes each redraw the whole screen 30 times a second, like an agent's interface: alternate screen, synchronized output (DEC 2026), 256 and true color | 20 s (1 s)                       | CPU, memory, disk    |
+| `scrollback`                   | Plain lines into the scrollback                                                                                                                                    | 100,000 lines (10,000), then 1 s | CPU, memory, disk    |
+| `echo`                         | Keystrokes typed through the client, echoed by the pane's terminal                                                                                                 | 50 keystrokes (10), p95          | `terminal.echo.ms`   |
+| `attach-10`                    | A second client attaches to ten visible panes                                                                                                                      | 5 attaches (2), median           | `terminal.attach.ms` |
 
 How it runs:
 
-- **Tools:** the suite drives othertool1 and GNU screen through their command
-  lines. Any other multiplexer comes from a command a person configures
-  outside the repository, and its results stay there.
-- **Scenarios and screen engines:** each scenario starts from a fresh state
-  directory. The screen engine candidates are measured alone too, the same
-  bytes in, one screen out, for the owner's pick before TM2b.
-- **Platforms:** Linux first. macOS and Windows report their closest memory
-  measure (physical footprint, private working set), named in the snapshot.
-- **Who runs it:** `pnpm metrics` does not collect this suite, because it
-  starts other tools; a person or the dev lab runs it.
+- **Conditions:** a 200x50 client, a scrollback limit of 100,000 lines,
+  `/bin/sh` with no rc file and a minimal environment whose `HOME` is the
+  scenario's fresh state directory. Each scenario starts its own server on a
+  private socket in that directory, under `~/.cache/maia-os/terminal`
+  (`$XDG_CACHE_HOME`), and removes it afterwards; nothing touches another
+  othertool1 server or screen session. The directory is on disk because writes to
+  tmpfs never reach `write_bytes`.
+- **Client:** one client is attached through every scenario, run by
+  script(1), the PTY util-linux provides; the runner types into it and scans,
+  then drops, its output for markers the workloads print.
+- **Processes:** a tool's processes run its executable and carry the
+  scenario's `MAIA_TERMINAL_BENCH` marker: servers and clients, never the
+  shells and workloads in its panes or the PTY harness. CPU comes from each
+  thread's `schedstat`, memory is the peak of the summed PSS
+  (`smaps_rollup`, sampled every 250 ms) and disk is `write_bytes` (`io`).
+  A process that exits inside a window leaves its usage out, and so does a
+  thread: CPU sums the run time of the threads alive at each read, so a tool
+  whose threads come and go inside a window reads low, which TM2b's Rust rows
+  must account for.
+- **Workloads:** `scripts/metrics/terminal/workload.mjs` writes the same
+  bytes for every tool and needs no network. Each waits on a FIFO, so the
+  window starts when the runner opens it, not when a slower tool gets to it.
+- **Tools:** each multiplexer is a JSON file of command templates that one
+  driver runs: `scripts/metrics/terminal/othertool1.json` and `screen.json` are
+  complete examples. Its keys:
+  - `name`, and `executables`: paths or names on the tool's `PATH`, whose
+    processes count;
+  - `environment` and `files`: variables, and files written into the state
+    directory, such as a configuration file;
+  - `server` and `ready`, optional: a long-running server, and a command
+    that succeeds once it answers;
+  - `open`, `visiblePane` and `hiddenPane`: a `command` that adds a pane,
+    whose ID comes from `capture` (a dotted path into the JSON it printed,
+    or `""` for its whole output) or from a `pane` template;
+  - `run`, `attach` and `stop`: type a line in a pane, start a client, and
+    the commands that end the session.
+
+  Templates may use `{state}`, `{session}`, `{columns}`, `{rows}`,
+  `{scrollback}`, `{shell}` and every captured value; `run` adds `{pane}`
+  and `{line}`; pane steps add `{index}` (the panes added so far) and, for
+  `visiblePane`, `{target}` and `{direction}` (`right` or `down`) of a
+  breadth-first split. A placeholder is lowercase letters, so othertool1's
+  `#{pane_id}` stays as written.
+
+- **Another multiplexer:** `MAIA_TERMINAL_ADAPTER=<file>` names such a file
+  kept outside the repository. Its rows go to a file in
+  `MAIA_TERMINAL_RESULTS` (default: `maia-terminal-results` in the system
+  temp directory), which must be outside the repository; they never reach
+  the snapshot.
+- **Node base:** a started Node holds startup garbage, more than twice its
+  settled size, until a collection about 100 s in: 245 MiB of PSS, then
+  99–102 MiB, on the development host (28 October 2026). Hence the 3 idle
+  minutes, counted from the ready record the Node prints, which each
+  measurement and each round of a comparison adds. The Node gets the tools'
+  minimal environment. A Node that exits early, or is not ready within 60 s,
+  makes the row unavailable with the reason.
+- **Planned:** the screen engine candidates measured alone, the same bytes
+  in, one screen out, for the owner's pick before TM2b; Maia's rows (TM2b);
+  echo over SSH.
+- **Platforms:** Linux. macOS and Windows report the suite unavailable until
+  they get their closest memory measure (physical footprint, private working
+  set), named in the snapshot.
+- **Who runs it:** `pnpm metrics` and `--suite all` do not collect it,
+  because it starts other tools; a person or the dev lab names it. CI does
+  not run it.
 
 ## Snapshot `maia.metrics/v1`
 
@@ -366,9 +451,18 @@ A new field or meaning needs `maia.metrics/v2`.
   falls on both sides. Welch's t-test compares the means; the report shows the
   means, the change, its 95% confidence interval relative to the base, the
   p-value and Node.js-style stars. A change counts when p < 0.01 and it passes
-  the metric's `warn` threshold. A suite that samples once by default
-  samples twice per side here; `--runs 1` gives `insufficient`.
+  the metric's `warn` threshold; it never fails a run. A suite that samples
+  once by default samples twice per side here; `--runs 1` gives
+  `insufficient`.
 - **Timing metrics, stored snapshot** (CI): `trend`, never a verdict.
+- **Ceilings:** a metric with a `ceiling` in the catalog fails a run, in
+  either mode, when the head measures past its margin over the accepted
+  value, whatever the base measured. The row keeps the base beside it.
+  `terminal.node.base.bytes` fails more than 10% above the accepted value of
+  `node.idle.memory.bytes` ([D-177](./decisions.md#d-177)). A
+  `Metrics-Accepted` trailer accepts it for its own commits only: later runs
+  compare with the same accepted value and fail again, so a lasting raise is
+  a reviewed change of that value in the catalog.
 - **Per-platform metrics** across platforms: `not comparable`.
 - **Lost and new measurements:** an exact metric the base measured and the
   head cannot fails (`no longer measured`), so a broken collector or a
@@ -390,7 +484,7 @@ A new field or meaning needs `maia.metrics/v2`.
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------- |
 | pre-commit, pre-push   | nothing new: hooks stay fast; the existing absolute budgets keep running where they already run (CLI size locks in its tests, protocol declaration ceilings in its build) |                                                                       |                         |
 | CI, push to main       | an exact metric past `fail`: a new dependency, a larger lint or source-organization baseline, an artifact past its fail size, 20 more lockfile packages                   | an exact metric past `warn` (a GitHub annotation and the job summary) | wall time (CLI startup) |
-| `pnpm metrics:compare` | the same as CI, and the command exits 1                                                                                                                                   | the same, plus significant wall-time regressions on this machine      |                         |
+| `pnpm metrics:compare` | the same as CI and the Node's idle base more than 10% above its accepted value, and the command exits 1                                                                   | the same, plus significant wall-time regressions on this machine      |                         |
 
 **Triage.** A failing `metrics` job turns main red with an annotation per
 metric. The metric's owner (catalog) either fixes it or accepts it in a
@@ -408,8 +502,9 @@ counts in any paragraph of a commit message that holds nothing but
 `Key: value` lines, so a squash merge keeps it; a wrapped reason continues on
 an indented line. The next run
 compares with the last passing baseline, sees the trailer in the range and
-passes; the baseline then moves. Accepting a warning is optional. Thresholds
-change only in a reviewed catalog commit.
+passes; the baseline then moves. A ceiling does not move: later runs fail
+again until a reviewed catalog commit changes its accepted value. Accepting a
+warning is optional. Thresholds change only in a reviewed catalog commit.
 
 ## CI job and its cost
 

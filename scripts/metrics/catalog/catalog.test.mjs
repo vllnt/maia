@@ -34,7 +34,7 @@ void test("gives every metric one ID, an owner, a unit and a sane policy", () =>
   assert.equal(findMetric("no.such.metric"), undefined);
 });
 
-void test("never lets wall time fail a run", () => {
+void test("never lets wall time fail a run on its change", () => {
   metricCatalog
     .filter(({ noise }) => noise === "timing")
     .forEach((metric) => {
@@ -42,8 +42,24 @@ void test("never lets wall time fail a run", () => {
     });
 });
 
+void test("gives the Node's idle base alone a ceiling, and no other rule (D-177)", () => {
+  assert.deepEqual(
+    metricCatalog
+      .filter(({ ceiling }) => ceiling !== undefined)
+      .map(({ id }) => id),
+    ["terminal.node.base.bytes"],
+  );
+  const base = findMetric("terminal.node.base.bytes");
+  assert.equal(base?.warn, undefined);
+  assert.equal(base?.fail, undefined);
+});
+
 void test("parses suite lists and rejects unknown ones", () => {
-  assert.deepEqual(parseSuites("all"), suites);
+  assert.deepEqual(
+    parseSuites("all"),
+    suites.filter((suite) => suite !== "terminal"),
+  );
+  assert.deepEqual(parseSuites("terminal"), ["terminal"]);
   assert.deepEqual(parseSuites("size,health"), ["size", "health"]);
   assert.deepEqual(parseSuites("size,size"), ["size"]);
   assert.throws(() => parseSuites("size,speed"), /Unknown suite speed/u);

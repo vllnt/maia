@@ -1,0 +1,60 @@
+{
+  "name": "screen",
+  "executables": ["screen"],
+  "environment": { "SCREENDIR": "{state}" },
+  "files": {
+    "screenrc": "startup_message off\nshell {shell}\ndefscrollback {scrollback}\nmaxwin 100\nvbell off\ndefutf8 on\n"
+  },
+  "open": {
+    "command": [
+      "screen",
+      "-U",
+      "-c",
+      "{state}/screenrc",
+      "-d",
+      "-m",
+      "-S",
+      "{session}"
+    ],
+    "pane": "0"
+  },
+  "visiblePane": {
+    "command": [
+      "screen",
+      "-S",
+      "{session}",
+      "-X",
+      "eval",
+      "split",
+      "focus down",
+      "screen {index}",
+      "layout save bench",
+      "layout attach bench"
+    ],
+    "pane": "{index}"
+  },
+  "hiddenPane": {
+    "command": [
+      "screen",
+      "-S",
+      "{session}",
+      "-X",
+      "eval",
+      "screen {index}",
+      "select 0"
+    ],
+    "pane": "{index}"
+  },
+  "run": [
+    "screen",
+    "-S",
+    "{session}",
+    "-p",
+    "{pane}",
+    "-X",
+    "stuff",
+    "{line}\n"
+  ],
+  "attach": ["screen", "-U", "-c", "{state}/screenrc", "-x", "{session}"],
+  "stop": [["screen", "-S", "{session}", "-X", "quit"]]
+}
