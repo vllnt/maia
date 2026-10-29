@@ -303,7 +303,73 @@ export const nodeStartupSamples = (context) => {
   );
 };
 
-/** S12a: commit-to-subscriber latency after idle gaps, and idle CPU. @param {RunContext} context @returns {ReadonlyArray<Sample>} */
+/**
+ * The evidence `test:observation-benchmark` writes, one file per role.
+ * @typedef {Readonly<Record<"catchUp" | "claude" | "direct" | "idle" | "latency" | "stalled", Record<string, unknown>>>} ObservationEvidence
+ */
+
+/**
+ * The worst of the given p95 values, or nothing when one is missing.
+ * @param {ReadonlyArray<number | undefined>} values
+ */
+const worstOf = (values) => {
+  const numbers = values.filter(
+    /** @returns {value is number} */ (value) =>
+      typeof value === "number" && !Number.isNaN(value),
+  );
+  return numbers.length === values.length ? Math.max(...numbers) : undefined;
+};
+
+/** @type {ReadonlyArray<readonly [string, (evidence: ObservationEvidence) => unknown]>} */
+const observationMetrics = [
+  [
+    "observation.commit_to_subscriber.p95.ms",
+    ({ latency }) => p95Of(latency.latency),
+  ],
+  [
+    "observation.idle_cpu.percent",
+    ({ idle }) => (isRecord(idle.idle) ? idle.idle.cpuPercent : undefined),
+  ],
+  [
+    "observation.attach.line.p95.ms",
+    ({ claude, direct }) =>
+      worstOf(
+        [direct, claude].flatMap((lines) => [
+          p95Of(lines.one),
+          p95Of(lines.hundred),
+        ]),
+      ),
+  ],
+  [
+    "observation.attach.catch_up.cpu.ms",
+    ({ catchUp }) =>
+      isRecord(catchUp.catchUp) ? catchUp.catchUp.cpuMedianMs : undefined,
+  ],
+  [
+    "observation.attach.stalled_neighbor.p95.ms",
+    ({ stalled }) => p95Of(stalled.stalled),
+  ],
+];
+
+/**
+ * Samples from the S12a and S12b observation evidence.
+ * @param {ObservationEvidence} evidence @param {string} reason
+ * @returns {ReadonlyArray<Sample>}
+ */
+export const observationEvidenceSamples = (evidence, reason) =>
+  observationMetrics.map(([metric, read]) => {
+    const value = read(evidence);
+    return typeof value === "number" && !Number.isNaN(value)
+      ? { metric, value }
+      : unavailable(metric, reason);
+  });
+
+/**
+ * S12a commit-to-subscriber latency after idle gaps and idle CPU; S12b
+ * delta-to-CLI-line latency, catch-up CPU and the viewer beside a stalled
+ * subscriber.
+ * @param {RunContext} context @returns {ReadonlyArray<Sample>}
+ */
 export const observationSamples = (context) => {
   const startedAt = Date.now();
   const run = timed(context, {
@@ -313,25 +379,19 @@ export const observationSamples = (context) => {
     timeout: 20 * minute,
   });
   const directory = join(context.root, ".artifacts/benchmarks");
-  const latency = freshArtifact(
-    join(directory, "observation-live-latency.json"),
-    startedAt,
+  /** @param {string} name */
+  const read = (name) => freshArtifact(join(directory, name), startedAt);
+  return observationEvidenceSamples(
+    {
+      catchUp: read("observation-attach-catch-up.json"),
+      claude: read("observation-attach-lines-claude.json"),
+      direct: read("observation-attach-lines-direct.json"),
+      idle: read("observation-live-idle.json"),
+      latency: read("observation-live-latency.json"),
+      stalled: read("observation-attach-stalled.json"),
+    },
+    `test:observation-benchmark wrote no evidence: ${lastLine(run.output)}`,
   );
-  const idle = freshArtifact(
-    join(directory, "observation-live-idle.json"),
-    startedAt,
-  );
-  const p95 = p95Of(latency.latency);
-  const cpu = isRecord(idle.idle) ? idle.idle.cpuPercent : undefined;
-  const reason = `test:observation-benchmark wrote no evidence: ${lastLine(run.output)}`;
-  return [
-    p95 === undefined || Number.isNaN(p95)
-      ? unavailable("observation.commit_to_subscriber.p95.ms", reason)
-      : { metric: "observation.commit_to_subscriber.p95.ms", value: p95 },
-    typeof cpu === "number"
-      ? { metric: "observation.idle_cpu.percent", value: cpu }
-      : unavailable("observation.idle_cpu.percent", reason),
-  ];
 };
 
 /** @param {unknown} task @returns {ReadonlyArray<Sample>} */

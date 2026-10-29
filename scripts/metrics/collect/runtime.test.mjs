@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   cliStartSamples,
   jsonLines,
+  observationEvidenceSamples,
   piWorkerStartSamples,
   startupEvidenceSamples,
   typecheckSamples,
@@ -113,6 +114,50 @@ void test("maps startup-budget evidence to the Node startup metrics", () => {
         "reason" in sample && sample.reason === "the budget failed first",
     ),
   );
+});
+
+/** @param {number} one @param {number} hundred */
+const attachLines = (one, hundred) => ({
+  hundred: summary(hundred),
+  one: summary(one),
+});
+
+const observationEvidence = {
+  catchUp: { catchUp: { cpuMedianMs: 110 } },
+  claude: attachLines(36, 61),
+  direct: attachLines(35, 79),
+  idle: { idle: { cpuPercent: 0.4 } },
+  latency: { latency: summary(4.7) },
+  stalled: { stalled: summary(54) },
+};
+
+void test("maps S12a and S12b evidence to the observation metrics", () => {
+  assert.deepEqual(observationEvidenceSamples(observationEvidence, "unused"), [
+    { metric: "observation.commit_to_subscriber.p95.ms", value: 4.7 },
+    { metric: "observation.idle_cpu.percent", value: 0.4 },
+    { metric: "observation.attach.line.p95.ms", value: 79 },
+    { metric: "observation.attach.catch_up.cpu.ms", value: 110 },
+    { metric: "observation.attach.stalled_neighbor.p95.ms", value: 54 },
+  ]);
+});
+
+void test("leaves an observation metric unavailable when its evidence is missing", () => {
+  // One missing harness run leaves the line metric unavailable, not partial.
+  const partial = observationEvidenceSamples(
+    { ...observationEvidence, claude: {} },
+    "the claude run failed",
+  );
+  assert.deepEqual(partial[2], {
+    metric: "observation.attach.line.p95.ms",
+    reason: "the claude run failed",
+    status: "unavailable",
+  });
+  const none = observationEvidenceSamples(
+    { catchUp: {}, claude: {}, direct: {}, idle: {}, latency: {}, stalled: {} },
+    "no evidence",
+  );
+  assert.equal(none.length, 5);
+  assert.ok(none.every((sample) => "reason" in sample));
 });
 
 /**

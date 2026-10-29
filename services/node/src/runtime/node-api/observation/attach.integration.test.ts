@@ -40,6 +40,7 @@ import {
   type SessionStreamDatabaseOperations,
   type SessionStreamHub,
 } from "../../../session/stream/index.js";
+import { writeBenchmarkReport } from "../../../testing/benchmark-report.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
@@ -51,6 +52,20 @@ import { makeLocalNodeRequestExecutor } from "../request/index.js";
 const credential = Buffer.alloc(32, 41).toString("base64url");
 const EPOCH = "instance_attach_benchmark";
 const HANG_GUARD_MS = 120_000;
+// `pnpm --filter @maiaos/node test:observation-benchmark` sets this for
+// `pnpm metrics --suite observation`, which records the S12b numbers.
+const benchmark = process.env.MAIA_OBSERVATION_BENCHMARK === "1";
+/**
+ * The S12b budgets: delta to CLI line p95, and catch-up median CPU work. Wall
+ * time, and CPU time less so, stretch on a loaded host, so the benchmark holds
+ * a run to them and `pnpm test` to ten times each budget, which a hang, an
+ * added wait or a tenfold regression still exceeds.
+ */
+const LATENCY_BUDGET_MS = 100;
+const CATCH_UP_CPU_BUDGET_MS = 150;
+const BUDGET_FACTOR = benchmark ? 1 : 10;
+/** One delta every 20 ms for 3 seconds per streaming Session. */
+const STREAM_STEPS = 150;
 /** The fewest deltas the stalled-subscriber flood publishes, as in the other benchmarks. */
 const MIN_FLOOD_DELTAS = 150;
 /** Fails a flood that never stalls the paused subscriber instead of publishing forever. */
@@ -230,18 +245,34 @@ const unusedDependencies = {
   writeTerminalInput: unused,
 } satisfies CliDependencies;
 
-/** The exact `maia session attach` command, its transport bound to the fixture. */
+/**
+ * The exact `maia session attach` command, its transport bound to the fixture.
+ * `synchronized` completes when the command's stream reaches live records.
+ */
 const runCliAttach = (
   fixture: Fixture,
   sessionId: string,
-  stdout: (text: string) => void,
+  viewer: {
+    readonly stdout: (text: string) => void;
+    readonly synchronized?: Deferred.Deferred<true>;
+  },
 ) => {
+  const { stdout, synchronized } = viewer;
   const errors: string[] = [];
   const io: CliIo = { stderr: (text) => errors.push(text), stdout };
   const dependencies: CliDependencies = {
     ...unusedDependencies,
     attachSession: (input) =>
-      Effect.succeed({ ok: true as const, value: sdkFrames(fixture, input) }),
+      Effect.succeed({
+        ok: true as const,
+        value: sdkFrames(fixture, input).pipe(
+          Stream.tap((frame) =>
+            frame.kind === "synchronized" && synchronized !== undefined
+              ? Deferred.succeed(synchronized, true)
+              : Effect.void,
+          ),
+        ),
+      }),
   };
   return makeCli(dependencies)(["session", "attach", sessionId], "0.0.0", io);
 };
@@ -346,7 +377,6 @@ type HarnessName = keyof typeof HARNESSES;
 const streamSession = (
   fixture: Fixture,
   input: {
-    readonly durationMs: number;
     readonly emitted: Emitted;
     readonly harness: HarnessName;
     readonly sessionId: string;
@@ -357,9 +387,8 @@ const streamSession = (
       const ingest = yield* fixture.hub.openIngest(input.sessionId);
       const harness = HARNESSES[input.harness](ingest.items);
       ingest.turnStarted("turn_bench");
-      const steps = Math.floor(input.durationMs / 20);
       yield* Effect.forEach(
-        Array.from({ length: steps }, (_, index) => index),
+        Array.from({ length: STREAM_STEPS }, (_, index) => index),
         (index) =>
           Effect.gen(function* () {
             const key = `item_${String(Math.floor(index / 5))}`;
@@ -383,6 +412,37 @@ type LatencyRun = {
   readonly latencies: readonly number[];
 };
 
+/** One viewer of one Session, signalling once live and once its last delta renders. */
+const watchSession = (
+  fixture: Fixture,
+  input: {
+    readonly emitted: Emitted;
+    readonly latencies: number[];
+    readonly sessionId: string;
+  },
+) =>
+  Effect.gen(function* () {
+    const synchronized = yield* Deferred.make<true>();
+    const rendered = yield* Deferred.make<true>();
+    const last = `<${input.sessionId}:${String(STREAM_STEPS - 1)}>`;
+    const fiber = yield* Effect.forkChild(
+      runCliAttach(fixture, input.sessionId, {
+        stdout: (text) => {
+          const now = performance.now();
+          [...text.matchAll(MARKER)].forEach((match) => {
+            const marker = `<${match[1] ?? ""}>`;
+            const sent = input.emitted.get(marker);
+            if (sent !== undefined) input.latencies.push(now - sent);
+            if (marker === last)
+              Deferred.doneUnsafe(rendered, Effect.succeed(true));
+          });
+        },
+        synchronized,
+      }),
+    );
+    return { fiber, rendered, synchronized };
+  });
+
 const measureCliLatency = (
   fixture: Fixture,
   input: {
@@ -395,24 +455,20 @@ const measureCliLatency = (
     const ids = sessionIds(input.sessions);
     const emitted: Emitted = new Map();
     const latencies: number[] = [];
-    const record = (text: string) => {
-      const now = performance.now();
-      [...text.matchAll(MARKER)].forEach((match) => {
-        const sent = emitted.get(`<${match[1] ?? ""}>`);
-        if (sent !== undefined) latencies.push(now - sent);
-      });
-    };
     const viewers = yield* Effect.forEach(ids.slice(0, input.viewers), (id) =>
-      Effect.forkChild(runCliAttach(fixture, id, record)),
+      watchSession(fixture, { emitted, latencies, sessionId: id }),
     );
-    yield* Effect.sleep("300 millis");
-    const durationMs = 3000;
+    // Deltas never reach durable storage, so each viewer attaches before the first.
+    yield* Effect.forEach(
+      viewers,
+      ({ synchronized }) => Deferred.await(synchronized),
+      { discard: true },
+    ).pipe(Effect.timeout("10 seconds"));
     const started = performance.now();
     yield* Effect.forEach(
       ids,
       (sessionId) =>
         streamSession(fixture, {
-          durationMs,
           emitted,
           harness: input.harness,
           sessionId,
@@ -420,18 +476,38 @@ const measureCliLatency = (
       { concurrency: "unbounded", discard: true },
     );
     const seconds = (performance.now() - started) / 1000;
-    yield* Effect.sleep("500 millis");
-    yield* Effect.forEach(viewers, Fiber.interrupt, { discard: true });
+    // Lines keep their order, so the last one rendered means every delta has;
+    // a viewer that lost it to a resync stops counting at the hang guard.
+    yield* Effect.forEach(viewers, ({ rendered }) => Deferred.await(rendered), {
+      discard: true,
+    }).pipe(Effect.timeoutOption("10 seconds"));
+    yield* Effect.forEach(viewers, ({ fiber }) => Fiber.interrupt(fiber), {
+      discard: true,
+    });
     const commitsPerSecond =
       Math.max(...ids.map((id) => fixture.commits.get(id) ?? 0)) / seconds;
     return { commitsPerSecond, latencies } satisfies LatencyRun;
   });
 
+const summarize = (run: LatencyRun) => ({
+  deltas: run.latencies.length,
+  durableWritesPerSecond: run.commitsPerSecond,
+  p50Ms: percentile(run.latencies, 0.5),
+  p95Ms: percentile(run.latencies, 0.95),
+});
+
 const report = (label: string, run: LatencyRun) => {
+  const summary = summarize(run);
   process.stdout.write(
-    `[s12b] ${label}: ${String(run.latencies.length)} deltas, p50 ${percentile(run.latencies, 0.5).toFixed(1)} ms, p95 ${percentile(run.latencies, 0.95).toFixed(1)} ms, max durable writes ${run.commitsPerSecond.toFixed(2)}/s per Session\n`,
+    `[s12b] ${label}: ${String(summary.deltas)} deltas, p50 ${summary.p50Ms.toFixed(1)} ms, p95 ${summary.p95Ms.toFixed(1)} ms, max durable writes ${summary.durableWritesPerSecond.toFixed(2)}/s per Session\n`,
   );
 };
+
+/** Records the benchmark's evidence; `pnpm test` keeps none. */
+const recordBenchmark = (name: string, evidence: Record<string, unknown>) =>
+  benchmark
+    ? Effect.runPromise(writeBenchmarkReport(name, evidence))
+    : Promise.resolve();
 
 const durableTurn = (sessionId: string, count: number): SessionStreamRecord[] =>
   Array.from({ length: count }, (_, index) => ({
@@ -464,7 +540,7 @@ const untilSynchronized = (
 
 describe("session.attach over the real Node API", () => {
   it.each(["direct", "claude"] as const)(
-    "renders %s harness deltas as CLI lines within the latency budget at 1 and 100 Sessions",
+    "renders %s harness deltas as CLI lines at 1 and 100 Sessions with bounded latency and durable writes",
     async (harness) => {
       const one = await withFixture(1, (fixture) =>
         measureCliLatency(fixture, { harness, sessions: 1, viewers: 1 }),
@@ -474,17 +550,26 @@ describe("session.attach over the real Node API", () => {
       );
       report(`${harness}, 1 Session`, one);
       report(`${harness}, 100 Sessions`, hundred);
+      await recordBenchmark(`observation-attach-lines-${harness}.json`, {
+        harness,
+        hundred: summarize(hundred),
+        one: summarize(one),
+      });
       expect(one.latencies.length).toBeGreaterThan(100);
       expect(hundred.latencies.length).toBeGreaterThan(600);
-      expect(percentile(one.latencies, 0.95)).toBeLessThan(100);
-      expect(percentile(hundred.latencies, 0.95)).toBeLessThan(100);
+      expect(percentile(one.latencies, 0.95)).toBeLessThan(
+        LATENCY_BUDGET_MS * BUDGET_FACTOR,
+      );
+      expect(percentile(hundred.latencies, 0.95)).toBeLessThan(
+        LATENCY_BUDGET_MS * BUDGET_FACTOR,
+      );
       expect(one.commitsPerSecond).toBeLessThanOrEqual(3);
       expect(hundred.commitsPerSecond).toBeLessThanOrEqual(3);
     },
     HANG_GUARD_MS,
   );
 
-  it("catches up 1,000 durable records within 150 ms of median CPU work and then resumes without repeats", async () => {
+  it("catches up 1,000 durable records with bounded work and then resumes without repeats", async () => {
     const result = await withFixture(1, (fixture) =>
       Effect.gen(function* () {
         const [sessionId = ""] = sessionIds(1);
@@ -539,7 +624,18 @@ describe("session.attach over the real Node API", () => {
     process.stdout.write(
       `[s12b] catch-up of 1,000 records: CPU p50 ${percentile(result.timings, 0.5).toFixed(1)} ms, p95 ${percentile(result.timings, 0.95).toFixed(1)} ms\n`,
     );
-    expect(percentile(result.timings, 0.5)).toBeLessThan(150);
+    await recordBenchmark("observation-attach-catch-up.json", {
+      catchUp: {
+        attaches: result.timings.length,
+        cpuMedianMs: percentile(result.timings, 0.5),
+        cpuP95Ms: percentile(result.timings, 0.95),
+        records: 1000,
+        wallMedianMs: percentile(result.walls, 0.5),
+      },
+    });
+    expect(percentile(result.timings, 0.5)).toBeLessThan(
+      CATCH_UP_CPU_BUDGET_MS * BUDGET_FACTOR,
+    );
     expect(percentile(result.walls, 0.5)).toBeLessThan(CATCH_UP_WALL_GUARD_MS);
     expect(result.view?.sequence).toBe(1000);
     expect(result.view?.turns[0]?.items).toHaveLength(256);
@@ -586,7 +682,7 @@ describe("session.attach over the real Node API", () => {
   });
 
   it(
-    "resyncs a stalled subscriber without slowing another viewer",
+    "resyncs a stalled subscriber without holding back another viewer",
     async () => {
       const outcome = await withFixture(1, (fixture) =>
         Effect.gen(function* () {
@@ -638,13 +734,15 @@ describe("session.attach over the real Node API", () => {
           const latencies: number[] = [];
           const fastAttached = yield* Deferred.make<true>();
           const fast = yield* Effect.forkChild(
-            runCliAttach(fixture, sessionId, (text) => {
-              Deferred.doneUnsafe(fastAttached, Effect.succeed(true));
-              const now = performance.now();
-              [...text.matchAll(MARKER)].forEach((match) => {
-                const sent = emitted.get(`<${match[1] ?? ""}>`);
-                if (sent !== undefined) latencies.push(now - sent);
-              });
+            runCliAttach(fixture, sessionId, {
+              stdout: (text) => {
+                Deferred.doneUnsafe(fastAttached, Effect.succeed(true));
+                const now = performance.now();
+                [...text.matchAll(MARKER)].forEach((match) => {
+                  const sent = emitted.get(`<${match[1] ?? ""}>`);
+                  if (sent !== undefined) latencies.push(now - sent);
+                });
+              },
             }),
           );
           const ingest = yield* fixture.hub.openIngest(sessionId);
@@ -709,9 +807,21 @@ describe("session.attach over the real Node API", () => {
       process.stdout.write(
         `[s12b] beside a stalled subscriber: ${String(outcome.latencies.length)} deltas, p95 ${percentile(outcome.latencies, 0.95).toFixed(1)} ms; stalled close ${String(outcome.code)}, last frame ${outcome.slowKinds.at(-1) ?? "none"}\n`,
       );
+      await recordBenchmark("observation-attach-stalled.json", {
+        stalled: {
+          closeCode: outcome.code,
+          deltas: outcome.deltas,
+          lastFrame: outcome.slowKinds.at(-1) ?? "none",
+          p95Ms: percentile(outcome.latencies, 0.95),
+        },
+      });
       expect(outcome.deltas).toBeGreaterThanOrEqual(MIN_FLOOD_DELTAS);
       expect(outcome.latencies.length).toBe(outcome.deltas);
-      expect(percentile(outcome.latencies, 0.95)).toBeLessThan(100);
+      // Held back until the stalled subscriber resumed, the flood's deltas
+      // would wait out the stall: at least 150 sleeps of 10 ms and 300 ms more.
+      expect(percentile(outcome.latencies, 0.95)).toBeLessThan(
+        LATENCY_BUDGET_MS * BUDGET_FACTOR,
+      );
       expect(
         outcome.slowKinds.at(-1) === "resync" || outcome.code !== 1000,
       ).toBe(true);

@@ -162,10 +162,13 @@ The Rust Node ([D-179](./decisions.md#d-179)) is judged on this suite:
 
 ### Suite `observation`
 
-| Metric                                    | Measures                                                                  | Owner         | Unit    | Better | Noise  | Warn                            | Fail |
-| ----------------------------------------- | ------------------------------------------------------------------------- | ------------- | ------- | ------ | ------ | ------------------------------- | ---- |
-| `observation.commit_to_subscriber.p95.ms` | S12a commit to subscriber after idle gaps, p95 of 100                     | services/node | ms      | lower  | timing | +0.5 ms and +10%, p < 0.01      |      |
-| `observation.idle_cpu.percent`            | S12a Node CPU over 60 idle seconds with every observation slot subscribed | services/node | percent | lower  | timing | +0.2 percent and +25%, p < 0.01 |      |
+| Metric                                       | Measures                                                                                                    | Owner         | Unit    | Better | Noise  | Warn                            | Fail |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------- | ------- | ------ | ------ | ------------------------------- | ---- |
+| `observation.commit_to_subscriber.p95.ms`    | S12a commit to subscriber after idle gaps, p95 of 100                                                       | services/node | ms      | lower  | timing | +0.5 ms and +10%, p < 0.01      |      |
+| `observation.idle_cpu.percent`               | S12a Node CPU over 60 idle seconds with every observation slot subscribed                                   | services/node | percent | lower  | timing | +0.2 percent and +25%, p < 0.01 |      |
+| `observation.attach.line.p95.ms`             | S12b harness delta to rendered CLI line, worst p95 of the direct and Claude harnesses at 1 and 100 Sessions | services/node | ms      | lower  | timing | +0.5 ms and +10%, p < 0.01      |      |
+| `observation.attach.catch_up.cpu.ms`         | S12b attach catch-up of 1,000 durable records, median CPU of 10 warm attaches                               | services/node | ms      | lower  | timing | +0.5 ms and +10%, p < 0.01      |      |
+| `observation.attach.stalled_neighbor.p95.ms` | S12b delta to CLI line p95 of a viewer beside a stalled subscriber                                          | services/node | ms      | lower  | timing | +0.5 ms and +10%, p < 0.01      |      |
 
 S12a's measurement: 100 samples each, on an Apple M4 Pro (12 cores, Node
 24.19.0) under parallel test load (load average 5–32):
@@ -184,6 +187,18 @@ moments the machine gives the process no CPU, which a loaded machine stretches
 to seconds. `pnpm test` proves the wake itself instead: its live observation
 test freezes the Effect clock, so the heartbeat cannot fire, and requires every
 commit to reach an idle subscriber.
+
+S12b's budgets live here too: 100 ms delta-to-line p95 (both harnesses, 1 and
+100 Sessions, and beside a stalled subscriber) and 150 ms median catch-up CPU.
+`test:observation-benchmark` exits non-zero above them. `pnpm metrics` records
+the values whatever that exit status, and like every timing metric warns on a
+significant regression and never fails. `pnpm test` runs the same scenarios
+and keeps every count, ordering and resync check, but holds latency and CPU to
+ten times the budgets. That still catches a hang, an added wait, a viewer held
+back by the stalled one or a tenfold regression, and leaves a smaller
+regression to the metrics comparison. On the 12-core Linux development host,
+11 quiet runs (load 3–7) measured p95 34–93 ms and catch-up CPU medians of
+104–149 ms, so the catch-up budget has almost no headroom there.
 
 ### Suite `coverage`
 

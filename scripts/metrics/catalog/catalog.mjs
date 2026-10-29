@@ -75,7 +75,7 @@ export const suiteDescriptions = Object.freeze({
   health: "codebase health counts (dependencies, baselines, tests)",
   lab: "dev lab stress runs (recorded by pnpm dev:lab scenario stress, not collected here)",
   node: "existing Node benchmarks (startup budget, port lease, hold admission, Pi worker start)",
-  observation: "the S12a observation benchmark (about four minutes)",
+  observation: "the S12a and S12b observation benchmarks (about five minutes)",
   size: "artifact, package, bundle, declaration and install sizes",
   startup: "CLI cold start",
   terminal:
@@ -390,6 +390,24 @@ const runtimeMetrics = [
     suite: "observation",
     unit: "percent",
     warn: { absolute: 0.2, relative: 0.25 },
+  }),
+  timing("observation.attach.line.p95.ms", {
+    description:
+      "S12b harness delta to rendered CLI line, worst p95 of the direct and Claude harnesses at 1 and 100 Sessions",
+    owner: node,
+    suite: "observation",
+  }),
+  timing("observation.attach.catch_up.cpu.ms", {
+    description:
+      "S12b attach catch-up of 1,000 durable records, median CPU of 10 warm attaches",
+    owner: node,
+    suite: "observation",
+  }),
+  timing("observation.attach.stalled_neighbor.p95.ms", {
+    description:
+      "S12b delta to CLI line p95 of a viewer beside a stalled subscriber",
+    owner: node,
+    suite: "observation",
   }),
 ];
 

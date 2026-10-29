@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { arch, cpus, loadavg, release } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
@@ -30,6 +29,7 @@ import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { NodeApiServer } from "../../runtime/node-api/index.js";
+import { writeBenchmarkReport } from "../../testing/benchmark-report.js";
 import { NodeDatabase, type NodeDatabaseResource } from "../database/index.js";
 
 const token = "b".repeat(43);
@@ -472,37 +472,6 @@ const readResumed = (
         );
       });
 
-const writeBenchmarkReport = (name: string, report: Record<string, unknown>) =>
-  Effect.gen(function* () {
-    const filesystem = yield* FileSystem.FileSystem;
-    const directory = join(
-      import.meta.dirname,
-      "../../../../../.artifacts/benchmarks",
-    );
-    yield* filesystem.makeDirectory(directory, { recursive: true });
-    yield* filesystem.writeFileString(
-      join(directory, name),
-      `${JSON.stringify(
-        {
-          ...report,
-          capturedAt: new Date().toISOString(),
-          host: {
-            architecture: arch(),
-            cpuCount: cpus().length,
-            cpuModel: cpus()[0]?.model ?? "unknown",
-            loadAverage: loadavg(),
-            node: process.version,
-            osRelease: release(),
-            platform: process.platform,
-          },
-          settings,
-        },
-        undefined,
-        2,
-      )}\n`,
-    );
-  }).pipe(Effect.provide(NodeFileSystem.layer));
-
 describe("Node API live observation lane", () => {
   it(
     "wakes an idle subscriber at each commit while the frozen clock holds back the heartbeat",
@@ -518,6 +487,7 @@ describe("Node API live observation lane", () => {
           const latency = yield* measureLatency(live);
           yield* writeBenchmarkReport("observation-live-latency.json", {
             latency,
+            settings,
           });
           expect(latency.p95Ms).toBeLessThan(50);
         }),
@@ -531,7 +501,10 @@ describe("Node API live observation lane", () => {
       runLive((live) =>
         Effect.gen(function* () {
           const idle = yield* measureIdleCpu(live);
-          yield* writeBenchmarkReport("observation-live-idle.json", { idle });
+          yield* writeBenchmarkReport("observation-live-idle.json", {
+            idle,
+            settings,
+          });
           // Heartbeats keep their liveness role: one per subscriber per 5 s.
           expect(idle.heartbeatFrames).toBeGreaterThanOrEqual(
             settings.subscribers *
@@ -586,6 +559,7 @@ describe("Node API live observation lane", () => {
                 subscriptions,
                 total,
               },
+              settings,
             });
           }
           expect(new Set(received).size).toBe(received.length);
