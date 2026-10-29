@@ -390,15 +390,76 @@ How it runs:
   measurement and each round of a comparison adds. The Node gets the tools'
   minimal environment. A Node that exits early, or is not ready within 60 s,
   makes the row unavailable with the reason.
-- **Planned:** the screen engine candidates measured alone, the same bytes
-  in, one screen out, for the owner's pick before TM2b; Maia's rows (TM2b);
-  echo over SSH.
+- **Planned:** Maia's rows (TM2b); echo over SSH.
 - **Platforms:** Linux. macOS and Windows report the suite unavailable until
   they get their closest memory measure (physical footprint, private working
   set), named in the snapshot.
 - **Who runs it:** `pnpm metrics` and `--suite all` do not collect it,
   because it starts other tools; a person or the dev lab names it. CI does
   not run it.
+
+### Screen engines (TM0)
+
+Measured once, for the owner's pick before TM2b
+([D-175](./decisions.md#d-175)), on the development host (12 vCPU, Linux
+x64, rustc 1.99.1, othertool1 3.6), 28–29 October 2026. A harness outside the
+repository links each candidate crate into a binary of its own, beside a
+baseline binary with no engine, and feeds each the same bytes: the suite's
+workloads with the terminal's newline translation applied. No crate joins a
+`Cargo.toml` until TM2b adds the one the owner picks. Each throughput run waited
+for a 1-minute load below 4.
+
+| Crate                       | License    | Crates in its tree | `mixed`, MiB/s | `redraw`, MiB/s | `lines`, MiB/s | Memory per terminal | Cell copy, median (p95) | Binary growth | DEC line drawing |
+| --------------------------- | ---------- | -----------------: | -------------: | --------------: | -------------: | ------------------: | ----------------------: | ------------: | ---------------- |
+| `alacritty_terminal` 0.26.0 | Apache-2.0 |                 27 |           52.4 |           121.5 |           47.7 |            46.7 MiB |              50 µs (71) |    +109,016 B | yes              |
+| `avt` 0.19.0                | Apache-2.0 |                  2 |           30.3 |            65.6 |           29.1 |            32.1 MiB |              33 µs (49) |    +114,248 B | yes              |
+| `vt100` 0.18.1              | MIT        |                  6 |           24.2 |            88.6 |           24.3 |            62.0 MiB |            155 µs (250) |     +89,344 B | no               |
+| othertool1 3.6, for reference     | ISC        |                  — |              — |               — |              — |            10.8 MiB |                       — |             — | yes              |
+
+- **Conditions:** a 200 × 50 screen with 10,000 lines of scrollback, D-175's
+  default, fed in 16 KiB reads. Every transitive license is Apache-2.0,
+  MIT, Zlib or Unlicense.
+- **Throughput:** the median of 5 runs, a fresh terminal each run; `mixed` is
+  the suite's 100 MiB print, `redraw` 600 full-screen frames on the
+  alternate screen, `lines` 100,000 lines through the scrollback. Engine
+  times are parse-only wall time with 10,000 lines of history: the print
+  takes 1.9 s in `alacritty_terminal`, 3.3 s in `avt` and 4.2 s in `vt100`.
+  For context only, othertool1 spent 8,169 ms of CPU on the same print in the
+  suite's full run, the whole tool with 100,000 lines of history and a
+  client attached. These figures do not establish comparative speed or
+  D-177 compliance.
+- **Memory:** PSS growth after filling the scrollback. For `lines`, the
+  per-terminal figure rounded identically to 0.1 MiB with 1 and 10 engine
+  instances in one process; `mixed` was measured with 1. Dividing by the
+  2,000,000 cells gives an estimated 24 (`alacritty_terminal`), 17 (`avt`)
+  and 32 bytes (`vt100`) a cell; memory can vary with content, such as
+  combining characters. othertool1, measured separately as its server's PSS over
+  an empty pane with no client attached, holds the same 10,000 lines in
+  10.8 MiB (`lines`) and 10.5 MiB (`mixed`), a third to a sixth of the
+  candidates' figures.
+- **Snapshot:** copying the 10,000 visible cells (character, colors and
+  four flags) into a plain array, 1,000 times, after 30 frames. All three
+  report changed rows: `alacritty_terminal` through `damage()`, `avt`
+  through a `dirty` observer, `vt100` by diffing against a copy of the
+  previous screen.
+- **Binary growth:** a stripped release binary (fat LTO, `panic = "abort"`)
+  minus the baseline's 343,864 bytes. `alacritty_terminal`'s tree includes
+  PTY and event-loop crates no feature turns off.
+- **Correctness:** each fixture also ran in othertool1 (private socket, the same
+  size and history), and its capture was compared row by row, with the tabs
+  it keeps expanded to 8-column stops and trailing whitespace removed. All
+  three engines match its final text rows on colored log lines with wraps
+  (291 rows), on scrollback (1,001 rows) and on alternate-screen frames with
+  synchronized output and 256 and true color (50 rows). Colors, attributes
+  and synchronized presentation were not checked. On a fixture of edge cases (wide
+  and combining characters, tabs, cursor moves, erase, insert and delete,
+  saved cursor, a scroll region) they match every visible row but DEC line
+  drawing: othertool1 keeps those cells in the line-drawing set, and
+  `alacritty_terminal` and `avt` draw them as box characters; `vt100`
+  ignores the character set and draws the letters. Scrollback differs in
+  one case: othertool1 also saves the lines that scroll out of a region whose top
+  is below the screen's top, and the three engines save only lines leaving a
+  region that starts at the top row.
 
 ## Snapshot `maia.metrics/v1`
 
@@ -587,3 +648,6 @@ These need the owner's approval (a new service, permission or dependency):
 - **A dedicated benchmark runner** (self-hosted, tuned like rustc-perf's) to
   gate wall time.
 - **A weekly triage owner** who reads the trends, as rustc does.
+- **The screen engine (TM2b):** one crate of
+  [the measured three](#screen-engines-tm0), approved when TM2b adds it
+  ([D-175](./decisions.md#d-175)).
