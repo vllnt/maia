@@ -178,6 +178,6 @@ export const listText = (
 ): string =>
   formatRows(nodes, listRow, {
     empty:
-      "No remote Nodes. Add one with: maia node install <host> --release <file> --node-runtime <file>",
+      "No remote Nodes. Add one with: maia node install <host> --release <file> [--node-runtime <file>]",
     headers: LIST_HEADERS,
   });

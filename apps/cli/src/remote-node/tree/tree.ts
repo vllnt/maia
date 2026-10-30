@@ -46,7 +46,7 @@ export const NODE_TREE: TreeFragment = {
       },
     ],
     [
-      "node install <host> --release <maia-node.release.json> --node-runtime <node> [--name <name>] [--root <dir>] [--remote-profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      "node install <host> --release <maia-node.release.json> [--node-runtime <node>] [--name <name>] [--root <dir>] [--remote-profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["node.remote.install.preview", "node.remote.install.confirm"],
       "Install Maia Node on a remote host over SSH.",

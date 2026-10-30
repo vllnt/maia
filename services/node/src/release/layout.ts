@@ -33,9 +33,8 @@ export const PROGRAMS = {
 
 export type ReleaseProgram = keyof typeof PROGRAMS;
 
-/** The process-host helper; the Node refuses to start with a hard-linked copy. */
-export const HELPER_BUNDLE =
-  "node_modules/@maiaos/node/dist/bin/maia-process-host-darwin-arm64";
+/** Every process-host helper of the package starts with this; the Node refuses to start with a hard-linked copy. */
+export const HELPER_PREFIX = "maia-process-host-";
 
 export type ReleaseLayout = {
   readonly binDirectory: string;

@@ -129,13 +129,16 @@ const MAX_PACKAGE_CHECKSUM_BYTES = 48 * 1024;
 const packageRootOf = (bundlePath: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
+    // The real path: under pnpm the dependency sits beside the real package
+    // in .pnpm/, not beside the link that names the release.
+    const realBundle = yield* fileSystem.realPath(bundlePath);
     const entry = yield* Effect.try({
       catch: () =>
         invalid(
           "The bundle cannot resolve @maiaos/agent/managed-worker; install or copy the package beside it.",
         ),
       try: () =>
-        createRequire(bundlePath).resolve("@maiaos/agent/managed-worker"),
+        createRequire(realBundle).resolve("@maiaos/agent/managed-worker"),
     });
     const root = yield* fileSystem.realPath(
       resolve(entry, ...MANAGED_WORKER_ENTRY.split("/").map(() => "..")),
@@ -221,20 +224,52 @@ export const readAgentPackage = (
  * The CLI worker MCP launches on the host. The host proves the runtime runs
  * it at the release version before the release goes into place.
  */
-const readCli = (path: string) =>
+const readCli = (directory: string, releaseVersion: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const present = yield* fileSystem
-      .exists(path)
-      .pipe(Effect.orElseSucceed(() => false));
-    return present
-      ? yield* hashFile(path)
-      : yield* Effect.fail(
-          invalid(
-            `The release has no ${CLI_FILE}; stage apps/cli/dist/bin/${CLI_FILE} beside ${BUNDLE_BASENAME}.`,
-          ),
-        );
+    const exists = (path: string) =>
+      fileSystem.exists(path).pipe(Effect.orElseSucceed(() => false));
+    const staged = join(directory, CLI_FILE);
+    if (yield* exists(staged)) return yield* hashFile(staged);
+    // The path as given, never its real path: under pnpm the real path of
+    // @maiaos/node sits in .pnpm/, and the linked path alone has the sibling.
+    const inNpmPackage =
+      basename(resolve(directory, "../..")) === "node" &&
+      basename(resolve(directory, "../../..")) === "@maiaos";
+    const cliPackage = resolve(directory, "../../../cli");
+    const sibling = join(cliPackage, "dist", "bin", CLI_FILE);
+    if (inNpmPackage && (yield* exists(sibling))) {
+      yield* requireCliVersion(cliPackage, releaseVersion);
+      return yield* hashFile(sibling);
+    }
+    return yield* Effect.fail(
+      invalid(
+        `The release has no ${CLI_FILE}; stage apps/cli/dist/bin/${CLI_FILE} beside ${BUNDLE_BASENAME}, or install @maiaos/cli beside @maiaos/node.`,
+      ),
+    );
   });
+
+const decodePackageVersion = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
+);
+
+/** A global CLI left at an older version must never ship with a newer Node. */
+const requireCliVersion = (cliPackage: string, releaseVersion: string) =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    fileSystem.readFileString(join(cliPackage, "package.json")),
+  ).pipe(
+    Effect.flatMap(decodePackageVersion),
+    Effect.mapError(() =>
+      invalid("Could not read the version of the installed @maiaos/cli."),
+    ),
+    Effect.filterOrFail(
+      ({ version }) => version === releaseVersion,
+      ({ version }) =>
+        invalid(
+          `The installed @maiaos/cli is ${version} but the release is ${releaseVersion}; install both packages at the same version.`,
+        ),
+    ),
+  );
 
 /**
  * Reads a Linux build's `maia-node.release.json` and the bundle and native
@@ -260,7 +295,7 @@ export const readReleaseArtifacts = (input: {
       hashExpected(join(directory, HELPER_FILE), helperSha256),
       hashFile(input.runtime),
       readAgentPackage(bundlePath),
-      readCli(join(directory, CLI_FILE)),
+      readCli(directory, manifest.application.version),
     ]);
     const maiaVersion = manifest.application.version;
     return { agent, bundle, cli, helper, maiaVersion, runtime };

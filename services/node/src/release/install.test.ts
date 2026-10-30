@@ -464,18 +464,29 @@ layer(platformLayer)("maia-node release install", (it) => {
       }),
   );
 
-  it.effect(
-    "refuses any platform but darwin-arm64 before it does anything",
-    () =>
+  ["linux-arm64", "win32-x64"].forEach((platform) => {
+    it.effect(`refuses ${platform} before it does anything`, () =>
       Effect.gen(function* () {
         const world = yield* releaseWorld();
         const calls: SourceCalls = [];
         const error = yield* refusalOf(
-          install(world, NIGHTLY_1, { calls, platform: "linux-x64" }),
+          install(world, NIGHTLY_1, { calls, platform }),
         );
-        expect(error.message).toContain("darwin-arm64");
+        expect(error.message).toContain("darwin-arm64 and linux-x64");
         expect(calls).toEqual([]);
       }),
+    );
+  });
+
+  it.effect("installs on linux-x64", () =>
+    Effect.gen(function* () {
+      const world = yield* releaseWorld();
+      const result = yield* install(world, NIGHTLY_1, {
+        platform: "linux-x64",
+      });
+      expect(result.alreadyInstalled).toBe(false);
+      expect(yield* names(world.layout.versionsDirectory)).toEqual([NIGHTLY_1]);
+    }),
   );
 
   const tampered: readonly (readonly [
@@ -525,6 +536,11 @@ layer(platformLayer)("maia-node release install", (it) => {
       "pnpm could not install the frozen tree",
     ],
     ["a hard-linked process host", "hard-link-helper", "hard-linked"],
+    [
+      "a hard-linked linux process host",
+      "hard-link-linux-helper",
+      "hard-linked",
+    ],
     ["a Node that resolves outside its tree", "link-outside", "outside"],
   ];
   failures.forEach(([name, behavior, message]) => {

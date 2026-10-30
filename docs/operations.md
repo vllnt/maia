@@ -134,7 +134,8 @@ Windows; see the
   [decision](./decisions.md#d-042)).
 
 A remote Linux host runs the Node as a systemd user unit installed over SSH
-([remote Node install](#remote-node-install)); the local installer, the
+([remote Node install](#remote-node-install)); a Linux controller Node uses
+the [unit recipe](#linux-controller-node) until the local installer, the
 LaunchAgent on macOS and the one-home layout follow with RL3
 ([install](./release.md#install)). The Linux
 process host already needs a delegated cgroup v2 subtree and Landlock signal
@@ -152,6 +153,132 @@ assignments, interrupt bounded local workers, flush required events and
 receipts, checkpoint the evidence outbox, close streams, close SQLite, remove
 the endpoint descriptor, release the lock. A forced shutdown is detected and
 reconciled at the next start.
+
+## Linux controller Node
+
+Documented recipe; the local installer that registers this unit is RL3
+(**Planned**). It keeps
+one Node running across logout and reboot with hard containment: the unit
+delegates a cgroup subtree to the user (`Delegate=yes`) and starts the Node in
+a `node` subgroup (`DelegateSubgroup=node`), as the
+[Linux host](./decisions.md#d-019) requires. It needs Linux with systemd 254
+or later (`DelegateSubgroup=`, as the remote install also checks; see
+`systemctl --version`) and Node.js 24.22.1.
+
+The unit is `maia-node-<profile>.service`; the default profile gives
+`maia-node-default.service`. That is the same unit name and location that
+`maia node install` writes for that profile, with different content. `node
+install` refuses to overwrite this unit because it lacks the managed header, so
+run one or the other for a profile, never both. The unit mirrors the one
+`maia node install` writes (`services/node/src/remote/host/unit.ts`), so the
+two share every directive. `UnsetEnvironment=` keeps a `NODE_OPTIONS` in the
+user manager's environment from reaching the Node. A user unit gets a minimal
+`PATH`, so `ExecStart=` holds absolute paths only (the Node.js binary, then the
+`maia-node.mjs` bundle) and the unit sets `PATH` itself: the directory of the
+installed `maia` CLI, which the worker MCP launches by name, the Node.js
+binary's directory, then the system directories, as the remote unit's `PATH`
+ends. The profile is set in `ExecStart`. The unit file takes values without
+escaping, so a space would split a path and `%` would start a specifier; the
+recipe stops before writing the unit if a path holds anything outside
+`[A-Za-z0-9._/@-]`. That is the set the remote unit renderer accepts, plus
+`@` for the `@maiaos` scope and minus `:`, so no path can split `PATH`. Each
+value must also be an absolute path to an existing file.
+
+`MAIA_HOME` does not place the Node's own data. It holds the release tree,
+`maia login` and the agent's files (`auth.json`, `config.toml`, `agent/`), and
+its default is `~/.maia`; the unit sets it so that a user manager with another
+value cannot move them. The unit does not set `XDG_STATE_HOME`, so the Node
+keeps its data in the default folders that the
+[data table](#process-and-filesystem-contract) lists for Linux.
+
+What `maia` does on Linux today: `maia-node release install` and `release use`
+([release](./release.md#install)) write files only, the version tree and the
+`current` pointer. They register no service and start nothing. The recipe adds
+the service: start at login or boot, restart on failure, and hard containment.
+
+Save this as `maia-node-unit.sh` and run `sh maia-node-unit.sh`. It is a
+script, not a block to paste: a failed check stops it with a message and does
+not close your terminal.
+
+```sh
+set -eu
+PM=pnpm                                                   # or: PM=npm
+n="$(systemctl --version | head -n 1 | cut -d' ' -f2)"
+[ "$n" -ge 254 ] 2>/dev/null || { echo "systemd 254 or later is required; this is ${n:-unknown}" >&2; exit 1; }
+# pnpm must copy files: its default can hard-link the process host, which the Node refuses at start
+if [ "$PM" = pnpm ]; then
+  pnpm add -g --config.package-import-method=clone-or-copy @maiaos/cli@nightly @maiaos/node@nightly
+else
+  npm install -g @maiaos/cli@nightly @maiaos/node@nightly
+fi
+NODE_BIN="$(node -p process.execPath)"                    # the real binary, never a version-manager shim
+[ "$("$NODE_BIN" -v)" = v24.22.1 ] || { echo "Node.js 24.22.1 is required; this is $("$NODE_BIN" -v)" >&2; exit 1; }
+MAIA_BIN="$(command -v maia || true)"                     # must be a file path, not a function or alias
+BUNDLE="$($PM root -g)/@maiaos/node/dist/bin/maia-node.mjs"
+for value in "$NODE_BIN" "$MAIA_BIN" "$BUNDLE"; do
+  case "$value" in /*) ;; *) echo "not an absolute path: $value" >&2; exit 1 ;; esac
+  case "$value" in *[!A-Za-z0-9._/@-]*) echo "unsupported character in: $value" >&2; exit 1 ;; esac
+  [ -f "$value" ] || { echo "missing: $value" >&2; exit 1; }
+done
+UNIT_PATH="$(dirname "$MAIA_BIN"):$(dirname "$NODE_BIN"):/usr/local/bin:/usr/bin:/bin"
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/maia-node-default.service <<EOF
+[Unit]
+Description=Maia controller Node
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+WorkingDirectory=%h
+Environment=MAIA_HOME=%h/.maia
+Environment=PATH=$UNIT_PATH
+ExecStart=$NODE_BIN $BUNDLE --desktop --profile default
+Type=simple
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+Delegate=yes
+DelegateSubgroup=node
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS MAIA_NODE_TEST_MODE MAIA_NODE_TEST_RUNTIME_ROOT
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now maia-node-default.service
+```
+
+Then enable linger once, as a person: `sudo loginctl enable-linger "$USER"`.
+Without it the user manager stops at the last logout. Agents and scripts never
+run it.
+
+Check it:
+
+```sh
+systemctl --user is-active maia-node-default.service  # active
+maia status                                           # the Node answers; containment is hard
+loginctl show-user "$(id -u)" -p Linger               # Linger=yes
+```
+
+- **Logout and reboot.** With linger the user manager starts at boot and runs
+  the unit with no login. After a reboot, `systemctl --user is-active
+maia-node-default.service` over SSH answers `active` before any session opened.
+- **Uninstall.** `systemctl --user disable --now maia-node-default.service`, then
+  remove the unit file. The Node's data stays in the folders of the
+  [data table](#process-and-filesystem-contract), and `MAIA_HOME` keeps the
+  release tree, login and agent files.
+- **Another profile.** Change `--profile` in `ExecStart` and name the unit
+  `maia-node-<profile>.service`.
+- **Prerequisites.** A host that lacks cgroup delegation, Landlock, bubblewrap
+  or user namespaces says so in `maia status`.
 
 ## Remote Node install
 

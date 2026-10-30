@@ -579,7 +579,8 @@ namespaces` (`allowed`, `no_nesting` or `restricted`); `--json` carries
 The remote Nodes this Node installed or registered over SSH (S14,
 [decision](../decisions.md#d-080), [operations](../operations.md#remote-node-install)).
 `node install` previews (probe and plan), asks for confirmation and waits until
-the Node is ready; `node register` records a Node already running on the
+the Node is ready (`--node-runtime` defaults to the Node.js running this command
+when that is linux-x64 24.22.1; otherwise the flag is required); `node register` records a Node already running on the
 host: it greets that Node over the bridge `--node` uses, through the launcher
 `--launcher` names or install's layout under the remote `HOME`, previews what
 it records and records it `ready` once confirmed
@@ -602,7 +603,7 @@ still appear, and `login` shows its own `ssh -t` session)
 result.
 
 ```text
-… node install <host> --release <maia-node.release.json> --node-runtime <node> [--name <name>] [--root <dir>] [--remote-profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+… node install <host> --release <maia-node.release.json> [--node-runtime <node>] [--name <name>] [--root <dir>] [--remote-profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 … node list [--all]
 … node register <host> [--launcher <path>] [--name <name>] [--remote-profile <name>] [--command-id <id>] [--dry-run | --confirm-stdin]
 … node remove <node> [--purge] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]

@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -73,6 +81,60 @@ const makeRelease = async (
   return root;
 };
 
+/**
+ * `<prefix>/node_modules/@maiaos/node/dist/bin` holding the release, with
+ * `@maiaos/cli` beside the Node package. `linked` is the pnpm global layout:
+ * both are links into `.pnpm/@maiaos+<name>@1/node_modules/@maiaos/`, whose
+ * real paths have no sibling CLI, and `@maiaos/agent` sits beside the real
+ * Node package, not in the release directory.
+ */
+const moveToNpmLayout = async (
+  root: string,
+  options: { readonly cliVersion?: string; readonly linked?: boolean } = {},
+) => {
+  const prefix = await mkdtemp(join(tmpdir(), "maia-npm-"));
+  roots.push(prefix);
+  const linked = options.linked === true;
+  const scope = join(prefix, "node_modules", "@maiaos");
+  const store = (name: string) =>
+    join(prefix, ".pnpm", `@maiaos+${name}@1`, "node_modules", "@maiaos");
+  const real = (name: string) =>
+    linked ? join(store(name), name) : join(scope, name);
+  await mkdir(scope, { recursive: true });
+  await mkdir(join(real("node"), "dist", "bin"), { recursive: true });
+  // The pnpm layout keeps the worker package beside the real Node package,
+  // not inside the release directory.
+  await cp(root, join(real("node"), "dist", "bin"), {
+    filter: (path) => !linked || !path.includes("node_modules"),
+    recursive: true,
+  });
+  if (linked) {
+    await cp(
+      join(root, "node_modules", "@maiaos", "agent"),
+      join(store("node"), "agent"),
+      { recursive: true },
+    );
+  }
+  if (options.cliVersion !== undefined) {
+    await mkdir(join(real("cli"), "dist", "bin"), { recursive: true });
+    await writeFile(
+      join(real("cli"), "package.json"),
+      JSON.stringify({ version: options.cliVersion }),
+    );
+    await writeFile(join(real("cli"), "dist", "bin", "maia.mjs"), "cli");
+  }
+  if (options.linked === true) {
+    await symlink(real("node"), join(scope, "node"));
+    if (options.cliVersion !== undefined)
+      await symlink(real("cli"), join(scope, "cli"));
+  }
+  return {
+    agent: join(store("node"), "agent"),
+    bin: join(scope, "node", "dist", "bin"),
+    cli: join(scope, "cli", "dist", "bin", "maia.mjs"),
+  };
+};
+
 const read = (root: string) =>
   Effect.runPromise(
     readReleaseArtifacts({
@@ -130,8 +192,68 @@ describe("release artifacts", () => {
     expect(await readError(root)).toMatchObject({
       code: "artifacts_invalid",
       message:
-        "The release has no maia.mjs; stage apps/cli/dist/bin/maia.mjs beside maia-node.mjs.",
+        "The release has no maia.mjs; stage apps/cli/dist/bin/maia.mjs beside maia-node.mjs, or install @maiaos/cli beside @maiaos/node.",
     });
+  });
+
+  describe("a global install", () => {
+    [
+      ["npm", false],
+      ["pnpm (linked into .pnpm/)", true],
+    ].forEach(([name, linked]) => {
+      it(`takes the CLI from the @maiaos/cli package beside @maiaos/node under ${String(name)}`, async () => {
+        const root = await makeRelease({ cli: false });
+        const layout = await moveToNpmLayout(root, {
+          cliVersion: "0.1.0-canary.2",
+          linked: linked === true,
+        });
+        const artifacts = await read(layout.bin);
+        expect(artifacts.cli).toEqual({
+          bytes: 3,
+          path: layout.cli,
+          sha256: sha256("cli"),
+        });
+        // The worker package is the one beside the real Node package, not a
+        // package a parent folder of the link may hold.
+        if (linked === true) {
+          expect(artifacts.agent.root).toBe(await realpath(layout.agent));
+        }
+      });
+    });
+
+    it("refuses a CLI at another version than the release, naming both", async () => {
+      const root = await makeRelease({ cli: false });
+      const layout = await moveToNpmLayout(root, {
+        cliVersion: "0.1.0-canary.1",
+      });
+      expect(await readError(layout.bin)).toMatchObject({
+        code: "artifacts_invalid",
+        message:
+          "The installed @maiaos/cli is 0.1.0-canary.1 but the release is 0.1.0-canary.2; install both packages at the same version.",
+      });
+    });
+
+    it("refuses when @maiaos/cli is not installed beside it", async () => {
+      const root = await makeRelease({ cli: false });
+      const layout = await moveToNpmLayout(root);
+      expect(await readError(layout.bin)).toMatchObject({
+        code: "artifacts_invalid",
+        message: expect.stringContaining("install @maiaos/cli beside"),
+      });
+    });
+  });
+
+  it("looks for no sibling CLI outside an npm package layout", async () => {
+    const root = await makeRelease({ cli: false });
+    const prefix = await mkdtemp(join(tmpdir(), "maia-other-"));
+    roots.push(prefix);
+    const bin = join(prefix, "other", "node", "dist", "bin");
+    await mkdir(bin, { recursive: true });
+    await cp(root, bin, { recursive: true });
+    const cliBin = join(prefix, "other", "cli", "dist", "bin");
+    await mkdir(cliBin, { recursive: true });
+    await writeFile(join(cliBin, "maia.mjs"), "stray");
+    expect(await readError(bin)).toMatchObject({ code: "artifacts_invalid" });
   });
 
   it("refuses a build without the linux-x64 helper", async () => {

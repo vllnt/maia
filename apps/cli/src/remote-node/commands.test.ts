@@ -14,7 +14,7 @@ import {
   scriptedTransport,
 } from "../testing/scripted-node.js";
 
-import { nameFromHost } from "./commands.js";
+import { nameFromHost, nodeRuntimeOf } from "./commands.js";
 import { remoteSignInScript } from "./connector.js";
 import { fakeSsh, registeredNode } from "./testing/fake-ssh.js";
 import { listText } from "./text.js";
@@ -954,4 +954,39 @@ void test("node remove forgets a registered Node and says it keeps running", asy
     result.stdout,
     "lab-1 is forgotten; the Node on lab-1 keeps running.\n",
   );
+});
+
+void test("node install defaults --node-runtime to this Node.js only when it is the pinned linux-x64 build", () => {
+  const linux = {
+    arch: "x64",
+    execPath: "/usr/bin/node",
+    platform: "linux",
+    version: "24.22.1",
+  };
+  assert.equal(nodeRuntimeOf("/stage/node", linux), "/stage/node");
+  assert.equal(nodeRuntimeOf(undefined, linux), "/usr/bin/node");
+  [
+    { ...linux, platform: "darwin" },
+    { ...linux, arch: "arm64" },
+    { ...linux, version: "24.18.0" },
+  ].forEach((other) => {
+    assert.throws(
+      () => nodeRuntimeOf(undefined, other),
+      /--node-runtime is required: this Node\.js is \w+-\w+ 24\.\d+\.\d+, and a remote host needs a linux-x64 24\.22\.1 build\./u,
+    );
+  });
+});
+
+void test("node install is never routed, so the runtime default never meets another host", async () => {
+  const node = scriptedNode([]);
+  const result = await runCli(
+    ["node", "install", "vps", "--release", "/stage/r.json", "--node", "lab-1"],
+    node,
+  );
+  assert.notEqual(result.code, 0);
+  assert.match(
+    result.stderr,
+    /'--node' does not apply to 'maia node install'/u,
+  );
+  assert.deepEqual(node.calls, []);
 });

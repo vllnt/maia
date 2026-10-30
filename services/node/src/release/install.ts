@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { Effect, FileSystem, Option, Schema } from "effect";
 
@@ -8,7 +8,7 @@ import {
   bundleIn,
   channelOfVersion,
   CHECKSUMS_ASSET,
-  HELPER_BUNDLE,
+  HELPER_PREFIX,
   installableVersion,
   layoutOf,
   PROJECT_ASSET,
@@ -46,7 +46,7 @@ import {
   withInstallLock,
 } from "./store.js";
 
-const SUPPORTED_PLATFORM = "darwin-arm64";
+const SUPPORTED_PLATFORMS = ["darwin-arm64", "linux-x64"];
 
 export type InstallResult = {
   readonly alreadyInstalled: boolean;
@@ -232,18 +232,27 @@ const requireComplete = (
 const requireUnlinkedHelper = (staging: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const helper = join(staging, HELPER_BUNDLE);
-    if (!(yield* present(helper))) return;
-    const info = yield* fileSystem
-      .stat(helper)
-      .pipe(Effect.mapError(failedTo("inspect the process host")));
-    if (Option.getOrUndefined(info.nlink) !== 1) {
-      return yield* Effect.fail(
-        refuse(
-          "The installed process host is hard-linked, which the Node refuses at start; the install was discarded.",
+    const directory = dirname(bundleIn(staging, "maia-node"));
+    const helpers = (yield* fileSystem
+      .readDirectory(directory)
+      .pipe(Effect.mapError(failedTo("list the process hosts")))).filter(
+      (name) => name.startsWith(HELPER_PREFIX),
+    );
+    yield* Effect.forEach(
+      helpers,
+      (name) =>
+        fileSystem.stat(join(directory, name)).pipe(
+          Effect.mapError(failedTo("inspect the process host")),
+          Effect.filterOrFail(
+            (info) => Option.getOrUndefined(info.nlink) === 1,
+            () =>
+              refuse(
+                "The installed process host is hard-linked, which the Node refuses at start; the install was discarded.",
+              ),
+          ),
         ),
-      );
-    }
+      { discard: true },
+    );
   });
 
 /**
@@ -374,11 +383,11 @@ export const installLocked = (layout: ReleaseLayout, version: string) =>
   });
 
 export const requireSupportedPlatform = (platform: string) =>
-  platform === SUPPORTED_PLATFORM
+  SUPPORTED_PLATFORMS.includes(platform)
     ? Effect.void
     : Effect.fail(
         refuse(
-          `Release install supports ${SUPPORTED_PLATFORM} only; this machine is ${platform}. Linux is planned.`,
+          `Release install supports ${SUPPORTED_PLATFORMS.join(" and ")} only; this machine is ${platform}.`,
         ),
       );
 

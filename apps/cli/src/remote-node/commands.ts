@@ -135,12 +135,50 @@ const readName = (name: string): string => {
   return name;
 };
 
+/** The Node.js build the release pins for a remote host. */
+const PINNED_NODE_VERSION = "24.22.1";
+
+type Interpreter = {
+  readonly arch: string;
+  readonly execPath: string;
+  readonly platform: string;
+  readonly version: string;
+};
+
+const thisNode: Interpreter = {
+  arch: process.arch,
+  execPath: process.execPath,
+  platform: process.platform,
+  version: process.versions.node,
+};
+
+/**
+ * `--node-runtime` when given. Without it, the Node.js running this command,
+ * if that is the linux-x64 build the release pins: a person who installed
+ * Maia from npm already has that file. Any other build must name the flag.
+ */
+export const nodeRuntimeOf = (
+  flag: string | undefined,
+  interpreter: Interpreter,
+): string => {
+  if (flag !== undefined) return flag;
+  if (
+    interpreter.platform === "linux" &&
+    interpreter.arch === "x64" &&
+    interpreter.version === PINNED_NODE_VERSION
+  )
+    return interpreter.execPath;
+  throw new CliArgumentError(
+    `--node-runtime is required: this Node.js is ${interpreter.platform}-${interpreter.arch} ${interpreter.version}, and a remote host needs a linux-x64 ${PINNED_NODE_VERSION} build.`,
+  );
+};
+
 const readAdd = ({ options, positionals }: ParsedOptions) => {
   requirePositionals(positionals, 1);
   const host = positionals[0] ?? "";
   const release = options.get("--release");
-  const runtime = options.get("--node-runtime");
-  if (release === undefined || runtime === undefined) throw missingArgument();
+  if (release === undefined) throw missingArgument();
+  const runtime = nodeRuntimeOf(options.get("--node-runtime"), thisNode);
   return {
     commandId: options.get("--command-id"),
     parameters: {

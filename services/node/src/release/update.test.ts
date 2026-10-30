@@ -1267,28 +1267,30 @@ layer(platformLayer)("maia-node release update refusals", (it) => {
     );
   });
 
-  it.effect("refuses a machine that is not darwin-arm64", () =>
-    Effect.gen(function* () {
-      const world = yield* selectedAt([NIGHTLY_1]);
+  it.effect(
+    "refuses a machine that is neither darwin-arm64 nor linux-x64",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* selectedAt([NIGHTLY_1]);
 
-      const error = yield* refusalOf(
-        updateRelease({
-          actor: ACTOR,
-          confirmation: yes,
-          interpreter: process.execPath,
-          layout: world.layout,
-          platform: "linux-x64",
-          profile: PROFILE,
-          request: "nightly",
-          runtimeRootOverride: world.runtimeRoot,
-        }).pipe(
-          Effect.provide(Layer.mergeAll(platformLayer, ample)),
-          Effect.provide(fakeSource(fakeReleases, {})),
-        ),
-      );
+        const error = yield* refusalOf(
+          updateRelease({
+            actor: ACTOR,
+            confirmation: yes,
+            interpreter: process.execPath,
+            layout: world.layout,
+            platform: "linux-arm64",
+            profile: PROFILE,
+            request: "nightly",
+            runtimeRootOverride: world.runtimeRoot,
+          }).pipe(
+            Effect.provide(Layer.mergeAll(platformLayer, ample)),
+            Effect.provide(fakeSource(fakeReleases, {})),
+          ),
+        );
 
-      expect(error.message).toContain("darwin-arm64");
-    }),
+        expect(error.message).toContain("darwin-arm64 and linux-x64");
+      }),
   );
 });
 

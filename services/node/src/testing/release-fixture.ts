@@ -147,7 +147,12 @@ if (command === "--version") {
 }
 `;
 
-export type PnpmBehavior = "fail" | "hard-link-helper" | "link-outside" | "ok";
+export type PnpmBehavior =
+  | "fail"
+  | "hard-link-helper"
+  | "hard-link-linux-helper"
+  | "link-outside"
+  | "ok";
 
 const fakePnpmScript = (input: {
   readonly behavior: PnpmBehavior;
@@ -166,8 +171,11 @@ done
 cp '${input.bundle}' node_modules/@maiaos/node/dist/bin/maia-node.mjs
 cp '${input.bundle}' node_modules/@maiaos/cli/dist/bin/maia.mjs
 helper=node_modules/@maiaos/node/dist/bin/maia-process-host-darwin-arm64
+linux_helper=node_modules/@maiaos/node/dist/bin/maia-process-host-linux-x64
 printf 'helper' > "$helper"
+printf 'helper' > "$linux_helper"
 [ '${input.behavior}' = hard-link-helper ] && ln "$helper" "$helper.link"
+[ '${input.behavior}' = hard-link-linux-helper ] && ln "$linux_helper" "$linux_helper.link"
 outside='${dirname(input.log)}/outside'
 [ '${input.behavior}' = link-outside ] && mkdir -p "$outside" && mv node_modules/@maiaos/node "$outside/node" && ln -s "$outside/node" node_modules/@maiaos/node
 exit 0

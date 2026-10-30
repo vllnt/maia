@@ -142,7 +142,8 @@ pnpm add -g @maiaos/cli@nightly @maiaos/node@nightly   # or @canary, or an exact
 
 ## Install and switch builds on one machine
 
-Source candidate ([D-137](./decisions.md#d-137)); darwin-arm64 only. Offline
+Source candidate ([D-137](./decisions.md#d-137)); darwin-arm64 and linux-x64
+(prerelease only). Offline
 commands of the Node executable, next to `state check`. They need no running
 Node and use the Maia home (`MAIA_HOME`, else `~/.maia`).
 
@@ -172,7 +173,7 @@ maia-node release status                       # installed, selected and previou
   gets a home, cache and settings inside the staging directory and npm's
   registry, so a registry override, a global pnpm hook or a token in the
   user's own pnpm configuration never reaches the install. A hard-linked
-  process host fails the install.
+  process host (any `maia-process-host-*` file) fails the install.
 - **Download.** Release files come from the asset endpoint of `vllnt/maia`:
   the address the release lists must be that endpoint and a number, with no
   query, fragment or further path. GitHub answers with one redirect. The
@@ -246,12 +247,47 @@ maia-node release status                       # installed, selected and previou
   what the installer defends against. It refuses the inconsistent state it can
   detect. Not built, **Planned**:
   database restore, switches that migrate, serving a second profile from one
-  home, pruning, moving the home, `maia update` (RL4), Linux, auto-update,
-  remote hosts.
+  home, pruning, moving the home, `maia update` (RL4), a Linux service unit
+  (RL3), auto-update, remote hosts.
+
+### Install a remote Linux Node from the npm packages
+
+The npm packages already hold what `maia node install` needs: `@maiaos/node`
+carries `maia-node.release.json`, the bundle and the linux-x64 process host in
+`dist/bin`, and `@maiaos/cli` beside it supplies `maia.mjs` for the Node's
+worker MCP. No staging step is left; install both in one global prefix, on a
+linux-x64 machine with Node.js 24.22.1.
+
+```sh
+# pnpm (copy, never hard-link: a hard-linked process host is refused at start)
+pnpm add -g --config.package-import-method=clone-or-copy @maiaos/cli@nightly @maiaos/node@nightly
+maia node install <ssh-host> \
+  --release "$(pnpm root -g)/@maiaos/node/dist/bin/maia-node.release.json"
+
+# npm
+npm install -g @maiaos/cli@nightly @maiaos/node@nightly
+maia node install <ssh-host> \
+  --release "$(npm root -g)/@maiaos/node/dist/bin/maia-node.release.json"
+```
+
+- **Same version.** The install refuses an `@maiaos/cli` whose version differs
+  from the release, naming both; reinstall both packages together. The check
+  reads the package's `package.json`; the manifest pins no CLI digest.
+- **Path as given.** Pass the `root -g` path, not its real path: under pnpm the
+  real path sits in `.pnpm/` with no `cli` beside it.
+- **Staged wins.** A `maia.mjs` staged beside the bundle is used without that
+  version check, as before.
+- **Runtime default.** `maia node install` always addresses this machine's
+  Node, which reads the file on this machine. `--node-runtime` defaults to the
+  Node.js that runs `maia` when that is linux-x64 24.22.1. On any other
+  machine pass a linux-x64 24.22.1 build with `--node-runtime <file>`; without
+  it the command refuses and says so. The probe of the remote host still
+  checks that the runtime runs there.
 
 ## Update one machine to a channel or a version
 
-Source candidate ([D-140](./decisions.md#d-140)); darwin-arm64 only. The first
+Source candidate ([D-140](./decisions.md#d-140)); darwin-arm64 and linux-x64
+(prerelease only). The first
 slice of RL4: one offline command installs a channel's newest build or an exact
 version and selects it for the stopped profile. It adds no Node, service or
 restart; the running Node picks the new version up at its next start.
@@ -306,7 +342,7 @@ maia-node release update nightly --profile default --confirm <id>:<digest>
   (`node_running`, exit 75) and a home bound to another profile.
 - **Limits.** No database backup, restore or migration, no restart or health
   verification, no pruning of installs or of old `planned` records, no update
-  check or policy, no remote hosts and no Linux. The disk sizes come from no
+  check or policy and no remote hosts. The disk sizes come from no
   measured install. Same-user hostility is out of scope, as for `release use`.
 
 ## One home: `~/.maia`

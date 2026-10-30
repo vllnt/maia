@@ -29,7 +29,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:54471e3c63d54f0cc84bb2defab84e1af8b8fe3c661b8ad82487df0507c4cc49";
+  "sha256:8d4d70854d0591c2c9046ef0429e7331ef3284e3c3e9c28b911d074a7d12e42c";
 /** Operations that create, revise and disable share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -472,6 +472,15 @@ void test("every route names arguments of its leaf's usage that take an ID of a 
       : [path.join(" ")];
   });
   assert.deepEqual(wrong, []);
+});
+
+void test("node install takes --node-runtime as an option, since it has a default", () => {
+  const usage = treeUsages().find((line) => line.startsWith("node install "));
+  assert.notEqual(usage, undefined);
+  const runtime = parseUsage(usage ?? "").args.find(
+    (argument) => argument.name === "--node-runtime",
+  );
+  assert.equal(runtime?.required, undefined);
 });
 
 void test("the dispatcher's reference check agrees with the resolver's placeholders on every leaf", () => {

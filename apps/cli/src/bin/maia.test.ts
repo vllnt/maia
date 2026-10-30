@@ -96,7 +96,9 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // 1,700 more. Reviewed for the coordinator MCP tools across Nodes (D-175,
 // TM11b B+C, D-181): the shared fleet scope, the MCP route table and the
 // per-Node coordinator reach add 5,896 packed bytes over 485,070 at 16ccd416;
-// this review approves 5,900 more.
+// this review approves 5,900 more. Reviewed for the Linux install slice
+// (D-183): the optional `--node-runtime` and its linux-x64 default add 845
+// packed bytes over 490,966 at 07d65713; this review approves 900 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -121,7 +123,8 @@ const APPROVED_PACKED_BYTES =
   10_000 +
   2100 +
   1700 +
-  5900;
+  5900 +
+  900;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -186,11 +189,11 @@ const ADDRESS_SPACE_ENTRY_DELTA = 4;
 // D-175 (TM11b B+C): the fleet scope (fleet and its index) and the MCP route
 // table (mcp/routing), each a module and its declaration.
 const FLEET_ENTRY_DELTA = 6;
-// Re-measured for the coordinator MCP tools across Nodes (D-175, TM11b B+C),
-// as D-154 and D-181 ask of the next slice: merged with main at 16ccd416, the
-// package packs to 490,966 bytes and unpacks to 1,545,020 (495 entries).
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 490_966;
-const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_545_020;
+// Re-measured for the Linux install slice (D-183), as D-154 and D-181 ask of
+// the next slice: merged with main at 07d65713, the package packs to 491,811
+// bytes and unpacks to 1,546,309 (495 entries).
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 491_811;
+const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_546_309;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Hard ceiling on the standalone executable. A change to it names its decision
