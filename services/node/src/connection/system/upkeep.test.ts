@@ -223,6 +223,7 @@ describe("harness upkeep", () => {
     expect(isNewer("1.0.0-2", "1.0.0-01")).toBe(false);
   });
 
+  // A hang guard: 3.7–4.4 s at load 10.5; 3× the slowest, rounded up.
   it.effect(
     "proposes nothing for the same, an older or an unknown version",
     () =>
@@ -236,6 +237,7 @@ describe("harness upkeep", () => {
             }),
         );
       }).pipe(Effect.scoped),
+    15_000,
   );
 
   it.effect(

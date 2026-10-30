@@ -284,6 +284,7 @@ describe("integration authorization storage", () => {
     });
   });
 
+  // A hang guard: 2.2–2.8 s at load 10.5; 3× the slowest, rounded up.
   it("fails closed for malformed persisted JSON shapes", () => {
     const malformedPlanJson = createDatabase();
     createPlan(malformedPlanJson, {
@@ -371,7 +372,7 @@ describe("integration authorization storage", () => {
       "storage_corrupt",
     );
     malformedOwnerKindsAuthorization.close();
-  });
+  }, 10_000);
 
   it("applies with replay and rejects backward or stale plan-policy transitions", () => {
     const database = createDatabase();

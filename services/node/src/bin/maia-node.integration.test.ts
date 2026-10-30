@@ -915,6 +915,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     expect(await waitForExit(node.child)).toBe(0);
   });
 
+  // A hang guard: 12.6–14.1 s at load 10.5 (10.6 s at load 6); 3× the slowest, rounded up.
   it("recovers a committed HTTP mutation receipt and data after restart", async () => {
     const node = await startNode();
     const repositoryParent = await mkdtemp(
@@ -1015,7 +1016,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     });
     await callShutdownThroughSdk(restarted);
     expect(await waitForExit(restarted.child)).toBe(0);
-  });
+  }, 45_000);
 
   it("proves readiness, status, shutdown, cleanup, and local observability", async () => {
     const node = await startNode();
