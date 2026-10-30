@@ -8,6 +8,7 @@ import type {
   DiscoveredNodeApiEffectConnection,
   LocalNodeEffectClient,
   NodeApiEffectDiscoveryOptions,
+  NodeBridge,
   SessionNodeApiEffectOptions,
 } from "@maiaos/sdk/node/effect";
 import * as Cause from "effect/Cause";
@@ -39,7 +40,10 @@ export type CliNodeResult<TValue> =
 export type CliNodeConnection = Pick<
   DiscoveredNodeApiEffectConnection,
   "client" | "status"
->;
+> & {
+  /** A Session's attach stream over the bridge, when the remote Node's bridge carries it. */
+  readonly attachSession?: NodeBridge["attachSession"];
+};
 
 /** Opens the Node a command addresses; the SDK's Effect discovery by default. */
 export type CliNodeConnector = (
@@ -302,6 +306,14 @@ export type CliNodeOperations = {
     unknown,
     Crypto.Crypto
   >;
+  /** The connector reaches a remote Node, whose bridge carries a Session's stream. */
+  readonly remote: boolean;
+  /** Runs an operation on the connected Node, with the connection itself. */
+  readonly runConnectionOperation: <TValue>(
+    operation: (
+      connection: CliNodeConnection,
+    ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
+  ) => CliNodeEffect<TValue>;
   readonly runDiscoveryOperation: <TValue>(
     operation: (
       options: NodeApiEffectDiscoveryOptions,
@@ -487,6 +499,20 @@ const boundSession = (options: CliNodeOperationsOptions) =>
     ? () => Effect.fail(sessionRemoteDenied())
     : connectSession;
 
+/** Attached operations use this machine's channel: a remote Node or a Session credential refuses them. */
+const discoveryOperation = <TValue>(
+  options: CliNodeOperationsOptions,
+  discoveryOptions: Effect.Effect<NodeApiEffectDiscoveryOptions, unknown>,
+  operation: (
+    discovered: NodeApiEffectDiscoveryOptions,
+  ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
+): Effect.Effect<TValue, unknown, Crypto.Crypto> =>
+  options.remote === true
+    ? Effect.fail(remoteDiscoveryDenied())
+    : asSessionOr(Effect.flatMap(discoveryOptions, operation), () =>
+        Effect.fail(sessionAttachmentDenied()),
+      );
+
 /**
  * The Node operations of one command, sharing its discovery options and
  * connector. A Session's launch credential replaces both: the command then
@@ -509,13 +535,12 @@ export const makeCliNodeOperations = (
     asSession: () =>
       makeCliNodeOperations({ ...options, requireSession: true }),
     readStatus: Effect.map(connect, (connection) => connection.status),
+    remote: options.remote === true,
+    runConnectionOperation: (operation) =>
+      completeOperation(Effect.flatMap(connect, operation)),
     runDiscoveryOperation: (operation, recovery) =>
       completeOperation(
-        options.remote === true
-          ? Effect.fail(remoteDiscoveryDenied())
-          : asSessionOr(Effect.flatMap(discoveryOptions, operation), () =>
-              Effect.fail(sessionAttachmentDenied()),
-            ),
+        discoveryOperation(options, discoveryOptions, operation),
         recovery,
       ),
     runNodeClientOperation,

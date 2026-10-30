@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 
 import { MAIA_PROTOCOL_VERSION, type RemoteNodeRecord } from "@maiaos/sdk";
-import { decodeRequestFrame } from "@maiaos/sdk/node/effect";
+import { decodeClientFrame } from "@maiaos/sdk/node/effect";
 import type * as Cause from "effect/Cause";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -20,12 +20,19 @@ export type FakeHost =
   | {
       /** The Node's answer to a request frame; without one, it answers `node.status` alone. */
       readonly answer?: (frame: BridgeRequestFrame) => unknown;
+      /** What a subscribe answers; each call is one subscribe, in the order the host receives them. */
+      readonly attach?: (subscribe: {
+        readonly after?: unknown;
+        readonly sessionId: string;
+      }) => AttachScript;
       readonly kind: "ready";
       /** A bridge that greets `after` this long by the Effect clock, opening `waiting` as it starts to wait; at once without it. */
       readonly late?: {
         readonly after: Duration.Input;
         readonly waiting: Latch.Latch;
       };
+      /** A bridge built before streams: it refuses a subscribe frame as invalid and exits 65. */
+      readonly refusesSubscribe?: boolean;
       readonly status?: unknown;
       readonly version: string;
     }
@@ -37,6 +44,15 @@ export type FakeHost =
       readonly reason: "credential_unavailable" | "node_unavailable";
     };
 
+/** The Session frames a subscribe receives, how its stream ends, and whether the link drops after them. */
+export type AttachScript = {
+  readonly drop?: boolean;
+  readonly end?: "completed" | "lost" | "unsubscribed";
+  /** Ends the stream `failure` with this code instead of `end`. */
+  readonly endCode?: string;
+  readonly frames: readonly object[];
+};
+
 export type SpawnedSsh = {
   readonly args: readonly string[];
   readonly command: string;
@@ -46,10 +62,13 @@ export type SpawnedSsh = {
   readonly script: string;
 };
 
+type ClientFrame = NonNullable<ReturnType<typeof decodeClientFrame>>;
+
 /** One request frame as the bridge client wrote it. */
-export type BridgeRequestFrame = NonNullable<
-  ReturnType<typeof decodeRequestFrame>
->;
+export type BridgeRequestFrame = Extract<ClientFrame, { type: "request" }>;
+
+/** A subscribe or unsubscribe frame as the bridge client wrote it. */
+export type BridgeStreamFrame = Exclude<ClientFrame, { type: "request" }>;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -109,10 +128,45 @@ const replyTo = (
       });
 };
 
-/** Records each request frame the bridge client writes, and queues the Node's answer, if any. */
+const failureEnd = (messageId: string, code: string): Uint8Array =>
+  frameLine({ code, messageId, reason: "failure", type: "end" });
+
+const scriptedEnd = (messageId: string, script: AttachScript): Uint8Array[] => {
+  if (script.endCode !== undefined)
+    return [failureEnd(messageId, script.endCode)];
+  return script.end === undefined
+    ? []
+    : [frameLine({ messageId, reason: script.end, type: "end" })];
+};
+
+/** The bridge's frames for one subscribe: the scripted items, then the end. */
+const attachReplies = (
+  host: FakeHost,
+  frame: Extract<BridgeStreamFrame, { type: "subscribe" }>,
+): { readonly drop: boolean; readonly lines: Uint8Array[] } => {
+  const messageId = String(frame.envelope.messageId);
+  const parameters = frame.envelope.parameters as {
+    readonly after?: unknown;
+    readonly sessionId: string;
+  };
+  if (host.kind === "ready" && host.refusesSubscribe === true)
+    return { drop: true, lines: [] };
+  // Like the bridge, a coordinator's subscribe ends `role_denied`.
+  if (frame.principal !== undefined)
+    return { drop: false, lines: [failureEnd(messageId, "role_denied")] };
+  const script = host.kind === "ready" ? host.attach?.(parameters) : undefined;
+  if (script === undefined) return { drop: false, lines: [] };
+  const items = script.frames.map((item) =>
+    frameLine({ frame: item, messageId, type: "item" }),
+  );
+  const end = scriptedEnd(messageId, script);
+  return { drop: script.drop === true, lines: [...items, ...end] };
+};
+
+/** Records each client frame the bridge client writes, and queues the Node's answer, if any. */
 const readFrames = (
   host: FakeHost,
-  frames: BridgeRequestFrame[],
+  recorded: Recorded,
   replies: Queue.Queue<Uint8Array, Cause.Done>,
 ) =>
   Sink.forEach((chunk: Uint8Array) =>
@@ -120,11 +174,21 @@ const readFrames = (
       decoder
         .decode(chunk)
         .split("\n")
-        .flatMap((line) => decodeRequestFrame(line) ?? []),
+        .flatMap((line) => decodeClientFrame(line) ?? []),
       (frame) => {
-        frames.push(frame);
-        const reply = replyTo(host, frame);
-        return reply === undefined ? Effect.void : Queue.offer(replies, reply);
+        if (frame.type === "request") {
+          recorded.frames.push(frame);
+          const reply = replyTo(host, frame);
+          return reply === undefined
+            ? Effect.void
+            : Queue.offer(replies, reply);
+        }
+        recorded.streamFrames.push(frame);
+        if (frame.type !== "subscribe") return Effect.void;
+        const { drop, lines } = attachReplies(host, frame);
+        return Effect.forEach(lines, (line) => Queue.offer(replies, line), {
+          discard: true,
+        }).pipe(Effect.andThen(drop ? Queue.end(replies) : Effect.void));
       },
       { discard: true },
     ),
@@ -160,6 +224,14 @@ const stderrChunks = (stderr: readonly string[] | string): Uint8Array[] =>
     encoder.encode(chunk),
   );
 
+/** ssh's own 255 for a refused host; a bridge that refused a subscribe exits 65; any other stays up. */
+const exitOf = (host: FakeHost) => {
+  if (host.kind === "refuse") return Effect.succeed(Spawner.ExitCode(255));
+  return host.kind === "ready" && host.refusesSubscribe === true
+    ? Effect.succeed(Spawner.ExitCode(65))
+    : Effect.never;
+};
+
 type Count = {
   peak: number;
   /** The stderr streams that a reader still reads. */
@@ -169,10 +241,15 @@ type Count = {
   writers: number;
 };
 
-/** What one process shares with the fake: its counts, the request frames, the Node's answers. */
+type Recorded = {
+  readonly frames: BridgeRequestFrame[];
+  readonly streamFrames: BridgeStreamFrame[];
+};
+
+/** What one process shares with the fake: its counts, the frames it recorded, the Node's answers. */
 type Pipes = {
   readonly count: Count;
-  readonly frames: BridgeRequestFrame[];
+  readonly recorded: Recorded;
   readonly replies: Queue.Queue<Uint8Array, Cause.Done>;
 };
 
@@ -194,13 +271,10 @@ const stderrOf = (host: FakeHost, count: Count) =>
     ? Stream.fromIterable(stderrChunks(host.stderr))
     : Stream.unwrap(Effect.as(whileRunning(count, "readers"), Stream.never));
 
-const handleFor = (host: FakeHost, { count, frames, replies }: Pipes) =>
+const handleFor = (host: FakeHost, { count, recorded, replies }: Pipes) =>
   Spawner.makeHandle({
     all: Stream.empty,
-    exitCode:
-      host.kind === "refuse"
-        ? Effect.succeed(Spawner.ExitCode(255))
-        : Effect.never,
+    exitCode: exitOf(host),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(host.kind !== "refuse"),
@@ -210,7 +284,7 @@ const handleFor = (host: FakeHost, { count, frames, replies }: Pipes) =>
     stdin: Sink.unwrap(
       Effect.as(
         whileRunning(count, "writers"),
-        readFrames(host, frames, replies),
+        readFrames(host, recorded, replies),
       ),
     ),
     stdout: stdoutOf(host, replies),
@@ -261,15 +335,15 @@ type Output = Queue.Queue<Uint8Array, Cause.Done>;
 /** What the fake keeps across spawns. */
 type Kept = {
   readonly count: Count;
-  readonly frames: BridgeRequestFrame[];
   readonly outputs: Output[];
+  readonly recorded: Recorded;
   readonly spawned: SpawnedSsh[];
 };
 
 /** Answers each spawn from the host named after `--`, recording it. */
 const spawnerFor = (
   byHost: ReadonlyMap<string, FakeHost>,
-  { count, frames, outputs, spawned }: Kept,
+  { count, outputs, recorded, spawned }: Kept,
 ) =>
   Layer.succeed(
     Spawner.ChildProcessSpawner,
@@ -279,7 +353,7 @@ const spawnerFor = (
       return counted(count, (replies) => {
         outputs.push(replies);
         const host = byHost.get(spawn.host) ?? UNKNOWN_HOST;
-        return handleFor(host, { count, frames, replies });
+        return handleFor(host, { count, recorded, replies });
       });
     }),
   );
@@ -311,23 +385,24 @@ export const fakeSsh = (
 ) => {
   const kept: Kept = {
     count: { peak: 0, readers: 0, running: 0, writers: 0 },
-    frames: [],
     outputs: [],
+    recorded: { frames: [], streamFrames: [] },
     spawned: [],
   };
-  const { count, frames, outputs, spawned } = kept;
+  const { count, outputs, recorded, spawned } = kept;
   return {
     alive: () => ({
       processes: count.running,
       readers: count.readers,
       writers: count.writers,
     }),
-    frames,
+    frames: recorded.frames,
     hangUp: hangUpNewest(outputs),
     layer: spawnerFor(new Map(hosts), kept),
     peak: () => count.peak,
     running: () => count.running,
     spawned,
+    streamFrames: recorded.streamFrames,
   };
 };
 

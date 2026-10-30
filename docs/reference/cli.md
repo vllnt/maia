@@ -158,10 +158,18 @@ set`) and, for a remote Node, `--remote-profile` (`node install`, `node register
       a Node-made ID, so every well-formed one asks every Node; two Nodes can
       hold the same key, and then the command refuses as below.
 
-    `session attach` reads a stream, and the SSH bridge carries requests,
-    not streams: for a Session on a remote Node, routed or named with
-    `--node`, it refuses with `command_not_implemented` (exit 64) and names
-    `session turn wait` and `session turn show --include-content` instead.
+    `session attach` follows a Session on a remote Node, routed or named
+    with `--node`, over the SSH bridge's attach stream. Detaching (or the
+    CLI's end) closes the stream and its Node socket; the Session runs on.
+    A lost link or a stream the bridge ended as `lost` reattaches from the
+    view's cursor. Replay recovery shows every item of one epoch once; any
+    snapshot (after a Node restart, or when a replay no longer reaches back
+    far enough) can print text again, as a local attach does. Any other failure ends the command at once with its own
+    code (`role_denied` 77, `resource_not_found` 66). A bridge built before streams
+    (an older Node) refuses the subscribe and exits 65; the CLI then fails with
+    `command_not_implemented` (exit 64) and names `session turn wait` and
+    `session turn show --include-content` instead. A Session credential
+    still cannot address another Node with `--node`.
 
     The CLI asks the Nodes on every command and keeps no answer. Text
     output prints `node: <name> (holds <id>)` on stderr; JSON adds a

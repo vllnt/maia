@@ -57,12 +57,67 @@ const bridgeVersionSchema = Schema.String.check(
   ),
 );
 
+/**
+ * Streams ride the same lines: a client opens one with a `subscribe` frame whose
+ * envelope is a Node API subscribe request (the bridge adds the host's
+ * credential, as for requests) and closes it with `unsubscribe`; the bridge
+ * answers with `item` frames, one Node frame each, and one `end`. The
+ * bridge opens up to MAX_BRIDGE_STREAMS at once, apart from the request
+ * permits. The `ready` frame gains no field, so an older client still reads it;
+ * a bridge built before streams refuses a `subscribe` as an invalid frame and
+ * exits, which is how a client learns it cannot stream.
+ */
+export const MAX_BRIDGE_STREAMS = 4;
+
 export const bridgeReadyFrameEffectSchema = Schema.Struct({
   protocol: Schema.Literal(BRIDGE_PROTOCOL),
   status: objectSchema,
   type: Schema.Literal("ready"),
   version: bridgeVersionSchema,
 });
+
+export const bridgeSubscribeFrameEffectSchema = Schema.Struct({
+  envelope: envelopeWith("messageId"),
+  principal: Schema.optional(Schema.Literal(NODE_API_COORDINATOR_PRINCIPAL)),
+  type: Schema.Literal("subscribe"),
+});
+
+export const bridgeUnsubscribeFrameEffectSchema = Schema.Struct({
+  messageId: messageIdSchema,
+  type: Schema.Literal("unsubscribe"),
+});
+
+export const bridgeClientFrameEffectSchema = Schema.Union([
+  bridgeRequestFrameEffectSchema,
+  bridgeSubscribeFrameEffectSchema,
+  bridgeUnsubscribeFrameEffectSchema,
+]);
+
+export const bridgeItemFrameEffectSchema = Schema.Struct({
+  frame: objectSchema,
+  messageId: messageIdSchema,
+  type: Schema.Literal("item"),
+});
+
+/**
+ * `completed`: the Node sent its terminal frame. `unsubscribed`: the client
+ * asked. `lost`: the socket dropped or the reader fell behind, so the client
+ * resubscribes after its cursor. `failure`: the bridge refused or could not
+ * open the stream, with a code.
+ */
+export const bridgeEndFrameEffectSchema = Schema.Union([
+  Schema.Struct({
+    messageId: messageIdSchema,
+    reason: Schema.Literals(["completed", "lost", "unsubscribed"]),
+    type: Schema.Literal("end"),
+  }),
+  Schema.Struct({
+    code: Schema.String.check(Schema.isPattern(/^[a-z][a-z_]{0,63}$/u)),
+    messageId: messageIdSchema,
+    reason: Schema.Literal("failure"),
+    type: Schema.Literal("end"),
+  }),
+]);
 
 export const bridgeUnavailableFrameEffectSchema = Schema.Struct({
   message: Schema.String.check(Schema.isMaxLength(1024)),
@@ -89,4 +144,6 @@ export const bridgeServerFrameEffectSchema = Schema.Union([
   bridgeUnavailableFrameEffectSchema,
   bridgeResponseFrameEffectSchema,
   bridgeFailureFrameEffectSchema,
+  bridgeItemFrameEffectSchema,
+  bridgeEndFrameEffectSchema,
 ]);

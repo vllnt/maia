@@ -1,8 +1,9 @@
 export { runAgentPermissionSet } from "./agent-permission.js";
 export { runSessionAttach } from "./attach.js";
-export type {
-  AttachSessionInput,
-  SessionAttachStream,
+export {
+  type AttachSessionInput,
+  makeAttachClient,
+  type SessionAttachStream,
 } from "./attach-client.js";
 export {
   type CreateSessionInput,

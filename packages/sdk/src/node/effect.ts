@@ -19,7 +19,7 @@ export {
   openNodeBridge,
 } from "./bridge.js";
 export {
-  decodeRequestFrame,
+  decodeClientFrame,
   decodeServerFrame,
   encodeFrame,
   type FrameLine,
@@ -58,3 +58,8 @@ export {
   type SshFailure,
   type SshStderrReader,
 } from "./ssh.js";
+export {
+  makeSessionAttachStream,
+  type SessionAttachOptions,
+  type SessionAttachRequest,
+} from "./transport.js";

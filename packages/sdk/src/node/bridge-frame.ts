@@ -1,8 +1,8 @@
 import { Buffer } from "node:buffer";
 
 import {
-  type BridgeRequestFrame,
-  bridgeRequestFrameSchema,
+  type BridgeClientFrame,
+  bridgeClientFrameSchema,
   type BridgeServerFrame,
   bridgeServerFrameSchema,
   type ProtocolError,
@@ -18,11 +18,11 @@ const decodeJson = Schema.decodeUnknownOption(
 const parseJson = (line: string): unknown =>
   Option.getOrUndefined(decodeJson(line));
 
-/** A request frame, or undefined for anything else. */
-export const decodeRequestFrame = (
+/** A request, subscribe or unsubscribe frame, or undefined for anything else. */
+export const decodeClientFrame = (
   line: string,
-): BridgeRequestFrame | undefined => {
-  const parsed = bridgeRequestFrameSchema.safeParse(parseJson(line));
+): BridgeClientFrame | undefined => {
+  const parsed = bridgeClientFrameSchema.safeParse(parseJson(line));
   return parsed.success ? parsed.data : undefined;
 };
 
@@ -47,7 +47,7 @@ export const failureRemoteError = (
 
 /** One frame as a line; the envelope keeps the bytes the peer sent. */
 export const encodeFrame = (
-  frame: BridgeRequestFrame | BridgeServerFrame,
+  frame: BridgeClientFrame | BridgeServerFrame,
 ): string => `${JSON.stringify(frame)}\n`;
 
 export type FrameLine =

@@ -80,7 +80,14 @@ for persisted data; the compatibility matrix and release notes.
   is another: an older bridge closes on a marked frame as invalid. A newer
   bridge forwards the mark as `x-maia-principal`, which every published Node
   enforces; a Node built before that header ignores it, so the bridge and its
-  Node run from the same install.
+  Node run from the same install. The bridge `ready` frame gains no field, so
+  an older CLI still reads a newer bridge's greeting. A bridge built before
+  streams refuses a `subscribe` frame as invalid and exits 65; the SDK maps
+  that exit, after a subscribe with no `item` or `end`, to
+  `command_not_implemented`. A newer bridge ends a subscribe for any other
+  operation `failure stream_unsupported`, and a subscribe marked
+  `principal: "coordinator"` `failure role_denied`, the code the Node's gate
+  uses. Prerelease versions ship the CLI and Node together.
 - Mixed-version order: deploy a backward-readable Node; migrate durable
   schemas; deploy worker and SDK/CLI projections; enable new operations; remove
   the old reader only after restore and downgrade-refusal tests.

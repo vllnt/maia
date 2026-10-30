@@ -3,10 +3,12 @@ import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
   BRIDGE_PROTOCOL as bridgeProtocol,
+  bridgeClientFrameEffectSchema,
   bridgeRequestFrameEffectSchema,
   bridgeServerFrameEffectSchema,
   MAX_BRIDGE_FRAME_BYTES as maximumBridgeFrameBytes,
   MAX_BRIDGE_IN_FLIGHT as maximumBridgeInFlight,
+  MAX_BRIDGE_STREAMS as maximumBridgeStreams,
 } from "./bridge-effect-schema.js";
 import {
   MAX_REMOTE_NODE_KEEP_RELEASES as maximumKeep,
@@ -162,6 +164,10 @@ export const bridgeRequestFrameSchema = make(bridgeRequestFrameEffectSchema);
 export type BridgeRequestFrame = InferRuntimeSchema<
   typeof bridgeRequestFrameSchema
 >;
+export const bridgeClientFrameSchema = make(bridgeClientFrameEffectSchema);
+export type BridgeClientFrame = InferRuntimeSchema<
+  typeof bridgeClientFrameSchema
+>;
 export const bridgeServerFrameSchema = make(bridgeServerFrameEffectSchema);
 export type BridgeServerFrame = InferRuntimeSchema<
   typeof bridgeServerFrameSchema
@@ -185,6 +191,7 @@ export type RemoteNodeErrorCode = (typeof REMOTE_NODE_ERROR_CODES)[number];
 export const BRIDGE_PROTOCOL: "maia.node.stdio/v1" = bridgeProtocol;
 export const MAX_BRIDGE_FRAME_BYTES: number = maximumBridgeFrameBytes;
 export const MAX_BRIDGE_IN_FLIGHT: number = maximumBridgeInFlight;
+export const MAX_BRIDGE_STREAMS: number = maximumBridgeStreams;
 export const MAX_REMOTE_NODES: number = maximumNodes;
 export const MAX_REMOTE_NODE_WAIT_MS: number = maximumWaitMs;
 export const MAX_REMOTE_NODE_KEEP_RELEASES: number = maximumKeep;

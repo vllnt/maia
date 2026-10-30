@@ -9,8 +9,11 @@ import {
 
 import {
   BRIDGE_PROTOCOL,
+  bridgeClientFrameSchema,
   bridgeRequestFrameSchema,
   bridgeServerFrameSchema,
+  MAX_BRIDGE_IN_FLIGHT,
+  MAX_BRIDGE_STREAMS,
   REMOTE_NODE_AGGREGATE_TYPE,
   remoteNodeInstallConfirmParametersSchema,
   remoteNodeInstallConfirmResultSchema,
@@ -507,6 +510,95 @@ describe("SSH stdio bridge frames", () => {
         type: "request",
       }).success,
     ).toBe(false);
+  });
+
+  it("keeps ready as it was, so a bridge that streams still greets an older client", () => {
+    const ready = {
+      protocol: BRIDGE_PROTOCOL,
+      status: { pid: 1 },
+      type: "ready",
+      version: "0.1.0",
+    };
+    // Streams add no field to ready: a client learns a bridge cannot stream when it asks.
+    expect(
+      [ready, { ...ready, streams: ["session.attach"] }].map(
+        (frame) => bridgeServerFrameSchema.safeParse(frame).success,
+      ),
+    ).toEqual([true, false]);
+  });
+
+  it("reads subscribe and unsubscribe from a client, and no other stream frame", () => {
+    const subscribe = {
+      envelope: { messageId: "s1", operationId: "session.attach" },
+      type: "subscribe",
+    };
+    expect(
+      [
+        subscribe,
+        { ...subscribe, principal: "coordinator" },
+        { ...subscribe, principal: "operator" },
+        { ...subscribe, envelope: { operationId: "session.attach" } },
+        { messageId: "s1", type: "unsubscribe" },
+        { messageId: "", type: "unsubscribe" },
+        { messageId: "s1", reason: "lost", type: "end" },
+        { ...subscribe, extra: true },
+      ].map((frame) => bridgeClientFrameSchema.safeParse(frame).success),
+    ).toEqual([true, true, false, false, true, false, false, false]);
+    // A request still reads as a client frame, and a stream frame is no request.
+    expect(
+      bridgeClientFrameSchema.safeParse({
+        envelope: { messageId: "m1" },
+        type: "request",
+      }).success,
+    ).toBe(true);
+    expect(bridgeRequestFrameSchema.safeParse(subscribe).success).toBe(false);
+  });
+
+  it("carries one Node frame per item and ends a stream for a stated reason", () => {
+    const item = {
+      frame: { correlationId: "s1", kind: "synchronized" },
+      messageId: "s1",
+      type: "item",
+    };
+    expect(
+      [
+        item,
+        { ...item, frame: "text" },
+        { ...item, messageId: "" },
+        { messageId: "s1", reason: "completed", type: "end" },
+        { messageId: "s1", reason: "unsubscribed", type: "end" },
+        { messageId: "s1", reason: "lost", type: "end" },
+        { code: "saturated", messageId: "s1", reason: "failure", type: "end" },
+        { messageId: "s1", reason: "failure", type: "end" },
+        { code: "saturated", messageId: "s1", reason: "lost", type: "end" },
+        { code: "Bad Code", messageId: "s1", reason: "failure", type: "end" },
+        { messageId: "s1", reason: "gone", type: "end" },
+      ].map((frame) => bridgeServerFrameSchema.safeParse(frame).success),
+    ).toEqual([
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("keeps ready, request and response frames as they were for an older reader", () => {
+    // Streams add frames after a client sends `subscribe`; ready stays as older readers know it.
+    expect(
+      bridgeRequestFrameSchema.safeParse({
+        envelope: { messageId: "m1" },
+        type: "request",
+      }).success,
+    ).toBe(true);
+    expect(MAX_BRIDGE_STREAMS).toBe(4);
+    expect(MAX_BRIDGE_STREAMS).toBeLessThan(MAX_BRIDGE_IN_FLIGHT);
   });
 
   it.each([

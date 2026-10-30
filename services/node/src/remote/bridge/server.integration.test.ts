@@ -2,10 +2,18 @@ import { it } from "@effect/vitest";
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
 import { createLocalNodeClient, MaiaClientError } from "@maiaos/sdk";
 import { openNodeBridge } from "@maiaos/sdk/node/effect";
-import { Effect, Exit, type PlatformError, Scope, Stream } from "effect";
+import {
+  Effect,
+  Exit,
+  type FileSystem,
+  type PlatformError,
+  Scope,
+  Stream,
+} from "effect";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 
+import { createInteractionTestRepository } from "../../testing/built-interaction.js";
 import { platformLayer } from "../testing/host.js";
 import {
   BRIDGE_TEST_PROFILE,
@@ -55,7 +63,7 @@ const live = <TValue, TError>(
   effect: () => Effect.Effect<
     TValue,
     TError,
-    ChildProcessSpawner | Scope.Scope
+    ChildProcessSpawner | FileSystem.FileSystem | Scope.Scope
   >,
 ) => {
   it.live(
@@ -133,6 +141,89 @@ describe("SSH stdio bridge against a real Node", () => {
       }),
   );
 
+  live(
+    "attaches a Session over the bridge, stops on unsubscribe and leaves the Session on the Node",
+    () =>
+      Effect.gen(function* () {
+        const bridge = yield* openNodeBridge(
+          yield* spawnBridge(BRIDGE_TEST_PROFILE),
+        );
+        const registered = yield* bridge.client.registerProject(
+          {
+            commandId: "bridge_attach_register",
+            expectedRevision: "0",
+            name: "Bridge attach fixture",
+            rootPath: yield* createInteractionTestRepository(root),
+          },
+          { messageId: "bridge_attach_register_1" },
+        );
+        const created = yield* bridge.client.createSession(
+          {
+            commandId: "bridge_attach_session",
+            expectedRevision: "0",
+            workspaceId: registered.workspace.id,
+          },
+          { messageId: "bridge_attach_session_1" },
+        );
+        const sessionId = created.session.id;
+        // No deterministic executor runs a turn on the built Node, so the
+        // Session's state and turn queue stand for "the Session runs on".
+        const before = yield* bridge.client.showSession(
+          { sessionId },
+          { messageId: "bridge_attach_show_0" },
+        );
+        const queueBefore = yield* bridge.client.listTurnQueue(
+          { sessionId },
+          { messageId: "bridge_attach_queue_0" },
+        );
+        const frames = yield* bridge
+          .attachSession({ sessionId }, { messageId: "bridge_attach_1" })
+          .pipe(Stream.take(1), Stream.runCollect);
+        expect(frames).toHaveLength(1);
+        // Taking one frame unsubscribed; the Session keeps its state, the same
+        // bridge still answers, and a new attach opens.
+        const shown = yield* bridge.client.showSession(
+          { sessionId },
+          { messageId: "bridge_attach_show_1" },
+        );
+        expect(shown.session).toEqual(before.session);
+        const queueAfter = yield* bridge.client.listTurnQueue(
+          { sessionId },
+          { messageId: "bridge_attach_queue_1" },
+        );
+        expect(queueAfter).toEqual(queueBefore);
+        const again = yield* bridge
+          .attachSession({ sessionId }, { messageId: "bridge_attach_2" })
+          .pipe(Stream.take(1), Stream.runCollect);
+        expect(again).toHaveLength(1);
+      }),
+  );
+
+  live(
+    "carries the Node's terminal error frame for an unknown Session, then completes",
+    () =>
+      Effect.gen(function* () {
+        const bridge = yield* openNodeBridge(
+          yield* spawnBridge(BRIDGE_TEST_PROFILE),
+        );
+        const frames = yield* bridge
+          .attachSession(
+            { sessionId: "session_absent" },
+            { messageId: "bridge_attach_absent" },
+          )
+          .pipe(Stream.runCollect);
+        expect(frames).toEqual([
+          expect.objectContaining({
+            data: expect.objectContaining({
+              error: expect.objectContaining({ code: "resource_not_found" }),
+            }),
+            kind: "error",
+            terminal: true,
+          }),
+        ]);
+      }),
+  );
+
   live("answers concurrent requests by correlation", () =>
     Effect.gen(function* () {
       const bridge = yield* openNodeBridge(
@@ -186,7 +277,15 @@ describe("SSH stdio bridge against a real Node", () => {
         { concurrency: "unbounded" },
       );
       expect(Number(code)).toBe(0);
-      expect(JSON.parse(output.trim())).toMatchObject({ type: "ready" });
+      const ready: Record<string, unknown> = JSON.parse(output.trim());
+      expect(ready).toMatchObject({ type: "ready" });
+      // Streams add nothing to ready, so an older client still reads it.
+      expect(Object.keys(ready).sort()).toEqual([
+        "protocol",
+        "status",
+        "type",
+        "version",
+      ]);
     }),
   );
 

@@ -78,10 +78,12 @@ export const readRemoteNode = (
   });
 
 export type RemoteBridge = {
+  readonly attachSession: NodeBridge["attachSession"];
   readonly client: LocalNodeEffectClient;
   readonly closed: Effect.Effect<boolean>;
-  /** The same Node as an external coordinator: each request carries the coordinator mark. */
+  /** The same Node as an external coordinator: each request and subscribe carries the coordinator mark. */
   readonly coordinator: LocalNodeEffectClient;
+  readonly coordinatorAttachSession: NodeBridge["attachSession"];
   readonly status: LocalNodeStatusResult;
   readonly version: string;
 };
@@ -126,12 +128,21 @@ const reasonOf = (
 
 /** The bridge's Node, when it greets as the recorded profile. */
 const asRecorded = (node: RemoteNodeRecord, bridge: NodeBridge) => {
-  const { client, closed, coordinator, hello } = bridge;
+  const {
+    attachSession,
+    client,
+    closed,
+    coordinator,
+    coordinatorAttachSession,
+    hello,
+  } = bridge;
   return hello.status.profile === node.profile
     ? Effect.succeed({
+        attachSession,
         client,
         closed,
         coordinator,
+        coordinatorAttachSession,
         status: hello.status,
         version: hello.version,
       })
@@ -176,6 +187,19 @@ export const openRemoteBridge = (
     ),
   );
 };
+
+/** What a command uses of the bridge: the coordinator's client when its requests carry the mark. */
+const connectionOf = (
+  bridge: RemoteBridge,
+  principal: NodeApiEffectDiscoveryOptions["principal"],
+): CliNodeConnection => ({
+  attachSession:
+    principal === undefined
+      ? bridge.attachSession
+      : bridge.coordinatorAttachSession,
+  client: principal === undefined ? bridge.client : bridge.coordinator,
+  status: bridge.status,
+});
 
 /** Where a connector keeps the bridge it opened, with the scope that holds its ssh process and readers. */
 type BridgeCache = {
@@ -243,11 +267,7 @@ export const makeRemoteNodeConnector = (input: {
     }).pipe(Semaphore.withPermit(opening));
   return (options): Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =>
     open(options).pipe(
-      Effect.map((bridge) => ({
-        client:
-          options.principal === undefined ? bridge.client : bridge.coordinator,
-        status: bridge.status,
-      })),
+      Effect.map((bridge) => connectionOf(bridge, options.principal)),
     );
 };
 

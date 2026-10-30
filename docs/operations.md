@@ -510,8 +510,37 @@ it, and end of input drains it. A request frame marked `principal:
 "coordinator"` (`maia --node <name> mcp`) goes to the Node with
 `x-maia-principal: coordinator` beside the bearer, so the Node admits the
 coordinator tool operations alone, as on loopback; the mark only narrows the
-bearer's authority. The wire is `maia.node.stdio/v1`; its frame
-schemas are `bridgeRequestFrameSchema` and `bridgeServerFrameSchema` in
+bearer's authority. The `ready` frame is unchanged by streams. A `subscribe` frame carries a `session.attach` envelope;
+the bridge opens the Node's loopback observation socket with the host
+credential and sends each frame as an `item`, then an `end` frame with the
+reason `completed`, `unsubscribed`, `lost` or `failure` plus a code. An
+`unsubscribe` frame, or the end of input, closes the socket and the Session
+runs on. A bridge holds 4 streams beside the 8 requests; a fifth ends
+`failure saturated`. A stream keeps its slot until its `end` frame is
+queued for standard output, so a stalled reader of standard output leaves
+up to 4 endings of active streams and up to 4 refusal replies waiting for room
+beside the output queue's 16 frames. A refusal writes aside, and when 4 wait
+the reader pauses for one to finish, up to 10 s (by the monotonic clock, so a
+wall clock correction changes nothing) after the writer last finished or began
+a frame. If the writer moved meanwhile, the wait runs on to 10 s after
+that. End of input and shutdown are noticed once the waiting refusals are
+written, or 10 s after the last output progress, whichever comes first. No
+fixed total is promised. A client that keeps reading frees slots in time; if
+the writer makes no progress for 10 s the client is not reading, so the bridge
+ends (exit 69). The client then fails each pending call with `outcome_unknown` and each open
+stream with a transport failure. On shutdown the bridge waits 5 s for
+in-flight work and 5 s for its output, and the process exit adapter drains
+output for 5 s more: at most 15 s, and a slow reader can lose output queued after those deadlines. The client checks
+every frame with the bridge's schema and line limit before it writes it, and
+refuses a stream past 4 itself. It keeps a stopped stream's ID and slot until
+the bridge's `end` arrives. Each stream queues 64 frames; a reader that falls
+behind ends `lost`, and the client resubscribes `after` its cursor. A
+subscribe marked `principal: "coordinator"` ends `failure role_denied`,
+since `session.attach` is no coordinator tool, and a subscribe for any other
+operation ends `failure stream_unsupported`. A bridge built before streams
+refuses a `subscribe` as an invalid frame and exits 65, which the client
+reads as "update the Node". The wire is `maia.node.stdio/v1`; its frame
+schemas are `bridgeClientFrameSchema` and `bridgeServerFrameSchema` in
 `@maiaos/protocol`. The client side is the SDK's
 `MaiaTransport`. Every log line goes to standard error; standard output
 carries frames alone. On the VPS over Tailscale (ICMP round trip 20 ms

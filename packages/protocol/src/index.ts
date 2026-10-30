@@ -866,12 +866,15 @@ export {
 } from "./release/index.js";
 export {
   BRIDGE_PROTOCOL,
+  type BridgeClientFrame,
+  bridgeClientFrameSchema,
   type BridgeRequestFrame,
   bridgeRequestFrameSchema,
   type BridgeServerFrame,
   bridgeServerFrameSchema,
   MAX_BRIDGE_FRAME_BYTES,
   MAX_BRIDGE_IN_FLIGHT,
+  MAX_BRIDGE_STREAMS,
   MAX_REMOTE_NODE_KEEP_RELEASES,
   MAX_REMOTE_NODE_WAIT_MS,
   MAX_REMOTE_NODES,

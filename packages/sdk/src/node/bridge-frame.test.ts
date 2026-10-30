@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
 import {
-  decodeRequestFrame,
+  decodeClientFrame,
   decodeServerFrame,
   encodeFrame,
   failureRemoteError,
@@ -68,7 +68,7 @@ void test("a request frame round-trips and keeps the envelope's fields", () => {
   };
   const line = encodeFrame({ envelope, type: "request" });
   assert.ok(line.endsWith("\n"));
-  assert.deepEqual(decodeRequestFrame(line.trim()), {
+  assert.deepEqual(decodeClientFrame(line.trim()), {
     envelope,
     type: "request",
   });
@@ -90,7 +90,7 @@ void test("a malformed request frame decodes to nothing", () => {
         extra: true,
         type: "request",
       }),
-    ].map((line) => decodeRequestFrame(line)),
+    ].map((line) => decodeClientFrame(line)),
     [undefined, undefined, undefined, undefined, undefined, undefined],
   );
 });

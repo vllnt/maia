@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
-import type { RemoteNodeRecord } from "@maiaos/sdk";
+import type { RemoteNodeRecord, SessionStreamRecord } from "@maiaos/sdk";
 import type * as Crypto from "effect/Crypto";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -10,25 +10,33 @@ import * as Fiber from "effect/Fiber";
 import * as Latch from "effect/Latch";
 import * as Scheduler from "effect/Scheduler";
 import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
 import { askEach, type FleetNode } from "../fleet/index.js";
+import type { CliIo } from "../index.js";
 import {
   type CliNodeOperations,
   type CliNodeResult,
   makeCliNodeOperations,
 } from "../local-node/index.js";
 import { makeMcpClient, type McpCliDependencies } from "../mcp/index.js";
+import { makeAttachClient } from "../session/index.js";
+import { makeTestCli } from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 import {
+  absentNodeConnector,
   scriptedConnection,
   scriptedConnector,
+  scriptedDependencies,
   scriptedTransport,
 } from "../testing/scripted-node.js";
 
 import { makeRemoteNodeConnector } from "./connector.js";
 import {
+  type AttachScript,
   type BridgeRequestFrame,
+  type FakeHost,
   fakeSsh,
   registeredNode,
 } from "./testing/fake-ssh.js";
@@ -203,6 +211,317 @@ void test("over one bridge, a coordinator's request carries the coordinator mark
   assert.deepEqual(
     ssh.frames.map((frame) => frame.principal),
     ["coordinator", undefined],
+  );
+});
+
+const shell = {
+  correlationId: "attach_cli",
+  operationId: "session.attach",
+  protocolVersion: "maia.protocol/v1alpha1",
+  schemaVersion: "maia.node-api/v1",
+  streamId: "stream_cli",
+} as const;
+
+const attached = (epoch: string, mode: "replay" | "snapshot" = "replay") => ({
+  ...shell,
+  data: { epoch, mode, sessionId: "session_cli" },
+  kind: "attached",
+  terminal: false,
+});
+
+/** One assistant message per sequence, each a started and completed record pair. */
+const message = (epoch: string, sequence: number): SessionStreamRecord[] => {
+  const base = {
+    epoch,
+    recordedAt: "2026-10-02T10:00:00.000Z",
+    schemaVersion: "maia.session-stream/v1",
+    sessionId: "session_cli",
+    turnId: "turn_01",
+  } as const;
+  const item = {
+    kind: "message",
+    role: "assistant",
+    text: `line ${String(sequence)}`,
+  } as const;
+  return [
+    {
+      ...base,
+      item: { ...item, text: "" },
+      itemId: `item_${String(sequence)}`,
+      sequence: sequence * 2 - 1,
+      type: "item.started",
+    },
+    {
+      ...base,
+      item,
+      itemId: `item_${String(sequence)}`,
+      sequence: sequence * 2,
+      status: "completed",
+      type: "item.completed",
+    },
+  ];
+};
+
+const records = (epoch: string, ...sequences: number[]) => ({
+  ...shell,
+  data: { records: sequences.flatMap((sequence) => message(epoch, sequence)) },
+  kind: "records",
+  terminal: false,
+});
+
+const synchronized = (sequence: number) => ({
+  ...shell,
+  data: { openItems: [], sequence },
+  kind: "synchronized",
+  terminal: false,
+});
+
+type Subscribed = { readonly after?: unknown; readonly sessionId: string };
+
+/** The scripts, one per subscribe in order; later subscribes get an empty, completed stream. */
+const scripted = (scripts: readonly AttachScript[]) => {
+  const subscribes: Subscribed[] = [];
+  const attach: NonNullable<Extract<FakeHost, { kind: "ready" }>["attach"]> = (
+    parameters,
+  ) => {
+    subscribes.push(parameters);
+    return scripts[subscribes.length - 1] ?? { end: "completed", frames: [] };
+  };
+  return { attach, subscribes };
+};
+
+const READY = { kind: "ready", version: "0.1.0" } as const;
+
+/** Runs `maia session attach` against a registered Node reached over a fake ssh bridge. */
+const attachOver = async (
+  host: FakeHost,
+  argv: readonly string[] = ["--no-follow"],
+) => {
+  const ssh = fakeSsh([["ubuntu@alpha", host]]);
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const io: CliIo = {
+    stderr: (text) => stderr.push(text),
+    stdout: (text) => stdout.push(text),
+  };
+  const code = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { local } = registry([registeredNode("alpha")]);
+        const node = makeCliNodeOperations({
+          connector: makeRemoteNodeConnector({
+            local,
+            name: "alpha",
+            scope: yield* Effect.scope,
+            ssh: ssh.layer,
+          }),
+          discoveryOptions: {},
+          remote: true,
+        });
+        const dependencies = scriptedDependencies(absentNodeConnector, {
+          attachSession: makeAttachClient(node).attachSession,
+        });
+        const exit = yield* Effect.promise(() =>
+          makeTestCli(dependencies)(
+            ["session", "attach", "session_cli", ...argv],
+            "0.0.0",
+            io,
+          ),
+        );
+        // The bridge's writer sends the unsubscribe before its scope closes.
+        yield* Effect.forEach(
+          Array.from({ length: 20 }),
+          () => Effect.yieldNow,
+          { discard: true },
+        );
+        return exit;
+      }),
+    ),
+  );
+  return { code, ssh, stderr: stderr.join(""), stdout: stdout.join("") };
+};
+
+const lines = (stdout: string): string[] =>
+  stdout.split("\n").filter((line) => line.startsWith("assistant> "));
+
+void test("session attach over the bridge streams the Node's items in order and unsubscribes when it stops", async () => {
+  const { attach, subscribes } = scripted([
+    {
+      frames: [
+        attached("epoch_a", "snapshot"),
+        records("epoch_a", 1, 2, 3),
+        synchronized(6),
+      ],
+    },
+  ]);
+  const run = await attachOver({
+    ...READY,
+    attach,
+  });
+  assert.equal(run.code, 0);
+  assert.deepEqual(lines(run.stdout), [
+    "assistant> line 1",
+    "assistant> line 2",
+    "assistant> line 3",
+  ]);
+  assert.deepEqual(subscribes, [{ sessionId: "session_cli" }]);
+  assert.deepEqual(
+    run.ssh.streamFrames.map((frame) => frame.type),
+    ["subscribe", "unsubscribe"],
+  );
+});
+
+void test("session attach resubscribes after the link drops, from its cursor, and shows every item once", async () => {
+  const { attach, subscribes } = scripted([
+    { drop: true, frames: [attached("epoch_a"), records("epoch_a", 1, 2)] },
+    {
+      frames: [attached("epoch_a"), records("epoch_a", 3, 4), synchronized(8)],
+    },
+  ]);
+  const run = await attachOver({
+    ...READY,
+    attach,
+  });
+  assert.equal(run.code, 0);
+  assert.deepEqual(lines(run.stdout), [
+    "assistant> line 1",
+    "assistant> line 2",
+    "assistant> line 3",
+    "assistant> line 4",
+  ]);
+  assert.deepEqual(subscribes, [
+    { sessionId: "session_cli" },
+    { after: { epoch: "epoch_a", sequence: 4 }, sessionId: "session_cli" },
+  ]);
+  assert.equal(
+    run.ssh.spawned.length,
+    2,
+    "the second attach opened a new bridge",
+  );
+});
+
+void test("session attach resumes from its cursor after the bridge ends a slow reader's stream as lost", async () => {
+  const { attach, subscribes } = scripted([
+    { end: "lost", frames: [attached("epoch_a"), records("epoch_a", 1, 2)] },
+    {
+      frames: [attached("epoch_a"), records("epoch_a", 3), synchronized(6)],
+    },
+  ]);
+  const run = await attachOver({
+    ...READY,
+    attach,
+  });
+  assert.equal(run.code, 0);
+  assert.deepEqual(lines(run.stdout), [
+    "assistant> line 1",
+    "assistant> line 2",
+    "assistant> line 3",
+  ]);
+  assert.deepEqual(subscribes[1], {
+    after: { epoch: "epoch_a", sequence: 4 },
+    sessionId: "session_cli",
+  });
+  assert.equal(run.ssh.spawned.length, 1, "the bridge stayed up");
+});
+
+void test("session attach follows a Node restart into a new epoch: its snapshot shows once, with no item twice within an epoch", async () => {
+  const { attach, subscribes } = scripted([
+    { drop: true, frames: [attached("epoch_a"), records("epoch_a", 1, 2)] },
+    {
+      frames: [
+        attached("epoch_b", "snapshot"),
+        records("epoch_b", 1, 2, 3),
+        synchronized(6),
+      ],
+    },
+  ]);
+  const run = await attachOver({
+    ...READY,
+    attach,
+  });
+  assert.equal(run.code, 0);
+  // The new epoch redelivers its snapshot, as the renderer does for a local attach.
+  assert.deepEqual(lines(run.stdout), [
+    "assistant> line 1",
+    "assistant> line 2",
+    "assistant> line 1",
+    "assistant> line 2",
+    "assistant> line 3",
+  ]);
+  assert.deepEqual(subscribes[1], {
+    after: { epoch: "epoch_a", sequence: 4 },
+    sessionId: "session_cli",
+  });
+});
+
+void test("session attach exits 64 when the bridge refuses a subscribe as an older bridge does, and stays quiet about it as a stream", async () => {
+  const { attach, subscribes } = scripted([]);
+  const run = await attachOver({ ...READY, attach, refusesSubscribe: true });
+  assert.equal(run.code, 64);
+  assert.match(run.stderr, /not implemented/u);
+  assert.match(run.stderr, /Update the Node/u);
+  assert.deepEqual(subscribes, []);
+  assert.equal(run.ssh.spawned.length, 1, "it does not retry the refusal");
+});
+
+void test("a coordinator's attach carries the coordinator mark, so the bridge ends it role_denied, and no unmarked subscribe leaves its client", async () => {
+  const ssh = fakeSsh([["ubuntu@a", { kind: "ready", version: VERSION }]]);
+  const { local } = registry([registeredNode("a")]);
+  const failure = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const node = makeCliNodeOperations({
+          connector: makeRemoteNodeConnector({
+            local,
+            name: "a",
+            scope: yield* Effect.scope,
+            ssh: ssh.layer,
+          }),
+          remote: true,
+        });
+        const opened = yield* makeAttachClient(
+          node.asCoordinator(),
+        ).attachSession({ sessionId: "session_cli" });
+        assert.ok(opened.ok);
+        return yield* Stream.runCollect(opened.value).pipe(Effect.flip);
+      }),
+    ).pipe(Effect.provide(NodeCrypto.layer)),
+  );
+  assert.ok(failure instanceof Error && "remoteError" in failure);
+  assert.deepEqual(failure.remoteError, {
+    code: "role_denied",
+    message: "The bridge could not serve the Session stream.",
+    retryable: false,
+  });
+  assert.deepEqual(
+    ssh.streamFrames.map((frame) => [
+      frame.type,
+      frame.type === "subscribe" ? frame.principal : undefined,
+    ]),
+    [["subscribe", "coordinator"]],
+  );
+});
+
+void test("session attach ends at once with the code of a final refusal, never as an unreachable Node after six attempts", async () => {
+  const refusals: readonly (readonly [string, number])[] = [
+    ["role_denied", 77],
+    ["resource_not_found", 66],
+    ["stream_unsupported", 64],
+  ];
+  const outcomes = await Promise.all(
+    refusals.map(async ([endCode, exit]) => {
+      const { attach, subscribes } = scripted([{ endCode, frames: [] }]);
+      const run = await attachOver({ ...READY, attach }, []);
+      return { exit, run, subscribes };
+    }),
+  );
+  assert.deepEqual(
+    outcomes.map(({ run }) => run.code),
+    outcomes.map(({ exit }) => exit),
+  );
+  assert.deepEqual(
+    outcomes.map(({ subscribes }) => subscribes.length),
+    [1, 1, 1],
   );
 });
 

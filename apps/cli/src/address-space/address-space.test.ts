@@ -1493,7 +1493,7 @@ void test("session create --workspace starts its Sessions on the Node that holds
   assert.equal(calls.length, asked);
 });
 
-void test("session attach opens no stream to a Session on a remote Node, routed or named with --node, and says why", async () => {
+void test("session attach opens its stream on the remote Node that holds the Session, routed or named with --node", async () => {
   const { calls, resolver } = fleet({
     alpha: { held: [sessionId] },
     local: {},
@@ -1501,20 +1501,14 @@ void test("session attach opens no stream to a Session on a remote Node, routed 
   const attach = ["--json", "session", "attach", sessionId, "--no-follow"];
   const routed = await run(resolver, attach);
   const named = await run(resolver, ["--node", "alpha", ...attach]);
-  assert.deepEqual(
-    [routed, named].map(({ code, stderr }) => [
-      code,
-      refusal(stderr).error.code,
-      /Session on Node alpha .* carries requests, not streams/u.test(
-        refusal(stderr).error.message,
-      ),
-    ]),
-    [
-      [64, "command_not_implemented", true],
-      [64, "command_not_implemented", true],
-    ],
+  // The fleet has no stream to give; the test checks where the calls went.
+  assert.ok(
+    [routed, named].every(({ stderr }) => !stderr.includes("not implemented")),
   );
-  assert.ok(!calls.some((call) => call.includes("session.attach")));
+  assert.deepEqual(
+    calls.filter((call) => call.includes("session.attach")),
+    [`alpha session.attach ${sessionId}`, `alpha session.attach ${sessionId}`],
+  );
 });
 
 void test("session attach to a Session this machine's Node holds attaches here", async () => {

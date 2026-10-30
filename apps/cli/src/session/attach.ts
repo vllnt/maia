@@ -1,6 +1,7 @@
 import {
   initialSessionAttachView,
   type ProtocolError,
+  protocolErrorSchema,
   sessionAttachCursor,
   type SessionAttachFrame,
 } from "@maiaos/sdk";
@@ -15,7 +16,6 @@ import {
   type CommandContext,
   type CommandEffect,
   jsonLine,
-  LOCAL_NODE,
   parseOptions,
   reportError,
   requirePositionals,
@@ -43,13 +43,6 @@ const NODE_UNAVAILABLE: ProtocolError = {
   message: "The Session stream is unavailable.",
   retryable: true,
 };
-
-/** The SSH bridge carries requests, not a Session's stream, so attach reaches no remote Node. */
-const remoteAttach = (node: string): ProtocolError => ({
-  code: "command_not_implemented",
-  message: `Attaching to a Session on Node ${node} is not implemented: its SSH bridge carries requests, not streams. Follow the Session with 'maia session turn wait' and 'maia session turn show --include-content'.`,
-  retryable: false,
-});
 
 /** `<epoch>:<sequence>`; an epoch may itself contain colons. */
 export const readAttachCursor = (
@@ -89,6 +82,23 @@ const writeFrame = (attachment: Attachment, frame: SessionAttachFrame) =>
       else if (text.length > 0) io.stdout(text);
     }),
   );
+
+/**
+ * Why a failed stream ends the command, or undefined when it reattaches. A
+ * lost stream or link is a transport failure with no refusal behind it; any
+ * other failure is final and keeps its own code.
+ */
+const finalFailure = (failure: unknown): ProtocolError | undefined => {
+  if (!(failure instanceof Error) || !("code" in failure)) return undefined;
+  const remote = protocolErrorSchema.safeParse(
+    "remoteError" in failure ? failure.remoteError : undefined,
+  );
+  if (remote.success) return remote.data;
+  return failure.code === "transport_failure" ||
+    typeof failure.code !== "string"
+    ? undefined
+    : { code: failure.code, message: failure.message, retryable: false };
+};
 
 type Outcome =
   | { readonly error: ProtocolError; readonly kind: "failed" }
@@ -141,6 +151,10 @@ const attachOnce = (attachment: Attachment) =>
         writeFrame(attachment, frame),
       ),
     );
+    const refusal =
+      ran._tag === "Failure" ? finalFailure(ran.failure) : undefined;
+    if (refusal !== undefined)
+      return { error: refusal, kind: "failed" } satisfies Outcome;
     return yield* outcomeOf(attachment, ran._tag === "Success");
   });
 
@@ -193,8 +207,6 @@ export const runSessionAttach = (
     requirePositionals(parsed.positionals, 1);
     const [sessionId = ""] = parsed.positionals;
     const after = readAttachCursor(parsed.options.get("--after"));
-    const { node = LOCAL_NODE } = context;
-    if (node !== LOCAL_NODE) return reportError(remoteAttach(node), context);
     const view =
       after === undefined
         ? initialSessionAttachView
