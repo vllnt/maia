@@ -61,7 +61,7 @@ import {
   workspaceShowParametersSchema,
 } from "@maiaos/sdk";
 import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
-import { type Effect, Predicate } from "effect";
+import { Effect, Predicate } from "effect";
 
 import {
   type CliMutationRecovery,
@@ -445,6 +445,19 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     ),
   ],
 ]);
+
+/** Each coordinator tool on `node`'s Node, as `node` reaches it. */
+export const callCoordinator =
+  (node: CliNodeOperations) =>
+  (
+    operation: CoordinatorToolOperation,
+    input: unknown,
+  ): CliNodeEffect<unknown> => {
+    const call = COORDINATOR_CALLS.get(operation);
+    return call === undefined
+      ? Effect.die(new Error(`No SDK call for ${operation}.`))
+      : call(node, input);
+  };
 
 /**
  * The calls of every Session role follow the protocol role table, including

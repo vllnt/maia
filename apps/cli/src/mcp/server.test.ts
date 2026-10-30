@@ -22,7 +22,10 @@ import {
 } from "effect";
 import * as Stdio from "effect/Stdio";
 
-import { makeCliNodeOperations } from "../local-node/index.js";
+import {
+  type CliNodeOperations,
+  makeCliNodeOperations,
+} from "../local-node/index.js";
 import { runWithCliServices } from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 import {
@@ -32,9 +35,11 @@ import {
   scriptedTransport,
 } from "../testing/scripted-node.js";
 
+import type { ToolReach } from "./routing.js";
 import {
   coordinatorMcpLayer,
   serveCoordinatorMcp,
+  type ToolFleet,
   toolResult,
 } from "./server.js";
 
@@ -206,9 +211,9 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     assert.match(JSON.stringify(invalid.content), /invalid_argument/u);
   }));
 
-/** A Session's MCP server over a scripted Node whose `context.show` names `role` (or fails). */
-const listSessionTools = (role?: "orchestrator" | "worker") => {
-  const sessionNode = makeCliNodeOperations({
+/** A scripted Node whose `context.show` names `role` (or fails), refusing every other call. */
+const sessionNodeFor = (role?: "orchestrator" | "worker") =>
+  makeCliNodeOperations({
     connector: scriptedConnector(
       scriptedConnection(
         scriptedTransport((payload) =>
@@ -248,15 +253,18 @@ const listSessionTools = (role?: "orchestrator" | "worker") => {
     ),
     discoveryOptions: {},
   });
-  return runWithCliServices(
+
+/** A Session's MCP server over a scripted Node whose `context.show` names `role` (or fails). */
+const listSessionTools = (role?: "orchestrator" | "worker") =>
+  runWithCliServices(
     Effect.scoped(
       Effect.gen(function* () {
         const { layer, wire } = yield* makeWire;
         yield* Effect.forkScoped(
           Layer.launch(
-            coordinatorMcpLayer(sessionNode, "0.0.0-test", true).pipe(
-              Layer.provide(layer),
-            ),
+            coordinatorMcpLayer(sessionNodeFor(role), "0.0.0-test", {
+              worker: true,
+            }).pipe(Layer.provide(layer)),
           ),
         );
         yield* initialize(wire);
@@ -270,7 +278,6 @@ const listSessionTools = (role?: "orchestrator" | "worker") => {
       }),
     ).pipe(Effect.timeout("10 seconds")),
   );
-};
 
 const CHILD_TOOLS = [
   "session_create",
@@ -303,6 +310,88 @@ void test("a Session's MCP server lists the child tools for the orchestrator rol
       .map(({ name }) => name)
       .toSorted(),
   );
+});
+
+const sessionId = `session_${"b".repeat(32)}`;
+
+/** Node alpha holds every ID and answers each call with its name, recording the call. */
+const alphaReach =
+  (calls: string[]): ToolReach =>
+  (operation) =>
+    Effect.sync(() => {
+      calls.push(operation);
+      return { ok: true, value: { method: operation, node: "alpha" } };
+    });
+
+/** Node alpha, registered beside this machine's. */
+const alphaFleet = (calls: string[]): ToolFleet => ({
+  bind: () => alphaReach(calls),
+  chosen: false,
+  listRemoteNodes: () =>
+    Effect.succeed({ ok: true, value: { nodes: [{ name: "alpha" }] } }),
+  node: "local",
+});
+
+/** This machine's Node holds no Session. */
+const absent = () => ({
+  error: {
+    code: "resource_not_found",
+    message: "No such Session.",
+    retryable: false,
+  },
+  ok: false as const,
+});
+
+/** One `session_show` call to a server over `served`, given `fleet`. */
+const showOver = (
+  served: CliNodeOperations,
+  worker: boolean,
+  fleet: ToolFleet,
+) =>
+  runWithCliServices(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { layer, wire } = yield* makeWire;
+        yield* Effect.forkScoped(
+          Layer.launch(
+            coordinatorMcpLayer(served, "0.0.0-test", { fleet, worker }).pipe(
+              Layer.provide(layer),
+            ),
+          ),
+        );
+        yield* initialize(wire);
+        return resultOf(
+          yield* request(wire, {
+            id: 2,
+            method: "tools/call",
+            params: { arguments: { sessionId }, name: "session_show" },
+          }),
+        );
+      }),
+    ).pipe(Effect.timeout("10 seconds")),
+  );
+
+void test("the coordinator server sends a call to the Node that holds its ID; a Session's server keeps it on its own Node", async () => {
+  const calls: string[] = [];
+  const local = makeCliNodeOperations({
+    connector: scriptedConnector(scriptedConnection(scriptedTransport(absent))),
+    discoveryOptions: {},
+  });
+  const routed = await showOver(local, false, alphaFleet(calls));
+  const kept = await showOver(
+    sessionNodeFor("orchestrator"),
+    true,
+    alphaFleet(calls),
+  );
+  assert.deepEqual(routed.content, [
+    {
+      text: JSON.stringify({ method: "session.show", node: "alpha" }),
+      type: "text",
+    },
+  ]);
+  assert.equal(kept.isError, true);
+  assert.match(JSON.stringify(kept.content), /role_denied/u);
+  assert.deepEqual(calls, ["session.show", "session.show"]);
 });
 
 void test("closing standard input ends the server with exit code 0", () =>

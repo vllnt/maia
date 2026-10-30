@@ -13,8 +13,9 @@ import type {
   RoutineShowResult,
 } from "@maiaos/sdk";
 
-import { formatMerged, type ListedNode } from "../../address-space/index.js";
+import { formatMerged } from "../../address-space/index.js";
 import { cell, formatRows, withNextPage } from "../../command-line/index.js";
+import type { ListedNode } from "../../fleet/index.js";
 
 export type RoutineResult =
   | RoutineCreateConfirmResult

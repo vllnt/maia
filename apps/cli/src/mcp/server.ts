@@ -21,18 +21,29 @@ import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 import type { Stdio } from "effect/Stdio";
 
-import type { CliNodeOperations, CliNodeResult } from "../local-node/index.js";
+import type { Fleet } from "../fleet/index.js";
+import type { CliNodeOperations } from "../local-node/index.js";
 
 import {
+  callCoordinator,
   COORDINATOR_CALLS,
   type CoordinatorCall,
   WORKER_CALLS,
 } from "./calls.js";
+import {
+  isRoutedTool,
+  routeToolCall,
+  type ToolAnswer,
+  type ToolReach,
+} from "./routing.js";
 
-/** Compact JSON text; a failure carries the Node error and any command id to reconcile. */
-export const toolResult = (
-  result: CliNodeResult<unknown>,
-): McpSchema.CallToolResult =>
+/** How `maia mcp` reaches the other Nodes as the coordinator (D-175); the Node it serves is the local one. */
+export type ToolFleet = Omit<Fleet<ToolReach>, "local"> & {
+  readonly node: string;
+};
+
+/** Compact JSON text; a failure carries the Node error, any command id to reconcile, and a merged list's rows. */
+export const toolResult = (result: ToolAnswer): McpSchema.CallToolResult =>
   result.ok
     ? new McpSchema.CallToolResult({
         content: [{ text: JSON.stringify(result.value), type: "text" }],
@@ -42,9 +53,10 @@ export const toolResult = (
           {
             text: JSON.stringify({
               error: result.error,
-              ...(result.recovery === undefined
-                ? {}
-                : { recovery: result.recovery }),
+              ...("recovery" in result && result.recovery !== undefined
+                ? { recovery: result.recovery }
+                : {}),
+              ...("result" in result ? { result: result.result } : {}),
             }),
             type: "text",
           },
@@ -100,9 +112,26 @@ const sessionRole = (
       );
 };
 
+/** The tool's call, across the fleet when the server has one and the tool routes. */
+const answerFor =
+  (node: CliNodeOperations, call: CoordinatorCall, fleet?: ToolFleet) =>
+  (definition: WorkerToolDefinition) =>
+  (payload: unknown) => {
+    const { operation } = definition;
+    if (fleet === undefined || !isRoutedTool(operation))
+      return call(node, payload);
+    const { node: name, ...others } = fleet;
+    return routeToolCall(
+      { ...others, local: { node: name, reach: callCoordinator(node) } },
+      operation,
+      payload,
+    );
+  };
+
 const registerTools = (
   node: CliNodeOperations,
   definitions: readonly WorkerToolDefinition[],
+  fleet?: ToolFleet,
 ) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -114,7 +143,11 @@ const registerTools = (
           server.addTool({
             annotations: Context.empty(),
             handle: (payload: unknown) =>
-              call(node, payload).pipe(
+              answerFor(
+                node,
+                call,
+                fleet,
+              )(definition)(payload).pipe(
                 Effect.provideService(Crypto.Crypto, crypto),
                 Effect.map(toolResult),
               ),
@@ -128,12 +161,16 @@ const registerTools = (
 /**
  * The coordinator MCP server over any `Stdio`; `maia mcp` provides the process's own.
  * A worker asks the Node for its role before the server starts, so the first
- * `tools/list` never races that round trip.
+ * `tools/list` never races that round trip. A worker's server has no fleet:
+ * a Session's credential reaches its own Node alone.
  */
 export const coordinatorMcpLayer = (
   node: CliNodeOperations,
   version: string,
-  worker = false,
+  {
+    fleet,
+    worker = false,
+  }: { readonly fleet?: ToolFleet; readonly worker?: boolean } = {},
 ): Layer.Layer<never, Cause.IllegalArgumentError, Crypto.Crypto | Stdio> =>
   Layer.unwrap(
     (worker
@@ -141,7 +178,9 @@ export const coordinatorMcpLayer = (
       : Effect.succeed(coordinatorToolDefinitions())
     ).pipe(
       Effect.map((definitions) =>
-        Layer.effectDiscard(registerTools(node, definitions)).pipe(
+        Layer.effectDiscard(
+          registerTools(node, definitions, worker ? undefined : fleet),
+        ).pipe(
           Layer.provide(
             McpServer.layerStdio({
               name: "maia",
@@ -164,11 +203,12 @@ export const serveCoordinatorMcp = (
   node: CliNodeOperations,
   version: string,
   options: {
+    readonly fleet?: ToolFleet;
     readonly stdio?: Layer.Layer<Stdio>;
     readonly worker?: boolean;
   } = {},
 ): Effect.Effect<number, never, Crypto.Crypto> =>
-  Layer.launch(coordinatorMcpLayer(node, version, options.worker)).pipe(
+  Layer.launch(coordinatorMcpLayer(node, version, options)).pipe(
     Effect.provide(options.stdio ?? NodeStdio.layer),
     Effect.provideService(Logger.LogToStderr, true),
     Effect.forkChild,

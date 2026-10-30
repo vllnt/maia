@@ -135,7 +135,7 @@ set`) and, for a remote Node, `--remote-profile` (`node install`, `node register
       `workspace execution show|set|clear`, `workspace membership attach`,
       and `--workspace` on `terminal create|list` and `session create`
       (`session create` takes one of `--project` and `--workspace`; both
-      refuse with exit 64 before any Node is asked);
+      refuse with exit 64 before any Node is asked, with `--node` too);
     - a terminal ID: `terminal show|read|resize|signal|close`,
       `terminal controller acquire|release`, `terminal input write`, and
       `--terminal` on `terminal events list` and
@@ -909,6 +909,49 @@ list` appends the reason and detail to `session.runtime.failed` and
   `role_denied`, so a coordinator never answers an approval or confirms a
   preview
   ([details](../maia-swarm/external-executors.md#coordinator-plugin-and-maia-mcp)).
+- Without `--node`, plain `maia mcp` addresses every Node as the commands
+  above do (D-175), with the same CLI code and one SSH stdio bridge per Node
+  for the whole MCP session. With no remote Node registered, every call goes
+  to this machine's Node as before.
+  - A tool that names an exact ID runs on the one Node that holds it, read or
+    mutation: a Session ID (`session_show|start|stop|resume|archive`,
+    `session_rename|diff|events_list`, `turn_send`, `turn_queue_list`,
+    `approval_list`, and `session_history_read` for a Maia Session), a turn
+    ID (`turn_show`, `turn_interrupt`, `turn_cancel`), a Project ID
+    (`project_show`, `project_guard_show`, `workspace_list`,
+    `reference_resolve`, `session_list`, `routine_list`), a Workspace ID
+    (`workspace_show`, and `session_create`), an approval, Routine or command
+    ID (`approval_show`, `routine_show`, `receipt_get`). The server first
+    checks the arguments with the protocol's request schema, as a Node
+    does, so an invalid call refuses (`invalid_argument`) before any Node
+    is asked. It then asks each Node with that kind's show tool; two holders
+    (`node_ambiguous`), a Node that could hold the ID and did not answer
+    (`node_unavailable`) or no holder (`resource_not_found`) refuse before
+    the call is sent. An ID list (`turn_wait`, `session_observe`) runs on the
+    Node that holds every ID; IDs on different Nodes refuse with
+    `invalid_argument`.
+  - Without an ID, `project_list`, `session_list`, `routine_list`,
+    `approval_list` and `session_observe` merge every Node's page: each item
+    names its `node`, and `nodes` has one entry per Node with its next
+    cursor or its error. In a merged `session_observe`, the entry of a Node
+    that answered also carries that Node's own `observedAt` and
+    `stallAfterSeconds`; a failed Node's entry has neither. `limit` bounds
+    each Node's page; `session_observe` takes no `limit`. A Node's failure
+    fails the call (`isError`) and `result` keeps the other Nodes' rows.
+    With more than one Node, `afterCursor` refuses (`invalid_argument`):
+    page one Node with `maia --node <name> mcp`. A call that one Node
+    answers, because only one Node exists or one Node holds every ID it
+    names, keeps the protocol's own result shape.
+  - Everything else stays on this machine's Node: a `session_create`
+    without an exact Workspace ID, connections, port leases, vendor
+    discovery, `node_status`, containers, and the Agent and Run ledger tools,
+    whose IDs no route kind covers yet. Reach another Node's with
+    `maia --node <name> mcp`.
+  - Each Node gets every routed call, its holder check included, as the
+    coordinator, so that Node's own coordinator gate decides it: no tool,
+    role or operation is added, and Routine mutations stay outside the
+    coordinator tools. `maia mcp --worker` and a Session credential keep
+    every call on the Session's own Node.
 
 #### Approvals and worker questions
 

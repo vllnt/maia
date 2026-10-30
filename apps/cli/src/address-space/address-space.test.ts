@@ -1407,7 +1407,7 @@ void test("a turn ID that is no exact ID, or a malformed command ID, stays on th
   ]);
 });
 
-void test("session create --workspace starts its Sessions on the Node that holds the Workspace", async () => {
+void test("session create --workspace starts its Sessions on the Node that holds the Workspace; --project with --workspace refuses, --node or not", async () => {
   const { calls, resolver } = fleet({
     alpha: { held: [workspaceId] },
     local: {},
@@ -1430,19 +1430,26 @@ void test("session create --workspace starts its Sessions on the Node that holds
     [`alpha session.plan ${workspaceId}`, "alpha session.run"],
   );
   const asked = calls.length;
-  const both = await run(resolver, [
-    "--json",
+  const pair = [
     "session",
     "create",
     "--project",
     projectId,
     "--workspace",
     workspaceId,
-  ]);
+  ];
+  const both = [
+    await run(resolver, ["--json", ...pair]),
+    await run(resolver, ["--json", "--node", "alpha", ...pair]),
+  ];
   assert.deepEqual(
-    [both.code, refusal(both.stderr).error.message, calls.length],
-    [64, "Give one of --project or --workspace.", asked],
+    both.map(({ code, stderr }) => [code, refusal(stderr).error.message]),
+    [
+      [64, "Give one of --project or --workspace."],
+      [64, "Give one of --project or --workspace."],
+    ],
   );
+  assert.equal(calls.length, asked);
 });
 
 void test("session attach opens no stream to a Session on a remote Node, routed or named with --node, and says why", async () => {

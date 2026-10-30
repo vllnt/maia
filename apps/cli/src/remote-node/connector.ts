@@ -24,10 +24,12 @@ import {
 import type * as Crypto from "effect/Crypto";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import {
@@ -175,12 +177,48 @@ export const openRemoteBridge = (
   );
 };
 
+/** Where a connector keeps the bridge it opened, with the scope that holds its ssh process and readers. */
+type BridgeCache = {
+  entry?: { readonly bridge: RemoteBridge; readonly scope: Scope.Closeable };
+};
+
+/**
+ * Opens the bridge in a scope of its own and, in the same uninterruptible
+ * step, puts it in `cache` in place of the closed bridge there, whose scope
+ * closes. An open that fails, or that the fleet's deadline interrupts, closes
+ * its own scope at once and drops the closed bridge too. A cached bridge
+ * holds its scope until a reopen replaces it or `scope` closes.
+ */
+const openIntoCache = (
+  node: RemoteNodeRecord,
+  { scope, ssh }: { readonly scope: Scope.Scope; readonly ssh?: SshLayer },
+  cache: BridgeCache,
+): Effect.Effect<RemoteBridge, MaiaClientError> =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.flatMap(Scope.fork(scope), (attempt) =>
+      restore(openRemoteBridge(node, attempt, ssh)).pipe(
+        Effect.onExit((exit) => {
+          const closed = cache.entry?.scope;
+          if (Exit.isSuccess(exit))
+            cache.entry = { bridge: exit.value, scope: attempt };
+          else delete cache.entry;
+          return Effect.andThen(
+            closed === undefined ? Effect.void : Scope.close(closed, Exit.void),
+            Exit.isSuccess(exit) ? Effect.void : Scope.close(attempt, exit),
+          );
+        }),
+      ),
+    ),
+  );
+
 /**
  * Routes a command to a registered Node: the local Node names its host and
- * launcher, and one bridge serves the requests of this invocation (two
- * concurrent first requests may each open one); a closed bridge reopens on
- * the next request. A coordinator's connection (`maia mcp`) marks each of its
- * requests, so the remote Node admits the coordinator tool operations alone.
+ * launcher, and one bridge serves the requests of this invocation. Requests
+ * that find no open bridge take turns, so concurrent first requests share one
+ * open; a closed bridge reopens on the next request, which ends the closed
+ * bridge's ssh process, writer and reader. A coordinator's
+ * connection (`maia mcp`) marks each of its requests, so the remote Node
+ * admits the coordinator tool operations alone.
  */
 export const makeRemoteNodeConnector = (input: {
   readonly local?: CliNodeConnector;
@@ -189,7 +227,8 @@ export const makeRemoteNodeConnector = (input: {
   readonly ssh?: SshLayer;
 }): CliNodeConnector => {
   const local = input.local ?? connectLocalNode;
-  const cache: { bridge?: RemoteBridge } = {};
+  const cache: BridgeCache = {};
+  const opening = Semaphore.makeUnsafe(1);
   // Finding the host is this CLI's own step, so it reads the registry as the
   // operator; a coordinator's mark goes on the requests the remote Node serves.
   const open = ({
@@ -197,13 +236,11 @@ export const makeRemoteNodeConnector = (input: {
     ...operator
   }: NodeApiEffectDiscoveryOptions) =>
     Effect.gen(function* () {
-      const cached = cache.bridge;
+      const cached = cache.entry?.bridge;
       if (cached !== undefined && !(yield* cached.closed)) return cached;
       const node = yield* readRemoteNode(local, operator, input.name);
-      const bridge = yield* openRemoteBridge(node, input.scope, input.ssh);
-      cache.bridge = bridge;
-      return bridge;
-    });
+      return yield* openIntoCache(node, input, cache);
+    }).pipe(Semaphore.withPermit(opening));
   return (options): Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =>
     open(options).pipe(
       Effect.map((bridge) => ({

@@ -3,7 +3,9 @@ import { Buffer } from "node:buffer";
 import { MAIA_PROTOCOL_VERSION, type RemoteNodeRecord } from "@maiaos/sdk";
 import { decodeRequestFrame } from "@maiaos/sdk/node/effect";
 import type * as Cause from "effect/Cause";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import type * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
 import type * as ChildProcess from "effect/process/ChildProcess";
 import * as Spawner from "effect/process/ChildProcessSpawner";
@@ -16,7 +18,14 @@ import { NODE_STATUS } from "../../testing/node-status.js";
 /** What a host does when `ssh` reaches it: greet as a Node, report no Node, refuse, or stay silent. */
 export type FakeHost =
   | {
+      /** The Node's answer to a request frame; without one, it answers `node.status` alone. */
+      readonly answer?: (frame: BridgeRequestFrame) => unknown;
       readonly kind: "ready";
+      /** A bridge that greets `after` this long by the Effect clock, opening `waiting` as it starts to wait; at once without it. */
+      readonly late?: {
+        readonly after: Duration.Input;
+        readonly waiting: Latch.Latch;
+      };
       readonly status?: unknown;
       readonly version: string;
     }
@@ -66,29 +75,38 @@ const unavailableFrame = (
     type: "unavailable",
   });
 
-/** The Node's answer to a `node.status` request, the one request a fake Node answers. */
-const statusReply = (
+/** The answer of a Node with no script: `node.status` alone. */
+const statusAnswer = (
+  host: Extract<FakeHost, { kind: "ready" }>,
+  { envelope: { payload } }: BridgeRequestFrame,
+): unknown =>
+  typeof payload === "object" &&
+  payload !== null &&
+  "method" in payload &&
+  payload.method === "node.status"
+    ? { ok: true, result: host.status ?? NODE_STATUS }
+    : undefined;
+
+/** The Node's response frame to a request, when it answers one. */
+const replyTo = (
   host: FakeHost,
-  { envelope }: BridgeRequestFrame,
+  frame: BridgeRequestFrame,
 ): Uint8Array | undefined => {
-  const { messageId, payload } = envelope;
-  const status =
-    typeof payload === "object" &&
-    payload !== null &&
-    "method" in payload &&
-    payload.method === "node.status";
-  return host.kind === "ready" && status
-    ? frameLine({
+  if (host.kind !== "ready") return undefined;
+  const answer =
+    host.answer === undefined ? statusAnswer(host, frame) : host.answer(frame);
+  return answer === undefined
+    ? undefined
+    : frameLine({
         envelope: {
-          correlationId: messageId,
+          correlationId: frame.envelope.messageId,
           kind: "response",
           messageId: "response_01",
-          payload: { ok: true, result: host.status ?? NODE_STATUS },
+          payload: answer,
           protocolVersion: MAIA_PROTOCOL_VERSION,
         },
         type: "response",
-      })
-    : undefined;
+      });
 };
 
 /** Records each request frame the bridge client writes, and queues the Node's answer, if any. */
@@ -105,7 +123,7 @@ const readFrames = (
         .flatMap((line) => decodeRequestFrame(line) ?? []),
       (frame) => {
         frames.push(frame);
-        const reply = statusReply(host, frame);
+        const reply = replyTo(host, frame);
         return reply === undefined ? Effect.void : Queue.offer(replies, reply);
       },
       { discard: true },
@@ -119,7 +137,14 @@ const stdoutOf = (
 ) => {
   if (host.kind === "ready")
     return Stream.concat(
-      Stream.make(greeting(host)),
+      host.late === undefined
+        ? Stream.make(greeting(host))
+        : Stream.fromEffect(
+            host.late.waiting.open.pipe(
+              Effect.andThen(Effect.sleep(host.late.after)),
+              Effect.as(greeting(host)),
+            ),
+          ),
       Stream.fromQueue(replies),
     );
   if (host.kind === "unavailable")
@@ -135,11 +160,41 @@ const stderrChunks = (stderr: readonly string[] | string): Uint8Array[] =>
     encoder.encode(chunk),
   );
 
-const handleFor = (
-  host: FakeHost,
-  frames: BridgeRequestFrame[],
-  replies: Queue.Queue<Uint8Array, Cause.Done>,
-) =>
+type Count = {
+  peak: number;
+  /** The stderr streams that a reader still reads. */
+  readers: number;
+  running: number;
+  /** The stdin sinks that a writer still writes. */
+  writers: number;
+};
+
+/** What one process shares with the fake: its counts, the request frames, the Node's answers. */
+type Pipes = {
+  readonly count: Count;
+  readonly frames: BridgeRequestFrame[];
+  readonly replies: Queue.Queue<Uint8Array, Cause.Done>;
+};
+
+/** Counts `key` while the stream or sink that acquires it runs. */
+const whileRunning = (count: Count, key: "readers" | "writers") =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      count[key] += 1;
+    }),
+    () =>
+      Effect.sync(() => {
+        count[key] -= 1;
+      }),
+  );
+
+/** What ssh prints: a refusal's lines, or nothing on a stream that stays open while the process runs. */
+const stderrOf = (host: FakeHost, count: Count) =>
+  host.kind === "refuse"
+    ? Stream.fromIterable(stderrChunks(host.stderr))
+    : Stream.unwrap(Effect.as(whileRunning(count, "readers"), Stream.never));
+
+const handleFor = (host: FakeHost, { count, frames, replies }: Pipes) =>
   Spawner.makeHandle({
     all: Stream.empty,
     exitCode:
@@ -151,11 +206,13 @@ const handleFor = (
     isRunning: Effect.succeed(host.kind !== "refuse"),
     kill: () => Effect.void,
     pid: Spawner.ProcessId(1),
-    stderr:
-      host.kind === "refuse"
-        ? Stream.fromIterable(stderrChunks(host.stderr))
-        : Stream.empty,
-    stdin: readFrames(host, frames, replies),
+    stderr: stderrOf(host, count),
+    stdin: Sink.unwrap(
+      Effect.as(
+        whileRunning(count, "writers"),
+        readFrames(host, frames, replies),
+      ),
+    ),
     stdout: stdoutOf(host, replies),
     unref: Effect.succeed(Effect.void),
   });
@@ -173,8 +230,6 @@ const spawnOf = (command: ChildProcess.Command): SpawnedSsh => {
     script: Buffer.from(words.at(-1) ?? "", "base64").toString("utf8"),
   };
 };
-
-type Count = { peak: number; running: number };
 
 /** A host outside the fake's list: ssh refuses it as it refuses an unknown host key. */
 const UNKNOWN_HOST: FakeHost = {
@@ -201,33 +256,75 @@ const counted = (
       }),
   );
 
+type Output = Queue.Queue<Uint8Array, Cause.Done>;
+
+/** What the fake keeps across spawns. */
+type Kept = {
+  readonly count: Count;
+  readonly frames: BridgeRequestFrame[];
+  readonly outputs: Output[];
+  readonly spawned: SpawnedSsh[];
+};
+
+/** Answers each spawn from the host named after `--`, recording it. */
+const spawnerFor = (
+  byHost: ReadonlyMap<string, FakeHost>,
+  { count, frames, outputs, spawned }: Kept,
+) =>
+  Layer.succeed(
+    Spawner.ChildProcessSpawner,
+    Spawner.make((command) => {
+      const spawn = spawnOf(command);
+      spawned.push(spawn);
+      return counted(count, (replies) => {
+        outputs.push(replies);
+        const host = byHost.get(spawn.host) ?? UNKNOWN_HOST;
+        return handleFor(host, { count, frames, replies });
+      });
+    }),
+  );
+
+/** Ends the newest process's output, or sends it a malformed frame. */
+const hangUpNewest =
+  (outputs: readonly Output[]) =>
+  (how: "end" | "malformed"): Effect.Effect<void> => {
+    const output = outputs.at(-1);
+    if (output === undefined) return Effect.void;
+    return Effect.asVoid(
+      how === "end"
+        ? Queue.end(output)
+        : Queue.offer(output, encoder.encode("{not a frame\n")),
+    );
+  };
+
 /**
  * A deterministic stand-in for `ssh`: a Layer that answers each spawn from the
  * host named after `--` and records the command it runs and, in `frames`,
  * each request frame it carries. A host outside `hosts` refuses like an
  * unknown host key does. `running()` counts the processes whose scope is
- * still open, and `peak()` the most that ran at once.
+ * still open, and `peak()` the most that ran at once; `alive()` also counts
+ * the stdin writers and stderr readers still running. `hangUp` ends the
+ * newest process's output, or sends it a malformed frame.
  */
 export const fakeSsh = (
   hosts: readonly (readonly [host: string, behavior: FakeHost])[],
 ) => {
-  const byHost = new Map(hosts);
-  const spawned: SpawnedSsh[] = [];
-  const frames: BridgeRequestFrame[] = [];
-  const count: Count = { peak: 0, running: 0 };
-  const layer = Layer.succeed(
-    Spawner.ChildProcessSpawner,
-    Spawner.make((command) => {
-      const spawn = spawnOf(command);
-      spawned.push(spawn);
-      return counted(count, (replies) =>
-        handleFor(byHost.get(spawn.host) ?? UNKNOWN_HOST, frames, replies),
-      );
-    }),
-  );
+  const kept: Kept = {
+    count: { peak: 0, readers: 0, running: 0, writers: 0 },
+    frames: [],
+    outputs: [],
+    spawned: [],
+  };
+  const { count, frames, outputs, spawned } = kept;
   return {
+    alive: () => ({
+      processes: count.running,
+      readers: count.readers,
+      writers: count.writers,
+    }),
     frames,
-    layer,
+    hangUp: hangUpNewest(outputs),
+    layer: spawnerFor(new Map(hosts), kept),
     peak: () => count.peak,
     running: () => count.running,
     spawned,

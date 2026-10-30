@@ -12,7 +12,6 @@ import * as Effect from "effect/Effect";
 
 import {
   listEach,
-  mergeLists,
   onHolder,
   onInputHolder,
   writeMerged,
@@ -33,6 +32,7 @@ import {
   TWO_PHASE_FLAGS,
   writeNodeResult,
 } from "../command-line/index.js";
+import { mergeLists } from "../fleet/index.js";
 import type {
   CliNodeEffect,
   CliNodeResult,

@@ -93,7 +93,10 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // across Nodes (D-175, TM11b, D-181): routing by turn, command and approval
 // ID, the merged approval list, the first failure as the top-level error and
 // the names hint add 1,640 packed bytes over 482,501; this review approves
-// 1,700 more.
+// 1,700 more. Reviewed for the coordinator MCP tools across Nodes (D-175,
+// TM11b B+C, D-181): the shared fleet scope, the MCP route table and the
+// per-Node coordinator reach add 5,896 packed bytes over 485,070 at 16ccd416;
+// this review approves 5,900 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -117,7 +120,8 @@ const APPROVED_PACKED_BYTES =
   4500 +
   10_000 +
   2100 +
-  1700;
+  1700 +
+  5900;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -179,11 +183,14 @@ const DASHBOARD_ENTRY_DELTA = 20;
 // D-175 (TM11): the address-space scope (address-space and its index), each a
 // module and its declaration.
 const ADDRESS_SPACE_ENTRY_DELTA = 4;
-// Re-measured for the agent loop across Nodes (D-175, TM11b), as D-154 and
-// D-181 ask of the next slice: merged with main at 47e7489f, the package
-// packs to 484,141 bytes and unpacks to 1,523,210 (489 entries).
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 484_141;
-const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_523_210;
+// D-175 (TM11b B+C): the fleet scope (fleet and its index) and the MCP route
+// table (mcp/routing), each a module and its declaration.
+const FLEET_ENTRY_DELTA = 6;
+// Re-measured for the coordinator MCP tools across Nodes (D-175, TM11b B+C),
+// as D-154 and D-181 ask of the next slice: merged with main at 16ccd416, the
+// package packs to 490,966 bytes and unpacks to 1,545,020 (495 entries).
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 490_966;
+const CURRENT_PRODUCT_UNPACKED_REFERENCE_BYTES = 1_545_020;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Hard ceiling on the standalone executable. A change to it names its decision
@@ -194,8 +201,10 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // ceiling rises by 1 KiB from 366,592 (358 KiB) to 367,616 (359 KiB).
 // D-181: the Linux executors lane (D-183, D-184) measures 367,636 bytes, 512
 // over main's 367,124 at 46f6071a, and the ceiling rises by 1 KiB from
-// 367,616 (359 KiB) to 368,640 (360 KiB).
-const STANDALONE_CEILING_BYTES = 360 * 1024;
+// 367,616 (359 KiB) to 368,640 (360 KiB). D-181: TM11b B+C (D-175) measures
+// 371,108 bytes, 3,472 over main's 367,636 at 16ccd416, and the ceiling rises
+// by 4 KiB from 368,640 (360 KiB) to 372,736 (364 KiB).
+const STANDALONE_CEILING_BYTES = 364 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -427,7 +436,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       ROUTINE_ENTRY_DELTA +
       EXIT_ENTRY_DELTA +
       DASHBOARD_ENTRY_DELTA +
-      ADDRESS_SPACE_ENTRY_DELTA -
+      ADDRESS_SPACE_ENTRY_DELTA +
+      FLEET_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });

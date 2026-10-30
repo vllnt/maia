@@ -20,12 +20,7 @@ import {
 } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import {
-  listEach,
-  mergeLists,
-  type NodeAnswer,
-  writeMerged,
-} from "../address-space/index.js";
+import { listEach, writeMerged } from "../address-space/index.js";
 import {
   CliArgumentError,
   type CommandContext,
@@ -38,6 +33,7 @@ import {
   readPageSize,
   requirePositionals,
 } from "../command-line/index.js";
+import { mergeLists, type NodeAnswer } from "../fleet/index.js";
 import type { CliNodeResult } from "../local-node/index.js";
 
 import type {

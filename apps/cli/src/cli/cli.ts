@@ -367,7 +367,8 @@ const runPrepared = (
 
 /**
  * Runs the leaf on the Node its route's exact ID selects, when it declares a
- * route (D-175), then resolves its references there.
+ * route (D-175), then resolves its references there. A route checks its
+ * arguments with `--node` too, so two alternatives refuse on any Node.
  */
 const runResolved = (
   leaf: TreeNode,
@@ -376,12 +377,7 @@ const runResolved = (
 ): Effect.Effect<number, CliArgumentError> => {
   const { forms, route } = leaf;
   const prepared = (bound: CommandContext) => runPrepared(leaf, rest, bound);
-  if (
-    route === undefined ||
-    context.node !== undefined ||
-    context.bindNode === undefined
-  )
-    return withCliServices(prepared(context));
+  if (route === undefined) return withCliServices(prepared(context));
   const routed = {
     argument: route,
     tokens: rest,
@@ -877,7 +873,7 @@ const makeDefaultCliDependencies = (
     ),
   ...lazyDependencies(loadMcp, (module, node) => module.makeMcpClient(node), {
     ...binding,
-    names: ["serveMcp"],
+    names: ["callCoordinatorTool", "serveMcp"],
   }),
   ...lazyDependencies(
     loadStatus,

@@ -1,6 +1,6 @@
 import type { SessionCreationOutcome, SessionListResult } from "@maiaos/sdk";
 
-import { formatMerged, type ListedNode } from "../../address-space/index.js";
+import { formatMerged } from "../../address-space/index.js";
 import {
   cell,
   fields,
@@ -8,6 +8,7 @@ import {
   tab,
   withNextPage,
 } from "../../command-line/index.js";
+import type { ListedNode } from "../../fleet/index.js";
 
 import { formatFailureCell } from "./failure.js";
 

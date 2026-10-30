@@ -5,7 +5,8 @@ import type {
   ApprovalShowResult,
 } from "@maiaos/sdk";
 
-import { type ListedNode, nodeLines } from "../../../address-space/index.js";
+import { nodeLines } from "../../../address-space/index.js";
+import type { ListedNode } from "../../../fleet/index.js";
 
 export type ApprovalCliResult =
   ApprovalListResult | ApprovalRespondResult | ApprovalShowResult;

@@ -5,12 +5,7 @@ import type {
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import {
-  listEach,
-  mergeLists,
-  type NodeAnswer,
-  writeMerged,
-} from "../../address-space/index.js";
+import { listEach, writeMerged } from "../../address-space/index.js";
 import {
   CliArgumentError,
   type CommandContext,
@@ -20,6 +15,7 @@ import {
   requirePositionals,
   writeNodeResult,
 } from "../../command-line/index.js";
+import { mergeLists, type NodeAnswer } from "../../fleet/index.js";
 import {
   type CliNodeResult,
   commandIdentifier,

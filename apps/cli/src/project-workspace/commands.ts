@@ -9,7 +9,7 @@ import {
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import { listEach, mergeLists, writeMerged } from "../address-space/index.js";
+import { listEach, writeMerged } from "../address-space/index.js";
 import {
   CliArgumentError,
   type CommandContext,
@@ -23,6 +23,7 @@ import {
   readRevisionOption,
   requirePositionals,
 } from "../command-line/index.js";
+import { mergeLists } from "../fleet/index.js";
 
 import type {
   AttachRepositoryInput,

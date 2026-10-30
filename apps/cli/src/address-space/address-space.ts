@@ -1,16 +1,5 @@
-import {
-  combinePages,
-  holderAmong,
-  type NodeHolding,
-  type NodeRouteError,
-  type PagedNode,
-  type RouteKind,
-} from "@maiaos/client-core/cockpit";
-import { type ProtocolError, receiptGetParametersSchema } from "@maiaos/sdk";
-import * as Config from "effect/Config";
-import * as Duration from "effect/Duration";
+import type { RouteKind } from "@maiaos/client-core/cockpit";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 
 import {
@@ -29,128 +18,38 @@ import {
   writeSuccess,
 } from "../command-line/index.js";
 import { type LeafRoute, ROUTE_ARGUMENT } from "../command-tree/index.js";
+import {
+  askEach,
+  failureOf,
+  type FleetNode,
+  fleetNodes,
+  type HeldId,
+  holderIn,
+  type ListedNode,
+  type NodeAnswer,
+  refused,
+  routes,
+} from "../fleet/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
-import { argumentValue, isExactId } from "../reference/index.js";
-
-/** D-141's bounds for asking every host: four at a time, 12 seconds each. */
-const ASK_DEADLINE = Duration.seconds(12);
-const ASK_CONCURRENCY = 4;
+import { argumentValue } from "../reference/index.js";
 
 /** One Node a command addresses: its name and the command bound to it. */
-type AddressedNode = {
-  readonly context: CommandContext;
-  readonly node: string;
-};
+type AddressedNode = FleetNode<CommandContext>;
 
-/** One Node's answer, labeled with its Node. */
-export type NodeAnswer<TValue> = {
-  readonly node: string;
-  readonly result: CliNodeResult<TValue>;
-};
-
-/** Where a Node's next page starts, or why it gave none. */
-export type ListedNode = PagedNode<ProtocolError>;
-
-const refused = (code: string, message: string, retryable = false) => ({
-  error: { code, message, retryable },
-  ok: false as const,
-});
-
-/** A launched Session's credential reaches its own Node alone. */
-const actsAsSession = Effect.map(
-  Effect.orElseSucceed(
-    Config.option(Config.String("MAIA_SESSION_CREDENTIAL")),
-    Option.none,
-  ),
-  Option.isSome,
-);
-
-/** A local Node without the registry keeps no remote Node: `--node <name>` reaches none either. */
-const NO_REGISTRY: ReadonlySet<string> = new Set([
-  "command_not_implemented",
-  "unsupported_method",
-]);
-
-/** Every registered remote Node, bound in this invocation, after this machine's own. */
-const withRemotes = (
-  local: AddressedNode,
-  names: readonly string[],
-  bindNode: (name: string) => CliDependencies,
-): CliNodeResult<readonly AddressedNode[]> =>
-  names.includes(LOCAL_NODE)
-    ? refused(
-        "invalid_argument",
-        "A remote Node is registered as 'local', the name of this machine's Node: remove it with 'maia node remove local' and install it under another name.",
-      )
-    : {
-        ok: true,
-        value: [
-          local,
-          ...names.map((node) => ({
-            context: { ...local.context, dependencies: bindNode(node), node },
-            node,
-          })),
-        ],
-      };
-
-/**
- * The Nodes a command addresses: the one `--node` names, else this machine's
- * Node and every remote Node it registered, in registry order. A record
- * counts by its name, whether `node install` or another command created it;
- * each Node's connector says whether it answers.
- */
+/** The Nodes a command addresses (D-175), each with the command bound to it. */
 const addressSpace = (
   context: CommandContext,
-): CliNodeEffect<readonly AddressedNode[]> =>
-  Effect.gen(function* () {
-    const { bindNode, dependencies, node } = context;
-    const local = { context, node: node ?? LOCAL_NODE };
-    const list = dependencies.listRemoteNodes;
-    if (
-      node !== undefined ||
-      bindNode === undefined ||
-      list === undefined ||
-      (yield* actsAsSession)
-    )
-      return { ok: true, value: [local] };
-    const listed = yield* list({});
-    if (listed.ok)
-      return withRemotes(
-        local,
-        listed.value.nodes.map(({ name }) => name),
-        bindNode,
-      );
-    return NO_REGISTRY.has(listed.error.code)
-      ? { ok: true, value: [local] }
-      : listed;
+): CliNodeEffect<readonly AddressedNode[]> => {
+  const { bindNode, dependencies, node } = context;
+  return fleetNodes({
+    bind:
+      bindNode &&
+      ((name) => ({ ...context, dependencies: bindNode(name), node: name })),
+    chosen: node !== undefined,
+    listRemoteNodes: dependencies.listRemoteNodes,
+    local: { node: node ?? LOCAL_NODE, reach: context },
   });
-
-/** Asks each Node, four at a time and, with more than one, each within 12 s; one Node's failure never hides another's answer. */
-const askEach = <TValue>(
-  nodes: readonly AddressedNode[],
-  ask: (dependencies: CliDependencies) => CliNodeEffect<TValue>,
-) =>
-  Effect.forEach(
-    nodes,
-    ({ context, node }) =>
-      ask(context.dependencies).pipe(
-        nodes.length === 1
-          ? (asked) => asked
-          : Effect.timeoutOrElse({
-              duration: ASK_DEADLINE,
-              orElse: () =>
-                Effect.succeed<CliNodeResult<TValue>>(
-                  refused(
-                    "node_unavailable",
-                    `Node ${node} did not answer within ${Duration.format(ASK_DEADLINE)}.`,
-                    true,
-                  ),
-                ),
-            }),
-        Effect.map((result): NodeAnswer<TValue> => ({ node, result })),
-      ),
-    { concurrency: ASK_CONCURRENCY },
-  );
+};
 
 /**
  * One read on every Node the command addresses, each answer labeled with its
@@ -172,49 +71,12 @@ const readEach = <TValue>(
             "A cursor pages one Node: pass '--node <name>' with '--after'.",
           ),
         );
-      return Effect.map(askEach(space.value, read), (value) => ({
-        ok: true as const,
-        value,
-      }));
+      return Effect.map(
+        askEach(space.value, (bound) => read(bound.dependencies)),
+        (value) => ({ ok: true as const, value }),
+      );
     },
   );
-
-const holdingOf = ({ node, result }: NodeAnswer<unknown>): NodeHolding => {
-  if (result.ok) return { node, state: "holds" };
-  return {
-    node,
-    state:
-      result.error.code === "resource_not_found" ? "absent" : "unavailable",
-  };
-};
-
-/** The CLI's error for a route client-core refused: its code, and each Node it names. */
-const refusalOf = (
-  { id, nodes = [], reason }: NodeRouteError,
-  answers: readonly NodeAnswer<unknown>[],
-): ProtocolError => {
-  switch (reason) {
-    case "ambiguous":
-      return refused(
-        "node_ambiguous",
-        `${id} is on ${String(nodes.length)} Nodes: ${nodes.join(", ")}. Pass --node <name> to choose one.`,
-      ).error;
-    case "unavailable": {
-      const why = answers.flatMap(({ node, result }) =>
-        nodes.includes(node) && !result.ok
-          ? [`${node} (${cell(result.error.message)})`]
-          : [],
-      );
-      return refused(
-        "node_unavailable",
-        `${id} could be on a Node that did not answer: ${why.join(", ")}. Retry, or pass --node <name>.`,
-        true,
-      ).error;
-    }
-    case "unknown":
-      return refused("resource_not_found", `No Node holds ${id}.`).error;
-  }
-};
 
 const LOCAL_NAMES =
   "Names and prefixes resolve on this machine's Node; pass --node <name> or use an exact ID.";
@@ -235,9 +97,6 @@ const onAddressedNode = (
         : context,
     ),
   );
-
-/** The ID a command targets and its kind. */
-type HeldId = { readonly id: string; readonly kind: RouteKind };
 
 /** Each kind's public show read, which asks a Node whether it holds an ID. */
 const PROBES: Readonly<
@@ -260,35 +119,30 @@ const PROBES: Readonly<
   workspace: (dependencies, id) => dependencies.showWorkspace(id),
 };
 
-/** Whether an ID routes: an exact ID of its kind, or any command ID `receipt.get` accepts (the caller's own key, never a name or prefix). */
-const routes = ({ id, kind }: HeldId): boolean =>
-  kind === "command"
-    ? receiptGetParametersSchema.safeParse({ commandId: id }).success
-    : isExactId(kind, id);
-
 const isRouteKind = (word: string): word is RouteKind =>
   Object.hasOwn(PROBES, word);
+
+/** How a person names one Node when no one Node holds an ID. */
+const CHOOSE_NODE = "pass --node <name>";
 
 /** The Node client-core's rule picks from every Node's answer, or the exit code of the refusal it wrote. */
 const findHolder = (
   context: CommandContext,
   nodes: readonly AddressedNode[],
-  { id, kind }: HeldId,
+  held: HeldId,
 ) =>
   Effect.map(
-    askEach(nodes, (dependencies) => PROBES[kind](dependencies, id)),
-    (answers) => {
-      const holdings = answers.map(holdingOf);
-      const holder = holderAmong(kind, id, holdings);
-      const found = Result.isSuccess(holder)
-        ? nodes.find(({ node }) => node === holder.success)
-        : undefined;
-      if (found !== undefined) return found;
-      const refusal = Result.isFailure(holder)
-        ? refusalOf(holder.failure, answers)
-        : refused("resource_not_found", `No Node holds ${id}.`).error;
-      return reportError(refusal, { ...context, nodes: holdings });
-    },
+    holderIn(nodes, held, {
+      choose: CHOOSE_NODE,
+      probe: (bound) => PROBES[held.kind](bound.dependencies, held.id),
+    }),
+    (holder) =>
+      Result.isSuccess(holder)
+        ? holder.success
+        : reportError(holder.failure.error, {
+            ...context,
+            nodes: holder.failure.holdings,
+          }),
   );
 
 /**
@@ -311,7 +165,7 @@ export const onHolder = (
     if (!space.ok) return reportError(space.error, context);
     const [only, ...others] = space.value;
     if (only !== undefined && others.length === 0)
-      return yield* run(only.context);
+      return yield* run(only.reach);
     const holder = yield* findHolder(context, space.value, held);
     if (typeof holder === "number") return holder;
     if (!context.json)
@@ -324,9 +178,9 @@ export const onHolder = (
       reference: held.id,
     } as const;
     return yield* run({
-      ...holder.context,
+      ...holder.reach,
       node: holder.node,
-      resolved: [...(holder.context.resolved ?? []), resolution],
+      resolved: [...(holder.reach.resolved ?? []), resolution],
     });
   });
 
@@ -398,22 +252,6 @@ export const routeLeaf = (
   );
 };
 
-/** Every Node's items, each labeled with its Node, and each Node's next page or failure (client-core's merge). */
-export const mergeLists = <TItem extends object>(
-  answers: readonly NodeAnswer<{
-    readonly items: readonly TItem[];
-    readonly nextCursor?: string;
-  }>[],
-) =>
-  combinePages(
-    answers.map(({ node, result }) => ({
-      node,
-      page: result.ok
-        ? Result.succeed(result.value)
-        : Result.fail(result.error),
-    })),
-  );
-
 /** After merged rows: each Node's next page, and each Node that failed, labeled with its Node. */
 export const nodeLines = (nodes: readonly ListedNode[]): string =>
   nodes
@@ -457,9 +295,7 @@ export const writeMerged = <
   output: TResult,
   text: (output: TResult) => string,
 ): number => {
-  const [failed] = output.result.nodes.flatMap(({ error }) =>
-    error === undefined ? [] : [error],
-  );
+  const failed = failureOf(output.result.nodes);
   writeSuccess(
     output,
     {
