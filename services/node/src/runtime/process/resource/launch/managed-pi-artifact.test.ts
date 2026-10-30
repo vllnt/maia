@@ -106,6 +106,25 @@ describe("managed Pi worker artifact authority", () => {
     }).toThrow();
   });
 
+  it.each([
+    ["a directory", "dist"],
+    ["a file", "README.md"],
+  ])("names the umask when %s is writable by group", async (_kind, path) => {
+    const root = await copiedPackage();
+    await chmod(join(root, path), path === "dist" ? 0o775 : 0o664);
+
+    expect(() =>
+      inspectManagedPiWorkerArtifact({
+        entryPath: join(root, "dist/managed-worker/main.js"),
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "path_invalid",
+        message: expect.stringContaining("umask 022"),
+      }),
+    );
+  });
+
   it("rejects closure identity changes after authorization", async () => {
     const root = await copiedPackage();
     const entryPath = join(root, "dist/managed-worker/main.js");

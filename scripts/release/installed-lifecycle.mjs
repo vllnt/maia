@@ -278,12 +278,21 @@ export const writeInstallProject = (root, dependencies) => {
  * @param {string} root @param {number} retries
  * @returns {Promise<void>}
  */
-const pnpmInstall = async (root, retries) => {
-  const result = spawnSync(
-    "pnpm",
-    ["install", "--ignore-scripts", `--registry=${registry}`],
-    { cwd: root, encoding: "utf8", env: process.env, shell: false },
-  );
+export const pnpmInstall = async (root, retries) => {
+  // The Node refuses a worker package that group or others can write, so the
+  // install must not inherit a runner's umask 002.
+  const previousUmask = process.umask(0o022);
+  const result = (() => {
+    try {
+      return spawnSync(
+        "pnpm",
+        ["install", "--ignore-scripts", `--registry=${registry}`],
+        { cwd: root, encoding: "utf8", env: process.env, shell: false },
+      );
+    } finally {
+      process.umask(previousUmask);
+    }
+  })();
   if (result.error !== undefined) throw result.error;
   if (result.status === 0) return;
   const failure = `pnpm install failed: ${result.stderr.trim() || result.stdout.trim()}`;

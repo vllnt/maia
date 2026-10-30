@@ -207,6 +207,23 @@ const safeIdentity = (path: string, identity: FilesystemIdentity): boolean => {
   );
 };
 
+/**
+ * A path another user could rewrite is the one refusal a person can fix, and
+ * a login umask of 002 causes it, so it says what to do.
+ */
+const requireSafeIdentity = (
+  path: string,
+  identity: FilesystemIdentity,
+): void => {
+  if (safeIdentity(path, identity)) return;
+  throw (identity.mode & 0o022) === 0
+    ? artifactError()
+    : makeNodeRuntimeError(
+        "path_invalid",
+        "A path of the managed Pi worker artifact or its Node.js runtime is writable by group or others; reinstall under umask 022 or remove group and other write access.",
+      );
+};
+
 const bindPath = (
   selected: string,
   expectedType: "directory" | "file",
@@ -222,12 +239,8 @@ const bindPath = (
   }
   const canonicalPath = requireAbsolutePath(realpathSync.native(selectedPath));
   const canonicalIdentity = inspectPath(canonicalPath);
-  if (
-    canonicalIdentity.type !== expectedType ||
-    !safeIdentity(canonicalPath, canonicalIdentity)
-  ) {
-    return failArtifact();
-  }
+  if (canonicalIdentity.type !== expectedType) return failArtifact();
+  requireSafeIdentity(canonicalPath, canonicalIdentity);
   return Object.freeze({
     nofollow: Object.freeze({ identity: nofollowIdentity, path: selectedPath }),
     realpath: Object.freeze({
@@ -246,11 +259,11 @@ const requireSafeFileIdentity = (
     identity.type !== "file" ||
     identity.linkCount !== 1n ||
     identity.size < 0n ||
-    identity.size > BigInt(maximumBytes) ||
-    !safeIdentity(path, identity)
+    identity.size > BigInt(maximumBytes)
   ) {
     return failArtifact();
   }
+  requireSafeIdentity(path, identity);
   return identity;
 };
 
@@ -375,9 +388,8 @@ const walkDirectory = (
   state: ClosureState,
 ): void => {
   const identity = inspectPath(directory);
-  if (identity.type !== "directory" || !safeIdentity(directory, identity)) {
-    failArtifact();
-  }
+  if (identity.type !== "directory") failArtifact();
+  requireSafeIdentity(directory, identity);
   observe(state, directory, identity);
   readdirSync(directory)
     .toSorted()
@@ -493,7 +505,7 @@ const findPackageRoot = (entryPath: string): string =>
 
 const assertObservations = (observations: readonly Observation[]): void => {
   observations.forEach(({ identity, path }) => {
-    if (!safeIdentity(path, identity)) failArtifact();
+    requireSafeIdentity(path, identity);
   });
 };
 

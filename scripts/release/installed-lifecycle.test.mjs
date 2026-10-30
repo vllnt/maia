@@ -24,6 +24,7 @@ import {
   INSTALL_PROJECT,
   installedReleasePaths,
   parseLifecycleJson,
+  pnpmInstall,
   releaseDependencies,
   stageTarballs,
   startInstalledNode,
@@ -186,6 +187,38 @@ void test("installs by clone or copy, never a hard link the Node refuses", (cont
     readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"),
     /^packageImportMethod: clone-or-copy$/mu,
   );
+});
+
+void test("installs under umask 022 whatever the runner's umask is", async (context) => {
+  const work = mkdtempSync(join(tmpdir(), "maia-umask-"));
+  const recorded = join(work, "umask.txt");
+  const bin = join(work, "bin");
+  mkdirSync(bin);
+  // A stand-in pnpm that records its own umask.
+  writeFileSync(join(bin, "pnpm"), `#!/bin/sh\numask > "${recorded}"\n`, {
+    mode: 0o755,
+  });
+  const path = process.env.PATH;
+  const previous = process.umask(0o002);
+  process.env.PATH = `${bin}:${path ?? ""}`;
+  context.after(() => {
+    process.umask(previous);
+    process.env.PATH = path;
+    rmSync(work, { force: true, recursive: true });
+  });
+  await pnpmInstall(work, 0);
+  // The Node refuses a worker package that group or others can write.
+  assert.equal(readFileSync(recorded, "utf8").trim(), "0022");
+  assert.equal(process.umask(0o002), 0o002);
+});
+
+void test("restores the umask when the install cannot start", async (context) => {
+  const previous = process.umask(0o002);
+  context.after(() => {
+    process.umask(previous);
+  });
+  await assert.rejects(pnpmInstall("a\0b", 0));
+  assert.equal(process.umask(0o002), 0o002);
 });
 
 /**

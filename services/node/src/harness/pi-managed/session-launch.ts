@@ -24,7 +24,7 @@ import {
 } from "../../agent/index.js";
 import {
   makeNodeRuntimeError,
-  type NodeRuntimeError,
+  NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
   hasAuthorizedSpawn,
@@ -75,20 +75,24 @@ export const resolveManagedPiWorkerArtifact = Effect.fn(
   "ManagedPi.resolveWorkerArtifact",
 )(function* (
   expectedRelease?: ManagedPiWorkerReleaseIdentity,
+  entryPath?: string,
 ): Effect.fn.Return<ResolvedManagedPiWorkerArtifact, NodeRuntimeError> {
   return yield* Effect.tryPromise({
-    catch: () =>
-      makeNodeRuntimeError(
-        "path_invalid",
-        "The packaged managed Pi worker artifact is unavailable.",
-      ),
+    // A refusal that already names its cause and fix keeps its message.
+    catch: (error) =>
+      error instanceof NodeRuntimeError && error.code === "path_invalid"
+        ? error
+        : makeNodeRuntimeError(
+            "path_invalid",
+            "The packaged managed Pi worker artifact is unavailable.",
+          ),
     try: async () => {
       const artifactModule =
         await import("../../runtime/process/resource/launch/index.js");
       return artifactModule.inspectManagedPiWorkerArtifact({
-        entryPath: fileURLToPath(
-          import.meta.resolve("@maiaos/agent/managed-worker"),
-        ),
+        entryPath:
+          entryPath ??
+          fileURLToPath(import.meta.resolve("@maiaos/agent/managed-worker")),
         ...(expectedRelease === undefined ? {} : { expectedRelease }),
       });
     },

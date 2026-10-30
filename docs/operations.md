@@ -198,10 +198,13 @@ the service: start at login or boot, restart on failure, and hard containment.
 
 Save this as `maia-node-unit.sh` and run `sh maia-node-unit.sh`. It is a
 script, not a block to paste: a failed check stops it with a message and does
-not close your terminal.
+not close your terminal. It sets `umask 022` first, because many Linux logins
+default to `002` and the Node refuses to start a worker package that group or
+others can write.
 
 ```sh
 set -eu
+umask 022                                                 # installed files must not be group-writable
 PM=pnpm                                                   # or: PM=npm
 n="$(systemctl --version | head -n 1 | cut -d' ' -f2)"
 [ "$n" -ge 254 ] 2>/dev/null || { echo "systemd 254 or later is required; this is ${n:-unknown}" >&2; exit 1; }

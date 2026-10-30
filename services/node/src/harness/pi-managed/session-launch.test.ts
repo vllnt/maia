@@ -1,6 +1,7 @@
-import { chmod, mkdtemp, realpath, rm, stat } from "node:fs/promises";
+import { chmod, cp, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -100,6 +101,54 @@ describe("managed Pi worker launch", () => {
     });
     expect(resolved.entrySha256).toMatch(/^[0-9a-f]{64}$/u);
     expect(resolved.packageClosureSha256).toMatch(/^[0-9a-f]{64}$/u);
+  });
+
+  it("keeps the generic refusal for a release it does not match", async () => {
+    const entryPath = new URL(
+      import.meta.resolve("@maiaos/agent/managed-worker"),
+    ).pathname;
+    const identity = releaseIdentityOf(
+      inspectManagedPiWorkerArtifact({ entryPath }),
+    );
+    const failure = await Effect.runPromise(
+      Effect.flip(
+        resolveManagedPiWorkerArtifact({
+          ...identity,
+          entrySha256: "0".repeat(64),
+        }),
+      ),
+    );
+
+    expect(failure).toMatchObject({
+      code: "path_invalid",
+      message: "The packaged managed Pi worker artifact is unavailable.",
+    });
+  });
+
+  it("keeps the actionable refusal of the artifact check", async () => {
+    const entry = fileURLToPath(
+      import.meta.resolve("@maiaos/agent/managed-worker"),
+    );
+    const root = await realpath(
+      await mkdtemp(join(tmpdir(), "maia-managed-writable-")),
+    );
+    roots.add(root);
+    const copy = join(root, "agent");
+    await cp(dirname(dirname(dirname(entry))), copy, { recursive: true });
+    await chmod(join(copy, "dist"), 0o775);
+    const failure = await Effect.runPromise(
+      Effect.flip(
+        resolveManagedPiWorkerArtifact(
+          undefined,
+          join(copy, "dist/managed-worker/main.js"),
+        ),
+      ),
+    );
+
+    expect(failure).toMatchObject({
+      code: "path_invalid",
+      message: expect.stringContaining("umask 022") as unknown,
+    });
   });
 
   it("launches only through private artifact-bound manager authority", async () => {
