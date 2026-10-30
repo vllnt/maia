@@ -26,7 +26,13 @@ import {
 } from "../node.mjs";
 import { portBlock } from "../ports.mjs";
 
-import { bindCli, bindCliAsync, ensureCli } from "./cli.mjs";
+import {
+  bindCli,
+  bindCliAsync,
+  ensureCli,
+  labCliCommand,
+  writeLabMaia,
+} from "./cli.mjs";
 import {
   connectNode,
   gatewayName,
@@ -36,13 +42,18 @@ import {
 import {
   assertNodeDirectories,
   assertNoSymlinks,
+  assertOwnStateHome,
+  assertRuntimeDirectory,
   assertSocketPaths,
   busyLabNode,
+  inheritedEnvironment,
   labDirectories,
   labEnvironment,
   labLock,
   labNodePaths,
   labRoot,
+  labSshdPid,
+  labSshPaths,
   labStateHome,
   leafFlags,
   makeDirectory,
@@ -52,7 +63,29 @@ import {
   writeLab,
 } from "./record.mjs";
 import { runSmoke } from "./smoke.mjs";
+import {
+  assertPlainPath,
+  greetBridge,
+  labHost,
+  openSsh,
+  prepareSsh,
+  sshPortOffset,
+  writeSshWrapper,
+} from "./ssh.mjs";
 import { describeStress, parseStressOptions, runStress } from "./stress.mjs";
+import {
+  delegatesCgroups,
+  labSshdUnit,
+  labUnit,
+  nodeUnitProperties,
+  ownUnitState,
+  sshdUnitProperties,
+  startUnit,
+  stopUnit,
+  unitEnded,
+  unitState,
+  userManagerAnswers,
+} from "./unit.mjs";
 
 /**
  * `pnpm dev:lab` runs up to four Maia Nodes side by side from this dev
@@ -62,12 +95,14 @@ import { describeStress, parseStressOptions, runStress } from "./stress.mjs";
 
 /** @typedef {import("./record.mjs").Lab} Lab */
 /** @typedef {import("./record.mjs").LabNode} LabNode */
-/** @typedef {Readonly<{ command: "up"; nodes?: number } | { command: "status" } | { apply: boolean; command: "connect" } | { command: "scenario" } | { command: "stress"; options: import("./stress.mjs").StressOptions } | { command: "down"; purge: boolean }>} LabCommand */
+/** @typedef {Readonly<{ command: "up"; nodes?: number; ssh: boolean } | { command: "ssh check" } | { arguments_: ReadonlyArray<string>; command: "maia"; node: string } | { command: "status" } | { apply: boolean; command: "connect" } | { command: "scenario" } | { command: "stress"; options: import("./stress.mjs").StressOptions } | { command: "down"; purge: boolean }>} LabCommand */
 /** @typedef {Readonly<{ lab: Lab; node: LabNode; root: string }>} NodeTarget */
 
 const usage = `Usage:
-  pnpm dev:lab up [--nodes <1..4>]
+  pnpm dev:lab up [--nodes <1..4>] [--ssh]
   pnpm dev:lab status
+  pnpm dev:lab ssh check
+  pnpm dev:lab maia <1..4> [--] <maia arguments>
   pnpm dev:lab connect [--yes]
   pnpm dev:lab scenario smoke --live
   pnpm dev:lab scenario stress [--concurrency <1..4>] [--turns <1..40>] [--inject <http5xx|malformed|timeout>=<n>,...] [--baseline <snapshot.json>]
@@ -87,9 +122,19 @@ const commands = new Map([
   ["down", { command: "down", purge: false }],
   ["down --purge", { command: "down", purge: true }],
   ["scenario smoke --live", { command: "scenario" }],
+  ["ssh check", { command: "ssh check" }],
   ["status", { command: "status" }],
-  ["up", { command: "up" }],
 ]);
+
+/** `maia <n> [--] <arguments>`: the CLI's own arguments pass through as they are. @param {ReadonlyArray<string>} arguments_ @returns {LabCommand | undefined} */
+const parseMaia = ([first, node = "", ...rest]) =>
+  first === "maia" && /^[1-4]$/u.test(node)
+    ? {
+        arguments_: rest[0] === "--" ? rest.slice(1) : rest,
+        command: "maia",
+        node,
+      }
+    : undefined;
 
 /**
  * Parses the exact argument shapes the lab accepts.
@@ -97,6 +142,8 @@ const commands = new Map([
  * @returns {LabCommand}
  */
 export const parseLabArguments = (arguments_) => {
+  const maia = parseMaia(arguments_);
+  if (maia !== undefined) return maia;
   if (arguments_[0] === "scenario" && arguments_[1] === "stress") {
     return {
       command: "stress",
@@ -104,8 +151,14 @@ export const parseLabArguments = (arguments_) => {
     };
   }
   const line = arguments_.join(" ");
-  const nodes = /^up --nodes ([1-4])$/u.exec(line)?.[1];
-  if (nodes !== undefined) return { command: "up", nodes: Number(nodes) };
+  const up = /^up(?: --nodes ([1-4]))?( --ssh)?$/u.exec(line);
+  if (up !== null) {
+    return {
+      command: "up",
+      ...(up[1] === undefined ? {} : { nodes: Number(up[1]) }),
+      ssh: up[2] !== undefined,
+    };
+  }
   const command = commands.get(line);
   if (command !== undefined) return command;
   throw new Error(
@@ -124,10 +177,12 @@ const until = async (condition, timeoutMilliseconds) => {
 };
 
 /**
- * Creates a Node's folders, its state home under the lab's TMPDIR included,
- * and refuses a symbolic link in them, before every launch. A Node that runs
- * keeps its folders unscanned: its tools make links there, and the scan guards
- * a launch.
+ * Creates a Node's folders, on Linux its state home in the lab's
+ * XDG_RUNTIME_DIR included, and the lab's ssh wrapper, and refuses a symbolic
+ * link in the folders, before every launch, so the Node never finds the
+ * system ssh. A Node that
+ * runs keeps its folders unscanned: its tools make links there, and the scan
+ * guards a launch.
  * @param {NodeTarget} target
  */
 export const prepareNode = ({ lab, node, root }) => {
@@ -136,44 +191,125 @@ export const prepareNode = ({ lab, node, root }) => {
       makeDirectory(root, path);
     },
   );
-  makeDirectory(lab.tmpdir, labStateHome(node, lab));
+  const stateHome = labStateHome(node, lab);
+  if (stateHome !== undefined) {
+    assertRuntimeDirectory(lab, "started");
+    makeDirectory(dirname(stateHome), stateHome);
+    assertOwnStateHome(stateHome, true);
+  }
+  writeSshWrapper(root);
   if (nodeState(labDirectories(node, lab).runtime).state === "running") return;
   assertNodeDirectories(node, lab);
 };
 
-/** Starts the Node detached with its log as output; returns the exit code holder. @param {NodeTarget & Readonly<{ portRange: string }>} target */
-export const launchNode = ({ lab, node, portRange, root }) => {
-  const paths = labNodePaths(root, node.name);
-  const log = openSync(paths.log, leafFlags(true), 0o600);
+/** @param {NodeTarget & Readonly<{ portRange: string }>} target @param {number} log @returns {() => string | undefined} */
+const launchChild = ({ lab, node, portRange, root }, log) => {
   const child = spawn(process.execPath, developmentNodeArguments(root, node), {
-    cwd: paths.directory,
+    cwd: labNodePaths(root, node.name).directory,
     detached: true,
     env: { ...labEnvironment(node, lab), ["MAIA_PORT_RANGE"]: portRange },
     stdio: ["ignore", log, log],
   });
-  closeSync(log);
   child.unref();
   const exit = { code: /** @type {number | undefined} */ (undefined) };
   child.once("exit", (code) => {
     exit.code = code ?? 1;
   });
-  return exit;
+  return () =>
+    exit.code === undefined ? undefined : `exited with ${String(exit.code)}`;
 };
 
-/** Starts one Node and waits for its connection descriptor. @param {NodeTarget & Readonly<{ portRange: string }>} target */
-const startNode = async (target) => {
+/**
+ * Starts the Node detached, in its delegated user unit on Linux, with its log
+ * as output, which this opens first so a link at it stops the launch. Returns
+ * how the Node ended, `undefined` while it runs.
+ * @param {NodeTarget & Readonly<{ portRange: string }>} target @param {boolean} [delegate]
+ */
+export const launchNode = (target, delegate = delegatesCgroups) => {
+  const { lab, node, portRange, root } = target;
+  const paths = labNodePaths(root, node.name);
+  const log = openSync(paths.log, leafFlags(true), 0o600);
+  if (!delegate) {
+    const ended = launchChild(target, log);
+    closeSync(log);
+    return ended;
+  }
+  closeSync(log);
+  const unit = labUnit(node);
+  const command = [process.execPath, ...developmentNodeArguments(root, node)];
+  const environment = {
+    ...labEnvironment(node, lab),
+    ["MAIA_PORT_RANGE"]: portRange,
+  };
+  startUnit({
+    command,
+    directory: paths.directory,
+    environment,
+    log: paths.log,
+    properties: nodeUnitProperties,
+    unit,
+  });
+  return () => (unitEnded(unit) ? `exited (unit ${unit})` : undefined);
+};
+
+/** @typedef {"detached" | "locked" | "stopped" | "unit"} NodeRun */
+
+/** How a lab Node runs, read before `up` builds or `down` stops anything: in this lab's own unit, detached off Linux (where lab Nodes have no unit), stopped, or locked without a live descriptor. Throws for a unit the lab cannot read or prove its own and, on Linux, for a live descriptor with no active unit of this lab behind it, since the lab signals nothing it cannot tie to its unit. @param {NodeTarget} target @returns {NodeRun} */
+const nodeRun = ({ lab, node, root }) => {
+  const unit = labUnit(node);
+  const { directory } = labNodePaths(root, node.name);
+  if (delegatesCgroups && ownUnitState(unit, directory) === "active") {
+    return "unit";
+  }
+  const found = nodeState(labDirectories(node, lab).runtime);
+  if (found.state === "stopped") return "stopped";
+  if (found.state !== "running") return "locked";
+  if (!delegatesCgroups) return "detached";
+  const pid = String(found.pid);
+  throw new Error(
+    `Lab Node ${node.name} (pid ${pid}) runs outside its unit ${unit}, so the lab cannot tie it to this checkout; nothing was started or stopped. Stop that pid (kill ${pid}) if it is yours, then run the command again.`,
+  );
+};
+
+/** Throws unless a Node that `up` would reuse, in this lab's active unit or detached off Linux, has a live descriptor, the ready mark a fresh start waits for, so a start that timed out or a Node that stopped never counts as running. @param {NodeTarget} target @param {NodeRun} run @param {string} outcome what `up` did not do */
+const assertStillReady = ({ lab, node, root }, run, outcome) => {
+  if (
+    (run !== "unit" && run !== "detached") ||
+    nodeState(labDirectories(node, lab).runtime).state === "running"
+  ) {
+    return;
+  }
+  const lead =
+    run === "unit"
+      ? `Lab Node ${node.name}'s unit ${labUnit(node)} is active, but its Node has no live descriptor (it still starts, or its start timed out)`
+      : `Lab Node ${node.name} ran when up began, but has no live descriptor now (it stopped, or its start timed out)`;
+  throw new Error(
+    `${lead}; ${outcome}. Check ${labNodePaths(root, node.name).log}, then run pnpm dev:lab down and up again.`,
+  );
+};
+
+/** How `up` finds a Node before it builds: as nodeRun says, except that an active unit of this lab whose Node is not ready refuses. @param {NodeTarget} target */
+const nodeStarting = (target) => {
+  const run = nodeRun(target);
+  assertStillReady(target, run, "nothing was built or started");
+  return run;
+};
+
+/** Starts one Node, unless nodeStarting found it running and ready in this lab's unit or detached off Linux, and waits for its connection descriptor. @param {NodeTarget & Readonly<{ portRange: string }>} target @param {NodeRun} run */
+const startNode = async (target, run) => {
+  if (run === "detached" || run === "unit") return "already running";
   const { runtime } = labDirectories(target.node, target.lab);
-  if (nodeState(runtime).state === "running") return "already running";
   prepareNode(target);
-  const exit = launchNode(target);
+  const ended = launchNode(target);
   const ready = await until(
-    () => exit.code !== undefined || nodeState(runtime).state === "running",
+    () => ended() !== undefined || nodeState(runtime).state === "running",
     readyMilliseconds,
   );
-  if (exit.code !== undefined || !ready) {
+  const end = ended();
+  if (end !== undefined || !ready) {
     const { log } = labNodePaths(target.root, target.node.name);
     throw new Error(
-      `Lab Node ${target.node.name} ${exit.code === undefined ? "was not ready in 60 s" : `exited with ${String(exit.code)}`}; see ${log}.`,
+      `Lab Node ${target.node.name} ${end ?? "was not ready in 60 s"}; see ${log}.`,
     );
   }
   return "started";
@@ -202,32 +338,134 @@ const assertSameSize = (recorded, requested) => {
   }
 };
 
-/** @param {string} root @param {number | undefined} requested */
-const runUp = async (root, requested) => {
+/** Throws before `up --ssh` builds or starts anything unless a systemd user manager answers, which the SSH fleet lab needs (its sshd runs in a user unit, which down stops with every session the sshd accepted, so Linux alone, D-183), sshdState accepts the lab's sshd, OpenSSH sits where the lab runs it, and the checkout path is plain. Lab Nodes without `--ssh` need none of these. @param {string} root */
+const assertSshFleetHost = (root) => {
+  if (!userManagerAnswers()) {
+    throw new Error(
+      "The SSH fleet lab (up --ssh) needs a systemd user manager, so it runs on Linux only. Run up without --ssh for lab Nodes alone; on Linux, log in through a session that starts a user manager, or run loginctl enable-linger, then run up --ssh again.",
+    );
+  }
+  sshdState(root);
+  const missing = Object.values(openSsh).find((path) => !existsSync(path));
+  if (missing !== undefined) {
+    throw new Error(`--ssh needs OpenSSH at ${missing}.`);
+  }
+  assertPlainPath(root);
+};
+
+/** Throws when the lab sshd runs outside its unit, as one a lab from an earlier branch started: the lab signals nothing it cannot tie to the unit, so it names the listener and the fix. @param {string} root */
+const assertNoSshdOutsideUnit = (root) => {
+  const pid = labSshdPid(root);
+  if (pid !== undefined) {
+    throw new Error(
+      `The lab sshd (pid ${String(pid)}) runs outside its unit, as a lab from an earlier branch started it, and the lab stops nothing it cannot tie to the unit. Close your lab ssh clients, stop that sshd (kill ${String(pid)}), then run pnpm dev:lab down --purge.`,
+    );
+  }
+};
+
+/**
+ * Whether the lab sshd runs in its own unit, checked before the lab starts or
+ * stops anything. Throws for a unit the lab cannot read or prove its own, and
+ * for an sshd outside the unit. Off Linux no unit exists, so the second check
+ * alone applies.
+ * @param {string} root @returns {"active" | "ended"}
+ */
+const sshdState = (root) => {
+  const state = delegatesCgroups
+    ? ownUnitState(labSshdUnit(root), labSshPaths(root).directory)
+    : "ended";
+  if (state === "ended") assertNoSshdOutsideUnit(root);
+  return state;
+};
+
+/** Starts the lab sshd in the foreground in its user unit, unless the unit runs; sshd writes its pid file once it listens, so the wait covers a port another program holds. @param {Readonly<{ lab: Lab; port: number; root: string }>} target */
+export const startSshd = async ({ lab, port, root }) => {
+  if (sshdState(root) === "active") {
+    console.info("Lab sshd already running.");
+    return;
+  }
+  const arguments_ = prepareSsh({ lab, port, root });
+  const { bin, directory, log } = labSshPaths(root);
+  startUnit({
+    command: [openSsh.sshd, "-D", ...arguments_],
+    directory,
+    environment: inheritedEnvironment(process.env),
+    log,
+    properties: sshdUnitProperties,
+    unit: labSshdUnit(root),
+  });
+  if (!(await until(() => labSshdPid(root) !== undefined, 10_000))) {
+    throw new Error(`The lab sshd did not start; see ${log}.`);
+  }
+  console.info(
+    `Lab sshd started on 127.0.0.1:${String(port)}: hosts ${lab.nodes.map((node) => labHost(node)).join(", ")}. Lab Nodes and pnpm dev:lab maia run its ssh from ${bin}; put it first on PATH for a CLI outside the lab.`,
+  );
+};
+
+/** Stops the lab sshd's unit, which ends sshd and every session it accepted, their bridges included; `down` passes the state it checked before it stopped anything. @param {string} root @param {"active" | "ended"} [state] */
+export const stopSshd = (root, state = sshdState(root)) => {
+  if (state === "ended") return "already stopped";
+  stopUnit(labSshdUnit(root));
+  return "stopped";
+};
+
+/** A new lab under this process's temporary folder and, on Linux, its XDG runtime directory. @param {string} root @param {number} count */
+const newLab = (root, count) =>
+  planLab({
+    count,
+    root,
+    ...(delegatesCgroups
+      ? { runtimeDirectory: process.env.XDG_RUNTIME_DIR }
+      : {}),
+    tmpdir: tmpdir(),
+  });
+
+/** Starts every lab Node at once, as nodeRun found it before the build, and logs each outcome. A Node it reuses must still be ready, since the build takes a while; otherwise nothing starts. @param {Readonly<{ lab: Lab; portSlot: number; root: string; runs: ReadonlyArray<NodeRun> }>} options */
+export const startNodes = async ({ lab, portSlot, root, runs }) => {
+  lab.nodes.forEach((node, index) => {
+    assertStillReady(
+      { lab, node, root },
+      runs[index] ?? "stopped",
+      "nothing was started",
+    );
+  });
+  const shares = portShares(portSlot, lab.nodes.length);
+  const outcomes = await Promise.all(
+    lab.nodes.map((node, index) =>
+      startNode(
+        { lab, node, portRange: shares[index] ?? "", root },
+        runs[index] ?? "stopped",
+      ),
+    ),
+  );
+  lab.nodes.forEach((node, index) => {
+    console.info(
+      `Lab Node ${node.name} ${outcomes[index] ?? ""}: profile ${node.profile}, Session ports ${shares[index] ?? ""}.`,
+    );
+  });
+};
+
+/** @param {string} root @param {number | undefined} requested @param {boolean} ssh */
+const runUp = async (root, requested, ssh) => {
   const { portSlot } = requireIsolation(root);
+  if (ssh) assertSshFleetHost(root);
   await underLock(root, async () => {
     const recorded = readLab(root);
     assertSameSize(recorded, requested);
+    const lab = recorded ?? newLab(root, requested ?? 1);
+    if (delegatesCgroups) assertRuntimeDirectory(lab, "built or started");
+    const runs = lab.nodes.map((node) => nodeStarting({ lab, node, root }));
+    assertSocketPaths(lab);
     buildNode(root);
     ensureCli(root);
-    const lab =
-      recorded ?? planLab({ count: requested ?? 1, root, tmpdir: tmpdir() });
-    assertSocketPaths(lab);
+    writeLabMaia(root);
     lab.nodes.forEach((node) => {
       prepareNode({ lab, node, root });
     });
     if (recorded === undefined) writeLab(root, lab);
-    const shares = portShares(portSlot, lab.nodes.length);
-    const outcomes = await Promise.all(
-      lab.nodes.map((node, index) =>
-        startNode({ lab, node, portRange: shares[index] ?? "", root }),
-      ),
-    );
-    lab.nodes.forEach((node, index) => {
-      console.info(
-        `Lab Node ${node.name} ${outcomes[index] ?? ""}: profile ${node.profile}, Session ports ${shares[index] ?? ""}.`,
-      );
-    });
+    await startNodes({ lab, portSlot, root, runs });
+    const port = portBlock(portSlot).first + sshPortOffset;
+    if (ssh) await startSshd({ lab, port, root });
   });
 };
 
@@ -266,16 +504,41 @@ const nodeStatus = ({ lab, node, portRange, root }) => {
       ["MAIA_HOME", node.maiaHome],
       ["MAIA_PROFILE", node.profile],
       ["TMPDIR", lab.tmpdir],
-      ["XDG_STATE_HOME", labStateHome(node, lab)],
+      ...(lab.runtimeDirectory === undefined
+        ? []
+        : [["XDG_RUNTIME_DIR", lab.runtimeDirectory]]),
+      ...(labStateHome(node, lab) === undefined
+        ? []
+        : [["XDG_STATE_HOME", labStateHome(node, lab)]]),
     ]),
     log: labNodePaths(root, node.name).log,
     name: node.name,
     ports: portRange,
     profile: node.profile,
     state: state.state,
+    ...(delegatesCgroups
+      ? { unit: labUnit(node), unitState: unitState(labUnit(node)) }
+      : {}),
     ...(state.state === "running"
       ? { loopback: loopbackCheck(state.pid), pid: state.pid }
       : {}),
+  };
+};
+
+/** The lab sshd's state, `off` until `up --ssh` made it. @param {string} root @param {number} port */
+const sshStatus = (root, port) => {
+  const paths = labSshPaths(root);
+  if (!existsSync(paths.serverConfig)) return { state: "off" };
+  const pid = labSshdPid(root);
+  const unit = labSshdUnit(root);
+  return {
+    bin: paths.bin,
+    log: paths.log,
+    port,
+    ...(delegatesCgroups ? { unit, unitState: unitState(unit) } : {}),
+    ...(pid === undefined
+      ? { state: "stopped" }
+      : { loopback: loopbackCheck(pid), pid, state: "running" }),
   };
 };
 
@@ -287,9 +550,12 @@ const runStatus = (root) => {
   const report = lab.nodes.map((node, index) =>
     nodeStatus({ lab, node, portRange: shares[index] ?? "", root }),
   );
-  console.info(JSON.stringify({ nodes: report }, undefined, 2));
+  const ssh = sshStatus(root, portBlock(portSlot).first + sshPortOffset);
+  console.info(JSON.stringify({ nodes: report, ssh }, undefined, 2));
   if (
-    report.some((node) => "loopback" in node && node.loopback === "violation")
+    [...report, ssh].some(
+      (entry) => "loopback" in entry && entry.loopback === "violation",
+    )
   ) {
     process.exitCode = 1;
   }
@@ -322,6 +588,12 @@ const requestShutdown = async ({ lab, node, root }) => {
   });
 };
 
+/** @param {NodeTarget} target */
+const lockWithoutDescriptor = ({ lab, node }) =>
+  new Error(
+    `Lab Node ${node.name} has a lock but no live descriptor (starting or crashed); nothing was stopped. Check its log, then remove ${labDirectories(node, lab).runtime}.`,
+  );
+
 /**
  * Stops a running Node and waits for its process to exit, so a purge never
  * removes the state of a Node that still drains. A lock without a live
@@ -334,11 +606,7 @@ export const stopNode = async (target, options = {}) => {
   const { runtime } = labDirectories(target.node, target.lab);
   const state = nodeState(runtime);
   if (state.state === "stopped") return "already stopped";
-  if (state.state !== "running") {
-    throw new Error(
-      `Lab Node ${target.node.name} has a lock but no live descriptor (starting or crashed); nothing was stopped. Check its log, then remove ${runtime}.`,
-    );
-  }
+  if (state.state !== "running") throw lockWithoutDescriptor(target);
   await shutdown(target);
   if (!(await until(() => !processIsAlive(state.pid), drain))) {
     throw new Error(
@@ -348,39 +616,67 @@ export const stopNode = async (target, options = {}) => {
   return "stopped";
 };
 
-/** Deletes the lab root and the Nodes' state homes and runtime directories once every Node stopped. @param {string} root @param {Lab} lab */
+/** Deletes the lab root and the Nodes' runtime directories and the state homes it found present, once every Node stopped. @param {string} root @param {Lab} lab */
 export const purgeLab = (root, lab) => {
   if (busyLabNode(root) !== undefined) {
     throw new Error("A lab Node is not stopped; nothing was purged.");
   }
+  if (lab.runtimeDirectory !== undefined && existsSync(lab.runtimeDirectory)) {
+    assertRuntimeDirectory(lab, "purged");
+  }
+  const present = lab.nodes.flatMap((node) => {
+    const home = labStateHome(node, lab);
+    return home !== undefined && assertOwnStateHome(home) ? [home] : [];
+  });
   lab.nodes.forEach((node) => {
     const { hash, runtime } = labDirectories(node, lab);
     if (isOwnedProfileDirectory(runtime, hash)) {
       rmSync(runtime, { force: true, recursive: true });
     }
-    assertNoSymlinks(lab.tmpdir, labStateHome(node, lab));
-    rmSync(labStateHome(node, lab), { force: true, recursive: true });
+  });
+  present.forEach((home) => {
+    rmSync(home, { force: true, recursive: true });
   });
   assertNoSymlinks(root, labRoot(root));
   rmSync(labRoot(root), { force: true, recursive: true });
 };
 
-/** @param {string} root @param {boolean} purge */
+/** How `down` stops a Node, decided before it stops anything; a lock without a live descriptor refuses. @param {NodeTarget} target */
+const nodeStopping = (target) => {
+  const run = nodeRun(target);
+  if (run === "locked") throw lockWithoutDescriptor(target);
+  return run;
+};
+
+/** Stops a Node as `down` decided: `systemctl stop` sends its unit SIGTERM, which shuts the Node down, and waits for every process in it, a hung one too; a detached Node off Linux gets the shutdown request. @param {NodeTarget} target @param {Exclude<NodeRun, "locked">} [how] */
+export const stopLabNode = async (target, how = nodeStopping(target)) => {
+  if (how === "detached") return await stopNode(target);
+  if (how === "stopped") return "already stopped";
+  stopUnit(labUnit(target.node));
+  return "stopped";
+};
+
+/** Checks every lab process before it stops any, so a refusal changes nothing. @param {string} root @param {boolean} purge */
 const runDown = async (root, purge) => {
   requireIsolation(root);
   await underLock(root, async () => {
     const lab = readLab(root);
     if (lab === undefined) return;
-    const outcomes = await Promise.allSettled(
-      lab.nodes.map((node) => stopNode({ lab, node, root })),
-    );
+    const sshd = sshdState(root);
+    const nodes = lab.nodes.map((node) => nodeStopping({ lab, node, root }));
+    const outcomes = await Promise.allSettled([
+      Promise.resolve().then(() => stopSshd(root, sshd)),
+      ...lab.nodes.map((node, index) =>
+        stopLabNode({ lab, node, root }, nodes[index]),
+      ),
+    ]);
     outcomes.forEach((outcome, index) => {
       console.info(
-        `Lab Node ${lab.nodes[index]?.name ?? ""}: ${outcome.status === "fulfilled" ? outcome.value : String(outcome.reason)}`,
+        `${index === 0 ? "Lab sshd" : `Lab Node ${lab.nodes[index - 1]?.name ?? ""}`}: ${outcome.status === "fulfilled" ? outcome.value : String(outcome.reason)}`,
       );
     });
     if (outcomes.some(({ status }) => status === "rejected")) {
-      throw new Error("Some lab Nodes did not stop; nothing was purged.");
+      throw new Error("Some lab processes did not stop; nothing was purged.");
     }
     if (purge) {
       purgeLab(root, lab);
@@ -509,36 +805,77 @@ const runStressScenario = async (root, options) => {
   if (result.failed) process.exitCode = 1;
 };
 
+/** Greets each lab Node over its SSH bridge (`up --ssh`); exits 1 unless every one answers ready as its profile. @param {string} root */
+const runSshCheck = async (root) => {
+  requireIsolation(root);
+  const lab = requireRunningLab(root);
+  if (labSshdPid(root) === undefined)
+    throw new Error("The lab sshd is not running; run pnpm dev:lab up --ssh.");
+  const results = await Promise.all(
+    lab.nodes.map((node) => greetBridge(root, node)),
+  );
+  results.forEach(({ line }) => {
+    console.info(line);
+  });
+  if (results.some(({ ok }) => !ok)) process.exitCode = 1;
+};
+
+/** Runs this checkout's CLI against one running lab Node, with that Node's profile, environment and folder, and exits with the CLI's status. @param {string} root @param {Readonly<{ arguments_: ReadonlyArray<string>; node: string }>} request */
+const runLabCli = (root, request) => {
+  requireIsolation(root);
+  const lab = requireLab(root);
+  const node = lab.nodes.find(({ name }) => name === request.node);
+  if (
+    node === undefined ||
+    nodeState(labDirectories(node, lab).runtime).state !== "running"
+  )
+    throw new Error(
+      `Lab Node ${request.node} is not running; run pnpm dev:lab up.`,
+    );
+  ensureCli(root);
+  const command = labCliCommand({ lab, root }, node, request.arguments_);
+  const result = spawnSync(process.execPath, command.arguments_, {
+    ...command.options,
+    stdio: "inherit",
+  });
+  if (result.error !== undefined) throw result.error;
+  process.exitCode = result.status ?? 1;
+};
+
+/** Checks Node's version and drops the lab's variables, except for the commands that read them first. @param {LabCommand} parsed */
+const prepareProcess = (parsed) => {
+  if (!supportsNodeVersion(process.versions.node))
+    throw new Error("Node 24.22.1 is required.");
+  if (parsed.command !== "connect" && parsed.command !== "scenario")
+    scrubLabEnvironment(process.env);
+};
+
 /** @param {ReadonlyArray<string>} arguments_ @param {string} root */
 export const runLab = async (arguments_, root) => {
   const parsed = parseLabArguments(arguments_);
-  if (!supportsNodeVersion(process.versions.node)) {
-    throw new Error("Node 24.22.1 is required.");
-  }
-  if (parsed.command !== "connect" && parsed.command !== "scenario") {
-    scrubLabEnvironment(process.env);
-  }
+  prepareProcess(parsed);
   switch (parsed.command) {
-    case "up":
-      await runUp(root, parsed.nodes);
+    case "maia":
+      runLabCli(root, parsed);
       break;
-
+    case "up":
+      await runUp(root, parsed.nodes, parsed.ssh);
+      break;
     case "status":
       runStatus(root);
       break;
-
+    case "ssh check":
+      await runSshCheck(root);
+      break;
     case "down":
       await runDown(root, parsed.purge);
       break;
-
     case "connect":
       await runConnect(root, parsed.apply);
       break;
-
     case "scenario":
       runScenario(root);
       break;
-
     case "stress":
       await runStressScenario(root, parsed.options);
       break;

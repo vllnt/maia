@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers";
@@ -311,9 +311,13 @@ export const quietSystem = ({
   processes: rows,
 });
 
-/** A git repository to run in, in a new temporary folder that the caller removes. */
+/** A git repository to run in, in a new private temporary folder that the caller removes with its parent; the lab refuses a checkout right under a folder anyone can write, such as /tmp. */
 export const temporaryRepository = () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "maia-stress-")));
+  const root = join(
+    realpathSync(mkdtempSync(join(tmpdir(), "maia-stress-"))),
+    "repo",
+  );
+  mkdirSync(root);
   initializeFixtureRepository(root);
   runIsolatedGit({
     arguments: ["commit", "--allow-empty", "--quiet", "-m", "Root"],

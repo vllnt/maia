@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -402,7 +402,7 @@ const temporaryRoots = [];
 
 after(() => {
   temporaryRoots.forEach((root) => {
-    rmSync(root, { force: true, recursive: true });
+    rmSync(dirname(root), { force: true, recursive: true });
   });
 });
 
@@ -928,28 +928,32 @@ void test("reports the Sessions it could not stop", async () => {
   assert.equal(result.summary.unresolved.length, 4);
 });
 
-void test("keeps the gateway open until a delayed stop is done", async () => {
-  const stopping = barrier();
-  const release = barrier();
-  const fake = fakeNodes({
-    onStop: async () => {
-      stopping.resolve();
-      await release.promise;
-    },
-  });
-  const running = stressWith(fake, gitRoot(), {
-    options: { concurrency: 1, inject: {}, turns: 1 },
-  });
-  await stopping.promise;
-  const url = fake.urls.get("1");
-  assert.equal(await gatewayStatus(url), 404);
-  assert.equal(await stillPending(running), true);
-  release.resolve();
-  const result = await running;
-  assert.equal(result.failed, false);
-  assert.equal(everyStopped([...fake.sessions.values()]), true);
-  assert.equal(await gatewayStatus(url), "down");
-});
+void test(
+  "keeps the gateway open until a delayed stop is done",
+  { timeout: 10_000 },
+  async () => {
+    const stopping = barrier();
+    const release = barrier();
+    const fake = fakeNodes({
+      onStop: async () => {
+        stopping.resolve();
+        await release.promise;
+      },
+    });
+    const running = stressWith(fake, gitRoot(), {
+      options: { concurrency: 1, inject: {}, turns: 1 },
+    });
+    await stopping.promise;
+    const url = fake.urls.get("1");
+    assert.equal(await gatewayStatus(url), 404);
+    assert.equal(await stillPending(running), true);
+    release.resolve();
+    const result = await running;
+    assert.equal(result.failed, false);
+    assert.equal(everyStopped([...fake.sessions.values()]), true);
+    assert.equal(await gatewayStatus(url), "down");
+  },
+);
 
 /** Makes the results file of every run in the repository a folder, so the first write to it fails. @param {string} root */
 const blockResults = (root) => () => {
@@ -959,33 +963,37 @@ const blockResults = (root) => () => {
   });
 };
 
-void test("joins every worker and stops every Session when the evidence cannot be written", async () => {
-  const stopping = barrier();
-  const release = barrier();
-  const root = gitRoot();
-  let stops = 0;
-  const fake = fakeNodes({
-    onCreate: blockResults(root),
-    onStop: async () => {
-      stops += 1;
-      if (stops < 2) return;
-      stopping.resolve();
-      await release.promise;
-    },
-  });
-  const running = stressWith(fake, root, {
-    options: { concurrency: 1, inject: {}, turns: 1 },
-  });
-  const rejected = assert.rejects(running, Error);
-  await stopping.promise;
-  await delay(30);
-  assert.equal(await stillPending(running), true);
-  assert.equal(await gatewayStatus(fake.urls.get("1")), 404);
-  release.resolve();
-  await rejected;
-  assert.equal(everyStopped([...fake.sessions.values()]), true);
-  assert.equal(await gatewayStatus(fake.urls.get("1")), "down");
-});
+void test(
+  "joins every worker and stops every Session when the evidence cannot be written",
+  { timeout: 10_000 },
+  async () => {
+    const stopping = barrier();
+    const release = barrier();
+    const root = gitRoot();
+    let stops = 0;
+    const fake = fakeNodes({
+      onCreate: blockResults(root),
+      onStop: async () => {
+        stops += 1;
+        if (stops < 2) return;
+        stopping.resolve();
+        await release.promise;
+      },
+    });
+    const running = stressWith(fake, root, {
+      options: { concurrency: 1, inject: {}, turns: 1 },
+    });
+    const rejected = assert.rejects(running, Error);
+    await stopping.promise;
+    await delay(30);
+    assert.equal(await stillPending(running), true);
+    assert.equal(await gatewayStatus(fake.urls.get("1")), 404);
+    release.resolve();
+    await rejected;
+    assert.equal(everyStopped([...fake.sessions.values()]), true);
+    assert.equal(await gatewayStatus(fake.urls.get("1")), "down");
+  },
+);
 
 void test("fails a process that outlives the run, even after its parent exited, and the sockets it holds", async () => {
   const fake = fakeNodes();

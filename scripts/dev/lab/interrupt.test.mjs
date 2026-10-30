@@ -25,7 +25,7 @@ const roots = [];
 
 after(() => {
   roots.forEach((root) => {
-    rmSync(root, { force: true, recursive: true });
+    rmSync(dirname(root), { force: true, recursive: true });
   });
 });
 

@@ -326,7 +326,7 @@ const lockedAt = (directory) => join(directory, "instance.lock");
 
 /** @param {string} root @param {string} temporary */
 const twoNodeLab = (root, temporary) =>
-  planLab({ count: 2, root, suffix: () => "abcdef", tmpdir: temporary });
+  planLab({ count: 2, root, tmpdir: temporary });
 
 /**
  * An `alpha` worktree with a two-Node lab record and a runtime directory per

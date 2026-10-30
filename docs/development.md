@@ -212,6 +212,7 @@ derives its block from its path. `pnpm dev:worktree list` and
 | first + 1         | client E2E server                                                    | `MAIA_CLIENT_E2E_PORT`      |
 | first + 2         | site E2E server                                                      | `MAIA_SITE_E2E_PORT`        |
 | first + 3         | offline gateway of `pnpm dev:lab scenario stress`                    | none                        |
+| first + 4         | loopback sshd of `pnpm dev:lab up --ssh`                             | none                        |
 | first + 10 – last | ports the worktree's dev Node leases to Sessions (`MAIA_PORT_RANGE`) | none; the block always wins |
 
 The Node's HTTP API listens on an ephemeral port it publishes in its runtime
@@ -282,8 +283,10 @@ Codex and Claude Code through a gateway Connection to a local model proxy
 worktree.
 
 ```sh
-pnpm dev:lab up [--nodes <1..4>]       # build (cached), start detached Nodes, wait until ready
-pnpm dev:lab status                    # per Node: state, pid, profile, ports, loopback check, log, environment
+pnpm dev:lab up [--nodes <1..4>] [--ssh]  # build (cached), start detached Nodes, wait until ready; --ssh (Linux) adds a loopback sshd
+pnpm dev:lab status                    # per Node: state, pid, profile, ports, loopback check, log, environment; its unit on Linux
+pnpm dev:lab ssh check                 # per Node: greet its bridge over the lab sshd
+pnpm dev:lab maia <n> [--] <args>      # this checkout's CLI against running lab Node <n>
 pnpm dev:lab connect [--yes]           # preview; --yes adds the gateway Connection and approves the integrations
 pnpm dev:lab scenario smoke --live     # per Node: one read-only Session and one turn per executor
 pnpm dev:lab scenario stress [--concurrency <1..4>] [--turns <1..40>] [--inject http5xx=<n>,malformed=<n>,timeout=<n>] [--baseline <snapshot.json>]
@@ -298,55 +301,192 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   once it has read them. The lab runs the key command with no shell and pipes
   its output to the CLI's standard input, so the key reaches the Node's
   custody file and nothing else. The key command gets the environment list
-  below without `HOME`. While `connect --yes` runs, the gateway URL shows in
+  below without `HOME`. A key command that reads under your home, or one you
+  cannot make 0700, goes behind a wrapper of your own at mode 0700, outside
+  the repository, that sets `HOME` and `exec`s it
+  (`#!/bin/sh` and `HOME=/home/you exec /path/to/key-command`). The lab names
+  the mode of a refused key command and says when one exits without a key.
+  While `connect --yes` runs, the gateway URL shows in
   the login command's arguments, because the CLI takes it nowhere else. The
   Connection commands (`connection list`, text and `--json`) and the `login`
   listing print a gateway Connection's base URL, because it is operator
   configuration, not a secret. Mask it in anything you keep; the lab's own
   evidence never holds it.
-- **Isolation:** each Node has its own profile (`dev-lab-<n>-<random>`), `HOME`
+- **Isolation:** each Node has its own profile, `dev-lab-<n>-<digest>` with the
+  first 12 hex digits of the lab root's SHA-256, so two checkouts never share
+  a profile or the runtime folder it names. A lab record that names other
+  profiles, one copied from another checkout for instance, makes every lab
+  command refuse. Each Node also has its own `HOME`
   and `MAIA_HOME` under `.cache/dev/lab/<n>`, and a disjoint share of the
   worktree's Session ports. Those shares split the whole range that
   `pnpm dev:node` uses in the same worktree, so run one or the other. A Node's
-  state follows its own `XDG_STATE_HOME`, `ml-<6 hex>` under the lab's
-  `TMPDIR`, on Linux and `$HOME` on macOS, until
+  state follows its own `XDG_STATE_HOME` on Linux and `$HOME` on macOS, until
   [one home](./release.md#one-home-maia) (RL3), so your `~/.maia`, `~/.codex`
-  and `~/.claude` stay untouched. On Linux a coding Claude Code Session keeps
-  its sandbox sockets under the Node's state folder, and a path in the checkout
-  is too long for them; a reboot that clears `TMPDIR` clears that state. A
+  and `~/.claude` stay untouched. On Linux that state home is `ml-<6 hex>` in
+  `/run/user/<uid>`, the `XDG_RUNTIME_DIR` systemd-logind makes for you, and
+  in no other folder. A coding Claude Code Session keeps its sandbox sockets
+  under the Node's state folder, and a path in the checkout is too long for
+  them; the deepest fits the 107-byte limit for a uid of up to 8 digits.
+  Before it builds, `up` checks that the recorded `XDG_RUNTIME_DIR` is exactly
+  `/run/user/<uid>`, with no trailing slash; that `/run` and `/run/user` are
+  root's folders, not links, that nobody else can write; and that
+  `/run/user/<uid>` is a folder of yours, not a link, with no group or other
+  permissions. So nobody
+  but root and you can change the way to a state home, as another user could
+  under a shared `TMPDIR`. Every other lab command refuses a record that names
+  another folder (see State of the lab). `up` also refuses a state home that
+  is not a folder of yours with no group or other permissions. The lab makes
+  the state home before its Node starts, so the
+  Node's read denial of its own runtime folder (`maia/` beside it) leaves the
+  state home readable to its workers. A reboot, or logging out without
+  `loginctl enable-linger`, clears that folder and the Nodes' state with it.
+  `--purge` repeats the folder checks while `/run/user/<uid>` exists, removes
+  only the state homes it found as folders of yours, and refuses a link or
+  another user's folder. A
   Node and the CLI get only `PATH`, `LANG`, `LC_ALL`, `TMPDIR`, `USER`,
   `LOGNAME` and `TERM` from your environment, plus their own `HOME`,
-  `MAIA_HOME`, `XDG_STATE_HOME` and `MAIA_PORT_RANGE`. Every Node listens on
-  loopback; `status` checks it and exits 1 on a listener elsewhere. `up`
-  refuses a `TMPDIR` so long that a Node's socket path would pass the 100-byte
-  limit or, on Linux, a Claude Code sandbox socket the 107-byte one.
+  `MAIA_HOME` and `MAIA_PORT_RANGE` and, on Linux, the `XDG_RUNTIME_DIR` `up`
+  saw and the `XDG_STATE_HOME` in it. It keeps a Node's runtime folder out of a shared
+  `/tmp`, where a Claude Code Session's read denial refuses to start
+  (`read_denial_shared_ancestor`). Their `PATH` starts with two folders of the lab:
+  `.cache/dev/lab/bin`, whose `maia` (written at each `up`, mode 0700) runs
+  this checkout's built CLI with the Node.js that ran `up`, so a Node's worker MCP runs this checkout's CLI
+  and never an installed `maia`; then `.cache/dev/lab/ssh/bin`, the lab's
+  `ssh` (see SSH fleet). Every Node listens on loopback; `status` checks it and
+  exits 1 on a listener elsewhere. On macOS, `up` refuses a `TMPDIR` so long
+  that a Node's control socket would pass the 100-byte limit: start from a
+  shorter one. On Linux, both sockets sit in `/run/user/<uid>`, so `TMPDIR`
+  plays no part: the deepest Claude Code sandbox socket fits the 107-byte
+  limit for a uid of up to 8 digits, and `up` refuses a longer uid.
+- **Private folders:** each folder under `.cache/dev/lab`, where the lab
+  keeps the scripts first on its `PATH` and its keys, must be yours with no
+  write access for your group or others. Each folder above it, up to the
+  folder that holds the checkout, must pass the Node's own rule for what it
+  launches: yours or root's, and written by nobody else but your private
+  group (a group named after you, with no other member, that no other user
+  has as primary group). A sticky `/tmp` or a shared group fails. The lab
+  checks this whenever it creates a lab folder or writes a script, and
+  refuses otherwise; folders above the checkout's parent are not checked.
 - **Links:** the lab refuses a symbolic link on the way to any folder it
   creates or hands to a Node (the checkout's `.cache` and `.artifacts`
   included) and anywhere under a Node's `HOME`, `MAIA_HOME` or
   `XDG_STATE_HOME`, when it creates
   the folder and before every launch. The scan does not follow links, skips a
-  Node that already runs, and allows one shape, seen on macOS with Codex
-  0.163.0: `apply_patch` or `applypatch` in `tmp/arg0-macos/codex-arg0<random>/`
-  of a Session's Codex home (`<state>/harness/codex/<session>/home`), linked to
-  the `codex` executable the Node resolves from its `PATH` (the first
-  `codex` entry, which must be an executable file). The manifest, the results
+  Node that already runs, and allows the helper links Codex 0.163.0 makes in a
+  Session's Codex home (`<state>/harness/codex/<session>/home`):
+  `apply_patch` or `applypatch` in `tmp/arg0-macos/codex-arg0<random>/` on
+  macOS, and those or `codex-linux-sandbox` in
+  `tmp/arg0-linux/codex-arg0<random>/` on Linux. Each must link to the `codex`
+  executable the Node resolves from its `PATH` (the first `codex` entry, which
+  must be an executable file) or, when that is the npm launcher
+  `@openai/codex/bin/codex.js`, to the native binary of that package
+  (`vendor/<target>/bin/codex`, there or in its
+  `node_modules/@openai/codex-<platform>-<arch>`), as npm lays it out; a
+  platform package linked in from elsewhere is refused. The manifest, the results
   and the Node log refuse a link at the file itself. A process of your own user
   that swaps a link is out of scope for the whole window from preflight onward,
   between the scan and the launch as much as after it, and helper links are
   trusted as Codex's own.
 - **State of the lab:** `.cache/dev/lab/lab.json` records each profile and the
-  `TMPDIR` `up` started the Nodes under. Every lab command, `dev:worktree
+  `TMPDIR` and, on Linux, the `XDG_RUNTIME_DIR` `up` started the Nodes under. Every lab command, `dev:worktree
 remove` and `dev:clean` find a Node's files through that record, so they
-  find the Node whatever `TMPDIR` the caller has. One lock,
+  find the Node whatever `TMPDIR` the caller has. On Linux, `up` refuses a
+  lab recorded without `XDG_RUNTIME_DIR`, whose Nodes would keep their
+  runtime folders and state under `TMPDIR`: run `down --purge`, then `up`.
+  Every lab command refuses a record whose `XDG_RUNTIME_DIR` is not exactly
+  `/run/user/<uid>`: stop that lab's Nodes by hand, then delete
+  `.cache/dev/lab`.
+  One lock,
   `.cache/dev/lab.lock`, orders `up`, `down`, `dev:worktree remove` and the
   removals of `dev:clean`. A lock is never taken over: a live holder stops the
   next command with a message, and the lock of a command that crashed is
   reported as stale with the one command that removes it (`rm -r` on the lock
   directory, once no lab command runs).
-- **By hand:** `status` prints the `HOME`, `MAIA_HOME`, `MAIA_PROFILE`,
-  `TMPDIR` and `XDG_STATE_HOME` of each Node. Run the built CLI
-  (`node apps/cli/dist/development/cli.js --profile <profile> ...`) with that
-  environment, from the Node's folder under `.cache/dev/lab`.
+- **Linux units:** the Maia process host creates each worker's cgroup beside
+  the Node's own and fails closed with `cgroup_delegation_unavailable` when
+  that parent is not delegated to you, as under a login session's scope
+  ([external executors](./maia-swarm/external-executors.md)). So on Linux
+  `up` runs each Node as a transient systemd user service,
+  `maia-<profile>.service`, with `Delegate=yes` and `DelegateSubgroup=node`
+  (the Node in `<unit>/node`, its workers beside it in the unit), started
+  through `systemd-run --user` and `env -i` with the allow-listed environment
+  alone, its output appended to the Node's log. `status` shows each unit and
+  its state. `up` and `down` first check every lab unit and refuse, having
+  built, started or stopped nothing, unless each is `active` and systemd
+  records it running from that Node's lab folder (so it is this lab's, not
+  another clone's), or `inactive` or `failed`. They refuse too when
+  `systemctl --user` cannot answer or a unit is between states, and when a
+  Node's live descriptor has no active unit of this lab behind it (a Node
+  someone started by hand under a lab profile, for one): they name its pid
+  and send it nothing. `down` then stops each unit with `systemctl --user stop`
+  (`KillMode=mixed`): SIGTERM goes to the Node alone, which stops its own
+  workers, and systemd kills the remaining processes once the Node exits, or after 60 s
+  (`TimeoutStopSec`). Without a user manager (`systemctl --user` does
+  not answer) `up` and `down` refuse before they change anything, with that
+  hint: log in through a session that starts one, or run `loginctl enable-linger`. A unit is transient: systemd
+  drops it once its Node stops, so `systemctl --user start` cannot bring it
+  back. `pnpm dev:lab up` starts every recorded Node that is not running again,
+  with its profile and data, and leaves the ones running in their units alone.
+  A unit that is active while its Node has no live descriptor (a start that
+  timed out) makes `up` refuse before it builds, and again before it starts
+  any Node if the descriptor went away during the build; run `down`, then
+  `up`.
+  macOS keeps detached child processes.
+- **SSH fleet:** `up --ssh` also starts a throwaway sshd of your own user on
+  `127.0.0.1` (port `first + 4`), so one CLI can reach each lab Node over real
+  SSH as it reaches a server ([D-141](./decisions.md#d-141)). It runs on
+  Linux only, since sshd runs in a systemd user unit: on macOS, or where no
+  user manager answers, `up --ssh` refuses before it starts anything, and
+  lab Nodes without `--ssh` run as before. It uses the system OpenSSH (`/usr/bin/ssh`, `/usr/sbin/sshd`, `/usr/bin/ssh-keygen`).
+  Fresh host and client keys at each start, `authorized_keys` (the client
+  key, `restrict`, from 127.0.0.1), `known_hosts`, both configurations and its
+  log live in `.cache/dev/lab/ssh` (folders 0700, files 0600); nothing reads
+  or writes `~/.ssh`, `/etc/ssh` or your ssh configuration. The lab creates
+  `sshd.log` before sshd starts and refuses a link there, since sshd would
+  write through it. sshd runs without
+  PAM, passwords, forwarding or a terminal, with StrictModes on (it refuses the key under a folder others can write and names it in `sshd.log`), and gives a session the `HOME` `.cache/dev/lab/ssh/home`.
+  `ssh check` opens each Node's bridge over SSH and checks that it greets
+  `ready` as that Node's profile. Its `ssh`, in `.cache/dev/lab/ssh/bin`, runs
+  the system one with `-F` and the lab's configuration, which maps `lab-<n>`
+  to the sshd and checks the host key strictly against the lab's
+  `known_hosts`, whatever `HOME` the caller has. `up` writes it before it
+  launches a Node, with or without `--ssh`, and it refuses rather than run
+  the system ssh with your `~/.ssh` until `up --ssh` has written the lab's
+  configuration; a link at the configuration or the wrapper is refused too.
+  Scripts and configurations are published whole, by rename. Every lab
+  process finds it first on `PATH`, so the ssh a lab Node spawns itself (to
+  greet a Node it registers) and the one `pnpm dev:lab maia` spawns for `--node` take the same
+  configuration, keys and `known_hosts`. Put it first on `PATH` yourself only
+  for a CLI or Node outside the lab (`pnpm maia`, `pnpm dev:node`). `ssh lab-<n>
+<checkout>/.cache/dev/lab/<n>/bridge` runs `maia-node bridge` for Node `<n>`
+  in that Node's own environment (`env -i`). sshd runs in the transient user
+  unit `maia-dev-lab-sshd-<digest>.service`, named after a digest of the lab
+  root, since two clones can share a port slot. `up --ssh` and `down` check
+  that unit as they check a Node's, its folder `.cache/dev/lab/ssh`, before
+  they build, start or stop anything. `down` ends it with every session it
+  accepted, an idle bridge included, and checks the unit ended before
+  `--purge` removes anything. The lab signals nothing it cannot tie to that
+  unit: an sshd outside it, which a lab from an earlier branch may have
+  started, makes `up --ssh` and `down` refuse and name its pid. Close your
+  lab ssh clients, stop that pid, then run `down --purge`. When `ps` cannot
+  list a saved sshd pid that is still alive, both refuse too. `status` reports the
+  sshd with its loopback check and its unit, `down` stops it with
+  the Nodes, `--purge` deletes its keys, and `dev:worktree remove` and
+  `dev:clean` refuse while it runs. The
+  worktree path must hold only letters, digits, `.`, `_`, `-` and `/`;
+  `up --ssh` checks it and OpenSSH before it builds anything. `up`
+  registers no Node: to address Node 2 from Node 1, preview the registration
+  and confirm it,
+  `pnpm dev:lab maia 1 -- --json node register lab-2 --launcher <checkout>/.cache/dev/lab/2/bridge --name lab-2 --dry-run | pnpm dev:lab maia 1 -- node register lab-2 --launcher <checkout>/.cache/dev/lab/2/bridge --name lab-2 --confirm-stdin`,
+  then `pnpm dev:lab maia 1 -- --node lab-2 status`.
+- **By hand:** `pnpm dev:lab maia <n> [--] <args>` runs this checkout's
+  built CLI (`apps/cli/dist/development/cli.js`, rebuilt when its sources
+  changed) against running lab Node `<n>`: with `--profile`, that Node's
+  environment and its folder under `.cache/dev/lab`. It passes your arguments
+  and standard input as they are and exits with the CLI's status. `pnpm maia`
+  always reaches the worktree's own Node. `status` prints the `HOME`,
+  `MAIA_HOME`, `MAIA_PROFILE`, `TMPDIR`, recorded `XDG_RUNTIME_DIR` and
+  `XDG_STATE_HOME` of each Node.
 - **Smoke** is capped at one turn per executor on each Node, in a fixture
   repository, and never writes. It makes no call of its own to the gateway:
   every call is a Session the Node starts. It records IDs, durations and token
@@ -403,7 +543,8 @@ remove` and `dev:clean` find a Node's files through that record, so they
   that leaves the process table or is replaced, or a leftover. It exercises
   the Node, its Sessions and the real Codex process against a fake; it does not
   exercise a real model, real token counts or the Claude Code executor.
-- **Teardown:** `down` asks each running Node to shut down through the SDK
+- **Teardown:** on Linux `down` stops each Node's unit (see Linux units). On
+  macOS it asks each running Node to shut down through the SDK
   that `up` built, which first checks the Node's process identity, then waits
   for the process to exit. It never builds, so a build error cannot keep a Node
   running; with no built SDK it stops with a message. A Node whose lock has no

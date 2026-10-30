@@ -156,18 +156,20 @@ const readResults = (directory) =>
     .split("\n")
     .map((line) => /** @type {unknown} */ (JSON.parse(line)));
 
-/** @param {import("node:test").TestContext} t */
+/** A checkout folder in a new private folder, since the lab refuses a checkout under a folder anyone can write, such as /tmp. @param {import("node:test").TestContext} t */
 const sandboxRoot = (t) => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "maia-smoke-test-")));
+  const sandbox = realpathSync(mkdtempSync(join(tmpdir(), "maia-smoke-test-")));
   t.after(() => {
-    rmSync(root, { force: true, recursive: true });
+    rmSync(sandbox, { force: true, recursive: true });
   });
+  const root = join(sandbox, "checkout");
+  mkdirSync(root);
   return root;
 };
 
 /** @param {string} root @param {number} count */
 const labNodes = (root, count) =>
-  planLab({ count, root, suffix: () => "abcdef", tmpdir: "/tmp" }).nodes;
+  planLab({ count, root, tmpdir: "/tmp" }).nodes;
 
 /**
  * Runs the smoke scenario against a scripted CLI in a sandbox.
@@ -252,7 +254,7 @@ void test("the Project is the generated fixture: one fixed registration, no look
       "--name",
       "lab-fixture",
       "--command-id",
-      "lab-fixture-dev-lab-1-abcdef",
+      `lab-fixture-${labNodes(root, 1)[0]?.profile ?? ""}`,
     ],
   ]);
   assert.ok(!calls.some((call) => call[0] === "project" && call[1] === "list"));

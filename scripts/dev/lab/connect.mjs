@@ -4,6 +4,7 @@ import { lstatSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import process from "node:process";
 import { text } from "node:stream/consumers";
+import { setImmediate } from "node:timers/promises";
 import { URL } from "node:url";
 
 import { cliArtifactPath } from "../cli-launcher.mjs";
@@ -12,6 +13,7 @@ import { bindCli } from "./cli.mjs";
 import { parseJson, pick } from "./json.mjs";
 import {
   inheritedEnvironment,
+  inheritedNames,
   labEnvironment,
   labNodePaths,
 } from "./record.mjs";
@@ -52,10 +54,17 @@ const keyCommandMetadata = (path) => {
   }
 };
 
+/** The mode of a file of your own, refused for its mode, with the fix; empty for any other file. @param {import("node:fs").Stats} metadata */
+const modeFix = (metadata) =>
+  metadata.isFile() && metadata.uid === process.getuid?.()
+    ? ` It has mode ${(metadata.mode & 0o777).toString(8).padStart(4, "0")}: run chmod 700 on it, or on a wrapper of your own that execs it.`
+    : "";
+
 /**
  * The key command must be an executable regular file this user owns, mode 0700
  * or stricter, no symbolic link. A file system error reads as the same refusal,
- * so no message names the path.
+ * so no message names the path; a file refused for its mode alone gets the mode
+ * and the fix.
  * @param {string} path
  */
 export const assertKeyCommand = (path) => {
@@ -68,7 +77,7 @@ export const assertKeyCommand = (path) => {
     (metadata.mode & 0o100) === 0
   ) {
     throw new Error(
-      "MAIA_LAB_GATEWAY_KEY_COMMAND must be an absolute path to an executable regular file you own, with mode 0700 or stricter and no symbolic link.",
+      `MAIA_LAB_GATEWAY_KEY_COMMAND must be an absolute path to an executable regular file you own, with mode 0700 or stricter and no symbolic link.${metadata === undefined ? "" : modeFix(metadata)}`,
     );
   }
 };
@@ -167,6 +176,59 @@ const unstartable = () => {
 };
 
 /**
+ * Why storing the key failed, from both exits; undefined when both succeeded.
+ * SIGTERM is the key command's 30 s timeout. A login that failed while the key
+ * command still ran failed on its own, whatever the key command's end: losing
+ * its reader ends one with SIGPIPE, or, where the process ignores SIGPIPE,
+ * with an exit code. Otherwise a key command's exit code of its own is its
+ * failure, where the HOME hint applies.
+ * @param {Readonly<{ keySignal?: NodeJS.Signals | null; keyStatus?: number | null; login: string; loginFirst?: boolean; loginStatus?: number | null }>} exits
+ * @returns {string | undefined}
+ */
+export const keyFailure = ({
+  keySignal,
+  keyStatus,
+  login,
+  loginFirst,
+  loginStatus,
+}) => {
+  if (keyStatus === 0 && loginStatus === 0) return;
+  if (keySignal === "SIGTERM") {
+    return `the key command did not finish within ${String(commandTimeoutMilliseconds / 1000)} s (login ${login}).`;
+  }
+  if (keyStatus === 0 || (loginFirst === true && loginStatus !== 0)) {
+    return `login ${login}.`;
+  }
+  if (typeof keyStatus !== "number") {
+    return `the key command ended with ${String(keySignal)} (login ${login}).`;
+  }
+  const stored =
+    loginStatus === 0
+      ? "the login stored what it printed, so check that key"
+      : `the login read no key and nothing was stored (login ${login})`;
+  return `key command exit ${String(keyStatus)}, so ${stored}. The key command runs without HOME, with no shell and only ${inheritedNames.join(", ")} from your environment; a command that reads under your home needs a 0700 wrapper of your own that sets HOME and execs it.`;
+};
+
+/**
+ * Whether the login still ran, its output open, when the turn of the event
+ * loop that brought the key command's exit was over. A login closes its input
+ * and output together, before its own exit arrives, and a key command that
+ * loses its reader ends at once after it; so an exit or end of output in that
+ * turn counts as the login's first, while a login whose key ended still has
+ * to read the end of its input and fail.
+ * @param {Promise<unknown>} keyExit @param {import("node:child_process").ChildProcess} login
+ */
+const keyEndedFirst = async (keyExit, login) => {
+  await keyExit;
+  await setImmediate();
+  return (
+    login.exitCode === null &&
+    login.signalCode === null &&
+    login.stdout?.readableEnded !== true
+  );
+};
+
+/**
  * Runs `maia login gateway` with the key command's stdout as the CLI's stdin,
  * so the key never passes through this process. It rechecks the key command,
  * because a build can run after the first check.
@@ -181,18 +243,24 @@ export const storeKey = async (options) => {
   });
   const login = spawnLogin({ ...options, input: key.stdout });
   key.stdout.destroy();
-  const [[keyStatus], [loginStatus], output, errors] = await Promise.all([
-    once(key, "exit").catch(unstartable),
-    once(login, "exit").catch(unstartable),
-    text(login.stdout),
-    text(login.stderr),
-  ]);
+  const keyExit = once(key, "exit").catch(unstartable);
+  const [[keyStatus, keySignal], [loginStatus], output, errors, keyFirst] =
+    await Promise.all([
+      keyExit,
+      once(login, "exit").catch(unstartable),
+      text(login.stdout),
+      text(login.stderr),
+      keyEndedFirst(keyExit, login),
+    ]);
   const value = parseJson(loginStatus === 0 ? output : errors);
-  if (keyStatus !== 0 || loginStatus !== 0) {
-    throw new Error(
-      `login gateway failed (key command exit ${String(keyStatus)}, login ${failure({ status: loginStatus ?? 1, value })}).`,
-    );
-  }
+  const reason = keyFailure({
+    keySignal,
+    keyStatus,
+    login: failure({ status: loginStatus ?? 1, value }),
+    loginFirst: !keyFirst,
+    loginStatus,
+  });
+  if (reason !== undefined) throw new Error(`login gateway failed: ${reason}`);
   return String(pick(value, "result", "result", "keyCustody") ?? "unavailable");
 };
 

@@ -556,7 +556,7 @@ void test("says so when the config section of a deleted branch cannot go", (cont
 
 /** @param {string} root @param {string} temporary */
 const twoNodeLab = (root, temporary) =>
-  planLab({ count: 2, root, suffix: () => "abcdef", tmpdir: temporary });
+  planLab({ count: 2, root, tmpdir: temporary });
 
 /**
  * A worktree whose work landed in main, with a two-Node lab record; the

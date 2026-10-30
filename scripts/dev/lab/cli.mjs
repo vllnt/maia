@@ -1,4 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
+import { join } from "node:path";
 import process from "node:process";
 
 import {
@@ -8,7 +9,8 @@ import {
 } from "../cli-launcher.mjs";
 
 import { parseJson } from "./json.mjs";
-import { labEnvironment, labNodePaths } from "./record.mjs";
+import { labBins, labEnvironment, labNodePaths } from "./record.mjs";
+import { shellQuote, writeScript } from "./ssh.mjs";
 
 /** This checkout's CLI against one lab Node, in the Node's environment and folder. */
 
@@ -22,6 +24,20 @@ import { labEnvironment, labNodePaths } from "./record.mjs";
 /** @param {string} root */
 export const ensureCli = (root) => {
   if (cliNeedsRebuild(root)) rebuildCli(root);
+};
+
+/**
+ * Writes the lab's `maia`, first on every lab process's PATH: it runs this
+ * checkout's built CLI with the Node.js that runs the lab, so a Node's worker
+ * MCP runs it and never an installed CLI. Returns its path.
+ * @param {string} root
+ */
+export const writeLabMaia = (root) => {
+  const [bin = ""] = labBins(root);
+  const path = join(bin, "maia");
+  const command = [process.execPath, cliArtifactPath(root)].map(shellQuote);
+  writeScript(root, path, `#!/bin/sh\nexec ${command.join(" ")} "$@"\n`);
+  return path;
 };
 
 /**
@@ -48,22 +64,25 @@ const answer = (status, stdout, stderr) => ({
   value: parseJson(stdout.trim() === "" ? stderr : stdout),
 });
 
-/** The process to run for one command, in the Node's environment and folder. @param {Readonly<{ lab: Lab; root: string }>} target @param {LabNode} node @param {ReadonlyArray<string>} arguments_ */
-const invocation = ({ lab, root }, node, arguments_) => ({
-  arguments_: [
-    cliArtifactPath(root),
-    "--profile",
-    node.profile,
-    "--json",
-    ...arguments_,
-  ],
+/** This checkout's CLI for one lab Node: its profile, environment and folder. @param {Readonly<{ lab: Lab; root: string }>} target @param {LabNode} node @param {ReadonlyArray<string>} arguments_ */
+export const labCliCommand = ({ lab, root }, node, arguments_) => ({
+  arguments_: [cliArtifactPath(root), "--profile", node.profile, ...arguments_],
   options: {
     cwd: labNodePaths(root, node.name).directory,
-    encoding: /** @type {const} */ ("utf8"),
     env: labEnvironment(node, lab),
-    timeout: 120_000,
   },
 });
+
+/** The process to run for one `--json` command. @param {Readonly<{ lab: Lab; root: string }>} target @param {LabNode} node @param {ReadonlyArray<string>} arguments_ */
+const invocation = (target, node, arguments_) => {
+  const command = labCliCommand(target, node, ["--json", ...arguments_]);
+  const options = {
+    ...command.options,
+    encoding: /** @type {const} */ ("utf8"),
+    timeout: 120_000,
+  };
+  return { arguments_: command.arguments_, options };
+};
 
 /**
  * Runs a `--json` command on a Node and returns its exit status and the JSON
