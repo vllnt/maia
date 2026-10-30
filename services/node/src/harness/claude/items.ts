@@ -99,15 +99,20 @@ const toolResultText = (content: unknown): string => {
     .join("\n");
 };
 
-const completedToolItem = (
-  item: SessionItem,
-  output: string,
-  structured: unknown,
-): SessionItem => {
-  const withOutput = output.length === 0 ? {} : { output };
-  if (item.kind === "command" || item.kind === "tool_call")
-    return { ...item, ...withOutput };
-  if (item.kind !== "file_change") return item;
+/**
+ * Claude's Bash puts a failed command's status on the first line of its
+ * result, as `Exit code N`. A plain number from 0 to 255 counts.
+ */
+const EXIT_CODE_LINE = /^Exit code (0|[1-9]\d{0,2})(?:\r?\n|$)/u;
+const MAX_EXIT_CODE = 255;
+
+export const failedExitCode = (output: string) => {
+  const code = Number(EXIT_CODE_LINE.exec(output)?.[1] ?? Number.NaN);
+  return code <= MAX_EXIT_CODE ? { exitCode: code } : {};
+};
+
+/** An editor's result: the real path and diff, when its structured output reads. */
+const completedFileChange = (item: SessionItem, structured: unknown) => {
   const file = decodeFileOutput(structured);
   if (file === undefined) return item;
   const diff = unifiedDiff(file);
@@ -120,7 +125,29 @@ const completedToolItem = (
       },
     ],
     kind: "file_change",
-  };
+  } satisfies SessionItem;
+};
+
+const completedToolItem = (
+  item: SessionItem,
+  result: {
+    readonly failed: boolean;
+    readonly output: string;
+    readonly structured: unknown;
+  },
+): SessionItem => {
+  const { failed, output, structured } = result;
+  const withOutput = output.length === 0 ? {} : { output };
+  if (item.kind === "command")
+    return {
+      ...item,
+      ...withOutput,
+      ...(failed ? failedExitCode(output) : {}),
+    };
+  if (item.kind === "tool_call") return { ...item, ...withOutput };
+  return item.kind === "file_change"
+    ? completedFileChange(item, structured)
+    : item;
 };
 
 /** A token count Claude reported, or zero; the adapter never throws. */
@@ -498,11 +525,12 @@ export class ClaudeItemStream {
       const status = this.#toolStatus(block.tool_use_id, block.is_error);
       this.sink.itemCompleted({
         extension: extension("tool_use", { tool: tool.name }),
-        item: completedToolItem(
-          tool.item,
-          toolResultText(block.content),
-          results.length === 1 ? message.tool_use_result : undefined,
-        ),
+        item: completedToolItem(tool.item, {
+          failed: status === "failed",
+          output: toolResultText(block.content),
+          structured:
+            results.length === 1 ? message.tool_use_result : undefined,
+        }),
         key: block.tool_use_id,
         status,
       });

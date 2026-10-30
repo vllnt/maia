@@ -1,6 +1,6 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionStreamRecord, SessionTurnStatus } from "@maiaos/protocol";
-import { Effect, Semaphore } from "effect";
+import { Deferred, Effect, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -14,7 +14,7 @@ import {
 } from "../../testing/database.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
 
-import { ClaudeItemStream, claudeTurnUsage } from "./items.js";
+import { ClaudeItemStream, claudeTurnUsage, failedExitCode } from "./items.js";
 import {
   type ClaudeRecording,
   loadClaudeRecording as loadFixture,
@@ -257,7 +257,15 @@ describe("Claude Agent SDK item adapter (synthetic fixtures)", () => {
           kind: "file_change",
         },
       ],
-      ["failed", { command: "exit 3", kind: "command", output: "Exit code 3" }],
+      [
+        "failed",
+        {
+          command: "exit 3",
+          exitCode: 3,
+          kind: "command",
+          output: "Exit code 3",
+        },
+      ],
       ["completed", { kind: "message", role: "assistant", text: "Done." }],
       [
         "completed",
@@ -670,5 +678,73 @@ describe("Claude turn usage", () => {
       reasoningOutputTokens: 0,
       totalTokens: 17,
     });
+  });
+});
+
+/** Settles a turn through the real turn state and item stream. */
+const settledTurn = async (recording: ClaudeRecording) => {
+  let settled: SessionTurnStatus = "failed";
+  const { viewed } = await streamTurn((items) =>
+    Effect.gen(function* () {
+      const turns = new ClaudeTurns(new ClaudeItemStream(items));
+      const deferred = turns.start({
+        requestId: "claude.turn.1",
+        text: "go",
+        turnId: "turn_fixture",
+      });
+      recording.messages.forEach((message) => {
+        turns.observe(message);
+      });
+      if (deferred === undefined) return yield* Effect.die("No turn started.");
+      const exit = yield* Effect.exit(Deferred.await(deferred));
+      settled = exit._tag === "Success" ? "completed" : "failed";
+      return settled;
+    }),
+  );
+  return {
+    commands: completedItems(viewed).filter(
+      (record) => record.item.kind === "command",
+    ),
+    settled,
+  };
+};
+
+describe("failed Bash calls inside a turn Claude finished", () => {
+  it("leave the turn completed and record each failed command with the exit code Claude stated", async () => {
+    const { commands, settled } = await settledTurn(
+      await loadFixture("bash-failed"),
+    );
+    expect(settled).toBe("completed");
+    expect(commands.map((record) => record.status)).toEqual([
+      "failed",
+      "failed",
+      "completed",
+    ]);
+    expect(commands.map((record) => record.item)).toMatchObject([
+      { exitCode: 2 },
+      {},
+      {},
+    ]);
+    expect(commands[1]?.item).not.toHaveProperty("exitCode");
+    expect(commands[2]?.item).not.toHaveProperty("exitCode");
+  });
+});
+
+describe("the exit code of a failed command", () => {
+  it.each([
+    ["Exit code 0", 0],
+    ["Exit code 1\nboom", 1],
+    ["Exit code 255", 255],
+    ["Exit code 2\r\nboom", 2],
+    ["Exit code 256", undefined],
+    ["Exit code 1000", undefined],
+    ["Exit code 007", undefined],
+    ["Exit code -1", undefined],
+    ["Exit code 2abc", undefined],
+    ["boom\nExit code 2", undefined],
+  ])("reads %j as %s", (output, expected) => {
+    expect(failedExitCode(output)).toEqual(
+      expected === undefined ? {} : { exitCode: expected },
+    );
   });
 });
