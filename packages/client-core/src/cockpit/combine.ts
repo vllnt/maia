@@ -22,7 +22,7 @@ export type NodeCockpitState = {
 /** A registered remote Node as the cockpit needs it. */
 export type RemoteNodeSummary = Pick<
   RemoteNodeRecord,
-  "host" | "name" | "state"
+  "host" | "launcherPath" | "name" | "profile" | "state"
 >;
 
 /**
@@ -38,7 +38,13 @@ export const readRemoteNodes = (
     Effect.map((result) =>
       result.nodes
         .filter((node) => node.state !== "removed")
-        .map(({ host, name, state }) => ({ host, name, state })),
+        .map(({ host, launcherPath, name, profile, state }) => ({
+          host,
+          launcherPath,
+          name,
+          profile,
+          state,
+        })),
     ),
   );
 

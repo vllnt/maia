@@ -226,8 +226,20 @@ void test("registered remote Nodes come from node.remote.list, removed ones left
       const nodes = yield* readRemoteNodes(client);
       assert.deepEqual(methods, ["node.remote.list"]);
       assert.deepEqual(nodes, [
-        { host: "deploy@vps.example", name: "vps", state: "ready" },
-        { host: "deploy@lab.example", name: "lab", state: "install_failed" },
+        {
+          host: "deploy@vps.example",
+          launcherPath: "/home/deploy/.maia/profiles/default/bridge",
+          name: "vps",
+          profile: "default",
+          state: "ready",
+        },
+        {
+          host: "deploy@lab.example",
+          launcherPath: "/home/deploy/.maia/profiles/default/bridge",
+          name: "lab",
+          profile: "default",
+          state: "install_failed",
+        },
       ]);
     }),
   ));

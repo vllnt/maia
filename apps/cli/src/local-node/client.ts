@@ -12,9 +12,11 @@ import type {
   SessionNodeApiEffectOptions,
 } from "@maiaos/sdk/node/effect";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Crypto from "effect/Crypto";
 import * as Data from "effect/Data";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -423,10 +425,51 @@ export const isBriefSaturation = (error: unknown): boolean => {
  * attempts over about 1.5 s, jittered so parallel callers spread out. Each
  * attempt is a new request; its parameters, command ID included, stay the same.
  */
-export const SATURATION_RETRY = Schedule.exponential("100 millis").pipe(
+const SATURATION_RETRY = Schedule.exponential("100 millis").pipe(
   Schedule.jittered,
 );
 const SATURATION_RETRIES = 4;
+/** The time a retry leaves its caller to answer after the next backoff. */
+const DEADLINE_MARGIN_NANOS = 500_000_000n;
+
+/**
+ * Ends the retry once monotonic now, the next backoff and the margin would
+ * reach `deadlineAt`; it then fails with its last refusal.
+ */
+const endingBefore = (deadlineAt: bigint): typeof SATURATION_RETRY =>
+  Schedule.fromStep(
+    Effect.map(
+      Schedule.toStep(SATURATION_RETRY),
+      (step) => (now: number, input: unknown) =>
+        Effect.flatMap(step(now, input), ([output, backoff]) =>
+          Effect.flatMap(Clock.monotonicTimeNanos, (current) =>
+            current + Duration.toNanosUnsafe(backoff) + DEADLINE_MARGIN_NANOS >=
+            deadlineAt
+              ? Cause.done(output)
+              : Effect.succeed([output, backoff] as [
+                  Duration.Duration,
+                  Duration.Duration,
+                ]),
+          ),
+        ),
+    ),
+  );
+
+/**
+ * Retries `attempt` while admission refuses it. `deadlineAt` is the instant,
+ * on `Clock.monotonicTimeNanos`, after which the caller stops waiting: with
+ * it, the retry stops while the caller can still receive the refusal.
+ */
+export const retryBriefSaturation = <TValue, TError, TServices>(
+  attempt: Effect.Effect<TValue, TError, TServices>,
+  deadlineAt?: bigint,
+): Effect.Effect<TValue, TError, TServices> =>
+  Effect.retry(attempt, {
+    schedule:
+      deadlineAt === undefined ? SATURATION_RETRY : endingBefore(deadlineAt),
+    times: SATURATION_RETRIES,
+    while: isBriefSaturation,
+  });
 
 /** Runs an SDK operation on the connected client under a fresh request ID. */
 const nodeClientOperation =
@@ -437,15 +480,12 @@ const nodeClientOperation =
     completeOperation(
       Effect.gen(function* () {
         const connection = yield* connect;
-        return yield* newCliIdentifier("request").pipe(
-          Effect.flatMap((messageId) =>
-            operation(connection.client, { messageId }),
+        return yield* retryBriefSaturation(
+          newCliIdentifier("request").pipe(
+            Effect.flatMap((messageId) =>
+              operation(connection.client, { messageId }),
+            ),
           ),
-          Effect.retry({
-            schedule: SATURATION_RETRY,
-            times: SATURATION_RETRIES,
-            while: isBriefSaturation,
-          }),
         );
       }),
       recovery,

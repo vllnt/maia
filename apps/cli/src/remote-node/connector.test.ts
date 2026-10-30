@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
@@ -23,7 +27,15 @@ import {
 import { makeMcpClient, type McpCliDependencies } from "../mcp/index.js";
 import { makeAttachClient } from "../session/index.js";
 import { makeTestCli } from "../testing/cli.js";
+import {
+  type AttachScript,
+  type BridgeRequestFrame,
+  type FakeHost,
+  fakeSsh,
+  missingSsh,
+} from "../testing/fake-ssh.js";
 import { NODE_STATUS } from "../testing/node-status.js";
+import { registeredNode } from "../testing/remote-node.js";
 import {
   absentNodeConnector,
   scriptedConnection,
@@ -32,14 +44,7 @@ import {
   scriptedTransport,
 } from "../testing/scripted-node.js";
 
-import { makeRemoteNodeConnector } from "./connector.js";
-import {
-  type AttachScript,
-  type BridgeRequestFrame,
-  type FakeHost,
-  fakeSsh,
-  registeredNode,
-} from "./testing/fake-ssh.js";
+import { makeRemoteNodeConnector, openRemoteBridge } from "./connector.js";
 
 const VERSION = "0.1.0-nightly.20261023.1";
 
@@ -78,7 +83,7 @@ const registry = (nodes: readonly RemoteNodeRecord[]) => {
 const connect = async (input: {
   readonly name: string;
   readonly nodes: readonly RemoteNodeRecord[];
-  readonly ssh: ReturnType<typeof fakeSsh>;
+  readonly ssh: Pick<ReturnType<typeof fakeSsh>, "layer">;
 }) => {
   const { local, opened } = registry(input.nodes);
   const failure = await Effect.runPromise(
@@ -173,9 +178,24 @@ void test("a host whose key ssh refuses fails closed with a fixed reason, never 
     ssh,
   });
   assert.match(failure, /The host key is not trusted\./u);
+  assert.doesNotMatch(failure, /could not be started/u);
   assert.equal(
     /SECRET123|\/home\/maia|token=|Host key verification/u.test(failure),
     false,
+  );
+});
+
+void test("an ssh that cannot start fails closed with a fixed reason, never the command line", async () => {
+  const { failure } = await connect({
+    name: "a",
+    nodes: [registeredNode("a")],
+    ssh: missingSsh(),
+  });
+  assert.match(failure, /ssh could not be started\./u);
+  assert.equal(
+    /NotFound|ChildProcess|BatchMode|ubuntu@a|\/home\/u/u.test(failure),
+    false,
+    failure,
   );
 });
 
@@ -806,3 +826,52 @@ void test("a reopen after a bridge closes, or after a malformed frame, ends the 
       }),
     ).pipe(Effect.provide(NodeCrypto.layer)),
   ));
+
+// A hang guard, never the assertion: the fake ssh exits at once.
+const HANG_GUARD_MS = 30_000;
+
+/**
+ * An `ssh` whose ProxyJump hop would prompt: it records whether it leads its
+ * own process group and whether it can open a controlling terminal, then
+ * fails as ssh does when it cannot ask.
+ */
+const promptingSsh = (report: string) =>
+  [
+    "#!/bin/sh",
+    "leader=no",
+    '[ "$(ps -o pgid= -p $$ | tr -d " ")" = "$$" ] && leader=yes',
+    "terminal=no",
+    "(: </dev/tty) 2>/dev/null && terminal=yes",
+    `printf 'leader=%s terminal=%s\\n' "$leader" "$terminal" > '${report}'`,
+    'echo "Permission denied (publickey,password)." >&2',
+    "exit 255",
+    "",
+  ].join("\n");
+
+void test(
+  "the bridge's ssh runs detached: its own process group and no terminal, so a prompting hop fails as ssh",
+  { timeout: HANG_GUARD_MS },
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "maia-ssh-"));
+    const report = join(directory, "report");
+    const ssh = join(directory, "ssh");
+    await writeFile(ssh, promptingSsh(report));
+    await chmod(ssh, 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${directory}:${path ?? ""}`;
+    try {
+      const failure = await Effect.runPromise(
+        Effect.scoped(
+          Effect.flatMap(Effect.scope, (scope) =>
+            Effect.flip(openRemoteBridge(registeredNode("a"), scope)),
+          ),
+        ),
+      );
+      assert.equal(await readFile(report, "utf8"), "leader=yes terminal=no\n");
+      assert.equal(failure.remoteError?.code, "node_unavailable");
+    } finally {
+      process.env.PATH = path;
+      await rm(directory, { force: true, recursive: true });
+    }
+  },
+);

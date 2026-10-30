@@ -26,6 +26,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import { isPlatformError } from "effect/PlatformError";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import * as Scope from "effect/Scope";
@@ -115,14 +116,16 @@ const readStderr = (
     Effect.forkScoped,
   );
 
-/** Why the bridge failed: its own message, then a fixed sentence for the failure ssh printed. */
+/** What a platform failure to start ssh says: its own message names the whole command line. */
+const SSH_NOT_STARTED = "ssh could not be started.";
+
+/** Why the bridge failed: Maia's own message, then a fixed sentence for the failure ssh printed. */
 const reasonOf = (
   error: { readonly message: string },
   failure: SshFailure | undefined,
 ): string => {
-  const failed = error.message.endsWith(".")
-    ? error.message
-    : `${error.message}.`;
+  const own = isPlatformError(error) ? SSH_NOT_STARTED : error.message;
+  const failed = own.endsWith(".") ? own : `${own}.`;
   return failure === undefined ? failed : `${failed} ${failure.message}`;
 };
 

@@ -7,7 +7,10 @@ import {
   createLocalNodeEffectClient,
   type DiscoveredNodeApiEffectConnection,
 } from "@maiaos/sdk/node/effect";
+import * as Clock from "effect/Clock";
+import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import { TestClock } from "effect/testing";
 
 import {
   type CliDependencies,
@@ -84,6 +87,52 @@ export const scriptedTransport = (
     return respond(envelope, answer(envelope.payload));
   },
 });
+
+/**
+ * A protocol transport whose answer to each payload is an Effect run in
+ * `context`, so the test's clock paces it; an aborted request interrupts it.
+ */
+export const effectTransport = (
+  context: Context.Context<never>,
+  answer: (payload: unknown) => Effect.Effect<ScriptedAnswer>,
+): MaiaTransport => ({
+  request: (envelope, options) =>
+    Effect.runPromiseWith(context)(
+      answer(envelope.payload),
+      options?.signal === undefined ? {} : { signal: options.signal },
+    ).then((payload) => respond(envelope, payload)),
+});
+
+/** Lets answers resolved across a Promise, and the fibers they resume, run. */
+export const settle = Effect.forEach(
+  Array.from({ length: 20 }),
+  () =>
+    Effect.promise(
+      () =>
+        new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        }),
+    ).pipe(Effect.andThen(Effect.yieldNow)),
+  { discard: true },
+);
+
+/**
+ * Advances the test clock to `millis` in steps of at most 10 ms, settling
+ * after each. An answer that crosses a Promise resumes its fiber inside
+ * `settle`, which `TestClock.adjust` never waits for, so a step stays well
+ * under the shortest delay a test schedules: the jittered saturation retry,
+ * 80 ms at the least. The TestClock of effect 4.0.0 lists no pending sleeps,
+ * so it cannot step from one event to the next.
+ */
+export const stepTo = (millis: number): Effect.Effect<void> =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    now >= millis
+      ? Effect.void
+      : TestClock.adjust(Math.min(10, millis - now)).pipe(
+          Effect.andThen(settle),
+          Effect.andThen(() => stepTo(millis)),
+        ),
+  );
 
 /** A transport whose every request succeeds with `result`. */
 export const answeringTransport = (

@@ -5,7 +5,9 @@ import type { Connection } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+import { fakeSsh } from "../testing/fake-ssh.js";
 import { FORGED, leaksForged } from "../testing/fixtures/index.js";
+import { registeredNode } from "../testing/remote-node.js";
 import {
   type ScriptedAnswer,
   scriptedConnection,
@@ -16,7 +18,6 @@ import {
 
 import { nameFromHost, nodeRuntimeOf } from "./commands.js";
 import { remoteSignInScript } from "./connector.js";
-import { fakeSsh, registeredNode } from "./testing/fake-ssh.js";
 import { listText } from "./text.js";
 
 const at = "2026-10-02T12:00:00.000Z";

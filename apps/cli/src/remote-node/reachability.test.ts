@@ -5,10 +5,11 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { TestClock } from "effect/testing";
 
+import { fakeSsh } from "../testing/fake-ssh.js";
 import { NODE_STATUS } from "../testing/node-status.js";
+import { registeredNode } from "../testing/remote-node.js";
 
 import { withReachability } from "./reachability.js";
-import { fakeSsh, registeredNode } from "./testing/fake-ssh.js";
 
 const VERSION = "0.1.0-nightly.20261023.1";
 

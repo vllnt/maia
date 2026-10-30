@@ -8,35 +8,42 @@ import { Clock, Context, Data, Duration, Effect } from "effect";
 
 import { nextCompactId } from "../id-generator/index.js";
 
-/** The SDK operations the cockpit, creation, Session detail and onboarding use. */
+/**
+ * The SDK operations the cockpit, creation, Session detail and onboarding
+ * use, by name, so a client that adapts another can build each one.
+ */
+export const COCKPIT_CLIENT_METHODS = [
+  "archiveSession",
+  "confirmSessionAdopt",
+  "createSession",
+  "detectConnections",
+  "diffSession",
+  "getReceipt",
+  "interruptTurn",
+  "listConnections",
+  "listContainerIndex",
+  "listDiscoveredSessions",
+  "listRemoteNodes",
+  "listSessionEvents",
+  "listSessions",
+  "listWorkspaces",
+  "observeSessions",
+  "previewSessionAdopt",
+  "registerProject",
+  "respondToApproval",
+  "resumeSession",
+  "sendTurn",
+  "showApproval",
+  "showSession",
+  "showTurn",
+  "startSession",
+  "stopSession",
+  "waitTurns",
+] as const satisfies readonly (keyof LocalNodeClient)[];
+
 export type CockpitClient = Pick<
   LocalNodeClient,
-  | "archiveSession"
-  | "confirmSessionAdopt"
-  | "createSession"
-  | "detectConnections"
-  | "diffSession"
-  | "getReceipt"
-  | "interruptTurn"
-  | "listConnections"
-  | "listContainerIndex"
-  | "listDiscoveredSessions"
-  | "listRemoteNodes"
-  | "listSessionEvents"
-  | "listSessions"
-  | "listWorkspaces"
-  | "observeSessions"
-  | "previewSessionAdopt"
-  | "registerProject"
-  | "respondToApproval"
-  | "resumeSession"
-  | "sendTurn"
-  | "showApproval"
-  | "showSession"
-  | "showTurn"
-  | "startSession"
-  | "stopSession"
-  | "waitTurns"
+  (typeof COCKPIT_CLIENT_METHODS)[number]
 >;
 
 /**

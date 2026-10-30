@@ -7,6 +7,7 @@ import {
   turnSendParametersSchema,
 } from "@maiaos/sdk";
 import type { NodeApiEffectDiscoveryOptions } from "@maiaos/sdk/node/effect";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { TestClock } from "effect/testing";
@@ -29,6 +30,7 @@ import {
   invalidNodeInput,
   makeCliNodeOperations,
   newCliIdentifier,
+  retryBriefSaturation,
 } from "./client.js";
 
 // Local-node transport contract: exercises the discovery layer with an injected connector.
@@ -483,5 +485,57 @@ void test("retries a saturated Node with the same request body, then reports it"
       assert.equal(refused.ok, false);
       assert.equal(refused.ok ? "" : refused.error.code, "saturated");
       assert.equal(always.length, 5);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+/** Refuses every attempt as saturated; `deadlineAfter` is how long the caller waits. */
+const refuseUntil = (deadlineAfter?: bigint) =>
+  Effect.gen(function* () {
+    const start = yield* Clock.monotonicTimeNanos;
+    const deadlineAt =
+      deadlineAfter === undefined ? undefined : start + deadlineAfter;
+    const started: bigint[] = [];
+    const fiber = yield* Effect.forkChild(
+      Effect.flip(
+        retryBriefSaturation(
+          Effect.flatMap(Clock.monotonicTimeNanos, (at) => {
+            started.push(at);
+            return Effect.fail(
+              new MaiaClientError(
+                "saturated",
+                `attempt ${String(started.length)}`,
+              ),
+            );
+          }),
+          deadlineAt,
+        ),
+      ),
+    );
+    yield* TestClock.adjust("30 seconds");
+    const last = yield* Fiber.join(fiber);
+    return { deadlineAt, last, started };
+  });
+
+void test("retryBriefSaturation stops before its deadline and reports the last refusal", () =>
+  runWithCliServices(
+    Effect.gen(function* () {
+      const unbounded = yield* refuseUntil();
+      assert.equal(unbounded.started.length, 5);
+      assert.equal(unbounded.last.message, "attempt 5");
+
+      // Backoffs of about 0.1, 0.2, 0.4 and 0.8 s, each jittered by 20%: the
+      // fourth retry cannot fit before 1.5 s less the 0.5 s margin.
+      const bounded = yield* refuseUntil(1_500_000_000n);
+      assert.equal(bounded.started.length, 4);
+      assert.equal(bounded.last.message, "attempt 4");
+      assert.ok(
+        bounded.started.every(
+          (at) => at < (bounded.deadlineAt ?? 0n) - 500_000_000n,
+        ),
+      );
+
+      const expired = yield* refuseUntil(0n);
+      assert.equal(expired.started.length, 1);
+      assert.equal(expired.last.message, "attempt 1");
     }).pipe(Effect.provide(TestClock.layer())),
   ));

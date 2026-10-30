@@ -102,6 +102,10 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for the Session attach streams over the SSH bridge (TM3): the
 // stream pump, the SDK stream client and the stream frames add 1,986 packed
 // bytes over 490,966; this review approves 2,000 more.
+// Reviewed for the D1a1 Node data (D-161): the held connection, the cockpit
+// adapter, the per-Node cockpits, the reopened profile check and the fixed
+// ssh wording add 3,860 packed bytes over the 493,496 reference at fc55f350;
+// this review approves 3,900 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -128,7 +132,8 @@ const APPROVED_PACKED_BYTES =
   1700 +
   5900 +
   900 +
-  2000;
+  2000 +
+  3900;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -185,8 +190,9 @@ const ROUTINE_ENTRY_DELTA = 16;
 const EXIT_ENTRY_DELTA = 2;
 // D-161: the dashboard scope (dashboard, draw, frame, index, modes, pi-tui,
 // status-bar, terminal, tree and tree-model), each a module and its
-// declaration.
-const DASHBOARD_ENTRY_DELTA = 20;
+// declaration; its Node data adds cockpit-client, cockpits and
+// node-connection.
+const DASHBOARD_ENTRY_DELTA = 26;
 // D-175 (TM11): the address-space scope (address-space and its index), each a
 // module and its declaration.
 const ADDRESS_SPACE_ENTRY_DELTA = 4;

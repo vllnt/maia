@@ -17,5 +17,6 @@ export {
   newCliIdentifier,
   outcomeCanBeAmbiguous,
   type ParameterSchema,
+  retryBriefSaturation,
   runLazyNodeDependency,
 } from "./client.js";

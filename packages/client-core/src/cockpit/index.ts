@@ -15,6 +15,7 @@ export type {
   ReadAdmissionService,
 } from "./client.js";
 export {
+  COCKPIT_CLIENT_METHODS,
   COCKPIT_OPERATIONS,
   CockpitError,
   CONFIRMATION_DEADLINE_MILLISECONDS,

@@ -1,19 +1,20 @@
 import { Buffer } from "node:buffer";
 
-import { MAIA_PROTOCOL_VERSION, type RemoteNodeRecord } from "@maiaos/sdk";
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { decodeClientFrame } from "@maiaos/sdk/node/effect";
 import type * as Cause from "effect/Cause";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
+import { systemError } from "effect/PlatformError";
 import type * as ChildProcess from "effect/process/ChildProcess";
 import * as Spawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
-import { NODE_STATUS } from "../../testing/node-status.js";
+import { NODE_STATUS } from "./node-status.js";
 
 /** What a host does when `ssh` reaches it: greet as a Node, report no Node, refuse, or stay silent. */
 export type FakeHost =
@@ -406,24 +407,23 @@ export const fakeSsh = (
   };
 };
 
-/** A registered remote Node as `node.remote.list` reports it; `ready` unless an override says otherwise. */
-export const registeredNode = (
-  name: string,
-  overrides: Partial<RemoteNodeRecord> = {},
-): RemoteNodeRecord => ({
-  createdAt: "2026-10-02T12:00:00.000Z",
-  executors: [],
-  host: `ubuntu@${name}`,
-  launcherPath: "/home/u/.maia/profiles/default/bridge",
-  maiaVersion: "0.1.0-nightly.20261023.1",
-  name,
-  profile: "default",
-  releaseId: "0.1.0-nightly.20261023.1-abcdefabcdef",
-  revision: "1",
-  root: "/home/u/.maia",
-  schemaVersion: "maia.remote-node/v1",
-  state: "ready",
-  unitName: "maia-node-default.service",
-  updatedAt: "2026-10-02T12:00:00.000Z",
-  ...overrides,
+/**
+ * An `ssh` that cannot start, as on a computer with no ssh executable: the
+ * platform error names the whole command line, host included.
+ */
+export const missingSsh = () => ({
+  layer: Layer.succeed(
+    Spawner.ChildProcessSpawner,
+    Spawner.make(() =>
+      Effect.fail(
+        systemError({
+          _tag: "NotFound",
+          description:
+            "ssh -o BatchMode=yes -l maia ubuntu@a exec /home/u/bridge",
+          method: "spawn",
+          module: "ChildProcess",
+        }),
+      ),
+    ),
+  ),
 });
