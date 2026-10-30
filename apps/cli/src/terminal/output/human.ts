@@ -8,7 +8,6 @@ import type {
   LiveTerminalSignalResult,
   LiveTerminalWriteResult,
   TerminalCreateResult,
-  TerminalListResult,
 } from "@maiaos/sdk";
 
 import {
@@ -31,21 +30,6 @@ import type {
   CliTerminalShowResult,
   CliTerminalShowTerminal,
 } from "./compact-list.js";
-
-type UnavailableTerminal = Extract<
-  TerminalListResult["items"][number],
-  { readonly state: "unavailable" }
->;
-
-type UnavailableTerminalCreateResult = Extract<
-  TerminalCreateResult,
-  { readonly accepted: false }
->;
-
-type InteractiveTerminalCreateResult = Exclude<
-  TerminalCreateResult,
-  UnavailableTerminalCreateResult
->;
 
 export type CliTerminalResult =
   | CliTerminalEventsResult<CliOutputAudience>
@@ -74,18 +58,7 @@ export type CliTerminalResult =
     }
   | {
       readonly command: "terminal.create";
-      readonly result:
-        | InteractiveTerminalCreateResult
-        | {
-            readonly accepted: false;
-            readonly delivery: UnavailableTerminalCreateResult["delivery"];
-            readonly receipt: UnavailableTerminalCreateResult["receipt"];
-            readonly state: UnavailableTerminal["state"];
-            readonly terminalId: string;
-            readonly unavailability: UnavailableTerminal["unavailability"];
-            readonly workspaceId: string;
-            readonly workspaceRevision: string;
-          };
+      readonly result: TerminalCreateResult;
     }
   | {
       readonly command: "terminal.input.write";
@@ -167,9 +140,6 @@ export const formatTerminalRead = (result: CliTerminalReadResult): string =>
 export const formatTerminalResult = (result: CliTerminalResult): string => {
   switch (result.command) {
     case "terminal.create":
-      return "accepted" in result.result && !result.result.accepted
-        ? `${result.result.terminalId}\t${result.result.state}\t${result.result.unavailability.code}\n`
-        : jsonLine(result.result);
     case "terminal.close":
     case "terminal.controller.acquire":
     case "terminal.controller.release":

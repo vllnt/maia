@@ -13,10 +13,10 @@ export const TERMINAL_TREE: TreeFragment = {
   ],
   leaves: [
     [
-      "terminal create --workspace <workspace-id> [--interactive --columns <2..500> --rows <2..300>] [--command-id <id>]",
+      "terminal create --workspace <workspace-id> [--interactive --columns <2..500> --rows <2..300>] [--command-id <id>] [-- <program> [arguments...]]",
       1,
       "terminal.create",
-      "Create a terminal in a Workspace.",
+      "Create a terminal: a login shell, or a listed program after '--'.",
       { route: "--workspace", run: [terminal, "runTerminalCreate"] },
     ],
     [

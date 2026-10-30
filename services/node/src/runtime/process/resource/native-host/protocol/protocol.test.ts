@@ -190,7 +190,9 @@ const terminalIdentity = (nativeOperationSequence: number) => ({
   terminalId: "terminal_protocol",
 });
 
-const terminalLaunch = (): ProcessHostLaunchPayload =>
+const terminalLaunch = (
+  targetTriple: ProcessHostLaunchPayload["targetTriple"] = "darwin-arm64",
+): ProcessHostLaunchPayload =>
   launch({
     arguments_: ["-l"],
     executable: "/bin/zsh",
@@ -205,12 +207,15 @@ const terminalLaunch = (): ProcessHostLaunchPayload =>
       maximumPendingInputBytes: 64 * 1024,
       maximumPendingOutputBytes: 256 * 1024,
     },
+    targetTriple,
   });
 
-const startTerminalSequence = (): ProcessHostProtocolSequence => {
+const startTerminalSequence = (
+  targetTriple: ProcessHostLaunchPayload["targetTriple"] = "darwin-arm64",
+): ProcessHostProtocolSequence => {
   const sequence = new ProcessHostProtocolSequence(nonce);
   const launchFrame = encodedFrame({
-    body: terminalLaunch(),
+    body: terminalLaunch(targetTriple),
     type: processHostMessageType.launch,
   });
   sequence.accept(launchFrame);
@@ -223,7 +228,7 @@ const startTerminalSequence = (): ProcessHostProtocolSequence => {
           decodeProcessHostFrame(launchFrame).payload,
         ),
         selectedTier: "local_user_interactive_terminal",
-        targetTriple: "darwin-arm64",
+        targetTriple,
       },
       type: processHostMessageType.prepared,
     }),
@@ -699,6 +704,65 @@ describe("maia.process-host/v2 fixed binary protocol", () => {
           }),
         ),
       "frame_limit",
+    );
+  });
+
+  it.each(["linux-x64", "linux-arm64"] as const)(
+    "closes a person's Terminal on %s with known-descendant cleanup",
+    (targetTriple) => {
+      const sequence = startTerminalSequence(targetTriple);
+      sequence.accept(
+        encodedFrame({
+          body: terminalIdentity(2),
+          type: processHostMessageType.terminalClose,
+        }),
+      );
+      sequence.accept(
+        encodedFrame({
+          body: {
+            ...terminalIdentity(2),
+            cleanup: "cooperative_known_descendants_absent",
+            operation: "close",
+          },
+          type: processHostMessageType.terminalAcknowledged,
+        }),
+      );
+      sequence.accept(
+        encodedFrame({
+          body: { code: 0, signal: "none" },
+          type: processHostMessageType.exit,
+        }),
+      );
+      expectProtocolReason(
+        () =>
+          sequence.accept(
+            encodedFrame({
+              body: "linux_cgroup_empty",
+              type: processHostMessageType.cleanup,
+            }),
+          ),
+        "capability_invalid",
+      );
+      sequence.accept(
+        encodedFrame({
+          body: "cooperative_known_descendants_absent",
+          type: processHostMessageType.cleanup,
+        }),
+      );
+      expect(sequence.state).toBe("cleaned");
+    },
+  );
+
+  it("keeps Linux trees other than a person's Terminal hard-contained", () => {
+    expectProtocolReason(
+      encodeLaunchFrame(
+        launch({ selectedTier: "vouched_runtime", targetTriple: "linux-x64" }),
+      ),
+      "message_invalid",
+    );
+    expectProtocolReason(
+      encodeLaunchFrame(terminalLaunch("win32-x64")),
+      "message_invalid",
     );
   });
 

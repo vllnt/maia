@@ -15,7 +15,7 @@ export type LiveTerminalExecutionCapability = {
   };
   readonly measurementSources: {
     readonly host: "process_host";
-    readonly knownMembers: "darwin_descendant_snapshot";
+    readonly knownMembers: "darwin_descendant_snapshot" | "linux_cgroup";
   };
   readonly releaseQualified: false;
   readonly revocationPolicyRevision: "adr-009-local-user-interactive-terminal/v1";
@@ -410,10 +410,17 @@ type Acknowledged<TFields> = TFields & {
   readonly receipt: LiveTerminalMutationReceipt;
 };
 
+/** A listed program that runs instead of the shell, with argv items. */
+export type LiveTerminalProgram = {
+  readonly argv: readonly string[];
+  readonly name: string;
+};
+
 export type LiveTerminalCreateParameters = LiveTerminalViewport & {
   readonly commandId: string;
   readonly expectedRevision: "0";
   readonly mode: "interactive";
+  readonly program?: LiveTerminalProgram;
   readonly workspaceId: string;
 };
 

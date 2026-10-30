@@ -11,6 +11,10 @@ import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
+/**
+ * A person's Terminal tier on this host. The process host tracks its known
+ * members by descendant snapshots on macOS and by the tree's cgroup on Linux.
+ */
 export const LIVE_TERMINAL_EXECUTION_CAPABILITY: LiveTerminalExecutionCapability =
   liveTerminalExecutionCapabilitySchema.parse({
     assumption:
@@ -25,7 +29,10 @@ export const LIVE_TERMINAL_EXECUTION_CAPABILITY: LiveTerminalExecutionCapability
     },
     measurementSources: {
       host: "process_host",
-      knownMembers: "darwin_descendant_snapshot",
+      knownMembers:
+        process.platform === "linux"
+          ? "linux_cgroup"
+          : "darwin_descendant_snapshot",
     },
     releaseQualified: false,
     revocationPolicyRevision: "adr-009-local-user-interactive-terminal/v1",

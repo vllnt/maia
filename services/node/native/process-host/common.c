@@ -312,7 +312,10 @@ maia_drain_result maia_drain_output(maia_outbound_queue *queue,
   if (descriptor < 0) {
     return MAIA_DRAIN_COMPLETE;
   }
-  /* FIONREAD on a terminal master counts the input its slave has not read. */
+  /*
+   * On macOS, FIONREAD on a terminal master counts the input its slave has
+   * not read.
+   */
   if (ioctl(descriptor, terminal ? TIOCOUTQ : FIONREAD, &available) != 0 ||
       available < 0) {
     return MAIA_DRAIN_INCOMPLETE;

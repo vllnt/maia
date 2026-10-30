@@ -644,8 +644,10 @@ implies another, and none is stronger than its evidence. Every remote host is
 2. **Containment tier** ([D-019](./decisions.md#d-019), source candidate):
    `linux-x64` has a hard tier (cgroup v2, Landlock, seccomp; Linux 6.12+ and a
    delegated cgroup v2 parent). `darwin-arm64` has cooperative tiers only, which
-   assume non-malicious software and are not OS containment. The tier bounds a
-   process tree, not what the user's account can read.
+   assume non-malicious software and are not OS containment. On both, a
+   person's Terminal runs in the interactive tier, with the person's
+   authority. The tier bounds a process tree, not what the user's account can
+   read.
 3. **Managed read-only qualification** (`managed-read-only`, no process tools):
    **no host is qualified.** D-019 does not qualify it: the tier says nothing
    about environment-root enforcement, secret-read denial or evidence spooling.

@@ -61,6 +61,24 @@ describe("process-host XState lifecycle", () => {
     expect(failed.can({ type: "cleanup" })).toBe(true);
   });
 
+  it("takes only the cleanup after a Terminal's incomplete output, leaving its close unacknowledged", () => {
+    const beforeFailure = [
+      { type: "launch" },
+      { type: "prepared" },
+      { type: "start" },
+      { type: "started" },
+      { type: "terminalControl" },
+      { type: "terminalClose" },
+      { type: "fail" },
+    ] as const;
+    const failed = runLifecycle(beforeFailure);
+    expect(describeProcessHostLifecycle(failed.value)).toBe("failed");
+    // The order the helper used to send: the close acknowledgement after the failure.
+    expect(failed.can({ type: "terminalAck" })).toBe(false);
+    const cleaned = runLifecycle([...beforeFailure, { type: "cleanup" }]);
+    expect(describeProcessHostLifecycle(cleaned.value)).toBe("cleaned");
+  });
+
   it("does not admit product start before the stopped target receipt", () => {
     const [initial] = initialTransition(processHostLifecycleMachine);
     expect(initial.can({ type: "start" })).toBe(false);

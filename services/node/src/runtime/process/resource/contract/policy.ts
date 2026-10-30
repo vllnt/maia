@@ -11,6 +11,11 @@ import type {
   ProcessResourceLaunchRequest,
   ProcessResourceOwner,
 } from "./contract.js";
+import {
+  admittedTerminalShell,
+  TERMINAL_PATH,
+  validTerminalShellArguments,
+} from "./terminal-launch.js";
 
 export const processResourcePolicy = {
   admissionWarningAvailableTrees: 8,
@@ -196,6 +201,7 @@ const validRepositoryAuthority = (
 
 const validInteractiveEnvironment = (
   environment: Readonly<NodeJS.ProcessEnv>,
+  shell: string,
 ): boolean => {
   const keys = Object.keys(environment);
   const user = environment.USER;
@@ -205,8 +211,8 @@ const validInteractiveEnvironment = (
     typeof user === "string" &&
     /^[A-Za-z0-9._-]{1,128}$/u.test(user) &&
     environment.LOGNAME === user &&
-    environment.SHELL === "/bin/zsh" &&
-    environment.PATH === "/usr/bin:/bin:/usr/sbin:/sbin" &&
+    environment.SHELL === shell &&
+    environment.PATH === TERMINAL_PATH &&
     environment.TERM === "xterm-256color" &&
     environment.COLORTERM === "truecolor" &&
     keys
@@ -225,14 +231,13 @@ const validInteractiveTerminalPolicy = (
   }
   if (terminal === undefined) return false;
   return (
-    request.executable === "/bin/zsh" &&
-    request.arguments_.length === 1 &&
-    request.arguments_[0] === "-l" &&
+    admittedTerminalShell(request.executable) &&
+    validTerminalShellArguments(request.arguments_) &&
     request.standardInput === "pipe" &&
     validInteractiveTerminalDimensions(terminal) &&
     terminal.terminalId === request.owner.terminalId &&
     validRepositoryAuthority(request) &&
-    validInteractiveEnvironment(request.environment)
+    validInteractiveEnvironment(request.environment, request.executable)
   );
 };
 

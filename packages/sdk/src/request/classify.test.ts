@@ -35,6 +35,17 @@ void test("names a Node refusal by its code and keeps its retry advice", () => {
     },
   );
   assert.deepEqual(
+    classifyClientError(remote("terminal_program_not_admitted"), {
+      mutation: true,
+    }),
+    {
+      _tag: "MaiaError",
+      code: "terminal_program_not_admitted",
+      kind: "denied",
+      retryable: false,
+    },
+  );
+  assert.deepEqual(
     classifyClientError(remote("command_not_implemented"), { mutation: true }),
     {
       _tag: "MaiaError",

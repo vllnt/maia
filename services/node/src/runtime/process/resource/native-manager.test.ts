@@ -632,7 +632,7 @@ describe("native ProcessResourceManager integration", () => {
     ]);
   });
 
-  it("runs every owner under hard containment on a Linux host", async () => {
+  it("runs every owner but a person's Terminal under hard containment on a Linux host", async () => {
     const selectedTiers = await Effect.runPromise(
       Effect.gen(function* () {
         const harness = yield* makeFakeHarness();

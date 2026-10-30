@@ -23,6 +23,7 @@ import {
   failProcessHostProtocol,
   processHostBytesEqual,
 } from "./frame.js";
+import { isLinuxProcessHostTarget } from "./launch.js";
 import {
   describeProcessHostLifecycle,
   type ProcessHostLifecycleEvent,
@@ -323,7 +324,7 @@ const validTerminalAcknowledgementContext = (
   return (
     terminalAcknowledgementMatches(acknowledgement, request) &&
     (acknowledgement.operation !== "close" ||
-      (target === "darwin-arm64" &&
+      ((target === "darwin-arm64" || isLinuxProcessHostTarget(target)) &&
         tier === "local_user_interactive_terminal" &&
         acknowledgement.cleanup === "cooperative_known_descendants_absent"))
   );
@@ -378,10 +379,10 @@ const validCleanupProof = (
       : tier === "vouched_runtime" && proof === "cooperative_group_complete";
   }
   if (target === "win32-x64") return proof === "windows_job_empty";
-  return (
-    (target === "linux-arm64" || target === "linux-x64") &&
-    proof === "linux_cgroup_empty"
-  );
+  if (!isLinuxProcessHostTarget(target)) return false;
+  return tier === "local_user_interactive_terminal"
+    ? proof === "cooperative_known_descendants_absent"
+    : proof === "linux_cgroup_empty";
 };
 
 const lifecycleEvents = new Map<

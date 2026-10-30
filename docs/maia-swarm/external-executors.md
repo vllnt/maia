@@ -813,7 +813,8 @@ list`, the MCP tool `approval_list` and Desktop read them.
 release-qualified ([decision](../decisions.md#d-019)). Service setup
 is in [operations](../operations.md#process-and-filesystem-contract).
 
-Every worker tree runs under hard containment:
+Every worker tree runs under hard containment; a person's Terminal is the one
+exception, [below](#a-persons-terminal-on-linux).
 
 - One cgroup v2 directory per tree, a sibling of the Node's own cgroup inside
   the delegated subtree. The kernel enforces the memory limit and caps the
@@ -886,8 +887,111 @@ confines each target before it runs:
   approved binary, as for Codex. A reading Claude Code Session runs no
   sandbox and keeps Maia's Landlock filesystem rules.
 
-`services/node/native/process-host/testing/run-linux-host-checks.sh` runs 32
-lifecycle scenarios on the release and AddressSanitizer builds, six of them
+### A person's Terminal on Linux
+
+A person's live Terminal runs in the `local_user_interactive_terminal` tier,
+as on macOS: as the Node account's own user, with the person's authority, as
+an SSH login does, never an agent's. [D-175](../decisions.md#d-175) says so:
+"Linux needs an interactive terminal tier like macOS's", and a person's
+terminal "runs as the Node's account with the person's authority, as an SSH
+login does". The Node picks that tier for the `interactive-terminal` owner
+only. Sessions, workers, execution commands and every other tree keep hard
+containment.
+
+- The helper opens a PTY (`posix_openpt`, its slave through `TIOCGPTPEER`)
+  at the launch's size. The child starts a session, takes the slave as its
+  controlling terminal and as fds 0–2, and execs the vouched login shell.
+- STARTED names the Terminal. The child passes its gate only once that frame
+  is written, so the Node records the Terminal before its shell runs.
+- No Landlock, seccomp or `no_new_privs`: `sudo` and the person's own
+  sandboxes work as in any terminal. The tree keeps its cgroup, without
+  limits: `cgroup.kill` ends it, the empty cgroup proves it gone, and the
+  reaper removes it if the helper dies. The helper claims the wall limit only,
+  and the cleanup proof is `cooperative_known_descendants_absent`, because a
+  process with the person's authority can move itself out of the cgroup.
+- Write, resize (`TIOCSWINSZ`), signal and close are acknowledged as on
+  macOS. Linux's `TIOCSIG` takes only keyboard signals, so interrupt uses it;
+  hangup and terminate mirror it: they go to the PTY's foreground process
+  group, through a pidfd of the group leader (`PIDFD_SIGNAL_PROCESS_GROUP`),
+  after the helper checks on that process that the group lies in the session
+  the target started, so they never reach a process that reused the group's
+  number. They reach the foreground group verified in the Terminal's session
+  or, if its leader has since started its own session, only that leader and
+  its descendants: the kernel cannot hold session membership atomically with
+  the signal. On Linux 6.9 and later the whole foreground group
+  gets the signal atomically. On kernels before 6.9 (the group flag returns
+  `EINVAL`: Ubuntu 24.04's GA kernel, Debian 12, RHEL 9) only the group's
+  leader does, atomically through the same pidfd, with no PID-reuse window:
+  a one-command job is its own group, and for a pipeline the leader is its
+  first command, while the other members usually end on EOF or `SIGPIPE`. The
+  runner prints `uname -r` and runs the signal scenarios again on a build that
+  forces the leader-only path, so that path is covered on every kernel. As with `TIOCSIG`, a signal with
+  no foreground group to receive it is acknowledged with nothing delivered
+  and the Terminal lives on: a job can exit before its shell takes the
+  terminal back, and the group is then gone. The same holds for a group whose
+  leader is gone while members remain, which a pidfd cannot name; that edge
+  is left undelivered, with no `/proc` scan. Only an error those checks cannot
+  explain (`EPERM`, `EINVAL`) ends the Terminal. Close kills the tree and is
+  acknowledged after the tree is gone, before the cleanup frame.
+- When the shell or program exits, the helper ends the rest of the tree and
+  reads the PTY to end-of-file before it sends the exit frame, so no output
+  is lost. When the reap is prompt, the read ends 1.5 s into the 3 s cleanup
+  window at the latest (and after at most 1 s), which leaves room before the Node's 2 s terminate
+  and 4 s close deadlines when the reap is prompt; a slower reap ends fail
+  closed at the Node's deadline. A PTY that does not empty in time is
+  reported as incomplete output, never as a clean exit, and only the cleanup
+  proof follows that failure (the Node accepts nothing else): pending input is
+  cancelled and no write, resize, signal or close is acknowledged. A process outside the tree that ignores
+  `SIGHUP` and keeps the slave open leaves the master with nothing to read
+  (`EAGAIN`) and costs that wait.
+- An operation that reaches the helper after the Terminal began to end is
+  dropped without an acknowledgement, and the cleanup proof still follows.
+- The Node's terminal list decides what runs: the account's login shell
+  from a fixed list, vouched by path at startup, or a listed program through
+  that shell ([CLI reference](../reference/cli.md#execution-environments-and-terminals)).
+
+`services/node/native/process-host/testing/run-linux-host-checks.sh` runs 45
+lifecycle scenarios on the release and AddressSanitizer builds. Thirteen cover a
+person's Terminal; `terminal-signal-members` expects the whole group or the
+leader alone from the kernel's capability and the build, the others do not
+depend on the kernel:
+
+- `terminal-shell` writes to a login shell in the PTY, checks `stty size`
+  before and after a resize, ends a foreground job with `SIGINT` while the
+  shell lives on, and closes the tree;
+- `terminal-signals` sends interrupt, hangup and terminate to a foreground job
+  that reports it owns the terminal, and checks the shell survives each;
+- `terminal-exit-burst` and `terminal-exit-burst-large` write 8 KiB and about
+  200 KB and exit at once, and check every byte arrives before the exit frame;
+- `terminal-stale-group` leaves the PTY's foreground group gone (a job hands
+  the terminal to a child's group and reaps it), sends terminate, and checks
+  it is acknowledged, the Terminal runs on and the shell answers;
+- `terminal-signal-members` hangs up a foreground job of a leader and one more
+  member and checks, from the member itself (an interrupt to the whole group
+  makes it print whether it had taken the hangup), that both get the hangup
+  when the kernel takes the group flag and the build is not forced, and only
+  the leader otherwise (before Linux 6.9 or on the forced build; the driver
+  probes the flag once and the runner names the forced build);
+- `terminal-saturated-input` saturates the output while a write is pending and
+  checks only the cleanup follows the failure (it guards the saturation
+  path, not the microsecond race of a write finishing in the same pass);
+- `terminal-stray-slave` moves a process that ignores `SIGHUP` out of the
+  tree so it keeps the slave open, and checks the helper reports incomplete
+  output and then sends only the cleanup proof, in 2 s, in an order the
+  Node's lifecycle accepts;
+- `terminal-operation-after-end` sends a write, a resize and a signal in the
+  same pass as a close, and checks the close acknowledgement and the cleanup
+  proof still arrive;
+- `terminal-close-after-dropped` sends a terminate, then a write, a resize, a
+  signal and a close in one pass, and checks the close acknowledgement
+  returns this Terminal's identity and the exact next sequence, and the cleanup
+  proof follows;
+- `terminal-program` starts a program the way the Node starts one;
+- `terminal-tier-refused` checks the helper refuses the cooperative tier;
+- `terminal-control-eof` drops the Node's link right after START and checks
+  the tree and its cgroup are gone.
+
+Six are
 for the `vendor-sandbox` mode: bubblewrap (`/usr/bin/bwrap`, skipped where it
 is not installed) fails to start its sandbox by default and runs in that
 mode, a target in it still cannot signal or weaken its helper, open its

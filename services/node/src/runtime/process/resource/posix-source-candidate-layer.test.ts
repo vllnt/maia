@@ -312,6 +312,33 @@ describe("system tools of the POSIX source candidate", () => {
     });
   });
 
+  it("vouches each listed login shell the host has for a person's Terminal", async () => {
+    await withToolRoot(async (root) => {
+      const git = await writeTool(root, "git");
+      const bash = await writeTool(root, "bash");
+      const writable = await writeTool(root, "zsh", 0o702);
+
+      const targets = await Effect.runPromise(
+        inspectSystemTargets({
+          git,
+          shells: [bash.path, join(root, "gone"), writable.path],
+        }),
+      );
+
+      expect(targets.map(({ adapter }) => adapter)).toEqual([
+        "git",
+        "terminal",
+      ]);
+      expect(targets[1]).toMatchObject({
+        adapterVersion: "login-shell-v1",
+        executablePath: bash.path,
+        ownerKinds: ["interactive-terminal"],
+        sandboxPolicyRevision: "local-user-interactive-terminal-v1",
+        sha256: createHash("sha256").update(TOOL_BODY("bash")).digest("hex"),
+      });
+    });
+  });
+
   it("still requires Git and the Keychain tool to pass the policy", async () => {
     await withToolRoot(async (root) => {
       const git = await writeTool(root, "git");

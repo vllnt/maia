@@ -23,6 +23,8 @@ import {
   MAX_TERMINAL_OBSERVER_LEASE_MS,
   MAX_TERMINAL_OBSERVER_WAIT_MS,
   MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
+  MAX_TERMINAL_PROGRAM_ARGUMENT_BYTES,
+  MAX_TERMINAL_PROGRAM_ARGUMENTS,
   MAX_TERMINAL_ROWS,
   MAX_TERMINAL_SCROLLBACK_BYTES,
   MAX_TERMINAL_SCROLLBACK_LINES,
@@ -74,7 +76,10 @@ export const liveTerminalExecutionCapabilityEffectSchema = Schema.Struct({
   }),
   measurementSources: Schema.Struct({
     host: Schema.Literal("process_host"),
-    knownMembers: Schema.Literal("darwin_descendant_snapshot"),
+    knownMembers: Schema.Literals([
+      "darwin_descendant_snapshot",
+      "linux_cgroup",
+    ]),
   }),
   releaseQualified: Schema.Literal(false),
   revocationPolicyRevision: Schema.Literal(TERMINAL_REVOCATION_POLICY_REVISION),
@@ -510,11 +515,32 @@ const controllerFenceFields = {
   }),
 };
 
+const programArgumentEffectSchema = Schema.String.check(
+  Schema.isPattern(/^[^\0]*$/u),
+  Schema.makeFilter(
+    (value) =>
+      new TextEncoder().encode(value).byteLength <=
+      MAX_TERMINAL_PROGRAM_ARGUMENT_BYTES,
+    {
+      expected: `an argument of at most ${String(MAX_TERMINAL_PROGRAM_ARGUMENT_BYTES)} bytes`,
+    },
+  ),
+);
+
+/** The protocol bounds the shape; the Node's Terminal policy lists the names. */
+export const liveTerminalProgramEffectSchema = Schema.Struct({
+  argv: Schema.Array(programArgumentEffectSchema).check(
+    Schema.isMaxLength(MAX_TERMINAL_PROGRAM_ARGUMENTS),
+  ),
+  name: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)),
+});
+
 export const liveTerminalCreateParametersEffectSchema = Schema.Struct({
   ...commandFields,
   ...viewportFields,
   expectedRevision: Schema.Literal("0"),
   mode: Schema.Literal("interactive"),
+  program: Schema.optional(liveTerminalProgramEffectSchema),
   workspaceId: protocolIdentifierEffectSchema,
 });
 

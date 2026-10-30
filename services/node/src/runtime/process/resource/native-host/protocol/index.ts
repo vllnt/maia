@@ -19,7 +19,10 @@ export {
   type ProcessHostTerminalAcknowledgement,
 } from "./contract.js";
 export { ProcessHostFrameParser } from "./frame-parser.js";
-export { validProcessHostCapabilityForTier } from "./launch.js";
+export {
+  isLinuxProcessHostTarget,
+  validProcessHostCapabilityForTier,
+} from "./launch.js";
 export {
   decodeProcessHostMessage,
   encodeProcessHostMessage,

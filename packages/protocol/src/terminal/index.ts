@@ -100,6 +100,7 @@ export {
   type LiveTerminalOperation,
   type LiveTerminalOutputChunk,
   liveTerminalOutputChunkSchema,
+  type LiveTerminalProgram,
   type LiveTerminalReconcileParameters,
   liveTerminalReconcileParametersSchema,
   type LiveTerminalReconcileResult,
@@ -153,6 +154,8 @@ export {
   MAX_TERMINAL_OBSERVERS_PER_TERMINAL,
   MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
   MAX_TERMINAL_OUTPUT_WRITERS_PER_TERMINAL,
+  MAX_TERMINAL_PROGRAM_ARGUMENT_BYTES,
+  MAX_TERMINAL_PROGRAM_ARGUMENTS,
   MAX_TERMINAL_RESPONSE_BYTES,
   MAX_TERMINAL_ROWS,
   MAX_TERMINAL_SCROLLBACK_BYTES,
@@ -168,6 +171,7 @@ export {
   TERMINAL_HISTORY_RETENTION_MS,
   TERMINAL_OBSERVER_ORPHAN_RECLAIM_MS,
   TERMINAL_OBSERVER_RENEWAL,
+  TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
   TERMINAL_REVOCATION_POLICY_REVISION,
 } from "./live-contract.js";
 export {

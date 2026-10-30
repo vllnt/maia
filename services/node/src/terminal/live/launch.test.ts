@@ -30,8 +30,10 @@ import type {
   ManagedProcessResourceSnapshot,
   ManagedProcessSnapshot,
   ProcessCleanupOutcome,
+  ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
 } from "../../runtime/process/resource/contract/index.js";
+import { TERMINAL_PATH } from "../../runtime/process/resource/contract/index.js";
 import {
   makeNativeProcessResourceManager,
   ProcessResourceManager,
@@ -59,6 +61,7 @@ import type {
   ActiveTerminal,
   LiveTerminalRuntimeState,
 } from "./runtime-state.js";
+import { superviseLiveTerminalProcess } from "./supervision.js";
 
 const recordedAt = "2026-08-12T07:30:00.000Z";
 const repositoryRoot = resolve(import.meta.dirname, "../../../../..");
@@ -190,7 +193,7 @@ const environment = () =>
     ["HOME"]: "/tmp",
     ["LANG"]: "C",
     ["LOGNAME"]: "test",
-    ["PATH"]: "/usr/bin:/bin:/usr/sbin:/sbin",
+    ["PATH"]: TERMINAL_PATH,
     ["SHELL"]: "/bin/zsh",
     ["TERM"]: "xterm-256color",
     ["USER"]: "test",
@@ -201,6 +204,7 @@ type ProcessHarness = {
   readonly closeCalls: Ref.Ref<number>;
   readonly manager: ProcessResourceManagerService;
   readonly process: ManagedInteractiveTerminalProcess;
+  readonly requests: Ref.Ref<readonly ProcessResourceLaunchRequest[]>;
   readonly spawnCalls: Ref.Ref<number>;
 };
 
@@ -211,6 +215,9 @@ const makeProcessHarness = Effect.fn("LiveTerminalTest.makeProcessHarness")(
     const closeCalls = yield* Ref.make(0);
     const exit = yield* Deferred.make<ManagedProcessExit, NodeRuntimeError>();
     const spawnCalls = yield* Ref.make(0);
+    const requests = yield* Ref.make<readonly ProcessResourceLaunchRequest[]>(
+      [],
+    );
     const snapshot = Effect.gen(function* (): Generator<
       Effect.Effect<boolean>,
       ManagedProcessSnapshot,
@@ -258,6 +265,12 @@ const makeProcessHarness = Effect.fn("LiveTerminalTest.makeProcessHarness")(
       );
     const process: ManagedInteractiveTerminalProcess = {
       capability,
+      cleanup: Deferred.await(exit).pipe(
+        Effect.as({
+          proof: "cooperative_known_descendants_absent",
+          state: "clean",
+        } as const),
+      ),
       control: "interactive-terminal",
       exit: Deferred.await(exit),
       latestSnapshot: snapshot,
@@ -286,40 +299,54 @@ const makeProcessHarness = Effect.fn("LiveTerminalTest.makeProcessHarness")(
       activeCount: Ref.get(active),
       health: Effect.succeed(unavailableProcessResourceManagerHealth),
       refresh: Effect.void,
-      spawn: () =>
+      spawn: (request) =>
         Ref.update(spawnCalls, (count) => count + 1).pipe(
+          Effect.andThen(Ref.update(requests, (all) => [...all, request])),
           Effect.andThen(Ref.set(active, 1)),
           Effect.as(process),
         ),
     };
-    return { active, closeCalls, manager, process, spawnCalls };
+    return { active, closeCalls, manager, process, requests, spawnCalls };
   },
 );
 
+type NativeHostEnding = {
+  readonly cleanup: Deferred.Deferred<ProcessCleanupOutcome, NodeRuntimeError>;
+  readonly exit: Deferred.Deferred<ManagedProcessExit, NodeRuntimeError>;
+};
+
 type NativeManagerHarness = {
   readonly closeCalls: Ref.Ref<number>;
+  readonly endings: NativeHostEnding[];
   readonly genericTerminateCalls: Ref.Ref<number>;
   readonly manager: ProcessResourceManagerService;
   readonly processes: NativeProcessHostProcess[];
+  readonly selectedTiers: string[];
   readonly spawnCalls: Ref.Ref<number>;
 };
 
+const nativeRuntimes = {
+  ["darwin-arm64"]: { architecture: "arm64", platform: "darwin" },
+  ["linux-x64"]: { architecture: "x64", platform: "linux" },
+} as const;
+
 const makeNativeManagerHarness = Effect.fn(
   "LiveTerminalTest.makeNativeManagerHarness",
-)(function* (): Effect.fn.Return<
-  NativeManagerHarness,
-  NodeRuntimeError,
-  Scope.Scope
-> {
+)(function* (
+  targetTriple: keyof typeof nativeRuntimes = "darwin-arm64",
+): Effect.fn.Return<NativeManagerHarness, NodeRuntimeError, Scope.Scope> {
   const closeCalls = yield* Ref.make(0);
+  const endings: NativeHostEnding[] = [];
   const genericTerminateCalls = yield* Ref.make(0);
   const processes: NativeProcessHostProcess[] = [];
+  const selectedTiers: string[] = [];
   const spawnCalls = yield* Ref.make(0);
   const adapter: NativeProcessHostAdapterService = {
     admissionAuthority: "process_resource_manager",
     launch: (launch) =>
       Effect.gen(function* () {
         yield* Ref.update(spawnCalls, (count) => count + 1);
+        selectedTiers.push(launch.request.selectedTier);
         const registered = yield* launch.registerPrepared({
           capabilityBitmap: processHostCapabilityBit.targetWallTimeLimit,
           selectedTier: launch.request.selectedTier,
@@ -333,6 +360,7 @@ const makeNativeManagerHarness = Effect.fn(
           ManagedProcessExit,
           NodeRuntimeError
         >();
+        endings.push({ cleanup, exit });
         const closed = yield* Ref.make(false);
         const complete = Effect.gen(function* () {
           const first = yield* Ref.modify(closed, (current) => [
@@ -423,8 +451,8 @@ const makeNativeManagerHarness = Effect.fn(
   };
   const manager = yield* makeNativeProcessResourceManager(
     adapter,
-    "darwin-arm64",
-    { architecture: "arm64", platform: "darwin" },
+    targetTriple,
+    nativeRuntimes[targetTriple],
   ).pipe(
     Effect.provideService(
       CgroupDelegation,
@@ -433,9 +461,11 @@ const makeNativeManagerHarness = Effect.fn(
   );
   return {
     closeCalls,
+    endings,
     genericTerminateCalls,
     manager,
     processes,
+    selectedTiers,
     spawnCalls,
   };
 });
@@ -535,10 +565,22 @@ const storageFacts = (paths: ResolvedProfilePaths) => {
   return facts;
 };
 
-describe.skipIf(process.platform === "darwin")(
+const waitForSessionSettled = Effect.fn(
+  "LiveTerminalTest.waitForSessionSettled",
+)(function* (
+  paths: ResolvedProfilePaths,
+  remaining = 100,
+): Effect.fn.Return<string> {
+  const { state } = storageFacts(paths);
+  if (state !== "running" || remaining === 0) return state;
+  yield* Effect.yieldNow;
+  return yield* waitForSessionSettled(paths, remaining - 1);
+});
+
+describe.skipIf(process.platform === "darwin" || process.platform === "linux")(
   "live Terminal launch platform gate",
   () => {
-    it("fails closed before storage or spawn off darwin", async () => {
+    it("fails closed before storage or spawn off macOS and Linux", async () => {
       const result = await withFixture(({ database, inspector, paths }) =>
         Effect.gen(function* () {
           const harness = yield* makeProcessHarness();
@@ -563,8 +605,7 @@ describe.skipIf(process.platform === "darwin")(
           _tag: "Failure",
           failure: {
             code: "command_not_implemented",
-            message:
-              "Interactive live Terminals are a macOS-only source candidate.",
+            message: "Interactive live Terminals run on macOS and Linux only.",
           },
         },
         spawnCalls: 0,
@@ -573,7 +614,7 @@ describe.skipIf(process.platform === "darwin")(
   },
 );
 
-describe.skipIf(process.platform !== "darwin")(
+describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
   "live Terminal launch boundary",
   () => {
     it("does not cross attempted or spawn when environment admission fails", async () => {
@@ -908,6 +949,94 @@ describe.skipIf(process.platform !== "darwin")(
         });
       },
     );
+
+    it.each(["darwin-arm64", "linux-x64"] as const)(
+      "runs a person's Terminal in the interactive tier on %s",
+      async (targetTriple) => {
+        const result = await withFixture(({ database, inspector }) =>
+          Effect.gen(function* () {
+            const harness = yield* makeNativeManagerHarness(targetTriple);
+            const state = yield* makeState(
+              database,
+              inspector,
+              harness.manager,
+            );
+            const outcome =
+              yield* liveTerminalLaunchInternals.createLiveTerminalWithDependencies(
+                state,
+                parameters,
+                {
+                  environment,
+                  supervise: (runtime, terminalId, process_) =>
+                    Effect.gen(function* () {
+                      runtime.active.set(terminalId, {
+                        generation: 1,
+                        mutationAdmission: yield* Semaphore.make(1),
+                        process: process_,
+                      });
+                    }),
+                },
+              );
+            return { outcome, selectedTiers: harness.selectedTiers };
+          }),
+        );
+        expect(result).toMatchObject({
+          outcome: { delivery: "new", outcome: "acknowledged" },
+          selectedTiers: ["local_user_interactive_terminal"],
+        });
+      },
+    );
+
+    it("records a program's own exit once its cleanup proof arrives", async () => {
+      const result = await withFixture(({ database, inspector, paths }) =>
+        Effect.gen(function* () {
+          const harness = yield* makeNativeManagerHarness("linux-x64");
+          const state = yield* makeState(database, inspector, harness.manager);
+          yield* liveTerminalLaunchInternals.createLiveTerminalWithDependencies(
+            state,
+            parameters,
+            { environment, supervise: superviseLiveTerminalProcess },
+          );
+          const ending = harness.endings.at(0);
+          if (ending === undefined) {
+            return yield* Effect.fail(
+              makeNodeRuntimeError(
+                "internal_error",
+                "The composed native process was not launched.",
+              ),
+            );
+          }
+          // The helper sends EXIT, then CLEANUP once the tree is empty.
+          yield* Deferred.succeed(ending.exit, {
+            code: 127,
+            signal: nullValue,
+            state: "exited",
+          });
+          const beforeProof = yield* waitForSessionSettled(paths);
+          yield* Deferred.succeed(ending.cleanup, {
+            proof: "cooperative_known_descendants_absent",
+            state: "clean",
+          });
+          yield* waitForManagerIdle(harness.manager);
+          yield* waitForSessionSettled(paths);
+          return {
+            beforeProof,
+            closeCalls: yield* Ref.get(harness.closeCalls),
+            facts: storageFacts(paths),
+            runtimeActive: state.active.size,
+          };
+        }),
+      );
+      expect(result).toMatchObject({
+        beforeProof: "running",
+        closeCalls: 0,
+        facts: {
+          cleanupState: "known_identity_members_complete",
+          state: "exited",
+        },
+        runtimeActive: 0,
+      });
+    });
 
     it("times out an unreturned handle and never starts supervision", async () => {
       const result = await withFixture(({ database, inspector, paths }) =>
@@ -1394,5 +1523,155 @@ describe.skipIf(process.platform !== "darwin")(
         expect(result).toEqual(expected.get(phase));
       },
     );
+  },
+);
+
+const refusedBeforeStorage = (
+  createParameters: typeof parameters & {
+    readonly program?: { readonly argv: string[]; readonly name: string };
+  },
+  terminalEnvironment = environment,
+) =>
+  withFixture(({ database, inspector, paths }) =>
+    Effect.gen(function* () {
+      const harness = yield* makeProcessHarness();
+      const state = yield* makeState(database, inspector, harness.manager);
+      const failure = yield* Effect.result(
+        liveTerminalLaunchInternals.createLiveTerminalWithDependencies(
+          state,
+          createParameters,
+          { environment: terminalEnvironment, supervise: () => Effect.void },
+        ),
+      );
+      return {
+        facts: storageFacts(paths),
+        failure,
+        spawnCalls: yield* Ref.get(harness.spawnCalls),
+      };
+    }),
+  );
+
+describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
+  "live Terminal shell and program list",
+  () => {
+    it("refuses an unlisted program before storage or spawn", async () => {
+      expect(
+        await refusedBeforeStorage({
+          ...parameters,
+          program: { argv: [], name: "vim" },
+        }),
+      ).toMatchObject({
+        facts: undefined,
+        failure: {
+          _tag: "Failure",
+          failure: {
+            code: "terminal_program_not_admitted",
+            message:
+              "vim is not a listed Terminal program; listed: claude, codex.",
+          },
+        },
+        spawnCalls: 0,
+      });
+    });
+
+    it("refuses a login shell the list does not hold before spawn", async () => {
+      const result = await refusedBeforeStorage(parameters, () =>
+        environment().pipe(
+          Effect.map((values) => ({ ...values, ["SHELL"]: "/bin/sh" })),
+        ),
+      );
+      expect(result).toMatchObject({
+        failure: {
+          _tag: "Failure",
+          failure: { code: "terminal_program_not_admitted" },
+        },
+        spawnCalls: 0,
+      });
+    });
+
+    it("admits the account's login shell only when the list holds it", () => {
+      const account = { homedir: "/home/test", username: "test" };
+      expect(
+        liveTerminalLaunchInternals.admittedTerminalAccount({
+          ...account,
+          shell: "/usr/bin/bash",
+        }),
+      ).toEqual({ ...account, shell: "/usr/bin/bash" });
+      expect(() =>
+        liveTerminalLaunchInternals.admittedTerminalAccount({
+          ...account,
+          shell: "/usr/bin/fish",
+        }),
+      ).toThrow(
+        expect.objectContaining({ code: "terminal_program_not_admitted" }),
+      );
+      expect(() =>
+        liveTerminalLaunchInternals.admittedTerminalAccount({
+          ...account,
+          shell: "/bin/zsh",
+          username: "",
+        }),
+      ).toThrow(expect.objectContaining({ code: "path_invalid" }));
+    });
+
+    it("gives a Terminal the system PATH, so listed programs in /usr/local/bin resolve", () => {
+      const terminal = liveTerminalLaunchInternals.accountEnvironment({
+        homedir: "/home/test",
+        shell: "/usr/bin/bash",
+        username: "test",
+      });
+      expect(terminal.PATH?.split(":")).toEqual([
+        "/usr/local/bin",
+        "/usr/bin",
+        "/bin",
+        "/usr/sbin",
+        "/sbin",
+      ]);
+    });
+
+    it("starts a listed program through the login shell with argv items", async () => {
+      const requests = await withFixture(({ database, inspector }) =>
+        Effect.gen(function* () {
+          const harness = yield* makeProcessHarness();
+          const state = yield* makeState(database, inspector, harness.manager);
+          yield* liveTerminalLaunchInternals.createLiveTerminalWithDependencies(
+            state,
+            {
+              ...parameters,
+              program: { argv: ["--help", "a b"], name: "codex" },
+            },
+            { environment, supervise: () => Effect.void },
+          );
+          yield* liveTerminalLaunchInternals.createLiveTerminalWithDependencies(
+            state,
+            { ...parameters, commandId: "command_launch_shell" },
+            { environment, supervise: () => Effect.void },
+          );
+          return yield* Ref.get(harness.requests);
+        }),
+      );
+      expect(
+        requests.map((request) => ({
+          arguments_: request.arguments_,
+          executable: request.executable,
+          shell: request.environment.SHELL,
+        })),
+      ).toEqual([
+        {
+          arguments_: [
+            "-l",
+            "-i",
+            "-c",
+            'exec "$0" "$@"',
+            "codex",
+            "--help",
+            "a b",
+          ],
+          executable: "/bin/zsh",
+          shell: "/bin/zsh",
+        },
+        { arguments_: ["-l"], executable: "/bin/zsh", shell: "/bin/zsh" },
+      ]);
+    });
   },
 );

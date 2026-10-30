@@ -110,3 +110,18 @@ void test("keeps the root pointer when no command is known", () => {
   assert.equal(reportError(invalid, { io: capture.io, json: false }), 64);
   assert.match(capture.stderr.join(""), /Run 'maia --help' for usage\./u);
 });
+
+void test("exits 77 when the Node's Terminal policy does not list a program", () => {
+  const capture = createIo();
+  assert.equal(
+    reportError(
+      {
+        code: "terminal_program_not_admitted",
+        message: "vim is not a listed Terminal program; listed: claude, codex.",
+        retryable: false,
+      },
+      { io: capture.io, json: false },
+    ),
+    77,
+  );
+});

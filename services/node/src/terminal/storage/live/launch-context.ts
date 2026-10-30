@@ -43,6 +43,10 @@ const launchContextFromRow = (context: LaunchContextRow) => ({
   workspaceRevision: context.workspaceRevision,
 });
 
+/**
+ * A Terminal opens in the Workspace's primary checkout: the Project's root,
+ * or its worktree, whose own root identity a ready worktree record holds.
+ */
 const readLaunchContextRows = (
   database: DatabaseSync,
   workspaceId: string,
@@ -50,12 +54,15 @@ const readLaunchContextRows = (
   database
     .prepare(
       `SELECT checkout.path AS workingDirectory,
-        repository.root_path AS rootPath,
-        repository.root_device AS rootDevice,
-        repository.root_inode AS rootInode,
-        repository.git_common_directory AS gitCommonDirectory,
-        repository.git_common_device AS gitCommonDevice,
-        repository.git_common_inode AS gitCommonInode,
+        COALESCE(worktree.root_path, repository.root_path) AS rootPath,
+        COALESCE(worktree.root_device, repository.root_device) AS rootDevice,
+        COALESCE(worktree.root_inode, repository.root_inode) AS rootInode,
+        COALESCE(worktree.git_common_directory,
+          repository.git_common_directory) AS gitCommonDirectory,
+        COALESCE(worktree.git_common_device,
+          repository.git_common_device) AS gitCommonDevice,
+        COALESCE(worktree.git_common_inode,
+          repository.git_common_inode) AS gitCommonInode,
         CAST(workspace.revision AS TEXT) AS workspaceRevision
        FROM workspaces workspace
        JOIN workspace_checkouts checkout
@@ -63,6 +70,9 @@ const readLaunchContextRows = (
         AND checkout.role = 'primary' AND checkout.state = 'ready'
        JOIN repositories repository
          ON repository.repository_id = checkout.repository_id
+       LEFT JOIN execution_worktree_identities worktree
+         ON worktree.checkout_id = checkout.checkout_id
+        AND worktree.lifecycle_state = 'ready'
        WHERE workspace.workspace_id = ? AND workspace.state = 'ready'
        LIMIT 2`,
     )

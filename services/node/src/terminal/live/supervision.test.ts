@@ -115,6 +115,10 @@ const printingProcess = (): ManagedInteractiveTerminalProcess => {
   } as const;
   return {
     capability,
+    cleanup: Effect.succeed({
+      proof: "cooperative_known_descendants_absent",
+      state: "clean",
+    }),
     control: "interactive-terminal",
     exit: Effect.succeed(cleanExit),
     latestSnapshot: Effect.succeed(snapshot),

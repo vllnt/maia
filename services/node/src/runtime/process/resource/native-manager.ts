@@ -72,6 +72,7 @@ import {
   projectNativeHostSnapshot,
 } from "./native-host/index.js";
 import {
+  isLinuxProcessHostTarget,
   type ProcessHostTargetTriple,
   validProcessHostCapabilityForTier,
 } from "./native-host/protocol/index.js";
@@ -240,13 +241,21 @@ const cooperativeTierFor = (
   }
 };
 
+/**
+ * A hard platform contains every owner, except a person's Terminal on Linux:
+ * it runs with the person's own authority, like macOS's (D-175), in its own
+ * tree that the host still kills and checks empty.
+ */
 const selectedTierFor = (
   request: ProcessResourceLaunchRequest,
   targetTriple: ProcessHostTargetTriple,
-): RegisteredProcessResourceLaunchRequest["selectedTier"] =>
-  hardContainmentTarget(targetTriple)
-    ? "hard_containment"
-    : cooperativeTierFor(request);
+): RegisteredProcessResourceLaunchRequest["selectedTier"] => {
+  if (!hardContainmentTarget(targetTriple)) return cooperativeTierFor(request);
+  return isLinuxProcessHostTarget(targetTriple) &&
+    request.owner.kind === "interactive-terminal"
+    ? "local_user_interactive_terminal"
+    : "hard_containment";
+};
 
 const validVendorAuthorization = (
   vendor: VendorLaunchAuthorization,
@@ -1075,10 +1084,11 @@ const managedInteractiveProcess = (
   entry: NativeManagerEntry,
   process_: NativeProcessHostProcess,
 ): ManagedProcess | undefined => {
-  const { standardInput, terminalControl } = process_;
+  const { cleanup, standardInput, terminalControl } = process_;
   if (terminalControl === undefined || standardInput !== undefined) return;
   return {
     ...base,
+    cleanup,
     control: "interactive-terminal",
     terminalControl: managedTerminalControl(entry, terminalControl),
   };

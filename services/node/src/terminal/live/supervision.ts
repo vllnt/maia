@@ -60,9 +60,10 @@ const settleObservedExit = Effect.fn("LiveTerminal.settleObservedExit")(
   function* (input: DrainInput) {
     const exit = yield* input.entry.process.exit;
     yield* Deferred.await(input.done);
-    const snapshot = yield* input.entry.process.latestSnapshot;
+    // The helper proves cleanup after EXIT, once the tree is empty.
+    const proof = yield* Effect.result(input.entry.process.cleanup);
     const cleanup =
-      snapshot.cleanup.state === "terminated"
+      proof._tag === "Success" && proof.success.state === "clean"
         ? "known_identity_members_complete"
         : "unknown";
     const observedExit =

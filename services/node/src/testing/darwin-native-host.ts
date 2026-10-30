@@ -21,6 +21,7 @@ import type {
   ProcessResourceManagerService,
   RegisteredProcessResourceLaunchRequest,
 } from "../runtime/process/resource/contract/index.js";
+import { TERMINAL_PATH } from "../runtime/process/resource/contract/index.js";
 import { ProcessResourceManager } from "../runtime/process/resource/index.js";
 import type { DarwinVouchedTargetExpectation } from "../runtime/process/resource/launch/index.js";
 import type { NativeProcessHostArtifactExpectation } from "../runtime/process/resource/native-host/artifact/index.js";
@@ -353,7 +354,7 @@ const terminalEnvironment = (): Readonly<Record<string, string>> => ({
   ["HOME"]: fixture.root,
   ["LANG"]: "C",
   ["LOGNAME"]: requiredEnvironment("LOGNAME"),
-  ["PATH"]: "/usr/bin:/bin:/usr/sbin:/sbin",
+  ["PATH"]: TERMINAL_PATH,
   ["SHELL"]: "/bin/zsh",
   ["TERM"]: "xterm-256color",
   ["USER"]: requiredEnvironment("USER"),

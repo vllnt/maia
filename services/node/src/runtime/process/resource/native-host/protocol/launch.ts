@@ -72,6 +72,14 @@ export const decodeProcessHostTier = (id: number): ProcessContainmentTier => {
   return value;
 };
 
+export const isLinuxProcessHostTarget = (
+  targetTriple: ProcessHostTargetTriple | undefined,
+): boolean => targetTriple === "linux-arm64" || targetTriple === "linux-x64";
+
+/**
+ * macOS runs cooperative tiers. Hard platforms contain every tree, except a
+ * person's Terminal on Linux, which runs with the person's own authority.
+ */
 export const validProcessHostTierForTarget = (
   targetTriple: ProcessHostTargetTriple,
   tier: ProcessContainmentTier,
@@ -81,7 +89,9 @@ export const validProcessHostTierForTarget = (
       tier === "cooperative_multi_pgid" ||
       tier === "local_user_interactive_terminal" ||
       tier === "cooperative_pi_rpc_conversation"
-    : tier === "hard_containment";
+    : tier === "hard_containment" ||
+      (isLinuxProcessHostTarget(targetTriple) &&
+        tier === "local_user_interactive_terminal");
 
 export const validProcessHostCapabilityForTier = (
   capabilityBitmap: bigint,

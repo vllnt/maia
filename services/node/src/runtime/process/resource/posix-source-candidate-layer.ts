@@ -5,6 +5,7 @@ import {
   type NodeRuntimeError,
 } from "../../errors/index.js";
 
+import { TERMINAL_LOGIN_SHELLS } from "./contract/index.js";
 import {
   type DarwinVouchedTargetExpectation,
   inspectDarwinVouchedTarget,
@@ -38,6 +39,8 @@ type SystemTools = {
   readonly creds?: SystemTool;
   readonly git: SystemTool;
   readonly security?: SystemTool;
+  /** Login shells a Terminal may run, by absolute path. */
+  readonly shells?: readonly string[];
 };
 
 /** The system tools of the embedded helper's platform, which must be a POSIX one. */
@@ -53,6 +56,7 @@ const requirePosixSystemTools = (
         creds: platform.credsTool,
         git: platform.systemGit,
         security: platform.securityTool,
+        shells: TERMINAL_LOGIN_SHELLS,
       })
     : Effect.fail(unsupportedSourceCandidate(identity));
 };
@@ -80,6 +84,12 @@ const credsPolicy: SystemToolPolicy = {
   sandboxPolicyRevision: "systemd-creds-user-v1",
 };
 
+const terminalPolicy: SystemToolPolicy = {
+  adapter: "terminal",
+  ownerKinds: ["interactive-terminal"],
+  sandboxPolicyRevision: "local-user-interactive-terminal-v1",
+};
+
 const inspectSystemTool = Effect.fn("PosixSourceCandidate.inspectSystemTool")(
   function* (
     tool: SystemTool,
@@ -98,6 +108,20 @@ const inspectSystemTool = Effect.fn("PosixSourceCandidate.inspectSystemTool")(
     };
   },
 );
+
+/**
+ * Each listed login shell this host has, pinned by its digest at startup. The
+ * layer skips a shell the host lacks or the policy refuses, so a Terminal on
+ * an account with that shell fails at launch. A shell update needs a Node
+ * restart.
+ */
+const inspectTerminalShells = (shells: readonly string[]) =>
+  Effect.forEach(shells, (path) =>
+    inspectSystemTool(
+      { adapterVersion: "login-shell-v1", path },
+      terminalPolicy,
+    ).pipe(Effect.option),
+  ).pipe(Effect.map((inspected) => inspected.flatMap(Option.toArray)));
 
 /**
  * Git and `security` must pass the vouch policy or the layer fails. The
@@ -120,6 +144,7 @@ export const inspectSystemTargets = Effect.fn(
         yield* inspectSystemTool(tools.creds, credsPolicy).pipe(Effect.option),
       ),
     );
+  targets.push(...(yield* inspectTerminalShells(tools.shells ?? [])));
   return targets;
 });
 
@@ -135,11 +160,11 @@ const artifactExpectation = (
 
 /**
  * Process resources for the POSIX helpers (macOS and Linux). Layer acquisition
- * verifies the helper next to the Node, the platform's system Git target and
- * the secret-store owner's one tool: `/usr/bin/security` on macOS and, when
- * present, `/usr/bin/systemd-creds` on Linux. Every other target stays
- * fail-closed, and higher-level composition owns the vendors' separate
- * durable authorization.
+ * verifies the helper next to the Node, the platform's system Git target,
+ * the secret-store owner's one tool (`/usr/bin/security` on macOS and, when
+ * present, `/usr/bin/systemd-creds` on Linux) and the listed login shells the
+ * host has. Every other target stays fail-closed, and higher-level
+ * composition owns the vendors' separate durable authorization.
  */
 export const makePosixSourceCandidateLayer = (
   input: PosixSourceCandidateInput,

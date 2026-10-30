@@ -57,3 +57,12 @@ export {
   processResourcePolicy,
   validateProcessLaunch,
 } from "./policy.js";
+export {
+  admittedTerminalProgram,
+  admittedTerminalShell,
+  TERMINAL_LOGIN_SHELLS,
+  TERMINAL_PATH,
+  TERMINAL_PROGRAMS,
+  type TerminalProgram,
+  terminalShellArguments,
+} from "./terminal-launch.js";

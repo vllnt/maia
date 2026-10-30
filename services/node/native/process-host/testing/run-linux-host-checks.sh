@@ -20,7 +20,9 @@ sources=("$here/common.c" "$here/sha256.c" "$here/linux.c")
 
 cc "${warnings[@]}" "${hardening[@]}" "${sources[@]}" -o "$build/maia-process-host-linux-x64"
 cc "${sanitizers[@]}" "${sources[@]}" -o "$build/maia-process-host-sanitized"
+echo "kernel: $(uname -r)"
 cc "${warnings[@]}" "${hardening[@]}" -pthread "$here/testing/darwin-target.c" -o "$build/target"
+cc "${sanitizers[@]}" -DMAIA_FORCE_GROUP_FALLBACK "${sources[@]}" -o "$build/maia-process-host-fallback"
 cc "${sanitizers[@]}" "$here/common.c" "$here/sha256.c" "$here/testing/linux-host-driver.c" -o "$build/driver"
 cc "${sanitizers[@]}" "$here/common.c" "$here/sha256.c" "$here/testing/protocol-fuzz.c" -o "$build/protocol-fuzz"
 cc "${sanitizers[@]}" "$here/sha256.c" "$here/testing/sha256-test.c" -o "$build/sha256-test"
@@ -70,9 +72,19 @@ else
   echo "Landlock ABI $abi: checking that the helper refuses to launch (lifecycle scenarios need Linux 6.12 or later)"
   scenarios=(landlock-refused)
 fi
+# A person's Terminal (tier 4) runs without Landlock, so on every kernel.
+scenarios+=(terminal-shell terminal-program terminal-tier-refused terminal-control-eof
+  terminal-signals terminal-signal-members terminal-stale-group terminal-operation-after-end
+  terminal-close-after-dropped terminal-saturated-input terminal-stray-slave terminal-exit-burst terminal-exit-burst-large)
 failures=0
-for helper in maia-process-host-linux-x64 maia-process-host-sanitized; do
-  for scenario in "${scenarios[@]}"; do
+# The fallback build takes the pre-6.9 signal path (see linux.c) on any kernel.
+fallback_scenarios=(terminal-signals terminal-signal-members terminal-stale-group)
+for helper in maia-process-host-linux-x64 maia-process-host-sanitized maia-process-host-fallback; do
+  run_scenarios=("${scenarios[@]}")
+  if [[ $helper == maia-process-host-fallback ]]; then
+    run_scenarios=("${fallback_scenarios[@]}")
+  fi
+  for scenario in "${run_scenarios[@]}"; do
     work="$(mktemp -d "$build/work.XXXXXX")"
     reports="$work/sanitizer"
     # no-delegation runs the driver where it was started: a cgroup this user
@@ -82,6 +94,10 @@ for helper in maia-process-host-linux-x64 maia-process-host-sanitized; do
       "--setenv=DRIVER_PRIVATE_GROUP=$private_group")
     if [[ $scenario == no-delegation ]]; then
       runner=(env "ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:log_path=$reports")
+    fi
+    # The build that forces the leader-only signal path says so to the driver.
+    if [[ $helper == maia-process-host-fallback ]]; then
+      runner+=("--setenv=DRIVER_FORCE_FALLBACK=1")
     fi
     if ! "${runner[@]}" \
       "$build/driver" "$build/$helper" "$build/target" "$scenario" "$work" \

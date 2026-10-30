@@ -2,11 +2,16 @@ import assert from "node:assert/strict";
 
 import { describe, test } from "vitest";
 
+import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
 import { MAIA_PROTOCOL_VERSION } from "../envelope/index.js";
+import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import {
+  LOCAL_NODE_METHOD_EXPOSURE,
+  LOCAL_NODE_REQUEST_METHODS,
   localNodeSuccessEnvelopeSchema,
   MAX_LOCAL_NODE_FRAME_BYTES,
 } from "../local-node/index.js";
+import { SESSION_ROLE_OPERATIONS } from "../session-guard/index.js";
 
 import {
   terminalChunkSchema,
@@ -39,7 +44,10 @@ import {
   MAX_TERMINAL_CONTROLLER_REQUESTS_PER_TERMINAL,
   MAX_TERMINAL_GENERATION,
   MAX_TERMINAL_OBSERVER_CHECK_RESPONSE_BYTES,
+  MAX_TERMINAL_PROGRAM_ARGUMENT_BYTES,
+  MAX_TERMINAL_PROGRAM_ARGUMENTS,
   MAX_TERMINAL_RESPONSE_BYTES,
+  TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
   TERMINAL_REVOCATION_POLICY_REVISION,
 } from "./live-contract.js";
 
@@ -124,6 +132,14 @@ const outputChunk = {
   terminalId: terminal.id,
 } as const;
 
+const withKnownMembers = (knownMembers: string) => ({
+  ...terminal,
+  capability: {
+    ...capability,
+    measurementSources: { host: "process_host", knownMembers },
+  },
+});
+
 describe("live terminal contract", () => {
   test("evolves the original durable terminal aggregate and queries", () => {
     assert.deepEqual(terminalSchema.parse(terminal), terminal);
@@ -189,6 +205,109 @@ describe("live terminal contract", () => {
     if ("terminal" in createResult) {
       assert.deepEqual(createResult.terminal, terminal);
     }
+  });
+
+  test("bounds a program in place of the shell to a name and argv items", () => {
+    const parameters = {
+      columns: 120,
+      commandId: "command_create_02",
+      expectedRevision: "0",
+      mode: "interactive",
+      program: { argv: ["--help", "", "a b"], name: "codex" },
+      rows: 40,
+      workspaceId: "workspace_01",
+    } as const;
+    assert.deepEqual(
+      terminalCreateParametersSchema.parse(parameters),
+      parameters,
+    );
+    [
+      { argv: [], name: "/usr/bin/codex" },
+      { argv: [], name: "Codex" },
+      { argv: [], name: "codex;id" },
+      { argv: [], name: "a".repeat(33) },
+      { name: "codex" },
+      { argv: ["nul\0byte"], name: "codex" },
+      {
+        argv: ["é".repeat(MAX_TERMINAL_PROGRAM_ARGUMENT_BYTES / 2 + 1)],
+        name: "codex",
+      },
+      {
+        argv: Array.from(
+          { length: MAX_TERMINAL_PROGRAM_ARGUMENTS + 1 },
+          () => "x",
+        ),
+        name: "codex",
+      },
+      { argv: [], executable: "/bin/sh", name: "codex" },
+    ].forEach((program) => {
+      assert.equal(
+        terminalCreateParametersSchema.safeParse({ ...parameters, program })
+          .success,
+        false,
+        JSON.stringify(program).slice(0, 80),
+      );
+    });
+    assert.equal(
+      terminalCreateParametersSchema.safeParse({
+        ...parameters,
+        program: {
+          argv: ["x".repeat(MAX_TERMINAL_PROGRAM_ARGUMENT_BYTES)],
+          name: "codex",
+        },
+      }).success,
+      true,
+    );
+    assert.equal(
+      TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
+      "terminal_program_not_admitted",
+    );
+  });
+
+  test("keeps every Terminal operation with a person in a trusted client", () => {
+    // A person's Terminal runs with the person's authority (D-175), so no
+    // agent, coordinator (MCP), voice or Session tool may reach it. TM7 owns
+    // agent terminals and their containment.
+    const methods = LOCAL_NODE_REQUEST_METHODS.filter((method) =>
+      method.startsWith("terminal."),
+    );
+    assert.ok(methods.includes("terminal.create"));
+    assert.ok(methods.includes("terminal.input.write"));
+    methods.forEach((method) => {
+      assert.notEqual(LOCAL_NODE_METHOD_EXPOSURE[method], "eligible", method);
+    });
+    const terminalOperations = MAIA_FEATURE_OPERATIONS.filter((operation) =>
+      operation.method.startsWith("terminal."),
+    );
+    assert.ok(terminalOperations.length > 0);
+    terminalOperations.forEach(({ method, projections }) => {
+      assert.equal(projections.coordinator, false, method);
+      assert.equal(projections.voice, false, method);
+    });
+    const tools = [
+      ...COORDINATOR_TOOL_OPERATIONS,
+      ...Object.values(SESSION_ROLE_OPERATIONS).flat(),
+    ];
+    assert.deepEqual(
+      tools.filter((operation) => operation.startsWith("terminal.")),
+      [],
+    );
+    assert.equal(
+      terminalOperations.find(({ method }) => method === "terminal.create")
+        ?.policy.confirmation,
+      "trusted-client-required",
+    );
+  });
+
+  test("names the platform source of a Terminal's known members", () => {
+    assert.equal(
+      terminalSchema.safeParse(withKnownMembers("linux_cgroup")).success,
+      true,
+    );
+    assert.equal(
+      terminalSchema.safeParse(withKnownMembers("pid_list")).success,
+      false,
+    );
   });
 
   test("makes capability and known-identity cleanup truth mandatory", () => {

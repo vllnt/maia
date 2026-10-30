@@ -53,6 +53,7 @@ const DENIED_CODES = new Set([
   "authentication_failed",
   "authorization_failed",
   "role_denied",
+  "terminal_program_not_admitted",
 ]);
 const UNAVAILABLE_CODES = new Set([
   "command_not_implemented",

@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/random.h>
 #include <sys/resource.h>
@@ -59,10 +60,26 @@
 #define MAIA_POLL_MILLISECONDS 100
 #define MAIA_SAMPLE_MILLISECONDS 1000ULL
 #define MAIA_CLEANUP_MILLISECONDS 3000ULL
+/*
+ * A Terminal's exit waits at most this long for its PTY to empty, inside the
+ * cleanup window (3 s from the end of the tree), and leaves the reserve of
+ * that window for the cleanup. The Node waits 2 s for a terminate and 4 s
+ * for a close from about the same moment, so the drain ends at least 0.5 s
+ * before the earlier one when the reap is prompt. A slower reap ends fail
+ * closed at the Node's own deadline (the helper's 3 s window is the same on
+ * every process kind).
+ */
+#define MAIA_TERMINAL_DRAIN_MILLISECONDS 1000ULL
+#define MAIA_TERMINAL_CLEANUP_RESERVE_MILLISECONDS 1500ULL
+_Static_assert(MAIA_CLEANUP_MILLISECONDS -
+                       MAIA_TERMINAL_CLEANUP_RESERVE_MILLISECONDS + 500ULL <=
+                   2000ULL,
+               "the drain must end 0.5 s before the Node's terminate deadline");
 #define MAIA_REAPER_DRAIN_MILLISECONDS 5000ULL
 #define MAIA_CGROUP_ROOT "/sys/fs/cgroup"
 #define MAIA_CLEANUP_PROOF_UNKNOWN 1U
 #define MAIA_CLEANUP_PROOF_LINUX_CGROUP_EMPTY 3U
+#define MAIA_CLEANUP_PROOF_KNOWN_DESCENDANTS_ABSENT 5U
 #define MAIA_METRIC_NOT_EXPOSED 1U
 #define MAIA_SNAPSHOT_BYTES 168U
 #define MAIA_START_GATE_BYTE 'S'
@@ -107,6 +124,8 @@ typedef struct {
 typedef enum {
   MAIA_PHASE_AWAIT_LAUNCH,
   MAIA_PHASE_PREPARED,
+  /* A person's Terminal: STARTED is queued, the child still waits at its gate. */
+  MAIA_PHASE_STARTING,
   MAIA_PHASE_RUNNING,
   MAIA_PHASE_TERMINATING,
   MAIA_PHASE_FINISHING
@@ -161,6 +180,17 @@ typedef struct {
   int target_stdin;
   int target_stdout;
   int target_stderr;
+  /* A person's Terminal: the PTY master stands for the target's fds 0-2. */
+  int terminal_master;
+  bool terminal_close_pending;
+  bool terminal_write_pending;
+  uint32_t terminal_native_operation_sequence;
+  uint32_t terminal_pending_native_operation_sequence;
+  uint32_t terminal_input_sequence;
+  uint16_t terminal_input_id_length;
+  char terminal_input_id[128];
+  uint32_t terminal_input_byte_length;
+  uint8_t terminal_input_sha256[MAIA_NONCE_BYTES];
   uint8_t *pending_input;
   size_t pending_input_offset;
   size_t pending_input_length;
@@ -168,6 +198,8 @@ typedef struct {
   bool target_reaped;
   bool target_exit_reported;
   bool terminal_sent;
+  /* The terminal frame was a failure: only the cleanup may follow it. */
+  bool failure_sent;
   bool cleanup_sent;
   bool containment_lost;
   /* The target closed its input; later input frames are discarded. */
@@ -462,14 +494,32 @@ static int maia_queue_failure(maia_host *host, uint16_t phase, uint16_t code,
   maia_write_u16(payload + 4U, (uint16_t)length);
   memcpy(payload + 6U, diagnostic, length);
   host->terminal_sent = true;
+  host->failure_sent = true;
+  /* Input still pending is cancelled: its acknowledgement would follow the failure. */
+  host->pending_input_offset = 0U;
+  host->pending_input_length = 0U;
+  host->terminal_write_pending = false;
   return maia_queue_control(host, MAIA_MESSAGE_FAILED, payload,
                             (uint32_t)(6U + length));
 }
 
+/*
+ * A person's Terminal runs with their authority (tier 4): its tree cgroup
+ * ends and counts it, but no limit holds it in, so its proof is cooperative.
+ */
+static uint64_t maia_capability_bitmap(const maia_host *host) {
+  return host->launch.interactive_terminal
+             ? MAIA_LINUX_TERMINAL_CAPABILITY_BITMAP
+             : MAIA_LINUX_CAPABILITY_BITMAP;
+}
+
 static int maia_queue_cleanup(maia_host *host, bool clean) {
   uint8_t payload[2];
-  maia_write_u16(payload, clean ? MAIA_CLEANUP_PROOF_LINUX_CGROUP_EMPTY
-                                : MAIA_CLEANUP_PROOF_UNKNOWN);
+  maia_write_u16(payload,
+                 !clean ? MAIA_CLEANUP_PROOF_UNKNOWN
+                 : host->launch.interactive_terminal
+                     ? MAIA_CLEANUP_PROOF_KNOWN_DESCENDANTS_ABSENT
+                     : MAIA_CLEANUP_PROOF_LINUX_CGROUP_EMPTY);
   host->cleanup_sent = true;
   host->phase = MAIA_PHASE_FINISHING;
   return maia_queue_control(host, MAIA_MESSAGE_CLEANUP, payload,
@@ -877,18 +927,22 @@ static int maia_create_tree_cgroup(maia_host *host) {
   if (host->tree_kill < 0) {
     return maia_abandon_tree(host, "cgroup_kill_unavailable");
   }
+  const bool limited = !host->launch.interactive_terminal;
   const uint64_t tasks =
       (uint64_t)host->launch.maximum_process_count * MAIA_TASKS_PER_PROCESS;
-  if (maia_write_u64_at(host->tree_cgroup, "memory.max",
-                        host->launch.maximum_memory_bytes) != 0 ||
-      maia_write_u64_at(host->tree_cgroup, "pids.max",
-                        tasks < MAIA_MAX_TREE_TASKS ? tasks
-                                                    : MAIA_MAX_TREE_TASKS) != 0 ||
-      maia_write_text_at(host->tree_cgroup, "memory.oom.group", "1") != 0) {
+  if (limited &&
+      (maia_write_u64_at(host->tree_cgroup, "memory.max",
+                         host->launch.maximum_memory_bytes) != 0 ||
+       maia_write_u64_at(host->tree_cgroup, "pids.max",
+                         tasks < MAIA_MAX_TREE_TASKS ? tasks
+                                                     : MAIA_MAX_TREE_TASKS) !=
+           0 ||
+       maia_write_text_at(host->tree_cgroup, "memory.oom.group", "1") != 0)) {
     return maia_abandon_tree(host, "cgroup_limits_unavailable");
   }
   /* Swap would let the tree exceed its memory limit unseen. */
-  if (maia_write_text_at(host->tree_cgroup, "memory.swap.max", "0") != 0 &&
+  if (limited &&
+      maia_write_text_at(host->tree_cgroup, "memory.swap.max", "0") != 0 &&
       (errno != ENOENT || maia_swap_active())) {
     return maia_abandon_tree(host, "memory_swap_limit_unavailable");
   }
@@ -910,9 +964,10 @@ static int maia_create_tree_cgroup(maia_host *host) {
     return maia_abandon_tree(host, "cgroup_accounting_unavailable");
   }
   /* The kernel rounds memory.max to pages; later checks compare to this. */
-  if (maia_read_u64_fd(host->tree_memory_max, &host->applied_memory_max) !=
-          0 ||
-      maia_read_u64_fd(host->tree_pids_max, &host->applied_pids_max) != 0) {
+  if (limited &&
+      (maia_read_u64_fd(host->tree_memory_max, &host->applied_memory_max) !=
+           0 ||
+       maia_read_u64_fd(host->tree_pids_max, &host->applied_pids_max) != 0)) {
     return maia_abandon_tree(host, "cgroup_limits_unavailable");
   }
   return 0;
@@ -1604,6 +1659,8 @@ typedef struct {
   const maia_launch *launch;
   const struct stat *identity;
   const maia_private_group *private_group;
+  /* A person's Terminal: input, output and error are one PTY slave. */
+  bool terminal;
 } maia_child_plan;
 
 /* Tells the helper which step failed before exec, then exits. */
@@ -1621,6 +1678,10 @@ static _Noreturn void maia_run_child(const maia_child_plan *plan) {
   if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != plan->parent ||
       setsid() < 0) {
     _exit(126);
+  }
+  /* The new session's leader takes the slave as its controlling terminal. */
+  if (plan->terminal && ioctl(plan->input, TIOCSCTTY, 0L) != 0) {
+    maia_child_failed(plan, 4U, 126);
   }
   struct sigaction defaults;
   memset(&defaults, 0, sizeof(defaults));
@@ -1654,11 +1715,20 @@ static _Noreturn void maia_run_child(const maia_child_plan *plan) {
       dup2(plan->output, STDOUT_FILENO) < 0 ||
       dup2(plan->error, STDERR_FILENO) < 0 ||
       fchdir(plan->working_directory) != 0 ||
-      setrlimit(RLIMIT_CORE, &none) != 0 ||
-      prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L) != 0 ||
-      syscall(SYS_landlock_restrict_self, plan->landlock_ruleset, 0U) != 0 ||
-      syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, 0U, &filter) != 0 ||
-      maia_close_except(keep, 2U) != 0) {
+      setrlimit(RLIMIT_CORE, &none) != 0) {
+    maia_child_failed(plan, 1U, 124);
+  }
+  /*
+   * A person's Terminal runs with their authority, as any terminal does: no
+   * Landlock, seccomp or no_new_privs, so sudo and their own sandboxes work.
+   */
+  if (!plan->terminal &&
+      (prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L) != 0 ||
+       syscall(SYS_landlock_restrict_self, plan->landlock_ruleset, 0U) != 0 ||
+       syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, 0U, &filter) != 0)) {
+    maia_child_failed(plan, 1U, 124);
+  }
+  if (maia_close_except(keep, 2U) != 0) {
     maia_child_failed(plan, 1U, 124);
   }
   /*
@@ -1692,12 +1762,34 @@ static pid_t maia_clone_into_tree(const maia_host *host) {
 
 static void maia_close_target_pipes(maia_host *host) {
   maia_close_descriptor(&host->start_gate);
+  maia_close_descriptor(&host->terminal_master);
   maia_close_descriptor(&host->target_stdin);
   maia_close_descriptor(&host->target_stdout);
   maia_close_descriptor(&host->target_stderr);
 }
 
+/*
+ * A PTY sized as the launch asks. TIOCGPTPEER opens this master's own slave,
+ * never a path another process could swap.
+ */
+static int maia_open_terminal(const maia_launch *launch, int *master,
+                              int *slave) {
+  struct winsize window;
+  memset(&window, 0, sizeof(window));
+  window.ws_col = launch->terminal_columns;
+  window.ws_row = launch->terminal_rows;
+  *master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+  if (*master < 0 || unlockpt(*master) != 0) {
+    return -1;
+  }
+  *slave = ioctl(*master, TIOCGPTPEER, O_RDWR | O_NOCTTY | O_CLOEXEC);
+  return *slave < 0 || ioctl(*master, TIOCSWINSZ, &window) != 0 ? -1 : 0;
+}
+
 static int maia_spawn_target(maia_host *host) {
+  const bool terminal = host->launch.interactive_terminal;
+  int terminal_master = -1;
+  int terminal_slave = -1;
   int gate_pipe[2] = {-1, -1};
   int input_pipe[2] = {-1, -1};
   int output_pipe[2] = {-1, -1};
@@ -1716,12 +1808,19 @@ static int maia_spawn_target(maia_host *host) {
     host->prepare_diagnostic = "target_identity_invalid";
     goto failed;
   }
-  if (maia_make_pipe(gate_pipe) != 0 || maia_make_pipe(output_pipe) != 0 ||
-      maia_make_pipe(error_pipe) != 0 || maia_make_pipe(status_pipe) != 0) {
+  if (maia_make_pipe(gate_pipe) != 0 || maia_make_pipe(status_pipe) != 0 ||
+      (!terminal && (maia_make_pipe(output_pipe) != 0 ||
+                     maia_make_pipe(error_pipe) != 0))) {
     host->prepare_diagnostic = "output_pipe_failed";
     goto failed;
   }
-  if (host->launch.pipe_standard_input) {
+  if (terminal) {
+    if (maia_open_terminal(&host->launch, &terminal_master, &terminal_slave) !=
+        0) {
+      host->prepare_diagnostic = "terminal_pty_failed";
+      goto failed;
+    }
+  } else if (host->launch.pipe_standard_input) {
     if (maia_make_pipe(input_pipe) != 0) {
       host->prepare_diagnostic = "input_pipe_failed";
       goto failed;
@@ -1741,9 +1840,11 @@ static int maia_spawn_target(maia_host *host) {
   }
   const maia_child_plan plan = {
       .gate = gate_pipe[0],
-      .input = host->launch.pipe_standard_input ? input_pipe[0] : null_input,
-      .output = output_pipe[1],
-      .error = error_pipe[1],
+      .input = terminal                          ? terminal_slave
+               : host->launch.pipe_standard_input ? input_pipe[0]
+                                                  : null_input,
+      .output = terminal ? terminal_slave : output_pipe[1],
+      .error = terminal ? terminal_slave : error_pipe[1],
       .working_directory = working_directory,
       .landlock_ruleset = host->landlock_ruleset,
       .exec_status = status_pipe[1],
@@ -1751,6 +1852,7 @@ static int maia_spawn_target(maia_host *host) {
       .private_group = &host->private_group,
       .parent = getpid(),
       .launch = &host->launch,
+      .terminal = terminal,
   };
   const pid_t child = maia_clone_into_tree(host);
   if (child < 0) {
@@ -1771,6 +1873,9 @@ static int maia_spawn_target(maia_host *host) {
   error_pipe[0] = -1;
   host->target_exec_status = status_pipe[0];
   status_pipe[0] = -1;
+  host->terminal_master = terminal_master;
+  terminal_master = -1;
+  maia_close_descriptor(&terminal_slave);
   for (size_t index = 0U; index < 2U; index += 1U) {
     maia_close_descriptor(&gate_pipe[index]);
     maia_close_descriptor(&input_pipe[index]);
@@ -1780,17 +1885,23 @@ static int maia_spawn_target(maia_host *host) {
   }
   maia_close_descriptor(&null_input);
   maia_close_descriptor(&working_directory);
-  if (maia_set_nonblocking(host->target_stdout) != 0 ||
-      maia_set_nonblocking(host->target_stderr) != 0 ||
+  if ((host->target_stdout >= 0 &&
+       maia_set_nonblocking(host->target_stdout) != 0) ||
+      (host->target_stderr >= 0 &&
+       maia_set_nonblocking(host->target_stderr) != 0) ||
       maia_set_nonblocking(host->target_exec_status) != 0 ||
       (host->target_stdin >= 0 &&
-       maia_set_nonblocking(host->target_stdin) != 0)) {
+       maia_set_nonblocking(host->target_stdin) != 0) ||
+      (host->terminal_master >= 0 &&
+       maia_set_nonblocking(host->terminal_master) != 0)) {
     host->prepare_diagnostic = "target_pipe_setup_failed";
     return -1;
   }
   return 0;
 
 failed:
+  maia_close_descriptor(&terminal_master);
+  maia_close_descriptor(&terminal_slave);
   for (size_t index = 0U; index < 2U; index += 1U) {
     maia_close_descriptor(&gate_pipe[index]);
     maia_close_descriptor(&input_pipe[index]);
@@ -1965,7 +2076,7 @@ static int maia_queue_snapshot(maia_host *host, uint64_t now) {
   uint8_t payload[MAIA_SNAPSHOT_BYTES];
   const maia_metrics target = maia_target_metrics(host, now);
   const maia_metrics helper = maia_host_metrics(host, now);
-  maia_write_u64(payload, MAIA_LINUX_CAPABILITY_BITMAP);
+  maia_write_u64(payload, maia_capability_bitmap(host));
   maia_write_metrics(payload + 8U, &target);
   maia_write_metrics(payload + 88U, &helper);
   return maia_queue_control(host, MAIA_MESSAGE_SNAPSHOT, payload,
@@ -1974,11 +2085,18 @@ static int maia_queue_snapshot(maia_host *host, uint64_t now) {
 
 /* --- lifecycle ----------------------------------------------------------- */
 
+/*
+ * Every tree is hard-contained except a person's Terminal (tier 4), which
+ * runs with their authority in a PTY; the Node picks the tier per owner.
+ */
 static int maia_prepare(maia_host *host, const maia_frame *frame) {
-  if (maia_parse_launch(frame->payload, frame->payload_length,
-                        MAIA_LINUX_TARGET, MAIA_TIER_HARD_CONTAINMENT,
-                        &host->launch) != 0 ||
-      host->launch.interactive_terminal || host->launch.invocation_attachment) {
+  const uint16_t tier =
+      frame->payload_length >= 4U ? maia_read_u16(frame->payload + 2U) : 0U;
+  if ((tier != MAIA_TIER_HARD_CONTAINMENT &&
+       tier != MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL) ||
+      maia_parse_launch(frame->payload, frame->payload_length,
+                        MAIA_LINUX_TARGET, tier, &host->launch) != 0 ||
+      host->launch.invocation_attachment) {
     host->prepare_diagnostic = "launch_invalid";
     return -1;
   }
@@ -1987,7 +2105,8 @@ static int maia_prepare(maia_host *host, const maia_frame *frame) {
     host->prepare_diagnostic = "input_allocation_failed";
     return -1;
   }
-  if (maia_build_landlock_ruleset(host) != 0 ||
+  if ((!host->launch.interactive_terminal &&
+       maia_build_landlock_ruleset(host) != 0) ||
       maia_create_tree_cgroup(host) != 0) {
     return -1;
   }
@@ -2004,8 +2123,8 @@ static int maia_prepare(maia_host *host, const maia_frame *frame) {
   host->phase = MAIA_PHASE_PREPARED;
   uint8_t payload[44];
   maia_write_u16(payload, MAIA_LINUX_TARGET);
-  maia_write_u16(payload + 2U, MAIA_TIER_HARD_CONTAINMENT);
-  maia_write_u64(payload + 4U, MAIA_LINUX_CAPABILITY_BITMAP);
+  maia_write_u16(payload + 2U, tier);
+  maia_write_u64(payload + 4U, maia_capability_bitmap(host));
   if (maia_prepared_receipt(host->nonce, frame->payload, frame->payload_length,
                             payload + 12U) != 0 ||
       maia_queue_control(host, MAIA_MESSAGE_PREPARED, payload,
@@ -2032,11 +2151,43 @@ static void maia_terminate(maia_host *host) {
 }
 
 static int maia_queue_started(maia_host *host) {
-  uint8_t payload[10];
+  uint8_t payload[148];
+  size_t length = 10U;
   maia_write_u64(payload, maia_monotonic_nanoseconds());
-  maia_write_u16(payload + 8U, 0U);
+  maia_write_u16(payload + 8U, host->launch.interactive_terminal ? 1U : 0U);
+  if (host->launch.interactive_terminal) {
+    const size_t terminal_id_length = strlen(host->launch.terminal_id);
+    maia_write_u16(payload + length, (uint16_t)terminal_id_length);
+    length += 2U;
+    memcpy(payload + length, host->launch.terminal_id, terminal_id_length);
+    length += terminal_id_length;
+    maia_write_u16(payload + length, host->launch.terminal_generation);
+    length += 2U;
+    maia_write_u32(payload + length,
+                   host->launch.terminal_native_operation_sequence);
+    length += 4U;
+    host->terminal_native_operation_sequence =
+        host->launch.terminal_native_operation_sequence;
+  }
   return maia_queue_control(host, MAIA_MESSAGE_STARTED, payload,
-                            sizeof(payload));
+                            (uint32_t)length);
+}
+
+/* Lets the child past its gate to exec the target. */
+static int maia_release_target(maia_host *host) {
+  const uint8_t gate = (uint8_t)MAIA_START_GATE_BYTE;
+  ssize_t bytes = 0;
+  do {
+    bytes = write(host->start_gate, &gate, sizeof(gate));
+  } while (bytes < 0 && errno == EINTR);
+  maia_close_descriptor(&host->start_gate);
+  if (bytes != 1) {
+    return -1;
+  }
+  host->target_started_milliseconds = maia_monotonic_milliseconds();
+  host->next_sample_milliseconds = host->target_started_milliseconds;
+  host->phase = MAIA_PHASE_RUNNING;
+  return 0;
 }
 
 static int maia_start(maia_host *host) {
@@ -2046,19 +2197,18 @@ static int maia_start(maia_host *host) {
     host->prepare_diagnostic = "target_identity_changed";
     return -1;
   }
-  const uint8_t gate = (uint8_t)MAIA_START_GATE_BYTE;
-  ssize_t bytes = 0;
-  do {
-    bytes = write(host->start_gate, &gate, sizeof(gate));
-  } while (bytes < 0 && errno == EINTR);
-  maia_close_descriptor(&host->start_gate);
-  if (bytes != 1) {
+  /*
+   * A person's Terminal runs once the Node holds STARTED: the event loop opens
+   * the gate after the frame is written (STARTING).
+   */
+  if (host->launch.interactive_terminal) {
+    host->phase = MAIA_PHASE_STARTING;
+    return maia_queue_started(host);
+  }
+  if (maia_release_target(host) != 0) {
     host->prepare_diagnostic = "target_start_failed";
     return -1;
   }
-  host->target_started_milliseconds = maia_monotonic_milliseconds();
-  host->next_sample_milliseconds = host->target_started_milliseconds;
-  host->phase = MAIA_PHASE_RUNNING;
   return maia_queue_started(host);
 }
 
@@ -2081,8 +2231,457 @@ static int maia_append_input(maia_host *host, const maia_frame *frame) {
   return 0;
 }
 
+/*
+ * A person's Terminal: write, resize, signal and close, each bound to the
+ * Terminal's identity and the next native operation sequence, as on macOS.
+ */
+typedef struct {
+  const uint8_t *bytes;
+  size_t length;
+  size_t offset;
+} maia_terminal_reader;
+
+static int maia_terminal_reader_bytes(maia_terminal_reader *reader,
+                                      size_t length,
+                                      const uint8_t **value) {
+  if (length > reader->length - reader->offset) {
+    return -1;
+  }
+  *value = reader->bytes + reader->offset;
+  reader->offset += length;
+  return 0;
+}
+
+static int maia_terminal_reader_u16(maia_terminal_reader *reader,
+                                    uint16_t *value) {
+  const uint8_t *bytes = NULL;
+  if (maia_terminal_reader_bytes(reader, 2U, &bytes) != 0) {
+    return -1;
+  }
+  *value = maia_read_u16(bytes);
+  return 0;
+}
+
+static int maia_terminal_reader_u32(maia_terminal_reader *reader,
+                                    uint32_t *value) {
+  const uint8_t *bytes = NULL;
+  if (maia_terminal_reader_bytes(reader, 4U, &bytes) != 0) {
+    return -1;
+  }
+  *value = maia_read_u32(bytes);
+  return 0;
+}
+
+static int maia_terminal_identity(maia_host *host,
+                                  maia_terminal_reader *reader,
+                                  uint32_t *native_operation_sequence) {
+  uint16_t terminal_id_length = 0U;
+  uint16_t generation = 0U;
+  const uint8_t *terminal_id = NULL;
+  const size_t expected_length = strlen(host->launch.terminal_id);
+  if (!host->launch.interactive_terminal || host->terminal_write_pending ||
+      host->terminal_close_pending ||
+      host->terminal_native_operation_sequence == 0U ||
+      host->terminal_native_operation_sequence >= INT32_MAX ||
+      maia_terminal_reader_u16(reader, &terminal_id_length) != 0 ||
+      terminal_id_length == 0U || terminal_id_length > 128U ||
+      maia_terminal_reader_bytes(reader, terminal_id_length, &terminal_id) !=
+          0 ||
+      maia_terminal_reader_u16(reader, &generation) != 0 ||
+      maia_terminal_reader_u32(reader, native_operation_sequence) != 0 ||
+      terminal_id_length != expected_length ||
+      memcmp(terminal_id, host->launch.terminal_id, expected_length) != 0 ||
+      generation != host->launch.terminal_generation ||
+      *native_operation_sequence !=
+          host->terminal_native_operation_sequence + 1U) {
+    return -1;
+  }
+  return 0;
+}
+
+static size_t maia_terminal_acknowledgement_header(
+    const maia_host *host, uint8_t *payload,
+    uint32_t native_operation_sequence,
+    uint16_t operation) {
+  const size_t terminal_id_length = strlen(host->launch.terminal_id);
+  size_t offset = 0U;
+  maia_write_u16(payload + offset, (uint16_t)terminal_id_length);
+  offset += 2U;
+  memcpy(payload + offset, host->launch.terminal_id, terminal_id_length);
+  offset += terminal_id_length;
+  maia_write_u16(payload + offset, host->launch.terminal_generation);
+  offset += 2U;
+  maia_write_u32(payload + offset, native_operation_sequence);
+  offset += 4U;
+  maia_write_u16(payload + offset, operation);
+  return offset + 2U;
+}
+
+static int maia_queue_terminal_resize_ack(maia_host *host,
+                                          uint32_t native_operation_sequence,
+                                          uint16_t columns, uint16_t rows) {
+  /* After a failure the Node accepts only the cleanup: no acknowledgement. */
+  if (host->failure_sent) {
+    return 0;
+  }
+  uint8_t payload[148];
+  size_t length = maia_terminal_acknowledgement_header(
+      host, payload, native_operation_sequence, 2U);
+  maia_write_u16(payload + length, columns);
+  maia_write_u16(payload + length + 2U, rows);
+  length += 4U;
+  if (maia_queue_control(host, MAIA_MESSAGE_TERMINAL_ACKNOWLEDGED, payload,
+                         (uint32_t)length) != 0) {
+    return -1;
+  }
+  host->terminal_native_operation_sequence = native_operation_sequence;
+  return 0;
+}
+
+static int maia_queue_terminal_signal_ack(maia_host *host,
+                                          uint32_t native_operation_sequence,
+                                          uint16_t signal) {
+  /* After a failure the Node accepts only the cleanup: no acknowledgement. */
+  if (host->failure_sent) {
+    return 0;
+  }
+  uint8_t payload[146];
+  size_t length = maia_terminal_acknowledgement_header(
+      host, payload, native_operation_sequence, 3U);
+  maia_write_u16(payload + length, signal);
+  length += 2U;
+  if (maia_queue_control(host, MAIA_MESSAGE_TERMINAL_ACKNOWLEDGED, payload,
+                         (uint32_t)length) != 0) {
+    return -1;
+  }
+  host->terminal_native_operation_sequence = native_operation_sequence;
+  return 0;
+}
+
+static int maia_queue_terminal_write_ack(maia_host *host) {
+  if (host->failure_sent) {
+    host->terminal_write_pending = false;
+    return 0;
+  }
+  uint8_t payload[320];
+  size_t length = maia_terminal_acknowledgement_header(
+      host, payload, host->terminal_pending_native_operation_sequence, 1U);
+  maia_write_u16(payload + length, host->terminal_input_id_length);
+  length += 2U;
+  memcpy(payload + length, host->terminal_input_id,
+         host->terminal_input_id_length);
+  length += host->terminal_input_id_length;
+  maia_write_u32(payload + length, host->terminal_input_sequence);
+  length += 4U;
+  maia_write_u32(payload + length, host->terminal_input_byte_length);
+  length += 4U;
+  memcpy(payload + length, host->terminal_input_sha256, MAIA_NONCE_BYTES);
+  length += MAIA_NONCE_BYTES;
+  maia_write_u32(payload + length, host->terminal_input_byte_length);
+  length += 4U;
+  if (maia_queue_control(host, MAIA_MESSAGE_TERMINAL_ACKNOWLEDGED, payload,
+                         (uint32_t)length) != 0) {
+    return -1;
+  }
+  host->terminal_native_operation_sequence =
+      host->terminal_pending_native_operation_sequence;
+  host->terminal_write_pending = false;
+  return 0;
+}
+
+static int maia_queue_terminal_close_ack(maia_host *host) {
+  /* After a failure the Node accepts only the cleanup: no acknowledgement. */
+  if (host->failure_sent) {
+    host->terminal_close_pending = false;
+    return 0;
+  }
+  uint8_t payload[146];
+  size_t length = maia_terminal_acknowledgement_header(
+      host, payload, host->terminal_pending_native_operation_sequence, 4U);
+  maia_write_u16(payload + length, 5U);
+  length += 2U;
+  if (maia_queue_control(host, MAIA_MESSAGE_TERMINAL_ACKNOWLEDGED, payload,
+                         (uint32_t)length) != 0) {
+    return -1;
+  }
+  host->terminal_native_operation_sequence =
+      host->terminal_pending_native_operation_sequence;
+  host->terminal_close_pending = false;
+  return 0;
+}
+
+static int maia_terminal_resize(maia_host *host, const maia_frame *frame) {
+  maia_terminal_reader reader = {frame->payload, frame->payload_length, 0U};
+  uint32_t native_operation_sequence = 0U;
+  uint16_t columns = 0U;
+  uint16_t rows = 0U;
+  struct winsize window;
+  if (maia_terminal_identity(host, &reader, &native_operation_sequence) != 0 ||
+      maia_terminal_reader_u16(&reader, &columns) != 0 ||
+      maia_terminal_reader_u16(&reader, &rows) != 0 ||
+      reader.offset != reader.length || columns < 2U || columns > 500U ||
+      rows < 2U || rows > 300U || host->terminal_master < 0) {
+    return -1;
+  }
+  memset(&window, 0, sizeof(window));
+  window.ws_col = columns;
+  window.ws_row = rows;
+  if (ioctl(host->terminal_master, TIOCSWINSZ, &window) != 0) {
+    return -1;
+  }
+  return maia_queue_terminal_resize_ack(host, native_operation_sequence, columns,
+                                        rows);
+}
+
+/*
+ * Hangup and terminate mirror the kernel's TIOCSIG: they reach the Terminal's
+ * foreground process group if there is one, and succeed either way. Why the
+ * delivery stays inside the tree:
+ *  - the foreground group of a PTY belongs to the PTY's controlling session,
+ *    which the target created with setsid(), so only members of this
+ *    Terminal's own tree can be in it;
+ *  - a pidfd names the group leader's process itself, not a number that can be
+ *    reused. The session and group are checked on that process, and the
+ *    signal goes through the same pidfd (to its process group on Linux 6.9
+ *    and later, to the process alone before), so a reused id cannot redirect
+ *    it to another process. Session membership is not atomic
+ *    with the signal: the leader may call setpgid and then setsid after the
+ *    check. setpgid joins only a group of the same session and setsid makes
+ *    a new session holding only the caller, so the signal reaches either the
+ *    foreground group verified in the Terminal's session or, if its leader
+ *    has since started its own session, only that leader and its descendants;
+ *  - an unprivileged signal reaches only this user's processes, the authority
+ *    a person's Terminal already has.
+ * Nothing delivered is not a failure. A foreground job may exit before its
+ * shell takes the terminal back, so the foreground group is stale (ESRCH) or
+ * missing, as with a keyboard signal at that moment, and the shell lives on.
+ * The same holds when the leader is gone but members of the group remain: a
+ * pidfd cannot name it, so it is left alone (no /proc scan). Only an error the
+ * checks cannot explain (EPERM, and EINVAL after the fallback) fails closed.
+ * Before Linux 6.9 the kernel rejects PIDFD_SIGNAL_PROCESS_GROUP with EINVAL
+ * (Ubuntu 24.04's GA kernel, Debian 12 and RHEL 9 are older). The checks have
+ * passed by then, so the signal goes to the group's leader alone, through the
+ * same pidfd (supported since Linux 5.1): atomic on the process the checks
+ * verified, with no group number to look up again. On those kernels only the
+ * foreground job's leader is signalled, not every member: a one-command job is
+ * its own group, and for a pipeline the leader is its first command.
+ * MAIA_FORCE_GROUP_FALLBACK (a test build) takes this path on any kernel.
+ * Returns 1 when delivered, 0 when there was no group to receive it, -1 on error.
+ */
+#ifndef PIDFD_SIGNAL_PROCESS_GROUP
+#define PIDFD_SIGNAL_PROCESS_GROUP (1U << 2)
+#endif
+
+/* Signals the verified group of the pidfd's leader: 1 delivered, 0 gone, -1 error. */
+static int maia_pidfd_signal_group(int pidfd, int signal_number) {
+#ifdef MAIA_FORCE_GROUP_FALLBACK
+  errno = EINVAL;
+  long sent = -1;
+#else
+  long sent = syscall(SYS_pidfd_send_signal, pidfd, signal_number, NULL,
+                      PIDFD_SIGNAL_PROCESS_GROUP);
+#endif
+  if (sent < 0 && errno == EINVAL) {
+    /* Before Linux 6.9: the group's leader alone, atomically. */
+    sent = syscall(SYS_pidfd_send_signal, pidfd, signal_number, NULL, 0U);
+  }
+  if (sent == 0) {
+    return 1;
+  }
+  return errno == ESRCH ? 0 : -1;
+}
+
+static int maia_signal_foreground_group(const maia_host *host, int signal_number) {
+  const pid_t group = tcgetpgrp(host->terminal_master);
+  if (group <= 1 || group == getpgrp()) {
+    return 0;
+  }
+  const long opened = syscall(SYS_pidfd_open, group, 0U);
+  if (opened < 0) {
+    return errno == ESRCH ? 0 : -1;
+  }
+  const int pidfd = (int)opened;
+  int result = 0;
+  const pid_t session = getsid(group);
+  const int session_errno = errno;
+  const pid_t leader_group = session < 0 ? -1 : getpgid(group);
+  if (session < 0 || leader_group < 0) {
+    result = (session < 0 ? session_errno : errno) == ESRCH ? 0 : -1;
+  } else if (session != host->target || leader_group != group) {
+    /* Another session's group, or the leader is not this group's: not ours. */
+    result = 0;
+  } else {
+    result = maia_pidfd_signal_group(pidfd, signal_number);
+  }
+  (void)close(pidfd);
+  return result;
+}
+
+static int maia_terminal_signal(maia_host *host, const maia_frame *frame) {
+  maia_terminal_reader reader = {frame->payload, frame->payload_length, 0U};
+  uint32_t native_operation_sequence = 0U;
+  uint16_t signal_code = 0U;
+  if (maia_terminal_identity(host, &reader, &native_operation_sequence) != 0 ||
+      maia_terminal_reader_u16(&reader, &signal_code) != 0 ||
+      reader.offset != reader.length || signal_code < 1U || signal_code > 3U ||
+      host->terminal_master < 0) {
+    return -1;
+  }
+  const int signal_number = signal_code == 1U   ? SIGHUP
+                            : signal_code == 2U ? SIGINT
+                                                : SIGTERM;
+  /*
+   * Linux's TIOCSIG takes only the keyboard signals: interrupt. The others go
+   * to the foreground group. With no group to receive it the signal is
+   * acknowledged with nothing delivered, as TIOCSIG does, and the Terminal
+   * lives on; only an error the checks cannot explain ends it.
+   */
+  const bool failed =
+      signal_number == SIGINT
+          ? ioctl(host->terminal_master, TIOCSIG, signal_number) != 0
+          : maia_signal_foreground_group(host, signal_number) < 0;
+  if (failed) {
+    return -1;
+  }
+  return maia_queue_terminal_signal_ack(host, native_operation_sequence,
+                                        signal_code);
+}
+
+static int maia_terminal_write(maia_host *host, const maia_frame *frame) {
+  maia_terminal_reader reader = {frame->payload, frame->payload_length, 0U};
+  uint32_t native_operation_sequence = 0U;
+  uint16_t input_id_length = 0U;
+  uint32_t input_sequence = 0U;
+  uint32_t byte_length = 0U;
+  const uint8_t *input_id = NULL;
+  const uint8_t *sha256 = NULL;
+  const uint8_t *bytes = NULL;
+  uint8_t actual_sha256[MAIA_NONCE_BYTES];
+  if (maia_terminal_identity(host, &reader, &native_operation_sequence) != 0 ||
+      maia_terminal_reader_u16(&reader, &input_id_length) != 0 ||
+      input_id_length == 0U || input_id_length > sizeof(host->terminal_input_id) ||
+      maia_terminal_reader_bytes(&reader, input_id_length, &input_id) != 0 ||
+      maia_terminal_reader_u32(&reader, &input_sequence) != 0 ||
+      maia_terminal_reader_u32(&reader, &byte_length) != 0 ||
+      maia_terminal_reader_bytes(&reader, MAIA_NONCE_BYTES, &sha256) != 0 ||
+      byte_length == 0U ||
+      byte_length > host->launch.maximum_data_chunk_bytes ||
+      byte_length > host->launch.maximum_pending_input_bytes ||
+      input_sequence == 0U || input_sequence > INT32_MAX ||
+      input_sequence != host->terminal_input_sequence + 1U ||
+      maia_terminal_reader_bytes(&reader, byte_length, &bytes) != 0 ||
+      reader.offset != reader.length || host->pending_input_length != 0U ||
+      host->terminal_master < 0 ||
+      maia_sha256(bytes, byte_length, actual_sha256) != 0 ||
+      memcmp(sha256, actual_sha256, MAIA_NONCE_BYTES) != 0) {
+    return -1;
+  }
+  memcpy(host->pending_input, bytes, byte_length);
+  host->pending_input_offset = 0U;
+  host->pending_input_length = byte_length;
+  host->terminal_write_pending = true;
+  host->terminal_pending_native_operation_sequence = native_operation_sequence;
+  host->terminal_input_sequence = input_sequence;
+  host->terminal_input_id_length = input_id_length;
+  memcpy(host->terminal_input_id, input_id, input_id_length);
+  host->terminal_input_byte_length = byte_length;
+  memcpy(host->terminal_input_sha256, sha256, MAIA_NONCE_BYTES);
+  return 0;
+}
+
+static int maia_terminal_close(maia_host *host, const maia_frame *frame) {
+  maia_terminal_reader reader = {frame->payload, frame->payload_length, 0U};
+  uint32_t native_operation_sequence = 0U;
+  if (maia_terminal_identity(host, &reader, &native_operation_sequence) != 0 ||
+      reader.offset != reader.length) {
+    return -1;
+  }
+  host->terminal_close_pending = true;
+  host->terminal_pending_native_operation_sequence = native_operation_sequence;
+  maia_terminate(host);
+  return 0;
+}
+
+static int maia_handle_terminal_frame(maia_host *host, const maia_frame *frame,
+                                      bool terminate) {
+  if (terminate) {
+    maia_terminate(host);
+    return 0;
+  }
+  switch (frame->type) {
+  case MAIA_MESSAGE_TERMINAL_WRITE:
+    return maia_terminal_write(host, frame);
+  case MAIA_MESSAGE_TERMINAL_RESIZE:
+    return maia_terminal_resize(host, frame);
+  case MAIA_MESSAGE_TERMINAL_SIGNAL:
+    return maia_terminal_signal(host, frame);
+  case MAIA_MESSAGE_TERMINAL_CLOSE:
+    return maia_terminal_close(host, frame);
+  default:
+    return -1;
+  }
+}
+
+/*
+ * An operation the Node sent before it saw the Terminal end reaches the helper
+ * after the end began. Failing it as a protocol error would end the helper
+ * before the cleanup proof, the one frame the Node needs. The operation is
+ * not carried out and never acknowledged, so the Node learns from the exit
+ * and cleanup frames that it did not happen. A close still holds: once the
+ * tree is gone the cleanup acknowledges it, as for a close made earlier.
+ */
+static int maia_terminal_operation_after_exit(maia_host *host,
+                                              const maia_frame *frame) {
+  if (!host->launch.interactive_terminal) {
+    return -1;
+  }
+  switch (frame->type) {
+  case MAIA_MESSAGE_TERMINAL_WRITE:
+  case MAIA_MESSAGE_TERMINAL_RESIZE:
+  case MAIA_MESSAGE_TERMINAL_SIGNAL: {
+    /*
+     * The dropped operation used its sequence: a close that follows it must
+     * still pass the identity check, so move the sequence past it.
+     */
+    maia_terminal_reader skipped = {frame->payload, frame->payload_length, 0U};
+    uint16_t id_length = 0U;
+    const uint8_t *ignored = NULL;
+    uint16_t generation = 0U;
+    uint32_t sequence = 0U;
+    if (maia_terminal_reader_u16(&skipped, &id_length) == 0 &&
+        maia_terminal_reader_bytes(&skipped, id_length, &ignored) == 0 &&
+        maia_terminal_reader_u16(&skipped, &generation) == 0 &&
+        maia_terminal_reader_u32(&skipped, &sequence) == 0 &&
+        sequence > host->terminal_native_operation_sequence &&
+        sequence < INT32_MAX) {
+      host->terminal_native_operation_sequence = sequence;
+    }
+    host->terminal_write_pending = false;
+    return 0;
+  }
+  case MAIA_MESSAGE_TERMINAL_CLOSE: {
+    maia_terminal_reader reader = {frame->payload, frame->payload_length, 0U};
+    uint32_t native_operation_sequence = 0U;
+    if (host->phase == MAIA_PHASE_TERMINATING && !host->cleanup_sent &&
+        maia_terminal_identity(host, &reader, &native_operation_sequence) ==
+            0 &&
+        reader.offset == reader.length) {
+      host->terminal_close_pending = true;
+      host->terminal_pending_native_operation_sequence =
+          native_operation_sequence;
+    }
+    return 0;
+  }
+  default:
+    return -1;
+  }
+}
+
 static int maia_handle_frame(maia_host *host, const maia_frame *frame) {
-  host->control_messages += frame->type == MAIA_MESSAGE_STDIN_DATA ? 0U : 1U;
+  host->control_messages += frame->type == MAIA_MESSAGE_STDIN_DATA ||
+                                    frame->type == MAIA_MESSAGE_TERMINAL_WRITE
+                                ? 0U
+                                : 1U;
   if (host->control_messages > MAIA_MAX_CONTROL_MESSAGES ||
       (host->nonce_set &&
        memcmp(host->nonce, frame->nonce, MAIA_NONCE_BYTES) != 0)) {
@@ -2109,7 +2708,16 @@ static int maia_handle_frame(maia_host *host, const maia_frame *frame) {
       return 0;
     }
     return -1;
+  case MAIA_PHASE_STARTING:
+    if (terminate) {
+      maia_terminate(host);
+      return 0;
+    }
+    return -1;
   case MAIA_PHASE_RUNNING:
+    if (host->launch.interactive_terminal) {
+      return maia_handle_terminal_frame(host, frame, terminate);
+    }
     if (frame->type == MAIA_MESSAGE_STDIN_DATA &&
         !host->input_close_requested && host->target_stdin >= 0) {
       return maia_append_input(host, frame);
@@ -2136,9 +2744,9 @@ static int maia_handle_frame(maia_host *host, const maia_frame *frame) {
     }
     return -1;
   case MAIA_PHASE_TERMINATING:
-    return terminate ? 0 : -1;
+    return terminate ? 0 : maia_terminal_operation_after_exit(host, frame);
   case MAIA_PHASE_FINISHING:
-    return -1;
+    return maia_terminal_operation_after_exit(host, frame);
   }
   return -1;
 }
@@ -2159,7 +2767,9 @@ static int maia_read_target_output(maia_host *host, int *descriptor,
     }
     return 0;
   }
-  if (bytes == 0) {
+  /* A PTY master reads EIO once no process holds its slave any more. */
+  if (bytes == 0 ||
+      (bytes < 0 && errno == EIO && descriptor == &host->terminal_master)) {
     maia_close_descriptor(descriptor);
     return 0;
   }
@@ -2167,12 +2777,14 @@ static int maia_read_target_output(maia_host *host, int *descriptor,
 }
 
 static int maia_write_target_input(maia_host *host) {
-  if (host->target_stdin < 0) {
+  const bool terminal = host->launch.interactive_terminal;
+  const int descriptor = terminal ? host->terminal_master : host->target_stdin;
+  if (descriptor < 0) {
     return host->pending_input_length == 0U ? 0 : -1;
   }
   if (host->pending_input_length > 0U) {
     const ssize_t bytes =
-        write(host->target_stdin, host->pending_input + host->pending_input_offset,
+        write(descriptor, host->pending_input + host->pending_input_offset,
               host->pending_input_length);
     if (bytes > 0) {
       host->pending_input_offset += (size_t)bytes;
@@ -2180,6 +2792,16 @@ static int maia_write_target_input(maia_host *host) {
       if (host->pending_input_length == 0U) {
         host->pending_input_offset = 0U;
       }
+    } else if (bytes < 0 && terminal && errno != EAGAIN &&
+               errno != EWOULDBLOCK && errno != EINTR) {
+      /* The Terminal lost its input path: end the tree, as on macOS. */
+      host->pending_input_offset = 0U;
+      host->pending_input_length = 0U;
+      maia_close_descriptor(&host->terminal_master);
+      if (host->phase == MAIA_PHASE_RUNNING) {
+        maia_terminate(host);
+      }
+      return 0;
     } else if (bytes < 0 && errno == EPIPE) {
       /* The target closed its input: drop what it will never read. */
       host->pending_input_offset = 0U;
@@ -2194,6 +2816,9 @@ static int maia_write_target_input(maia_host *host) {
   }
   if (host->input_close_requested && host->pending_input_length == 0U) {
     maia_close_descriptor(&host->target_stdin);
+  }
+  if (host->terminal_write_pending && host->pending_input_length == 0U) {
+    return maia_queue_terminal_write_ack(host);
   }
   return 0;
 }
@@ -2215,6 +2840,77 @@ static bool maia_target_exec_failed(const maia_host *host) {
 }
 
 /*
+ * FIONREAD on a PTY master counts only the bytes the line discipline has
+ * already moved to its read buffer; bytes still in the kernel's flip buffers
+ * are missed, so a count taken at exit loses the tail of a burst. The tree
+ * is ended first, so the slave closes (descendants in the tree cannot leave
+ * it, and the helper holds no slave), then the master is read until it
+ * reports EOF or EIO, which the kernel returns only once the buffers are
+ * empty. A tree that keeps the slave open past the deadline, or a full
+ * queue, reports incomplete or saturated output, never a clean exit.
+ */
+static maia_drain_result maia_drain_terminal(maia_host *host) {
+  if (!host->kill_requested) {
+    maia_kill_tree(host);
+  }
+  /*
+   * The drain spends the cleanup window the end of the tree already opened
+   * (maia_terminate sets it before this runs), and leaves the cleanup part of
+   * it. The window is 3 s, but the Node waits 2 s for a terminate (4 s for a
+   * close) from about the same moment, so the drain ends 1.5 s into the window,
+   * leaving 0.5 s of the Node's 2 s to queue the cleanup when the reap is
+   * prompt. A slow reap shortens the drain; one over 2 s ends at the Node's
+   * own deadline.
+   */
+  const uint64_t start = maia_monotonic_milliseconds();
+  const uint64_t latest = host->cleanup_deadline_milliseconds >
+                                  MAIA_TERMINAL_CLEANUP_RESERVE_MILLISECONDS
+                              ? host->cleanup_deadline_milliseconds -
+                                    MAIA_TERMINAL_CLEANUP_RESERVE_MILLISECONDS
+                              : 0U;
+  const uint64_t deadline = start + MAIA_TERMINAL_DRAIN_MILLISECONDS < latest
+                                ? start + MAIA_TERMINAL_DRAIN_MILLISECONDS
+                                : latest;
+  const size_t capacity = host->launch.maximum_data_chunk_bytes;
+  for (;;) {
+    uint8_t buffer[MAIA_MAX_DATA_BYTES];
+    const ssize_t bytes =
+        read(host->terminal_master, buffer,
+             capacity > sizeof(buffer) ? sizeof(buffer) : capacity);
+    const int read_errno = errno;
+    if (bytes > 0) {
+      if (maia_monotonic_milliseconds() >= deadline) {
+        return MAIA_DRAIN_INCOMPLETE;
+      }
+      if (maia_queue_data(host, MAIA_MESSAGE_STDOUT_DATA, buffer,
+                          (uint32_t)bytes) != 0) {
+        (void)maia_queue_flush(&host->outbound, STDOUT_FILENO);
+        if (maia_queue_data(host, MAIA_MESSAGE_STDOUT_DATA, buffer,
+                            (uint32_t)bytes) != 0) {
+          return MAIA_DRAIN_SATURATED;
+        }
+      }
+      (void)maia_queue_flush(&host->outbound, STDOUT_FILENO);
+      continue;
+    }
+    if (bytes == 0 || (bytes < 0 && read_errno == EIO)) {
+      maia_close_descriptor(&host->terminal_master);
+      return MAIA_DRAIN_COMPLETE;
+    }
+    if (bytes < 0 && read_errno == EINTR) {
+      continue;
+    }
+    const uint64_t now = maia_monotonic_milliseconds();
+    if ((read_errno != EAGAIN && read_errno != EWOULDBLOCK) ||
+        now >= deadline) {
+      return MAIA_DRAIN_INCOMPLETE;
+    }
+    struct pollfd waiting = {.fd = host->terminal_master, .events = POLLIN};
+    (void)poll(&waiting, 1U, (int)(deadline - now));
+  }
+}
+
+/*
  * The exit frame ends the Node's output, which puts the output the target
  * wrote before it. A target that has exited wrote all of it already: queue the
  * bytes its pipes hold now. Output a descendant writes after that snapshot is
@@ -2223,9 +2919,12 @@ static bool maia_target_exec_failed(const maia_host *host) {
  * exit, which keeps the Node from taking a truncated stream for a complete one.
  */
 static void maia_queue_output_before_exit(maia_host *host) {
-  maia_drain_result result = maia_drain_output(
-      &host->outbound, host->nonce, &host->launch, host->target_stdout,
-      MAIA_MESSAGE_STDOUT_DATA, STDOUT_FILENO, false);
+  maia_drain_result result =
+      host->terminal_master >= 0
+          ? maia_drain_terminal(host)
+          : maia_drain_output(&host->outbound, host->nonce, &host->launch,
+                              host->target_stdout, MAIA_MESSAGE_STDOUT_DATA,
+                              STDOUT_FILENO, false);
   if (result == MAIA_DRAIN_COMPLETE) {
     result = maia_drain_output(&host->outbound, host->nonce, &host->launch,
                                host->target_stderr, MAIA_MESSAGE_STDERR_DATA,
@@ -2236,6 +2935,8 @@ static void maia_queue_output_before_exit(maia_host *host) {
   } else if (result == MAIA_DRAIN_INCOMPLETE) {
     (void)maia_queue_failure(host, 5U, 7U, "output_incomplete");
   }
+  /* The output ended, complete or not: let go of a PTY a stray still holds. */
+  maia_close_descriptor(&host->terminal_master);
 }
 
 static void maia_observe_target_exit(maia_host *host) {
@@ -2249,8 +2950,9 @@ static void maia_observe_target_exit(maia_host *host) {
   }
   host->target_reaped = true;
   host->target_status = status;
-  if (host->phase == MAIA_PHASE_PREPARED) {
-    /* The target died before START: report it as a launch failure. */
+  if (host->phase == MAIA_PHASE_PREPARED ||
+      host->phase == MAIA_PHASE_STARTING) {
+    /* The target died before its gate opened: report a launch failure. */
     if (!host->terminal_sent) {
       (void)maia_queue_failure(host, 2U, 1U, "target_exited_before_start");
     }
@@ -2258,6 +2960,11 @@ static void maia_observe_target_exit(maia_host *host) {
     if (maia_target_exec_failed(host)) {
       (void)maia_queue_failure(host, 2U, 1U, "target_exec_failed");
     } else {
+      /* The window for the drain and the cleanup opens when the end begins. */
+      if (host->launch.interactive_terminal &&
+          host->phase != MAIA_PHASE_TERMINATING) {
+        maia_terminate(host);
+      }
       maia_queue_output_before_exit(host);
       if (!host->terminal_sent) {
         (void)maia_queue_exit(host);
@@ -2316,7 +3023,7 @@ static void maia_evaluate_cleanup(maia_host *host, uint64_t now) {
   const bool settled = observed && !populated &&
                        (host->target <= 0 || host->target_reaped) &&
                        host->target_stdout < 0 && host->target_stderr < 0 &&
-                       host->terminal_sent;
+                       host->terminal_master < 0 && host->terminal_sent;
   if (settled) {
     const bool removed = maia_remove_tree(host) == 0;
     /* A cgroup can stay busy briefly after its last process exits. */
@@ -2324,12 +3031,23 @@ static void maia_evaluate_cleanup(maia_host *host, uint64_t now) {
         now < host->cleanup_deadline_milliseconds) {
       return;
     }
-    (void)maia_queue_cleanup(host, removed && !host->containment_lost);
+    bool clean = removed && !host->containment_lost;
+    /*
+     * A Terminal's close holds once its whole tree is gone, before CLEANUP.
+     * After a failure the close is left unacknowledged (see the guard in the
+     * acknowledgement) and the cleanup proof still arrives.
+     */
+    if (clean && host->terminal_close_pending &&
+        maia_queue_terminal_close_ack(host) != 0) {
+      clean = false;
+    }
+    (void)maia_queue_cleanup(host, clean);
     return;
   }
   if (now >= host->cleanup_deadline_milliseconds) {
     maia_kill_tree(host);
     host->containment_lost = true;
+    maia_close_descriptor(&host->terminal_master);
     maia_close_descriptor(&host->target_stdout);
     maia_close_descriptor(&host->target_stderr);
     if (!host->terminal_sent) {
@@ -2357,13 +3075,20 @@ static int maia_protocol_failure(maia_host *host) {
   return -1;
 }
 
-static int maia_read_control(maia_host *host, bool *control_eof) {
+static int maia_read_control(maia_host *host, bool *control_eof,
+                             bool *output_eof) {
   bool eof = false;
   if (maia_parser_read(&host->parser, STDIN_FILENO, &eof) < 0) {
     return -1;
   }
   if (eof) {
     *control_eof = true;
+    /* The Terminal never ran: the Node must not take it for started. */
+    if (host->phase == MAIA_PHASE_STARTING &&
+        maia_queue_cancel_unwritten_type_or_close(
+            &host->outbound, MAIA_MESSAGE_STARTED, STDOUT_FILENO) != 1) {
+      *output_eof = true;
+    }
     if (!host->nonce_set) {
       host->phase = MAIA_PHASE_FINISHING;
     } else {
@@ -2399,6 +3124,13 @@ static void maia_poll_descriptors(maia_host *host, bool control_eof,
     descriptors[(*count)++] =
         (struct pollfd){.fd = STDOUT_FILENO, .events = POLLOUT};
   }
+  if (host->terminal_master >= 0 && (host->phase == MAIA_PHASE_RUNNING ||
+                                     host->phase == MAIA_PHASE_TERMINATING)) {
+    descriptors[(*count)++] = (struct pollfd){
+        .fd = host->terminal_master,
+        .events = (short)(POLLIN |
+                          (host->pending_input_length > 0U ? POLLOUT : 0))};
+  }
   if (host->target_stdout >= 0) {
     descriptors[(*count)++] =
         (struct pollfd){.fd = host->target_stdout, .events = POLLIN};
@@ -2413,10 +3145,28 @@ static void maia_poll_descriptors(maia_host *host, bool control_eof,
   }
 }
 
+static int maia_handle_terminal_ready(maia_host *host, short events) {
+  if ((events & (POLLIN | POLLHUP | POLLERR)) != 0 &&
+      maia_read_target_output(host, &host->terminal_master,
+                              MAIA_MESSAGE_STDOUT_DATA) != 0) {
+    return -1;
+  }
+  if ((events & POLLOUT) != 0 && host->terminal_master >= 0 &&
+      maia_write_target_input(host) != 0) {
+    return -1;
+  }
+  /* An error with nothing to read or write would wake poll forever. */
+  if (host->terminal_master >= 0 &&
+      (events & (POLLIN | POLLHUP | POLLERR | POLLOUT)) == 0) {
+    maia_close_descriptor(&host->terminal_master);
+  }
+  return 0;
+}
+
 static int maia_handle_ready(maia_host *host, const struct pollfd *descriptor,
                              bool *control_eof, bool *output_eof) {
   if (descriptor->fd == STDIN_FILENO) {
-    return maia_read_control(host, control_eof);
+    return maia_read_control(host, control_eof, output_eof);
   }
   if (descriptor->fd == STDOUT_FILENO) {
     if (!*output_eof && maia_queue_flush(&host->outbound, STDOUT_FILENO) < 0) {
@@ -2425,6 +3175,9 @@ static int maia_handle_ready(maia_host *host, const struct pollfd *descriptor,
       maia_terminate(host);
     }
     return 0;
+  }
+  if (descriptor->fd == host->terminal_master) {
+    return maia_handle_terminal_ready(host, descriptor->revents);
   }
   if (descriptor->fd == host->target_stdout) {
     return maia_read_target_output(host, &host->target_stdout,
@@ -2444,8 +3197,12 @@ static void maia_running_checks(maia_host *host, uint64_t now) {
   if (host->phase != MAIA_PHASE_RUNNING) {
     return;
   }
-  maia_enforce_tree_limits(host, now);
-  if (host->phase == MAIA_PHASE_RUNNING &&
+  /* A person's Terminal claims no limit and no confinement to check. */
+  const bool hard = !host->launch.interactive_terminal;
+  if (hard) {
+    maia_enforce_tree_limits(host, now);
+  }
+  if (hard && host->phase == MAIA_PHASE_RUNNING &&
       now >= host->next_containment_check_milliseconds) {
     host->next_containment_check_milliseconds =
         now + MAIA_CONTAINMENT_CHECK_MILLISECONDS;
@@ -2488,6 +3245,11 @@ static int maia_event_loop(maia_host *host) {
                             &output_eof) != 0) {
         return -1;
       }
+    }
+    if (host->phase == MAIA_PHASE_STARTING &&
+        maia_queue_empty(&host->outbound) && maia_release_target(host) != 0) {
+      (void)maia_queue_failure(host, 2U, 1U, "target_start_failed");
+      maia_terminate(host);
     }
     if (host->phase != MAIA_PHASE_PREPARED) {
       maia_observe_target_exit(host);
@@ -2540,6 +3302,7 @@ static int maia_prepare_helper(maia_host *host) {
   host->target_stdin = -1;
   host->target_stdout = -1;
   host->target_stderr = -1;
+  host->terminal_master = -1;
   host->helper_started_milliseconds = maia_monotonic_milliseconds();
   /*
    * A dumpable helper would let any process of this user read its memory and

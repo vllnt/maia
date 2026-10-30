@@ -28,6 +28,9 @@ export {
   type ImportedWorktreeIdentity,
 } from "./worktree-observation-storage.js";
 export {
+  claimPreparedExecutionWorktreeOperation,
   type ExecutionWorktreeLaunch,
   type ExecutionWorktreeSettlement,
+  prepareExecutionWorktreeCreate,
+  settleExecutionWorktreeOperation,
 } from "./worktree-operation-storage.js";

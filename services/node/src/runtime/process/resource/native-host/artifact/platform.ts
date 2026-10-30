@@ -14,8 +14,8 @@ type SystemTool = {
 export type NativeHostPlatform = {
   /**
    * `hard`: the kernel bounds the whole tree (Linux cgroup v2, Windows Job
-   * Object), so every owner runs under hard containment. `cooperative`: the
-   * macOS compatibility tiers of ADR-009.
+   * Object), so every owner runs under hard containment, except a person's
+   * Terminal on Linux. `cooperative`: the macOS compatibility tiers of ADR-009.
    */
   readonly containment: "cooperative" | "hard";
   /** The Linux `systemd-creds` tool, the one helper the credentials secret store runs. */

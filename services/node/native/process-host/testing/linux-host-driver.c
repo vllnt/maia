@@ -27,10 +27,17 @@
  * the frames the helper sends, that every process of the tree is gone, and
  * that the helper removed its tree cgroup. Exit 0 means the scenario held.
  * `linux-host-driver landlock-abi` prints the kernel's Landlock ABI version.
+ * `terminal-*` scenarios run a real shell in the helper's PTY (tier 4) and
+ * ignore <target>.
  */
 
 #define DRIVER_TIMEOUT_MILLISECONDS 15000
 #define PROOF_LINUX_CGROUP_EMPTY 3U
+#define PROOF_KNOWN_DESCENDANTS_ABSENT 5U
+#define DRIVER_SHELL "/usr/bin/bash"
+#define DRIVER_TERMINAL_ID "terminal_driver"
+#define DRIVER_TERMINAL_GENERATION 7U
+#define DRIVER_TERMINAL_SEQUENCE 40U
 
 typedef struct {
   pid_t helper;
@@ -43,6 +50,8 @@ typedef struct {
   size_t stdout_length;
   /* Every stdout byte received, kept or not. */
   size_t stdout_bytes;
+  /* Every 'x' among them: the terminal burst scenarios write only that byte. */
+  size_t stdout_marked;
   /* An output frame arrived after the exit or failed frame. */
   bool output_after_terminal;
   uint16_t prepared_target;
@@ -55,7 +64,31 @@ typedef struct {
   bool failed;
   char failure[MAIA_MAX_DIAGNOSTIC_BYTES + 1U];
   bool cleaned;
+  uint64_t cleaned_at;
   uint16_t proof;
+  uint64_t prepared_capabilities;
+  /* STARTED named this Terminal and its native operation sequence. */
+  bool started_terminal;
+  /* Each TERMINAL_ACKNOWLEDGED operation, in order, and the close's proof. */
+  uint16_t acknowledged[32];
+  /* The Terminal sequence each acknowledgement returned, and whether it named this Terminal. */
+  uint32_t acknowledged_sequence[32];
+  bool acknowledged_identity_wrong;
+  /* A frame other than the cleanup followed a failure: the Node rejects that order. */
+  bool order_violation;
+  size_t acknowledged_count;
+  bool acknowledged_after_cleanup;
+  uint16_t close_proof;
+  /* The last native operation sequence and input sequence sent. */
+  uint32_t terminal_sequence;
+  uint32_t input_sequence;
+  /* Frames held back by `begin_batch` until `end_batch`. */
+  uint8_t batch[2048];
+  size_t batch_length;
+  bool batching;
+  /* What `pump` waits for in the terminal scenarios. */
+  size_t awaited_acknowledgements;
+  const char *awaited_text;
 } driver;
 
 typedef struct {
@@ -121,7 +154,31 @@ static int send_frame(driver *state, uint16_t type, const uint8_t *payload,
     memcpy(frame + MAIA_FRAME_HEADER_BYTES, payload, payload_length);
   }
   const size_t total = MAIA_FRAME_HEADER_BYTES + payload_length;
+  if (state->batching) {
+    if (state->batch_length + total > sizeof(state->batch)) {
+      return -1;
+    }
+    memcpy(state->batch + state->batch_length, frame, total);
+    state->batch_length += total;
+    return 0;
+  }
   return write(state->control, frame, total) == (ssize_t)total ? 0 : -1;
+}
+
+/*
+ * Frames sent between `begin_batch` and `end_batch` reach the helper in one
+ * write, so it reads and handles them together, in order, in one pass.
+ */
+static void begin_batch(driver *state) {
+  state->batching = true;
+  state->batch_length = 0U;
+}
+
+static int end_batch(driver *state) {
+  state->batching = false;
+  const size_t total = state->batch_length;
+  state->batch_length = 0U;
+  return write(state->control, state->batch, total) == (ssize_t)total ? 0 : -1;
 }
 
 /* The helper accepts launches for its own architecture only. */
@@ -162,18 +219,53 @@ static int send_launch(driver *state, const char *target,
 
 static void handle_frame(driver *state, uint16_t type, const uint8_t *payload,
                          uint32_t length) {
+  /* The Node's lifecycle accepts only the cleanup after a failure. */
+  state->order_violation = state->order_violation ||
+                           (state->failed && type != MAIA_MESSAGE_CLEANUP);
   if (type == MAIA_MESSAGE_STDOUT_DATA || type == MAIA_MESSAGE_STDERR_DATA) {
     state->output_after_terminal =
         state->output_after_terminal || state->exited || state->failed;
   }
   if (type == MAIA_MESSAGE_STDOUT_DATA) {
     state->stdout_bytes += length;
+    for (uint32_t index = 0U; index < length; index += 1U) {
+      state->stdout_marked += payload[index] == 'x' ? 1U : 0U;
+    }
   }
-  if (type == MAIA_MESSAGE_PREPARED && length >= 4U) {
+  if (type == MAIA_MESSAGE_PREPARED && length >= 12U) {
     state->prepared_target = maia_read_u16(payload);
     state->prepared_tier = maia_read_u16(payload + 2U);
+    state->prepared_capabilities = maia_read_u64(payload + 4U);
   } else if (type == MAIA_MESSAGE_STARTED) {
     state->started = true;
+    const size_t id_length = strlen(DRIVER_TERMINAL_ID);
+    state->started_terminal =
+        length == 10U + 2U + id_length + 6U && maia_read_u16(payload + 8U) == 1U &&
+        maia_read_u16(payload + 10U) == id_length &&
+        memcmp(payload + 12U, DRIVER_TERMINAL_ID, id_length) == 0 &&
+        maia_read_u16(payload + 12U + id_length) == DRIVER_TERMINAL_GENERATION &&
+        maia_read_u32(payload + 14U + id_length) == DRIVER_TERMINAL_SEQUENCE;
+  } else if (type == MAIA_MESSAGE_TERMINAL_ACKNOWLEDGED && length >= 2U &&
+             state->acknowledged_count <
+                 sizeof(state->acknowledged) / sizeof(state->acknowledged[0])) {
+    const size_t header = 2U + (size_t)maia_read_u16(payload) + 6U;
+    if (length >= header + 2U) {
+      const uint16_t operation = maia_read_u16(payload + header);
+      const size_t id_length = strlen(DRIVER_TERMINAL_ID);
+      state->acknowledged_identity_wrong =
+          state->acknowledged_identity_wrong ||
+          maia_read_u16(payload) != id_length ||
+          memcmp(payload + 2U, DRIVER_TERMINAL_ID, id_length) != 0 ||
+          maia_read_u16(payload + 2U + id_length) != DRIVER_TERMINAL_GENERATION;
+      state->acknowledged_sequence[state->acknowledged_count] =
+          maia_read_u32(payload + 4U + id_length);
+      state->acknowledged[state->acknowledged_count++] = operation;
+      state->acknowledged_after_cleanup =
+          state->acknowledged_after_cleanup || state->cleaned;
+      if (operation == 4U && length == header + 4U) {
+        state->close_proof = maia_read_u16(payload + header + 2U);
+      }
+    }
   } else if (type == MAIA_MESSAGE_STDOUT_DATA &&
              state->stdout_length + length < sizeof(state->stdout_text)) {
     memcpy(state->stdout_text + state->stdout_length, payload, length);
@@ -191,6 +283,7 @@ static void handle_frame(driver *state, uint16_t type, const uint8_t *payload,
            size > MAIA_MAX_DIAGNOSTIC_BYTES ? MAIA_MAX_DIAGNOSTIC_BYTES : size);
   } else if (type == MAIA_MESSAGE_CLEANUP && length == 2U) {
     state->cleaned = true;
+    state->cleaned_at = now_milliseconds();
     state->proof = maia_read_u16(payload);
   }
 }
@@ -397,6 +490,9 @@ static int finish(driver *state, int expected_helper_status) {
     return fail("helper not reaped");
   }
   (void)close(state->events);
+  if (state->order_violation) {
+    return fail("a frame followed a failure that the Node would reject");
+  }
   if (!WIFEXITED(status) || WEXITSTATUS(status) != expected_helper_status) {
     (void)fprintf(stderr, "helper status %d\n", status);
     return fail("helper exit status");
@@ -1182,6 +1278,767 @@ static int scenario_group_writable(driver *state, const char *target,
   return scenario_exit(state, copy, work);
 }
 
+/* --- a person's Terminal (tier 4) ------------------------------------- */
+
+static int send_terminal_launch(driver *state, uint16_t tier,
+                                const char *const *arguments,
+                                size_t argument_count, const char *directory,
+                                uint16_t columns, uint16_t rows) {
+  uint8_t payload[4096];
+  size_t length = 0U;
+  put_u16(payload, &length, DRIVER_TARGET);
+  put_u16(payload, &length, tier);
+  put_u64(payload, &length, roomy.cpu_milliseconds);
+  put_u64(payload, &length, roomy.memory_bytes);
+  put_u32(payload, &length, roomy.processes);
+  put_u64(payload, &length, roomy.wall_milliseconds);
+  put_u16(payload, &length, 1U);
+  put_u16(payload, &length, 0U);
+  put_string(payload, &length, DRIVER_SHELL, false);
+  put_string(payload, &length, directory, false);
+  put_u16(payload, &length, (uint16_t)argument_count);
+  for (size_t index = 0U; index < argument_count; index += 1U) {
+    put_string(payload, &length, arguments[index], false);
+  }
+  put_u16(payload, &length, 2U);
+  put_string(payload, &length, "PATH", true);
+  put_string(payload, &length, "/usr/bin:/bin", false);
+  /* No escape sequences: readline treats a dumb terminal plainly. */
+  put_string(payload, &length, "TERM", true);
+  put_string(payload, &length, "dumb", false);
+  put_u32(payload, &length, 16384U);
+  put_u32(payload, &length, 65536U);
+  put_u32(payload, &length, 262144U);
+  put_string(payload, &length, DRIVER_TERMINAL_ID, true);
+  put_u16(payload, &length, DRIVER_TERMINAL_GENERATION);
+  put_u32(payload, &length, DRIVER_TERMINAL_SEQUENCE);
+  put_u16(payload, &length, columns);
+  put_u16(payload, &length, rows);
+  state->terminal_sequence = DRIVER_TERMINAL_SEQUENCE;
+  return send_frame(state, MAIA_MESSAGE_LAUNCH, payload, length);
+}
+
+/* Every terminal operation names the Terminal and the next sequence. */
+static size_t put_terminal_identity(driver *state, uint8_t *payload) {
+  size_t length = 0U;
+  put_string(payload, &length, DRIVER_TERMINAL_ID, true);
+  put_u16(payload, &length, DRIVER_TERMINAL_GENERATION);
+  state->terminal_sequence += 1U;
+  put_u32(payload, &length, state->terminal_sequence);
+  return length;
+}
+
+static int terminal_write(driver *state, const char *text) {
+  uint8_t payload[2048];
+  size_t length = put_terminal_identity(state, payload);
+  const size_t size = strlen(text);
+  put_string(payload, &length, "input_driver", true);
+  state->input_sequence += 1U;
+  put_u32(payload, &length, state->input_sequence);
+  put_u32(payload, &length, (uint32_t)size);
+  if (size > 1024U ||
+      maia_sha256((const uint8_t *)text, size, payload + length) != 0) {
+    return -1;
+  }
+  length += MAIA_NONCE_BYTES;
+  memcpy(payload + length, text, size);
+  length += size;
+  return send_frame(state, MAIA_MESSAGE_TERMINAL_WRITE, payload, length);
+}
+
+static int terminal_resize(driver *state, uint16_t columns, uint16_t rows) {
+  uint8_t payload[256];
+  size_t length = put_terminal_identity(state, payload);
+  put_u16(payload, &length, columns);
+  put_u16(payload, &length, rows);
+  return send_frame(state, MAIA_MESSAGE_TERMINAL_RESIZE, payload, length);
+}
+
+/* 1 is SIGHUP, 2 SIGINT, 3 SIGTERM. */
+static int terminal_signal(driver *state, uint16_t code) {
+  uint8_t payload[256];
+  size_t length = put_terminal_identity(state, payload);
+  put_u16(payload, &length, code);
+  return send_frame(state, MAIA_MESSAGE_TERMINAL_SIGNAL, payload, length);
+}
+
+static int terminal_close(driver *state) {
+  uint8_t payload[256];
+  const size_t length = put_terminal_identity(state, payload);
+  return send_frame(state, MAIA_MESSAGE_TERMINAL_CLOSE, payload, length);
+}
+
+static bool is_acknowledged(const driver *state) {
+  return state->acknowledged_count >= state->awaited_acknowledgements ||
+         state->failed || state->exited;
+}
+
+static bool shows_text(const driver *state) {
+  return strstr(state->stdout_text, state->awaited_text) != NULL ||
+         state->failed || state->exited;
+}
+
+/* Waits for `operation` to be acknowledged and, unless NULL, for `text`. */
+static int expect_terminal(driver *state, uint16_t operation,
+                           const char *text) {
+  state->awaited_acknowledgements = state->acknowledged_count + 1U;
+  if (pump(state, is_acknowledged, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      state->acknowledged_count < state->awaited_acknowledgements ||
+      state->acknowledged[state->acknowledged_count - 1U] != operation) {
+    (void)fprintf(stderr, "operation=%u failure=%s output=%s\n", operation,
+                  state->failure, state->stdout_text);
+    return fail("terminal operation not acknowledged");
+  }
+  state->awaited_text = text;
+  if (text != NULL &&
+      (pump(state, shows_text, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+       strstr(state->stdout_text, text) == NULL)) {
+    (void)fprintf(stderr, "awaited=%s output=%s\n", text, state->stdout_text);
+    return fail("terminal output missing");
+  }
+  return 0;
+}
+
+static void forget_output(driver *state) {
+  state->stdout_length = 0U;
+  state->stdout_text[0] = '\0';
+}
+
+/* Job control works only where the shell owns its terminal. */
+static int expect_controlling_terminal(const driver *state) {
+  return strstr(state->stdout_text, "no job control") == NULL &&
+                 strstr(state->stdout_text, "terminal process group") == NULL
+             ? 0
+             : fail("the shell does not own its terminal");
+}
+
+static int start_terminal(driver *state) {
+  if (pump(state, is_prepared, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      state->failed) {
+    (void)fprintf(stderr, "failure=%s\n", state->failure);
+    return fail("terminal not prepared");
+  }
+  if (state->prepared_target != DRIVER_TARGET ||
+      state->prepared_tier != MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL ||
+      state->prepared_capabilities != MAIA_LINUX_TERMINAL_CAPABILITY_BITMAP) {
+    return fail("prepared target, tier or capabilities");
+  }
+  if (send_frame(state, MAIA_MESSAGE_START, NULL, 0U) != 0 ||
+      pump(state, is_started, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      !state->started_terminal) {
+    return fail("terminal not started");
+  }
+  return 0;
+}
+
+static int expect_terminal_clean(const driver *state) {
+  if (!state->cleaned || state->proof != PROOF_KNOWN_DESCENDANTS_ABSENT) {
+    (void)fprintf(stderr, "cleaned=%d proof=%u failure=%s\n", state->cleaned,
+                  state->proof, state->failure);
+    return fail("cleanup proof is not cooperative_known_descendants_absent");
+  }
+  return 0;
+}
+
+/*
+ * Runs a foreground job that traps `trap_name`, signals it once the job
+ * itself reports that it owns the terminal (its process group is the PTY's
+ * foreground group, read from /proc), and expects the job to catch the signal
+ * while the shell lives on. No sleep: the job's own readiness is the event.
+ * The echoed command line holds `$((..))` unexpanded, so a marker found in
+ * the output was printed by the job, not echoed.
+ */
+static int signal_foreground_job(driver *state, uint16_t code,
+                                 const char *trap_name) {
+  char command[640];
+  (void)snprintf(
+      command, sizeof(command),
+      "sh -c 'trap \"echo caught-$((4+4)); exit 0\" %s; "
+      "while read -r a b c d e f g h _ < /proc/self/stat && [ \"$e\" != \"$h\" ]; "
+      "do :; done; echo owned-$((6*7)); while :; do sleep 1; done'\n",
+      trap_name);
+  forget_output(state);
+  if (terminal_write(state, command) != 0 ||
+      expect_terminal(state, 1U, "owned-42") != 0) {
+    return fail("the foreground job did not take the terminal");
+  }
+  forget_output(state);
+  if (terminal_signal(state, code) != 0 ||
+      expect_terminal(state, 3U, "caught-8") != 0) {
+    (void)fprintf(stderr, "signal=%u output=%s failure=%s\n", code,
+                  state->stdout_text, state->failure);
+    return fail("the signal did not reach the foreground job");
+  }
+  forget_output(state);
+  if (terminal_write(state, "echo after-$((4+5))\n") != 0 ||
+      expect_terminal(state, 1U, "after-9") != 0) {
+    return fail("the shell did not survive the signal");
+  }
+  return 0;
+}
+
+/*
+ * A write, a resize and a signal that reach the helper after it began to end
+ * the Terminal (a close read in the same pass puts it there at once) are not
+ * carried out or acknowledged, but must not cost the Node the close
+ * acknowledgement or the cleanup proof.
+ */
+static int scenario_terminal_operation_after_end(driver *state,
+                                                 const char *work) {
+  const char *const arguments[] = {"--noprofile", "--norc", "-i"};
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 3U, work, 80U, 24U) != 0 ||
+      start_terminal(state) != 0) {
+    return 1;
+  }
+  begin_batch(state);
+  if (terminal_close(state) != 0 || terminal_write(state, "echo late\n") != 0 ||
+      terminal_resize(state, 90U, 40U) != 0 || terminal_signal(state, 3U) != 0 ||
+      end_batch(state) != 0) {
+    return fail("batching the late operations");
+  }
+  if (pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the cleanup proof never arrived");
+  }
+  if (state->failed || state->acknowledged_count != 1U ||
+      state->acknowledged[0] != 4U ||
+      state->acknowledged_sequence[0] != DRIVER_TERMINAL_SEQUENCE + 1U ||
+      state->acknowledged_identity_wrong ||
+      state->close_proof != PROOF_KNOWN_DESCENDANTS_ABSENT ||
+      state->acknowledged_after_cleanup) {
+    (void)fprintf(stderr, "failure=%s acknowledged=%zu first=%u sequence=%u\n",
+                  state->failure, state->acknowledged_count,
+                  state->acknowledged[0], state->acknowledged_sequence[0]);
+    return fail("a late operation was acknowledged or cost the close");
+  }
+  return expect_terminal_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A process that left the Terminal's cgroup, ignores SIGHUP and keeps the
+ * PTY's slave open: the tty's hangup does not end the master, which reports
+ * "nothing yet" (EAGAIN) until the drain gives up. The helper must say the
+ * output is incomplete (never a clean exit) and then send only the cleanup
+ * proof, since the Node's lifecycle accepts nothing else after a failure (so
+ * the close is not acknowledged), inside the Node's 2 s terminate deadline
+ * (its close deadline is 4 s).
+ */
+static int scenario_terminal_stray_slave(driver *state, const char *work) {
+  /*
+   * The inner shell moves itself to the cgroup above the Terminal's tree,
+   * ignores SIGHUP, says so, and keeps the slave open. The leader waits to be
+   * closed.
+   */
+  const char *const script =
+      "p=$(sed 's|^0::||' /proc/self/cgroup); "
+      "sh -c 'trap \"\" HUP; echo $$ > \"$0\"/cgroup.procs && echo escaped-$((6*7)); "
+      "exec sleep 5' \"/sys/fs/cgroup${p%/*}/driver\" & exec sleep 30";
+  const char *const arguments[] = {"--noprofile", "--norc", "-c", script};
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 4U, work, 80U, 24U) != 0 ||
+      start_terminal(state) != 0) {
+    return 1;
+  }
+  state->awaited_text = "escaped-42";
+  if (pump(state, shows_text, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      strstr(state->stdout_text, "escaped-42") == NULL) {
+    (void)fprintf(stderr, "output=%s\n", state->stdout_text);
+    return fail("the stray did not leave the tree");
+  }
+  const uint64_t closed_at = now_milliseconds();
+  if (terminal_close(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the cleanup proof never arrived");
+  }
+  if (!state->failed || strcmp(state->failure, "output_incomplete") != 0 ||
+      state->acknowledged_count != 0U || state->order_violation ||
+      state->cleaned_at - closed_at >= 2000U) {
+    (void)fprintf(stderr, "failure=%s acknowledged=%zu elapsed=%llu ms\n",
+                  state->failure, state->acknowledged_count,
+                  (unsigned long long)(state->cleaned_at - closed_at));
+    return fail("a stray holding the slave was not reported or delayed the close");
+  }
+  return expect_terminal_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * The Terminal is ending (a terminate), the operations that follow are dropped
+ * without an acknowledgement but still take their sequence numbers, and a
+ * close after them carries the next one: it must be accepted, acknowledged
+ * with the proof, and followed by the cleanup. Without the sequence advance
+ * the close would be a protocol failure that skips both.
+ */
+static int scenario_terminal_close_after_dropped(driver *state,
+                                                 const char *work) {
+  const char *const arguments[] = {"--noprofile", "--norc", "-i"};
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 3U, work, 80U, 24U) != 0 ||
+      start_terminal(state) != 0) {
+    return 1;
+  }
+  begin_batch(state);
+  if (terminate(state) != 0 || terminal_write(state, "echo late\n") != 0 ||
+      terminal_resize(state, 90U, 40U) != 0 || terminal_signal(state, 3U) != 0 ||
+      terminal_close(state) != 0 || end_batch(state) != 0) {
+    return fail("batching the operations after the terminate");
+  }
+  if (pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the cleanup proof never arrived");
+  }
+  if (state->failed || state->acknowledged_count != 1U ||
+      state->acknowledged[0] != 4U ||
+      state->acknowledged_sequence[0] != state->terminal_sequence ||
+      state->acknowledged_sequence[0] != DRIVER_TERMINAL_SEQUENCE + 4U ||
+      state->acknowledged_identity_wrong ||
+      state->close_proof != PROOF_KNOWN_DESCENDANTS_ABSENT ||
+      state->acknowledged_after_cleanup) {
+    (void)fprintf(stderr, "failure=%s acknowledged=%zu first=%u sequence=%u\n",
+                  state->failure, state->acknowledged_count,
+                  state->acknowledged[0], state->acknowledged_sequence[0]);
+    return fail("the close after dropped operations was not acknowledged");
+  }
+  return expect_terminal_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A foreground job exits before its shell takes the terminal back: the PTY's
+ * foreground group is a group that no longer exists. A terminate then has no
+ * group to reach, which is acknowledged with nothing delivered, as a keyboard
+ * signal would be, and the Terminal lives on. A perl job makes the state
+ * deterministic: it hands the terminal to a child's group, reaps the child,
+ * and waits for a file before it takes the terminal back.
+ */
+static int scenario_terminal_stale_group(driver *state, const char *work) {
+  const char *const arguments[] = {"--noprofile", "--norc", "-i"};
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 3U, work, 80U, 24U) != 0 ||
+      start_terminal(state) != 0) {
+    return 1;
+  }
+  char command[1024];
+  char flag[512];
+  (void)snprintf(flag, sizeof(flag), "%s/go", work);
+  (void)snprintf(
+      command, sizeof(command),
+      "perl -e 'use POSIX; $|=1; pipe(R,W); my $k=fork; "
+      "if(!$k){setpgrp(0,0); close W; <R>; exit 0} setpgrp($k,$k); "
+      "$SIG{TTOU}=\"IGNORE\"; POSIX::tcsetpgrp(0,$k); close W; waitpid($k,0); "
+      "print \"stale-\",6*7,\"\\n\"; "
+      "select(undef,undef,undef,0.05) until -e \"%s\"; "
+      "POSIX::tcsetpgrp(0,getpgrp()); print \"alive-\",6*7,\"\\n\"'\n",
+      flag);
+  forget_output(state);
+  if (terminal_write(state, command) != 0 ||
+      expect_terminal(state, 1U, "stale-42") != 0) {
+    return fail("the job did not leave a stale foreground group");
+  }
+  if (terminal_signal(state, 3U) != 0 ||
+      expect_terminal(state, 3U, NULL) != 0) {
+    return fail("a signal with no foreground group was not acknowledged");
+  }
+  FILE *file = fopen(flag, "w");
+  if (file == NULL || fclose(file) != 0) {
+    return fail("releasing the job");
+  }
+  forget_output(state);
+  state->awaited_text = "alive-42";
+  if (pump(state, shows_text, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      strstr(state->stdout_text, "alive-42") == NULL) {
+    (void)fprintf(stderr, "failure=%s output=%s\n", state->failure,
+                  state->stdout_text);
+    return fail("the Terminal did not survive the signal");
+  }
+  forget_output(state);
+  if (terminal_write(state, "echo after-$((4+5))\n") != 0 ||
+      expect_terminal(state, 1U, "after-9") != 0 || state->failed) {
+    return fail("the shell did not answer after the signal");
+  }
+  if (terminal_close(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("terminal close did not finish");
+  }
+  return expect_terminal_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * Output saturates (the driver stops reading) while a write is still pending
+ * because the shell is not reading its input. This guards the saturation
+ * path: the failure, then only the cleanup (the Node rejects anything else
+ * and stops before the cleanup), with the driver's rule that nothing but the
+ * cleanup may follow a failure. It does not force the race of a pending
+ * write finishing in the pass that queues the failure; that window is a few
+ * microseconds wide.
+ */
+static int scenario_terminal_saturated_input(driver *state, const char *work) {
+  const char *const script =
+      "stty raw -echo; echo ready-$((6*7)); sleep 1; "
+      "(head -c 3000000 /dev/zero | tr '\\0' x) & exec cat > /dev/null";
+  const char *const arguments[] = {"--noprofile", "--norc", "-c", script};
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 4U, work, 80U, 24U) != 0 ||
+      start_terminal(state) != 0) {
+    return 1;
+  }
+  state->awaited_text = "ready-42";
+  if (pump(state, shows_text, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      strstr(state->stdout_text, "ready-42") == NULL) {
+    return fail("the shell did not become ready");
+  }
+  /* Fill the line discipline's input buffer until a write stays pending. */
+  char chunk[1025];
+  memset(chunk, 'a', 1024U);
+  chunk[1024] = '\0';
+  bool pending = false;
+  for (int index = 0; index < 400 && !pending; index += 1) {
+    state->awaited_acknowledgements = state->acknowledged_count + 1U;
+    if (terminal_write(state, chunk) != 0) {
+      return fail("sending an input write");
+    }
+    pending = pump(state, is_acknowledged, 200) != 0;
+  }
+  if (!pending) {
+    return fail("the input never stayed pending");
+  }
+  /* Not reading now: the flood saturates the output queue as the shell reads. */
+  usleep(1800U * 1000U);
+  if (pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("the cleanup proof never arrived");
+  }
+  if (!state->failed || strcmp(state->failure, "output_saturated") != 0) {
+    (void)fprintf(stderr, "failure=%s\n", state->failure);
+    return fail("the output did not saturate");
+  }
+  return finish(state, 0);
+}
+
+#ifndef PIDFD_SIGNAL_PROCESS_GROUP
+#define PIDFD_SIGNAL_PROCESS_GROUP (1U << 2)
+#endif
+
+/*
+ * Whether this kernel accepts the pidfd group flag (Linux 6.9 or later):
+ * 1 yes, 0 no, -1 the probe itself failed (errno names why), so the caller
+ * never picks an expectation from a failure. A kernel that takes the flag
+ * answers 0 for a group leader and ESRCH for a process that leads no group;
+ * both mean the flag was accepted. Only EINVAL means it was refused.
+ */
+static int kernel_has_group_flag(void) {
+  const long pidfd = syscall(SYS_pidfd_open, getpid(), 0U);
+  if (pidfd < 0) {
+    return -1;
+  }
+  const long sent = syscall(SYS_pidfd_send_signal, pidfd, 0, NULL,
+                            PIDFD_SIGNAL_PROCESS_GROUP);
+  const int saved = errno;
+  (void)close((int)pidfd);
+  errno = saved;
+  if (sent == 0 || saved == ESRCH) {
+    return 1;
+  }
+  return saved == EINVAL ? 0 : -1;
+}
+
+/*
+ * A foreground job of a leader and one more member. A hangup reaches the whole
+ * group when the kernel takes the group flag (Linux 6.9 or later) and the
+ * helper is not the build that forces the leader-only path (the runner sets
+ * DRIVER_FORCE_FALLBACK for it); otherwise it reaches the leader alone. The
+ * member reports what it received itself: after the hangup an interrupt goes
+ * to the whole foreground group, and the member's interrupt handler prints
+ * whether it had taken the hangup first (a process takes a pending hangup
+ * before a later interrupt).
+ */
+static int scenario_terminal_signal_members(driver *state, const char *work) {
+  const char *const arguments[] = {"--noprofile", "--norc", "-i"};
+  const bool forced = getenv("DRIVER_FORCE_FALLBACK") != NULL;
+  const int capability = forced ? 0 : kernel_has_group_flag();
+  if (capability < 0) {
+    (void)fprintf(stderr, "group flag probe: %s\n", strerror(errno));
+    return fail("probing the kernel's group signal support");
+  }
+  const bool whole_group = capability == 1;
+  char path[512];
+  char member[512];
+  (void)snprintf(path, sizeof(path), "%s/job.sh", work);
+  (void)snprintf(member, sizeof(member), "%s/member.sh", work);
+  FILE *file = fopen(member, "w");
+  if (file == NULL ||
+      fputs("h=0\n"
+            "trap 'h=1' HUP\n"
+            "trap 'echo member-int-hup=$h; exit 0' INT\n"
+            "echo member-ready-$((6*7))\n"
+            "while :; do sleep 1; done\n",
+            file) < 0 ||
+      fclose(file) != 0) {
+    return fail("writing the member script");
+  }
+  file = fopen(path, "w");
+  if (file == NULL ||
+      fprintf(file,
+              "trap 'echo leader-$((4+4))' HUP\n"
+              "trap 'echo leader-int; exit 0' INT\n"
+              "env --default-signal=INT sh %s &\n"
+              "while read -r a b c d e f g h _ < /proc/self/stat && "
+              "[ \"$e\" != \"$h\" ]; do :; done\n"
+              "echo owned-$((6*7))\n"
+              "while :; do sleep 1; done\n",
+              member) < 0 ||
+      fclose(file) != 0) {
+    return fail("writing the job script");
+  }
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 3U, work, 80U, 24U) != 0 ||
+      start_terminal(state) != 0) {
+    return 1;
+  }
+  char command[600];
+  (void)snprintf(command, sizeof(command), "sh %s\n", path);
+  forget_output(state);
+  if (terminal_write(state, command) != 0 ||
+      expect_terminal(state, 1U, "owned-42") != 0) {
+    return fail("the job did not take the terminal");
+  }
+  state->awaited_text = "member-ready-42";
+  if (pump(state, shows_text, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      strstr(state->stdout_text, "member-ready-42") == NULL) {
+    return fail("the second member of the job is not ready");
+  }
+  forget_output(state);
+  if (terminal_signal(state, 1U) != 0 ||
+      expect_terminal(state, 3U, "leader-8") != 0) {
+    return fail("the hangup did not reach the leader");
+  }
+  forget_output(state);
+  if (terminal_signal(state, 2U) != 0 ||
+      expect_terminal(state, 3U, "member-int-hup=") != 0) {
+    return fail("the interrupt did not reach the member");
+  }
+  const char *const report = strstr(state->stdout_text, "member-int-hup=");
+  const char received = report != NULL ? report[15] : '?';
+  if (received != (whole_group ? '1' : '0')) {
+    (void)fprintf(stderr, "whole_group=%d forced=%d output=%s\n", whole_group,
+                  forced, state->stdout_text);
+    return fail(whole_group ? "the other member missed the group hangup"
+                            : "the leader-only path signalled another member");
+  }
+  forget_output(state);
+  if (terminal_write(state, "echo after-$((4+5))\n") != 0 ||
+      expect_terminal(state, 1U, "after-9") != 0) {
+    return fail("the shell did not survive the signals");
+  }
+  if (terminal_close(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("terminal close did not finish");
+  }
+  return expect_terminal_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/* Interrupt (through the line discipline), hangup and terminate each reach the job. */
+static int scenario_terminal_signals(driver *state, const char *work) {
+  const char *const arguments[] = {"--noprofile", "--norc", "-i"};
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 3U, work, 80U, 24U) != 0 ||
+      start_terminal(state) != 0 ||
+      signal_foreground_job(state, 2U, "INT") != 0 ||
+      signal_foreground_job(state, 1U, "HUP") != 0 ||
+      signal_foreground_job(state, 3U, "TERM") != 0) {
+    return 1;
+  }
+  if (terminal_close(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("terminal close did not finish");
+  }
+  return expect_terminal_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A shell in the PTY: writes reach it and it owns the terminal, a resize
+ * reaches `stty`, SIGINT ends its foreground job but not the shell, and a
+ * close ends the whole tree, acknowledged before the cleanup frame.
+ */
+static int scenario_terminal_shell(driver *state, const char *work) {
+  const char *const arguments[] = {"--noprofile", "--norc", "-i"};
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 3U, work, 80U, 24U) != 0 ||
+      start_terminal(state) != 0) {
+    return 1;
+  }
+  if (terminal_write(state, "stty size; tty; echo marker-$((6*7))\n") != 0 ||
+      expect_terminal(state, 1U, "marker-42") != 0) {
+    return 1;
+  }
+  if (strstr(state->stdout_text, "24 80") == NULL ||
+      strstr(state->stdout_text, "/dev/pts/") == NULL ||
+      expect_controlling_terminal(state) != 0) {
+    (void)fprintf(stderr, "output=%s\n", state->stdout_text);
+    return fail("the shell did not run in a 80x24 PTY");
+  }
+  forget_output(state);
+  if (terminal_resize(state, 100U, 30U) != 0 ||
+      expect_terminal(state, 2U, NULL) != 0 ||
+      terminal_write(state, "stty size; echo resized-$((2*3))\n") != 0 ||
+      expect_terminal(state, 1U, "resized-6") != 0 ||
+      strstr(state->stdout_text, "30 100") == NULL) {
+    (void)fprintf(stderr, "output=%s\n", state->stdout_text);
+    return fail("the resize did not reach the terminal");
+  }
+  if (signal_foreground_job(state, 2U, "INT") != 0) {
+    return 1;
+  }
+  if (terminal_close(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("terminal close did not finish");
+  }
+  if (!state->exited || state->exit_kind != 0U || state->exit_signal != 4U ||
+      state->acknowledged[state->acknowledged_count - 1U] != 4U ||
+      state->close_proof != PROOF_KNOWN_DESCENDANTS_ABSENT ||
+      state->acknowledged_after_cleanup) {
+    (void)fprintf(stderr, "exited=%d kind=%u signal=%u close_proof=%u\n",
+                  state->exited, state->exit_kind, state->exit_signal,
+                  state->close_proof);
+    return fail("the close did not end the tree before its acknowledgement");
+  }
+  return expect_terminal_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A listed program in place of the shell, as the Node starts it: the login
+ * shell runs its profile, then `exec` replaces it with the program and argv.
+ */
+static int scenario_terminal_program(driver *state, const char *work) {
+  const char *const arguments[] = {"-l", "-i", "-c", "exec \"$0\" \"$@\"",
+                                   "stty", "size"};
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 6U, work, 99U, 33U) != 0 ||
+      start_terminal(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("program run");
+  }
+  if (!state->exited || state->exit_kind != 1U || state->exit_code != 0U ||
+      strstr(state->stdout_text, "33 99") == NULL ||
+      expect_controlling_terminal(state) != 0) {
+    (void)fprintf(stderr, "exit=%u/%u output=%s failure=%s\n",
+                  state->exit_kind, state->exit_code, state->stdout_text,
+                  state->failure);
+    return fail("the program did not run in its 99x33 PTY");
+  }
+  return expect_terminal_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A program writes `count` bytes and exits at once. The exit frame ends the
+ * Node's output, so every byte must precede it: none may be lost to the
+ * kernel's PTY buffers, which FIONREAD does not count.
+ */
+static int scenario_terminal_exit_burst(driver *state, const char *work,
+                                        unsigned int count) {
+  char script[128];
+  (void)snprintf(script, sizeof(script), "head -c %u /dev/zero | tr '\\0' x",
+                 count);
+  const char *const arguments[] = {"--noprofile", "--norc", "-c", script};
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 4U, work, 80U, 24U) != 0 ||
+      start_terminal(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("burst run");
+  }
+  if (!state->exited || state->exit_kind != 1U || state->exit_code != 0U ||
+      state->failed || state->output_after_terminal ||
+      state->stdout_bytes != count || state->stdout_marked != count) {
+    (void)fprintf(stderr,
+                  "expected=%u bytes=%zu marked=%zu exited=%d failure=%s\n",
+                  count, state->stdout_bytes, state->stdout_marked,
+                  state->exited, state->failure);
+    return fail("output was lost or reordered around the exit");
+  }
+  return expect_terminal_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/* The Linux helper runs hard containment or a person's Terminal, no other tier. */
+static int scenario_terminal_tier_refused(driver *state, const char *work) {
+  const char *const arguments[] = {"--noprofile", "--norc", "-i"};
+  if (send_terminal_launch(state, MAIA_TIER_COOPERATIVE_MULTI_PGID, arguments,
+                           3U, work, 80U, 24U) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("refused launch did not finish");
+  }
+  if (!state->failed || strcmp(state->failure, "launch_invalid") != 0 ||
+      state->prepared_target != 0U) {
+    (void)fprintf(stderr, "failure=%s\n", state->failure);
+    return fail("a cooperative tier was not refused");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * The Node's link drops right after START. Whether or not STARTED was
+ * written, the helper ends the Terminal's tree and leaves no cgroup behind.
+ */
+static int scenario_terminal_control_eof(driver *state, const char *work) {
+  char pids[512];
+  char script[640];
+  (void)snprintf(pids, sizeof(pids), "%s/pids", work);
+  (void)snprintf(script, sizeof(script), "echo $$ > %s; exec sleep 30", pids);
+  const char *const arguments[] = {"--noprofile", "--norc", "-c", script};
+  if (send_terminal_launch(state, MAIA_TIER_LOCAL_USER_INTERACTIVE_TERMINAL,
+                           arguments, 4U, work, 80U, 24U) != 0 ||
+      pump(state, is_prepared, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      send_frame(state, MAIA_MESSAGE_START, NULL, 0U) != 0) {
+    return fail("terminal start");
+  }
+  const int result = finish(state, 0);
+  return result != 0 ? result
+         : pids_alive(pids) > 0 ? fail("terminal survived control EOF")
+                                : 0;
+}
+
+static int scenario_terminal(driver *state, const char *helper,
+                             const char *variant, const char *work) {
+  if (spawn_helper(state, helper, DRIVER_SHELL) != 0) {
+    return fail("spawn helper");
+  }
+  if (strcmp(variant, "shell") == 0) {
+    return scenario_terminal_shell(state, work);
+  }
+  if (strcmp(variant, "program") == 0) {
+    return scenario_terminal_program(state, work);
+  }
+  if (strcmp(variant, "tier-refused") == 0) {
+    return scenario_terminal_tier_refused(state, work);
+  }
+  if (strcmp(variant, "control-eof") == 0) {
+    return scenario_terminal_control_eof(state, work);
+  }
+  if (strcmp(variant, "stray-slave") == 0) {
+    return scenario_terminal_stray_slave(state, work);
+  }
+  if (strcmp(variant, "operation-after-end") == 0) {
+    return scenario_terminal_operation_after_end(state, work);
+  }
+  if (strcmp(variant, "close-after-dropped") == 0) {
+    return scenario_terminal_close_after_dropped(state, work);
+  }
+  if (strcmp(variant, "stale-group") == 0) {
+    return scenario_terminal_stale_group(state, work);
+  }
+  if (strcmp(variant, "saturated-input") == 0) {
+    return scenario_terminal_saturated_input(state, work);
+  }
+  if (strcmp(variant, "signal-members") == 0) {
+    return scenario_terminal_signal_members(state, work);
+  }
+  if (strcmp(variant, "signals") == 0) {
+    return scenario_terminal_signals(state, work);
+  }
+  if (strcmp(variant, "exit-burst") == 0) {
+    return scenario_terminal_exit_burst(state, work, 8192U);
+  }
+  if (strcmp(variant, "exit-burst-large") == 0) {
+    return scenario_terminal_exit_burst(state, work, 200000U);
+  }
+  return fail("unknown terminal scenario");
+}
+
 static int print_landlock_abi(void) {
   const long abi = syscall(SYS_landlock_create_ruleset, NULL, 0U,
                            LANDLOCK_CREATE_RULESET_VERSION);
@@ -1236,7 +2093,9 @@ int main(int argument_count, char **arguments) {
     free(state);
     return fail("prepare read-denial files");
   }
-  if (strcmp(scenario, "replaced") == 0) {
+  if (strncmp(scenario, "terminal-", 9U) == 0) {
+    result = scenario_terminal(state, helper, scenario + 9U, work);
+  } else if (strcmp(scenario, "replaced") == 0) {
     result = scenario_replaced(state, target, work);
   } else if (vendor_sandbox || strcmp(scenario, "bubblewrap-refused") == 0) {
     result = scenario_bubblewrap(state, work, vendor_sandbox);

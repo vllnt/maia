@@ -312,7 +312,7 @@ Node (no protocol operation returns them):
 |    0 | success                                                                |
 |   64 | usage error: invalid argument, unknown command or an ID on two Nodes   |
 |   66 | resource not found                                                     |
-|   69 | Maia Node unavailable, or an unsupported Node.js runtime               |
+|   69 | Maia Node unavailable, an unsupported Node.js runtime, or no terminal  |
 |   70 | other failure, a waited turn that failed, or a failed `doctor` check   |
 |   74 | deadline exceeded, or `session turn wait` ended before turns settled   |
 |   75 | temporary: saturated, held, a full guard or retryable; try again later |
@@ -1464,7 +1464,7 @@ Candidates for R0, R1 and R1a.
 … execution relocation apply <session-id> --plan <plan-id> --plan-digest <digest> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch> [--command-id <id>]
 … execution relocation show <relocation-id>
 … execution relocation reconcile <relocation-id> --expected-operation-revision <revision> [--command-id <id>]
-… terminal create --workspace <workspace-id> [--interactive --columns <2..500> --rows <2..300>] [--command-id <id>]
+… terminal create --workspace <workspace-id> [--interactive --columns <2..500> --rows <2..300>] [--command-id <id>] [-- <program> [arguments...]]
 … terminal list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]
 … terminal show <terminal-id>
 … terminal read <terminal-id> [--limit <1..8>] [--after <chunk-cursor>]
@@ -1472,6 +1472,38 @@ Candidates for R0, R1 and R1a.
 … terminal controller request create --terminal <terminal-id> --terminal-generation <1..65535> --lease-ms <1000..30000> [--command-id <id>]
 … terminal controller request show <controller-request-id> --terminal <terminal-id> --terminal-generation <1..65535>
 … terminal controller acquire <terminal-id> --request <controller-request-id> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
+```
+
+An interactive terminal runs on macOS and Linux, in the Workspace's checkout:
+the Project's root, or its worktree. The Node's terminal list decides what it
+starts:
+
+- **Shell.** The account's login shell must be on the list (`/bin/bash`,
+  `/bin/zsh`, `/usr/bin/bash`, `/usr/bin/zsh`) and present on the host. It
+  starts as `<shell> -l`, so it reads its login profile. `SHELL` names it.
+- **Program.** A name after `--` runs in place of the shell: `claude` or
+  `codex`. The login shell starts it, as below, so the profile and rc files
+  set `PATH` first. Each argument stays one argument; no shell parses it.
+  Every token after `--` belongs to the program, `--json` included, so put
+  `--json` before `--`.
+- **Anything else** is refused, and nothing starts:
+  - an unlisted program fails with `terminal_program_not_admitted`, exit 77,
+    before the Node records anything;
+  - an unlisted login shell fails the same way, once the Node has recorded
+    the request;
+  - a name that is not a plain lowercase command name, such as `/bin/sh` or
+    `Codex`, fails validation, exit 64.
+- **No terminal on this Node.** When the Node records the Terminal as
+  unavailable (`terminal_containment_unsupported`, or `platform_unsupported`
+  off macOS and Linux), `terminal create` fails with that code, `ok: false`,
+  exit 69. The message names the Terminal and its receipt.
+
+For example, this opens Codex in a Workspace, and the Node starts the second
+line:
+
+```text
+maia --json terminal create --workspace <workspace-id> --interactive -- codex --model <model>
+<shell> -l -i -c 'exec "$0" "$@"' codex --model <model>
 ```
 
 `terminal read` pages output the Node holds in memory and never writes to
@@ -1517,7 +1549,7 @@ The owner document holds the design; this table is the index.
 | S17     | enables the registered `session message send`, `session inbox`, `run inbox` above                                                                                                     | [Safety](../maia-swarm/coordination.md#safety) ([decision](../decisions.md#d-030))                                     |
 | S20     | hold and release of one exact Project, Connection, Node or capability; `capability.revoke`                                                                                            | [Kill switches](../operations.md#capability-enablement-and-kill-switches) ([decision](../decisions.md#d-029))          |
 | S21     | `process start`, `process list`, `process logs`, `process stop` over `execution.process.*`                                                                                            | [ROADMAP S21](../../ROADMAP.md#v1-external-brain-and-vendor-executors)                                                 |
-| TM7     | `terminal input write` and `terminal read` for an agent's own terminals, and a bounded `terminal wait` (a pattern or the exit); `terminal create` runs a program (TM1a)               | [D-175](../decisions.md#d-175)                                                                                         |
+| TM7     | `terminal input write` and `terminal read` for an agent's own terminals, and a bounded `terminal wait` (a pattern or the exit)                                                        | [D-175](../decisions.md#d-175)                                                                                         |
 | TM4     | `terminal attach <terminal-id>`: the Rust client, one full-screen pane                                                                                                                | [D-175](../decisions.md#d-175)                                                                                         |
 | TM5–TM6 | the multiplexer: panes, tabs, and Workspace and Project views                                                                                                                         | [ROADMAP TM](../../ROADMAP.md#terminal-multiplexer--tm0tm11)                                                           |
 | TM9     | `routine run <id>`; `node rename`, `node disable`, `node enable`                                                                                                                      | [ROADMAP TM](../../ROADMAP.md#terminal-multiplexer--tm0tm11)                                                           |

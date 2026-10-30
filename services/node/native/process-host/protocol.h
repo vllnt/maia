@@ -121,6 +121,15 @@
    MAIA_CAP_HOST_FD_METRIC | MAIA_CAP_HOST_IO_READ_METRIC |                    \
    MAIA_CAP_HOST_IO_WRITE_METRIC | MAIA_CAP_HOST_WALL_METRIC)
 
+/*
+ * A person's Terminal on Linux (tier 4): the tree cgroup still counts and ends
+ * it, but it runs with the person's authority, so only the wall limit holds.
+ */
+#define MAIA_LINUX_TERMINAL_CAPABILITY_BITMAP                                  \
+  (MAIA_LINUX_CAPABILITY_BITMAP &                                              \
+   ~(MAIA_CAP_TARGET_CPU_LIMIT | MAIA_CAP_TARGET_MEMORY_LIMIT |                \
+     MAIA_CAP_TARGET_PROCESS_LIMIT | MAIA_CAP_SURVIVOR_CLEANUP))
+
 typedef struct {
   uint16_t type;
   uint32_t payload_length;
@@ -216,8 +225,8 @@ typedef enum {
  * Queues the bytes `descriptor` holds now as data frames of `type`, flushing
  * to `output_descriptor` so only a slow reader fills the queue. It reads no
  * more than it found: output written later is for the caller to cut off.
- * A terminal master counts the output it holds with TIOCOUTQ (`terminal`),
- * where a pipe uses FIONREAD.
+ * A macOS terminal master counts the output it holds with TIOCOUTQ
+ * (`terminal`), where a pipe, and a Linux terminal master, use FIONREAD.
  */
 maia_drain_result maia_drain_output(maia_outbound_queue *queue,
                                     const uint8_t nonce[MAIA_NONCE_BYTES],

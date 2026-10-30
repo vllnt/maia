@@ -277,6 +277,15 @@ Node enforces the ceiling below every handler:
   profile; separate prompts, processes, Pi Sessions or Git worktrees are not a
   sandbox. Until denial, escape and revocation tests pass, report logical
   scoping or a blocked profile, not full isolation.
+- A person's live Terminal is not a Session. It runs as the Node account's own
+  user, with the person's authority, as an SSH login does, in the
+  `local_user_interactive_terminal` tier on macOS and Linux. Sessions, workers
+  and execution commands keep hard containment. [D-175](../decisions.md#d-175):
+  a person's terminal "runs as the Node's account with the person's authority,
+  as an SSH login does", and "Linux needs an interactive terminal tier like
+  macOS's". Only a person in a trusted client creates one or drives it; no
+  agent, coordinator, voice or Session tool reaches it
+  ([Linux tier](../maia-swarm/external-executors.md#a-persons-terminal-on-linux)).
 
 The Project-oriented sketches in this document are not schemas for global or
 Workspace owners. R3 adds the closed owner variants, uniqueness and

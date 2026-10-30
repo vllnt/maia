@@ -138,39 +138,40 @@ const nodeUnavailable = () =>
     ok: false as const,
   });
 
-void test("renders a durable typed terminal rejection", async () => {
+const unavailableCreation = (commandId: string) => ({
+  ok: true as const,
+  value: {
+    accepted: false as const,
+    delivery: "new" as const,
+    method: "terminal.create" as const,
+    receipt: {
+      actorId: "actor_local_user",
+      aggregateRevision: "1",
+      commandId,
+      createdAt: recordedAt,
+      eventCursor: "1",
+      method: "terminal.create" as const,
+      receiptId: "receipt_terminal_01",
+      schemaVersion: 1 as const,
+      state: "succeeded" as const,
+      target: { id: terminal.id, type: "terminal" as const },
+      updatedAt: recordedAt,
+    },
+    terminal,
+  },
+});
+
+const runUnavailableCreate = async (json: boolean) => {
   const capture = createIo();
   let observedCommandId = "";
   const cli = makeTestCli(
     makeDependencies({
       createTerminal: (input) => {
         observedCommandId = input.commandId ?? "";
-        return Effect.succeed({
-          ok: true,
-          value: {
-            accepted: false,
-            delivery: "new",
-            method: "terminal.create",
-            receipt: {
-              actorId: "actor_local_user",
-              aggregateRevision: "1",
-              commandId: observedCommandId,
-              createdAt: recordedAt,
-              eventCursor: "1",
-              method: "terminal.create",
-              receiptId: "receipt_terminal_01",
-              schemaVersion: 1,
-              state: "succeeded",
-              target: { id: terminal.id, type: "terminal" },
-              updatedAt: recordedAt,
-            },
-            terminal,
-          },
-        });
+        return Effect.succeed(unavailableCreation(observedCommandId));
       },
     }),
   );
-
   assert.equal(
     await cli(
       [
@@ -180,43 +181,37 @@ void test("renders a durable typed terminal rejection", async () => {
         terminal.workspaceId,
         "--command-id",
         "command_terminal_01",
-        "--json",
+        ...(json ? ["--json"] : []),
       ],
       "0.0.0",
       capture.io,
     ),
-    0,
+    69,
   );
   assert.equal(observedCommandId, "command_terminal_01");
-  assert.deepEqual(JSON.parse(capture.stdout.join("")), {
-    ok: true,
-    result: {
-      command: "terminal.create",
-      result: {
-        accepted: false,
-        delivery: "new",
-        receipt: {
-          actorId: "actor_local_user",
-          aggregateRevision: "1",
-          commandId: "command_terminal_01",
-          createdAt: recordedAt,
-          eventCursor: "1",
-          method: "terminal.create",
-          receiptId: "receipt_terminal_01",
-          schemaVersion: 1,
-          state: "succeeded",
-          target: { id: terminal.id, type: "terminal" },
-          updatedAt: recordedAt,
-        },
-        state: "unavailable",
-        terminalId: terminal.id,
-        unavailability: terminal.unavailability,
-        workspaceId: terminal.workspaceId,
-        workspaceRevision: terminal.workspaceRevision,
+  assert.deepEqual(capture.stdout, []);
+  const message =
+    "terminal_01 is unavailable on this darwin Node (terminal_containment_unsupported); receipt receipt_terminal_01 records it.";
+  if (json) {
+    assert.deepEqual(JSON.parse(capture.stderr.join("")), {
+      error: {
+        code: "terminal_containment_unsupported",
+        message,
+        retryable: false,
       },
-    },
-  });
-  assert.deepEqual(capture.stderr, []);
+      ok: false,
+    });
+  } else {
+    assert.equal(capture.stderr.join(""), `maia: ${message}\n`);
+  }
+};
+
+void test("fails an unavailable terminal create with its typed code, exit 69, in JSON", async () => {
+  await runUnavailableCreate(true);
+});
+
+void test("fails an unavailable terminal create with its typed code, exit 69, in text", async () => {
+  await runUnavailableCreate(false);
 });
 
 void test("projects compact list, show, read, and events JSON", async () => {
@@ -576,6 +571,45 @@ void test("rejects argv and oversized terminal pages before I/O", async () => {
   );
   assert.equal(calls, 0);
   assert.equal(capture.stderr.length, 2);
+});
+
+void test("passes a program and its argv after '--' to an interactive create", async () => {
+  const inputs: unknown[] = [];
+  const capture = createIo();
+  const cli = makeTestCli(
+    makeDependencies({
+      createTerminal: (input) => {
+        inputs.push(input);
+        return nodeUnavailable();
+      },
+    }),
+  );
+  const create = [
+    "--json",
+    "terminal",
+    "create",
+    "--workspace",
+    "workspace_01",
+    "--interactive",
+  ];
+  assert.equal(
+    await cli(
+      [...create, "--", "codex", "--model", "a b", "--json"],
+      "0.0.0",
+      capture.io,
+    ),
+    69,
+  );
+  assert.equal(await cli([...create, "--"], "0.0.0", capture.io), 64);
+  assert.deepEqual(inputs, [
+    {
+      columns: 80,
+      interactive: true,
+      program: { argv: ["--model", "a b", "--json"], name: "codex" },
+      rows: 24,
+      workspaceId: "workspace_01",
+    },
+  ]);
 });
 
 void test("parses the bounded interactive create and controller lifecycle", async () => {

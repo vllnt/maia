@@ -351,7 +351,7 @@ R3.
 | Slice | Deliverable                                                                                                                                       | Waits for                          |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | TM0   | Benchmark `pnpm metrics --suite terminal` ([suite](./docs/benchmarks.md#suite-terminal)): Maia, othertool1, GNU screen and the screen engine candidates | main                               |
-| TM1a  | Linux terminals: PTY path, interactive tier, shell allow-list, a program instead of the shell, a Project's worktree or root                       | main                               |
+| TM1a  | Linux terminals: PTY path, interactive tier, shell allow-list, a program instead of the shell, a Project's worktree or root (Source candidate)    | main                               |
 | TM1b  | Windows terminals through ConPTY; amends RL7's exclusion of a native Windows Node                                                                 | TM1a's contract                    |
 | TM2a  | Terminal output in a bounded memory buffer, never in SQLite; a migration drops `terminal_live_chunks`; a Node restart loses it                    | main                               |
 | TM2b  | Rust screen engine per terminal in the process host: snapshots, text reads, waits, frames                                                         | TM0's engine pick; TM2a to qualify |

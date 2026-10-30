@@ -219,6 +219,17 @@ const fakeNode = (
             }
           : undefined,
       ),
+    createTerminal: (input) =>
+      answer(
+        [
+          "terminal.create",
+          ...(input.interactive === true && input.program !== undefined
+            ? [input.program.name, ...input.program.argv]
+            : []),
+        ].join(" "),
+        input.workspaceId,
+        { accepted: true, method: "terminal.create" },
+      ),
     getReceipt: (commandId) =>
       answer("receipt.get", commandId, {
         receipt: receipt("session.create", sessionId),
@@ -1020,6 +1031,36 @@ void test("an exact Project, Workspace or terminal ID selects the one Node that 
       `beta workspace.execution.configure ${workspaceId}`,
       `local terminal.controller.request ${terminalId}`,
     ],
+  );
+});
+
+void test("terminal create runs on the Node that holds its Workspace and keeps every token after '--' for the program", async () => {
+  const { calls, resolver } = fleet({
+    alpha: { held: [workspaceId] },
+    local: { held: [] },
+  });
+  const output = await Effect.runPromise(
+    invoke(resolver, [
+      "--json",
+      "terminal",
+      "create",
+      "--workspace",
+      workspaceId,
+      "--interactive",
+      "--command-id",
+      "command_01",
+      "--",
+      "codex",
+      "--model",
+      "m",
+      "--json",
+    ]),
+  );
+  assert.equal(output.code, 0);
+  assert.equal(routedTo(output.stdout), "alpha");
+  assert.deepEqual(
+    calls.filter((call) => call.includes("terminal.create")),
+    [`alpha terminal.create codex --model m --json ${workspaceId}`],
   );
 });
 

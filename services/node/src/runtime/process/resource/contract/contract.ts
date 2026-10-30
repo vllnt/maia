@@ -580,6 +580,8 @@ export type ManagedOrdinaryProcess = ManagedProcessBase & {
 };
 
 export type ManagedInteractiveTerminalProcess = ManagedProcessBase & {
+  /** The helper's cleanup proof, which follows the exit once the tree empties. */
+  readonly cleanup: Effect.Effect<ProcessCleanupOutcome, NodeRuntimeError>;
   readonly control: "interactive-terminal";
   readonly standardInput?: never;
   readonly terminalControl: ManagedTerminalControl;

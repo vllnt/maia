@@ -12,6 +12,17 @@ export const MAX_TERMINAL_NATIVE_OPERATION_SEQUENCE = 2_147_483_647;
 export const MAX_TERMINAL_GENERATION = 65_535;
 
 /**
+ * A program that runs in place of the login shell: a name the Node's Terminal
+ * policy lists, and argv items that no shell parses. At most 32 KiB in all,
+ * half the Node's 64 KiB launch argument budget.
+ */
+export const MAX_TERMINAL_PROGRAM_ARGUMENTS = 32;
+export const MAX_TERMINAL_PROGRAM_ARGUMENT_BYTES = 1024;
+/** The Node refuses a login shell or program its Terminal policy does not list. */
+export const TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE =
+  "terminal_program_not_admitted" as const;
+
+/**
  * Durable same-generation edges admitted by the public decoder. The node's
  * XState machine consumes this same policy; this table is not a second reducer.
  */

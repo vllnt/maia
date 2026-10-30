@@ -180,11 +180,16 @@ const TEMPORARY_ERROR_CODES: ReadonlySet<string> = new Set([
   "saturated",
 ]);
 
-/** `role_denied`: a Session credential asked for an operation outside its role. */
+/**
+ * `role_denied`: a Session credential asked for an operation outside its role.
+ * `terminal_program_not_admitted`: the Node's Terminal policy does not list
+ * the shell or program.
+ */
 const PERMISSION_ERROR_CODES: ReadonlySet<string> = new Set([
   "authentication_failed",
   "context_override_forbidden",
   "role_denied",
+  "terminal_program_not_admitted",
 ]);
 
 /** `node_ambiguous`: two Nodes hold the ID; `--node` settles it. */
@@ -192,6 +197,17 @@ const USAGE_ERROR_CODES: ReadonlySet<string> = new Set([
   "command_not_implemented",
   "invalid_argument",
   "node_ambiguous",
+]);
+
+/**
+ * The Node, or the platform or containment a command needs, is unavailable:
+ * a Terminal the Node recorded as unavailable is one.
+ */
+const UNAVAILABLE_ERROR_CODES: ReadonlySet<string> = new Set([
+  "node_context_unavailable",
+  "node_unavailable",
+  "platform_unsupported",
+  "terminal_containment_unsupported",
 ]);
 
 export const reportError = (
@@ -211,12 +227,7 @@ export const exitCodeOf = (error: ProtocolError): number => {
   )
     return EXIT_DATA_NOT_FOUND;
   if (PERMISSION_ERROR_CODES.has(error.code)) return EXIT_PERMISSION;
-  if (
-    error.code === "node_unavailable" ||
-    error.code === "node_context_unavailable"
-  ) {
-    return EXIT_UNAVAILABLE;
-  }
+  if (UNAVAILABLE_ERROR_CODES.has(error.code)) return EXIT_UNAVAILABLE;
   if (error.code === "deadline_exceeded") return EXIT_DEADLINE;
   if (error.code === "outcome_unknown") return EXIT_OUTCOME_UNKNOWN;
   if (TEMPORARY_ERROR_CODES.has(error.code)) return EXIT_TEMPORARY;

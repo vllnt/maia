@@ -6,14 +6,21 @@ import {
   liveTerminalCreateResultSchema,
   MAX_TERMINAL_MUTATION_WAIT_MS,
   MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
+  TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
 } from "@maiaos/protocol";
 import { Effect, Scope } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import type {
-  ManagedInteractiveTerminalProcess,
-  ManagedProcess,
-  ProcessResourceLaunchRequest,
+import {
+  admittedTerminalProgram,
+  admittedTerminalShell,
+  type ManagedInteractiveTerminalProcess,
+  type ManagedProcess,
+  type ProcessResourceLaunchRequest,
+  TERMINAL_LOGIN_SHELLS,
+  TERMINAL_PATH,
+  TERMINAL_PROGRAMS,
+  terminalShellArguments,
 } from "../../runtime/process/resource/contract/index.js";
 import {
   liveTerminalCommandRequestDigest,
@@ -44,19 +51,36 @@ type TerminalAccount = {
   readonly username: string;
 };
 
+const programNotAdmitted = (message: string) =>
+  makeNodeRuntimeError(TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE, message);
+
+/** The account's login shell runs the Terminal, so the list must hold it. */
 const admittedTerminalAccount = (account: TerminalAccount): TerminalAccount => {
-  if (
-    account.shell === "/bin/zsh" &&
-    account.username.length > 0 &&
-    account.homedir.length > 0
-  ) {
-    return account;
+  if (account.username.length === 0 || account.homedir.length === 0) {
+    throw makeNodeRuntimeError(
+      "path_invalid",
+      "The authenticated local account has no name or home directory for a Terminal.",
+    );
   }
-  throw makeNodeRuntimeError(
-    "path_invalid",
-    "The authenticated local account is not admitted for /bin/zsh login Terminal use.",
-  );
+  if (!admittedTerminalShell(account.shell)) {
+    throw programNotAdmitted(
+      `The account's login shell ${account.shell || "(none)"} is not a listed Terminal shell; listed: ${TERMINAL_LOGIN_SHELLS.join(", ")}.`,
+    );
+  }
+  return account;
 };
+
+const requireAdmittedProgram = (
+  parameters: LiveTerminalCreateParameters,
+): Effect.Effect<void, ReturnType<typeof makeNodeRuntimeError>> =>
+  parameters.program === undefined ||
+  admittedTerminalProgram(parameters.program.name)
+    ? Effect.void
+    : Effect.fail(
+        programNotAdmitted(
+          `${parameters.program.name} is not a listed Terminal program; listed: ${TERMINAL_PROGRAMS.join(", ")}.`,
+        ),
+      );
 
 const accountEnvironment = (
   account: TerminalAccount,
@@ -65,7 +89,7 @@ const accountEnvironment = (
   ["HOME"]: account.homedir,
   ["LANG"]: "C",
   ["LOGNAME"]: account.username,
-  ["PATH"]: "/usr/bin:/bin:/usr/sbin:/sbin",
+  ["PATH"]: TERMINAL_PATH,
   ["SHELL"]: account.shell,
   ["TERM"]: "xterm-256color",
   ["USER"]: account.username,
@@ -94,6 +118,7 @@ type LaunchRequestInput = {
   readonly context: LiveTerminalLaunchContext;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly parameters: LiveTerminalCreateParameters;
+  readonly shell: string;
   readonly terminalId: string;
 };
 
@@ -122,9 +147,9 @@ const interactiveStreamLimits = {
 const launchRequest = (
   input: LaunchRequestInput,
 ): ProcessResourceLaunchRequest => ({
-  arguments_: ["-l"],
+  arguments_: terminalShellArguments(input.parameters.program),
   environment: input.environment,
-  executable: "/bin/zsh",
+  executable: input.shell,
   interactiveTerminal: {
     columns: input.parameters.columns,
     generation: 1,
@@ -209,12 +234,19 @@ const prepareLaunchRequest = Effect.fn("LiveTerminal.prepareLaunchRequest")(
     const verifyAuthority = input.state.inspector.revalidate(context);
     yield* verifyAuthority;
     const environment = yield* input.dependencies.environment();
+    const shell = environment.SHELL;
+    if (shell === undefined || !admittedTerminalShell(shell)) {
+      return yield* Effect.fail(
+        programNotAdmitted("The Terminal environment names no listed shell."),
+      );
+    }
     return {
       mutation: prepared.mutation,
       request: launchRequest({
         context,
         environment,
         parameters: input.parameters,
+        shell,
         terminalId: prepared.mutation.terminalId,
       }),
       state: "prepared",
@@ -407,16 +439,16 @@ const executeAttemptedCreate = Effect.fn("LiveTerminal.executeAttemptedCreate")(
   },
 );
 
-const requireDarwinTerminalCandidate = (): Effect.Effect<
-  void,
-  ReturnType<typeof makeNodeRuntimeError>
-> =>
-  process.platform === "darwin"
-    ? Effect.void
+/** Before any record: a host with Terminals, and a listed program if any. */
+const requireLaunchableTerminal = (
+  parameters: LiveTerminalCreateParameters,
+): Effect.Effect<void, ReturnType<typeof makeNodeRuntimeError>> =>
+  process.platform === "darwin" || process.platform === "linux"
+    ? requireAdmittedProgram(parameters)
     : Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          "Interactive live Terminals are a macOS-only source candidate.",
+          "Interactive live Terminals run on macOS and Linux only.",
         ),
       );
 
@@ -460,7 +492,7 @@ const createLiveTerminalWithDependencies = Effect.fn("LiveTerminal.create")(
     LiveTerminalCreateResult,
     ReturnType<typeof makeNodeRuntimeError>
   > {
-    yield* requireDarwinTerminalCandidate();
+    yield* requireLaunchableTerminal(parameters);
     const requestDigest = liveTerminalCommandRequestDigest(
       "terminal.create",
       parameters,
@@ -498,5 +530,7 @@ export const createLiveTerminal = (
   );
 
 export const liveTerminalLaunchInternals = {
+  accountEnvironment,
+  admittedTerminalAccount,
   createLiveTerminalWithDependencies,
 };

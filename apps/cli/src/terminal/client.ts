@@ -49,6 +49,11 @@ export type CreateTerminalInput =
       readonly columns: number;
       readonly commandId?: string;
       readonly interactive: true;
+      /** A listed program that runs in place of the login shell. */
+      readonly program?: {
+        readonly argv: readonly string[];
+        readonly name: string;
+      };
       readonly rows: number;
       readonly workspaceId: string;
     }
@@ -71,6 +76,9 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
               commandId,
               expectedRevision: "0",
               mode: "interactive",
+              ...(input.program === undefined
+                ? {}
+                : { program: input.program }),
               rows: input.rows,
               workspaceId: input.workspaceId,
             }

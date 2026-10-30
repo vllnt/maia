@@ -13,6 +13,7 @@ import {
   SESSION_GUARD_ERROR_CODES,
   SESSION_ROLE_DENIED_ERROR_CODE,
   TEAM_WORKSPACE_BOOTSTRAP_ERROR_CODES,
+  TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
   TURN_ERROR_CODES,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
@@ -63,6 +64,7 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   "storage_incompatible",
   "transport_failed",
   ...TEAM_WORKSPACE_BOOTSTRAP_ERROR_CODES,
+  TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
   ...TURN_ERROR_CODES,
 ]);
 

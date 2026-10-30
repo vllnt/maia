@@ -1,4 +1,4 @@
-import type { TerminalCreateResult } from "@maiaos/sdk";
+import type { ProtocolError, TerminalCreateResult } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -9,6 +9,7 @@ import {
   parseOptions,
   readCursor,
   readPageSize,
+  reportError,
   requirePositionals,
 } from "../command-line/index.js";
 
@@ -28,20 +29,15 @@ type UnavailableTerminalCreateResult = Extract<
   { readonly accepted: false }
 >;
 
-const summarizeTerminalCreation = (result: TerminalCreateResult) => {
-  if (!("accepted" in result) || result.accepted) return result;
-  const unavailableResult: UnavailableTerminalCreateResult = result;
-  return {
-    accepted: unavailableResult.accepted,
-    delivery: unavailableResult.delivery,
-    receipt: unavailableResult.receipt,
-    state: unavailableResult.terminal.state,
-    terminalId: unavailableResult.terminal.id,
-    unavailability: unavailableResult.terminal.unavailability,
-    workspaceId: unavailableResult.terminal.workspaceId,
-    workspaceRevision: unavailableResult.terminal.workspaceRevision,
-  };
-};
+/** The Node recorded the Terminal as unavailable: the create failed, by its typed code. */
+const unavailableCreateError = ({
+  receipt,
+  terminal,
+}: UnavailableTerminalCreateResult): ProtocolError => ({
+  code: terminal.unavailability.code,
+  message: `${terminal.id} is unavailable on this ${terminal.unavailability.platform} Node (${terminal.unavailability.code}); receipt ${receipt.receiptId} records it.`,
+  retryable: false,
+});
 
 const readTerminalEventPageSize = (value: string | undefined): number => {
   if (value === undefined) return 20;
@@ -63,11 +59,34 @@ const readTerminalChunkPageSize = (value: string | undefined): number => {
   return Number(value);
 };
 
+type TerminalProgramTokens = {
+  readonly argv: readonly string[];
+  readonly name: string;
+};
+
+/** After `--`: the program that runs in place of the shell, then its argv. */
+const readProgramTokens = (
+  tokens: readonly string[],
+): TerminalProgramTokens | undefined => {
+  const separator = tokens.indexOf("--");
+  if (separator === -1) return undefined;
+  const [name, ...argv] = tokens.slice(separator + 1);
+  if (name === undefined) {
+    throw new CliArgumentError("Name a program after '--'.");
+  }
+  return { argv, name };
+};
+
 const parseTerminalCreate = (
   tokens: readonly string[],
-): { readonly parsed: ParsedOptions; readonly workspaceId: string } => {
+): {
+  readonly parsed: ParsedOptions;
+  readonly program?: TerminalProgramTokens;
+  readonly workspaceId: string;
+} => {
+  const separator = tokens.indexOf("--");
   const parsed = parseOptions(
-    tokens,
+    separator === -1 ? tokens : tokens.slice(0, separator),
     new Set(["--columns", "--command-id", "--rows", "--workspace"]),
     new Set(["--interactive"]),
   );
@@ -76,28 +95,40 @@ const parseTerminalCreate = (
   if (workspaceId === undefined) {
     throw new CliArgumentError("Option '--workspace' is required.");
   }
-  return { parsed, workspaceId };
+  const program = readProgramTokens(tokens);
+  return { parsed, ...(program === undefined ? {} : { program }), workspaceId };
+};
+
+/** A viewport and a program describe an interactive Terminal alone. */
+const requireInteractiveForViewportAndProgram = (
+  input: ReturnType<typeof parseTerminalCreate>,
+): boolean => {
+  const interactive = input.parsed.flags.has("--interactive");
+  if (
+    !interactive &&
+    (input.parsed.options.has("--columns") ||
+      input.parsed.options.has("--rows") ||
+      input.program !== undefined)
+  ) {
+    throw new CliArgumentError(
+      "Options '--columns' and '--rows' and a program after '--' require '--interactive'.",
+    );
+  }
+  return interactive;
 };
 
 const makeTerminalCreateInput = (
-  parsed: ParsedOptions,
-  workspaceId: string,
+  input: ReturnType<typeof parseTerminalCreate>,
 ): CreateTerminalInput => {
-  const interactive = parsed.flags.has("--interactive");
-  if (
-    !interactive &&
-    (parsed.options.has("--columns") || parsed.options.has("--rows"))
-  ) {
-    throw new CliArgumentError(
-      "Options '--columns' and '--rows' require '--interactive'.",
-    );
-  }
+  const { parsed, program, workspaceId } = input;
+  const interactive = requireInteractiveForViewportAndProgram(input);
   const commandId = parsed.options.get("--command-id");
   return interactive
     ? {
         columns: readTerminalColumns(parsed.options.get("--columns"), 80),
         ...(commandId === undefined ? {} : { commandId }),
         interactive: true,
+        ...(program === undefined ? {} : { program }),
         rows: readTerminalRows(parsed.options.get("--rows"), 24),
         workspaceId,
       }
@@ -112,12 +143,14 @@ export const runTerminalCreate = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const { parsed, workspaceId } = parseTerminalCreate(tokens);
-    const input = makeTerminalCreateInput(parsed, workspaceId);
+    const input = makeTerminalCreateInput(parseTerminalCreate(tokens));
     const result = yield* context.dependencies.createTerminal(input);
+    if (result.ok && "accepted" in result.value && !result.value.accepted) {
+      return reportError(unavailableCreateError(result.value), context);
+    }
     return writeTerminalResult(result, context, (value) => ({
       command: "terminal.create",
-      result: summarizeTerminalCreation(value),
+      result: value,
     }));
   });
 

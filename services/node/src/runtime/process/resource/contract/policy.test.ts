@@ -1,3 +1,7 @@
+import {
+  MAX_TERMINAL_PROGRAM_ARGUMENT_BYTES,
+  MAX_TERMINAL_PROGRAM_ARGUMENTS,
+} from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import type { ProcessResourceLaunchRequest } from "./contract.js";
@@ -6,6 +10,7 @@ import {
   processResourcePolicy,
   validateProcessLaunch,
 } from "./policy.js";
+import { TERMINAL_PATH } from "./terminal-launch.js";
 
 const request = (): ProcessResourceLaunchRequest => ({
   arguments_: ["status", "--porcelain=v2"],
@@ -502,6 +507,142 @@ describe("worker read denials", () => {
         code: "transport_failed",
       });
     });
+  });
+});
+
+const terminalRequest = (
+  override: Partial<ProcessResourceLaunchRequest> = {},
+): ProcessResourceLaunchRequest => ({
+  arguments_: ["-l"],
+  environment: {
+    ["COLORTERM"]: "truecolor",
+    ["HOME"]: "/home/test",
+    ["LANG"]: "C",
+    ["LOGNAME"]: "test",
+    ["PATH"]: TERMINAL_PATH,
+    ["SHELL"]: "/usr/bin/bash",
+    ["TERM"]: "xterm-256color",
+    ["USER"]: "test",
+  },
+  executable: "/usr/bin/bash",
+  interactiveTerminal: {
+    columns: 80,
+    generation: 1,
+    nativeOperationSequence: 1,
+    rows: 24,
+    terminalId: "terminal_01",
+  },
+  limits: {
+    maximumCpuTimeMilliseconds: 60_000,
+    maximumMemoryBytes: 512 * 1024 * 1024,
+    maximumProcessCount: 8,
+    maximumWallTimeMilliseconds: 60_000,
+  },
+  owner: {
+    commandId: "command_01",
+    kind: "interactive-terminal",
+    terminalId: "terminal_01",
+    workspaceId: "workspace_01",
+  },
+  repositoryAuthority: {
+    gitCommonDevice: "1",
+    gitCommonDirectory: "/tmp/repository/.git",
+    gitCommonInode: "2",
+    rootDevice: "1",
+    rootInode: "3",
+    rootPath: "/tmp/repository",
+  },
+  standardInput: "pipe",
+  streamLimits: {
+    maximumDataChunkBytes: 32 * 1024,
+    maximumPendingInputBytes: 64 * 1024,
+    maximumPendingOutputBytes: 256 * 1024,
+  },
+  workingDirectory: "/tmp/repository",
+  ...override,
+});
+
+const programArguments = (name: string, ...argv: string[]) => [
+  "-l",
+  "-i",
+  "-c",
+  'exec "$0" "$@"',
+  name,
+  ...argv,
+];
+
+describe("interactive Terminal launch policy", () => {
+  it("admits a listed login shell alone or running a listed program", () => {
+    expect(validateProcessLaunch(terminalRequest())).toBeUndefined();
+    expect(
+      validateProcessLaunch(
+        terminalRequest({
+          arguments_: programArguments("claude", "--resume", "a b"),
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      validateProcessLaunch(
+        terminalRequest({
+          environment: {
+            ...terminalRequest().environment,
+            ["SHELL"]: "/bin/zsh",
+          },
+          executable: "/bin/zsh",
+        }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("admits the largest program argv the protocol accepts", () => {
+    const argv = Array.from({ length: MAX_TERMINAL_PROGRAM_ARGUMENTS }, () =>
+      "é".repeat(MAX_TERMINAL_PROGRAM_ARGUMENT_BYTES / 2),
+    );
+    expect(
+      validateProcessLaunch(
+        terminalRequest({ arguments_: programArguments("codex", ...argv) }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ["an unlisted shell", { executable: "/bin/sh" }],
+    [
+      "SHELL naming another shell",
+      {
+        environment: {
+          ...terminalRequest().environment,
+          ["SHELL"]: "/bin/zsh",
+        },
+      },
+    ],
+    ["an unlisted program", { arguments_: programArguments("vim") }],
+    ["a program by path", { arguments_: programArguments("/usr/bin/codex") }],
+    [
+      "shell text instead of exec",
+      {
+        arguments_: ["-l", "-i", "-c", "codex; id", "codex"],
+      },
+    ],
+    ["a non-login shell", { arguments_: ["-i"] }],
+    [
+      "no program after the script",
+      {
+        arguments_: ["-l", "-i", "-c", 'exec "$0" "$@"'],
+      },
+    ],
+    ["a NUL in an argument", { arguments_: programArguments("codex", "a\0b") }],
+    [
+      "too many arguments",
+      {
+        arguments_: programArguments(
+          "codex",
+          ...Array.from({ length: 33 }, () => "x"),
+        ),
+      },
+    ],
+  ] as const)("refuses %s", (_name, override) => {
+    expectInvalidRequest(terminalRequest(override));
   });
 });
 
