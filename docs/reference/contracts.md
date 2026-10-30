@@ -68,6 +68,12 @@ for persisted data; the compatibility matrix and release notes.
   `run_node_in_delegated_cgroup` (`nextStep`) are such additions: a Linux Node
   outside a delegated cgroup sends them, and an older reader refuses that
   status instead of showing hard containment that every launch would refuse.
+  The `executorHost` field of a Linux Node's `node.status` and the
+  `session.create` error codes in `EXECUTOR_HOST_ERROR_CODES`
+  (`host_bubblewrap_missing`, `host_socat_missing`,
+  `host_user_namespaces_restricted`) are additions too: an older reader
+  refuses a Linux Node's status, and still reads the refusals, because an
+  error code is any well-formed string.
   An error that carries a key its reader does not
   know is rejected as invalid, and a bridge failure frame then keeps only the
   bridge's own code. The bridge `request` frame's `principal` (`coordinator`)
@@ -727,10 +733,15 @@ queues. Two operations join the `session` feature (schemas in
   `storage_conflict`. A preview of a routine that is `disabled` or at another
   revision fails the same way and issues no proof.
 - The closed error set of a refused create is `routine_schedule_invalid`,
-  `routine_interval_too_short` (consecutive fires under 15 minutes apart) and
-  `routine_limit_reached` (20 active or paused routines in the Project). A
+  `routine_interval_too_short` (consecutive fires under 15 minutes apart),
+  `routine_limit_reached` (20 active or paused routines in the Project) and
+  `configuration_invalid`: a template its Connection can never serve, under
+  the rule `session.create` applies (a gateway without `executor`, an
+  `executor` other than a vendor account's, or a `model` on a vendor account).
+  The preview and the confirmation both check it. A
   stale or expired preview and a stale `expectedRevision` fail with
-  `storage_conflict`; an unknown routine fails with `resource_not_found`.
+  `storage_conflict`; an unknown routine, Project or Connection fails with
+  `resource_not_found`.
 - Each due slot records one `routine_fires` row, the evidence of what happened:
   `launching`, then `started` with the Session and first turn, or `failed` with
   reason `connection_disabled`, `held`, `launch_failed`, `outcome_unknown`,
@@ -738,7 +749,9 @@ queues. Two operations join the `session` feature (schemas in
   with reason `overlap`.
   `routine.show` returns the newest 20, and each started fire carries the first
   turn's current state and, when that turn failed, `failureReason` and the
-  runtime's `failure` (code and message) as `turn.show` carries them. The claim
+  runtime's `failure` (code and message) as `turn.show` carries them. A fire
+  with a Session that failed before any turn carries that Session's `failure`
+  as `session.show` carries it, without `failureReason`. The claim
   of a slot and the advance of `nextFireAt` commit in one transaction, so a slot
   fires at most once.
 - A full Node refuses `session.start` with the retryable `saturated` error, the

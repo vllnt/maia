@@ -10,6 +10,8 @@
 
 `worker-mcp/` resolves the installed CLI for coding Sessions and defines the reserved `maia_worker` server. Codex injects a required MCP server with environment variable names and an exact tool allow-list. Claude uses the SDK's strict MCP config and exact guarded tool names. The vendor launches `maia mcp --worker` outside the tool sandbox with the Session's own credential; sandbox limits stay unchanged. Missing credentials or unsafe executable paths refuse launch, and Node authenticates every operation. See [worker MCP at launch](../../../../docs/maia-node/harness-configuration.md#worker-mcp-at-launch).
 
+`sandbox-host/` reads, without running anything, what a Linux host gives the vendors' own sandboxes (`bwrap` and `socat` on the Node's PATH, the userns sysctl and Ubuntu's bwrap AppArmor profiles). Session creation refuses an executor whose sandbox the host cannot run, and `node status` reports the same facts.
+
 `installed/` provides the filesystem-only inventory and executable resolution for those operations.
 
 Historical database migrations and compatibility decoders remain so preserved runtime identities, events, receipts, and rows stay readable and fail closed for current mutation.

@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import {
   link,
+  mkdir,
   mkdtemp,
   readdir,
   readFile,
@@ -54,6 +55,7 @@ import {
 } from "./session.js";
 import {
   claudeSessionLaunchRequest,
+  claudeSessionTemporaryDirectory,
   requireExpectedClaudeSpawn,
 } from "./session-launch.js";
 import { loadClaudeRecording } from "./testing/agent-sdk.js";
@@ -87,10 +89,24 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 });
 `;
 
+// Claude Code 2.1.302's own refusal on a Linux host without its sandbox tools.
+const SANDBOX_DRIVER_SOURCE = `
+process.stderr.write("Error: sandbox required but unavailable: sandbox is enabled but dependencies are missing: bubblewrap (bwrap) not installed, socat not installed · install missing tools (e.g. apt install bubblewrap socat) or see https://code.claude.com/docs/en/sandboxing\\n  sandbox.failIfUnavailable is set — refusing to start without a working sandbox.\\n");
+process.exitCode = 1;
+`;
+
+// A start failure Maia does not recognise, whose text echoes a key.
+const UNRECOGNISED_DRIVER_SOURCE = `
+process.stderr.write("Error: invalid x-api-key sk-ant-api03-never-repeat-me\\n");
+process.exitCode = 3;
+`;
+
 let mcpBinDirectory = "";
 let directory = "";
 let driverPath = "";
 let gatewayDriverPath = "";
+let sandboxDriverPath = "";
+let unrecognisedDriverPath = "";
 
 beforeAll(async () => {
   mcpBinDirectory = await realpath(
@@ -110,6 +126,16 @@ beforeAll(async () => {
     encoding: "utf8",
     mode: 0o600,
   });
+  sandboxDriverPath = join(directory, "claude-sandbox-driver.mjs");
+  await writeFile(sandboxDriverPath, SANDBOX_DRIVER_SOURCE, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+  unrecognisedDriverPath = join(directory, "claude-unrecognised-driver.mjs");
+  await writeFile(unrecognisedDriverPath, UNRECOGNISED_DRIVER_SOURCE, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
 });
 
 afterAll(async () => {
@@ -122,8 +148,38 @@ type Script = {
   readonly beforeResult?: readonly SDKMessage[];
   /** The stand-in to launch; the echo driver by default. */
   readonly driver?: string;
+  /** Like the Agent SDK, reject initialization once the process exits. */
+  readonly exitsAtStart?: boolean;
   readonly failed?: boolean;
   readonly subscriptionType?: string;
+};
+
+/**
+ * The Agent SDK's initialization for a custom spawner: it rejects when the
+ * process exits first, tagged with the SDK's fixed error class.
+ */
+const initialization = (spawned: SpawnedProcess, script: Script) => {
+  const answered = Promise.resolve({
+    account:
+      script.subscriptionType === undefined
+        ? {}
+        : { subscriptionType: script.subscriptionType },
+  });
+  if (script.exitsAtStart !== true) return answered;
+  const rejected = new Promise<never>((_, reject) => {
+    spawned.once("exit", (code) => {
+      reject(
+        Object.assign(
+          new Error(`Claude Code process exited with code ${String(code)}`),
+          { errorClass: "process_exited_nonzero", exitCode: code },
+        ),
+      );
+    });
+  });
+  rejected.catch(() => {
+    /* The Session reads the rejection; this copy keeps Node quiet. */
+  });
+  return rejected;
 };
 
 /** SDK messages use snake_case fields, so these fixtures come from entries. */
@@ -207,14 +263,12 @@ const echoReply =
  * each prompt into one stdin line and settles it from the echoed stdout line.
  */
 const scriptedQuery =
-  (script: Script, log: string): ClaudeQueryFunction =>
+  (script: Script): ClaudeQueryFunction =>
   ({ options, prompt }) => {
     const spawn = options.spawnClaudeCodeProcess;
     if (spawn === undefined) throw new Error("Maia must supply the spawner.");
     const spawned = spawn({
       args: [
-        script.driver ?? driverPath,
-        log,
         ...(script.args ?? ["--strict-mcp-config"]),
         ...(Object.keys(options.mcpServers ?? {}).length === 0
           ? []
@@ -228,6 +282,14 @@ const scriptedQuery =
             : "--plugin-dir",
           plugin.path,
         ]),
+        // The settings flags, as the Agent SDK writes them.
+        ...(options.sandbox === undefined
+          ? []
+          : ["--settings", JSON.stringify({ sandbox: options.sandbox })]),
+        `--setting-sources=${(options.settingSources ?? []).join(",")}`,
+        ...(options.disallowedTools === undefined
+          ? []
+          : ["--disallowedTools", options.disallowedTools.join(",")]),
       ],
       command: options.pathToClaudeCodeExecutable ?? "",
       cwd: options.cwd,
@@ -238,15 +300,10 @@ const scriptedQuery =
       ]),
       signal: new AbortController().signal,
     });
+    const initialized = initialization(spawned, script);
     return Object.assign(scriptedMessages(prompt, echoReply(spawned, script)), {
       close: () => spawned.kill("SIGTERM"),
-      initializationResult: () =>
-        Promise.resolve({
-          account:
-            script.subscriptionType === undefined
-              ? {}
-              : { subscriptionType: script.subscriptionType },
-        }),
+      initializationResult: () => initialized,
       interrupt: () => Promise.resolve(),
     }) as unknown as Query;
   };
@@ -295,6 +352,14 @@ const activation = (
 const setup = async (script: Script) => {
   const root = await mkdtemp(join(directory, "session-"));
   const log = join(root, "launch.json");
+  // The approved executable: it runs the stand-in with its log, so the
+  // command line holds the SDK's flags alone, as a real launch does.
+  const claude = join(root, "claude");
+  await writeFile(
+    claude,
+    `#!/bin/sh\nunset PWD\nexec '${process.execPath}' '${script.driver ?? driverPath}' '${log}' "$@"\n`,
+    { encoding: "utf8", mode: 0o700 },
+  );
   const limits: { connectionId: string; limitedUntil: string }[] = [];
   const dependencies: ClaudeExecutorDependencies = {
     environment: Object.fromEntries([
@@ -304,13 +369,13 @@ const setup = async (script: Script) => {
     ]),
     maiaVersion: "0.0.0",
     manager: makeTestProcessResourceManager().manager,
-    query: scriptedQuery(script, log),
+    query: scriptedQuery(script),
     readConnection: () => Effect.succeed(connection(root)),
     recordLimit: (input) =>
       Effect.sync(() => {
         limits.push({ ...input });
       }),
-    resolveExecutable: () => Effect.succeed({ executable: process.execPath }),
+    resolveExecutable: () => Effect.succeed({ executable: claude }),
     sessionCredential: () =>
       Effect.succeed({
         ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
@@ -340,6 +405,16 @@ const run = <TValue>(input: {
       ),
     ),
   }));
+
+/** The error a Session start fails with when the stand-in exits at once. */
+const startFailure = (driver: string) =>
+  run({
+    script: { args: [], driver, exitsAtStart: true },
+    use: () => Effect.void,
+  }).then(
+    (): NodeRuntimeError | undefined => undefined,
+    (error: unknown) => error as NodeRuntimeError,
+  );
 
 const settle = (conversation: Conversation, message: string) =>
   conversation
@@ -386,10 +461,7 @@ describe("Claude Code Session conversation", () => {
         ["CLAUDE_CONFIG_DIR", join(root, "account")],
         ["DISABLE_AUTOUPDATER", "1"],
         ["HOME", "/home/maia"],
-        [
-          "TMPDIR",
-          join(root, "state", "harness", "claude", "session_claude", "tmp"),
-        ],
+        ["TMPDIR", join(root, "state", "ct", "a96cbb90b1c4")],
       ]),
     );
     expect(Object.keys(launch.env)).not.toContain("ANTHROPIC_API_KEY");
@@ -477,7 +549,93 @@ describe("Claude Code Session conversation", () => {
       },
     });
     expect(request.readDenials).toEqual(readDenials);
+    expect(request.filesystem).toBeUndefined();
     expect(request.owner.kind).toBe("claude-code-session");
+    // A coding Session's tree asks for Claude's own sandbox, which holds the denials.
+    const coding = claudeSessionLaunchRequest({
+      activation: { ...activation(context.root), access: "write" },
+      environment: {},
+      readDenials,
+      spawn: {
+        args: [],
+        command: "/usr/bin/claude",
+        env: {},
+        signal: new AbortController().signal,
+      },
+    });
+    expect(coding.filesystem).toBe("vendor-sandbox");
+    expect(coding.readDenials).toBeUndefined();
+  });
+
+  it("hands a coding worker's read denials, where they lie, to Claude's sandbox, its rules and Maia's guard", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const runtime = join(context.root, "runtime");
+    const linked = join(context.root, "linked-runtime");
+    await mkdir(runtime);
+    await symlink(runtime, linked);
+    // The auth file need not exist yet; Maia denies it where it would lie.
+    const home = join(context.root, "home");
+    await mkdir(home);
+    await symlink(home, join(context.root, "linked-home"));
+    const auth = join(context.root, "linked-home", "auth.json");
+    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+    const query = context.dependencies.query;
+    const options = (access: ExecutorSessionActivationInput["access"]) =>
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: { ...activation(context.root), access },
+            dependencies: {
+              ...context.dependencies,
+              query: (request) => {
+                seen.push(request.options);
+                return query(request);
+              },
+              readDenials: [linked, auth],
+            },
+          }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        ),
+      ).then(() => seen.at(-1));
+    const reading = await options("read");
+    expect(reading?.disallowedTools).toBeUndefined();
+    const coding = await options("write");
+    const located = [
+      linked,
+      await realpath(runtime),
+      auth,
+      join(await realpath(home), "auth.json"),
+    ];
+    expect(coding?.sandbox?.filesystem?.denyRead).toEqual(
+      expect.arrayContaining(located),
+    );
+    // Claude's rules name an absolute path with two leading slashes.
+    expect(coding?.disallowedTools).toEqual([
+      ...located.flatMap((path) => [
+        `Read(//${path.slice(1)})`,
+        `Read(//${path.slice(1)}/**)`,
+      ]),
+      "Edit(//sys/**)",
+    ]);
+    const guard = coding?.hooks?.PreToolUse?.[0]?.hooks[0];
+    const decision = await guard?.(
+      Object.fromEntries([
+        ["cwd", directory],
+        ["hook_event_name", "PreToolUse"],
+        ["session_id", "s"],
+        [
+          "tool_input",
+          Object.fromEntries([["file_path", join(runtime, "auth.token")]]),
+        ],
+        ["tool_name", "Read"],
+        ["tool_use_id", "t"],
+        ["transcript_path", ""],
+      ]) as Parameters<NonNullable<typeof guard>>[0],
+      undefined,
+      { signal: new AbortController().signal },
+    );
+    expect(JSON.stringify(decision)).toContain(
+      "The path belongs to the Maia Node; no Session reads it.",
+    );
   });
 
   it("passes the Session's effort and Agent instruction to Claude Code exactly, and refuses an effort it lacks", async () => {
@@ -582,14 +740,7 @@ describe("Claude Code Session conversation", () => {
         command: "/bin/sh",
       },
     });
-    const temporary = join(
-      context.root,
-      "state",
-      "harness",
-      "claude",
-      "session_claude",
-      "tmp",
-    );
+    const temporary = join(context.root, "state", "ct", "a96cbb90b1c4");
     expect(coding?.sandbox).toEqual({
       allowUnsandboxedCommands: false,
       autoAllowBashIfSandboxed: true,
@@ -633,11 +784,9 @@ describe("Claude Code Session conversation", () => {
               ...context.dependencies,
               query: (request) => {
                 seen.push(request.options);
-                return (
-                  script === undefined
-                    ? query
-                    : scriptedQuery(script, context.log)
-                )(request);
+                return (script === undefined ? query : scriptedQuery(script))(
+                  request,
+                );
               },
             },
             ...(preparation === undefined ? {} : { preparation }),
@@ -831,6 +980,52 @@ describe("Claude Code Session conversation", () => {
         use: () => Effect.void,
       }),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
+  });
+
+  it("says why Claude did not initialize: its exit, the SDK's class and a known cause, never its text", async () => {
+    const sandbox = await startFailure(sandboxDriverPath);
+    expect(sandbox).toMatchObject({
+      code: "configuration_invalid",
+      message:
+        "Claude Code did not finish its initialization (exit code 1; Agent SDK process_exited_nonzero): its Bash sandbox cannot start on this host because bubblewrap (bwrap) and socat are not installed. Install them, for example with 'apt install bubblewrap socat'.",
+    });
+    expect(Buffer.byteLength(sandbox?.message ?? "")).toBeLessThanOrEqual(256);
+    const unrecognised = await startFailure(unrecognisedDriverPath);
+    expect(unrecognised).toMatchObject({
+      code: "transport_failed",
+      message:
+        "Claude Code did not finish its initialization (exit code 3; Agent SDK process_exited_nonzero). Maia keeps no copy of its 54 bytes of error output; run 'maia doctor'.",
+    });
+    expect(unrecognised?.message).not.toContain("sk-ant");
+  });
+
+  it("keeps a coding Session's sandbox sockets within a Unix socket path, and refuses a state folder too long for them", async () => {
+    // Linux's usual state folder, ~/.local/state/maia/state/<16 hex>: 50 bytes.
+    const state = `/home/user/.local/state/maia/state/${"a".repeat(16)}`;
+    const temporary = claudeSessionTemporaryDirectory({
+      nodePrivateRoot: state,
+      sessionId: `session_${"b".repeat(32)}`,
+    });
+    const bridge = join(temporary, `claude-socks-${"c".repeat(16)}.sock`);
+    expect(Buffer.byteLength(bridge)).toBeLessThanOrEqual(107);
+    const context = await setup({ subscriptionType: "Claude Max" });
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: {
+              ...activation(context.root),
+              access: "write",
+              nodePrivateRoot: join(context.root, "s".repeat(80)),
+            },
+            dependencies: { ...context.dependencies, platform: "linux" },
+          }),
+        ),
+      ),
+    ).rejects.toMatchObject({
+      code: "configuration_invalid",
+      message: expect.stringContaining("107-byte"),
+    });
   });
 
   it("records a rejected subscription window and fails the turn as saturated", async () => {
@@ -1222,12 +1417,19 @@ describe("Claude worker MCP boundary", () => {
       mcpServers: { [WORKER_MCP_SERVER]: workerMcp },
     });
     const expected = {
+      access: "read" as const,
       executable: "/opt/claude",
+      readDenials: [],
       workerMcp,
       workingDirectory: "/worktree",
     };
     const request = {
-      args: ["--strict-mcp-config", "--mcp-config", config],
+      args: [
+        "--strict-mcp-config",
+        "--mcp-config",
+        config,
+        "--setting-sources=",
+      ],
       command: expected.executable,
       cwd: expected.workingDirectory,
       env: { ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43) },
@@ -1238,18 +1440,210 @@ describe("Claude worker MCP boundary", () => {
       request.env.MAIA_SESSION_CREDENTIAL,
     );
     [
-      ["--mcp-config", config],
+      ["--mcp-config", config, "--setting-sources="],
       [...request.args, "--mcp-config", config],
       [
         "--strict-mcp-config",
         "--mcp-config",
         config.replace("--worker", "--other"),
+        "--setting-sources=",
       ],
-      ["--strict-mcp-config"],
+      ["--strict-mcp-config", "--setting-sources="],
     ].forEach((arguments_) => {
       expect(
         requireExpectedClaudeSpawn({ ...request, args: arguments_ }, expected),
       ).toMatchObject({ code: "configuration_invalid" });
     });
+  });
+});
+
+/** Inline settings, as the Agent SDK passes them. */
+const settings = (value: unknown) => ["--settings", JSON.stringify(value)];
+
+describe("Claude coding worker sandbox boundary", () => {
+  const readDenials = ["/run/user/1000/maia/abc", "/home/u/.maia/auth.json"];
+  const sandbox = {
+    allowUnsandboxedCommands: false,
+    enabled: true,
+    failIfUnavailable: true,
+    filesystem: {
+      allowWrite: ["/worktree"],
+      denyRead: ["/home", ...readDenials],
+    },
+  };
+  const expected = {
+    access: "write" as const,
+    executable: "/opt/claude",
+    readDenials,
+    sandbox,
+    workingDirectory: "/worktree",
+  };
+  const rules = [
+    "--disallowedTools",
+    [
+      ...readDenials.flatMap((path) => [`Read(/${path})`, `Read(/${path}/**)`]),
+      "Edit(//sys/**)",
+    ].join(","),
+  ];
+  const admitted = [...settings({ sandbox }), "--setting-sources=", ...rules];
+  const request = (arguments_: readonly string[]) => ({
+    args: [...arguments_],
+    command: expected.executable,
+    cwd: expected.workingDirectory,
+    env: {},
+    signal: new AbortController().signal,
+  });
+  const decided = (arguments_: readonly string[]) =>
+    requireExpectedClaudeSpawn(request(arguments_), expected);
+
+  it("admits Maia's exact sandbox settings, no setting sources and its denial rules", () => {
+    expect(decided(admitted)).toMatchObject({ args: admitted });
+    // A reading worker's tree keeps Landlock; it carries no settings or rules.
+    expect(
+      requireExpectedClaudeSpawn(request(["--setting-sources="]), {
+        ...expected,
+        access: "read",
+      }),
+    ).toMatchObject({ args: ["--setting-sources="] });
+  });
+
+  it("refuses a missing, weakened, file-based, duplicate or conflicting setting", () => {
+    const disabled = JSON.stringify({ sandbox: { enabled: false } });
+    const refusals = [
+      rules,
+      ["--settings", disabled, "--setting-sources=", ...rules],
+      ...[
+        { allowUnsandboxedCommands: true },
+        { enabled: false },
+        { failIfUnavailable: false },
+        { filesystem: { denyRead: [readDenials[0]] } },
+      ].map((change) => [
+        ...settings({ sandbox: { ...sandbox, ...change } }),
+        "--setting-sources=",
+        ...rules,
+      ]),
+      [
+        ...settings({ apiKeyHelper: "/bin/true", sandbox }),
+        "--setting-sources=",
+        ...rules,
+      ],
+      [
+        "--settings",
+        "/worktree/.claude/settings.json",
+        "--setting-sources=",
+        ...rules,
+      ],
+      [...admitted, ...settings({ sandbox })],
+      [...admitted, `--settings=${disabled}`],
+      [...admitted, "--managed-settings", disabled],
+      [...settings({ sandbox }), ...rules],
+      [...settings({ sandbox }), "--setting-sources=project", ...rules],
+      [...admitted, "--setting-sources", "user"],
+      [...settings({ sandbox }), "--setting-sources="],
+      [
+        ...settings({ sandbox }),
+        "--setting-sources=",
+        "--disallowedTools",
+        "Edit(//sys/**)",
+      ],
+      [...admitted, "--disallowed-tools", "Bash(true)"],
+    ].map((arguments_) => {
+      const decision = decided(arguments_);
+      return "code" in decision ? decision.code : "admitted";
+    });
+    expect(refusals).toEqual(refusals.map(() => "configuration_invalid"));
+    expect(decided(rules)).toMatchObject({
+      message:
+        "The Agent SDK changed the settings or denial rules of a Claude Code worker.",
+    });
+  });
+
+  it("refuses settings that differ from Maia's anywhere, even by an added field", () => {
+    const refusals = [
+      { ...sandbox, filesystem: { ...sandbox.filesystem, disabled: true } },
+      {
+        ...sandbox,
+        filesystem: { ...sandbox.filesystem, allowRead: readDenials },
+      },
+      { ...sandbox, network: { allowedDomains: ["*"] } },
+    ].map((changed) => {
+      const decision = decided([
+        ...settings({ sandbox: changed }),
+        "--setting-sources=",
+        ...rules,
+      ]);
+      return "code" in decision ? decision.code : "admitted";
+    });
+    expect(refusals).toEqual(refusals.map(() => "configuration_invalid"));
+  });
+
+  it("reads the command line by the Agent SDK's grammar: a flag Claude would take as a value, after `--` or unknown refuses", () => {
+    const hidden = (flag: string) => {
+      const at = admitted.indexOf(flag);
+      return [
+        ...admitted.slice(0, at),
+        "--system-prompt",
+        ...admitted.slice(at),
+      ];
+    };
+    const withoutSources = admitted.filter(
+      (argument) => argument !== "--setting-sources=",
+    );
+    const refusals = [
+      hidden("--setting-sources="),
+      hidden("--settings"),
+      hidden("--disallowedTools"),
+      // A flag Claude would take as another flag's value.
+      [
+        ...withoutSources.slice(0, 2),
+        "--allowedTools",
+        "--setting-sources=",
+        ...withoutSources.slice(2),
+      ],
+      [...withoutSources, "--", "--setting-sources="],
+      [...admitted, "--debug"],
+      [...admitted, "worktree-prompt"],
+      [...admitted, "-p"],
+      [...admitted.slice(0, -1), "--session-id"],
+    ].map((arguments_) => {
+      const decision = decided(arguments_);
+      return "code" in decision ? decision.code : "admitted";
+    });
+    expect(refusals).toEqual(refusals.map(() => "configuration_invalid"));
+  });
+
+  it("refuses a reading launch that carries settings or drops the empty setting sources", () => {
+    const reading = { ...expected, access: "read" as const };
+    const refusals = [
+      [],
+      [...settings({ sandbox }), "--setting-sources="],
+      ["--setting-sources=project"],
+      ["--setting-sources=", "--setting-sources=user"],
+    ].map((arguments_) => {
+      const decision = requireExpectedClaudeSpawn(request(arguments_), reading);
+      return "code" in decision ? decision.code : "admitted";
+    });
+    expect(refusals).toEqual(refusals.map(() => "configuration_invalid"));
+  });
+
+  it("refuses a coding Session whose command line turns Claude's sandbox off", async () => {
+    const context = await setup({
+      args: [
+        "--strict-mcp-config",
+        "--settings",
+        JSON.stringify({ sandbox: { enabled: false } }),
+      ],
+      subscriptionType: "Claude Max",
+    });
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: { ...activation(context.root), access: "write" },
+            dependencies: context.dependencies,
+          }),
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "configuration_invalid" });
   });
 });

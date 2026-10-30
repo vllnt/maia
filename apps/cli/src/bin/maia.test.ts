@@ -192,7 +192,10 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // 4 KiB from 362,496 (354 KiB) to 366,592 (358 KiB). D-181: TM11b (D-175)
 // measures 367,068 bytes, 692 over main's 366,376 at 47e7489f, and the
 // ceiling rises by 1 KiB from 366,592 (358 KiB) to 367,616 (359 KiB).
-const STANDALONE_CEILING_BYTES = 359 * 1024;
+// D-181: the Linux executors lane (D-183, D-184) measures 367,636 bytes, 512
+// over main's 367,124 at 46f6071a, and the ceiling rises by 1 KiB from
+// 367,616 (359 KiB) to 368,640 (360 KiB).
+const STANDALONE_CEILING_BYTES = 360 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

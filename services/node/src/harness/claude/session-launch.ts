@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import type {
   HookCallback,
@@ -10,7 +12,7 @@ import {
   type Connection,
   SESSION_EFFORT_LEVELS,
 } from "@maiaos/protocol";
-import { Effect, type FileSystem } from "effect";
+import { Effect, type FileSystem, Option, Schema } from "effect";
 
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
 import {
@@ -53,15 +55,11 @@ const sdkKeys = new Set([
   "CLAUDE_CODE_SDK_READS_SESSION_STATE",
 ]);
 
-/** Flags that would widen the worker profile; any of them refuses the launch. */
-const forbiddenFlags = [
-  "--allow-dangerously-skip-permissions",
-  "--dangerously-skip-permissions",
-  "--mcp-config",
-  "--plugin-dir",
-  "--add-dir",
-];
-
+/**
+ * The Session's own temporary folder, kept short because a coding Session's
+ * Bash sandbox binds Unix sockets in it. A digest of the Session ID names it,
+ * so a resume finds the same folder.
+ */
 export const claudeSessionTemporaryDirectory = (
   activation: Pick<
     ExecutorSessionActivationInput,
@@ -70,11 +68,42 @@ export const claudeSessionTemporaryDirectory = (
 ): string =>
   join(
     activation.nodePrivateRoot,
-    "harness",
-    "claude",
-    activation.sessionId,
-    "tmp",
+    "ct",
+    createHash("sha256")
+      .update(activation.sessionId)
+      .digest("hex")
+      .slice(0, 12),
   );
+
+/** The longest socket Claude Code binds in its temporary folder: its Linux network bridge. */
+const LONGEST_SANDBOX_SOCKET = `claude-socks-${"0".repeat(16)}.sock`;
+/** A Unix socket path holds at most 107 bytes before its closing NUL. */
+const UNIX_SOCKET_PATH_BYTES = 107;
+
+/**
+ * Refuses a coding Session on Linux whose sandbox sockets would not fit a
+ * Unix socket path; Claude itself would report a Bash failure later.
+ */
+export const requireSandboxSocketRoom = (
+  activation: Pick<
+    ExecutorSessionActivationInput,
+    "access" | "nodePrivateRoot" | "sessionId"
+  >,
+  platform: NodeJS.Platform,
+): Effect.Effect<void, NodeRuntimeError> => {
+  if (activation.access !== "write" || platform !== "linux") return Effect.void;
+  const bytes = Buffer.byteLength(
+    join(claudeSessionTemporaryDirectory(activation), LONGEST_SANDBOX_SOCKET),
+  );
+  return bytes <= UNIX_SOCKET_PATH_BYTES
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          `A coding Claude Code Session's sandbox sockets would need a ${String(bytes)}-byte path, over the 107-byte Unix limit. Give the Node a shorter state folder, for example with a shorter XDG_STATE_HOME.`,
+        ),
+      );
+};
 
 /** A gateway Session keeps Claude's state in its own Maia-managed root. */
 export const claudeSessionConfigDirectory = (
@@ -152,6 +181,7 @@ const USER_ROOTS = ["/Users", "/home", "/root", "/Volumes", "/mnt", "/media"];
 export const claudeWorkerSandbox = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly home?: string;
+  readonly readDenials?: readonly string[];
 }): NonNullable<Options["sandbox"]> => {
   const worktree = input.activation.workingDirectory;
   const temporary = claudeSessionTemporaryDirectory(input.activation);
@@ -169,6 +199,7 @@ export const claudeWorkerSandbox = (input: {
           ...(input.home === undefined ? [] : [input.home]),
           ...USER_ROOTS,
           input.activation.nodePrivateRoot,
+          ...(input.readDenials ?? []),
           dirname(worktree),
           dirname(dirname(worktree)),
         ]),
@@ -178,10 +209,22 @@ export const claudeWorkerSandbox = (input: {
   };
 };
 
+/**
+ * Claude's own permission rules for a coding worker: its file tools never
+ * read the Node's private files nor edit anything under `/sys`.
+ */
+const claudeDenialRules = (
+  readDenials: readonly string[],
+): readonly string[] => [
+  ...readDenials.flatMap((path) => [`Read(/${path})`, `Read(/${path}/**)`]),
+  "Edit(//sys/**)",
+];
+
 /** A coding worker's Bash runs in its sandbox; a reading worker has no Bash. */
 const sandboxFor = (
   activation: ExecutorSessionActivationInput,
   environment: Record<string, string>,
+  readDenials: readonly string[] | undefined,
 ): Pick<Options, "sandbox"> => {
   if (activation.access !== "write") return {};
   const home = environment.HOME;
@@ -189,6 +232,7 @@ const sandboxFor = (
     sandbox: claudeWorkerSandbox({
       activation,
       ...(home === undefined ? {} : { home }),
+      ...(readDenials === undefined ? {} : { readDenials }),
     }),
   };
 };
@@ -284,19 +328,25 @@ const executorOptions = (
  * Maia's worker plugin when it has one. The PreToolUse guard confines each
  * call to the worktree.
  */
-export const claudeSessionOptions = (input: {
+type ClaudeSessionOptionsInput = {
   readonly activation: ExecutorSessionActivationInput;
   readonly environment: Record<string, string>;
   readonly executable: string;
   readonly guard: HookCallback;
   /** A coding worker with a person to answer also gets AskUserQuestion. */
   readonly questions?: boolean;
+  /** The Node's read denials, as named and where they lie. */
+  readonly readDenials?: readonly string[];
   readonly sessionUuid: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
   readonly workerMcp?: WorkerMcpLaunch;
   /** Maia's worker Skill plugin folder and the Skills it carries. */
   readonly workerPlugin?: ClaudeWorkerPlugin;
-}): Options => ({
+};
+
+export const claudeSessionOptions = (
+  input: ClaudeSessionOptionsInput,
+): Options => ({
   ...workerMcpOptions(input),
   cwd: input.activation.workingDirectory,
   ...executorOptions(input.activation.executor),
@@ -307,7 +357,10 @@ export const claudeSessionOptions = (input: {
   includePartialMessages: true,
   pathToClaudeCodeExecutable: input.executable,
   permissionMode: "dontAsk",
-  ...sandboxFor(input.activation, input.environment),
+  ...sandboxFor(input.activation, input.environment, input.readDenials),
+  ...(input.activation.access === "write"
+    ? { disallowedTools: [...claudeDenialRules(input.readDenials ?? [])] }
+    : {}),
   settingSources: [],
   ...workerSkillOptions(input.workerPlugin),
   spawnClaudeCodeProcess: input.spawn,
@@ -320,49 +373,147 @@ export const claudeSessionOptions = (input: {
 const refused = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("configuration_invalid", message);
 
-/** The arguments without Maia's own worker Skill plugin, its one admitted plugin. */
-const withoutWorkerPlugin = (
-  arguments_: readonly string[],
-  pluginDirectory: string | undefined,
-): readonly string[] =>
-  arguments_.filter(
-    (argument, index) =>
-      pluginDirectory === undefined ||
-      !(
-        (argument === "--plugin-dir-no-mcp" &&
-          arguments_[index + 1] === pluginDirectory) ||
-        (argument === pluginDirectory &&
-          arguments_[index - 1] === "--plugin-dir-no-mcp")
-      ),
-  );
+/**
+ * Every flag the Agent SDK writes for a Maia worker, and how it takes its
+ * value: none, the next argument, or after `=` in the same argument.
+ */
+const SDK_FLAGS = new Map<string, "inline" | "next" | "none">([
+  ["--allowedTools", "next"],
+  ["--disallowedTools", "next"],
+  ["--effort", "next"],
+  ["--include-partial-messages", "none"],
+  ["--input-format", "next"],
+  ["--mcp-config", "next"],
+  ["--output-format", "next"],
+  ["--permission-mode", "next"],
+  ["--plugin-dir-no-mcp", "next"],
+  ["--resume", "inline"],
+  ["--session-id", "inline"],
+  ["--setting-sources", "inline"],
+  ["--settings", "next"],
+  ["--strict-mcp-config", "none"],
+  ["--tools", "next"],
+  ["--verbose", "none"],
+]);
 
-/** Remove the exact trusted MCP config; unexpected or duplicate flags still fail. */
-const withoutWorkerMcp = (
+type SdkFlag = { readonly name: string; readonly value?: string };
+
+/**
+ * The flags of a command line read as Claude reads them, by the SDK's
+ * grammar; none when an argument falls outside it: an unknown flag, `--`,
+ * a positional argument or a flag without its value.
+ */
+const sdkFlags = (
   arguments_: readonly string[],
-  launch: undefined | WorkerMcpLaunch,
-): NodeRuntimeError | readonly string[] => {
-  if (launch === undefined) return arguments_;
-  const planned = JSON.stringify({ mcpServers: workerMcpServers(launch) });
-  const at = arguments_.indexOf("--mcp-config");
-  if (
-    at < 0 ||
-    arguments_[at + 1] !== planned ||
-    !arguments_.includes("--strict-mcp-config")
-  )
-    return refused("The Agent SDK changed the worker MCP configuration.");
-  return arguments_.filter((_, index) => index !== at && index !== at + 1);
+  read: readonly SdkFlag[] = [],
+): readonly SdkFlag[] | undefined => {
+  const [argument, ...rest] = arguments_;
+  if (argument === undefined) return read;
+  const at = argument.indexOf("=");
+  const name = at < 0 ? argument : argument.slice(0, at);
+  const form = SDK_FLAGS.get(name);
+  if (form === "inline")
+    return at < 0
+      ? undefined
+      : sdkFlags(rest, [...read, { name, value: argument.slice(at + 1) }]);
+  if (form === undefined || at >= 0) return undefined;
+  if (form === "none") return sdkFlags(rest, [...read, { name }]);
+  const [value, ...after] = rest;
+  return value === undefined
+    ? undefined
+    : sdkFlags(after, [...read, { name, value }]);
 };
 
-/** Checks what the SDK asked to launch before the manager starts anything. */
+const valuesOf = (flags: readonly SdkFlag[], name: string) =>
+  flags.flatMap((flag) => (flag.name === name ? [flag.value] : []));
+
+/** The exact generated MCP config, once, with strict loading; none without one. */
+const workerMcpRefusal = (
+  flags: readonly SdkFlag[],
+  launch: undefined | WorkerMcpLaunch,
+): NodeRuntimeError | undefined => {
+  const configs = valuesOf(flags, "--mcp-config");
+  if (launch === undefined)
+    return configs.length === 0
+      ? undefined
+      : refused("The Agent SDK asked for a flag outside the worker profile.");
+  const planned = JSON.stringify({ mcpServers: workerMcpServers(launch) });
+  return configs.length === 1 &&
+    configs[0] === planned &&
+    valuesOf(flags, "--strict-mcp-config").length > 0
+    ? undefined
+    : refused("The Agent SDK changed the worker MCP configuration.");
+};
+
+const decodeJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Unknown),
+);
+
+/** Whether a settings value equals the planned sandbox, with no field added or changed at any depth. */
+const plannedSettings = (
+  value: string | undefined,
+  sandbox: Options["sandbox"],
+): boolean => {
+  const planned = decodeJson(JSON.stringify({ sandbox }));
+  const given = decodeJson(value);
+  return (
+    sandbox !== undefined &&
+    Option.isSome(planned) &&
+    Option.isSome(given) &&
+    isDeepStrictEqual(given.value, planned.value)
+  );
+};
+
+/** What Maia planned for the Claude process. */
+type ExpectedClaudeSpawn = {
+  /** A coding worker's tree runs Claude's sandbox in Landlock's place. */
+  readonly access: ExecutorSessionActivationInput["access"];
+  readonly executable: string;
+  /** Maia's worker Skill plugin, admitted without MCP discovery. */
+  readonly pluginDirectory?: string;
+  /** The Node's read denials, as named and where they lie. */
+  readonly readDenials: readonly string[];
+  /** The sandbox Maia planned for a coding worker. */
+  readonly sandbox?: Options["sandbox"];
+  readonly workerMcp?: WorkerMcpLaunch;
+  readonly workingDirectory: string;
+};
+
+/**
+ * Every worker loads no settings source. A coding worker's tree runs
+ * without Landlock's filesystem rules, so its command line must carry what
+ * replaces them, each once and as planned: the sandbox settings and
+ * the denial rules. A reading worker's carries neither.
+ */
+const settingsRefusal = (
+  flags: readonly SdkFlag[],
+  expected: ExpectedClaudeSpawn,
+): NodeRuntimeError | undefined => {
+  const settings = valuesOf(flags, "--settings");
+  const denials = valuesOf(flags, "--disallowedTools");
+  const sources = valuesOf(flags, "--setting-sources");
+  const holds =
+    expected.access === "write"
+      ? settings.length === 1 &&
+        plannedSettings(settings[0], expected.sandbox) &&
+        denials.length === 1 &&
+        denials[0] === claudeDenialRules(expected.readDenials).join(",")
+      : settings.length === 0 && denials.length === 0;
+  return holds && sources.length === 1 && sources[0] === ""
+    ? undefined
+    : refused(
+        "The Agent SDK changed the settings or denial rules of a Claude Code worker.",
+      );
+};
+
+/**
+ * Checks what the SDK asked to launch before the manager starts anything:
+ * the approved executable in the worktree, and a command line in the SDK's
+ * grammar that carries Maia's profile and nothing else.
+ */
 export const requireExpectedClaudeSpawn = (
   request: SpawnOptions | undefined,
-  expected: {
-    readonly executable: string;
-    /** Maia's worker Skill plugin, admitted without MCP discovery. */
-    readonly pluginDirectory?: string;
-    readonly workerMcp?: WorkerMcpLaunch;
-    readonly workingDirectory: string;
-  },
+  expected: ExpectedClaudeSpawn,
 ): NodeRuntimeError | SpawnOptions => {
   if (request === undefined)
     return refused("The Agent SDK did not request a Claude process.");
@@ -370,17 +521,21 @@ export const requireExpectedClaudeSpawn = (
     return refused("The Agent SDK asked for a different Claude executable.");
   if (request.cwd !== expected.workingDirectory)
     return refused("The Agent SDK asked for a different working directory.");
-  const arguments_ = withoutWorkerMcp(request.args, expected.workerMcp);
-  if (!Array.isArray(arguments_)) return arguments_ as NodeRuntimeError;
-  const flags = withoutWorkerPlugin(
-    arguments_,
-    expected.pluginDirectory,
-  ).filter((argument) =>
-    forbiddenFlags.some((flag) => argument.startsWith(flag)),
+  const flags = sdkFlags(request.args);
+  if (
+    flags === undefined ||
+    valuesOf(flags, "--plugin-dir-no-mcp").some(
+      (directory) => directory !== expected.pluginDirectory,
+    )
+  )
+    return refused(
+      "The Agent SDK asked for a flag outside the worker profile.",
+    );
+  return (
+    workerMcpRefusal(flags, expected.workerMcp) ??
+    settingsRefusal(flags, expected) ??
+    request
   );
-  return flags.length === 0
-    ? request
-    : refused("The Agent SDK asked for a flag outside the worker profile.");
 };
 
 /** Keeps the variables Maia set and the SDK's own markers; drops the rest. */
@@ -421,6 +576,22 @@ export type ClaudeSessionOwner = ProcessResourceOwner & {
   readonly workspaceId: string;
 };
 
+/**
+ * A reading Session's tree carries the read denials to the Linux helper. A
+ * coding Session's asks for its `vendor-sandbox` filesystem mode instead:
+ * Claude's own sandbox and rules hold the denials, and
+ * `requireExpectedClaudeSpawn` has refused a command line without them.
+ */
+const treeFilesystem = (
+  access: ExecutorSessionActivationInput["access"],
+  readDenials: readonly string[] | undefined,
+): Pick<ProcessResourceLaunchRequest, "filesystem" | "readDenials"> => {
+  if (access === "write") return { filesystem: "vendor-sandbox" };
+  return readDenials === undefined || readDenials.length === 0
+    ? {}
+    : { readDenials };
+};
+
 export const claudeSessionLaunchRequest = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly environment: NodeJS.ProcessEnv;
@@ -438,9 +609,7 @@ export const claudeSessionLaunchRequest = (input: {
     sessionId: input.activation.sessionId,
     workspaceId: input.activation.workspaceId,
   },
-  ...(input.readDenials === undefined || input.readDenials.length === 0
-    ? {}
-    : { readDenials: input.readDenials }),
+  ...treeFilesystem(input.activation.access, input.readDenials),
   standardInput: "pipe",
   streamLimits: claudeStreamLimits,
   workingDirectory: input.activation.workingDirectory,

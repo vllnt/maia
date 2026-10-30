@@ -445,6 +445,7 @@ const validateNormalizedLaunch = (
     validateLaunchArguments(request) ??
     validateLaunchEnvironment(request) ??
     validateReadDenials(request) ??
+    validateFilesystemMode(request) ??
     validateResourceLimits(request) ??
     validateStreamLimits(request);
   if (invalid !== undefined) return invalid;
@@ -707,6 +708,7 @@ export type ProcessLaunchNormalization =
 type NormalizedLaunchFields = ProcessResourceLaunchRequest;
 
 type LaunchSnapshotContext = {
+  readonly filesystemValue: unknown;
   readonly interactiveTerminalValue: unknown;
   readonly readDenialsValue: unknown;
   readonly repositoryAuthorityValue: unknown;
@@ -725,9 +727,10 @@ const snapshotReadDenials = (value: unknown): readonly string[] | undefined => {
 };
 
 /**
- * Claude Code trees alone get Landlock read denials. A Codex tree runs its own
- * filesystem sandbox, which Landlock filesystem rules would break, so the
- * Node writes the same denials into Codex's permission profile instead.
+ * A reading Claude Code Session's tree alone gets Landlock read denials. A
+ * Codex tree and a coding Claude Code tree run their vendor's own filesystem
+ * sandbox, which Landlock filesystem rules would break, so the Node writes
+ * the same denials into the vendor's settings instead.
  */
 const READ_DENIAL_OWNERS: ReadonlySet<string> = new Set([
   "claude-code-session",
@@ -751,6 +754,17 @@ const validateReadDenials = (
     ? undefined
     : invalidLaunch("The managed process read denials are invalid.");
 
+/** A coding Claude Code tree alone asks for its vendor's sandbox, never beside read denials. */
+const validateFilesystemMode = (
+  request: ProcessResourceLaunchRequest,
+): NodeRuntimeError | undefined =>
+  request.filesystem === undefined ||
+  (request.filesystem === "vendor-sandbox" &&
+    request.owner.kind === "claude-code-session" &&
+    request.readDenials === undefined)
+    ? undefined
+    : invalidLaunch("The managed process filesystem mode is invalid.");
+
 const snapshotLaunchFieldValues = (
   input: object,
   context: LaunchSnapshotContext,
@@ -758,6 +772,9 @@ const snapshotLaunchFieldValues = (
   arguments_: snapshotArguments(dataProperty(input, "arguments_")),
   environment: snapshotEnvironment(dataProperty(input, "environment")),
   executable: dataProperty(input, "executable"),
+  ...(context.filesystemValue === undefined
+    ? {}
+    : { filesystem: context.filesystemValue }),
   interactiveTerminal: snapshotInteractiveTerminal(
     context.interactiveTerminalValue,
   ),
@@ -796,6 +813,7 @@ const snapshotLaunchFields = (
   input: object,
 ): NormalizedLaunchFields | undefined => {
   const context: LaunchSnapshotContext = {
+    filesystemValue: optionalDataProperty(input, "filesystem"),
     interactiveTerminalValue: optionalDataProperty(
       input,
       "interactiveTerminal",

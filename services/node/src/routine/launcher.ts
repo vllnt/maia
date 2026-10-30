@@ -7,7 +7,10 @@ import {
 } from "@maiaos/protocol";
 import { Duration, Effect, Schedule } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  failureDetailOf,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
 
 import type { RoutineDatabaseOperations } from "./database-operations.js";
 import type { ClaimedFire } from "./fires.js";
@@ -77,10 +80,14 @@ const reasonOf = (error: NodeRuntimeError) => {
   return error.code === "saturated" ? "saturated" : "launch_failed";
 };
 
+/** Logs the refusal's code and the bounded message Maia wrote for it. */
 const failed = (error: NodeRuntimeError) =>
   Effect.logWarning(
     "maia.node.routine_launch_failed",
-    new Map<string, unknown>([["code", error.code]]),
+    new Map<string, unknown>([
+      ["code", error.code],
+      ["message", failureDetailOf(error).message],
+    ]),
   ).pipe(
     Effect.andThen(
       Effect.fail(new RoutineLaunchFailure({ reason: reasonOf(error) })),

@@ -28,6 +28,7 @@ export const sumObservationWarningTrees = (
 
 export type CliCompactStatusResult = {
   readonly command: "status";
+  readonly executorHost?: LocalNodeStatusResult["executorHost"];
   readonly instanceId: LocalNodeStatusResult["instanceId"];
   readonly lifecycle: LocalNodeStatusResult["lifecycle"];
   readonly pid: LocalNodeStatusResult["pid"];
@@ -74,6 +75,9 @@ export const projectStatusResult = (
   node: LocalNodeStatusResult,
 ): CliCompactStatusResult => ({
   command: "status",
+  ...(node.executorHost === undefined
+    ? {}
+    : { executorHost: node.executorHost }),
   instanceId: node.instanceId,
   lifecycle: node.lifecycle,
   pid: node.pid,

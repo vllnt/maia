@@ -14,6 +14,7 @@ import { Effect } from "effect";
 import { expect } from "vitest";
 
 import { AgentDefinitionResolver } from "../../agent/index.js";
+import { requireExecutorHost } from "../../harness/sandbox-host/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { nodeDatabaseInternals } from "../../storage/database/index.js";
@@ -599,17 +600,18 @@ it.effect(
         activateSession: () => Effect.die("must not activate"),
         interruptRunningTurn: () => Effect.die("must not interrupt"),
         observeSessions: Effect.succeed([]),
-        requireUsable: Effect.asVoid(
-          changeAgent(database, {
-            change: {
-              agentId: agent.id,
-              expectedRevision: "1",
-              kind: "revise",
-              spec: { ...reviewer, harness: "codex-cli" },
-            },
-            commandId: "command_agent_revise",
-          }),
-        ),
+        requireUsable: () =>
+          Effect.asVoid(
+            changeAgent(database, {
+              change: {
+                agentId: agent.id,
+                expectedRevision: "1",
+                kind: "revise",
+                spec: { ...reviewer, harness: "codex-cli" },
+              },
+              commandId: "command_agent_revise",
+            }),
+          ),
         stopSession: () => Effect.succeed(true),
         wakeSession: () => Effect.void,
       };
@@ -655,9 +657,10 @@ it.effect(
                 activateSession: () => Effect.die("must not activate"),
                 interruptRunningTurn: () => Effect.die("must not interrupt"),
                 observeSessions: Effect.succeed([]),
-                requireUsable: Effect.fail(
-                  makeNodeRuntimeError("command_not_implemented", unapproved),
-                ),
+                requireUsable: () =>
+                  Effect.fail(
+                    makeNodeRuntimeError("command_not_implemented", unapproved),
+                  ),
                 stopSession: () => Effect.succeed(true),
                 wakeSession: () => Effect.void,
               }
@@ -688,5 +691,59 @@ it.effect(
         raw.prepare("SELECT count(*) AS sessions FROM sessions").get(),
       ).toEqual({ sessions: 0 });
       raw.close();
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "creation asks the executor about the Session's access and refuses a host without its sandbox before writing",
+  () =>
+    Effect.gen(function* () {
+      const { database, paths, root } = yield* acquireTestNode;
+      const asked: string[] = [];
+      // A Linux host with bubblewrap but no socat.
+      const host = Effect.succeed({
+        bubblewrap: "found",
+        socat: "missing",
+        userNamespaces: "allowed",
+      } as const);
+      const claude = {
+        activateSession: () => Effect.die("must not activate"),
+        interruptRunningTurn: () => Effect.die("must not interrupt"),
+        observeSessions: Effect.succeed([]),
+        requireUsable: (access: "read" | "write") => {
+          asked.push(access);
+          return requireExecutorHost(host, "claude-code", access);
+        },
+        stopSession: () => Effect.succeed(true),
+        wakeSession: () => Effect.void,
+      };
+      const create = (worktree: boolean) =>
+        executeSessionRequest(
+          {
+            database,
+            executors: (kind) => (kind === "claude-code" ? claude : undefined),
+            inspector,
+            runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
+          },
+          {
+            method: "session.create",
+            parameters: {
+              commandId: `command_claude_${String(worktree)}`,
+              executor: "claude-code",
+              expectedRevision: "0",
+              workspaceId: "workspace_01",
+              ...(worktree ? { worktree: { baseRef: "main" } } : {}),
+            },
+          },
+        ).pipe(Effect.flip);
+
+      expect(yield* create(true)).toMatchObject({
+        code: "host_socat_missing",
+        message: expect.stringContaining("install the socat package") as string,
+      });
+      // A reading Session runs no sandbox: the host check lets it through.
+      expect((yield* create(false)).code).not.toMatch(/^host_/u);
+      expect(asked).toEqual(["write", "read"]);
+      expect(sessionCount(paths.databasePath)).toEqual({ sessions: 0 });
     }).pipe(Effect.scoped),
 );

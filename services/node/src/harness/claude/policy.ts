@@ -53,6 +53,12 @@ type GuardInput = {
   readonly access?: "read" | "write";
   /** The worker MCP tools Maia injected, whatever the access; none otherwise. */
   readonly mcpTools?: readonly string[];
+  /**
+   * Paths no worker may read, as named and where they lie: the Node's
+   * runtime directory and auth file. The guard refuses a call that reaches
+   * one and asks no person.
+   */
+  readonly readDenials?: readonly string[];
   readonly realpath: Realpath;
   /** The Skills Maia injected; the Skill tool loads these and no other. */
   readonly skills?: readonly string[];
@@ -69,6 +75,10 @@ type GuardInput = {
 const allowed: ToolDecision = { allowed: true };
 const deny = (reason: string): ToolDecision => ({ allowed: false, reason });
 const OUTSIDE_WORKTREE = "The path is outside the Session worktree.";
+const NODE_PRIVATE = "The path belongs to the Maia Node; no Session reads it.";
+const KERNEL_ROOT = "/sys";
+const KERNEL_PRIVATE =
+  "Files under /sys belong to the kernel; no Session edits them.";
 
 const field = (input: unknown, name: string): unknown =>
   Predicate.isObject(input) ? Reflect.get(input, name) : undefined;
@@ -84,10 +94,13 @@ const pinnedSearchRoot = (input: GuardInput): ToolDecision =>
       }
     : allowed;
 
-const within = (worktree: string, path: string): boolean => {
-  const relation = relative(worktree, path);
+/** A step up is a whole `..`: `<root>/..canary` still lies in the root. */
+const within = (root: string, path: string): boolean => {
+  const relation = relative(root, path);
   return (
-    relation === "" || (!relation.startsWith("..") && !isAbsolute(relation))
+    relation !== ".." &&
+    !relation.startsWith(`..${sep}`) &&
+    !isAbsolute(relation)
   );
 };
 
@@ -95,7 +108,7 @@ const within = (worktree: string, path: string): boolean => {
  * The real location of a path that may not exist yet: the nearest existing
  * ancestor resolved through its symlinks, then the missing tail.
  */
-const realLocation = (realpath: Realpath, path: string): string => {
+export const realLocation = (realpath: Realpath, path: string): string => {
   const real = realpath(path);
   if (real !== undefined) return real;
   const parent = dirname(path);
@@ -140,14 +153,72 @@ const touchesGitMetadata = (input: GuardInput, path: string): boolean => {
   );
 };
 
-/** A glob stays relative to its search root and never climbs out of it. */
-const safePattern = (pattern: unknown): boolean =>
-  pattern === undefined ||
-  (typeof pattern === "string" &&
-    !isAbsolute(pattern) &&
-    !pattern.startsWith("~") &&
-    !pattern.split(/[/\\]/u).includes("..") &&
-    !pattern.includes(`${sep}..`));
+/** A pattern read as a path: each backslash-escaped character as itself. */
+const unescaped = (pattern: string): string =>
+  pattern.replaceAll(/\\(.)/gu, "$1");
+
+/** A pattern with no step up as a whole component, not absolute and not under `~`. */
+const relativePattern = (pattern: string): boolean => {
+  const path = unescaped(pattern);
+  return (
+    !isAbsolute(path) &&
+    !path.startsWith("~") &&
+    !path.split(/[/\\]/u).includes("..")
+  );
+};
+
+/** Where any of `characters` falls in a pattern outside backslash escapes. */
+const unescapedAt = (pattern: string, characters: string): readonly number[] =>
+  Array.from({ length: pattern.length }, (_, index) => index).filter(
+    (index) =>
+      characters.includes(pattern.charAt(index)) &&
+      (/\\*$/u.exec(pattern.slice(0, index))?.[0].length ?? 0) % 2 === 0,
+  );
+
+/** A pattern with its innermost brace group replaced by each alternative. */
+const expandOnce = (pattern: string): readonly string[] => {
+  const braces = unescapedAt(pattern, "{}");
+  const opens = braces.filter((index) => pattern[index] === "{");
+  const close = braces.find(
+    (index) => pattern[index] === "}" && opens.some((open) => open < index),
+  );
+  const open = opens.findLast((index) => index < (close ?? -1));
+  if (close === undefined || open === undefined) return [pattern];
+  const inner = pattern.slice(open + 1, close);
+  const commas = unescapedAt(inner, ",");
+  return [-1, ...commas].map(
+    (from, at) =>
+      `${pattern.slice(0, open)}${inner.slice(from + 1, commas[at] ?? inner.length)}${pattern.slice(close + 1)}`,
+  );
+};
+
+const MAXIMUM_ALTERNATIVES = 64;
+
+/**
+ * Every pattern a glob's braces may stand for, read the widest way: single
+ * alternatives expand too, escaped braces and commas stay literal. Past the
+ * bound, none.
+ */
+const braceAlternatives = (
+  patterns: readonly string[],
+): readonly string[] | undefined => {
+  if (patterns.length > MAXIMUM_ALTERNATIVES) return undefined;
+  const expanded = patterns.flatMap(expandOnce);
+  return expanded.join("\0") === patterns.join("\0")
+    ? patterns
+    : braceAlternatives(expanded);
+};
+
+/** A glob, as written and in every brace alternative, stays relative to its search root. */
+const safePattern = (pattern: unknown): boolean => {
+  if (pattern === undefined) return true;
+  if (typeof pattern !== "string") return false;
+  const alternatives = braceAlternatives([pattern]);
+  return (
+    alternatives !== undefined &&
+    [pattern, ...alternatives].every(relativePattern)
+  );
+};
 
 const pathFor = (tool: string, toolInput: unknown): unknown => {
   if (tool === "NotebookEdit") return field(toolInput, "notebook_path");
@@ -174,16 +245,37 @@ export const editPathChain = (
   );
 };
 
+/** Whether a path lies in a read denial, or a search from it would reach one. */
+const reachesDenial = (input: GuardInput, path: string): boolean =>
+  (input.readDenials ?? []).some(
+    (denial) => within(denial, path) || within(path, denial),
+  );
+
+/** Whether a call's path, as named or where it lies, reaches a read denial. */
+const readsDenial = (input: GuardInput, path: unknown): boolean => {
+  if (typeof path !== "string" || path.length === 0) return false;
+  const lexical = resolve(input.worktree, path);
+  return (
+    reachesDenial(input, lexical) ||
+    reachesDenial(input, realLocation(input.realpath, lexical))
+  );
+};
+
 /**
  * A path outside the worktree, named by its real location; a person may
- * allow it unless it reaches Git metadata or starts with `~`, which Claude
- * expands itself.
+ * allow it unless it reaches Git metadata, an edit under `/sys`, or starts
+ * with `~`, which Claude expands itself.
  */
 const outside = (input: GuardInput, path: unknown): ToolDecision => {
   if (typeof path !== "string" || path.length === 0 || path.startsWith("~"))
     return deny(OUTSIDE_WORKTREE);
   const lexical = resolve(input.worktree, path);
   const target = realLocation(input.realpath, lexical);
+  if (
+    EDIT_TOOLS.has(input.tool) &&
+    (within(KERNEL_ROOT, lexical) || within(KERNEL_ROOT, target))
+  )
+    return deny(KERNEL_PRIVATE);
   return namesGitMetadata("/", lexical) || namesGitMetadata("/", target)
     ? deny(OUTSIDE_WORKTREE)
     : { allowed: false, outsideAt: target, reason: OUTSIDE_WORKTREE };
@@ -196,6 +288,7 @@ const guardReadTool = (input: GuardInput): ToolDecision => {
   )
     return deny("Read needs a file path inside the worktree.");
   const path = pathFor(input.tool, input.toolInput);
+  if (readsDenial(input, path ?? input.worktree)) return deny(NODE_PRIVATE);
   if (!insideWorktree(input, path)) return outside(input, path);
   const patterns = [
     field(input.toolInput, "pattern"),
@@ -213,6 +306,7 @@ const guardEditTool = (input: GuardInput): ToolDecision => {
   if (typeof path !== "string" || path.length === 0)
     return deny(`${input.tool} needs a file path inside the worktree.`);
   if (input.unsafeLink === true) return deny(OUTSIDE_WORKTREE);
+  if (readsDenial(input, path)) return deny(NODE_PRIVATE);
   if (!insideWorktree(input, path)) return outside(input, path);
   return touchesGitMetadata(input, path)
     ? deny("Git metadata belongs to Maia; edit the files, not .git.")

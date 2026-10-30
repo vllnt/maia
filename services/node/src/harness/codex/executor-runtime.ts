@@ -13,6 +13,7 @@ import {
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
 } from "../conversation/index.js";
+import { requireExecutorHost } from "../sandbox-host/index.js";
 
 import {
   type CodexExecutorDependencies,
@@ -57,6 +58,18 @@ export const authorizedCodexExecutable = (
     };
   });
 
+/** The approved binary first, then what the host's sandbox needs at that access. */
+const usableAt =
+  (dependencies: CodexExecutorDependencies) =>
+  (access: "read" | "write"): Effect.Effect<void, NodeRuntimeError> =>
+    dependencies
+      .resolveExecutable()
+      .pipe(
+        Effect.andThen(
+          requireExecutorHost(dependencies.executorHost, "codex-cli", access),
+        ),
+      );
+
 /**
  * Codex CLI vendor executor: one app-server thread per durable Session, its
  * items streamed to attached viewers when the Node passes its streams.
@@ -78,7 +91,7 @@ export const makeCodexExecutorRuntime = (
           ...(items === undefined ? {} : { items }),
           ...(preparation === undefined ? {} : { preparation }),
         }),
-      requireUsable: dependencies.resolveExecutable().pipe(Effect.asVoid),
+      requireUsable: usableAt(dependencies),
       runtimeName: "codex_session",
     },
     {

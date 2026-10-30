@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
 import console from "node:console";
 import { once } from "node:events";
@@ -52,6 +53,7 @@ import {
   labLock,
   labNodePaths,
   labRoot,
+  labStateHome,
   makeDirectory,
   planLab,
   portShares,
@@ -234,17 +236,23 @@ void test("a child inherits only the allow-listed variables", () => {
   );
 });
 
-void test("a lab Node gets its own HOME and MAIA_HOME, and the TMPDIR recorded at startup", () => {
+void test("a lab Node gets its own HOME, MAIA_HOME and state home, and the TMPDIR recorded at startup", () => {
   const lab = oneLab("/checkout");
   const node = firstNode(lab);
+  const environment = labEnvironment(node, lab, hostileEnvironment);
   assert.deepEqual(
-    labEnvironment(node, lab, hostileEnvironment),
+    environment,
     Object.fromEntries([
       ...Object.entries(inheritedEnvironment(hostileEnvironment)),
       ["HOME", node.home],
       ["MAIA_HOME", node.maiaHome],
       ["TMPDIR", "/lab/tmp"],
+      ["XDG_STATE_HOME", labStateHome(node, lab)],
     ]),
+  );
+  assert.match(
+    environment.XDG_STATE_HOME ?? "",
+    /^\/lab\/tmp\/ml-[\da-f]{6}$/u,
   );
 });
 
@@ -397,8 +405,13 @@ const preparedNode = (t) => {
 };
 
 void test("prepares the Node's folders at mode 0700", (t) => {
-  const { node } = preparedNode(t);
-  [dirname(node.home), node.home, node.maiaHome].forEach((path) => {
+  const { lab, node } = preparedNode(t);
+  [
+    dirname(node.home),
+    node.home,
+    node.maiaHome,
+    labStateHome(node, lab),
+  ].forEach((path) => {
     assert.equal(statSync(path).mode & 0o777, 0o700, path);
   });
 });
@@ -707,6 +720,25 @@ void test("socket paths over the OS limit are refused", () => {
   });
 });
 
+void test(
+  "a coding Claude Code Session's sandbox sockets fit under a lab Node's state, whatever the checkout's path",
+  { skip: process.platform !== "linux" },
+  () => {
+    const lab = oneLab(`/${"c".repeat(60)}`, "/tmp");
+    const { state } = labDirectories(firstNode(lab), lab);
+    const socket = join(
+      state,
+      "ct",
+      "0".repeat(12),
+      `claude-socks-${"0".repeat(16)}.sock`,
+    );
+    assert.ok(Buffer.byteLength(socket) <= 107, socket);
+    assert.throws(() => {
+      assertSocketPaths(oneLab("/checkout", `/${"t".repeat(30)}`));
+    }, /107 bytes; start from a shorter TMPDIR/u);
+  },
+);
+
 void test("a Node's runtime directory follows the TMPDIR recorded at startup, not the caller's", (t) => {
   const { node, root, runtime } = stagedLab(t);
   writeFileSync(
@@ -768,10 +800,14 @@ void test("the lab lock is refused when a link sits above it", (t) => {
   assert.deepEqual(readdirSync(outside), []);
 });
 
-void test("a purge removes the lab root and the runtime folders of stopped Nodes", (t) => {
-  const { lab, root, runtime } = stagedLab(t);
+void test("a purge removes the lab root and the state homes and runtime folders of stopped Nodes", (t) => {
+  const { lab, node, root, runtime } = stagedLab(t);
+  const { state } = labDirectories(node, lab);
+  mkdirSync(state, { recursive: true });
+  mkdirSync(labStateHome(node, lab), { recursive: true });
   purgeLab(root, lab);
   assert.equal(existsSync(labRoot(root)), false);
+  assert.equal(existsSync(labStateHome(node, lab)), false);
   assert.equal(existsSync(runtime), false);
 });
 

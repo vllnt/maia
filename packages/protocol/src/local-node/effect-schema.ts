@@ -418,8 +418,21 @@ const localNodeProcessResourcesEffectSchema =
     }),
   );
 
+/**
+ * What a Linux Node's host gives the vendor executors' own sandboxes, read
+ * without running anything: bubblewrap and socat on the Node's PATH, and
+ * whether bubblewrap may create user namespaces (`no_nesting`: one, but a
+ * nested one gets no capabilities). Other platforms send none.
+ */
+const localNodeExecutorHostEffectSchema = Schema.Struct({
+  bubblewrap: Schema.Literals(["found", "missing"]),
+  socat: Schema.Literals(["found", "missing"]),
+  userNamespaces: Schema.Literals(["allowed", "no_nesting", "restricted"]),
+});
+
 export const localNodeStatusResultEffectSchema = Schema.Struct({
   ...localNodeInstanceEffectSchema.fields,
+  executorHost: Schema.optional(localNodeExecutorHostEffectSchema),
   method: Schema.Literal("node.status"),
   processResources: localNodeProcessResourcesEffectSchema,
   storage: Schema.Struct({

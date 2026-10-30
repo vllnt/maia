@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   accessSync,
   closeSync,
@@ -41,6 +41,8 @@ import { parseJson, pick } from "./json.mjs";
 
 export const maximumLabNodes = 4;
 const maximumSocketPathBytes = 100;
+/** Linux's limit, which a coding Claude Code Session's sandbox sockets must meet. */
+const unixSocketPathBytes = 107;
 const inheritedNames = "LANG LC_ALL LOGNAME PATH TERM TMPDIR USER".split(" ");
 
 /** @param {string} root */
@@ -133,8 +135,21 @@ export const inheritedEnvironment = (environment) =>
   );
 
 /**
- * A Node's environment: the inherited list, its HOME and MAIA_HOME, and the
- * temporary directory recorded at startup.
+ * A Node's XDG_STATE_HOME: a short folder under the lab's TMPDIR, because a
+ * checkout's path leaves no room for the sandbox sockets a coding Claude Code
+ * Session keeps under the Node's state folder on Linux. macOS keeps the state
+ * under HOME.
+ * @param {LabNode} node @param {Lab} lab
+ */
+export const labStateHome = (node, lab) =>
+  join(
+    lab.tmpdir,
+    `ml-${createHash("sha256").update(node.profile).digest("hex").slice(0, 6)}`,
+  );
+
+/**
+ * A Node's environment: the inherited list, its HOME, MAIA_HOME and
+ * XDG_STATE_HOME, and the temporary directory recorded at startup.
  * @param {LabNode} node @param {Lab} lab @param {Readonly<NodeJS.ProcessEnv>} [environment]
  * @returns {NodeJS.ProcessEnv}
  */
@@ -143,21 +158,50 @@ export const labEnvironment = (node, lab, environment = process.env) => ({
   ["HOME"]: node.home,
   ["MAIA_HOME"]: node.maiaHome,
   ["TMPDIR"]: lab.tmpdir,
+  ["XDG_STATE_HOME"]: labStateHome(node, lab),
 });
 
 /** Where the Node keeps its state and runtime. @param {LabNode} node @param {Lab} lab */
 export const labDirectories = (node, lab) =>
-  profileDirectories(node.profile, { ["TMPDIR"]: lab.tmpdir }, node.home);
+  profileDirectories(
+    node.profile,
+    { ["TMPDIR"]: lab.tmpdir, ["XDG_STATE_HOME"]: labStateHome(node, lab) },
+    node.home,
+  );
 
-/** Throws when a control socket path would pass the OS limit. @param {Lab} lab */
+/**
+ * The Node's control socket and, on Linux, the longest sandbox socket of a
+ * coding Claude Code Session (services/node harness/claude/session-launch.ts),
+ * each with its limit.
+ * @param {LabNode} node @param {Lab} lab
+ * @returns {ReadonlyArray<readonly [string, number]>}
+ */
+const socketPaths = (node, lab) => {
+  const { runtime, state } = labDirectories(node, lab);
+  const sandbox = join(
+    state,
+    "ct",
+    "0".repeat(12),
+    `claude-socks-${"0".repeat(16)}.sock`,
+  );
+  return [
+    [join(runtime, "control.sock"), maximumSocketPathBytes],
+    ...(process.platform === "linux"
+      ? [/** @type {const} */ ([sandbox, unixSocketPathBytes])]
+      : []),
+  ];
+};
+
+/** Throws when a socket path would pass the OS limit. @param {Lab} lab */
 export const assertSocketPaths = (lab) => {
   lab.nodes.forEach((node) => {
-    const path = join(labDirectories(node, lab).runtime, "control.sock");
-    if (Buffer.byteLength(path) > maximumSocketPathBytes) {
-      throw new Error(
-        `A Node socket path would pass ${String(maximumSocketPathBytes)} bytes; start from a shorter TMPDIR.`,
-      );
-    }
+    socketPaths(node, lab).forEach(([path, limit]) => {
+      if (Buffer.byteLength(path) > limit) {
+        throw new Error(
+          `A Node socket path would pass ${String(limit)} bytes; start from a shorter TMPDIR.`,
+        );
+      }
+    });
   });
 };
 
@@ -228,17 +272,17 @@ const isCodexHelperLink = (path, state, codex) => {
 };
 
 /**
- * Throws when a link sits anywhere under HOME or MAIA_HOME, which hold the
- * Node's state and the vendor tools' configuration. The walk does not follow
- * links. The one link allowed is a Codex helper link in the Node's own state
- * folder to the Codex executable that the Node's PATH leads to. The caller has
- * created the folders and checked the way to them.
+ * Throws when a link sits anywhere under HOME, MAIA_HOME or XDG_STATE_HOME,
+ * which hold the Node's state and the vendor tools' configuration. The walk
+ * does not follow links. The one link allowed is a Codex helper link in the
+ * Node's own state folder to the Codex executable that the Node's PATH leads
+ * to. The caller has created the folders and checked the way to them.
  * @param {LabNode} node @param {Lab} lab
  */
 export const assertNodeDirectories = (node, lab) => {
   const { state } = labDirectories(node, lab);
   const codex = codexExecutable(labEnvironment(node, lab).PATH ?? "");
-  [node.home, node.maiaHome].forEach((directory) => {
+  [node.home, node.maiaHome, labStateHome(node, lab)].forEach((directory) => {
     const link = readdirSync(directory, {
       recursive: true,
       withFileTypes: true,

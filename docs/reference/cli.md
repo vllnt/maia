@@ -453,6 +453,12 @@ Plus `help`, `version`, `completion`, `doctor` and the
   On Linux, a Node outside a delegated cgroup reports process resources as
   `cgroup_delegation_unavailable` with next step
   `run_node_in_delegated_cgroup`, because every launch would fail closed.
+  A Linux Node also lists what the vendors' own sandboxes need from its
+  host, one line each with the owner's fix when it is missing: `bubblewrap`
+  and `socat` (`found` or `missing` on the Node's `PATH`) and `user
+namespaces` (`allowed`, `no_nesting` or `restricted`); `--json` carries
+  them as `executorHost`
+  ([prerequisites](../maia-swarm/external-executors.md#vendor-sandbox-prerequisites-on-linux)).
 - `node monitor` prints a loopback monitor URL carrying a short-lived
   bootstrap token.
 - `doctor` is a read-only check of this installation, the Node and the worker
@@ -540,6 +546,13 @@ Plus `help`, `version`, `completion`, `doctor` and the
   unsupported level is refused with exit 64 or 70, never mapped to another.
   A Session without it keeps the vendor default. Maia agent Sessions take no
   effort.
+- On a Linux Node, `session create` (and so a Routine fire or an Agent)
+  refuses, exit 70 before it records anything, an executor whose own
+  sandbox the host cannot run: `host_bubblewrap_missing`,
+  `host_socat_missing` or `host_user_namespaces_restricted`, with a message
+  that names the package or the sysctl and profile the owner changes. Codex
+  needs them at any access; Claude Code only with `--base`
+  ([prerequisites](../maia-swarm/external-executors.md#vendor-sandbox-prerequisites-on-linux)).
 - `session create --role` sets what the Session's own credential reaches:
   `worker` (the default) or `orchestrator`
   ([Session roles and Project guards](#session-roles-and-project-guards)).
@@ -1084,9 +1097,11 @@ a stored template and send its first turn
   limit of 20. The preview
   returns the routine ID, the next 3 fire times, `inputDigest`, `proof` and the
   expiry. The Node refuses with `routine_schedule_invalid`,
-  `routine_interval_too_short` (a gap under 15 minutes) or
-  `routine_limit_reached` (20 active or paused routines in the Project); each
-  exits 70 and changes nothing.
+  `routine_interval_too_short` (a gap under 15 minutes),
+  `routine_limit_reached` (20 active or paused routines in the Project) or
+  `configuration_invalid` (a template its Connection can never serve, such as
+  a gateway `connectionId` without `executor`); each exits 70 and changes
+  nothing.
 - `routine pause`, `resume` and `disable` are compare-and-set on
   `--expected-revision` and record a receipt. Pause stops fires; resume
   continues from the next slot after now and never replays slots paused over,
@@ -1120,7 +1135,9 @@ a stored template and send its first turn
   created), typed reason, Session, first-turn state, `missed` slots folded
   into a catch-up and, when the first turn failed, its cause: the failure reason
   (for example `runtime_failed`) with the runtime's code and message when it
-  gave them. A fire skipped while the previous first turn is unsettled has
+  gave them. When the fire's Session failed to start, the cause is that
+  Session's code and message, such as why Claude Code did not initialize. A
+  fire skipped while the previous first turn is unsettled has
   reason `overlap`. A failed fire has reason `held`, `connection_disabled`,
   `routine_not_active` (a manual fire whose routine is not active at the
   claim),

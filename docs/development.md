@@ -308,16 +308,22 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   and `MAIA_HOME` under `.cache/dev/lab/<n>`, and a disjoint share of the
   worktree's Session ports. Those shares split the whole range that
   `pnpm dev:node` uses in the same worktree, so run one or the other. A Node's
-  state follows `$HOME` until [one home](./release.md#one-home-maia) (RL3), so
-  your `~/.maia`, `~/.codex` and `~/.claude` stay untouched. A Node and the
-  CLI get only `PATH`, `LANG`, `LC_ALL`, `TMPDIR`, `USER`, `LOGNAME` and `TERM`
-  from your environment, plus their own `HOME`, `MAIA_HOME` and
-  `MAIA_PORT_RANGE`. Every Node listens on loopback; `status` checks it and
-  exits 1 on a listener elsewhere. `up` refuses a `TMPDIR` so long that a
-  Node's socket path would pass the 100-byte limit.
+  state follows its own `XDG_STATE_HOME`, `ml-<6 hex>` under the lab's
+  `TMPDIR`, on Linux and `$HOME` on macOS, until
+  [one home](./release.md#one-home-maia) (RL3), so your `~/.maia`, `~/.codex`
+  and `~/.claude` stay untouched. On Linux a coding Claude Code Session keeps
+  its sandbox sockets under the Node's state folder, and a path in the checkout
+  is too long for them; a reboot that clears `TMPDIR` clears that state. A
+  Node and the CLI get only `PATH`, `LANG`, `LC_ALL`, `TMPDIR`, `USER`,
+  `LOGNAME` and `TERM` from your environment, plus their own `HOME`,
+  `MAIA_HOME`, `XDG_STATE_HOME` and `MAIA_PORT_RANGE`. Every Node listens on
+  loopback; `status` checks it and exits 1 on a listener elsewhere. `up`
+  refuses a `TMPDIR` so long that a Node's socket path would pass the 100-byte
+  limit or, on Linux, a Claude Code sandbox socket the 107-byte one.
 - **Links:** the lab refuses a symbolic link on the way to any folder it
   creates or hands to a Node (the checkout's `.cache` and `.artifacts`
-  included) and anywhere under a Node's `HOME` or `MAIA_HOME`, when it creates
+  included) and anywhere under a Node's `HOME`, `MAIA_HOME` or
+  `XDG_STATE_HOME`, when it creates
   the folder and before every launch. The scan does not follow links, skips a
   Node that already runs, and allows one shape, seen on macOS with Codex
   0.163.0: `apply_patch` or `applypatch` in `tmp/arg0-macos/codex-arg0<random>/`
@@ -337,8 +343,8 @@ remove` and `dev:clean` find a Node's files through that record, so they
   next command with a message, and the lock of a command that crashed is
   reported as stale with the one command that removes it (`rm -r` on the lock
   directory, once no lab command runs).
-- **By hand:** `status` prints the `HOME`, `MAIA_HOME`, `MAIA_PROFILE` and
-  `TMPDIR` of each Node. Run the built CLI
+- **By hand:** `status` prints the `HOME`, `MAIA_HOME`, `MAIA_PROFILE`,
+  `TMPDIR` and `XDG_STATE_HOME` of each Node. Run the built CLI
   (`node apps/cli/dist/development/cli.js --profile <profile> ...`) with that
   environment, from the Node's folder under `.cache/dev/lab`.
 - **Smoke** is capped at one turn per executor on each Node, in a fixture
@@ -403,7 +409,7 @@ remove` and `dev:clean` find a Node's files through that record, so they
   running; with no built SDK it stops with a message. A Node whose lock has no
   live descriptor stays untouched and is
   reported. `--purge` also deletes the key's custody file with the lab root and
-  the Nodes' runtime directories. `dev:worktree remove` and `dev:clean` refuse
+  the Nodes' state homes and runtime directories. `dev:worktree remove` and `dev:clean` refuse
   while a lab Node runs, or while a lab command holds the lock.
 
 ## Dev deployment

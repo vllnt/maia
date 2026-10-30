@@ -82,6 +82,30 @@ const processResourceLines = ({
   ];
 };
 
+const BOTH = "refuses Codex and coding Claude Code Sessions";
+const CODING_CLAUDE = "refuses coding Claude Code Sessions";
+
+/** One line per prerequisite of the vendors' own sandboxes; Linux Nodes send them. */
+const executorHostLines = (
+  host: LocalNodeStatusResult["executorHost"],
+): string[] => {
+  if (host === undefined) return [];
+  const userNamespaces = {
+    allowed: "user namespaces: allowed",
+    ["no_nesting"]: `user namespaces: no_nesting (${CODING_CLAUDE}); next step: the owner sets kernel.apparmor_restrict_unprivileged_userns=0 and stops enforcing the unpriv_bwrap AppArmor profile`,
+    restricted: `user namespaces: restricted (${BOTH}); next step: the owner sets kernel.apparmor_restrict_unprivileged_userns=0`,
+  } as const;
+  return [
+    host.bubblewrap === "found"
+      ? "bubblewrap: found"
+      : `bubblewrap: missing (${BOTH}); next step: the owner installs the bubblewrap package`,
+    host.socat === "found"
+      ? "socat: found"
+      : `socat: missing (${CODING_CLAUDE}); next step: the owner installs the socat package`,
+    userNamespaces[host.userNamespaces],
+  ];
+};
+
 /** A person reads the Node's state. */
 export const formatHumanStatus = ({ node }: CliStatusResult): string => {
   const lines = [
@@ -90,6 +114,7 @@ export const formatHumanStatus = ({ node }: CliStatusResult): string => {
     `instance: ${node.instanceId}`,
     `storage: ${node.storage.integrity} (${node.storage.journalMode})`,
     ...processResourceLines(node.processResources),
+    ...executorHostLines(node.executorHost),
   ];
   return `Maia node ${node.lifecycle}\n${lines.map((line) => `  ${line}\n`).join("")}`;
 };

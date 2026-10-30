@@ -106,7 +106,9 @@ export const codexTransportError = (
     );
   return makeNodeRuntimeError(
     "transport_failed",
-    "The Codex app-server process is unavailable.",
+    failure.exit === undefined
+      ? "The Codex app-server process is unavailable."
+      : `The Codex app-server process is unavailable (${failure.exit}).`,
   );
 };
 

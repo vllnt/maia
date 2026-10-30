@@ -68,13 +68,13 @@ const connection = (): Connection => ({
   updatedAt: "2026-09-29T20:00:00.000Z",
 });
 
-/** The app-server arguments of a read-access launch that got the worker Skill. */
-const launchArguments = async (
+/** Opens a read-access Session on the fake app-server in `mode`, with the worker Skill. */
+const open = (
   name: string,
+  mode: string,
   role?: ExecutorSessionActivationInput["role"],
-): Promise<string[]> => {
-  const log = join(directory, `${name}.log`);
-  await Effect.runPromise(
+) =>
+  Effect.runPromise(
     Effect.scoped(
       openCodexConversation({
         activation: {
@@ -113,8 +113,8 @@ const launchArguments = async (
               executable: process.execPath,
               prefixArguments: [
                 join(directory, "driver.mjs"),
-                log,
-                "mcp-worker",
+                join(directory, `${name}.log`),
+                mode,
               ],
             }),
           sessionCredential: () =>
@@ -129,9 +129,15 @@ const launchArguments = async (
       }),
     ),
   );
-  return (
-    JSON.parse(await readFile(`${log}.launch`, "utf8")) as { argv: string[] }
-  ).argv;
+
+/** The app-server arguments of a read-access launch that got the worker Skill. */
+const launchArguments = async (
+  name: string,
+  role?: ExecutorSessionActivationInput["role"],
+): Promise<string[]> => {
+  await open(name, "mcp-worker", role);
+  const log = join(directory, `${name}.log.launch`);
+  return (JSON.parse(await readFile(log, "utf8")) as { argv: string[] }).argv;
 };
 
 it("gives a read-only orchestrator the worker MCP and Skill, and a read-only worker neither", async () => {
@@ -149,4 +155,11 @@ it("gives a read-only orchestrator the worker MCP and Skill, and a read-only wor
   );
   expect(worker.join(" ")).not.toContain(server);
   expect(worker.join(" ")).not.toContain("developer_instructions=");
+});
+
+it("says how the app-server ended when it exits before it answers", async () => {
+  await expect(open("exit", "exit-at-start")).rejects.toMatchObject({
+    code: "transport_failed",
+    message: "The Codex app-server process is unavailable (exit code 3).",
+  });
 });

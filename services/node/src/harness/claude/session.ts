@@ -39,6 +39,7 @@ import {
   type WorkerApprovals,
 } from "../conversation/index.js";
 import { type GatewayLaunch, resolveGatewayLaunch } from "../gateway/index.js";
+import type { ExecutorHost } from "../sandbox-host/index.js";
 import {
   prepareWorkerMcp,
   WORKER_MCP_SERVER,
@@ -47,8 +48,13 @@ import {
 } from "../worker-mcp/index.js";
 
 import { ClaudeItemStream } from "./items.js";
+import { realLocation } from "./policy.js";
 import { ClaudeProcessBridge } from "./process-bridge.js";
-import { connectClaudeProcess } from "./process-connection.js";
+import {
+  type ClaudeProcessDiagnostics,
+  connectClaudeProcess,
+  failClaudeInitialization,
+} from "./process-connection.js";
 import {
   claudeEffort,
   claudeLaunchEnvironment,
@@ -60,6 +66,7 @@ import {
   type ClaudeWorkerPlugin,
   claudeWorkerPlugin,
   requireExpectedClaudeSpawn,
+  requireSandboxSocketRoom,
 } from "./session-launch.js";
 import { type ClaudeApprovals, ClaudeTurns } from "./turns.js";
 import { claudeUsageFromResponse } from "./usage.js";
@@ -77,12 +84,19 @@ export type ClaudeExecutorDependencies = {
    */
   readonly approvals?: WorkerApprovals;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
+  /**
+   * What a Linux host gives the vendor's own sandbox; Session creation
+   * refuses up front when it lacks a prerequisite. Absent elsewhere.
+   */
+  readonly executorHost?: Effect.Effect<ExecutorHost | undefined>;
   /** Ports the Session leases at launch; it never fails a launch. */
   readonly leasedPorts?: (
     sessionId: string,
   ) => Effect.Effect<readonly number[]>;
   readonly maiaVersion: string;
   readonly manager: ProcessResourceManagerService;
+  /** The Node's platform; `process.platform` when omitted. */
+  readonly platform?: NodeJS.Platform;
   readonly query: ClaudeQueryFunction;
   readonly readConnection: (
     connectionId: string,
@@ -197,6 +211,17 @@ const requireClaudeEffort = (effort: ExecutorEffort | undefined) =>
         ),
       );
 
+/** Refuses, before Claude starts, an effort it lacks or sandbox sockets that cannot fit. */
+const requireLaunchable = (input: OpenInput) =>
+  requireClaudeEffort(input.activation.executor.effort).pipe(
+    Effect.andThen(
+      requireSandboxSocketRoom(
+        input.activation,
+        input.dependencies.platform ?? process.platform,
+      ),
+    ),
+  );
+
 /**
  * The Session's Claude Code account, or its gateway with the key read for
  * this launch. A disabled Connection, of either kind, fails closed.
@@ -217,7 +242,7 @@ const requireClaudeConnection = Effect.fn("ClaudeSession.requireConnection")(
           "The Session's Claude Code connection is not enabled.",
         ),
       );
-    yield* requireClaudeEffort(input.activation.executor.effort);
+    yield* requireLaunchable(input);
     const gateway = yield* resolveGatewayLaunch(
       input.dependencies.secrets,
       connection,
@@ -278,10 +303,21 @@ type QueryLaunch = {
   readonly environment: Record<string, string>;
   readonly executable: string;
   readonly files: FileSystem.FileSystem;
+  /** The read denials as named and where they lie. */
+  readonly readDenials: readonly string[];
   readonly sessionUuid: string;
   readonly turns: ClaudeTurns;
   readonly workerMcp?: WorkerMcpLaunch;
 };
+
+/**
+ * The read denials as named and where they lie, through the nearest folder
+ * that exists for one not created yet, so a link in either path cannot
+ * route a read around them.
+ */
+const deniedLocations = (paths: readonly string[]): readonly string[] => [
+  ...new Set(paths.flatMap((path) => [path, realLocation(realpath, path)])),
+];
 
 const withPlugin = (workerPlugin: ClaudeWorkerPlugin | undefined) =>
   workerPlugin === undefined ? {} : { workerPlugin };
@@ -307,6 +343,7 @@ const queryOptions = (
           : WORKER_MCP_TOOLS.map(
               (name) => `mcp__${WORKER_MCP_SERVER}__${name}`,
             ),
+      readDenials: launch.readDenials,
       realpath,
       skills: workerPlugin?.skills ?? [],
       unsafeLink: unsafeLinkIn(files),
@@ -366,6 +403,7 @@ const prepareQuery = Effect.fn("ClaudeSession.prepareQuery")(function* (
     environment: yield* plannedEnvironment(input, connection, gateway),
     executable: (yield* input.dependencies.resolveExecutable()).executable,
     files: yield* fileSystem,
+    readDenials: deniedLocations(input.dependencies.readDenials ?? []),
     sessionUuid: sessionUuidFor(input.activation),
     turns: turnsFor(input),
   };
@@ -401,9 +439,14 @@ const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
 
 type StartedQuery = Effect.Success<ReturnType<typeof startQuery>>;
 
-/** The approved executable, the worktree and Maia's own plugin, if any. */
+/** The approved executable, the worktree, the access with its read denials and sandbox, and Maia's own plugin, if any. */
 const expectedSpawn = (input: OpenInput, started: StartedQuery) => ({
+  access: input.activation.access,
   executable: started.executable,
+  readDenials: started.readDenials,
+  ...(started.options.sandbox === undefined
+    ? {}
+    : { sandbox: started.options.sandbox }),
   ...(started.workerMcp === undefined ? {} : { workerMcp: started.workerMcp }),
   ...(started.workerPlugin === undefined
     ? {}
@@ -439,23 +482,33 @@ const launchClaude = Effect.fn("ClaudeSession.launch")(function* (
         "The Claude process received an invalid control authority.",
       ),
     );
-  yield* connectClaudeProcess(process_, started.bridge);
-  return process_;
+  const diagnostics = yield* connectClaudeProcess(process_, started.bridge);
+  return { diagnostics, process_ };
 });
+
+/** Claude's answer to initialize, or how its process ended when there is none. */
+const initialized = (query: Query, diagnostics: ClaudeProcessDiagnostics) =>
+  Effect.tryPromise({
+    catch: (error) => error,
+    try: () => query.initializationResult(),
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.flatMap(diagnostics.report, (report) =>
+        failClaudeInitialization(error, report),
+      ),
+    ),
+  );
 
 /**
  * Claude answers initialize with its account; Maia runs subscription logins.
  * A gateway Session has no subscription: the gateway checks its key.
  */
-const requireSubscription = (query: Query, gateway: boolean) =>
-  Effect.tryPromise({
-    catch: () =>
-      makeNodeRuntimeError(
-        "transport_failed",
-        "Claude Code did not finish its initialization.",
-      ),
-    try: () => query.initializationResult(),
-  }).pipe(
+const requireSubscription = (
+  query: Query,
+  gateway: boolean,
+  diagnostics: ClaudeProcessDiagnostics,
+) =>
+  initialized(query, diagnostics).pipe(
     Effect.timeoutOrElse({
       duration: INITIALIZE_TIMEOUT,
       orElse: () =>
@@ -624,8 +677,12 @@ const closeQuery = (started: Started) =>
 const runClaude = Effect.fn("ClaudeSession.run")(function* (input: OpenInput) {
   const started = yield* startQuery(input);
   yield* Effect.addFinalizer(() => closeQuery(started));
-  const process_ = yield* launchClaude(input, started);
-  yield* requireSubscription(started.query, started.gateway !== undefined);
+  const { diagnostics, process_ } = yield* launchClaude(input, started);
+  yield* requireSubscription(
+    started.query,
+    started.gateway !== undefined,
+    diagnostics,
+  );
   yield* Effect.forkScoped(pump(started.query, started.turns));
   yield* Effect.forkScoped(recordPlanUsage(input, started));
   yield* Effect.addFinalizer(() => closeQuery(started));

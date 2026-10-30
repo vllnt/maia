@@ -20,6 +20,7 @@ import {
 } from "@maiaos/protocol";
 import {
   Clock,
+  Config,
   DateTime,
   Deferred,
   Duration,
@@ -93,6 +94,10 @@ import {
   makeAuthorizedPiRpcSessionOpener,
   makePiRpcRuntimeService,
 } from "../harness/pi-rpc/index.js";
+import {
+  type ExecutorHost,
+  readExecutorHost,
+} from "../harness/sandbox-host/index.js";
 import {
   describeNodeLifecycle,
   type NodeLifecycleEvent,
@@ -557,6 +562,20 @@ const acquireRuntimeContext = Effect.acquireRelease(
     }),
 );
 
+/**
+ * What this Linux host gives the vendor executors' own sandboxes, read on
+ * each use from the Node's PATH and the kernel; nothing on other platforms.
+ */
+const nodeExecutorHost: Effect.Effect<ExecutorHost | undefined> =
+  process.platform === "linux"
+    ? Config.String("PATH").pipe(
+        Config.withDefault(""),
+        Effect.orElseSucceed(() => ""),
+        Effect.flatMap((path) => readExecutorHost({ path })),
+        Effect.provide(NodeFileSystem.layer),
+      )
+    : Effect.undefined;
+
 const createStatus = (
   input: RuntimeInput,
   databaseHealth: DatabaseHealth,
@@ -564,7 +583,9 @@ const createStatus = (
 ) =>
   Effect.fn("DesktopNode.status")(function* () {
     const processResources = yield* manager.health;
+    const host = yield* nodeExecutorHost;
     return {
+      ...(host === undefined ? {} : { executorHost: host }),
       instanceId: input.context.instanceId,
       lifecycle: describeNodeLifecycle(input.context.actor.getSnapshot().value),
       method: "node.status",
@@ -1291,6 +1312,7 @@ const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
   return {
     approvals: base.storage.database.approvals,
     environment,
+    executorHost: nodeExecutorHost,
     leasedPorts: base.portLeases.leasedPorts,
     maiaVersion: input.options.version ?? "0.0.0",
     manager: base.processResources.manager,

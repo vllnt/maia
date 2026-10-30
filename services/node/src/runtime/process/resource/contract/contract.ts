@@ -455,6 +455,12 @@ export type ProcessResourceLaunchRequest = {
   readonly arguments_: readonly string[];
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly executable: string;
+  /**
+   * A coding Claude Code tree runs Claude's own filesystem sandbox, which
+   * Landlock filesystem rules would break; the Linux helper honors it for
+   * the approved Claude binary alone. Codex trees always run theirs.
+   */
+  readonly filesystem?: "vendor-sandbox";
   readonly interactiveTerminal?: {
     readonly columns: number;
     readonly generation: number;
@@ -465,10 +471,11 @@ export type ProcessResourceLaunchRequest = {
   readonly limits: ProcessResourceLimits;
   readonly owner: ProcessResourceOwner;
   /**
-   * Absolute paths a Claude Code worker tree must not read (the profile
-   * runtime directory and the Maia auth file). The Linux helper denies them
-   * with Landlock; other hosts have no such denial. Codex trees carry them in
-   * their own permission profile instead.
+   * Absolute paths a reading Claude Code worker tree must not read (the
+   * profile runtime directory and the Maia auth file). The Linux helper
+   * denies them with Landlock; other hosts have no such denial. Codex trees
+   * and coding Claude Code trees carry them in their vendor's own settings
+   * instead.
    */
   readonly readDenials?: readonly string[];
   readonly repositoryAuthority?: {

@@ -4,7 +4,7 @@ import {
   type LocalNodeRequestPayload,
   type LocalNodeSuccessResult,
 } from "@maiaos/protocol";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -229,6 +229,41 @@ describe("routine launcher", () => {
         const failure = yield* Effect.flip(node.launch(fire));
         expect(failure.reason).toBe(reason);
         expect(node.attached).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "logs the code and the Node's own message of a refused launch",
+    () =>
+      Effect.gen(function* () {
+        const logged: unknown[] = [];
+        const node = fakeNode({
+          failAt: {
+            error: makeNodeRuntimeError(
+              "configuration_invalid",
+              "Codex needs bubblewrap (bwrap) on this host.",
+            ),
+            method: "session.create",
+          },
+        });
+        yield* Effect.flip(node.launch(fire)).pipe(
+          Effect.provide(
+            Logger.layer([
+              Logger.make(({ message }) => {
+                logged.push(message);
+              }),
+            ]),
+          ),
+        );
+        expect(logged).toEqual([
+          [
+            "maia.node.routine_launch_failed",
+            new Map([
+              ["code", "configuration_invalid"],
+              ["message", "Codex needs bubblewrap (bwrap) on this host."],
+            ]),
+          ],
+        ]);
       }),
   );
 

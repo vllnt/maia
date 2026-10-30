@@ -13,6 +13,7 @@ import {
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
 } from "../conversation/index.js";
+import { requireExecutorHost } from "../sandbox-host/index.js";
 
 import {
   type ClaudeExecutorDependencies,
@@ -54,6 +55,18 @@ export const authorizedClaudeExecutable = (
     return { executable: shown.authorization.executablePath };
   });
 
+/** The approved binary first, then what the host's sandbox needs at that access. */
+const usableAt =
+  (dependencies: ClaudeExecutorDependencies) =>
+  (access: "read" | "write"): Effect.Effect<void, NodeRuntimeError> =>
+    dependencies
+      .resolveExecutable()
+      .pipe(
+        Effect.andThen(
+          requireExecutorHost(dependencies.executorHost, "claude-code", access),
+        ),
+      );
+
 /**
  * Claude Code vendor executor: one Agent SDK session per durable Session, its
  * items streamed to attached viewers when the Node passes its streams.
@@ -75,7 +88,7 @@ export const makeClaudeExecutorRuntime = (
           ...(items === undefined ? {} : { items }),
           ...(preparation === undefined ? {} : { preparation }),
         }),
-      requireUsable: dependencies.resolveExecutable().pipe(Effect.asVoid),
+      requireUsable: usableAt(dependencies),
       runtimeName: "claude_session",
     },
     {

@@ -101,7 +101,11 @@ export const routineEffectSchema = Schema.Struct({
  * fire's `scheduledAt` is when the Node recorded the run.
  */
 export const routineFireEffectSchema = Schema.Struct({
-  /** What the runtime reported when the first turn failed, as `turn show` carries it. */
+  /**
+   * What the runtime reported when the first turn failed, as `turn show`
+   * carries it; for a fire with no turn, why its Session failed to start, as
+   * `session show` carries it.
+   */
   failure: Schema.optional(failureDetailEffectSchema),
   failureReason: Schema.optional(turnFailureReasonEffectSchema),
   id: fireIdentifier,

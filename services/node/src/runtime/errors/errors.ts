@@ -1,6 +1,7 @@
 import {
   ADOPTION_REFUSED_ERROR_CODE,
   APPROVAL_ERROR_CODES,
+  EXECUTOR_HOST_ERROR_CODES,
   type FailureDetail,
   HOLD_ADMISSION_ERROR_CODE,
   INTERACTION_EXPIRED_ERROR_CODE,
@@ -28,6 +29,9 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   "configuration_recovery_required",
   "configuration_write_failed",
   "deadline_exceeded",
+  EXECUTOR_HOST_ERROR_CODES.bubblewrap,
+  EXECUTOR_HOST_ERROR_CODES.socat,
+  EXECUTOR_HOST_ERROR_CODES.userNamespaces,
   "frame_invalid",
   "frame_too_large",
   HOLD_ADMISSION_ERROR_CODE,

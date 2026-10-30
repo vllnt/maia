@@ -222,6 +222,7 @@
     "ExecutionProviderDescriptor": "type",
     "executionProviderDescriptorSchema": "value",
     "ExecutionResult": "type",
+    "EXECUTOR_HOST_ERROR_CODES": "value",
     "FailureDetail": "type",
     "hasControlCharacter": "value",
     "Hold": "type",

@@ -276,7 +276,9 @@ const requireUsableExecutor = Effect.fn("Session.requireUsableExecutor")(
           `${kind.value === "codex-cli" ? "Codex" : "Claude Code"} Sessions are not enabled on this node.`,
         ),
       );
-    yield* runtime.requireUsable ?? Effect.void;
+    yield* runtime.requireUsable?.(
+      input.parameters.worktree === undefined ? "read" : "write",
+    ) ?? Effect.void;
   },
 );
 

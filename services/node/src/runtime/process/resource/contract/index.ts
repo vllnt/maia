@@ -33,6 +33,7 @@ export {
   type ResourceValue,
   type VendorLaunchAuthorization,
 } from "./contract.js";
+export { describeProcessExit } from "./exit.js";
 export {
   type CodexAuthorizationCleanup,
   hasAuthorizedSpawn,

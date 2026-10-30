@@ -29,6 +29,8 @@ process.stdin.on("data", (chunk) => {
     if (message.id === "server_1") {
       if (mode === "ask-retry-again") send({ method: "error", params: { error: { codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" }, threadId: "thread_01", turnId: "turn_native", willRetry: true } });
       else complete();
+    } else if (message.method === "initialize" && mode === "exit-at-start") {
+      process.exit(3);
     } else if (message.method === "initialize") {
       const version = mode === "old" ? "0.147.0" : "0.153.4";
       send({ id: message.id, result: { codexHome: "/private/codex", platformFamily: "unix", platformOs: "macos", userAgent: "maia_node/" + version + " (test)" } });

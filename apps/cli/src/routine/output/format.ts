@@ -50,11 +50,14 @@ const routineRow = (routine: Routine): string =>
     cell(routine.name),
   ].join("\t");
 
-/** The turn's failure reason, with the runtime's code and message when it gave them. */
+/**
+ * The turn's failure reason, with the runtime's code and message when it gave
+ * them; a fire with no turn shows why its Session failed to start.
+ */
 const causeText = ({ failure, failureReason }: RoutineFire): string => {
-  if (failureReason === undefined) return "-";
-  return failure === undefined
-    ? failureReason
+  if (failure === undefined) return failureReason ?? "-";
+  return failureReason === undefined
+    ? `${failure.code}: ${cell(failure.message)}`
     : `${failureReason} (${failure.code}): ${cell(failure.message)}`;
 };
 

@@ -14,7 +14,7 @@ decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
-D-122, D-123, D-145, D-150, D-167, D-174, D-180); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
+D-122, D-123, D-145, D-150, D-167, D-174, D-180, D-184); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178); agent, context and retention
 (D-035–D-038, D-069, D-128, D-168, D-169); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127, D-170); home, release, compatibility and
@@ -383,7 +383,8 @@ authorizations (D-060, D-129).
   Full isolation needs a per-executor filesystem allowlist and a separate
   account (not in v1). Source candidate.
 - **Links:** [Linux process host](./maia-swarm/external-executors.md#linux-process-host);
-  Codex trees amended by [D-110](#d-110).
+  Codex trees amended by [D-110](#d-110), coding Claude Code trees by
+  [D-184](#d-184).
 
 <a id="d-020"></a>
 
@@ -2982,7 +2983,7 @@ worktree add`) has no default yet.
 
 <a id="d-110"></a>
 
-## D-110 A Codex tree on Linux runs its own sandbox, and its profile carries Maia's read denials (2026-10-03) — status: accepted
+## D-110 A Codex tree on Linux runs its own sandbox, and its profile carries Maia's read denials (2026-10-03) — status: accepted, amended by [D-184](#d-184)
 
 - **Decision:** amends D-019 and S18a for Codex Session trees. The Linux
   process host takes a `vendor-sandbox` filesystem mode
@@ -2998,7 +2999,8 @@ worktree add`) has no default yet.
   (its deepest existing ancestor), which hold even beneath a granted folder,
   and on Linux grants the profile read access to Codex's own program
   (the `@openai` scope folder of the npm package, or the approved binary).
-  Claude Code and other trees keep Maia's Landlock filesystem rules.
+  Claude Code and other trees keep Maia's Landlock filesystem rules
+  ([D-184](#d-184) amends this for coding Claude Code trees).
 - **Why:** the remote swarm smoke found every Codex Session on a Linux Node
   failing at `thread/start`: Codex confines its commands with bubblewrap,
   which makes the root mount a slave in a new mount namespace, and Landlock
@@ -3044,7 +3046,7 @@ worktree add`) has no default yet.
   grants). Whether a user's Codex
   `allow` rules run a command outside the sandbox (D-101) now matters on
   Linux too; it is still unverified. Claude Code on Linux uses bubblewrap
-  for its Bash sandbox as well and is not covered (no real run, by rule).
+  for its Bash sandbox as well; [D-184](#d-184) covers its coding trees.
   The Linux host checks add bubblewrap runs in both modes (refused by
   default, running in `vendor-sandbox`; skipped where `/usr/bin/bwrap` is
   missing), the scoping a `vendor-sandbox` tree keeps, a raised limit failing
@@ -5858,3 +5860,121 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [delivery sequence](../ROADMAP.md#start-now),
   [terminal multiplexer](../ROADMAP.md#terminal-multiplexer--tm0tm11),
   [first version](../ROADMAP.md#first-version--fv1fv11), [D-150](#d-150).
+
+<a id="d-184"></a>
+
+## D-184 A coding Claude Code tree on Linux runs Claude's own sandbox, and its settings carry Maia's denials (2026-10-29) — status: accepted
+
+- **Decision (owner-approved mode; lead, 29 October 2026):** amends
+  [D-019](#d-019) and [D-110](#d-110) for coding Claude Code Session trees.
+  A coding Session's launch request asks for the Linux host's
+  `vendor-sandbox` filesystem mode (`filesystem: "vendor-sandbox"`) instead
+  of carrying Landlock read denials; the process manager refuses the field
+  for any other owner or beside read denials, and the helper honors it only
+  for the approved Claude binary (the launch carries the Claude Code
+  authorization). A reading Session's request carries the denials and
+  never the field, so a reading tree keeps Maia's Landlock filesystem rules
+  even when its denials are missing. The cgroup, limits, seccomp filter,
+  `no_new_privs`, signal and abstract socket scoping and the containment
+  check are unchanged. The Node moves the denials Landlock gives up into
+  Claude's own settings, written per Session on Claude's command line
+  (inline `--settings`, `--setting-sources=` with no source,
+  `--disallowedTools`), never in the user's `~/.claude` or a file the
+  worker can edit:
+  - Claude's Bash sandbox `denyRead` gains the runtime directory and the
+    Maia auth file, each as named and where it lies (its real path, through
+    the nearest existing folder for an auth file not created yet);
+  - Claude's rules deny `Read` of both paths and everything beneath them,
+    and `Edit` of anything under `/sys`;
+  - Maia's PreToolUse guard refuses outright, with no person to ask, a
+    Read, Grep or Glob that reaches either path (named, through a link, or
+    a search root above one) and an edit under `/sys`. Before this, an
+    outside path went to a person, who could approve what Landlock had
+    refused. Only a whole `..` counts as a step up, in a path or a glob, so
+    `<path>/..canary` stays inside the path; a glob leaves the worktree when
+    any of its brace alternatives does, and a backslash-escaped character
+    counts as itself;
+  - before the process manager starts anything, the Node reads Claude's
+    command line by the Agent SDK's grammar: each argument must be one of
+    the flags the SDK writes for a Maia worker, in the form the SDK writes
+    it, with its value. An unknown flag, `--`, a positional argument, or a
+    flag that Claude would take as another flag's value refuses the launch
+    (`configuration_invalid`). Read that way, the command line of every
+    Claude Code worker must carry `--setting-sources` once and empty, so
+    Claude loads no user, project or local settings. Claude still applies
+    its inline `--settings` and the host's administrator-managed policy
+    settings: D-184 assumes the host's administrator policy is trusted, and
+    the Node does not check it. A coding worker's must also carry
+    `--settings` once, whose JSON equals the sandbox Maia planned with no
+    field added, removed or changed at any depth, and `--disallowedTools`
+    once with exactly Maia's denial rules. A reading worker's carries
+    neither. Only then does the launch ask for the mode. Because the
+    settings must match exactly, an Agent SDK that adds a field fails
+    closed until Maia plans it.
+- **Why:** a coding Claude Code Session's Bash could not run on Linux:
+  Claude confines it with bubblewrap, which must make the root mount a slave,
+  and Landlock refuses any mount change inside a domain that handles
+  filesystem access (`bwrap: Failed to make / slave`), as it did Codex's.
+  The same trust trade as D-110 lets it run: Claude's sandbox enforces reads
+  and writes, and Maia keeps cgroup, seccomp and signal scoping. Observed on
+  the lab Node (Ubuntu 26.04, Linux 7.0, Claude Code 2.1.302, 29 October
+  2026), with real attempts that had to fail:
+  - Bash read none of the runtime directory's bearer, a canary beside it,
+    the auth file or the Node's state database, listed no entry of the
+    runtime directory, and reached none of them by `/proc/<pid>/root`, hard
+    link, copy, `/dev/fd` reopen, or a link to the file or its folder;
+  - Bash wrote neither its own tree's `pids.max` nor `cgroup.procs`; its
+    writes outside the worktree landed in the sandbox's own temporary
+    mounts and left no host file; its network requests outside Claude's
+    rules got the proxy's 403 and were logged as sandbox violations;
+  - named directly, both paths were refused to Read by Claude's rules and
+    to Grep and Glob by Maia's guard, and a Write under `/sys` by Claude's
+    rules, leaving no file; through links the worktree planted, Read and
+    Grep were refused by the guard, and Grep and Glob with no path matched
+    nothing (ripgrep follows no link); in four reads of a link swapped in a
+    loop, Claude's own check refused one, and no canary byte reached the
+    model;
+  - a `.claude/settings.json` and `settings.local.json` written into the
+    worktree mid-Session changed none of this;
+  - a coding Claude Code Session then edited a worktree of Maia's
+    repository, adding a test to `scripts/lib/commit-message.test.mjs`
+    that passed (`node --test`, 2 of 2).
+- **Rejected:** (B) turning off Claude's Bash sandbox for coding Sessions
+  and relying on Landlock alone (Bash could then write anywhere the user can
+  and reach the network); (C) refusing coding Claude Code Sessions on Linux,
+  which stays only where the host lacks a prerequisite
+  ([prerequisites](./maia-swarm/external-executors.md#vendor-sandbox-prerequisites-on-linux)).
+- **Consequences:** inside a coding Claude Code tree, Maia no longer
+  enforces the `/sys` write denial or the read denials with Landlock.
+  Claude's sandbox does for every command Bash runs, and Claude's rules and
+  Maia's guard do for its file tools, which run in the Claude process.
+  Codex trees already run without Landlock filesystem rules under D-110;
+  this extends the same trade to coding Claude Code trees. What the trade
+  accepts:
+  - Trust reaches beyond Bash. The Claude process, its file tools, the
+    worker MCP server and any program Claude starts outside bubblewrap run
+    with no Landlock filesystem rule. Each can read both paths and write the
+    delegated cgroup parent, including other trees' limits. They are trusted
+    as the approved binary.
+  - Bash reads are a denylist. Claude's sandbox refuses the listed paths
+    and lets Bash read the rest of the host, so folders such as `/tmp`,
+    `/opt` and `/srv` can be readable.
+  - The Claude process's isolation is not established from other
+    processes' `/proc` entries, the Node's loopback API, pathname Unix
+    sockets, D-Bus or the ssh-agent socket.
+  - cgroup integrity depends on the vendor's cooperation, as D-110 says.
+  - Path checks are not an atomic boundary. The guard and Claude's rules
+    match paths, where Landlock matched the files. A link swapped between
+    the guard's check and the tool's use can escape; Claude's own recheck
+    narrows this, but Landlock no longer backs it. A hard link or another
+    mount of the same file under another path escapes them (Bash cannot see
+    the files to link them, observed). The real locations are read once, at
+    launch. A path holding a character Claude's rules read as a pattern
+    makes those rules wrong, while the guard and `denyRead` still hold.
+
+  The host prerequisites (bubblewrap, socat, nested user namespaces) still
+  refuse a coding Session up front where they are missing.
+
+- **Links:** [Linux process host](./maia-swarm/external-executors.md#linux-process-host),
+  [worker credential](./maia-swarm/external-executors.md#session-bound-worker-credential),
+  [D-019](#d-019), [D-110](#d-110).

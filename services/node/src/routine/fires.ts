@@ -67,13 +67,23 @@ const decodeFireRow = Schema.decodeUnknownSync(
   }),
 );
 
+/**
+ * A fire's cause is its first turn's; a fire with no turn takes its failed
+ * Session's start failure, as `session show` reads it, so a launch that
+ * failed says why.
+ */
 const FIRE_SELECT = `SELECT f.fire_id AS id, f.missed, f.outcome, f.reason,
   f.recorded_at AS recordedAt, f.routine_id AS routineId,
   f.scheduled_at AS scheduledAt, f.session_id AS sessionId,
   f.trigger_kind AS triggerKind, f.turn_id AS turnId,
   t.state AS turnState, t.failure_reason AS failureReason,
-  t.failure_code AS failureCode, t.failure_message AS failureMessage
-  FROM routine_fires f LEFT JOIN session_turns t ON t.turn_id = f.turn_id`;
+  COALESCE(t.failure_code, a.failure_code) AS failureCode,
+  COALESCE(t.failure_message, a.failure_message) AS failureMessage
+  FROM routine_fires f LEFT JOIN session_turns t ON t.turn_id = f.turn_id
+  LEFT JOIN session_runtime_activations a ON f.turn_id IS NULL
+    AND a.session_id = f.session_id AND a.failure_code IS NOT NULL
+    AND EXISTS (SELECT 1 FROM sessions s
+      WHERE s.session_id = f.session_id AND s.state = 'failed')`;
 
 const present = (key: string, value: null | string) =>
   value === null ? {} : { [key]: value };

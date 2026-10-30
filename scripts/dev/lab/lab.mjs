@@ -43,6 +43,7 @@ import {
   labLock,
   labNodePaths,
   labRoot,
+  labStateHome,
   leafFlags,
   makeDirectory,
   planLab,
@@ -123,9 +124,10 @@ const until = async (condition, timeoutMilliseconds) => {
 };
 
 /**
- * Creates a Node's folders and refuses a symbolic link in them, before every
- * launch. A Node that runs keeps its folders unscanned: its tools make links
- * there, and the scan guards a launch.
+ * Creates a Node's folders, its state home under the lab's TMPDIR included,
+ * and refuses a symbolic link in them, before every launch. A Node that runs
+ * keeps its folders unscanned: its tools make links there, and the scan guards
+ * a launch.
  * @param {NodeTarget} target
  */
 export const prepareNode = ({ lab, node, root }) => {
@@ -134,6 +136,7 @@ export const prepareNode = ({ lab, node, root }) => {
       makeDirectory(root, path);
     },
   );
+  makeDirectory(lab.tmpdir, labStateHome(node, lab));
   if (nodeState(labDirectories(node, lab).runtime).state === "running") return;
   assertNodeDirectories(node, lab);
 };
@@ -263,6 +266,7 @@ const nodeStatus = ({ lab, node, portRange, root }) => {
       ["MAIA_HOME", node.maiaHome],
       ["MAIA_PROFILE", node.profile],
       ["TMPDIR", lab.tmpdir],
+      ["XDG_STATE_HOME", labStateHome(node, lab)],
     ]),
     log: labNodePaths(root, node.name).log,
     name: node.name,
@@ -344,7 +348,7 @@ export const stopNode = async (target, options = {}) => {
   return "stopped";
 };
 
-/** Deletes the lab root and the Nodes' runtime directories once every Node stopped. @param {string} root @param {Lab} lab */
+/** Deletes the lab root and the Nodes' state homes and runtime directories once every Node stopped. @param {string} root @param {Lab} lab */
 export const purgeLab = (root, lab) => {
   if (busyLabNode(root) !== undefined) {
     throw new Error("A lab Node is not stopped; nothing was purged.");
@@ -354,6 +358,8 @@ export const purgeLab = (root, lab) => {
     if (isOwnedProfileDirectory(runtime, hash)) {
       rmSync(runtime, { force: true, recursive: true });
     }
+    assertNoSymlinks(lab.tmpdir, labStateHome(node, lab));
+    rmSync(labStateHome(node, lab), { force: true, recursive: true });
   });
   assertNoSymlinks(root, labRoot(root));
   rmSync(labRoot(root), { force: true, recursive: true });

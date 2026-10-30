@@ -36,6 +36,7 @@ import {
   type WorkerApprovals,
 } from "../conversation/index.js";
 import { resolveGatewayLaunch } from "../gateway/index.js";
+import type { ExecutorHost } from "../sandbox-host/index.js";
 import { prepareWorkerMcp, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
@@ -86,6 +87,11 @@ export type CodexExecutorDependencies = {
    */
   readonly approvals?: WorkerApprovals;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
+  /**
+   * What a Linux host gives the vendor's own sandbox; Session creation
+   * refuses up front when it lacks a prerequisite. Absent elsewhere.
+   */
+  readonly executorHost?: Effect.Effect<ExecutorHost | undefined>;
   /** Creates and removes a coding Session's cache folder. */
   readonly fileSystem: FileSystem.FileSystem;
   /** Ports the Session leases at launch; it never fails a launch. */

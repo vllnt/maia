@@ -125,6 +125,7 @@ export type ClaudeGuardInput = {
    */
   readonly approvals?: ClaudeApprovals;
   readonly mcpTools?: readonly string[];
+  readonly readDenials?: readonly string[];
   readonly realpath: Realpath;
   /** The plugin-qualified Skills Maia injected for the Skill tool. */
   readonly skills?: readonly string[];

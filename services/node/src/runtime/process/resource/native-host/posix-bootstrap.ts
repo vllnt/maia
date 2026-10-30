@@ -13,7 +13,6 @@ import {
 } from "../../../errors/index.js";
 import type {
   ProcessLaunchAuthorization,
-  ProcessOwnerKind,
   ProcessResourceLaunchRequest,
   ProcessTreeContainment,
   RegisteredProcessResourceLaunchRequest,
@@ -107,7 +106,10 @@ const verifyArtifactBinding = (
   });
 
 /** What the helper's environment says about the tree it launches. */
-type HelperLaunch = Pick<ProcessResourceLaunchRequest, "readDenials"> & {
+type HelperLaunch = Pick<
+  ProcessResourceLaunchRequest,
+  "filesystem" | "readDenials"
+> & {
   /** The launch's vendor authorization, when the approved binary runs. */
   readonly authorization?: ProcessLaunchAuthorization;
   readonly owner: Pick<ProcessResourceLaunchRequest["owner"], "kind">;
@@ -128,17 +130,21 @@ export const PROCESS_HOST_READ_DENIALS_VARIABLE = "MAIA_PROCESS_HOST_DENY_READ";
 export const PROCESS_HOST_FILESYSTEM_VARIABLE = "MAIA_PROCESS_HOST_FILESYSTEM";
 
 /**
- * Trees whose vendor confines its commands with its own filesystem sandbox,
- * which Maia's Landlock filesystem rules would break, when the launch runs
- * the approved Codex binary: Codex's bubblewrap must
- * change the mount topology, and Landlock forbids that in any domain that
- * handles filesystem access. The Linux helper then keeps Landlock's signal
- * and socket scoping, the cgroup and seccomp, and the Node writes the
- * read denials into Codex's own permission profile instead.
+ * Whether the tree runs its vendor's own filesystem sandbox, which Maia's
+ * Landlock filesystem rules would break: bubblewrap must change the mount
+ * topology, and Landlock forbids that in any domain that handles filesystem
+ * access. That is a Codex Session running the approved Codex binary, and a
+ * coding Claude Code Session, which asks for the mode, running the approved
+ * Claude binary. The Linux helper then keeps Landlock's signal and socket
+ * scoping, the cgroup and seccomp, and the Node writes the read denials into
+ * the vendor's own settings instead.
  */
-const VENDOR_SANDBOX_OWNERS: ReadonlySet<ProcessOwnerKind> = new Set([
-  "codex-session",
-]);
+const runsVendorSandbox = (launch: HelperLaunch): boolean =>
+  launch.owner.kind === "codex-session"
+    ? launch.authorization?.codex !== undefined
+    : launch.owner.kind === "claude-code-session" &&
+      launch.filesystem === "vendor-sandbox" &&
+      launch.authorization?.claudeCode !== undefined;
 
 /**
  * Helpers start with an empty environment. A Linux helper launching a
@@ -156,8 +162,7 @@ export const helperEnvironment = (
     ...(denials.length === 0
       ? []
       : [[PROCESS_HOST_READ_DENIALS_VARIABLE, denials.join("\n")] as const]),
-    ...(VENDOR_SANDBOX_OWNERS.has(launch.owner.kind) &&
-    launch.authorization?.codex !== undefined
+    ...(runsVendorSandbox(launch)
       ? [[PROCESS_HOST_FILESYSTEM_VARIABLE, "vendor-sandbox"] as const]
       : []),
   ]);
@@ -460,6 +465,20 @@ const consumeAttachmentLease = (
         input.request.owner,
       );
 
+/** What the helper's environment takes from a vouched launch. */
+const helperLaunch = (input: VouchedHelperInput): HelperLaunch => ({
+  ...(input.authorization === undefined
+    ? {}
+    : { authorization: input.authorization }),
+  ...(input.request.filesystem === undefined
+    ? {}
+    : { filesystem: input.request.filesystem }),
+  owner: input.request.owner,
+  ...(input.request.readDenials === undefined
+    ? {}
+    : { readDenials: input.request.readDenials }),
+});
+
 const spawnVouchedHelper = (input: VouchedHelperInput) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -474,15 +493,7 @@ const spawnVouchedHelper = (input: VouchedHelperInput) =>
           ? {}
           : { attachmentDescriptor: attachment.descriptor }),
         detached: input.request.owner.kind === "interactive-terminal",
-        launch: {
-          ...(input.authorization === undefined
-            ? {}
-            : { authorization: input.authorization }),
-          owner: input.request.owner,
-          ...(input.request.readDenials === undefined
-            ? {}
-            : { readDenials: input.request.readDenials }),
-        },
+        launch: helperLaunch(input),
         targetDescriptor: target.descriptor,
       });
       return yield* attachment === undefined

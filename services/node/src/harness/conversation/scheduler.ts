@@ -115,10 +115,13 @@ export type ConversationRuntimeApplication<
     readonly preparation?: ActivationPreparation;
   }) => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>;
   /**
-   * Fails with the fix-it step when this Node cannot launch the runtime now,
-   * such as a vendor binary nobody approved; Session creation checks it.
+   * Fails with the fix-it step when this Node cannot launch the runtime now
+   * at that access, such as a vendor binary nobody approved or a host
+   * without the vendor's sandbox; Session creation checks it.
    */
-  readonly requireUsable?: Effect.Effect<void, NodeRuntimeError>;
+  readonly requireUsable?: (
+    access: "read" | "write",
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** Stable name for supervision logs. */
   readonly runtimeName: string;
 };
@@ -134,7 +137,7 @@ export type ConversationRuntimeService<
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly observeSessions: Effect.Effect<readonly RuntimeSessionObservation[]>;
   /** Absent where the runtime is always usable once enabled. */
-  readonly requireUsable?: Effect.Effect<void, NodeRuntimeError>;
+  readonly requireUsable?: ConversationRuntimeApplication<TActivation>["requireUsable"];
   readonly stopSession: NonNullable<PiManagedRuntimeService["stopSession"]>;
 };
 
@@ -775,7 +778,7 @@ const serviceFor = <TActivation extends ConversationActivation>(
     }),
   interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
   observeSessions: observeSessions(state),
-  requireUsable: application.requireUsable ?? Effect.void,
+  requireUsable: application.requireUsable ?? (() => Effect.void),
   stopSession: (sessionId, confirm) => stopSession(state, sessionId, confirm),
   wakeSession: (sessionId) => wake(state.wakeups, sessionId),
 });

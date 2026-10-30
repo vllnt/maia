@@ -11,6 +11,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { findStoredConnection, servedExecutor } from "../connection/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import {
@@ -122,7 +123,11 @@ const missing = (what: string) =>
     `The routine ${what} was not found.`,
   );
 
-/** A routine names an existing Project and Connection; a mistyped identifier fails closed. */
+/**
+ * A routine names an existing Project, and a Connection that can serve its
+ * template as a Session would bind it: a mistyped identifier, or a template
+ * no fire could ever launch, fails closed.
+ */
 export const requireTemplateTargets = (
   database: DatabaseSync,
   template: RoutineTemplate,
@@ -133,13 +138,11 @@ export const requireTemplateTargets = (
       .get(template.projectId) === undefined
   )
     throw missing(`Project ${template.projectId}`);
-  if (
-    template.connectionId !== undefined &&
-    database
-      .prepare("SELECT 1 FROM connections WHERE connection_id = ?")
-      .get(template.connectionId) === undefined
-  )
+  if (template.connectionId === undefined) return;
+  const stored = findStoredConnection(database, template.connectionId);
+  if (stored === undefined)
     throw missing(`Connection ${template.connectionId}`);
+  servedExecutor(stored.connection, template);
 };
 
 /** Active and paused routines count; a disabled one frees its slot. */

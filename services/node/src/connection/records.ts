@@ -131,40 +131,60 @@ export const readStoredConnection = (
   connectionId: string,
 ): Connection => requireStoredConnection(database, connectionId).connection;
 
+export type ExecutorKind = Exclude<Connection["executor"], "gateway">;
+
+/** What a Session, an Agent or a Routine template asks of an account. */
+export type AccountRequest = {
+  readonly executor?: ExecutorKind;
+  readonly model?: string;
+};
+
+const unservable = (message: string) =>
+  makeNodeRuntimeError("configuration_invalid", message);
+
 /**
- * The account a Session or an Agent can bind: enabled, and for a vendor
- * account the one that serves the executor, without a model, because the
- * vendor keeps its own. A gateway serves any executor and model.
+ * The executor a request runs on the account, whatever the account's state: a
+ * gateway serves any executor, so the request names one, and any model; a
+ * vendor account serves its own executor with the vendor's model. A request
+ * the account can never serve fails as `configuration_invalid`.
  */
+export const servedExecutor = (
+  connection: Connection,
+  request: AccountRequest,
+): ExecutorKind => {
+  if (connection.executor === "gateway") {
+    if (request.executor === undefined)
+      throw unservable(
+        "A gateway connection serves any executor: name one with 'executor' (--executor).",
+      );
+    return request.executor;
+  }
+  if (
+    request.executor !== undefined &&
+    request.executor !== connection.executor
+  )
+    throw unservable(
+      `The connection is a ${connection.executor} account, not ${request.executor}.`,
+    );
+  if (request.model !== undefined)
+    throw unservable(
+      "A model applies to gateway connections; a vendor account uses the vendor's model.",
+    );
+  return connection.executor;
+};
+
+/** The executor a Session or an Agent binds on an enabled account. */
 export const requireBindableAccount = (
   database: DatabaseSync,
-  request: {
-    readonly connectionId: string;
-    readonly executor?: Exclude<Connection["executor"], "gateway">;
-    readonly model?: string;
-  },
-): Connection => {
+  request: AccountRequest & { readonly connectionId: string },
+): ExecutorKind => {
   const connection = readStoredConnection(database, request.connectionId);
   if (connection.state !== "enabled")
     throw makeNodeRuntimeError(
       "storage_conflict",
       "The executor connection is disabled.",
     );
-  if (connection.executor === "gateway") return connection;
-  if (
-    request.executor !== undefined &&
-    request.executor !== connection.executor
-  )
-    throw makeNodeRuntimeError(
-      "configuration_invalid",
-      `The connection is a ${connection.executor} account, not ${request.executor}.`,
-    );
-  if (request.model !== undefined)
-    throw makeNodeRuntimeError(
-      "configuration_invalid",
-      "A model applies to gateway connections; a vendor account uses the vendor's model.",
-    );
-  return connection;
+  return servedExecutor(connection, request);
 };
 
 /** Every vendor account of one executor kind, oldest first, with its usage snapshot; never a gateway. */

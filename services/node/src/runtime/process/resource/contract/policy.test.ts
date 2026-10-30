@@ -504,3 +504,30 @@ describe("worker read denials", () => {
     });
   });
 });
+
+describe("vendor sandbox mode", () => {
+  it("keeps a coding Claude Code tree's vendor-sandbox mode", () => {
+    expect(
+      normalizeProcessLaunch({ ...worker(), filesystem: "vendor-sandbox" }),
+    ).toMatchObject({
+      request: { filesystem: "vendor-sandbox" },
+      state: "valid",
+    });
+  });
+
+  it("refuses the mode for other owners, with read denials or by another name", () => {
+    [
+      { ...request(), filesystem: "vendor-sandbox" },
+      {
+        ...worker(),
+        filesystem: "vendor-sandbox",
+        readDenials: ["/run/user/1000/maia"],
+      },
+      { ...worker(), filesystem: "landlock" },
+    ].forEach((candidate) => {
+      expect(
+        normalizeProcessLaunch(candidate as ProcessResourceLaunchRequest),
+      ).toMatchObject({ state: "invalid" });
+    });
+  });
+});

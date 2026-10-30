@@ -94,6 +94,20 @@ void test("routine show text lists each fire with its trigger, outcome, reason a
         turnId: "turn_02",
         turnState: "failed",
       },
+      {
+        failure: {
+          code: "configuration_invalid",
+          message: "Claude Code did not finish its initialization.",
+        },
+        id: `fire_${"f".repeat(32)}`,
+        outcome: "failed",
+        reason: "launch_failed",
+        recordedAt: at,
+        routineId,
+        scheduledAt: "2026-09-30T23:30:00.000Z",
+        sessionId: "session_03",
+        triggerKind: "cron",
+      },
     ],
     method: "routine.show",
     routine,
@@ -112,6 +126,10 @@ void test("routine show text lists each fire with its trigger, outcome, reason a
   assert.match(
     text,
     /2026-09-30T23:45:00.000Z +cron +started +- +session_02 +failed +0 +runtime_failed \(provider_unavailable\): The vendor�refused\.\n/u,
+  );
+  assert.match(
+    text,
+    /2026-09-30T23:30:00.000Z +cron +failed +launch_failed +session_03 +- +0 +configuration_invalid: Claude Code did not finish its initialization\.\n/u,
   );
 });
 

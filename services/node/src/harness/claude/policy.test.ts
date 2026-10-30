@@ -95,6 +95,46 @@ describe("Claude read-only worker tool policy", () => {
       decide("Grep", { glob: "../*", pattern: "root" }),
     ]).toEqual([false, false, false, false, false, false]);
   });
+
+  it("denies brace patterns when any alternative climbs out or turns absolute", () => {
+    const climbing = [
+      decide("Glob", { pattern: "{..,src}/**" }),
+      decide("Glob", { pattern: "{../*,src/**}" }),
+      decide("Glob", { pattern: "{/,src/}**" }),
+      decide("Glob", { pattern: ".{.,x}/**" }),
+      decide("Glob", { pattern: "{x,}/etc/*" }),
+      decide("Grep", { glob: "{..,src}/*", pattern: "root" }),
+      // Past 64 alternatives the guard stops reading and refuses.
+      decide("Glob", { pattern: "{a,b}".repeat(7) }),
+    ];
+    expect(climbing).toEqual(climbing.map(() => false));
+    expect([
+      decide("Glob", { pattern: "**/*.{ts,tsx}" }),
+      decide("Glob", { pattern: "{src,test}/**/*.md" }),
+      decide("Grep", { glob: "*.{js,mjs}", pattern: "x" }),
+    ]).toEqual([true, true, true]);
+  });
+
+  it("takes only a whole `..` as a step up in a pattern, and an escaped character as itself", () => {
+    const allowed = [
+      decide("Glob", { pattern: "src/..canary/**" }),
+      decide("Glob", { pattern: "src/.../**" }),
+      // Escaped braces name a folder called `{..,src}`.
+      decide("Glob", { pattern: String.raw`\{..,src\}/**` }),
+      decide("Grep", { glob: String.raw`docs/\{a,b\}.md`, pattern: "x" }),
+    ];
+    expect(allowed).toEqual(allowed.map(() => true));
+    const climbing = [
+      // Escaped dots are still dots: `src/../x`.
+      decide("Glob", { pattern: String.raw`src/\.\./x` }),
+      // An escaped comma joins; an escaped backslash before one does not.
+      decide("Glob", { pattern: String.raw`{x\\,..}/*` }),
+      decide("Glob", { pattern: String.raw`\/etc/*` }),
+      // A closing brace with no opening one before it hides no group.
+      decide("Glob", { pattern: "}/{..,x}/*" }),
+    ];
+    expect(climbing).toEqual(climbing.map(() => false));
+  });
 });
 
 /** A coding worker: the worktree has a symlinked folder that points outside. */
@@ -257,4 +297,75 @@ it("admits only explicitly configured worker MCP tool names, never other servers
       tool: "mcp__maia_worker__context_show",
     }).allowed,
   ).toBe(true);
+});
+
+describe("Claude worker guard with the Node's read denials", () => {
+  const runtime = "/run/user/1000/maia/abc";
+  const auth = "/home/u/.maia/auth.json";
+  const denialLinks = new Map([
+    ["/work/repo/link-auth", auth],
+    ["/work/repo/link-runtime", runtime],
+    ["/work/repo/link-sys", "/sys/fs/cgroup/tree/pids.max"],
+  ]);
+  const guarded = (tool: string, toolInput: unknown) =>
+    guardToolUse({
+      access: "write",
+      readDenials: [runtime, auth],
+      realpath: (path) => denialLinks.get(path),
+      tool,
+      toolInput,
+      worktree,
+    });
+  const NODE_PRIVATE = {
+    allowed: false,
+    reason: "The path belongs to the Maia Node; no Session reads it.",
+  };
+
+  it("refuses a read that reaches them, named or through a link, and asks no person", () => {
+    [
+      guarded("Read", read(`${runtime}/auth.token`)),
+      guarded("Read", read(auth)),
+      guarded("Read", read("link-auth")),
+      guarded("Read", read("link-runtime/auth.token")),
+      guarded("Grep", { path: "link-runtime", pattern: "x" }),
+      guarded("Glob", { path: runtime, pattern: "*" }),
+      // A search from above a denial would reach into it.
+      guarded("Grep", { path: "/run/user/1000", pattern: "x" }),
+      guarded("Glob", { path: "/", pattern: "**/auth.json" }),
+    ].forEach((decision) => {
+      expect(decision).toEqual(NODE_PRIVATE);
+    });
+  });
+
+  it("still lets a person decide other paths outside the worktree", () => {
+    expect(guarded("Read", read("/etc/hosts"))).toEqual({
+      allowed: false,
+      outsideAt: "/etc/hosts",
+      reason: "The path is outside the Session worktree.",
+    });
+  });
+
+  it("refuses an edit under /sys, named or through a link, and asks no person", () => {
+    const KERNEL = {
+      allowed: false,
+      reason: "Files under /sys belong to the kernel; no Session edits them.",
+    };
+    expect([
+      guarded("Write", write("/sys/fs/cgroup/tree/pids.max")),
+      guarded("Edit", write("link-sys")),
+    ]).toEqual([KERNEL, KERNEL]);
+    // Reading /sys stays a person's call, as under Landlock.
+    expect(guarded("Read", read("/sys/fs/cgroup/tree/pids.max"))).toMatchObject(
+      { outsideAt: "/sys/fs/cgroup/tree/pids.max" },
+    );
+  });
+
+  it("takes only a whole `..` as a step up, so `..canary` lies where it is named", () => {
+    expect(guarded("Read", read(`${runtime}/..canary`))).toEqual(NODE_PRIVATE);
+    expect(guarded("Write", write("/sys/..canary"))).toEqual({
+      allowed: false,
+      reason: "Files under /sys belong to the kernel; no Session edits them.",
+    });
+    expect(guarded("Read", read("..canary"))).toEqual({ allowed: true });
+  });
 });

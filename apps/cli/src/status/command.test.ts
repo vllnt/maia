@@ -233,6 +233,54 @@ void test("status names missing cgroup delegation instead of hard limits, for hu
   });
 });
 
+void test("status lists each vendor sandbox prerequisite of a Linux Node with its fix, for humans and JSON", async () => {
+  const linux = {
+    ...NODE_STATUS,
+    executorHost: {
+      bubblewrap: "missing",
+      socat: "found",
+      userNamespaces: "no_nesting",
+    },
+  } as const;
+  const text = formatHumanStatus({ command: "status", node: linux });
+  assert.match(
+    text,
+    /\n {2}bubblewrap: missing \(refuses Codex and coding Claude Code Sessions\); next step: the owner installs the bubblewrap package\n {2}socat: found\n {2}user namespaces: no_nesting \(refuses coding Claude Code Sessions\); next step: the owner sets kernel\.apparmor_restrict_unprivileged_userns=0 and stops enforcing the unpriv_bwrap AppArmor profile\n$/u,
+  );
+  assert.match(
+    formatHumanStatus({
+      command: "status",
+      node: {
+        ...linux,
+        executorHost: { ...linux.executorHost, userNamespaces: "restricted" },
+      },
+    }),
+    /user namespaces: restricted \(refuses Codex and coding Claude Code Sessions\); next step: the owner sets kernel\.apparmor_restrict_unprivileged_userns=0\n/u,
+  );
+  // Other platforms send no host, and show no such line.
+  assert.doesNotMatch(
+    formatHumanStatus({ command: "status", node: NODE_STATUS }),
+    /bubblewrap|socat|user namespaces/u,
+  );
+
+  const json = createIo();
+  assert.equal(
+    await runWithCliServices(
+      runNodeStatus([], {
+        dependencies: makeDependencies(() => Effect.succeed(linux)),
+        io: json.io,
+        json: true,
+        version: "0.0.0",
+      }),
+    ),
+    0,
+  );
+  const parsed = JSON.parse(json.stdout.join("")) as {
+    result: ReturnType<typeof projectStatusResult>;
+  };
+  assert.deepEqual(parsed.result.executorHost, linux.executorHost);
+});
+
 void test("renders bounded human and JSON status results", async () => {
   const human = createIo();
   const json = createIo();

@@ -18,9 +18,11 @@ export {
   readGatewayAccess,
 } from "./gateway/index.js";
 export {
+  findStoredConnection,
   listStoredExecutorConnections,
   readStoredConnection,
   requireBindableAccount,
+  servedExecutor,
   type SystemSetupState,
 } from "./records.js";
 export {

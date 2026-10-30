@@ -1,0 +1,209 @@
+import { join } from "node:path";
+
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { it } from "@effect/vitest";
+import { Effect, FileSystem } from "effect";
+import { describe, expect } from "vitest";
+
+import {
+  type ExecutorHost,
+  executorHostRefusal,
+  readExecutorHost,
+} from "./prerequisites.js";
+
+type Fixture = {
+  /** Loaded AppArmor profile folders, `<name>.<n>`, with their `mode` file. */
+  readonly profiles?: readonly (readonly [string, string])[];
+  /** Programs in the PATH folder, with their modes. */
+  readonly programs?: readonly (readonly [string, number])[];
+  readonly restrict?: string;
+};
+
+/** A host laid out in a temporary folder: a PATH folder, the sysctl and the profiles. */
+const readFixture = (fixture: Fixture) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const root = yield* fileSystem.makeTempDirectoryScoped();
+    const bin = join(root, "bin");
+    const profiles = join(root, "profiles");
+    yield* fileSystem.makeDirectory(bin);
+    yield* Effect.forEach(fixture.programs ?? [], ([name, mode]) =>
+      fileSystem
+        .writeFileString(join(bin, name), "#!/bin/sh\n")
+        .pipe(Effect.andThen(fileSystem.chmod(join(bin, name), mode))),
+    );
+    if (fixture.profiles !== undefined)
+      yield* fileSystem.makeDirectory(profiles);
+    yield* Effect.forEach(fixture.profiles ?? [], ([name, mode]) =>
+      fileSystem
+        .makeDirectory(join(profiles, name))
+        .pipe(
+          Effect.andThen(
+            fileSystem.writeFileString(join(profiles, name, "mode"), mode),
+          ),
+        ),
+    );
+    const restrictSysctl = join(root, "restrict");
+    if (fixture.restrict !== undefined)
+      yield* fileSystem.writeFileString(restrictSysctl, fixture.restrict);
+    return yield* readExecutorHost({
+      path: `relative/bin:${join(root, "empty")}:${bin}`,
+      profiles,
+      restrictSysctl,
+    });
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer));
+
+const UBUNTU_PROFILES = [
+  ["bwrap.3", "enforce\n"],
+  ["unpriv_bwrap.4", "enforce\n"],
+] as const;
+
+describe("executor host read", () => {
+  it.effect(
+    "finds executable bwrap and socat on the Node's absolute PATH folders only",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* readFixture({
+            programs: [
+              ["bwrap", 0o755],
+              ["socat", 0o755],
+            ],
+            restrict: "0\n",
+          }),
+        ).toEqual({
+          bubblewrap: "found",
+          socat: "found",
+          userNamespaces: "allowed",
+        });
+        expect(
+          yield* readFixture({
+            programs: [
+              ["bwrap", 0o755],
+              ["socat", 0o644],
+            ],
+          }),
+        ).toMatchObject({ bubblewrap: "found", socat: "missing" });
+        expect(yield* readFixture({})).toMatchObject({
+          bubblewrap: "missing",
+          socat: "missing",
+        });
+      }),
+  );
+
+  it.effect("reads the userns sysctl and the bwrap profiles Ubuntu loads", () =>
+    Effect.gen(function* () {
+      const states = [
+        // The defect host: restricted, and no profile lets bwrap through.
+        yield* readFixture({ restrict: "1\n" }),
+        yield* readFixture({ profiles: UBUNTU_PROFILES, restrict: "1\n" }),
+        yield* readFixture({ profiles: UBUNTU_PROFILES, restrict: "0\n" }),
+        yield* readFixture({
+          profiles: [
+            ["bwrap.3", "enforce\n"],
+            ["unpriv_bwrap.4", "complain\n"],
+          ],
+          restrict: "0\n",
+        }),
+        // The owner's fix: sysctl 0 and the stock profile disabled.
+        yield* readFixture({ profiles: [], restrict: "0\n" }),
+        // A kernel without the sysctl or AppArmor.
+        yield* readFixture({}),
+      ];
+      expect(states.map((host) => host.userNamespaces)).toEqual([
+        "restricted",
+        "no_nesting",
+        "no_nesting",
+        "allowed",
+        "allowed",
+        "allowed",
+      ]);
+    }),
+  );
+});
+
+const READY: ExecutorHost = {
+  bubblewrap: "found",
+  socat: "found",
+  userNamespaces: "allowed",
+};
+
+const refusalOf = (
+  host: ExecutorHost | undefined,
+  executor: "claude-code" | "codex-cli",
+  access: "read" | "write",
+) => {
+  const refused = executorHostRefusal(host, executor, access);
+  return refused === undefined
+    ? undefined
+    : { code: refused.code, message: refused.message };
+};
+
+describe("executor host refusal", () => {
+  it("refuses Codex at any access without bubblewrap or user namespaces", () => {
+    (["read", "write"] as const).forEach((access) => {
+      expect(
+        refusalOf({ ...READY, bubblewrap: "missing" }, "codex-cli", access),
+      ).toEqual({
+        code: "host_bubblewrap_missing",
+        message:
+          "Codex Sessions on this Linux Node need bubblewrap, and no bwrap is on the Node's PATH: install the bubblewrap package, then retry. The owner applies the fix; Maia never changes the host. 'maia status' lists every prerequisite.",
+      });
+      expect(
+        refusalOf(
+          { ...READY, userNamespaces: "restricted" },
+          "codex-cli",
+          access,
+        ),
+      ).toMatchObject({
+        code: "host_user_namespaces_restricted",
+        message: expect.stringContaining(
+          "kernel.apparmor_restrict_unprivileged_userns is 1 with no AppArmor profile for bwrap loaded",
+        ) as string,
+      });
+    });
+    // Codex nests no user namespace, and needs no socat.
+    expect(
+      refusalOf(
+        { ...READY, socat: "missing", userNamespaces: "no_nesting" },
+        "codex-cli",
+        "write",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("refuses a coding Claude Code Session without bwrap, socat or nesting, and never a reading one", () => {
+    const nothing: ExecutorHost = {
+      bubblewrap: "missing",
+      socat: "missing",
+      userNamespaces: "restricted",
+    };
+    expect(refusalOf(nothing, "claude-code", "read")).toBeUndefined();
+    expect(refusalOf(nothing, "claude-code", "write")?.code).toBe(
+      "host_bubblewrap_missing",
+    );
+    expect(
+      refusalOf({ ...READY, socat: "missing" }, "claude-code", "write"),
+    ).toEqual({
+      code: "host_socat_missing",
+      message:
+        "Coding Claude Code Sessions on this Linux Node need socat, and no socat is on the Node's PATH: install the socat package, then retry. The owner applies the fix; Maia never changes the host. 'maia status' lists every prerequisite.",
+    });
+    (["no_nesting", "restricted"] as const).forEach((userNamespaces) => {
+      expect(
+        refusalOf({ ...READY, userNamespaces }, "claude-code", "write"),
+      ).toMatchObject({
+        code: "host_user_namespaces_restricted",
+        message: expect.stringContaining(
+          "set kernel.apparmor_restrict_unprivileged_userns to 0 and stop enforcing the unpriv_bwrap AppArmor profile",
+        ) as string,
+      });
+    });
+    expect(refusalOf(READY, "claude-code", "write")).toBeUndefined();
+  });
+
+  it("refuses nothing where the Node reads no host, off Linux", () => {
+    expect(refusalOf(undefined, "codex-cli", "write")).toBeUndefined();
+    expect(refusalOf(undefined, "claude-code", "write")).toBeUndefined();
+  });
+});

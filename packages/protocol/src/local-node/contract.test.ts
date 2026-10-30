@@ -297,6 +297,26 @@ describe("local-node process-resource status", () => {
     ).toBe(false);
   });
 
+  it("carries what a Linux host gives the vendor sandboxes, and only known states", () => {
+    const executorHost = {
+      bubblewrap: "found",
+      socat: "missing",
+      userNamespaces: "no_nesting",
+    } as const;
+    const accepts = (value: object) =>
+      localNodeStatusResultSchema.safeParse({ ...status, executorHost: value })
+        .success;
+
+    expect(
+      localNodeStatusResultSchema.parse({ ...status, executorHost }),
+    ).toEqual({ ...status, executorHost });
+    expect(localNodeStatusResultSchema.parse(status)).toEqual(status);
+    expect(accepts({ ...executorHost, bubblewrap: "unknown" })).toBe(false);
+    expect(accepts({ ...executorHost, userNamespaces: "nested" })).toBe(false);
+    expect(accepts({ bubblewrap: "found", socat: "found" })).toBe(false);
+    expect(accepts({ ...executorHost, path: "/usr/bin/bwrap" })).toBe(false);
+  });
+
   it("rejects capability claims that mix unavailable and source-candidate fields", () => {
     expect(
       localNodeStatusResultSchema.safeParse({

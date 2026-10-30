@@ -66,37 +66,23 @@ export const withEffort = (
   return { ...executor, effort };
 };
 
-/** A gateway serves any executor, so the request names one; the model is optional. */
-const gatewayBinding = (request: ExecutorBindingRequest): SessionExecutor => {
-  if (request.executor === undefined)
-    throw refused(
-      "A gateway connection serves any executor: name one with --executor.",
-    );
-  return withEffort(
-    {
-      connectionId: request.connectionId,
-      kind: request.executor,
-      ...(request.model === undefined ? {} : { model: request.model }),
-    },
-    request.effort,
-  );
-};
-
 /**
  * Resolves the requested account; disabled or unknown accounts fail closed.
- * A vendor account binds its own executor and the vendor's model.
+ * A vendor account binds its own executor and the vendor's model; a gateway
+ * binds the executor the request names, and its model.
  */
 export const requireBindableConnection = (
   database: DatabaseSync,
   request: ExecutorBindingRequest,
-): SessionExecutor => {
-  const connection = requireBindableAccount(database, request);
-  if (connection.executor === "gateway") return gatewayBinding(request);
-  return withEffort(
-    { connectionId: connection.connectionId, kind: connection.executor },
+): SessionExecutor =>
+  withEffort(
+    {
+      connectionId: request.connectionId,
+      kind: requireBindableAccount(database, request),
+      ...(request.model === undefined ? {} : { model: request.model }),
+    },
     request.effort,
   );
-};
 
 export const insertSessionExecutorBinding = (
   database: DatabaseSync,

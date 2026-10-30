@@ -1,15 +1,25 @@
-import { Cause, Effect, Queue, Schema, type Scope, Stream } from "effect";
+import {
+  Cause,
+  Effect,
+  Option,
+  Queue,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
-import type {
-  ManagedOrdinaryProcess,
-  ManagedProcess,
-  ManagedProcessInput,
-  ProcessResourceManagerService,
-  ProcessResourceOwner,
+import {
+  describeProcessExit,
+  type ManagedOrdinaryProcess,
+  type ManagedProcess,
+  type ManagedProcessExit,
+  type ManagedProcessInput,
+  type ProcessResourceManagerService,
+  type ProcessResourceOwner,
 } from "../../../runtime/process/resource/contract/index.js";
 
 import { codexProbePolicy } from "./policy.js";
@@ -171,9 +181,16 @@ export type CodexTransportFailureReason =
   | "runtime_exited";
 
 export class CodexTransportFailure extends Error {
-  constructor(readonly reason: CodexTransportFailureReason) {
+  /** How the app-server ended, in Maia's words, when it exited. */
+  readonly exit: string | undefined;
+
+  constructor(
+    readonly reason: CodexTransportFailureReason,
+    exit?: ManagedProcessExit,
+  ) {
     super(reason);
     this.name = "CodexTransportFailure";
+    this.exit = exit === undefined ? exit : describeProcessExit(exit);
   }
 }
 
@@ -287,9 +304,9 @@ export class CodexJsonLineTransport {
 
   constructor(private readonly offerInput: (bytes: Uint8Array) => boolean) {}
 
-  acceptRuntimeExit(): void {
+  acceptRuntimeExit(exit?: ManagedProcessExit): void {
     if (!this.finalizePending()) return;
-    this.fail(new CodexTransportFailure("runtime_exited"));
+    this.fail(new CodexTransportFailure("runtime_exited", exit));
   }
 
   acceptRuntimeFailure(): boolean {
@@ -689,6 +706,9 @@ const consumeCodexStderr = (
     transport,
   );
 
+/** How long closed output waits for the exit, so the failure can say how Codex ended. */
+const EXIT_REPORT_GRACE = "1 second";
+
 const superviseCodexOutput = (
   process_: ManagedProcess,
   transport: CodexJsonLineTransport,
@@ -703,9 +723,18 @@ const superviseCodexOutput = (
     Effect.matchEffect({
       onFailure: (error) => acceptRuntimeFailure(transport, error),
       onSuccess: () =>
-        Effect.sync(() => {
-          transport.acceptRuntimeExit();
-        }),
+        process_.exit.pipe(
+          Effect.timeoutOption(EXIT_REPORT_GRACE),
+          Effect.option,
+          Effect.map((exit) =>
+            Option.flatten(exit).pipe(Option.getOrUndefined),
+          ),
+          Effect.flatMap((exit) =>
+            Effect.sync(() => {
+              transport.acceptRuntimeExit(exit);
+            }),
+          ),
+        ),
     }),
   );
 
@@ -726,7 +755,7 @@ const superviseCodexExit = (
               ),
             )
           : Effect.sync(() => {
-              transport.acceptRuntimeExit();
+              transport.acceptRuntimeExit(exit);
             }),
     }),
   );

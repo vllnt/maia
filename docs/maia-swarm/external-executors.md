@@ -52,9 +52,14 @@ process belongs to Maia's process manager
 - With SDK 0.3.285 and these options the SDK starts no other process and never
   touches credentials. Maia never passes `sessionStore`, the one option whose
   code path copies the OAuth token.
-- Environment: `HOME`, `LANG`, `LC_ALL`, `PATH`, `USER`, a private `TMPDIR`,
+- Environment: `HOME`, `LANG`, `LC_ALL`, `PATH`, `USER`, a private `TMPDIR`
+  (`<node state>/ct/<12 hex of the Session ID>`),
   `CLAUDE_CONFIG_DIR` for a Maia-managed account, `DISABLE_AUTOUPDATER=1` and
-  the SDK's own markers. An ambient `ANTHROPIC_API_KEY` never reaches Claude,
+  the SDK's own markers. The `TMPDIR` is short because a coding Session's Bash
+  sandbox binds its Linux network bridge sockets there
+  (`claude-socks-<16 hex>.sock`), and a Unix socket path holds at most 107
+  bytes; a coding Session whose path would not fit fails at launch with
+  `configuration_invalid`, naming the shorter state folder it needs. An ambient `ANTHROPIC_API_KEY` never reaches Claude,
   so every turn uses the account's subscription; an account without one fails
   with `authentication_failed`.
 - Read-only policy: `settingSources: []` (no user or project settings or
@@ -288,11 +293,17 @@ reaches the Node only with its own credential, never the operator's bearer.
   start inside Landlock filesystem rules, so the Node writes both paths into
   Codex's `maia-read` and `maia-write` profiles as `deny` entries, on every
   platform, and they hold even beneath a granted folder
-  ([decision](../decisions.md#d-110)).
+  ([decision](../decisions.md#d-110)). Coding Claude Code trees get none for
+  the same reason: on every platform Claude's Bash sandbox lists both paths,
+  as named and where they lie, in its `denyRead`, Claude's rules deny its
+  file tools reading them, and Maia's guard refuses a Read, Grep or Glob that
+  reaches them, named, through a link or from a search root above one
+  ([decision](../decisions.md#d-184)).
 - **macOS:** no such denial exists. A worker running as the same user can
   read the runtime directory and the auth file unless its vendor sandbox
-  stops it (Codex `maia-read` denies reads outside the worktree; Claude's
-  guard covers Read, Grep and Glob only). Its own credential still bounds
+  stops it (Codex's profiles and a coding Claude Code Session's sandbox,
+  rules and guard deny both; a reading Claude Code Session's guard covers
+  Read, Grep and Glob only). Its own credential still bounds
   what it can do through the Node, but the operator's bearer is readable.
 - Coding Sessions and orchestrator Sessions reach the Node through the
   launch-configured `maia_worker` MCP server (S18c). The vendor starts
@@ -343,9 +354,14 @@ A coding Session (S5) writes code in a worktree of its own
   package-store file under `node_modules`) must stay in the worktree and
   outside any `.git` by any case, and Bash in its sandbox: writes to the
   worktree and private temp only, no reads of user folders (`/Users`,
-  `/home`, home), the Node's state (account roots), sibling worktrees or the
-  folder holding the repository, no network, never unsandboxed; on a gateway
-  Connection its commands never see `ANTHROPIC_AUTH_TOKEN`. A guard that
+  `/home`, home), the Node's state (account roots), its runtime directory,
+  the Maia auth file, sibling worktrees or the folder holding the
+  repository, no network, never unsandboxed; on a gateway
+  Connection its commands never see `ANTHROPIC_AUTH_TOKEN`. Claude's own
+  rules, passed on its command line, deny its file tools reading the
+  runtime directory and the auth file and editing anything under `/sys`, and
+  the guard refuses those calls outright, with no person to ask
+  ([decision](../decisions.md#d-184)). A guard that
   cannot check a call refuses it. Paths starting with `~` are
   refused, because Claude expands them itself. Neither worker can write the
   repository's Git metadata, so it cannot commit; the Node commits for it.
@@ -396,7 +412,10 @@ A coding Session (S5) writes code in a worktree of its own
 - Known limit (cooperative tier): Claude's own file tools run in the Claude
   process, outside its sandbox; the guard decides on the path as it is when
   the call arrives, so a worker that swaps in a link between that check and
-  the write can still escape. Codex's sandbox has no such gap. Claude's Bash
+  the write can still escape. On Linux, Landlock no longer backs the guard
+  in a coding Claude Code tree ([decision](../decisions.md#d-184)); Claude
+  refuses a read whose link changed after its own check, observed once in
+  four reads of a link swapped in a loop. Codex's sandbox has no such gap. Claude's Bash
   reads are a deny list, so system-wide folders such as `/tmp`, the Node
   user's temp folders, `/opt` and `/srv` stay readable; Codex's reads are an
   allow list.
@@ -542,8 +561,10 @@ credential. `session show`, `session.runtime.failed`, `session turn show`, `sess
 `turn.failed` and the stream's failed `turn.completed` record carry it, and
 the CLI prints it as a `failed: <code>: <message>` line. A stop or resume
 clears a Session's failure. `session create` refuses an executor the Node
-cannot launch, such as a vendor binary nobody approved, with the command that
-fixes it, before it records anything.
+cannot launch, such as a vendor binary nobody approved or, on Linux, a host
+without what the vendor's sandbox needs
+([prerequisites](#vendor-sandbox-prerequisites-on-linux)), with what fixes it,
+before it records anything.
 
 When Codex answers a request with a JSON-RPC error, such as `thread/start`
 (`bwrap: Failed to make / slave: Operation not permitted`), the failure code
@@ -848,6 +869,22 @@ confines each target before it runs:
   read denials (`filesystem_mode_invalid`). On
   Linux the profile also grants read access to Codex's own program, which
   its sandbox starts again inside bubblewrap.
+- A coding Claude Code Session tree runs in the same mode
+  ([decision](../decisions.md#d-184)), for the same reason: Claude runs its
+  Bash in bubblewrap. Its launch asks for the mode and carries no read
+  denials; the process manager refuses the mode for any other owner or
+  beside read denials, and the helper honors it only for the approved Claude
+  binary. The Node asks for the mode only after Claude's command line, read
+  by the Agent SDK's grammar, carries exactly the sandbox settings Maia
+  planned, no user, project or local settings source and Maia's denial
+  rules, each once; it refuses any other launch as `configuration_invalid`.
+  The host's administrator-managed policy settings still apply and are
+  trusted. Claude's sandbox holds the denials and the `/sys` write denial for
+  every command Bash runs, and
+  Claude's rules and Maia's guard for its file tools, which run in the
+  Claude process. That process and the worker MCP server are trusted as the
+  approved binary, as for Codex. A reading Claude Code Session runs no
+  sandbox and keeps Maia's Landlock filesystem rules.
 
 `services/node/native/process-host/testing/run-linux-host-checks.sh` runs 32
 lifecycle scenarios on the release and AddressSanitizer builds, six of them
@@ -877,11 +914,54 @@ switch; every attempt is refused and termination still proves cleanup.
   their cgroup descriptors and restore the delegated modes before each launch
   and removal; preventing those mode changes is part of S7.
 - Closing these gaps needs a per-executor filesystem allowlist and, for full
-  isolation, a separate worker account; neither is in v1. S18a denies Claude
-  Code trees, and Codex's own profile denies Codex commands, reads of the
-  Node runtime directory and the auth file
+  isolation, a separate worker account; neither is in v1. S18a denies
+  reading Claude Code trees, and the vendors' own sandboxes deny Codex
+  commands and a coding Claude Code Session's, reads of the Node runtime
+  directory and the auth file
   ([worker credential](#session-bound-worker-credential)); other account
   roots under the state directory stay readable to Claude Code trees.
+
+### Vendor sandbox prerequisites on Linux
+
+Codex confines every command with bubblewrap, and a coding Claude Code
+Session runs its Bash in Claude's own sandbox, which also uses bubblewrap. On
+Linux, `session create` (and so a Routine fire or an Agent) checks the host
+first and refuses, before it records anything:
+
+| Needs                                                                              | Codex, any access | Claude Code, coding | Code when missing                 |
+| ---------------------------------------------------------------------------------- | ----------------- | ------------------- | --------------------------------- |
+| `bwrap` on the Node's `PATH`                                                       | yes               | yes                 | `host_bubblewrap_missing`         |
+| `socat` on the Node's `PATH` (Claude's network bridge)                             | no                | yes                 | `host_socat_missing`              |
+| user namespaces for bubblewrap                                                     | yes               | yes                 | `host_user_namespaces_restricted` |
+| nested user namespaces with capabilities (`apply-seccomp` inside Claude's sandbox) | no                | yes                 | `host_user_namespaces_restricted` |
+
+A reading Claude Code Session runs no sandbox and needs none of them. The
+Node decides without running anything: it looks for executable `bwrap` and
+`socat` files in the absolute folders of its own `PATH`, which every vendor
+launch inherits (a relative entry would resolve inside the worktree, so it
+skips those), and reads `kernel.apparmor_restrict_unprivileged_userns`
+and the loaded AppArmor profiles
+(`/sys/kernel/security/apparmor/policy/profiles`). With the sysctl at 1,
+bubblewrap gets a user namespace only through Ubuntu's `bwrap` profile
+(`bwrap-userns-restrict`), and that profile's enforced `unpriv_bwrap` child
+strips the capabilities a nested one needs, at any sysctl value. The sysctl
+at 1 with `bwrap` loaded and no `unpriv_bwrap`, which is not Ubuntu's layout,
+also refuses coding Claude Code Sessions; that state is an inference, not an
+observation. A sysctl the Node cannot read counts as a kernel without that
+restriction, and the vendor's sandbox still refuses at launch, with its
+cause; a loaded profile whose mode it cannot read counts as enforced. The
+message names the package, or the sysctl and the profile; the owner applies
+the fix, and Maia never installs a package or changes a sysctl or profile.
+`maia status` shows one line per prerequisite, with the fix when it is
+missing.
+
+Where the host provides them, a coding Claude Code Session's Bash runs in
+Claude's sandbox, because its tree runs in the `vendor-sandbox` mode
+([D-184](../decisions.md#d-184)); Maia's Landlock filesystem rules would
+refuse bubblewrap's mount change (`bwrap: Failed to make / slave: Operation
+not permitted`). Observed on Ubuntu 26.04, Linux 7.0, Claude Code 2.1.302,
+29 October 2026: a coding Session edited a worktree of Maia's repository and
+its test passed.
 
 ## Remote bootstrap and discovery
 

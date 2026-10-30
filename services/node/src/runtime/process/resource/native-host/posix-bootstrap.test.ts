@@ -62,6 +62,48 @@ describe("helper environment", () => {
     ).toEqual({});
   });
 
+  it("runs a coding Claude Code Session's approved binary in its own sandbox, and keeps Landlock for every other Claude tree", () => {
+    const authorization = {
+      claudeCode: {} as NonNullable<ProcessLaunchAuthorization["claudeCode"]>,
+    };
+    const coding = {
+      authorization,
+      filesystem: "vendor-sandbox" as const,
+      owner: claude.owner,
+    };
+    (["linux-arm64", "linux-x64"] as const).forEach((targetTriple) => {
+      expect(helperEnvironment({ targetTriple }, coding)).toEqual(
+        Object.fromEntries([
+          [PROCESS_HOST_FILESYSTEM_VARIABLE, "vendor-sandbox"],
+        ]),
+      );
+    });
+    const reading = { authorization, owner: claude.owner };
+    expect(
+      helperEnvironment(
+        { targetTriple: "linux-x64" },
+        { ...reading, readDenials: denials },
+      ),
+    ).toEqual(
+      Object.fromEntries([
+        [PROCESS_HOST_READ_DENIALS_VARIABLE, denials.join("\n")],
+      ]),
+    );
+    // A tree that does not ask for the mode, or without Claude's approval, keeps Landlock.
+    expect(helperEnvironment({ targetTriple: "linux-x64" }, reading)).toEqual(
+      {},
+    );
+    expect(
+      helperEnvironment(
+        { targetTriple: "linux-x64" },
+        { filesystem: "vendor-sandbox", owner: claude.owner },
+      ),
+    ).toEqual({});
+    expect(helperEnvironment({ targetTriple: "darwin-arm64" }, coding)).toEqual(
+      {},
+    );
+  });
+
   it("keeps every helper's environment empty without denials or off Linux", () => {
     expect(helperEnvironment({ targetTriple: "linux-x64" }, claude)).toEqual(
       {},

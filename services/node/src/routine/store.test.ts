@@ -463,6 +463,64 @@ describe("routine store", () => {
     ).toThrow(missing);
   });
 
+  it("refuses at preview a template its Connection can never serve, naming what to change", () => {
+    const at = tick();
+    insertConnection(database, at);
+    database
+      .prepare(
+        `INSERT INTO connections(connection_id, name, executor, config_root_kind,
+           config_root_path, state, max_concurrent_sessions, revision, created_at, updated_at)
+         VALUES ('connection_gateway', 'gateway', 'codex-cli', 'maia-managed',
+           '/private/gateway', 'enabled', 2, 1, ?, ?)`,
+      )
+      .run(at, at);
+    database
+      .prepare(
+        "INSERT INTO connection_gateways(connection_id, base_url, created_at) VALUES ('connection_gateway', 'https://gateway.example.com', ?)",
+      )
+      .run(at);
+    const base = { projectId: "project_01", prompt: "Go." };
+    const refuses = (
+      commandId: string,
+      refused: Record<string, string>,
+      message: string,
+    ) => {
+      expect(() =>
+        preview(database, commandId, { template: { ...base, ...refused } }),
+      ).toThrow(
+        expect.objectContaining({
+          code: "configuration_invalid",
+          message: expect.stringContaining(message),
+        }),
+      );
+    };
+    refuses(
+      "command_routine_no_executor",
+      { connectionId: "connection_gateway" },
+      "'executor'",
+    );
+    refuses(
+      "command_routine_other_executor",
+      { connectionId: "connection_1", executor: "claude-code" },
+      "a codex-cli account, not claude-code",
+    );
+    refuses(
+      "command_routine_vendor_model",
+      { connectionId: "connection_1", model: "o3" },
+      "model",
+    );
+    expect(
+      preview(database, "command_routine_gateway", {
+        template: {
+          ...base,
+          connectionId: "connection_gateway",
+          executor: "codex-cli",
+          model: "o3",
+        },
+      }).template.executor,
+    ).toBe("codex-cli");
+  });
+
   it("replays an exact confirmation and reuses its receipt", () => {
     const request = confirmRequest(preview(database, "command_routine_replay"));
     const first = run(database, request);
@@ -1052,5 +1110,51 @@ describe("routine store", () => {
       },
     ]);
     expect(shown.fires[0]).not.toHaveProperty("failure");
+  });
+
+  it("shows why a fire's Session failed to start when the fire has no turn", () => {
+    const { routine } = create(database, "command_routine_start_cause");
+    const at = "2026-10-01T09:00:00.000Z";
+    const message =
+      "Claude Code did not finish its initialization (exit code 1).";
+    database.exec("PRAGMA foreign_keys = OFF");
+    database
+      .prepare(
+        `INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime,
+           profile, state, revision, created_at, updated_at)
+         VALUES ('session_start_cause', 'workspace_01', 1, 'pi', 'pi-rpc', 'failed', 2, ?, ?)`,
+      )
+      .run(at, at);
+    database
+      .prepare(
+        `INSERT INTO session_runtime_activations(session_id, command_id, runtime, profile,
+           status, working_directory, failure_reason, failure_code, failure_message,
+           created_at, updated_at)
+         VALUES ('session_start_cause', 'command_start_cause', 'pi', 'pi-rpc', 'failed',
+           '/work', 'activation_failed', 'configuration_invalid', ?, ?, ?)`,
+      )
+      .run(message, at, at);
+    database
+      .prepare(
+        `INSERT INTO routine_fires(fire_id, routine_id, scheduled_at, outcome, reason,
+           session_id, recorded_at, updated_at)
+         VALUES (?, ?, ?, 'failed', 'launch_failed', 'session_start_cause', ?, ?)`,
+      )
+      .run(`fire_${"7".repeat(32)}`, routine.id, at, at, at);
+    database.exec("PRAGMA foreign_keys = ON");
+    const shown = run(database, {
+      method: "routine.show",
+      parameters: { routineId: routine.id },
+    });
+    if (shown.method !== "routine.show") throw new Error("show");
+    expect(shown.fires).toEqual([
+      expect.objectContaining({
+        failure: { code: "configuration_invalid", message },
+        outcome: "failed",
+        reason: "launch_failed",
+        sessionId: "session_start_cause",
+      }),
+    ]);
+    expect(shown.fires[0]).not.toHaveProperty("failureReason");
   });
 });

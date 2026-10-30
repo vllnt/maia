@@ -33,6 +33,19 @@ export const SESSION_ATTENTION_VALUES = [
 ] as const;
 
 /**
+ * What a Linux Node's host lacks for a vendor executor's own sandbox.
+ * `session.create` refuses with one of them before it records anything:
+ * Codex needs bubblewrap and user namespaces at any access, and a coding
+ * Claude Code Session needs bubblewrap, socat and nested user namespaces with
+ * capabilities. The owner applies the fix; Maia never changes the host.
+ */
+export const EXECUTOR_HOST_ERROR_CODES = {
+  bubblewrap: "host_bubblewrap_missing",
+  socat: "host_socat_missing",
+  userNamespaces: "host_user_namespaces_restricted",
+} as const;
+
+/**
  * The effort levels each vendor CLI documents for an executor Session: Claude
  * Code 2.1.309 (`--effort`) and the Codex 0.163.0 model catalog (the union of
  * its models' `reasoning` levels; a model may support fewer). Maia passes a
