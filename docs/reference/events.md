@@ -4,8 +4,9 @@ Status: **Planned** ([EV0](#delivery-slices),
 [D-188](../decisions.md#d-188)). Implemented so far: the registry and schemas
 (EV0a), and the journal migration, `events.append` and the producers that
 write through it (EV0b, **Source candidate**), and the cursor, its signing
-key, the epoch, the reset and `events.read` (EV0c-1, **Source candidate**).
-Nothing else below is implemented; `events.watch` is EV0c-2. Today's Node already has the append-only `domain_events`
+key, the epoch, the reset and `events.read` (EV0c-1, **Source candidate**), and
+the `events.watch` frames (EV0c-2, **Source candidate**).
+Nothing else below is implemented. Today's Node already has the append-only `domain_events`
 journal, per-aggregate cursors, `session.events.list` and the
 `observe.events` stream; EV0 evolves them into this core and adds no second
 journal.
@@ -343,10 +344,32 @@ authority: each read takes the kinds the caller may see from the current
 request, so a cursor issued to a more privileged caller shows a less privileged
 one no more than it could read itself.
 
-| Call                                               | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `events.read { since?, kinds?, subject?, limit? }` | Events after `since`, in order: at most 100 per page and 192 KiB serialized, counting the cursor and metadata (under the 256 KiB frame cap; a page always holds one event, and append caps a payload at 64 KiB); one read examines at most 5,000 sequence numbers, so a page can come back empty with `next` moved forward and the reader keeps reading until the position in `next` reaches `head`; returns `status: "ok"` with `next`, `head` and `oldest` (decimal strings). |
-| `events.watch` (the live lane)                     | The same stream after `read` catches up: `snapshot`, `event`, `heartbeat`, `gap`, `reset` frames of the `observe.events` socket.                                                                                                                                                                                                                                                                                                                                                |
+| Call                                                                | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `events.read { since?, kinds?, subject?, limit? }`                  | Events after `since`, in order: at most 100 per page and 192 KiB serialized, counting the cursor and metadata (under the 256 KiB frame cap; a page always holds one event, and append caps a payload at 64 KiB); one read examines at most 5,000 sequence numbers, so a page can come back empty with `next` moved forward and the reader keeps reading until the position in `next` reaches `head`; returns `status: "ok"` with `next`, `head` and `oldest` (decimal strings). |
+| `events.watch { since?, kinds?, subject?, limit? }` (the live lane) | The same stream after `read` catches up, on the `/api/v1/observations` socket: `snapshot`, `event`, `heartbeat`, `gap`, `reset` frames (see below). Source candidate.                                                                                                                                                                                                                                                                                                           |
+
+**Watch frames.** The first message names `events.watch` and the `read`
+filter; `limit` sizes each page. Each frame carries the stream fields of the
+other lanes (`correlationId`, `streamId`, `terminal`).
+
+| Frame       | Terminal | Data                                                                                                                                              |
+| ----------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `snapshot`  | no       | `head`, `oldest`: sent once, before the first events.                                                                                             |
+| `event`     | no       | 1 to 100 envelopes and `next`, the cursor after the last one.                                                                                     |
+| `heartbeat` | no       | `head`, `oldest`, `next`: sent after 5 s without a frame; `next` is the current cursor, and the watcher has caught up when `next` reaches `head`. |
+| `gap`       | yes      | `reason: pruned`: retention removed events after the cursor mid-stream; `next` is before the oldest kept.                                         |
+| `reset`     | yes      | The `events.read` reset (not pruning under a running watcher): `reason` and `next`, before the oldest event.                                      |
+
+A watcher reads one page, sends it, and reads the next from the cursor it
+holds: nothing else is buffered, and a commit wakes it instead of a timer. A
+watcher that sends no frame for 5 s, idle or still scanning a long run of excluded
+events, sends a `heartbeat`; the deadline moves only when a frame goes out. A
+write that fails (a peer that stops reading hits the 5 s deadline) closes the
+socket without a frame; the client reconnects with the last `next` it held and
+loses nothing. `gap` and `reset` close with code 4409. An invalid cursor ends with an `error` frame. Streams count against
+the observation admission of the socket (8 per Node), which is below the
+per-principal and per-Node limits in the Limits table.
 
 - **At-least-once.** A consumer commits its cursor after it has handled an
   event; a crash between handling and commit redelivers it. Handlers dedupe on
@@ -530,18 +553,18 @@ regression and byte metrics fail it, as the
 EV0a–EV6 sit in the [terminal multiplexer track](../../ROADMAP.md#terminal-multiplexer--tm0tm11),
 before its views. Enterprise keeps E1–E5; these numbers are separate.
 
-| Slice | Deliverable                                                                                                         | Waits for               |
-| ----- | ------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| EV0a  | Registry, envelope and cursor schemas in `packages/protocol`; every existing kind registered; the kind-parity test  | main                    |
-| EV0b  | Journal migration and `event_journal_meta`; `events.append`; existing producers write through it (source candidate) | EV0a                    |
-| EV0c  | EV0c-1: cursor, key, epoch, reset, `events.read` (source candidate). EV0c-2: `events.watch` frames                  | EV0b                    |
-| EV0d  | Revision and state dependencies moved off event rows (Retention table); only the events module reads the journal    | EV0b                    |
-| EV0e  | Retention, the pruner, `events.fsync`, row-overhead calibration, B0 metrics                                         | EV0c, EV0d              |
-| EV1   | Session activity as `session.activity.changed` through EV0b's append                                                | EV0b, EV0d, AI3         |
-| EV2   | `maia watch --json --since`, MCP and remote feeds; the federated read, the bridge stream, the ten-Node measurement  | EV0c; bridge: TM3       |
-| EV3   | Outbound HTTP hooks: durable cursors, retry, delivery status (D-187, planned)                                       | EV0e                    |
-| EV4   | Node resource events with hysteresis, and reachability events                                                       | EV0b; reachability: EV2 |
-| EV5   | Question events for the supervisor role (D-186, planned)                                                            | EV0c                    |
-| EV6   | Terminal lifecycle and gap rows move from `terminal_live_events` into the core                                      | EV0b; with TM2a         |
+| Slice | Deliverable                                                                                                           | Waits for               |
+| ----- | --------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| EV0a  | Registry, envelope and cursor schemas in `packages/protocol`; every existing kind registered; the kind-parity test    | main                    |
+| EV0b  | Journal migration and `event_journal_meta`; `events.append`; existing producers write through it (source candidate)   | EV0a                    |
+| EV0c  | EV0c-1: cursor, key, epoch, reset, `events.read` (source candidate). EV0c-2: `events.watch` frames (source candidate) | EV0b                    |
+| EV0d  | Revision and state dependencies moved off event rows (Retention table); only the events module reads the journal      | EV0b                    |
+| EV0e  | Retention, the pruner, `events.fsync`, row-overhead calibration, B0 metrics                                           | EV0c, EV0d              |
+| EV1   | Session activity as `session.activity.changed` through EV0b's append                                                  | EV0b, EV0d, AI3         |
+| EV2   | `maia watch --json --since`, MCP and remote feeds; the federated read, the bridge stream, the ten-Node measurement    | EV0c; bridge: TM3       |
+| EV3   | Outbound HTTP hooks: durable cursors, retry, delivery status (D-187, planned)                                         | EV0e                    |
+| EV4   | Node resource events with hysteresis, and reachability events                                                         | EV0b; reachability: EV2 |
+| EV5   | Question events for the supervisor role (D-186, planned)                                                              | EV0c                    |
+| EV6   | Terminal lifecycle and gap rows move from `terminal_live_events` into the core                                        | EV0b; with TM2a         |
 
 Output-match events (`terminal.output.matched`) join when TM2b lands.

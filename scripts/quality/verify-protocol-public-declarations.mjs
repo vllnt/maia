@@ -59,14 +59,15 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * format) adds four more to the package entry (171). The events.read
  * descriptor and its request and result schemas add two more to the package
  * entry (172). The feature registry imports the event scope through its entry,
- * which adds the scope's four files and the descriptor (103).
+ * which adds the scope's four files and the descriptor (103). The event-stream
+ * scope (entry, contract and effect schema) adds three to the package entry (175).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 172,
+      ["."]: 175,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./feature-registry"]: 103,

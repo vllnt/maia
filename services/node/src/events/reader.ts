@@ -12,12 +12,20 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
-import { type EventsReadContext, readEvents } from "./read.js";
+import {
+  type EventsPage,
+  type EventsReadContext,
+  readEventsPage,
+} from "./read.js";
 
 export type JournalReader = {
   readonly read: (
     parameters: EventsReadParameters,
   ) => Effect.Effect<EventsReadResult, NodeRuntimeError>;
+  /** A read that also says whether its cursor reached the head: a watcher keeps reading until then. */
+  readonly readPage: (
+    parameters: EventsReadParameters,
+  ) => Effect.Effect<EventsPage, NodeRuntimeError>;
 };
 
 /** The kinds a request may read: those the registry marks public. */
@@ -27,6 +35,29 @@ const publicKinds = (): ReadonlySet<string> =>
       ({ kind }) => kind,
     ),
   );
+
+const readJournalPage = (
+  input: {
+    readonly database: DatabaseSync;
+    readonly key: Effect.Effect<Buffer, NodeRuntimeError>;
+  },
+  context: (key: Buffer, millis: number) => EventsReadContext,
+  parameters: EventsReadParameters,
+) =>
+  Effect.gen(function* () {
+    const key = yield* input.key;
+    const millis = yield* Clock.currentTimeMillis;
+    return yield* Effect.try({
+      catch: (error) =>
+        asNodeRuntimeError(
+          error,
+          "storage_failed",
+          "The Maia event journal could not be read.",
+        ),
+      try: () =>
+        readEventsPage(input.database, context(key, millis), parameters),
+    });
+  });
 
 /** Reads the journal for requests; every call recomputes the visible kinds. */
 export const makeJournalReader = (input: {
@@ -41,21 +72,11 @@ export const makeJournalReader = (input: {
     now: new Date(millis).toISOString(),
     visibleKinds: visibleKinds(),
   });
+  const readPage = (parameters: EventsReadParameters) =>
+    readJournalPage(input, context, parameters);
   return {
     read: (parameters) =>
-      Effect.gen(function* () {
-        const key = yield* input.key;
-        const millis = yield* Clock.currentTimeMillis;
-        return yield* Effect.try({
-          catch: (error) =>
-            asNodeRuntimeError(
-              error,
-              "storage_failed",
-              "The Maia event journal could not be read.",
-            ),
-          try: () =>
-            readEvents(input.database, context(key, millis), parameters),
-        });
-      }),
+      readPage(parameters).pipe(Effect.map(({ result }) => result)),
+    readPage,
   };
 };

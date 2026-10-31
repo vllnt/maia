@@ -7,10 +7,11 @@ import {
 
 import type { NodeWS } from "@effect/platform-node-shared/NodeSocket";
 import {
+  type EventsWatchSubscribe,
+  eventsWatchSubscribeSchema,
   MAIA_PROTOCOL_VERSION,
   MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
   MAX_NODE_API_OBSERVATION_FRAME_BYTES,
-  NODE_API_OBSERVATION_HEARTBEAT_MS,
   NODE_API_SCHEMA_VERSION,
   NODE_API_WEBSOCKET_CLOSE_CODES,
   type NodeApiObservationCheckpoint,
@@ -23,7 +24,7 @@ import {
   type SessionAttachSubscribe,
   sessionAttachSubscribeSchema,
 } from "@maiaos/protocol";
-import { Clock, Duration, Effect, Ref, Schema } from "effect";
+import { Duration, Effect, Ref, Schema } from "effect";
 
 import type { NodeDatabaseResource } from "../../../storage/database/index.js";
 import {
@@ -35,8 +36,15 @@ import {
 import { localNodeCredentialsMatch } from "../request/index.js";
 
 import { serveSessionAttach, type SessionAttachInput } from "./attach.js";
+import { serveEventsWatch } from "./events-watch.js";
 import { serveNodeApiObservationPongs } from "./pong.js";
-import { closeSocket, heartbeatGuard, websocketClosed } from "./socket.js";
+import {
+  closeSocket,
+  heartbeatDeadline,
+  heartbeatGuard,
+  monotonicMillis,
+  websocketClosed,
+} from "./socket.js";
 import { writeNodeApiObservationText } from "./write.js";
 
 const PRINCIPAL_ID = "principal_local";
@@ -60,10 +68,12 @@ export type NodeApiObservationInput = {
   /** The Session item streams `session.attach` reads; without them, attach fails. */
   readonly attach?: SessionAttachInput;
   readonly cursorSigningKey: Uint8Array;
+  /** `journalReader` serves `events.watch`; without it, that stream fails. */
   readonly database: Pick<
     NodeDatabaseResource,
     "listObservationRecords" | "observationCommits" | "readEventJournalSnapshot"
-  >;
+  > &
+    Partial<Pick<NodeDatabaseResource, "journalReader">>;
   readonly instanceId: string;
   readonly localCredential: string;
 };
@@ -198,6 +208,10 @@ const sendFrame = (
 /** The first message names the stream: observation or one Session attach. */
 type StreamSubscribe =
   | {
+      readonly operationId: "events.watch";
+      readonly subscribe: EventsWatchSubscribe;
+    }
+  | {
       readonly operationId: "observe.events";
       readonly subscribe: NodeApiObservationSubscribe;
     }
@@ -210,22 +224,28 @@ type SubscribeResume = (
   effect: Effect.Effect<StreamSubscribe, NodeRuntimeError>,
 ) => void;
 
-const isAttachSubscribe = (value: unknown): boolean =>
-  typeof value === "object" &&
-  value !== null &&
-  "operationId" in value &&
-  value.operationId === "session.attach";
+const subscribeOperationId = (value: unknown): unknown =>
+  typeof value === "object" && value !== null && "operationId" in value
+    ? value.operationId
+    : undefined;
 
-const parseSubscribe = (value: unknown): StreamSubscribe =>
-  isAttachSubscribe(value)
-    ? {
-        operationId: "session.attach",
-        subscribe: sessionAttachSubscribeSchema.parse(value),
-      }
-    : {
-        operationId: "observe.events",
-        subscribe: nodeApiObservationSubscribeSchema.parse(value),
-      };
+const parseSubscribe = (value: unknown): StreamSubscribe => {
+  const operationId = subscribeOperationId(value);
+  if (operationId === "session.attach")
+    return {
+      operationId,
+      subscribe: sessionAttachSubscribeSchema.parse(value),
+    };
+  if (operationId === "events.watch")
+    return {
+      operationId,
+      subscribe: eventsWatchSubscribeSchema.parse(value),
+    };
+  return {
+    operationId: "observe.events",
+    subscribe: nodeApiObservationSubscribeSchema.parse(value),
+  };
+};
 
 const rawDataBytes = (data: NodeWS.RawData): Buffer => {
   if (Buffer.isBuffer(data)) return data;
@@ -435,15 +455,6 @@ type StreamStep = {
   readonly heartbeatDueAt: number;
   readonly position: ObservationPosition;
 };
-
-// Monotonic, so a wall-clock step cannot stretch or skip a heartbeat.
-const monotonicMillis = Clock.monotonicTimeNanos.pipe(
-  Effect.map((nanos) => Number(nanos / 1_000_000n)),
-);
-
-const heartbeatDeadline = monotonicMillis.pipe(
-  Effect.map((now) => now + NODE_API_OBSERVATION_HEARTBEAT_MS),
-);
 
 const sendHeartbeatFrame = Effect.fn("NodeApiObservation.sendHeartbeat")(
   function* (
@@ -901,6 +912,14 @@ const receiveAndServe = Effect.fn("NodeApiObservation.receiveAndServe")(
     if (subscribe.operationId === "session.attach") {
       yield* serveSessionAttach(socket, {
         ...(input.attach === undefined ? {} : { attach: input.attach }),
+        localCredential: input.localCredential,
+        subscribe: subscribe.subscribe,
+      });
+      return;
+    }
+    if (subscribe.operationId === "events.watch") {
+      yield* serveEventsWatch(socket, {
+        database: input.database,
         localCredential: input.localCredential,
         subscribe: subscribe.subscribe,
       });

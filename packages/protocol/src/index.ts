@@ -326,6 +326,12 @@ export {
   MAX_EVENTS_READ_PAGE_BYTES,
 } from "./event/index.js";
 export {
+  type EventsWatchFrame,
+  eventsWatchFrameSchema,
+  type EventsWatchSubscribe,
+  eventsWatchSubscribeSchema,
+} from "./event-stream/index.js";
+export {
   EXECUTION_SCHEMA_VERSION,
   type ExecutionCatalogGetParameters,
   executionCatalogGetParametersSchema,

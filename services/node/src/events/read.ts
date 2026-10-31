@@ -305,6 +305,32 @@ const positionOf = (journal: Journal) =>
     oldest: journal.oldest.toString(),
   }) as const;
 
+/** What a read answered, and whether its cursor reached the journal head. */
+export type EventsPage = {
+  readonly caughtUp: boolean;
+  readonly result: EventsReadResult;
+};
+
+const resetPage = ({
+  cursorAt,
+  journal,
+  position,
+  reason,
+}: {
+  readonly cursorAt: (seq: bigint) => string;
+  readonly journal: Journal;
+  readonly position: ReturnType<typeof positionOf>;
+  readonly reason: NonNullable<ReturnType<typeof resetReason>>;
+}): EventsPage => ({
+  caughtUp: false,
+  result: {
+    ...position,
+    next: cursorAt(journal.oldest - 1n),
+    reason,
+    status: "cursor_reset_required",
+  },
+});
+
 /** A reset when the cursor does not fit the journal, else the page. */
 const answer = ({
   context,
@@ -314,17 +340,12 @@ const answer = ({
   limit,
   rows,
   start,
-}: Answer): EventsReadResult => {
+}: Answer): EventsPage => {
   const cursorAt = cursorFactory(context, filter, journal);
   const position = positionOf(journal);
   const reason = resetReason(start, journal);
   if (reason !== undefined)
-    return {
-      ...position,
-      next: cursorAt(journal.oldest - 1n),
-      reason,
-      status: "cursor_reset_required",
-    };
+    return resetPage({ cursorAt, journal, position, reason });
   const { cut, events } = takeEvents(rows, journal.nodeId);
   // A page that is not full has met every matching event up to the range read.
   const last = events.at(-1);
@@ -332,7 +353,10 @@ const answer = ({
     last === undefined || (!cut && events.length < limit)
       ? examined(journal)
       : BigInt(last.seq);
-  return { ...position, events, next: cursorAt(resumeAt), status: "ok" };
+  return {
+    caughtUp: resumeAt >= journal.head,
+    result: { ...position, events, next: cursorAt(resumeAt), status: "ok" },
+  };
 };
 
 /**
@@ -357,31 +381,24 @@ const scanOf = (start: Start, kinds: readonly string[]) => {
   };
 };
 
-/**
- * Reads one page of the journal after a cursor, an event ID or a sequence.
- * The cursor holds a position and a filter, never authority: the kinds shown
- * come from `context` on every call. A cursor that does not fit the journal
- * (another Node or epoch, a pruned or future position, an expired cursor)
- * returns a reset with a cursor before the oldest event. A cursor that is not
- * this Node's, or not for this filter, is invalid.
- */
-export const readEvents = (
-  database: DatabaseSync,
-  context: EventsReadContext,
-  parameters: EventsReadParameters,
-): EventsReadResult => {
+const answerFrom = ({
+  context,
+  database,
+  parameters,
+  start,
+}: {
+  readonly context: EventsReadContext;
+  readonly database: DatabaseSync;
+  readonly parameters: EventsReadParameters;
+  readonly start: Start;
+}): EventsPage => {
   const filter = filterOf(parameters);
-  const start = startOf(database, context, parameters);
-  if ("fault" in start && start.fault === "invalid")
-    return { method: "events.read", status: "invalid_cursor" };
   const limit = parameters.limit ?? MAX_EVENTS_READ_LIMIT;
   const scan = scanOf(start, matchingKinds(context, parameters.kinds));
   const rows = rowsAfter(database, {
-    after: scan.after,
+    ...scan,
     filter,
-    kinds: scan.kinds,
     limit: scan.window > 0n ? limit : 0,
-    window: scan.window,
   });
   return answer({
     context,
@@ -393,3 +410,31 @@ export const readEvents = (
     start,
   });
 };
+
+/**
+ * Reads one page of the journal after a cursor, an event ID or a sequence.
+ * The cursor holds a position and a filter, never authority: the kinds shown
+ * come from `context` on every call. A cursor that does not fit the journal
+ * (another Node or epoch, a pruned or future position, an expired cursor)
+ * returns a reset with a cursor before the oldest event. A cursor that is not
+ * this Node's, or not for this filter, is invalid.
+ */
+export const readEventsPage = (
+  database: DatabaseSync,
+  context: EventsReadContext,
+  parameters: EventsReadParameters,
+): EventsPage => {
+  const start = startOf(database, context, parameters);
+  if ("fault" in start && start.fault === "invalid")
+    return {
+      caughtUp: false,
+      result: { method: "events.read", status: "invalid_cursor" },
+    };
+  return answerFrom({ context, database, parameters, start });
+};
+
+export const readEvents = (
+  database: DatabaseSync,
+  context: EventsReadContext,
+  parameters: EventsReadParameters,
+): EventsReadResult => readEventsPage(database, context, parameters).result;

@@ -263,7 +263,7 @@ const unavailable = () =>
 const missingSession = () =>
   makeNodeRuntimeError("resource_not_found", "The Session does not exist.");
 
-const streamIdentifier = Effect.gen(function* () {
+export const streamIdentifier = Effect.gen(function* () {
   const parts = yield* Effect.all(
     Array.from({ length: 4 }, () => Random.nextIntBetween(0, 4_294_967_295)),
   );

@@ -121,6 +121,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // 24,060 trigger; this review approves 500 more (standalone 377,784 bytes,
 // under the 377,856 ceiling, which stays). Reviewed for MP3: `--cwd`, `--name` and
 // the named terminal keys add 1,600 packed bytes; this review approves 1,600.
+// EV0c-2: the events.watch stream id adds about 120 packed bytes; this review
+// approves 200.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -153,7 +155,8 @@ const APPROVED_PACKED_BYTES =
   1300 +
   500 +
   500 +
-  1600;
+  1600 +
+  200;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway

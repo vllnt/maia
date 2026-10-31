@@ -3,7 +3,7 @@ import {
   NODE_API_OBSERVATION_HEARTBEAT_MS,
   NODE_API_OBSERVATION_MAX_MISSED_HEARTBEATS,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -11,6 +11,15 @@ import {
 } from "../../errors/index.js";
 
 import { writeNodeApiObservationControl } from "./write.js";
+
+/** Monotonic, so a wall-clock step cannot stretch or skip a heartbeat. */
+export const monotonicMillis = Clock.monotonicTimeNanos.pipe(
+  Effect.map((nanos) => Number(nanos / 1_000_000n)),
+);
+
+export const heartbeatDeadline = monotonicMillis.pipe(
+  Effect.map((now) => now + NODE_API_OBSERVATION_HEARTBEAT_MS),
+);
 
 /** Shared by every stream the observation socket serves. */
 export const websocketClosed = (socket: NodeWS.WebSocket): boolean =>

@@ -450,6 +450,7 @@ export const LOCAL_NODE_CONTROL_REQUEST_METHODS = [
 
 export const NODE_API_HTTP_OPERATION_IDS = LOCAL_NODE_REQUEST_METHODS;
 export const NODE_API_STREAM_OPERATION_IDS = [
+  "events.watch",
   "observe.events",
   "session.attach",
 ] as const;

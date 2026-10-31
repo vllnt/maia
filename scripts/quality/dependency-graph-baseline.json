@@ -1884,8 +1884,7 @@
           "type services/node/src/storage/database/index.ts"
         ],
         "services/node/src/runtime/node-api/server.ts": [
-          "static services/node/src/runtime/node-api/observation/index.ts",
-          "type services/node/src/storage/database/index.ts"
+          "static services/node/src/runtime/node-api/observation/index.ts"
         ],
         "services/node/src/session/application/activation.ts": [
           "static services/node/src/agent/index.ts",

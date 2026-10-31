@@ -75,16 +75,18 @@ const subscribe = {
 describe("Node API operation exposure", () => {
   it("projects every unary operation to one HTTP route and each stream operation to WebSocket", () => {
     expect(NODE_API_STREAM_OPERATION_IDS).toEqual([
+      "events.watch",
       "observe.events",
       "session.attach",
     ]);
     expect(NODE_API_OPERATION_REGISTRY).toHaveLength(
-      LOCAL_NODE_REQUEST_METHODS.length + 2,
+      LOCAL_NODE_REQUEST_METHODS.length + 3,
     );
     expect(
       NODE_API_OPERATION_REGISTRY.map(({ operationId }) => operationId),
     ).toEqual([
       ...LOCAL_NODE_REQUEST_METHODS,
+      "events.watch",
       "observe.events",
       "session.attach",
     ]);

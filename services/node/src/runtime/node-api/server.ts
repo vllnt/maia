@@ -45,7 +45,6 @@ import {
   Semaphore,
 } from "effect";
 
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
@@ -61,6 +60,7 @@ import {
 } from "./http/index.js";
 import {
   makeNodeApiObservationWebSocket,
+  type NodeApiObservationInput,
   serveNodeApiObservation,
   type SessionAttachInput,
 } from "./observation/index.js";
@@ -91,10 +91,7 @@ export type NodeApiServerInput = {
   /** The Session item streams; without them `session.attach` fails. */
   readonly attach?: SessionAttachInput;
   readonly cursorSigningKey: Uint8Array;
-  readonly database: Pick<
-    NodeDatabaseResource,
-    "listObservationRecords" | "observationCommits" | "readEventJournalSnapshot"
-  >;
+  readonly database: NodeApiObservationInput["database"];
   readonly executeRequest: LocalNodeRequestExecutor;
   /** Requests a Session authenticates with its own credential; absent, they fail. */
   readonly executeSessionRequest?: SessionCredentialRequestExecutor;
