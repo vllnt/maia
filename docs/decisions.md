@@ -21,7 +21,7 @@ D-087, D-105, D-114, D-121, D-124, D-127, D-170); home, release, compatibility a
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
 D-089, D-109, D-161, D-175, D-177, D-183); packaging and code quality (D-057–D-059, D-061–D-068, D-102,
-D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182); execution
+D-113, D-117, D-125, D-126, D-130, D-131, D-133, D-135, D-154, D-160, D-179, D-181, D-182, D-189); execution
 authorizations (D-060, D-129).
 
 <a id="d-001"></a>
@@ -6102,3 +6102,36 @@ PATH` until a person installed one by hand. Shipping it in the release
   - Overhead measured in `pnpm metrics` and spec updated.
 - **Links:** [event core spec](./reference/events.md),
   [D-168](#d-168), [D-175](#d-175), [D-177](#d-177).
+
+<a id="d-189"></a>
+
+## D-189 Foundations by ratchet, not rewrite (2026-10-31) — status: accepted
+
+- **Context:** The [F0 audit](../ARCHITECTURE.md#current-architecture-audit-2026-10-31)
+  found clean client layering but a tangled Node: 31 of 41 top-level areas
+  form one strongly connected component, a few primitives repeat (prefixed IDs, immediate
+  transactions), SQL rows are asserted instead of decoded in places, and no
+  rule detects import cycles.
+- **Decision:**
+  - Each primitive has one owner module with a small documented API. Telemetry,
+    errors, transport and extension admission already have owners; their rules
+    and tests get stronger, and no new logging, result, RPC or retry framework
+    appears.
+  - Dependency direction is enforced by a graph ratchet in CI that records
+    exact edges and membership by kind (type, static-value, lazy), never
+    totals. The baseline only shrinks.
+  - Work lands as small PRs F1–F10 ([sequence](../ARCHITECTURE.md#foundations-sequence)),
+    each green on its own, each with the gate that keeps it fixed.
+  - A duplicate goes away by moving its consumers to the owner and then
+    deleting it, not by a compatibility layer.
+  - The event core keeps its own order ([D-188](#d-188)).
+- **Why:** A rewrite risks supported behavior; a ratchet makes each fix
+  permanent and cheap to review.
+- **Rejected:**
+  - _One large refactor:_ unreviewable, and it blocks main.
+  - _Totals-based budgets:_ an equal-sized swap hides a new cycle.
+  - _A global ID prefix registry, a generic retry policy, blanket native-process
+    replacement:_ they erase real distinctions (native hosts need descriptor
+    control).
+- **Links:** [ARCHITECTURE.md](../ARCHITECTURE.md#target-architecture),
+  [roadmap](../ROADMAP.md#foundations--f0f10), [D-188](#d-188).

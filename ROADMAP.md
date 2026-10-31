@@ -194,7 +194,7 @@ One short serialized window fixes that:
 | Release and fleet           | RL0–RL3; RL2's handshake, RL4, RL8, MN0, S7; RL6, MN1, S58, MN2–MN5 (R6), S66, S9; RL5, RL7, self-managed recipes                                                                 | SH3                  |
 | First version               | FV1–FV11, with MN1, its minimal placement slice, E2a's Linux backend, S12e and S12f's summary                                                                                     | Cutover              |
 | Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1, SDK1, TC1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                  | Every lane           |
-| Foundations track           | F0–F8                                                                                                                                                                             | Every lane           |
+| Foundations track           | F0–F10                                                                                                                                                                            | Every lane           |
 | Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                                | Enterprise           |
 | Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                                 | Phase 3, 5           |
 | Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                            | Phase 5              |
@@ -424,22 +424,27 @@ with R1 or S1.
 hooks (D-187); EV4 adds node health (resource events and `maia node stats`).
 Events that match terminal output wait for TM2b.
 
-### Foundations — F0–Fn
+### Foundations — F0–F10
 
-**Planned.** Make the codebase easy for people and agents to extend, in small
-steps, with no big-bang rewrite: every PR keeps `main` green.
+**F0 done in review; F1–F10 Planned** ([D-189](./docs/decisions.md#d-189)).
+Make the codebase easy for people and agents to extend, in small steps, with no
+big-bang rewrite: every PR keeps `main` green. The current and target
+architecture and the sequence are in
+[ARCHITECTURE.md](./ARCHITECTURE.md#foundations-sequence).
 
-- **F0:** An architecture audit that writes the current and the target architecture into the root [ARCHITECTURE.md](./ARCHITECTURE.md)
-- **F1:** Events (= EV0)
-- **F2:** Config
-- **F3:** Logging and telemetry
-- **F4:** Errors and results
-- **F5:** Transport and RPC
-- **F6:** Storage and journal
-- **F7:** Process and session supervision
-- **F8:** Extension points
+- **F0:** The architecture audit, the current and target architecture, D-189
+- **F1:** Dependency graph ratchet (type, static-value and lazy edges)
+- **F2:** Package and adapter ownership checks
+- **F3:** SDK `node-changes` cycle
+- **F4:** Node connection/harness cycle
+- **F5:** One unsafe SQL boundary (decode rows)
+- **F6:** Immediate-transaction consolidation
+- **F7:** Unwired configuration cleanup
+- **F8:** Storage contract ownership
+- **F9:** Client cycles; CLI lazy dependencies separately
+- **F10:** Node-local ID consolidation
 
-After F0, each foundation module is its own small PR with a tiny documented API.
+The event core keeps its own order, EV0a → EV0b → {EV0c, EV0d} → EV0e.
 Lint enforces the module boundaries in CI. Agent-friendly documentation: a map
 of the repository, how to add a feature, a README per module, and files under
 about 400 lines.

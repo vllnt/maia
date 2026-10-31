@@ -264,3 +264,104 @@ read shared Node projections and cursors, never worker-owned streams
 - Workers run under the Node's process manager and containment tiers
   ([process tiers](./docs/decisions.md#d-018),
   [Linux host](./docs/decisions.md#d-019)).
+
+## Current architecture (audit, 2026-10-31)
+
+Evidence: a read-only import-graph and grep audit of `main` at commit
+`612c8ba2` (F0). Counts come from regex parsing of static `import`,
+`export from` and `import()` specifiers in production TypeScript/TSX under
+workspace `src/` (tests and `testing/` folders excluded). Edge kinds are named
+with each count: type-only, static-value and lazy (`import()`).
+
+- **Client layering holds.** `apps/cli`, `apps/client` and
+  `packages/client-core` import only `@maiaos/sdk`, client-core and (CLI only)
+  `@maiaos/agent`; none imports `@maiaos/protocol` or the Node, and none calls
+  `fetch`, WebSocket or `HttpClient` directly. Tauri `invoke` stays in
+  `apps/client/src/platform/desktop`. The Desktop Rust bridge keeps an operation
+  allowlist that `scripts/quality/registry-parity.mjs` checks against the
+  registry. Package edges are acyclic:
+
+```text
+cli -> sdk, client-core, agent     client -> client-core, sdk
+client-core -> sdk                 sdk -> protocol
+node -> protocol, agent            (sdk: a devDependency, used by the bridge)
+```
+
+- **The Node areas are tangled.** 31 of the 41 top-level areas of
+  `services/node/src` form one strongly connected component (SCC), counting
+  value edges. `storage` and the domain areas depend on each other: 24 mutual
+  value dependencies, 26 with type edges. `runtime` imports `harness`,
+  `session` and `storage`. File level, the Node has one 11-file static-value
+  SCC (connection/harness). A separate 178-file SCC, which includes type
+  edges, hangs on `storage/database/node-database.ts` and the type-only edge
+  `integration-authorization-operations.ts` to `NodeDatabaseResource`;
+  removing that edge leaves 177 files.
+- **CLI, client and SDK cycles.** The CLI has no static-value cycle: its
+  4-file anchor passes through a type-only import, and its 57-file component
+  exists only with lazy value edges. The SDK has 24 cyclic components: 21
+  Effect/facade pairs, one voice triple and two other pairs; F1 classifies
+  their kinds, and `node-changes` is the one named value cycle. The client has
+  one component whose kinds F1 classifies. Report type, static-value and lazy
+  edges separately.
+- **Node reaches into the agent root.** `provider/pool-store.ts` and
+  `command-line/release-command.ts` import home resolution and credential
+  parsers from `@maiaos/agent`, a wider coupling than the worker protocol
+  adapter.
+- **Repeated primitives.** Prefixed UUID helpers (`newId(prefix)` and named
+  variants, about a dozen copies) and at least 12 immediate-transaction helpers
+  (examples: `agents/preview.ts`, `hold/preview.ts`, `routine/preview.ts`,
+  `run-ledger/journal.ts`, `voice/storage.ts`, `terminal/storage/live/*`,
+  `session/storage/record/transition.ts`, `orchestration/storage.ts:1827`,
+  `provider/lease-authority.ts:227`, integration-authorization
+  `replay-store.ts:74`, `session-credential/store.ts:43`). Native-host spawns
+  are documented exceptions.
+- **Unsafe SQL boundary.** 14 `as unknown as` row assertions on SQLite results
+  (for example `terminal/storage/live/controller-policy.ts:119`) in place of
+  schema decodes.
+- **Unwired configuration.** `services/node/src/configuration/resolver.ts` has
+  no production importer; only the filesystem helpers are used.
+- **Size.** 169 production TypeScript/TSX files under workspace `src/` exceed
+  400 lines (116 in the Node); the largest, `node-database.ts`, has 2,273.
+  Native code is outside that count: the Desktop Rust bridge is about 3.8k
+  lines and the Linux process host C about 3.4k.
+- **No cycle rule.** Nothing enforces the "keep dependencies acyclic" rule of
+  [source organization](./docs/source-organization.md#import-direction).
+
+## Target architecture
+
+- Every primitive has one owner module with a small documented API.
+  Telemetry, errors, transport and extension admission already have owners;
+  their rules and tests get stronger. No new logging, result, RPC or retry
+  framework.
+- Dependency direction is enforced by a graph ratchet in CI that baselines exact
+  edges and membership by kind, so an equal-sized swap fails.
+- Package dependencies and adapter ownership are checked against declared
+  `package.json` entries and allowed subpaths.
+- Storage contracts belong to their domain, not to `NodeDatabaseResource`.
+- Source files trend under about 400 lines.
+- One event core ([D-188](./docs/decisions.md#d-188)) is the only way to
+  produce or consume an event.
+
+Decision: [D-189](./docs/decisions.md#d-189).
+
+## Foundations sequence
+
+Each PR is independently green, runs `pnpm check:changed` plus its boundary
+tests, and keeps the baseline shrinking. Acceptance for every PR also
+preserves telemetry redaction, bounds and flushing; error-to-wire mapping;
+transport authentication, deadlines and cancellation; and static registry and
+extension admission. The event core keeps its own order, EV0a → EV0b →
+{EV0c, EV0d} → EV0e ([slices](./docs/reference/events.md#delivery-slices)).
+
+| #   | Bounded change                                    | Enforcing gate                                                                   | Evidence                                                                                              |
+| --- | ------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| F1  | Dependency graph ratchet                          | Baseline of exact edges and membership by type, static-value and lazy kind       | Resolution, barrel, type-export and equal-size-swap tests                                             |
+| F2  | Package and adapter ownership                     | Declared dependencies and allowed subpaths, bundled SDK use recognized           | Rejection fixtures; built-package and bridge behavior                                                 |
+| F3  | SDK `node-changes` cycle                          | F1 baseline shrinks                                                              | Stream cancellation and public declarations                                                           |
+| F4  | Node connection/harness cycle (11 files)          | F1 baseline shrinks                                                              | Connection and launch failure and cleanup tests                                                       |
+| F5  | One unsafe SQL boundary (controller-policy first) | Baseline the existing SQL assertions as a shrinking exception list; ban new ones | Malformed-row and error-mapping tests                                                                 |
+| F6  | Immediate-transaction consolidation, in batches   | Ratchet transaction entry sites                                                  | Commit and rollback failures; time sampled after lock acquisition                                     |
+| F7  | Unwired configuration cleanup                     | Production-entry reachability check                                              | Used filesystem helpers kept; provider behavior; built test paths                                     |
+| F8  | Storage contract ownership                        | F1 baseline shrinks                                                              | Integration-authorization contract out of `NodeDatabaseResource`; authorization and idempotency tests |
+| F9  | Client cycles; CLI lazy dependencies apart        | Scope-entry rules; F1 baseline                                                   | Client startup; CLI help and import cost                                                              |
+| F10 | Node-local ID consolidation                       | Ratchet ambient `randomUUID` calls                                               | Prefixes and entropy kept; deterministic tests                                                        |
