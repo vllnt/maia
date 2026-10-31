@@ -606,6 +606,9 @@ Implemented today ([policy](../services/node/src/storage/schema/policy.ts),
 - `foreign_keys = ON`, `journal_mode = WAL`, `synchronous = FULL`,
   `busy_timeout = 1000` ms, `temp_store = MEMORY`, `trusted_schema = OFF`,
   a 64 MiB WAL size limit, a 512 MiB database cap and an application ID check;
+- planned ([D-188](./decisions.md#d-188)): `synchronous` becomes configurable as
+  `events.fsync` (`always` = `FULL`, the default); storage hardcodes `FULL`
+  today;
 - `quick_check` and `foreign_key_check` at every open; failure is
   `storage_corrupt`;
 - a newer or diverged database fails with `storage_incompatible`, and one this
@@ -1310,7 +1313,8 @@ in [local telemetry](./maia-node/telemetry.md)):
 
 | Data                             | Default                        |
 | -------------------------------- | ------------------------------ |
-| command receipts and events      | 90 days                        |
+| command receipts                 | 90 days                        |
+| events                           | 14 days or 64 MiB (D-188)      |
 | redacted Session traces          | 30 days                        |
 | operational debug logs           | 7 days                         |
 | evaluations                      | 90 days                        |

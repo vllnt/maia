@@ -1,0 +1,491 @@
+# Event core: envelope, journal, cursors and federation
+
+Status: **Planned** ([EV0](#delivery-slices),
+[D-188](../decisions.md#d-188)). Nothing below is implemented except where a
+section says so. Today's Node already has the append-only `domain_events`
+journal, per-aggregate cursors, `session.events.list` and the
+`observe.events` stream; EV0 evolves them into this core and adds no second
+journal.
+
+One event core serves every Node. Every producer appends to it and every
+consumer reads from it: no per-feature emitter, side file or private queue.
+
+```
+ producers (in the writer's transaction)          consumers (cursor each)
+ Session state, questions, output match,          watch --json, MCP, remote,
+ node resources, hook delivery status             webhooks, dashboard
+          |                                                ^
+          v                                                |
+   events.append(tx, event) --> journal (SQLite, one per Node) --> events.read
+                                          ^                         (also over
+                                          |                          the SSH bridge)
+                          control Node pulls each remote Node's journal
+                          with one cursor per Node (federation)
+```
+
+## Placement
+
+| Part                                                 | Owner                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------ |
+| Envelope, kind registry, payload schemas, cursor     | `packages/protocol` (the only source of truth)         |
+| Journal, `append`, retention, `read`, federation     | one Node module, `services/node/src/events/`           |
+| `events.read` / `events.watch` SDK methods, CLI, MCP | generated from the registry                            |
+| Workers (Pi, vendor executors)                       | never own a journal; they emit through Node operations |
+
+A new package waits for a second real consumer of the journal code
+(AGENTS.md). This is Maia's form of one shared event core: a generic package
+may be extracted later, once a second project adopts the same envelope.
+
+## Envelope
+
+One envelope, `schemaVersion: "maia.event.v2"`. It supersedes the unemitted
+`EventV1` target in [contracts](./contracts.md#events-traces-and-cursors);
+there is one discriminator. Producers supply `source`, `kind`, `subject`,
+`v` and `payload`; the core fills the rest in the append.
+
+| Field     | Type                                        | Rule                                                                                                                                   |
+| --------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`      | ULID, `event_` prefix                       | Unique per event; the idempotency key. Monotonic per Node (below).                                                                     |
+| `seq`     | integer ≥ 1, decimal string on the wire     | Per-Node position. Strictly increasing in commit order, never reused, may skip after retention. A string keeps 64-bit values lossless. |
+| `node`    | Node ID                                     | The Node whose journal holds the event. Constant per journal, not stored per row.                                                      |
+| `source`  | registered string                           | The producing component; always the first segment of `kind`. The registry lists the sources; it is not a closed enum.                  |
+| `kind`    | string                                      | `<source>.<noun>[.<qualifier>…]`, 2–5 segments of `[a-z][a-z0-9_-]*`, e.g. `session.activity.changed`, `node.cpu.high`.                |
+| `ts`      | UTC, millisecond ISO                        | The Node's wall clock at append. Display and global merge only; never used for per-Node order.                                         |
+| `v`       | integer ≥ 1                                 | Schema version of this `kind`'s payload.                                                                                               |
+| `subject` | `{ type, id, seq }`, `seq` a decimal string | The exact aggregate the event is about (Session, terminal, Node, hook) and its gap-free `seq` (today's `aggregate_sequence`).          |
+| `command` | receipt command ID, optional                | Present when a command's transaction wrote the event; links the receipt to its events.                                                 |
+| `payload` | JSON object                                 | Validated against the registry schema for `(kind, v)`.                                                                                 |
+
+Rules:
+
+- **Metadata and digests only** ([D-168](../decisions.md#d-168)). No message
+  bodies, transcripts, terminal text, secrets or file contents. A consumer that
+  needs text (a question's wording, a matched line) reads it from the owner
+  through an authorized operation at delivery time.
+- **Payload limit:** a per-kind maximum in the registry, 4 KiB of UTF-8 JSON
+  by default for new public kinds. Existing kinds register the limit they have
+  today (the journal's 64 KiB cap bounds all of them). An append over its
+  kind's limit fails the producer's transaction (a code defect). Historical
+  rows are never rewritten; a row larger than a read frame allows is returned
+  as a stub (`id`, `seq`, `kind`, `oversize: true`, no payload).
+- **ID:** 48-bit millisecond timestamp plus 80 random bits, and the generator
+  is monotonic: within one millisecond, or after the clock steps back, it
+  increments the previous ID instead of drawing a new one. It reseeds from the
+  journal's last ID at start, so a restart or clock regression never yields an
+  ID below the previous one.
+- **Kinds are registered.** The registry names each kind's `source`, versions,
+  payload schemas, subject type, exposure (`public` kinds stream to
+  consumers; `internal` kinds stay readable only by Node code) and required
+  authorization scope. An unregistered kind fails the append.
+- **Evolution:** decoding is strict everywhere (`packages/protocol/AGENTS.md`);
+  forward compatibility comes from versions. Any payload change, including a
+  new optional field, adds `v + 1`, and the producer writes only the newest
+  version. A consumer decodes each `v` it knows strictly and skips, but
+  advances past, an event whose `v` it does not know. A kind is never reused
+  for another meaning. The envelope changes only by a new decision.
+- **Migration from `EventV1`:** `eventId`→`id`, `eventType`→`kind`,
+  `ownerType`/`ownerId`/`ownerSequence`→`subject`, `occurredAt`→`ts`.
+  Project, Session, activation, attempt, actor, causation and correlation
+  IDs move into the kinds whose payload needs them; `classification` becomes a
+  per-kind registry attribute.
+- **Existing events:** every current `domain_events` type keeps its name and
+  is registered once (inventory below); none is renamed.
+
+### Existing kinds (inventory)
+
+Types written by `services/node/src` today, by source. EV0a registers all of
+them as `internal`; the slice that first streams a kind marks it `public`. A
+registry-parity test in EV0a fails on any `event_type` the source can write
+that the registry lacks, so this list cannot drift. Registering a kind
+`internal` changes no existing read: `session.events.list`, the terminal
+event reads and the aggregate cursors keep their shapes and rows.
+
+| Source                        | Kinds                                                                                                                                                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session`                     | `created`, `spawned`, `renamed`, `stopped`, `archived`, `start.requested`, `resume.requested`, `runtime.started`, `runtime.resumed`, `message.sent`, `inbox.acknowledged`, `runtime.failed`, `runtime.recovery.requested`, `worktree.removed`, `agent-permission.granted` |
+| `turn`                        | `queued`, `dispatching`, `started`, `completed`, `failed`, `cancelled`, `interrupted` (plus the interrupt phases the interrupt module writes)                                                                                                                             |
+| `approval`                    | `requested`, `resolved`                                                                                                                                                                                                                                                   |
+| `remote_node`                 | `remote_node.<state>`: one kind per registered state, written by the remote registry                                                                                                                                                                                      |
+| `question`                    | `opened`, `answered`, `cancelled`                                                                                                                                                                                                                                         |
+| `interaction`                 | `created`, `answered`, `cancelled`                                                                                                                                                                                                                                        |
+| `connection`                  | `created`, `state.changed`, `capacity.changed`, `limit.recorded`, `login.started`                                                                                                                                                                                         |
+| `execution`                   | `placement.created`, `command.prepared/running`, `file.read.prepared/running`, `relocation.prepared/reconciled`, `worktree.checkpoint.prepared/running`, `worktree.reconciled`, `worktree.remove.prepared`                                                                |
+| `hold`, `port`                | `hold.placed/released`; `port.lease.acquired/renewed/released`                                                                                                                                                                                                            |
+| `project`                     | `created`, `registered`, `renamed`, `guard.changed`, `context.recorded`                                                                                                                                                                                                   |
+| `run`, `dispatch`             | `run.created`, `run.ledger.created`, `run.ledger.task.dispatched/settled`, `dispatch.settled`                                                                                                                                                                             |
+| `routine`                     | `created`, `paused`, `resumed`, `disabled`, `fire.recorded`                                                                                                                                                                                                               |
+| `integration`                 | `authorization.applied/revoking`, `authorization.update-policy.set`                                                                                                                                                                                                       |
+| `team-workspace`, `workspace` | `team-workspace.bootstrapped`; `workspace.selected/execution.configured/membership.attached/repository.attached`                                                                                                                                                          |
+| `terminal`, `voice`, `agent`  | `terminal.create.rejected` and the terminal lifecycle kinds; `voice.pi.relay.acknowledged`; `agent.created/revised/disabled`                                                                                                                                              |
+
+Terminal lifecycle today lives in a second table, `terminal_live_events`
+(`exit`, `cleanup`, `controller-revoked`, `lifecycle-transition` and `gap`
+rows; `output` rows were removed by migration v067). EV6 (with TM2a) moves the lifecycle rows into the
+core as `terminal.*` kinds and drops them from that table. `gap` rows (restart
+and retention gaps) are durable and replayable today, so they migrate too
+(`terminal.output.gap`), and terminal cursors keep their meaning and survive a
+restart. Output text stays outside the journal, in the terminal read
+lane (TM2a's bounded memory buffer). Session item streams
+(`session.attach`, `session_stream_records`) and terminal byte transports carry
+content, keep their own lanes ([D-077](../decisions.md#d-077)) and never enter
+the core.
+
+### New kinds
+
+| Producer (slice)           | Kinds                                                                                                                                                                      |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session state (EV1)        | `session.activity.changed` (from, to, approval ID)                                                                                                                         |
+| Questions (EV5)            | the existing `question.opened`, `question.answered`, `question.cancelled` (IDs and state only); no parallel kinds                                                          |
+| Output match (needs TM2b)  | `terminal.output.matched` (terminal ID, rule ID, position; never the text)                                                                                                 |
+| Node resources (EV4)       | `node.cpu.high/recovered`, `node.memory.low/recovered`, `node.disk.low/recovered`, `node.inode.low/recovered`, `node.unreachable`, `node.reachable`, `session.memory.high` |
+| Hook delivery status (EV3) | `hook.delivery.failed`, `hook.delivery.recovered`                                                                                                                          |
+
+`hook.*` events are never delivered to hooks, so a failing hook cannot feed
+itself. `node.unreachable` / `node.reachable` are written by the control Node
+about a remote Node in its own journal (subject: the remote Node); the remote
+cannot report its own loss.
+
+## Journal
+
+One authoritative journal per Node: the existing SQLite database's
+`domain_events` table, evolved by one migration. It stays a single table with
+an ever-growing `seq`.
+
+| Column                                                 | Meaning                                                                     |
+| ------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `global_sequence`                                      | `seq`; `INTEGER PRIMARY KEY AUTOINCREMENT`, so it is never reused           |
+| `event_id`                                             | `id`; `TEXT NOT NULL UNIQUE` (the index also resolves `--since <id>`)       |
+| `source`, `event_type`                                 | `source`, `kind` (`event_type` keeps its name)                              |
+| `schema_version`                                       | `v`                                                                         |
+| `ts_ms`                                                | `ts` as integer milliseconds (`recorded_at` stays as its text form)         |
+| `aggregate_type`, `aggregate_id`, `aggregate_sequence` | `subject`, unchanged, unique together                                       |
+| `command_id`                                           | now nullable: events with no command (resources, delivery status) have none |
+| `payload_json`                                         | `payload`, `json_valid`, at most the kind's registered limit                |
+
+Indexes: the primary key (read by `seq`), `event_id` (unique), the existing
+subject index, and `(event_type, global_sequence)` for kind filters.
+
+A one-row `event_journal_meta` holds the journal `epoch` (random 128-bit
+ID, set at creation, rotated when the journal is restored or rebuilt) and
+`last_event_id` (written by the pruner, so the ID generator reseeds correctly
+even when retention emptied the table).
+
+The migration rebuilds the table once (SQLite cannot drop `NOT NULL`),
+back-fills `event_id` as ULIDs derived in `seq` order, and keeps every
+existing `seq` and `aggregate_sequence`, so stored cursors stay valid.
+
+### Why SQLite and not segment files
+
+| Need                                               | SQLite (`domain_events`)                                                                                         | Segment files                                                    |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Event atomic with the state change and the receipt | Same transaction, nothing to add                                                                                 | Two durable stores: a crash between them loses or invents events |
+| Extra fsync per append                             | None: the event rides the transaction's one WAL commit                                                           | One more per append, or batching that breaks atomicity           |
+| Durability knob                                    | `events.fsync` = `always` / `interval` / `never`, mapped to `PRAGMA synchronous`; node-wide, as the DB is shared | Own knob of the same names                                       |
+| Crash recovery                                     | WAL recovery on open; torn frames are discarded by checksum                                                      | Own scanner, torn-tail truncation, index rebuild                 |
+| Retention                                          | Batched `DELETE` in seq order, WAL checkpointed after each batch                                                 | Drop whole segments (cheaper, coarser)                           |
+| Reads by seq, ID, subject, kind                    | Indexes                                                                                                          | Sparse index to maintain                                         |
+| New code and dependencies                          | A migration and a module                                                                                         | A storage engine                                                 |
+
+Segment files win only on delete cost at very high event rates; Maia's rates
+(a handful per Session change) do not need it. The decisive point is the
+first row: a separate store cannot be atomic with Session state, which is the
+producer contract. Segments stay a rejected alternative until a measured
+bottleneck (B0, below) names the journal.
+
+**Fsync policy.** `events.fsync` (Node configuration, default `always`) maps to
+SQLite's `synchronous` for the journal's database, so it also covers the state
+and receipts it commits with. Guarantees, with the WAL journal mode in use:
+
+| Policy     | SQLite               | A process crash         | A power loss or OS crash                                                                        |
+| ---------- | -------------------- | ----------------------- | ----------------------------------------------------------------------------------------------- |
+| `always`   | `synchronous=FULL`   | No committed event lost | No committed event lost; no corruption                                                          |
+| `interval` | `synchronous=NORMAL` | No committed event lost | The newest commits since the last checkpoint (WAL sync) may be lost; no corruption, no reorder  |
+| `never`    | `synchronous=OFF`    | No committed event lost | Recent commits may be lost and the database file may be corrupt; for tests and disposable Nodes |
+
+`interval` is bounded by `wal_autocheckpoint` (1,000 pages, as today), not by
+a timer. The setting never lets an event outlive its state change, because both
+share one transaction.
+
+**Torn writes.** Every WAL frame carries a checksum and the WAL's salt values.
+On open, recovery replays frames up to the first one whose checksum or salt
+does not match and discards everything after it, so a half-written transaction
+is never visible. Readers see only committed transactions. Damage to the main
+database file is caught by the `quick_check` the Node runs at every open
+(`storage_corrupt`, [SQLite contract](../operations.md#sqlite-contract)); a
+page that rots while the Node runs is not detected until the next open.
+
+**Crash safety.** Recovery is SQLite's. On start the core reseeds the ID
+generator from the last row (or `last_event_id` when the table is empty);
+`seq` continues from `sqlite_sequence`. A reader
+sees only committed events, in `seq` order, so a reader never sees a hole that
+later fills.
+
+### Retention
+
+Bounded by size and age; whichever limit is hit first prunes the oldest rows,
+and age applies to every row, the newest included. The defaults are set per
+Node in configuration (owner decision, D-188). This replaces the 90-day event
+default of [D-038](../decisions.md#d-038); receipts keep their 90 days.
+
+| Setting                     | Default | Notes                                                                                                                                   |
+| --------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `events.retention.maxAge`   | 14 days | Rows older than this are pruned.                                                                                                        |
+| `events.retention.maxBytes` | 64 MiB  | Logical size: `payload_json` length plus `events.rowOverheadBytes` per row, kept as a counter updated in append and prune transactions. |
+
+`events.rowOverheadBytes` starts at 128; EV0e measures real bytes per row
+(table plus its three indexes, from `dbstat`) and sets the shipped value
+before pruning is enabled.
+
+**Prerequisite.** Pruning ships only after EV0d, because Node logic reads event
+rows as authoritative state today:
+
+| Reader                                                             | Reads                                         | EV0d moves it to                                     |
+| ------------------------------------------------------------------ | --------------------------------------------- | ---------------------------------------------------- |
+| Receipt lookup (`findReceipt`, the interrupt receipt select)       | revision at `command_receipts.event_cursor`   | a durable `aggregate_revision` column on the receipt |
+| Interrupt phase and recovery listing (`turn/storage/interrupt.ts`) | last event type, event joined to the revision | a durable phase column on the interrupt row          |
+| Team Workspace bootstrap ownership (`team-workspace/store.ts`)     | count of bootstrap events                     | the receipt count and the aggregate revision alone   |
+| Session attention (`attention-sql.ts`)                             | a `session.stopped` event after the turn      | the Session row's stop revision                      |
+| Session activity (EV1)                                             | last `session.activity.changed` event         | the Session row                                      |
+
+After EV0d only the events module reads the journal, and a source-organization
+rule enforces it. A receipt's `event_cursor` may then point at a pruned row;
+`receipt show` reports it as pruned, never as missing.
+
+**Pruner.** An Effect-scheduled fiber in the Node (no new process): a run
+every 60 s, or every 10 s while the journal is over a limit. A run loops:
+delete at most 1,000 oldest rows in one transaction, `wal_checkpoint(TRUNCATE)`,
+yield (50 ms), and repeat until both limits hold or 5 s have passed. So
+pruning uses at most half of one core's time in the worst case, one core-second
+in 60 at rest. Appends are never refused or delayed for retention; while the
+journal is over a limit `node status` reports `events.overLimit` with the
+excess. `oldest` (the lowest retained `seq`) is part of every read result.
+
+**Empty journal.** `seq` stays unique after a full prune because
+`sqlite_sequence` keeps the last value. A journal that never held an event
+reports `head = 0`, `oldest = 0` (today's empty bounds). A fully pruned
+journal reports `head = N` (the last `seq` issued) and `oldest = N + 1`; a
+reset cursor is then positioned at `N`, and the next event is `N + 1`. The
+existing `(0, 0)`-only empty-bounds validation is relaxed to `oldest ≤ head + 1`
+in EV0c.
+
+**Read transactions.** A page read holds its snapshot only for that page
+(under 100 ms by construction: at most 100 rows). A watch stream holds no
+transaction between pages. A reader that does hold one blocks the TRUNCATE
+checkpoint: the pruner then retries on its next run and `node status` reports
+`events.checkpointBlocked`.
+
+**Disk.** `maxBytes` is a pruning target on logical size, not a bound on the
+file. `auto_vacuum` is `NONE`, so deleted pages are reused by later events and
+the file stays at its peak: about `maxBytes` × the measured overhead factor
+plus state. The hard ceilings are the 512 MiB database cap and the WAL, which
+stays small only while reads are short and the checkpoint above succeeds;
+`journal_size_limit` trims the WAL after a checkpoint and does not cap an
+active one. Returning space to the filesystem needs a `VACUUM`, run by an
+operator command, not by the pruner. An `auto_vacuum` change would force a
+one-time `VACUUM` (exclusive, free space about the database size) and is not
+part of EV0.
+
+## Cursors and replay
+
+A cursor names a position in one Node's journal. On the wire it is
+`ev1.` + base64url of `{ node, epoch, seq (decimal string), filter digest,
+expiry }` + an HMAC. The signing key is created once and persisted with the
+Node's local credential material (mode 0600), so cursors survive a restart; an
+explicit rotation invalidates outstanding cursors, which then get the reset
+below. The `epoch` is the journal's: a restored or rebuilt journal has a new
+epoch, so a cursor from before is detected even when the new journal has
+caught up to its `seq`.
+
+`--since` accepts a cursor, an event `id` or a `seq`; the last two are resolved
+(`id` through the unique index) and turned into a cursor for the filter in use.
+A cursor made for another filter is `invalid_cursor`.
+
+| Call                                              | Behavior                                                                                                                                                             |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `events.read { cursor, kinds?, subject?, limit }` | Events after the cursor, in order: at most 100 per page and 192 KiB serialized (under the 256 KiB frame cap); returns `next`, `head` and `oldest` (decimal strings). |
+| `events.watch` (the live lane)                    | The same stream after `read` catches up: `snapshot`, `event`, `heartbeat`, `gap`, `reset` frames of the `observe.events` socket.                                     |
+
+- **At-least-once.** A consumer commits its cursor after it has handled an
+  event; a crash between handling and commit redelivers it. Handlers dedupe on
+  `id`. Exactly-once is not offered.
+- **Order.** Per Node, events arrive in `seq` order, with no reordering across
+  a reconnect. Within a `subject`, `subject.seq` has no holes until retention.
+- **Reset.** A cursor whose `seq + 1` is below `oldest` (retention ran), whose
+  epoch differs (restored journal), or whose `seq` is above `head`, returns
+  `cursor_reset_required` with `oldest`, `head` and a **server-issued cursor
+  positioned just before `oldest`** (see Empty journal), so resuming from it skips nothing that
+  remains. The consumer chooses: resume (accepting the loss) or re-read state.
+- **Filters** (`kinds`, `subject`) narrow what is returned, never what is
+  counted: the cursor is still the journal position, so a filtered consumer
+  does not skip.
+- **Authorization:** `events.read` is scoped per kind and subject by the
+  registry; an event a caller may not see is skipped, not reported.
+
+## Federation
+
+A control Node reads each remote Node's journal over the SSH bridge it already
+holds for that Node (TM3), with the same `events.read`/`events.watch`
+operations. Remote Nodes know nothing about being observed.
+
+- **Per-Node cursors.** A federated cursor is `evf1.` + a map `{ node:
+remote cursor }` + an HMAC by the control Node. Each entry is the opaque
+  `next` cursor that remote issued (with its own epoch); the control Node never
+  builds a remote cursor from a `seq`. Each subscriber (or webhook, or
+  dashboard) keeps one entry per Node; a Node that is unreachable keeps its entry and resumes from it, or
+  gets that Node's gap/reset when retention outran the outage.
+- **No durable mirror** (decided, D-188). Remote events are not copied into the control Node's
+  journal; the remote journal stays the single copy. The control Node holds a
+  merge window in memory: at most 256 events and 1 MiB per remote Node,
+  dropped as soon as they are delivered. Replay after a restart fetches from
+  the remote again.
+- **Order.** Per Node, `seq` order is exact and is never changed by the merge.
+  Across Nodes the merge emits the smallest `(ts, node, seq)` among the Nodes'
+  next events, where `ts` is first made monotone per Node (the merge key is
+  the largest `ts` that Node has produced so far), so a clock regression never
+  reorders a Node's own events. A silent Node does not hold the merge back
+  beyond a 2-second window (`events.federation.skewWindow`). An event that
+  arrives after the merge has emitted one with a later key carries
+  `late: true` on its frame and is otherwise unchanged. **Caveat:** `ts` is each Node's wall clock;
+  skew between Nodes makes global order approximate. Causality between Nodes
+  is expressed with the `command` and subject IDs, never inferred from `ts`
+  (contracts).
+- **Reachability** is itself an event, `node.unreachable` / `node.reachable`,
+  written by the control Node, so a subscriber learns of an outage in-band.
+- **Bridge (EV2 requirement).** Today the SSH bridge streams only
+  `session.attach`, refuses any other operation as `stream_unsupported`, and
+  closes with the Node's registration. EV2 adds `events.watch` to the bridge
+  with: stream ownership by the subscription (the bridge stays open while any
+  subscription holds it and closes with the last); a reconnect policy (capped
+  exponential backoff, 1 s to 60 s with jitter, resuming from the per-Node
+  cursor; `node.unreachable` after 30 s without a connection); and accounting
+  in the bridge's stream cap and the Node's process and memory budget.
+- Each Node pulls only its own remotes. A remote that is also a control Node
+  is not re-exported: no transitive fan-in.
+
+## Producer contract
+
+1. A producer appends with `events.append(tx, event)` in the same database
+   transaction as the state change it describes (and the command receipt, if
+   any). The event exists exactly when the change does.
+2. The core fills `id`, `seq`, `ts`, validates the payload and returns the
+   subject's new revision. **A command's result reports the final aggregate
+   revision after every event it wrote in its transaction**, so the next
+   compare-and-set from a printed revision succeeds.
+3. Events state facts that happened. Derived state is computed from rows,
+   never from screen scraping ([D-175](../decisions.md#d-175)); `terminal.output.matched` needs
+   the screen engine (TM2b) as its producer.
+4. No other path writes the journal. Workers call Node operations; those
+   operations append.
+
+## Consumer contracts
+
+| Consumer                | Contract                                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `maia watch --json`     | One envelope per line; `--since <cursor\|id>`; `--kind`, `--subject` filters; prints `gap` as a line, then exits non-zero unless `--resume-at-oldest`. |
+| MCP, remote clients     | The same operations through the SDK; no separate feed.                                                                                                 |
+| Outbound webhooks (EV3) | The hook contract below.                                                                                                                               |
+| Dashboard               | `events.read` for catch-up, then `events.watch`; on `cursor_reset_required` it re-reads state snapshots.                                               |
+
+## Outbound hook contract (EV3, spec only)
+
+A hook is a consumer like any other, with a persisted cursor; it adds no
+journal.
+
+- **Target:** any URL (HTTPS by default; plain HTTP only for loopback).
+- **Body:** `maia.hook.v1`: `{ schemaVersion, deliveryId, event, context }`.
+  `event` is the envelope. `context` is resolved at delivery through authorized
+  reads of the owners: Session or terminal ID, Node, working directory,
+  repository, and for `question.*` kinds the question text and options. The
+  journal never stores that text.
+- **Headers:** values come from an environment variable or a secret file
+  named in the hook's configuration, never inline in configuration, the
+  journal or logs; logs print header names only. Maia adds
+  `Idempotency-Key: <event id>` and `Maia-Delivery-Id`.
+- **Requests:** Effect-owned, each with a deadline (10 s default) and
+  cancellation; ordered per hook; total in-flight deliveries bounded (8).
+- **Cursor and retry state:** durable rows per hook (and per remote Node): the
+  cursor, `attempts` and `nextAttemptAt`. The cursor advances in a
+  transaction after a 2xx.
+- **Retry:** exponential backoff with full jitter (base 1 s, cap 5 min, 10
+  attempts). When attempts run out, the event is parked in a bounded failed
+  list (100 per hook, oldest dropped) and the cursor advances, so one bad
+  event never blocks a hook. `hooks retry` re-queues a parked event, or returns `expired` when the
+  source event has since been pruned; `hooks skip` drops it.
+- **Dedupe:** receivers may see an event more than once and dedupe on the
+  `Idempotency-Key`.
+- **Debounce:** optional per (hook, kind, subject) with `debounceMs`: only the
+  newest event ID and a skipped count are kept, never a list of IDs. State is
+  capped at 1,024 keys and 256 KiB per hook; on overflow the oldest pending
+  key is flushed at once and delivered without debounce.
+- **Status:** `pending`, `delivered`, `failed` (parked), with `attempts`,
+  `lastError` (class and status code, no response body) and `nextAttemptAt`,
+  read through an SDK operation and `hooks list`, and mirrored as
+  `hook.delivery.failed` / `hook.delivery.recovered`.
+- **CLI:** `hooks add/list/remove/test/retry/skip`; commands that mutate
+  follow preview, confirmation, compare-and-set, receipt.
+
+## Node resource events (EV4, spec only)
+
+| Kinds                                                                              | Reading                                              | Default trigger                      |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------ |
+| `node.cpu.high` / `node.cpu.recovered`                                             | load average per core, and CPU %                     | load above the core count            |
+| `node.memory.low` / `node.memory.recovered`                                        | `MemAvailable` share, swap in use                    | available below 20%                  |
+| `node.disk.low` / `node.disk.recovered`, `node.inode.low` / `node.inode.recovered` | used share per mount                                 | above 85%                            |
+| `node.unreachable` / `node.reachable`                                              | the control Node's bridge to a remote Node           | see Federation                       |
+| `session.memory.high`                                                              | per-Session RSS and CPU from process/cgroup counters | per-Session limit from configuration |
+
+- **Sampling:** one timer in the Node, every 30 s by default (configurable).
+- **Hysteresis:** each resource has a trigger and a recover threshold, both
+  configurable per Node, the recover threshold on the healthy side of the
+  trigger. A level change emits one event; staying beyond a threshold emits
+  nothing, and a reading must hold for two consecutive samples.
+- **Unknown readings:** an unavailable reading is `unknown`; it is never
+  healthy and never emits a recovery. At start every resource is `unknown`
+  until its first two samples; a start inside a breach emits the high event
+  once, and a start with a healthy reading emits nothing.
+- **Attribution:** `node.*.high` and `session.memory.high` list up to five
+  Session IDs or process IDs by share, only where counters already exist.
+- **Snapshot:** `maia node stats [--node X] --json` returns the current
+  readings and states.
+
+## Budget and measurement
+
+No new process, thread or port: the core runs in the Node.
+
+| Resource     | Bound                                                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Memory       | ID generator state, 256-event/1 MiB merge window per remote Node, one page (≤ 100 events, ≤ 192 KiB) per reader. Nothing else is buffered. |
+| Disk         | Pruning target `maxBytes` (logical); ceilings: the 512 MiB database cap and the WAL (see Retention).                                       |
+| CPU          | One indexed insert per event; a pruning run of at most 5 s, every 60 s (10 s while over a limit), in 1,000-row batches.                    |
+| Debounce     | ≤ 1,024 keys and 256 KiB per hook, so 8 MiB for 32 hooks.                                                                                  |
+| Per consumer | One cursor row; no buffer beyond the page.                                                                                                 |
+| Admission    | 8 `events.watch` streams per principal, 64 per Node; 32 hooks; 32 remote Nodes. Beyond a limit: typed refusal `saturated`.                 |
+
+`pnpm metrics` ([benchmarks](../benchmarks.md)) adds, with EV0: `events.append`
+latency and bytes per event in a Session-write transaction, `events.read`
+page latency from a cold cursor, the measured bytes per row, and the Node idle
+resident memory with the journal and pruner running. EV2 adds the same
+measurement with ten federated Nodes attached. They are counted in the
+Node's base budget ([D-177](../decisions.md#d-177)); a regression fails the
+comparison like any other metric.
+
+## Delivery slices
+
+EV0a–EV6 sit in the [terminal multiplexer track](../../ROADMAP.md#terminal-multiplexer--tm0tm11),
+before its views. Enterprise keeps E1–E5; these numbers are separate.
+
+| Slice | Deliverable                                                                                                        | Waits for               |
+| ----- | ------------------------------------------------------------------------------------------------------------------ | ----------------------- |
+| EV0a  | Registry, envelope and cursor schemas in `packages/protocol`; every existing kind registered; the kind-parity test | main                    |
+| EV0b  | Journal migration and `event_journal_meta`; `events.append`; existing producers write through it                   | EV0a                    |
+| EV0c  | `events.read`/`events.watch`; persisted cursor key and epoch; reset                                                | EV0b                    |
+| EV0d  | Revision and state dependencies moved off event rows (Retention table); only the events module reads the journal   | EV0b                    |
+| EV0e  | Retention, the pruner, `events.fsync`, row-overhead calibration, B0 metrics                                        | EV0c, EV0d              |
+| EV1   | Session activity as `session.activity.changed` through EV0b's append                                               | EV0b, EV0d              |
+| EV2   | `maia watch --json --since`, MCP and remote feeds; the federated read, the bridge stream, the ten-Node measurement | EV0c; bridge: TM3       |
+| EV3   | Outbound HTTP hooks: durable cursors, retry, delivery status (D-187, planned)                                      | EV0e                    |
+| EV4   | Node resource events with hysteresis, and reachability events                                                      | EV0b; reachability: EV2 |
+| EV5   | Question events for the supervisor role (D-186, planned)                                                           | EV0c                    |
+| EV6   | Terminal lifecycle and gap rows move from `terminal_live_events` into the core                                     | EV0b; with TM2a         |
+
+Output-match events (`terminal.output.matched`) join when TM2b lands.

@@ -198,7 +198,7 @@ One short serialized window fixes that:
 | Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                                 | Phase 3, 5           |
 | Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                            | Phase 5              |
 | Rust terminal/process host  | RN0; RN1 (alongside the terminal track)                                                                                                                                           | Terminal multiplexer |
-| Terminal multiplexer        | TM0, TM1a, TM2a, TM3, TM11; TM2b; TM4; TM5–TM9 with D1-prep, D1a0–D1a2, D2a–D2c; TM1b; TM10; D1b and later views after S50, S60a, S59, G1                                         | FV                   |
+| Terminal multiplexer        | EV0–EV6, TM0, TM1a, TM2a, TM3, TM11; TM2b; TM4; TM5–TM9 with D1-prep, D1a0–D1a2, D2a–D2c; TM1b; TM10; D1b and later views after S50, S60a, S59, G1                                | FV                   |
 
 A remaining slice missing from this table is a defect the SH1 planner reports.
 "FV" is the [first version](#first-version--fv1fv11); "Cutover" is the
@@ -377,6 +377,7 @@ Contracts freeze before each slice starts:
 - **TM5:** D-175's keys.
 - **TM7:** ownership, the cap, containment, takeover, deadlines, the trace.
 - **TM11:** the refusal when two Nodes hold one ID.
+- **EV0a:** the event envelope and kind registry ([spec](./docs/reference/events.md#delivery-slices)).
 
 ### Rust terminal and process host — RN0–RN1
 

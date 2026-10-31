@@ -65,6 +65,7 @@ Current source status lives in the [repository README](../README.md), the
 ## Reference and operations
 
 - [Normative contracts](./reference/contracts.md)
+- [Event core: envelope, journal, cursors, federation](./reference/events.md)
 - [CLI reference](./reference/cli.md)
 - [SDK reference](./reference/sdk.md)
 - [Operations and recovery](./operations.md)

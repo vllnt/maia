@@ -847,6 +847,10 @@ queues. Two operations join the `session` feature (schemas in
 
 ## Events, traces, and cursors
 
+The shared event envelope, journal, cursors and federation are specified in
+[Event core](./events.md) (**Planned**, [D-188](../decisions.md#d-188)); the
+records below are the target they evolve.
+
 Today the Node API streams `observe.events` over `/api/v1/observations` (the
 `maia.node.observations.v1` WebSocket subprotocol) with snapshot, event,
 heartbeat, gap, reset, error and summary frames, an opaque signed cursor, at
@@ -864,7 +868,10 @@ the Session, turn, owner `sequence` and Node `epoch`; items are `message`,
 `approval_request`, `error` and `usage`, with an optional namespaced
 `extension`. The records below are the target.
 
-Every durable transition emits `EventV1` in the owning aggregate's transaction:
+Every durable transition emits an event in the owning aggregate's transaction.
+`EventV1` below is superseded by `maia.event.v2` ([Event core](./events.md),
+[D-188](../decisions.md#d-188)), which has the same single discriminator and
+maps each field; it was never emitted:
 
 ```ts
 interface EventV1<TType extends string = string, TPayload = unknown> {

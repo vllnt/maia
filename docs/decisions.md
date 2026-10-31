@@ -16,7 +16,7 @@ Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101, D-116, D-118,
 D-122, D-123, D-145, D-150, D-167, D-174, D-180, D-184); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077,
 D-078, D-081, D-082, D-083, D-107, D-119, D-120, D-136, D-151, D-152, D-162, D-163, D-166, D-171, D-172, D-173, D-178); agent, context and retention
-(D-035–D-038, D-069, D-128, D-168, D-169); configuration, Skills and extensions (D-039–D-041,
+(D-035–D-038, D-069, D-128, D-168, D-169, D-188); configuration, Skills and extensions (D-039–D-041,
 D-087, D-105, D-114, D-121, D-124, D-127, D-170); home, release, compatibility and
 hosting (D-042–D-044, D-072, D-080, D-085, D-111, D-112, D-115, D-134, D-141, D-176);
 telemetry and voice data (D-045–D-048); clients (D-049–D-056, D-076, D-079,
@@ -66,7 +66,7 @@ authorizations (D-060, D-129).
 
 <a id="d-003"></a>
 
-## D-003 Local SQLite plus projected evidence (2026-09-02) — status: accepted
+## D-003 Local SQLite plus projected evidence (2026-09-02) — status: accepted, amended by [D-188](#d-188)
 
 - **Decision:** SQLite on a local disk (WAL, `synchronous=FULL`, one writer) is
   the durable store. JSONL is immutable evidence projected from it; artifacts
@@ -673,7 +673,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 <a id="d-038"></a>
 
-## D-038 Retention defaults (2026-09-02) — status: accepted
+## D-038 Retention defaults (2026-09-02) — status: accepted, amended by [D-188](#d-188)
 
 - **Decision:** receipts and events 90 days, traces 30, debug logs 7,
   evaluations 90, artifacts 30, opt-in voice transcripts 7, raw audio never,
@@ -5978,3 +5978,98 @@ PATH` until a person installed one by hand. Shipping it in the release
 - **Links:** [Linux process host](./maia-swarm/external-executors.md#linux-process-host),
   [worker credential](./maia-swarm/external-executors.md#session-bound-worker-credential),
   [D-019](#d-019), [D-110](#d-110).
+
+<a id="d-188"></a>
+
+## D-188 One event core: a versioned envelope, one journal per Node, cursors and federation (2026-10-31) — status: accepted
+
+- **Context:** Session activity, `watch --json`, MCP and remote feeds, outbound
+  hooks, Node resource events, questions and the dashboard all need events.
+  Built one by one they would each add an emitter, a store, a cursor scheme and
+  a retry loop, and a consumer could not see all Nodes through one
+  subscription. The Node already has an append-only SQLite journal
+  (`domain_events`) with global and per-aggregate cursors, written in the
+  state change's transaction.
+- **Decision:** Amends [D-003](#d-003) and [D-038](#d-038) in part (below).
+  The [event core](./reference/events.md) is the only way to
+  produce or consume an event.
+  - One envelope, `maia.event.v2` (it supersedes the unemitted `EventV1`
+    target): ULID `id` (monotonic), per-Node `seq`, `node`, `source`, `kind`
+    (`<source>.<noun>[.<qualifier>…]`, existing kinds keep their names),
+    `ts`, `v`, `subject`, optional `command`, a payload registered per kind
+    (4 KiB by default for new public kinds). The registry lives in
+    `packages/protocol`; the journal, append, retention, read and federation
+    live in one Node module (`services/node/src/events/`). Workers never own a
+    journal.
+  - The journal is the existing SQLite `domain_events` table, evolved by one
+    migration (event ID, source, version, millisecond timestamp, nullable
+    command) and a journal epoch. Durability is a configurable fsync policy, `always` (default) /
+    `interval` / `never`, mapped to SQLite's `synchronous`; torn writes are
+    detected by WAL frame checksums.
+    Retention defaults to 14 days or 64 MiB, whichever comes first, set per
+    Node in configuration, pruned in batches;
+    a slow consumer gets a gap, never unbounded disk.
+  - Consumers resume from a signed cursor: at-least-once, deduped on `id`;
+    webhooks keep their own durable cursors. A gap returns
+    `cursor_reset_required`.
+  - The control Node reads each remote Node's journal over the existing SSH
+    bridge with one cursor per Node. Per-Node order is exact; global order is
+    `(ts, node, seq)`, approximate under clock skew (the merge key is monotone per Node, and
+    an event arriving after a later-ordered one is flagged `late`). No durable mirror: remotes replay from their own
+    journal, and a remote down past its retention reports a gap.
+  - Events carry metadata and digests, never bodies, transcripts or terminal
+    text ([D-168](#d-168)); a question's wording is resolved at delivery time.
+    No event comes from screen scraping ([D-175](#d-175)).
+  - A command's result reports the final revision after all events it wrote.
+  - **Amends D-003:** `synchronous = FULL` is no longer mandatory; it is the
+    default of `events.fsync` (`always`), with `interval` and `never` allowed.
+  - **Amends D-038:** events keep 14 days or 64 MiB (not 90 days); receipts
+    keep 90 days. Pruning ships only after the state that reads event rows
+    moves to durable columns (EV0d). The operations references are updated.
+  - Delivery is sliced EV0a–EV0e, EV1–EV6; see the
+    [spec](./reference/events.md#delivery-slices). D-186 and D-187 are
+    planned.
+- **Why:** The state change, its receipt and its event commit atomically only
+  in the store that holds the state. Reusing that store adds no fsync, no
+  process and no second recovery path, and the Node's footprint stays inside
+  [D-177](#d-177).
+- **Rejected:**
+  - _One emitter per feature:_ duplicated stores, cursors and retries; no
+    single place to bound memory or to subscribe across Nodes.
+  - _A separate events package:_ one consumer of the journal code (the Node);
+    AGENTS.md extracts a package only for two. The protocol package already
+    owns the contract. A generic package may be extracted once a second project
+    adopts the same envelope.
+  - _A second journal beside `domain_events`:_ two sources of truth, and an
+    event could disagree with the state it describes or lose atomicity with it.
+  - _Segment files:_ cheaper bulk delete, but a second durable store that
+    cannot commit with the state change, with its own fsync knob, recovery
+    and index. Revisit only if a B0 measurement names the journal.
+  - _An event daemon or broker:_ an extra process to supervise and bound; the
+    Node already owns durable state and the SSH bridge.
+  - _A durable mirror of remote journals on the control Node:_ a second copy
+    to bound and reconcile; replay from the remote Node's own journal is
+    enough while its retention exceeds a typical outage.
+- **Consequences:** Existing `domain_events` types are registered and keep
+  their names; E1's activity event moves onto the core's append (see the
+  spec). Hooks, `watch`, MCP and the dashboard add no store. A Node whose
+  outage outlasts its remote journal's retention loses events and reports a
+  gap. B0 gains append, read and idle-memory metrics. Planned: EV0a–EV6 in the
+  [delivery slices](./reference/events.md#delivery-slices).
+- **Review checklist** (the PRs of EV1–EV5 must satisfy it):
+  - Shared core only: no new emitter, side channel, daemon or second journal.
+  - Envelope complete and versioned; payload validated strictly against its
+    kind's schema; any payload change adds a `v`, and consumers skip an unknown
+    `v`.
+  - Journal crash-safe, fsync policy configurable, retention bounded by size
+    and age.
+  - Consumers and webhooks resume from persisted cursors; handlers idempotent
+    on `id`.
+  - Multi-node aggregation through per-Node cursors, with per-Node `seq` order
+    and the monotone-key global merge order with its `late` flag.
+  - Webhook secrets from environment or secret files only; retry with backoff
+    and jitter, dedupe, visible delivery status.
+  - Resource events with hysteresis and reachability events.
+  - Overhead measured in `pnpm metrics` and spec updated.
+- **Links:** [event core spec](./reference/events.md),
+  [D-168](#d-168), [D-175](#d-175), [D-177](#d-177).
