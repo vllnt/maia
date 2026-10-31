@@ -73,6 +73,27 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
 - Do not add a dependency, service, hosted product or protocol extension
   without explicit approval and a documented reason.
 
+## Supervisor protocol
+
+A supervisor may answer an agent's questions in place of a person at the
+terminal, within the authority its role already holds
+([D-180](./docs/decisions.md#d-180)); this protocol grants none. Every question
+an agent asks follows the same protocol:
+
+- Ask through the harness's question tool, never as prose, and only for a
+  decision the request, the code and sensible defaults cannot settle: missing
+  authority or a consequential scope or behavior choice.
+- Offer 2 to 4 concrete options. Put the recommended option first and make it
+  the reversible one; say what each option changes.
+- Keep independent work running while a question waits.
+- If a question is unanswered after 15 minutes, proceed with the recommended
+  option and say so in the next status report, but only when that option is
+  reversible and needs no authority or confirmation the agent lacks. A
+  question about missing authority, a required confirmation or an action that
+  cannot be undone waits for the answer.
+- Record a decision that outlives the task in the
+  [decision log](./docs/decisions.md).
+
 ## Delivery order
 
 - Build each vertical slice in this order: protocol registry -> `@maiaos/sdk`
