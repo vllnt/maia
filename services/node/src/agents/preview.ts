@@ -6,6 +6,7 @@ import type { AgentChange, AgentsChangePreviewResult } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import { type AgentsRequest, parseAgentsResult } from "./contract.js";
 import { canonicalJson, decodeJsonObject, hash, readAgent } from "./record.js";
@@ -234,22 +235,15 @@ const retainPreview = (
     );
 };
 
-/** Samples the clock after `BEGIN IMMEDIATE` returns, so the time never predates the lock. */
-export const inImmediateTransaction = <TValue>(
+/** Samples the clock once the write lock exists, so the time never predates the lock. */
+export const inWriteTransaction = <TValue>(
   context: AgentsStoreContext,
   body: (write: AgentsWriteContext) => TValue,
 ): TValue => {
   const { sampleNow, ...fixed } = context;
-  const { database } = fixed;
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const value = body({ ...fixed, now: sampleNow() });
-    database.exec("COMMIT");
-    return value;
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
+  return inImmediateTransaction(fixed.database, () =>
+    body({ ...fixed, now: sampleNow() }),
+  );
 };
 
 /**
@@ -261,7 +255,7 @@ export const previewChange = (
   context: AgentsStoreContext,
   request: ChangePreviewRequest,
 ): AgentsChangePreviewResult =>
-  inImmediateTransaction(context, (write) => {
+  inWriteTransaction(context, (write) => {
     const { change, commandId } = request.parameters;
     write.database
       .prepare("DELETE FROM agent_previews WHERE expires_at <= ?")

@@ -13,6 +13,7 @@ import { Schema } from "effect";
 
 import { findStoredConnection, servedExecutor } from "../connection/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import {
   parseRoutineResult,
@@ -101,21 +102,6 @@ export const issuance = (context: RoutineStoreContext, binding: unknown) => ({
   issuedAt: context.now,
   proof: randomBytes(32).toString("base64url"),
 });
-
-export const inImmediateTransaction = <TValue>(
-  database: DatabaseSync,
-  body: () => TValue,
-): TValue => {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const value = body();
-    database.exec("COMMIT");
-    return value;
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
-};
 
 const missing = (what: string) =>
   makeNodeRuntimeError(

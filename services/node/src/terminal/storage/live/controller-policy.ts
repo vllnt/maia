@@ -7,12 +7,12 @@ import {
 import { Option, Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
   LIVE_TERMINAL_EXECUTION_CAPABILITY,
 } from "../record/index.js";
 
-import { withImmediateTransaction } from "./command-shared.js";
 import {
   transitionControllerLease,
   transitionControllerRequest,
@@ -332,7 +332,7 @@ export const reconcileLiveTerminalControllerPolicy = (
     readonly terminalId: string;
   },
 ): void => {
-  withImmediateTransaction(database, () => {
+  inImmediateTransaction(database, () => {
     reconcileControllerPolicyInTransaction(database, input);
   });
 };

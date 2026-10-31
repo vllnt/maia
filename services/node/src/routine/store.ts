@@ -6,6 +6,7 @@ import {
   findPersistedCommand,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import {
   commitCreate,
@@ -26,7 +27,6 @@ import {
 import { manualFireIdOf, recentFires, recordManualFire } from "./fires.js";
 import {
   type CreateConfirmRequest,
-  inImmediateTransaction,
   parseJsonObject,
   previewCreate,
   type RoutineStoreContext,

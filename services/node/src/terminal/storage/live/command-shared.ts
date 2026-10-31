@@ -42,21 +42,6 @@ export const activatedMutationMethodSchema = Schema.Literals([
 
 export type ActivatedMutationMethod = typeof activatedMutationMethodSchema.Type;
 
-export const withImmediateTransaction = <TValue>(
-  database: DatabaseSync,
-  operation: () => TValue,
-): TValue => {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const value = operation();
-    database.exec("COMMIT");
-    return value;
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
-};
-
 export const digestJson = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 

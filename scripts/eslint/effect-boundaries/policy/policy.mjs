@@ -29,6 +29,13 @@ const asyncAwait = Object.freeze([
  */
 const boundaryAdapters = [
   {
+    adapter: "SQLite transaction",
+    allows: ["immediate-transaction/immediateTransaction"],
+    files: ["services/node/src/storage/transaction/transaction.ts"],
+    reason:
+      "The one helper that begins, commits and rolls back a synchronous node:sqlite write transaction.",
+  },
+  {
     adapter: "SDK Promise facade",
     allows: asyncAwait,
     files: ["packages/sdk/src/voice/orchestrator.ts"],
@@ -195,6 +202,7 @@ export const effectBoundariesPolicy = Object.freeze({
     moduleState: "module-state",
     promises: "promise-orchestration",
     sqlRows: "sql-row-assertion",
+    transactions: "immediate-transactions",
   }),
   boundaryAdapters: Object.freeze(boundaryAdapters),
   document: "docs/effect.md",
@@ -202,7 +210,7 @@ export const effectBoundariesPolicy = Object.freeze({
 
 /**
  * @typedef {"adapters" | "ambientReads" | "baseline" | "console" | "errors"
- *   | "globals" | "imports" | "moduleState" | "promises" | "sqlRows"} EffectAnchor
+ *   | "globals" | "imports" | "moduleState" | "promises" | "sqlRows" | "transactions"} EffectAnchor
  */
 
 /** @param {EffectAnchor} anchor */

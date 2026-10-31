@@ -175,6 +175,24 @@
       "services/node/src/runtime/process/resource/native-host/protocol/contract.ts": 1,
       "services/node/src/runtime/process/resource/tree/ps-snapshot.ts": 1
     },
+    "maia-effect/immediate-transaction": {
+      "services/node/src/connection/system/upkeep-store.ts": 1,
+      "services/node/src/harness/pi-rpc/authorization/replay-store.ts": 1,
+      "services/node/src/port-lease/endings.ts": 1,
+      "services/node/src/project-workspace/storage/container-store.ts": 1,
+      "services/node/src/project-workspace/storage/project-metadata-store.ts": 1,
+      "services/node/src/provider/lease-authority.ts": 1,
+      "services/node/src/routine/fires.ts": 1,
+      "services/node/src/runtime/process/resource/integration-authorization/replay-store.ts": 1,
+      "services/node/src/session/storage/activation-state.ts": 1,
+      "services/node/src/session/storage/mailbox/mailbox.ts": 1,
+      "services/node/src/session/storage/record/transition.ts": 1,
+      "services/node/src/session/stream/storage.ts": 1,
+      "services/node/src/storage/journal/journal.ts": 4,
+      "services/node/src/storage/schema/migrations.ts": 1,
+      "services/node/src/terminal/storage/live/recovery.ts": 1,
+      "services/node/src/terminal/storage/live/retention.ts": 1
+    },
     "maia-effect/promise-orchestration": {
       "packages/agent/src/extensions/goal/extension.ts": 10,
       "packages/agent/src/extensions/process/manager.ts": 9,

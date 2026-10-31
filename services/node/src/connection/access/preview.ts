@@ -45,21 +45,6 @@ export const withinWindow = (
   preview: { readonly expiresAt: string; readonly issuedAt: string },
 ): boolean => now >= preview.issuedAt && now < preview.expiresAt;
 
-export const inImmediateTransaction = <TValue>(
-  database: DatabaseSync,
-  body: () => TValue,
-): TValue => {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const value = body();
-    database.exec("COMMIT");
-    return value;
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
-};
-
 const storedRowSchema = Schema.Struct({ previewJson: Schema.String });
 const storedValueSchema = Schema.fromJsonString(
   Schema.Record(Schema.String, Schema.Unknown),

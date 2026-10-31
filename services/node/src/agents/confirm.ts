@@ -21,7 +21,7 @@ import {
   type ChangeConfirmRequest,
   consumePreview,
   digestOf,
-  inImmediateTransaction,
+  inWriteTransaction,
   readPreview,
 } from "./preview.js";
 import {
@@ -214,7 +214,7 @@ export const commitChange = (
   context: AgentsStoreContext,
   request: ChangeConfirmRequest,
 ): PersistedCommandResult =>
-  inImmediateTransaction(context, (write) => {
+  inWriteTransaction(context, (write) => {
     const preview = requireProof(write, request);
     const agent = persistChange(write, preview);
     consumePreview(write.database, request.parameters.proof);

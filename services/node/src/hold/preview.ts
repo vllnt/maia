@@ -11,6 +11,7 @@ import {
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import { type HoldRequest, parseHoldResult } from "./contract.js";
 import {
@@ -202,21 +203,6 @@ const retainPreview = (
       "INSERT INTO hold_previews(proof_digest, preview_json, expires_at) VALUES (?, ?, ?)",
     )
     .run(hash(proof), JSON.stringify(stored), value.expiresAt);
-};
-
-export const inImmediateTransaction = <TValue>(
-  database: DatabaseSync,
-  body: () => TValue,
-): TValue => {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const value = body();
-    database.exec("COMMIT");
-    return value;
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
 };
 
 export const previewHold = (

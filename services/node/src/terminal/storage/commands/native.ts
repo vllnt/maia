@@ -25,6 +25,7 @@ import {
   findPersistedCommand,
   type PersistedCommandResult,
 } from "../../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   activatedMutationMethodSchema,
   assertLiveTerminalControllerLease,
@@ -43,7 +44,6 @@ import {
   transitionControllerRequest,
   transitionLiveTerminalSession,
   updateAcknowledgedMutation,
-  withImmediateTransaction,
 } from "../live/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
@@ -277,7 +277,7 @@ export const prepareLiveTerminalNativeMutation = (
   database: DatabaseSync,
   input: LiveTerminalNativePreparation,
 ): PreparedNativeMutation =>
-  withImmediateTransaction(database, () =>
+  inImmediateTransaction(database, () =>
     prepareNativeMutationInTransaction(database, input),
   );
 

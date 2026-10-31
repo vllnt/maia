@@ -15,6 +15,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import type {
   RunLedgerCommandIdentity,
@@ -39,21 +40,6 @@ export type RunLedgerIdentifiers = {
 const decodeJson = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Unknown),
 );
-
-const inImmediateTransaction = <TValue>(
-  database: DatabaseSync,
-  body: () => TValue,
-): TValue => {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const value = body();
-    database.exec("COMMIT");
-    return value;
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
-};
 
 const resultFromCommand = (
   request: RunLedgerMutationRequest,

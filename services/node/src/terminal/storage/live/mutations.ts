@@ -4,6 +4,7 @@ import { MAX_TERMINAL_MUTATION_SEQUENCE } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
   nextLiveTerminalBoundedSequence,
@@ -112,21 +113,6 @@ export const readLiveTerminalMutation = (
   return decodeMutationRow(row);
 };
 
-const withImmediateTransaction = <TValue>(
-  database: DatabaseSync,
-  operation: () => TValue,
-): TValue => {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const value = operation();
-    database.exec("COMMIT");
-    return value;
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
-};
-
 export type LiveTerminalMutationIdentity = {
   readonly commandId: string;
   readonly effectPhase: LiveTerminalMutationRecord["effectPhase"];
@@ -193,7 +179,7 @@ const claimLiveTerminalMutationDispatchWithDatabaseAuthority = (
   revalidateDatabaseAuthority?: () => void,
 ): LiveTerminalMutationRecord => {
   validateLiveTerminalRecordedAt(input.recordedAt);
-  return withImmediateTransaction(database, () =>
+  return inImmediateTransaction(database, () =>
     claimMutationInTransaction(database, input, revalidateDatabaseAuthority),
   );
 };
@@ -213,7 +199,7 @@ export const markLiveTerminalMutationAttempted = (
   identity: LiveTerminalMutationIdentity & { readonly recordedAt: string },
 ): LiveTerminalMutationRecord => {
   const recordedAt = validateLiveTerminalRecordedAt(identity.recordedAt);
-  return withImmediateTransaction(database, () => {
+  return inImmediateTransaction(database, () => {
     const current = readLiveTerminalMutation(database, identity.commandId);
     requireMutationIdentity(current, identity);
     if (current.dispatchState !== "dispatching") {
@@ -417,7 +403,7 @@ export const prepareLiveTerminalRestart = (
   input: PrepareLiveTerminalRestartInput,
 ): LiveTerminalMutationRecord => {
   validateLiveTerminalRecordedAt(input.recordedAt);
-  return withImmediateTransaction(database, () =>
+  return inImmediateTransaction(database, () =>
     prepareRestartInTransaction(database, input),
   );
 };
@@ -511,7 +497,7 @@ export const recordLiveTerminalRestartSourceCleanup = (
   input: RecordLiveTerminalSourceCleanupInput,
 ): LiveTerminalMutationRecord => {
   validateLiveTerminalRecordedAt(input.recordedAt);
-  return withImmediateTransaction(database, () =>
+  return inImmediateTransaction(database, () =>
     recordSourceCleanupInTransaction(database, input),
   );
 };

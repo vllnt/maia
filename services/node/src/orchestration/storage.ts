@@ -68,6 +68,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 export const ORCHESTRATION_RUN_AGGREGATE_TYPE = "orchestration-run";
 export const ORCHESTRATION_MAILBOX_AGGREGATE_TYPE = "orchestration-mailbox";
@@ -1824,21 +1825,6 @@ const requireEncodedInboxBound = (
   }
 };
 
-const transactImmediate = <T>(
-  database: DatabaseSync,
-  operation: () => T,
-): T => {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const result = operation();
-    database.exec("COMMIT");
-    return result;
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
-};
-
 const readPendingDeliveryRows = (
   database: DatabaseSync,
   mailboxId: string,
@@ -1884,7 +1870,7 @@ export const checkOrchestrationInbox = (
   parameters: OrchestrationInboxCheckParameters,
   recordedAt: string,
 ): OrchestrationInboxCheckResult =>
-  transactImmediate(database, () =>
+  inImmediateTransaction(database, () =>
     checkOrchestrationInboxTransaction(database, parameters, recordedAt),
   );
 

@@ -10,7 +10,6 @@ export {
   makeReceipt,
   newId,
   updateAcknowledgedMutation,
-  withImmediateTransaction,
 } from "./command-shared.js";
 export {
   acquireLiveTerminalController,

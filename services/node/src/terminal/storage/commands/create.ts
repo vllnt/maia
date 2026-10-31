@@ -14,6 +14,7 @@ import {
   findPersistedCommand,
   type PersistedCommandResult,
 } from "../../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   commandForResult,
   lifecycleEvent,
@@ -23,7 +24,6 @@ import {
   newId,
   readLiveTerminalMutation,
   updateAcknowledgedMutation,
-  withImmediateTransaction,
 } from "../live/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
@@ -222,7 +222,7 @@ export const prepareLiveTerminalCreate = (
   database: DatabaseSync,
   input: PrepareCreateInput,
 ): PreparedLiveTerminalCreate =>
-  withImmediateTransaction(database, () =>
+  inImmediateTransaction(database, () =>
     prepareCreateInTransaction(database, input),
   );
 

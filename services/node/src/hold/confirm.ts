@@ -14,6 +14,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import {
   consumePreview,
@@ -21,7 +22,6 @@ import {
   hash,
   holdConflict,
   type HoldStoreContext,
-  inImmediateTransaction,
   placeBinding,
   type PlaceConfirmRequest,
   readPreview,

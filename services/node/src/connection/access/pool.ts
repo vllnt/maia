@@ -12,13 +12,13 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import type { ConnectionRequest, ConnectionStoreContext } from "../index.js";
 
 import {
   accessConflict,
   consumePreview,
   digestOf,
-  inImmediateTransaction,
   issued,
   readPreview,
   retainPreview,

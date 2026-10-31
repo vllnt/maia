@@ -426,7 +426,7 @@ Events that match terminal output wait for TM2b.
 
 ### Foundations — F0–F10
 
-**F0 done; F1–F2 Source candidate; F3–F10 Planned** ([D-189](./docs/decisions.md#d-189)).
+**F0 done; F1–F5 Source candidate; F6–F10 Planned** ([D-189](./docs/decisions.md#d-189)).
 Make the codebase easy for people and agents to extend, in small steps, with no
 big-bang rewrite: every PR keeps `main` green. The current and target
 architecture and the sequence are in
@@ -435,10 +435,10 @@ architecture and the sequence are in
 - **F0:** The architecture audit, the current and target architecture, D-189
 - **F1:** Dependency graph ratchet (cycle membership and edges by kind): `scripts/quality/dependency-graph.mjs`, [baseline](./docs/source-organization.md#dependency-graph-baseline)
 - **F2:** Package and adapter ownership checks: `scripts/quality/package-ownership.mjs`, [rules](./docs/source-organization.md#package-ownership)
-- **F3:** SDK `node-changes` cycle
-- **F4:** Node connection/harness cycle
-- **F5:** One unsafe SQL boundary (decode rows)
-- **F6:** Immediate-transaction consolidation
+- **F3:** SDK `node-changes` cycle: removed from the F1 baseline
+- **F4:** Node connection/harness cycle: removed from the F1 baseline
+- **F5:** One unsafe SQL boundary (decode rows): controller-policy decodes its rows; the `sql-row-assertion` rule and its [baseline](./docs/effect.md#sql-row-assertion) keep the rest from growing
+- **F6:** Immediate-transaction consolidation: `inImmediateTransaction` and the `immediate-transaction` rule ([rules](./docs/effect.md#immediate-transactions)); the helper copies moved first, the inline sites follow
 - **F7:** Unwired configuration cleanup
 - **F8:** Storage contract ownership
 - **F9:** Client cycles; CLI lazy dependencies separately

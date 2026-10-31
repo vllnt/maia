@@ -40,6 +40,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import { voicePiRelayBodyIntentDigest } from "./request-digest.js";
 
@@ -1038,21 +1039,6 @@ const requireDispatchCapacity = (database: DatabaseSync): void => {
     .get() as undefined | { readonly value?: bigint | number };
   if (row !== undefined && Number(row.value) < MAXIMUM_IN_FLIGHT_RELAYS) return;
   throw authorityConflict("The voice Pi relay dispatch capacity is exhausted.");
-};
-
-const inImmediateTransaction = <TValue>(
-  database: DatabaseSync,
-  operation: () => TValue,
-): TValue => {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const value = operation();
-    database.exec("COMMIT");
-    return value;
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
 };
 
 const requireMatchingPreview = (input: {

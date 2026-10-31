@@ -15,6 +15,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import type { RoutineRequest } from "./contract.js";
 import { requireRunnable } from "./fires.js";
@@ -23,7 +24,6 @@ import {
   createBinding,
   type CreateConfirmRequest,
   hash,
-  inImmediateTransaction,
   issuance,
   readPreview,
   requireFreshProof,

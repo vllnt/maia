@@ -3,13 +3,14 @@ import type { DatabaseSync } from "node:sqlite";
 import type { LiveTerminalSession } from "@maiaos/protocol";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
   LIVE_TERMINAL_EXECUTION_CAPABILITY,
   readLiveTerminalSession,
 } from "../record/index.js";
 
-import { lifecycleEvent, withImmediateTransaction } from "./command-shared.js";
+import { lifecycleEvent } from "./command-shared.js";
 import { transitionControllerLease } from "./lifecycle.js";
 
 type LiveTerminalObservedExit =
@@ -304,6 +305,6 @@ export const recordLiveTerminalProcessSettlement = (
   database: DatabaseSync,
   input: LiveTerminalProcessSettlement,
 ): LiveTerminalSession =>
-  withImmediateTransaction(database, () =>
+  inImmediateTransaction(database, () =>
     settleProcessInTransaction(database, input),
   );

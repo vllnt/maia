@@ -5,6 +5,7 @@ import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { readSessionLineage } from "../session-guard/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 /**
  * Sessions whose runtime may act with a credential. A Session that is idle,
@@ -39,18 +40,6 @@ const unavailable = () =>
     "authentication_failed",
     "The Session credential is invalid or unavailable.",
   );
-
-const transact = <TValue>(database: DatabaseSync, write: () => TValue) => {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const value = write();
-    database.exec("COMMIT");
-    return value;
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
-};
 
 const revokeSessionActive = (
   database: DatabaseSync,
@@ -102,7 +91,7 @@ export const issueSessionCredential = (
   issue: SessionCredentialIssue,
   recordedAt: string,
 ): SessionRole =>
-  transact(database, () => {
+  inImmediateTransaction(database, () => {
     requireLaunchableSession(database, issue.sessionId);
     revokeSessionActive(database, {
       reason: "replaced",

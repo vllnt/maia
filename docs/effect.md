@@ -24,6 +24,7 @@ orchestrate processes, by review). [Tests](./testing.md) have their own rules.
 | `module-state`          | top-level `let` and `var`                                                                               | a `Ref` owned by the service's `Layer`                                                                                    |
 | `error-classes`         | `class … extends Error` (and the other built-in errors)                                                 | `Data.TaggedError`, `Schema.TaggedError`                                                                                  |
 | `console-output`        | `console.*`, `node:console`                                                                             | `Effect.log*` with a `Logger` layer; the `Console` or output service                                                      |
+| `immediate-transaction` | a literal `BEGIN …` passed to `exec(…)`                                                                 | `inImmediateTransaction` from `storage/transaction`                                                                       |
 | `sql-row-assertion`     | `as T` on `.prepare(…).get/all/iterate(…)`                                                              | `Schema.decodeUnknownSync` at the row reader; a malformed row is `storage_corrupt`                                        |
 
 Floating promises are already an error in every package through the shared
@@ -109,6 +110,26 @@ row, a statement passed in as a parameter or held in a property, computed
 member access, and rows read through a helper; reviewers check those. Existing assertions sit in the
 [baseline](#baseline) and only shrink.
 
+## Immediate transactions
+
+A write transaction begins in one helper, `inImmediateTransaction` in
+`services/node/src/storage/transaction/transaction.ts`. It takes the write lock
+with `BEGIN IMMEDIATE`, runs the body, commits, and on a failure rolls back
+only while a transaction is still open, so the original error always reaches
+the caller. SQLite can end a transaction itself (a full disk, an I/O error),
+and a hand-written `ROLLBACK` after that fails and hides the real cause.
+If the rollback itself fails, the helper closes the connection, so SQLite
+rolls back and every later call fails instead of joining an abandoned
+transaction; the original error still propagates, with the rollback failure
+as its `cause`. Sample the clock inside the body, after the lock.
+
+The rule reads syntax. It reports a string or template literal that starts
+with `BEGIN` in the SQL argument of an `exec(…)` call, including one picked by a
+conditional. It misses SQL built from parts and text held in a variable.
+Existing hand-written transactions sit in the [baseline](#baseline) and only
+shrink. The journal's command writes stay there on purpose: one commits early
+when a receipt already exists, and one nests as a `SAVEPOINT`.
+
 ## Boundary adapters
 
 A thin adapter lifts a native, framework or vendor API into Effect. The
@@ -127,6 +148,8 @@ every other rule still applies to it.
   mix Pi calls with Maia-owned lifecycle and dispatch, so they are not listed.
 - **Tauri, DOM and React bridges:** Tauri `invoke`, `getUserMedia`,
   `React.lazy`, a document-scoped stylesheet and a focus change after render.
+- **SQLite transaction:** `inImmediateTransaction` wraps the synchronous
+  `BEGIN IMMEDIATE`, `COMMIT` and `ROLLBACK` of `node:sqlite` in one module.
 - **Secure filesystem:** `restricted-imports` counts each `node:fs` name
   apart. The primitives Effect's `FileSystem` lacks (a no-follow `open` and
   its raw descriptors, `lstat`, bigint descriptor identity through `fstat`,
