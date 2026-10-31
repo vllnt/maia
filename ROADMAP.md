@@ -196,6 +196,7 @@ One short serialized window fixes that:
 | Foundation                  | PD0, DX1–DX7, R0, SO, DEP, TQ, EF2, M0, R1, SDK1, TC1; qualifying S10, S11, S12d, S14, S18, S19, S22, S44, S45 and CLI1; R1b, R3                                                  | Every lane           |
 | Foundations track           | F0–F10                                                                                                                                                                            | Every lane           |
 | Agent integration           | AI0–AI3                                                                                                                                                                           | FV                   |
+| Routines and triggers       | RT0–RT3                                                                                                                                                                           | FV, then Cutover     |
 | Organization and enterprise | Bootstrap, S2, E1, E2a; ORG1, ORG3, E5's model; ORG2, ORG4–ORG7, E2–E4, E5's joins                                                                                                | Enterprise           |
 | Intelligence                | R10a; S8, R10b, S62; S68, R4, S67                                                                                                                                                 | Phase 3, 5           |
 | Clients                     | S46 and DP1 qualification, S12d's pushed terminals; DP2a; DP2b pages, DP2c, S52, S64, R7, R9, R9a, R1a                                                                            | Phase 5              |
@@ -465,6 +466,26 @@ module per primitive, files under about 400 lines).
 | AI1   | `maia agents detect --json`: installed harnesses, their versions and Skills folders at user and Project scope, locally or with `--node`                                                                                     | AI0       |
 | AI2   | `maia skills install`, `update`, `uninstall` and `status` through the pinned `skills` CLI: idempotent, never replacing an edited folder, offered by `maia setup` and updated on a Maia upgrade (details in D-190)           | AI1       |
 | AI3   | Install, update and uninstall tests per harness in temporary home folders; README section                                                                                                                                   | AI2       |
+
+### Routines and triggers — RT0–RT3
+
+**Planned (owner direction, 31 October 2026).** Maia replaces external session
+runners and multiplexers: recurring loops, watches and polling run as Maia
+Routines that start or steer Claude Code and Codex CLI Sessions. RT builds on
+the Routine operations S30 ships (source candidate, #57), the planned S50
+Routines and S51 event triggers, and the
+[routine model](./docs/maia-swarm/architecture.md#routine-model) in
+[agents, routines and triggers](#agents-routines-and-triggers); it adds no
+second runtime. RT0 feeds the first version; RT1–RT3 land before the cutover,
+except inbound events, which wait for S51 (after S50, after the cutover).
+Dates are targets: a slice starts the moment its dependencies hold.
+
+| Slice | Deliverable                                                                                                                                                                                                                                                                   | Target      | Waits for                  |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------- |
+| RT0   | Qualifies S30's scheduled Sessions (persisted cron schedules, no overlap, capacity admission, at most one catch-up after a restart) and adds a missed-run policy per Routine (skip or catch up once), concurrency limits and output that stays quiet unless something changed | 30 Nov 2026 | S30 (#57), EV0e            |
+| RT1   | Event triggers: a Routine fires on journal events (EV1's Session activity, EV2's feeds) and on Node CPU, memory and disk events (EV4); results can leave through outbound hooks (EV3); inbound webhooks arrive through S51's ingest operation                                 | 21 Dec 2026 | RT0, EV1–EV4; inbound: S51 |
+| RT2   | Watch and polling recipes (pull request and CI state, health, schedules) and a migration guide for moving existing external loops into Maia Routines                                                                                                                          | 18 Jan 2027 | RT0, RT1                   |
+| RT3   | Session-runner parity: Maia fully replaces an external session runner or multiplexer for these loops, ahead of v0.1.0                                                                                                                                                         | 31 Jan 2027 | RT2, MP5, TM0–TM11         |
 
 ### First version — FV1–FV11
 
