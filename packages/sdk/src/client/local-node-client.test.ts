@@ -913,3 +913,56 @@ void test("routes turn queue listing and cancel through the neutral client", asy
     ["turn.queue.list", "turn.cancel"],
   );
 });
+
+void test("session.wait sends its bounded parameters and decodes whether the state was reached", async () => {
+  const payloads: unknown[] = [];
+  const client = createLocalNodeClient({
+    request(envelope) {
+      payloads.push(envelope.payload);
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_session_wait",
+        payload: {
+          ok: true,
+          result: {
+            method: "session.wait",
+            satisfied: false,
+            session: {
+              createdAt: "2026-10-31T08:00:00.000Z",
+              id: "session_01",
+              projectId: "project_01",
+              revision: "1",
+              schemaVersion: 4,
+              state: "running",
+              updatedAt: "2026-10-31T08:00:00.000Z",
+              workspaceId: "workspace_01",
+              workspaceRevision: "1",
+            },
+          },
+        },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+  const parameters = {
+    sessionId: "session_01",
+    states: ["idle", "failed"],
+    waitMilliseconds: 1000,
+  } as const;
+
+  const result = await client.waitSession(parameters, {
+    messageId: "request_session_wait",
+  });
+
+  assert.equal(result.satisfied, false);
+  assert.equal(result.session.state, "running");
+  assert.deepEqual(payloads, [{ method: "session.wait", parameters }]);
+  await assert.rejects(
+    client.waitSession(
+      { ...parameters, waitMilliseconds: 4001 },
+      { messageId: "request_session_wait_long" },
+    ),
+  );
+  assert.equal(payloads.length, 1);
+});

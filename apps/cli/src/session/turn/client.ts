@@ -22,6 +22,7 @@ import {
   type CliNodeEffect,
   type CliNodeOperations,
   commandIdentifier,
+  repeatBoundedWait,
 } from "../../local-node/index.js";
 
 export type InterruptTurnInput = {
@@ -126,19 +127,16 @@ export const makeTurnClient = (node: CliNodeOperations) => {
 
   /** Repeats bounded Node waits until the turns settle or the budget ends. */
   const waitWithin = (input: WaitTurnsInput): CliNodeEffect<TurnWaitResult> =>
-    Effect.gen(function* () {
-      const waitMilliseconds = Math.min(
-        MAX_TURN_WAIT_MILLISECONDS,
-        input.timeoutMilliseconds,
-      );
-      const result = yield* waitTurnsOnce({
-        mode: input.mode,
-        turnIds: input.turnIds,
-        waitMilliseconds,
-      });
-      const remaining = input.timeoutMilliseconds - waitMilliseconds;
-      if (!result.ok || result.value.satisfied || remaining <= 0) return result;
-      return yield* waitWithin({ ...input, timeoutMilliseconds: remaining });
+    repeatBoundedWait({
+      maxRequestMilliseconds: MAX_TURN_WAIT_MILLISECONDS,
+      once: (waitMilliseconds) =>
+        waitTurnsOnce({
+          mode: input.mode,
+          turnIds: input.turnIds,
+          waitMilliseconds,
+        }),
+      satisfied: (value) => value.satisfied,
+      timeoutMilliseconds: input.timeoutMilliseconds,
     });
 
   return {

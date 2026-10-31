@@ -56,3 +56,13 @@ export const SESSION_EFFORT_LEVELS = {
   ["claude-code"]: ["low", "medium", "high", "xhigh", "max"],
   ["codex-cli"]: ["low", "medium", "high", "xhigh", "max", "ultra"],
 } as const;
+
+/**
+ * The longest one `session.wait` holds a request, the same bound as a turn
+ * wait: one call stays inside the SDK's 5-second request deadline. The caller
+ * repeats the wait to wait longer.
+ */
+export const MAX_SESSION_WAIT_MILLISECONDS = 4000;
+
+/** The most states one `session.wait` names: one per Session state. */
+export const MAX_SESSION_WAIT_STATES = 9;

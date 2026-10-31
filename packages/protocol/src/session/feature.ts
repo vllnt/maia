@@ -259,6 +259,29 @@ export const SESSION_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "listSessionEvents" },
   },
   {
+    method: "session.wait",
+    nodeHandler: "session",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "waitSession" },
+  },
+  {
     method: "turn.send",
     nodeHandler: "turn",
     policy: {

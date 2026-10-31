@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  localNodeRequestPayloadSchema,
+  localNodeSuccessResultSchema,
+} from "../local-node/index.js";
+
+import {
   sessionCreateParametersSchema,
   sessionDeliverySchema,
   sessionEventSchema,
@@ -13,8 +18,14 @@ import {
   sessionRenameResultSchema,
   sessionSchema,
   sessionStartParametersSchema,
+  sessionWaitParametersSchema,
+  sessionWaitResultSchema,
 } from "./contract.js";
-import { MAX_SESSION_TITLE_LENGTH, SESSION_EFFORT_LEVELS } from "./policy.js";
+import {
+  MAX_SESSION_TITLE_LENGTH,
+  MAX_SESSION_WAIT_MILLISECONDS,
+  SESSION_EFFORT_LEVELS,
+} from "./policy.js";
 
 const session = {
   createdAt: "2026-08-10T08:00:00.000Z",
@@ -739,5 +750,84 @@ describe("Session titles", () => {
         { ...renamed, session: session },
       ].map((value) => sessionRenameResultSchema.safeParse(value).success),
     ).toEqual([false, false, false]);
+  });
+});
+
+const waitParameters = {
+  sessionId: "session_01",
+  states: ["idle", "failed"],
+  waitMilliseconds: 1000,
+} as const;
+
+describe("session.wait contract", () => {
+  it("accepts a known state and a bounded wait", () => {
+    expect(
+      [0, MAX_SESSION_WAIT_MILLISECONDS].map(
+        (waitMilliseconds) =>
+          sessionWaitParametersSchema.safeParse({
+            ...waitParameters,
+            waitMilliseconds,
+          }).success,
+      ),
+    ).toEqual([true, true]);
+  });
+
+  it.each([
+    ["unknown state", { ...waitParameters, states: ["idle", "sleeping"] }],
+    ["no state", { ...waitParameters, states: [] }],
+    [
+      "too many states",
+      { ...waitParameters, states: Array.from({ length: 10 }, () => "idle") },
+    ],
+    [
+      "the old single state",
+      { sessionId: "session_01", state: "idle", waitMilliseconds: 1000 },
+    ],
+    ["missing state", { sessionId: "session_01", waitMilliseconds: 1000 }],
+    [
+      "wait over the bound",
+      {
+        ...waitParameters,
+        waitMilliseconds: MAX_SESSION_WAIT_MILLISECONDS + 1,
+      },
+    ],
+    ["negative wait", { ...waitParameters, waitMilliseconds: -1 }],
+    ["fractional wait", { ...waitParameters, waitMilliseconds: 1.5 }],
+    ["extra field", { ...waitParameters, all: true }],
+  ])("refuses %s", (_name, value) => {
+    expect(sessionWaitParametersSchema.safeParse(value).success).toBe(false);
+  });
+
+  it("carries the Session and whether it reached the state", () => {
+    expect(
+      [true, false].map(
+        (satisfied) =>
+          sessionWaitResultSchema.safeParse({
+            method: "session.wait",
+            satisfied,
+            session,
+          }).success,
+      ),
+    ).toEqual([true, true]);
+    expect(
+      sessionWaitResultSchema.safeParse({ method: "session.wait", session })
+        .success,
+    ).toBe(false);
+  });
+
+  it("is a local Node request and result", () => {
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "session.wait",
+        parameters: waitParameters,
+      }).success,
+    ).toBe(true);
+    expect(
+      localNodeSuccessResultSchema.safeParse({
+        method: "session.wait",
+        satisfied: true,
+        session,
+      }).success,
+    ).toBe(true);
   });
 });

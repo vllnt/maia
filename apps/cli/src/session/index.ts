@@ -28,5 +28,6 @@ export {
   runSessionShow,
   runSessionStart,
   runSessionStop,
+  runSessionWait,
 } from "./commands.js";
 export { runSessionRename } from "./rename.js";

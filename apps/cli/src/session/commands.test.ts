@@ -17,6 +17,7 @@ import {
 } from "../testing/scripted-node.js";
 
 import { observed } from "./testing/observation.js";
+import { reached, waiting } from "./testing/wait.js";
 
 const makeDependencies = (
   overrides: Partial<CliDependencies> = {},
@@ -1691,4 +1692,105 @@ void test("session start --wait reports the Session once it runs, stops or the d
     runStartWait("starting"),
   ]);
   assert.deepEqual([failed.code, starting.code], [70, 74]);
+});
+
+const runWaitCli = async (argv: readonly string[], value = reached) => {
+  const calls: unknown[] = [];
+  const output: string[] = [];
+  const dependencies = scriptedDependencies(absentNodeConnector, {
+    waitSession: (waitInput) =>
+      Effect.sync(() => {
+        calls.push(waitInput);
+        return { ok: true as const, value };
+      }),
+  });
+  const io: CliIo = {
+    stderr: (text) => output.push(text),
+    stdout: (text) => output.push(text),
+  };
+  const code = await makeTestCli(dependencies)(argv, "0.0.0", io);
+  return { calls, code, output: output.join("") };
+};
+
+void test("session wait maps flags, prints the Session and exits 74 when the timeout ends first", async () => {
+  const done = await runWaitCli([
+    "session",
+    "wait",
+    "session_a",
+    "--until",
+    "idle",
+  ]);
+  assert.equal(done.code, 0);
+  assert.deepEqual(done.calls, [
+    {
+      sessionId: "session_a",
+      states: ["idle"],
+      timeoutMilliseconds: 600_000,
+    },
+  ]);
+  assert.match(done.output, /state:\s+idle/u);
+  const timedOut = await runWaitCli(
+    ["session", "wait", "session_a", "--until", "idle", "--timeout", "30s"],
+    waiting,
+  );
+  assert.equal(timedOut.code, 74);
+  assert.deepEqual(timedOut.calls, [
+    {
+      sessionId: "session_a",
+      states: ["idle"],
+      timeoutMilliseconds: 30_000,
+    },
+  ]);
+  const json = await runWaitCli(
+    ["--json", "session", "wait", "session_a", "--until", "idle"],
+    waiting,
+  );
+  assert.equal(json.code, 74);
+  assert.deepEqual(JSON.parse(json.output), {
+    ok: true,
+    result: { command: "session.wait", result: waiting },
+  });
+});
+
+void test("session wait takes one or more states, repeated or comma-separated", async () => {
+  const repeated = await runWaitCli([
+    "session",
+    "wait",
+    "session_a",
+    "--until",
+    "idle",
+    "--until",
+    "failed",
+  ]);
+  const listed = await runWaitCli([
+    "session",
+    "wait",
+    "session_a",
+    "--until=idle,failed",
+  ]);
+  const expected = [
+    {
+      sessionId: "session_a",
+      states: ["idle", "failed"],
+      timeoutMilliseconds: 600_000,
+    },
+  ];
+  assert.deepEqual(repeated.calls, expected);
+  assert.deepEqual(listed.calls, expected);
+});
+
+void test("session wait rejects a missing state and a bad timeout before any request", async () => {
+  const noState = await runWaitCli(["session", "wait", "session_a"]);
+  const badTimeout = await runWaitCli([
+    "session",
+    "wait",
+    "session_a",
+    "--until",
+    "idle",
+    "--timeout",
+    "0",
+  ]);
+  assert.equal(noState.code, 64);
+  assert.equal(badTimeout.code, 64);
+  assert.deepEqual([...noState.calls, ...badTimeout.calls], []);
 });

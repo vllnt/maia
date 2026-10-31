@@ -27,11 +27,14 @@ import {
   type CommandEffect,
   type ParsedOptions,
   parseOptions,
+  parseOptionsWith,
   readCursor,
   readDuration,
   readExpectedRevision,
   readPageSize,
+  readWaitTimeoutSeconds,
   requirePositionals,
+  writeNodeResult,
 } from "../command-line/index.js";
 import { mergeLists, type NodeAnswer } from "../fleet/index.js";
 import type { CliNodeResult } from "../local-node/index.js";
@@ -46,7 +49,13 @@ import {
   type SessionTaskSource,
   type SessionTasksRequest,
 } from "./create-tasks.js";
-import { formatMergedSessions, writeSessionResult } from "./output/index.js";
+import {
+  formatMergedSessions,
+  formatSessionShow,
+  writeSessionResult,
+} from "./output/index.js";
+
+const EXIT_DEADLINE = 74;
 
 const SESSION_CREATE_OPTIONS = new Set([
   "--agent",
@@ -489,6 +498,49 @@ export const runSessionShow = (
       command: "session.show",
       result: value,
     }));
+  });
+
+const readWaitInput = (tokens: readonly string[]) => {
+  const parsed = parseOptionsWith(tokens, {
+    allowed: new Set(["--timeout", "--until"]),
+    allowedFlags: new Set(),
+    repeatable: new Set(["--until"]),
+  });
+  requirePositionals(parsed.positionals, 1);
+  const [sessionId] = parsed.positionals;
+  const states = parsed.options.get("--until")?.split(",");
+  if (sessionId === undefined || states === undefined)
+    throw new CliArgumentError(
+      "Name the Session and the state or states to wait for with '--until'.",
+    );
+  return {
+    sessionId,
+    states,
+    timeoutMilliseconds:
+      readWaitTimeoutSeconds(parsed.options.get("--timeout")) * 1000,
+  };
+};
+
+/**
+ * `maia session wait <session-id> --until <state>[,<state>...] [--timeout <duration>]`:
+ * blocks until the Session is in any named state (`--until` may repeat); exits
+ * 74 when the timeout ends first.
+ */
+export const runSessionWait = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = readWaitInput(tokens);
+    const { waitSession } = context.dependencies;
+    if (waitSession === undefined)
+      throw new CliArgumentError("Session wait is unavailable.");
+    const result = yield* waitSession(input);
+    const code = writeNodeResult(result, context, {
+      toResult: (value) => ({ command: "session.wait", result: value }),
+      toText: ({ result: waited }) => formatSessionShow(waited),
+    });
+    return result.ok && !result.value.satisfied ? EXIT_DEADLINE : code;
   });
 
 const readLifecycleInput = (parsed: ParsedOptions): StartSessionInput => {

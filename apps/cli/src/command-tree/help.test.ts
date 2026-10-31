@@ -21,9 +21,10 @@ const NODE_HELP_BUDGET_BYTES = 2560;
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
  * One address space (D-175) and node register (D-176) reach 69,687 bytes;
  * this review sets 69 KiB. The grant and pool nodes (S2, D-147) reach 71,362
- * bytes with a nightly version; this review sets 70 KiB.
+ * bytes with a nightly version; this review sets 70 KiB. `session wait` (MP1)
+ * reaches 71,711 bytes; this review sets 71 KiB.
  */
-const TREE_HELP_BUDGET_BYTES = 70 * 1024;
+const TREE_HELP_BUDGET_BYTES = 71 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

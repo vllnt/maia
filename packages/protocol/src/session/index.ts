@@ -73,6 +73,10 @@ export {
   sessionStartParametersSchema,
   type SessionStartResult,
   sessionStartResultSchema,
+  type SessionWaitParameters,
+  sessionWaitParametersSchema,
+  type SessionWaitResult,
+  sessionWaitResultSchema,
   type SessionWorktree,
   sessionWorktreeSchema,
 } from "./contract.js";
@@ -103,6 +107,7 @@ export {
   MAX_SESSION_OBSERVE_IDS,
   MAX_SESSION_STALL_AFTER_SECONDS,
   MAX_SESSION_TITLE_LENGTH,
+  MAX_SESSION_WAIT_MILLISECONDS,
   MIN_SESSION_STALL_AFTER_SECONDS,
   SESSION_ATTENTION_VALUES,
   SESSION_EFFORT_LEVELS,

@@ -152,17 +152,27 @@ type OptionParseState = {
   readonly options: Map<string, string>;
   pendingOption?: string;
   readonly positionals: string[];
+  /** Options that may repeat; their values join with a comma. */
+  readonly repeatable: ReadonlySet<string>;
+};
+
+const takeOptionValue = (state: OptionParseState, token: string): void => {
+  const { options, pendingOption } = state;
+  if (pendingOption === undefined) return;
+  if (token.startsWith("--")) {
+    throw new CliArgumentError(`Option '${pendingOption}' requires a value.`);
+  }
+  const earlier = options.get(pendingOption);
+  options.set(
+    pendingOption,
+    earlier === undefined ? token : `${earlier},${token}`,
+  );
+  delete state.pendingOption;
 };
 
 const parseOptionToken = (state: OptionParseState, token: string): void => {
   if (state.pendingOption !== undefined) {
-    if (token.startsWith("--")) {
-      throw new CliArgumentError(
-        `Option '${state.pendingOption}' requires a value.`,
-      );
-    }
-    state.options.set(state.pendingOption, token);
-    delete state.pendingOption;
+    takeOptionValue(state, token);
     return;
   }
   if (!token.startsWith("--")) {
@@ -179,7 +189,7 @@ const parseOptionToken = (state: OptionParseState, token: string): void => {
   if (!state.allowed.has(token)) {
     throw new CliArgumentError("The command contains an unknown option.");
   }
-  if (state.options.has(token)) {
+  if (state.options.has(token) && !state.repeatable.has(token)) {
     throw new CliArgumentError(`Option '${token}' may be used only once.`);
   }
   state.pendingOption = token;
@@ -196,20 +206,25 @@ const splitInlineValue = (
   return allowed.has(name) ? [name, token.slice(separator + 1)] : [token];
 };
 
-export const parseOptions = (
+/** The options a command accepts: value options, bare flags, repeatable ones. */
+export type OptionSpec = {
+  readonly allowed: ReadonlySet<string>;
+  readonly allowedFlags: ReadonlySet<string>;
+  readonly repeatable: ReadonlySet<string>;
+};
+
+export const parseOptionsWith = (
   tokens: readonly string[],
-  allowed: ReadonlySet<string>,
-  allowedFlags: ReadonlySet<string> = new Set(),
+  spec: OptionSpec,
 ): ParsedOptions => {
   const state: OptionParseState = {
-    allowed,
-    allowedFlags,
+    ...spec,
     flags: new Set(),
     options: new Map(),
     positionals: [],
   };
   tokens
-    .flatMap((token) => splitInlineValue(token, allowed))
+    .flatMap((token) => splitInlineValue(token, spec.allowed))
     .forEach((token) => {
       parseOptionToken(state, token);
     });
@@ -224,6 +239,13 @@ export const parseOptions = (
     positionals: state.positionals,
   };
 };
+
+export const parseOptions = (
+  tokens: readonly string[],
+  allowed: ReadonlySet<string>,
+  allowedFlags: ReadonlySet<string> = new Set(),
+): ParsedOptions =>
+  parseOptionsWith(tokens, { allowed, allowedFlags, repeatable: new Set() });
 
 /** The usage error a command reports for wrong positional arguments; the CLI adds the command's usage. */
 export const requirePositionals = (
@@ -328,6 +350,15 @@ export const readDuration = (
     );
   return seconds;
 };
+
+const DEFAULT_WAIT_SECONDS = 600;
+const MAX_WAIT_SECONDS = 86_400;
+
+/** `--timeout` of a wait: 10 minutes unless given, at most 24 hours. */
+export const readWaitTimeoutSeconds = (value: string | undefined): number =>
+  value === undefined
+    ? DEFAULT_WAIT_SECONDS
+    : readDuration(value, "--timeout", { max: MAX_WAIT_SECONDS, min: 1 });
 
 /**
  * One token's role in a leaf's arguments: a positional, a flag, or the value

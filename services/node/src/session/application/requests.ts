@@ -39,6 +39,7 @@ import {
 } from "./activation.js";
 import { archiveSession, codingSessionsUnavailable } from "./archive.js";
 import { listSessionsWithAttention, observeSessions } from "./observe.js";
+import { waitSession } from "./wait.js";
 
 type SessionRequest = Extract<
   LocalNodeRequestPayload,
@@ -55,7 +56,8 @@ type SessionRequest = Extract<
       | "session.show"
       | "session.spawn"
       | "session.start"
-      | "session.stop";
+      | "session.stop"
+      | "session.wait";
   }
 >;
 
@@ -746,6 +748,8 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
     services: SessionRequestServices,
     request: SessionRequest,
   ): Effect.fn.Return<SessionResult, NodeRuntimeError> {
+    if (request.method === "session.wait")
+      return yield* waitSession(services.database, request.parameters);
     if (isSessionReadRequest(request))
       return yield* executeSessionRead(services, request);
     switch (request.method) {

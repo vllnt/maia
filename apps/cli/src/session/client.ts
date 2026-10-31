@@ -17,8 +17,10 @@ import type {
   SessionSpawnResult,
   SessionStartResult,
   SessionStopResult,
+  SessionWaitResult,
 } from "@maiaos/sdk";
 import {
+  MAX_SESSION_WAIT_MILLISECONDS,
   sessionCreateParametersSchema,
   sessionEventsListParametersSchema,
   sessionInboxAckParametersSchema,
@@ -31,6 +33,7 @@ import {
   sessionSpawnParametersSchema,
   sessionStartParametersSchema,
   sessionStopParametersSchema,
+  sessionWaitParametersSchema,
 } from "@maiaos/sdk";
 import type * as NodeEffect from "@maiaos/sdk/node/effect";
 import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
@@ -42,11 +45,18 @@ import {
   type CliNodeEffect,
   type CliNodeOperations,
   commandIdentifier,
+  repeatBoundedWait,
 } from "../local-node/index.js";
 
 import { makeAgentPermissionCliClient } from "./agent-permission.js";
 import { makeAttachClient } from "./attach-client.js";
 import { makeCodingSessionClient } from "./coding-client.js";
+
+export type WaitSessionInput = {
+  readonly sessionId: string;
+  readonly states: readonly string[];
+  readonly timeoutMilliseconds: number;
+};
 
 export type CreateSessionInput = {
   /** An Agent definition: it fixes the harness, Connection, model, effort and instruction. */
@@ -145,6 +155,33 @@ export const makeSessionClient = (node: CliNodeOperations) => {
       (client, parameters, options) => client.showSession(parameters, options),
     );
   };
+
+  const waitSessionOnce = (
+    parameters: Pick<WaitSessionInput, "sessionId" | "states"> & {
+      readonly waitMilliseconds: number;
+    },
+  ): CliNodeEffect<SessionWaitResult> =>
+    node.runValidatedNodeOperation(
+      parameters,
+      sessionWaitParametersSchema,
+      (client, validated, options) => client.waitSession(validated, options),
+    );
+
+  /** Repeats bounded Node waits until the Session is in one of the states or the budget ends. */
+  const waitSession = (
+    input: WaitSessionInput,
+  ): CliNodeEffect<SessionWaitResult> =>
+    repeatBoundedWait({
+      maxRequestMilliseconds: MAX_SESSION_WAIT_MILLISECONDS,
+      once: (waitMilliseconds) =>
+        waitSessionOnce({
+          sessionId: input.sessionId,
+          states: input.states,
+          waitMilliseconds,
+        }),
+      satisfied: (value) => value.satisfied,
+      timeoutMilliseconds: input.timeoutMilliseconds,
+    });
 
   const observeSessions = (input: {
     readonly sessionIds?: readonly string[];
@@ -347,6 +384,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     spawnSession,
     startSession,
     stopSession,
+    waitSession,
     ...makeRelocateClient(node),
     ...makeAgentPermissionCliClient(node),
     ...makeCodingSessionClient(node),

@@ -7,6 +7,7 @@ export {
 export {
   type CliSessionResult,
   formatSessionResult,
+  formatSessionShow,
   writeSessionResult,
 } from "./human.js";
 export { formatSessionObservation } from "./observe.js";

@@ -51,6 +51,7 @@ import {
   sessionSpawnResultSchema,
   sessionStartResultSchema,
   sessionStopResultSchema,
+  sessionWaitResultSchema,
   terminalCreateResultSchema,
   terminalEventsListResultSchema,
   terminalListResultSchema,
@@ -739,6 +740,17 @@ const makeSessionQueryOperations = (
     ),
 });
 
+const makeSessionWaitOperation = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "waitSession"> => ({
+  waitSession: (parameters, options) =>
+    request(
+      { method: "session.wait", parameters },
+      sessionWaitResultSchema,
+      options,
+    ),
+});
+
 const makeTurnQueueOperations = (
   request: LocalNodeEffectRequester,
 ): Pick<LocalNodeEffectClient, "cancelTurn" | "listTurnQueue"> => ({
@@ -1034,6 +1046,7 @@ const makeSessionOperations = (request: LocalNodeEffectRequester) => ({
   ...makeSessionCommandOperations(request),
   ...makeSessionLifecycleOperations(request),
   ...makeSessionQueryOperations(request),
+  ...makeSessionWaitOperation(request),
   ...makeSessionMailboxOperations(request),
 });
 

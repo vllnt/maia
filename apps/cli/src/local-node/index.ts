@@ -20,3 +20,4 @@ export {
   retryBriefSaturation,
   runLazyNodeDependency,
 } from "./client.js";
+export { repeatBoundedWait } from "./wait.js";

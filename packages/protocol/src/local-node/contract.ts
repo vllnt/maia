@@ -312,6 +312,7 @@ import type {
   SessionSpawnParameters,
   SessionStartParameters,
   SessionStopParameters,
+  SessionWaitParameters,
 } from "../session/index.js";
 import type {
   ProjectGuardConfirmParameters,
@@ -744,6 +745,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.spawn", SessionSpawnParameters>
   | LocalNodeRequest<"session.start", SessionStartParameters>
   | LocalNodeRequest<"session.stop", SessionStopParameters>
+  | LocalNodeRequest<"session.wait", SessionWaitParameters>
   | LocalNodeRequest<
       "team-workspace.bootstrap.apply",
       TeamWorkspaceBootstrapApplyParameters

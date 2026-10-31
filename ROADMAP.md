@@ -413,7 +413,7 @@ with R1 or S1.
 | Slice | Deliverable                                                                                                                                  | Waits for |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
 | MP0   | Footprint benchmark against the reference multiplexer, per terminal and for the whole server; the whole-server figure is reported, not gated | TM0       |
-| MP1   | `session.wait`: `maia session wait --until <state> --timeout <d>`                                                                            | main      |
+| MP1   | Source candidate: `session.wait`: `maia session wait --until <state> --timeout <d>`                                                          | main      |
 | MP2   | Every Node-reaching command honors `--node` and `--json`, enforced by a parity test                                                          | TM11      |
 | MP3   | `--name` and `--cwd` on `session create`; named keys on terminal input write                                                                 | main      |
 | MP4   | The supervisor role answers questions (D-186)                                                                                                | main      |

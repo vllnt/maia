@@ -28,6 +28,8 @@ import {
   sessionSpawnResultEffectSchema,
   sessionStartParametersEffectSchema,
   sessionStartResultEffectSchema,
+  sessionWaitParametersEffectSchema,
+  sessionWaitResultEffectSchema,
 } from "./effect-schema.js";
 import type { SessionObserveResult } from "./observation-contract.js";
 import type {
@@ -111,6 +113,20 @@ export const sessionShowParametersSchema = makeEffectRuntimeSchema(
 );
 export type SessionShowParameters = InferRuntimeSchema<
   typeof sessionShowParametersSchema
+>;
+
+export const sessionWaitParametersSchema = makeEffectRuntimeSchema(
+  sessionWaitParametersEffectSchema,
+);
+export type SessionWaitParameters = InferRuntimeSchema<
+  typeof sessionWaitParametersSchema
+>;
+
+export const sessionWaitResultSchema = makeEffectRuntimeSchema(
+  sessionWaitResultEffectSchema,
+);
+export type SessionWaitResult = InferRuntimeSchema<
+  typeof sessionWaitResultSchema
 >;
 
 export const sessionSpawnParametersSchema = makeEffectRuntimeSchema(
@@ -212,7 +228,8 @@ export type SessionResult =
   | SessionShowResult
   | SessionSpawnResult
   | SessionStartResult
-  | SessionStopResult;
+  | SessionStopResult
+  | SessionWaitResult;
 
 export const sessionBaseRefSchema = makeEffectRuntimeSchema(
   sessionBaseRefEffectSchema,

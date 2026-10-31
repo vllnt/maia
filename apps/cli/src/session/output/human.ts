@@ -223,12 +223,10 @@ const formatAgentPermission = (
     ? `${result.result.sessionId}\t${result.result.expiresAt}\n`
     : `${result.result.receipt.receiptId}\t${result.result.delivery}\n`;
 
-const formatSessionShow = ({
+/** One Session's identity, state and failure; `session show` and `session wait` print it. */
+export const formatSessionShow = ({
   session,
-}: Extract<
-  CliSessionResult,
-  { readonly command: "session.show" }
->["result"]): string =>
+}: Pick<SessionShowResult, "session">): string =>
   `${fields([
     ["session", session.id],
     ["state", session.state],

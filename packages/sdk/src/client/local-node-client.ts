@@ -100,6 +100,8 @@ import type {
   SessionStartResult,
   SessionStopParameters,
   SessionStopResult,
+  SessionWaitParameters,
+  SessionWaitResult,
   TerminalCreateParameters,
   TerminalCreateResult,
   TerminalEventsListParameters,
@@ -509,6 +511,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: SessionStopParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<SessionStopResult>;
+    readonly waitSession: (
+      parameters: SessionWaitParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<SessionWaitResult>;
     readonly waitTurns: (
       parameters: TurnWaitParameters,
       options: LocalNodeRequestOptions,

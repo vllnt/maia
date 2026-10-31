@@ -14,7 +14,7 @@ import {
   type CliServices,
   type CommandContext,
   LOCAL_NODE,
-  parseOptions,
+  parseOptionsWith,
   reportError,
   tokenizeArguments,
 } from "../command-line/index.js";
@@ -104,6 +104,16 @@ const grammarOf = (arguments_: readonly TreeArgument[]): Grammar => ({
   ),
   positionals: arguments_.filter((argument) => argument.name.startsWith("<")),
 });
+
+/** Value options whose usage ends in `...` may repeat; their values join. */
+const repeatableOf = (arguments_: readonly TreeArgument[]): Set<string> =>
+  new Set(
+    arguments_.flatMap((argument) =>
+      argument.name.startsWith("--") && argument.value?.includes("...") === true
+        ? [argument.name]
+        : [],
+    ),
+  );
 
 /** The usage slot of the n-th positional; past the last slot, a repeated last slot. */
 const slotOf = (grammar: Grammar, position: number) => {
@@ -199,11 +209,11 @@ const locate = (
       const grammar = grammarOf(arguments_);
       const valueOptions = new Set(grammar.options.keys());
       const end = tokens.indexOf("--");
-      parseOptions(
-        end === -1 ? tokens : tokens.slice(0, end),
-        valueOptions,
-        flagsOf(arguments_),
-      );
+      parseOptionsWith(end === -1 ? tokens : tokens.slice(0, end), {
+        allowed: valueOptions,
+        allowedFlags: flagsOf(arguments_),
+        repeatable: repeatableOf(arguments_),
+      });
       const roles = tokenizeArguments(tokens, valueOptions);
       const placements = placementsOf(grammar, tokens, roles);
       return {

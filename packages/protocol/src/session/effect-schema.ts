@@ -22,6 +22,8 @@ import {
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
   MAX_SESSION_TITLE_LENGTH,
+  MAX_SESSION_WAIT_MILLISECONDS,
+  MAX_SESSION_WAIT_STATES,
   SESSION_ATTENTION_VALUES,
   SESSION_EFFORT_LEVELS,
 } from "./policy.js";
@@ -394,6 +396,19 @@ export const sessionShowParametersEffectSchema = Schema.Struct({
   sessionId: protocolIdentifierEffectSchema,
 });
 
+export const sessionWaitParametersEffectSchema = Schema.Struct({
+  sessionId: protocolIdentifierEffectSchema,
+  /** The wait ends when the Session is in any of these states. */
+  states: Schema.Array(sessionStateEffectSchema).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_SESSION_WAIT_STATES),
+  ),
+  waitMilliseconds: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(0),
+    Schema.isLessThanOrEqualTo(MAX_SESSION_WAIT_MILLISECONDS),
+  ),
+});
+
 export const sessionEventsListParametersEffectSchema = Schema.Struct({
   afterSessionCursor: revisionEffectSchema,
   limit: Schema.Int.check(
@@ -657,6 +672,13 @@ export const sessionShowResultEffectSchema = Schema.Struct({
   session: sessionEffectSchema,
 });
 
+/** `satisfied` is false when the bounded wait ended first; `session` is then its last read. */
+export const sessionWaitResultEffectSchema = Schema.Struct({
+  method: Schema.Literal("session.wait"),
+  satisfied: Schema.Boolean,
+  session: sessionEffectSchema,
+});
+
 export const sessionEventsListResultEffectSchema = Schema.Struct({
   headSessionCursor: revisionEffectSchema,
   items: Schema.Array(sessionEventEffectSchema).check(
@@ -746,6 +768,10 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionShowParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.wait"),
+    parameters: sessionWaitParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.spawn"),
     parameters: sessionSpawnParametersEffectSchema,
   }),
@@ -803,6 +829,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionMessageSendResultEffectSchema,
   sessionObserveResultEffectSchema,
   sessionShowResultEffectSchema,
+  sessionWaitResultEffectSchema,
   sessionSpawnResultEffectSchema,
   sessionEventsListResultEffectSchema,
   sessionStartResultEffectSchema,

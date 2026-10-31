@@ -668,6 +668,17 @@ feature (`packages/protocol/src/team-workspace`), specified in
   altered name or preview ID fails with `bootstrap_binding_mismatch`. The
   mapping from the profile bearer to the created owner is **Planned**.
 
+### Session wait operation
+
+**Source candidate.** `session.wait` is a read with no receipt. It takes
+`sessionId`, `states` (one to nine Session states; any other value fails
+validation) and `waitMilliseconds` (0 to 4000). Node rereads the Session every
+200 ms and answers once the Session is in any of `states` or the wait ends:
+`{ method, satisfied, session }`, where `satisfied: false` carries the current
+Session. A missing Session fails `resource_not_found`. One call stays inside the
+5-second request deadline; the caller repeats it to wait longer, as for
+`turn.wait`. Interrupting the call stops the rereads.
+
 ### Turn queue operations
 
 **Source candidate (S26).** `turn.send` keeps its operation ID and schema: it

@@ -203,6 +203,7 @@ const inventoryRows = [
   [1, "session.agent-permission.preview", "previewAgentPermission"],
   [1, "session.agent-permission.confirm", "confirmAgentPermission"],
   [1, "session.inbox.check", "checkSessionInbox"],
+  [1, "session.wait", "waitSession"],
   [0, "session.list", "listSessions"],
   [1, "session.message.send", "sendSessionMessage"],
   [0, "session.observe", "observeSessions"],

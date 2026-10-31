@@ -15,9 +15,9 @@ import {
   type CommandContext,
   type CommandEffect,
   parseOptions,
-  readDuration,
   readExpectedRevision,
   readRevisionOption,
+  readWaitTimeoutSeconds,
   requirePositionals,
   writeNodeResult,
 } from "../../command-line/index.js";
@@ -284,14 +284,6 @@ export const runTurnShow = (
       toText: formatTurnShow,
     });
   });
-
-const DEFAULT_TURN_WAIT_SECONDS = 600;
-const MAX_TURN_WAIT_SECONDS = 86_400;
-
-const readWaitTimeoutSeconds = (value: string | undefined): number =>
-  value === undefined
-    ? DEFAULT_TURN_WAIT_SECONDS
-    : readDuration(value, "--timeout", { max: MAX_TURN_WAIT_SECONDS, min: 1 });
 
 const parseTurnWaitArguments = (tokens: readonly string[]): WaitTurnsInput => {
   const parsed = parseOptions(

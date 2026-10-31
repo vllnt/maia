@@ -743,6 +743,7 @@ const makeDefaultCliDependencies = (
         "sendAttachedSessionMessage",
         "showExecutionRelocation",
         "showSession",
+        "waitSession",
         "startSession",
         "stopSession",
       ],

@@ -107,7 +107,12 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // ssh wording add 3,860 packed bytes over the 493,496 reference at fc55f350;
 // this review approves 3,900 more. Reviewed for S2 (D-147): the six grant and
 // pool operations take the release build to 503,126 packed bytes, 4,212 past
-// the approved total's trigger; this review approves 4,250.
+// the approved total's trigger; this review approves 4,250. Reviewed for
+// `session wait` (MP1): the command, its client and its output take the
+// release build to 504,534 packed bytes, 737 past the trigger with its
+// shared bounded wait and repeatable `--until`; this review approves 1,200.
+// Re-measured after merging main at eea7fdcd (F2): 504,662 packed bytes, 25
+// past the trigger; this review approves 100 more.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -136,7 +141,8 @@ const APPROVED_PACKED_BYTES =
   900 +
   2000 +
   3900 +
-  4250;
+  4250 +
+  1300;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -202,6 +208,8 @@ const ADDRESS_SPACE_ENTRY_DELTA = 4;
 // D-175 (TM11b B+C): the fleet scope (fleet and its index) and the MCP route
 // table (mcp/routing), each a module and its declaration.
 const FLEET_ENTRY_DELTA = 6;
+// MP1: the shared bounded wait (local-node/wait), a module and its declaration.
+const WAIT_ENTRY_DELTA = 2;
 // Re-measured for the Linux install slice (D-183), as D-154 and D-181 ask of
 // the next slice: merged with main at 07d65713, the package packs to 491,811
 // bytes and unpacks to 1,546,309 (495 entries). Re-measured for the Session
@@ -226,8 +234,10 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // measures 372,888 bytes, 1,488 over main's 371,400 at 511e38b0, and the
 // ceiling rises by 2 KiB from 372,736 (364 KiB) to 374,784 (366 KiB). D-147:
 // S2 (grants and pools) measures 376,576 bytes after merging main, and the
-// ceiling rises by 2 KiB from 374,784 (366 KiB) to 376,832 (368 KiB).
-const STANDALONE_CEILING_BYTES = 368 * 1024;
+// ceiling rises by 2 KiB from 374,784 (366 KiB) to 376,832 (368 KiB). MP1
+// (`session wait`) measures 377,324 bytes, and the ceiling rises by 1 KiB to
+// 377,856 (369 KiB).
+const STANDALONE_CEILING_BYTES = 369 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -460,7 +470,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       EXIT_ENTRY_DELTA +
       DASHBOARD_ENTRY_DELTA +
       ADDRESS_SPACE_ENTRY_DELTA +
-      FLEET_ENTRY_DELTA -
+      FLEET_ENTRY_DELTA +
+      WAIT_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });

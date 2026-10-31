@@ -142,7 +142,7 @@ set`) and, for a remote Node, `--remote-profile` (`node install`, `node register
       `terminal controller request create|show`;
     - a Routine ID: `routine show|pause|resume|disable|run` (`--confirm-stdin`
       by the piped preview's `routineId`);
-    - a Session ID: `session show|rename|start|stop|resume|archive|diff|attach`,
+    - a Session ID: `session show|wait|rename|start|stop|resume|archive|diff|attach`,
       `session history read` (a `claude:` or `codex:` ID reads this
       machine), `session turn queue`, and `--session` on
       `session turn send`, `session events list` and
@@ -315,20 +315,21 @@ Node (no protocol operation returns them):
 | `node_unavailable` |   69 | No Node answered: the local Node is not running, a remote Node is not `ready` or its bridge failed, or a Node that could hold an exact ID did not answer |
 | `node_ambiguous`   |   64 | Two Nodes hold an exact ID; `--node <name>` chooses one                                                                                                  |
 
-| Exit | Meaning                                                                |
-| ---: | ---------------------------------------------------------------------- |
-|    0 | success                                                                |
-|   64 | usage error: invalid argument, unknown command or an ID on two Nodes   |
-|   66 | resource not found                                                     |
-|   69 | Maia Node unavailable, an unsupported Node.js runtime, or no terminal  |
-|   70 | other failure, a waited turn that failed, or a failed `doctor` check   |
-|   74 | deadline exceeded, or `session turn wait` ended before turns settled   |
-|   75 | temporary: saturated, held, a full guard or retryable; try again later |
-|   76 | outcome unknown: reconcile by command ID                               |
-|   77 | authentication failed, forbidden context override or `role_denied`     |
-|  130 | interrupted by a signal; nothing more is printed                       |
+| Exit | Meaning                                                                 |
+| ---: | ----------------------------------------------------------------------- |
+|    0 | success                                                                 |
+|   64 | usage error: invalid argument, unknown command or an ID on two Nodes    |
+|   66 | resource not found                                                      |
+|   69 | Maia Node unavailable, an unsupported Node.js runtime, or no terminal   |
+|   70 | other failure, a waited turn that failed, or a failed `doctor` check    |
+|   74 | deadline exceeded, or a `session wait` or `session turn wait` timed out |
+|   75 | temporary: saturated, held, a full guard or retryable; try again later  |
+|   76 | outcome unknown: reconcile by command ID                                |
+|   77 | authentication failed, forbidden context override or `role_denied`      |
+|  130 | interrupted by a signal; nothing more is printed                        |
 
-`session turn wait` exits 70 when a turn it waited for failed, 74 at the
+`session wait` exits 74 when its timeout ends before the Session reaches
+the state. `session turn wait` exits 70 when a turn it waited for failed, 74 at the
 deadline and 76 when a turn's outcome is unknown. `maia doctor` exits 70 when
 a check fails and names the next command beside each failure.
 
@@ -834,6 +835,7 @@ live item stream (S12b).
 … session start <session-id> --expected-revision <revision> [--command-id <id>] [--wait [--timeout <duration>]]
 … session stop <session-id> --expected-revision <revision> [--command-id <id>]
 … session resume <session-id> --expected-revision <revision> [--command-id <id>]
+… session wait <session-id> --until <state>[,<state>...] [--timeout <duration>]
 … session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--command-id <id>]
 … session turn show <turn-id> [--include-content]
 … session turn wait <turn-id>... [--any] [--timeout <duration>]
@@ -876,6 +878,15 @@ interrupt` included (as `--expected-session-revision`): `session show`
   the turns settled, 70 when a waited turn failed, 74 when the turns have not
   settled and 76 when a turn's outcome is unknown, and never returns turn text
   (`session turn show --include-content` does).
+  `session wait` blocks until the Session is in the `--until` state. Name
+  several states with a comma list or by repeating `--until`, and it returns
+  when the Session is in any of them, so an agent writes `session wait
+<id> --until idle --until failed` and reads the state reached in the output.
+  Waiting on one state keeps waiting if the Session ends in another. It exits
+  0 when a state is reached, 74 when `--timeout` (default 10m, 1s to 24h)
+  ends first, with the current Session printed either way; an unknown state
+  exits 64 and an unknown Session 66. It repeats bounded Node waits inside one
+  deadline, so it needs no polling and its total stays within the timeout.
   `session show`, `session turn show` and `session turn wait` add a `failed:
 <code>: <message>` line for a failure with a reason, and `session events
 list` appends the reason and detail to `session.runtime.failed` and
