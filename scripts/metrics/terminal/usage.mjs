@@ -40,17 +40,23 @@ export const statNanoseconds = (text) => {
   return (Number(fields[11]) + Number(fields[12])) * tickNanoseconds;
 };
 
-/** Every thread's run time from schedstat, or stat's 10 ms steps without it. @param {string} directory */
+/**
+ * The larger of the live threads' run time (schedstat, exact) and the
+ * process total (stat, 10 ms steps), which keeps the time of threads that
+ * exited: a process's time never drops by more than one tick.
+ * @param {string} directory
+ */
 const cpuNanoseconds = (directory) => {
   const tasks = optional(() => readdirSync(`${directory}/task`)) ?? [];
   const runtimes = tasks.flatMap((task) => {
     const text = readText(`${directory}/task/${task}/schedstat`);
     return text === undefined ? [] : [Number(text.split(" ")[0])];
   });
-  if (runtimes.length > 0)
-    return runtimes.reduce((total, value) => total + value, 0);
   const stat = readText(`${directory}/stat`);
-  return stat === undefined ? undefined : statNanoseconds(stat);
+  const total = stat === undefined ? undefined : statNanoseconds(stat);
+  if (runtimes.length === 0) return total;
+  const live = runtimes.reduce((sum, value) => sum + value, 0);
+  return Math.max(live, total ?? 0);
 };
 
 /**
@@ -133,8 +139,10 @@ export const usageMeter = (selection, root = "/proc") => {
       const delta = (/** @type {(usage: ProcessUsage) => number} */ read) =>
         [...end].reduce((total, [pid, usage]) => {
           const before = start.get(pid);
+          // A process's counters grow, so a smaller read is noise.
           return (
-            total + read(usage) - (before === undefined ? 0 : read(before))
+            total +
+            Math.max(0, read(usage) - (before === undefined ? 0 : read(before)))
           );
         }, 0);
       return {

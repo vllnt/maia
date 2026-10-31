@@ -27,6 +27,7 @@ import { parseArgs } from "node:util";
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 
 import { startClient } from "./client.mjs";
+import { footprintLines } from "./footprint.mjs";
 import {
   conditions,
   drawnAfter,
@@ -434,6 +435,7 @@ const runSuite = async (plan, run) => {
     const samples = await inOrder(scenarios, (scenario) =>
       runScenario({ plan, runId: run.runId, scenario, tool }),
     );
+    footprintLines(tool.name, samples.flat()).forEach(progress);
     emit(tool, samples.flat(), { directory, plan });
   });
   const base = "terminal.node.base.bytes";

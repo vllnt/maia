@@ -24,11 +24,11 @@ import {
  * A fake /proc entry: an executable link, an environment, run times per
  * thread, PSS and bytes written.
  * @param {string} root
- * @param {Readonly<{ environ: ReadonlyArray<string>; exe: string; pid: number; pssKib: number; runtimes: ReadonlyArray<number>; writeBytes: number }>} process
+ * @param {Readonly<{ environ: ReadonlyArray<string>; exe: string; pid: number; pssKib: number; runtimes: ReadonlyArray<number>; ticks?: number; writeBytes: number }>} process
  */
 const writeProcess = (
   root,
-  { environ, exe, pid, pssKib, runtimes, writeBytes },
+  { environ, exe, pid, pssKib, runtimes, ticks = 0, writeBytes },
 ) => {
   const directory = join(root, String(pid));
   mkdirSync(directory, { recursive: true });
@@ -44,7 +44,7 @@ const writeProcess = (
   );
   writeFileSync(
     join(directory, "stat"),
-    `${String(pid)} (a b) S ${"0 ".repeat(10)}3 4 0\n`,
+    `${String(pid)} (a b) S ${"0 ".repeat(10)}${String(ticks)} 0 0 0\n`,
   );
   runtimes.forEach((runtime, index) => {
     const task = join(directory, "task", String(pid + index));
@@ -139,5 +139,33 @@ void test("measures a window: CPU and writes as deltas, memory as the peak", () 
     });
     rmSync(join(root, "30"), { recursive: true });
     assert.throws(() => meter.finish(), /No process of the tool/u);
+  });
+});
+
+void test("a thread that exits between two reads does not lower the CPU delta", () => {
+  withProc((root) => {
+    const thread = 30_000_000;
+    const tool = {
+      environ: [marker],
+      exe: "/bin/tool",
+      pid: 40,
+      pssKib: 4,
+      runtimes: [thread, thread],
+      ticks: 6,
+      writeBytes: 0,
+    };
+    writeProcess(root, tool);
+    const meter = usageMeter(
+      { executables: ["/bin/tool"], marker: "run1-a" },
+      root,
+    );
+    // The second thread exits: schedstat loses its 30 ms, stat keeps them.
+    rmSync(join(root, "40", "task", "41"), { recursive: true });
+    assert.equal(meter.finish()["terminal.cpu.ms"], 0);
+    writeFileSync(
+      join(root, "40", "stat"),
+      `40 (a b) S ${"0 ".repeat(10)}8 0 0 0\n`,
+    );
+    assert.equal(meter.finish()["terminal.cpu.ms"], 20);
   });
 });

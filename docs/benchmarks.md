@@ -306,6 +306,12 @@ The comparison rules:
 - **A pane's cost:** that cost divided by the scenario's panes, the
   `terminal.pane.*` rows. They count every pane the scenario opens:
   `print-hidden` counts its visible pane too.
+- **The whole server (MP0):** after each tool's scenarios the runner prints,
+  to stderr, one line per scenario with the tool's total across every
+  process, servers and clients, and its cost per pane. Idle-N scenarios show
+  what N panes cost at rest; the others show a loaded tool. It works the same
+  for a tool loaded from outside the repository, adds no snapshot row and
+  fails nothing.
 - **Against othertool1:** both costs must be below othertool1's in the same run, and othertool1
   counts all its processes. The check comes with Maia's rows (TM2b), and so
   does the rule that a run fails, whatever its numbers, if any terminal
@@ -348,13 +354,14 @@ How it runs:
   then drops, its output for markers the workloads print.
 - **Processes:** a tool's processes run its executable and carry the
   scenario's `MAIA_TERMINAL_BENCH` marker: servers and clients, never the
-  shells and workloads in its panes or the PTY harness. CPU comes from each
-  thread's `schedstat`, memory is the peak of the summed PSS
-  (`smaps_rollup`, sampled every 250 ms) and disk is `write_bytes` (`io`).
-  A process that exits inside a window leaves its usage out, and so does a
-  thread: CPU sums the run time of the threads alive at each read, so a tool
-  whose threads come and go inside a window reads low, which TM2b's Rust rows
-  must account for.
+  shells and workloads in its panes or the PTY harness. CPU is, per process,
+  the larger of the live threads' `schedstat` sum (exact) and the process
+  total in `stat` (10 ms steps), which keeps the time of threads that
+  exited; a process's delta never goes below zero. Memory is the peak of the
+  summed PSS (`smaps_rollup`, sampled every 250 ms) and disk is `write_bytes`
+  (`io`). A process that exits inside a window leaves its usage out. A
+  thread that exits inside a window can still read up to one tick low
+  (10 ms), which TM2b's Rust rows must account for.
 - **Workloads:** `scripts/metrics/terminal/workload.mjs` writes the same
   bytes for every tool and needs no network. Each waits on a FIFO, so the
   window starts when the runner opens it, not when a slower tool gets to it.
