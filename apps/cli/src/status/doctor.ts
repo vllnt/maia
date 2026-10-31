@@ -10,6 +10,7 @@ import {
   type CliServices,
   type CommandContext,
   type CommandEffect,
+  LOCAL_NODE,
   requireNoArguments,
   writeSuccess,
 } from "../command-line/index.js";
@@ -23,9 +24,14 @@ export type DoctorCheck = {
   readonly ok: boolean;
 };
 
+/** Where a check ran: this machine, or the Node `--node` names (the local Node by default). */
+export type DoctorScope = "machine" | "node";
+
 export type CliDoctorResult = {
-  readonly checks: readonly DoctorCheck[];
+  readonly checks: readonly (DoctorCheck & { readonly scope: DoctorScope })[];
   readonly command: "doctor";
+  /** The remote Node the `node` checks reached; absent for this machine's Node. */
+  readonly node?: string;
   readonly ok: boolean;
   readonly version: string;
 };
@@ -144,10 +150,10 @@ const nodeChecks = (
 };
 
 const formatDoctor = (result: CliDoctorResult): string =>
-  `Maia doctor ${result.ok ? "ok" : "failed"}\n${result.checks
+  `Maia doctor ${result.ok ? "ok" : "failed"}${result.node === undefined ? "" : ` (Node ${result.node})`}\n${result.checks
     .map(
       (check) =>
-        `  ${check.code}: ${check.ok ? "ok" : "failed"}${check.detail === undefined ? "" : ` (${check.detail})`}${check.ok || check.next === undefined ? "" : `; next: ${check.next}`}\n`,
+        `  ${check.code}${check.scope === "machine" ? " (this machine)" : ""}: ${check.ok ? "ok" : "failed"}${check.detail === undefined ? "" : ` (${check.detail})`}${check.ok || check.next === undefined ? "" : `; next: ${check.next}`}\n`,
     )
     .join("")}`;
 
@@ -206,8 +212,14 @@ export const runDoctor = (
     const checks = yield* readChecks(context);
     const ok = checks.every((check) => check.ok);
     const result: CliDoctorResult = {
-      checks,
+      checks: checks.map((check) => ({
+        ...check,
+        scope: check.code === "cli" ? "machine" : "node",
+      })),
       command: "doctor",
+      ...(context.node === undefined || context.node === LOCAL_NODE
+        ? {}
+        : { node: context.node }),
       ok,
       version: context.version,
     };

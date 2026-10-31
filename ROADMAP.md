@@ -414,7 +414,7 @@ with R1 or S1.
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
 | MP0   | Footprint benchmark against the reference multiplexer, per terminal and for the whole server; the whole-server figure is reported, not gated | TM0       |
 | MP1   | Source candidate: `session.wait`: `maia session wait --until <state> --timeout <d>`                                                          | main      |
-| MP2   | Every Node-reaching command honors `--node` and `--json`, enforced by a parity test                                                          | TM11      |
+| MP2   | Source candidate: every Node-reaching command honors `--node` and `--json`, enforced by a parity test (success results: later unit)          | TM11      |
 | MP3   | `--name` and `--cwd` on `session create`; named keys on terminal input write                                                                 | main      |
 | MP4   | An orchestrator Session answers its children's questions (D-186)                                                                             | main      |
 | MP5   | An open "Node base footprint" item, and a follow-up unit that cuts the Node's idle base                                                      | MP0       |

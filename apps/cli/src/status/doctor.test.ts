@@ -5,7 +5,11 @@ import type { ConnectionDetectResult, ConnectionListResult } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import { constVoid } from "effect/Function";
 
-import type { CliDependencies, CliIo } from "../index.js";
+import type {
+  CliDependencies,
+  CliDependencyResolver,
+  CliIo,
+} from "../index.js";
 import { makeTestCli } from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 
@@ -194,4 +198,55 @@ void test("doctor shows the Node's Codex worker prompt check and fails when the 
 
   const older = await withPrompt();
   assert.doesNotMatch(older.stdout, /worker-prompt/u);
+});
+
+void test("doctor --node checks that Node and labels the checks of this machine", async () => {
+  const bound: (string | undefined)[] = [];
+  const dependencies: CliDependencyResolver = (_profile, remote) => {
+    bound.push(remote?.name);
+    const members: Partial<CliDependencies> = {
+      detectConnections: () =>
+        Effect.succeed({ ok: true, value: detected(codex({})) }),
+      listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+      readStatus: () => Effect.succeed(NODE_STATUS),
+    };
+    return members as CliDependencies;
+  };
+  const output = async (argv: readonly string[]) => {
+    const stdout: string[] = [];
+    await makeTestCli(dependencies)(argv, "1.0.0", {
+      stderr: constVoid,
+      stdout: (text) => stdout.push(text),
+    });
+    return stdout.join("");
+  };
+  const json = JSON.parse(
+    await output(["--node", "edge", "--json", "doctor"]),
+  ) as {
+    readonly result: {
+      readonly checks: readonly {
+        readonly code: string;
+        readonly scope: string;
+      }[];
+      readonly node: string;
+    };
+  };
+  assert.deepEqual(bound, ["edge"]);
+  assert.equal(json.result.node, "edge");
+  assert.deepEqual(
+    json.result.checks.map((check) => [check.code, check.scope]),
+    [
+      ["cli", "machine"],
+      ["node", "node"],
+      ["claude-code", "node"],
+      ["codex-cli.account", "node"],
+      ["codex-cli.executable", "node"],
+      ["worker", "node"],
+    ],
+  );
+  const text = await output(["--node", "edge", "doctor"]);
+  assert.match(
+    text,
+    /^Maia doctor failed \(Node edge\)\n {2}cli \(this machine\): ok \(1\.0\.0\)\n/u,
+  );
 });

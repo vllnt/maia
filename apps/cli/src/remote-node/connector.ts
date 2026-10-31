@@ -60,6 +60,16 @@ const unreachable = (name: string, reason: string) =>
     },
   });
 
+/** A name no registered Node has is a usage error, not an outage: retrying cannot help. */
+const unknownNode = (name: string) =>
+  new MaiaClientError("transport_failure", "no Node has this name", {
+    remoteError: {
+      code: "invalid_argument",
+      message: `No Node is named '${name}'; see maia node list.`,
+      retryable: false,
+    },
+  });
+
 /** The registry's record of `name`, from the local Node. */
 export const readRemoteNode = (
   connector: CliNodeConnector,
@@ -71,10 +81,7 @@ export const readRemoteNode = (
     const messageId = yield* newCliIdentifier("request");
     const listed = yield* local.client.listRemoteNodes({}, { messageId });
     const node = listed.nodes.find((candidate) => candidate.name === name);
-    if (node === undefined)
-      return yield* Effect.fail(
-        unreachable(name, "no Node has this name; see maia node list."),
-      );
+    if (node === undefined) return yield* Effect.fail(unknownNode(name));
     return node;
   });
 

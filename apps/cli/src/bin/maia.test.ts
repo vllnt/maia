@@ -115,7 +115,11 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // past the trigger; this review approves 100 more. Reviewed for MP4 (D-186):
 // the Session credential's answer rule and the orchestrator's
 // `approval_respond` call take the merged build to 505,015 packed bytes; this
-// review approves 500 more.
+// review approves 500 more. Reviewed for MP2: the build at a74eebf0 with
+// doctor's scope labels and the unknown-Node usage error measures 505,419
+// packed bytes against the approved 481,207, 24,212 over and 152 past the
+// 24,060 trigger; this review approves 500 more (standalone 377,784 bytes,
+// under the 377,856 ceiling, which stays).
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -146,6 +150,7 @@ const APPROVED_PACKED_BYTES =
   3900 +
   4250 +
   1300 +
+  500 +
   500;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20

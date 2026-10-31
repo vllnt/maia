@@ -116,7 +116,12 @@ set`) and, for a remote Node, `--remote-profile` (`node install`, `node register
   `maia --node <name> login codex|claude` runs the pinned vendor sign-in on
   that host over `ssh -t`; a registered Node has none pinned, so it refuses.
   `--node local` names this machine's Node, so no remote Node takes the name
-  `local`.
+  `local`. A name no registered Node has is a usage error (`invalid_argument`,
+  exit 64) that names it. An attached command (`--attached`: `session inbox
+check`, `session inbox ack`, `session message send`) speaks for its
+  Session on this machine's channel and refuses `--node` the same way
+  (exit 64). `context show --attached` reads the attached Session's own
+  context, so `--node` names no other Node for it. A parity test holds every other Node-backed command to it.
 - Without `--node`, the commands below address every Node (D-175): this
   machine's and each registered remote Node, four at a time and 12 s each,
   as `maia node list` asks them. Every other command acts on this machine's
@@ -473,7 +478,10 @@ namespaces` (`allowed`, `no_nesting` or `restricted`); `--json` carries
 - `doctor` is a read-only check of this installation, the Node and the worker
   accounts. Before the product CLI loads it checks the bootstrap, the exact
   Node.js runtime, the CLI payload and the Agent payload; a failed one reports
-  `next: reinstall Maia`. A sound installation then checks the CLI, the Node,
+  `next: reinstall Maia`. Each check carries a `scope`: `machine` (the
+  bootstrap, runtime, payload and CLI checks, labeled "(this machine)" in text)
+  or `node`. `doctor --node <name>` runs the `node` checks on that Node and adds
+  `node` to the result. A sound installation then checks the CLI, the Node,
   and for each installed vendor CLI its account and approved executable, for
   Codex the Node's worker prompt check (`codex-cli.worker-prompt` from
   `connection detect`: a failure reads

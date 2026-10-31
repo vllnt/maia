@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 
+import { makeCliDependencies } from "../cli/index.js";
 import {
   parseArguments,
   readDuration,
@@ -25,7 +26,10 @@ import { CLI_NODE_OPERATION_INVENTORY } from "../testing/node-operation-registry
 import {
   absentNodeConnector,
   NO_REMOTE_NODES,
+  scriptedConnection,
+  scriptedConnector,
   scriptedDependencies,
+  scriptedTransport,
 } from "../testing/scripted-node.js";
 
 const CLI_BIN_PATH = fileURLToPath(
@@ -798,4 +802,31 @@ void test("reads durations as 30s, 10m or 1h within a range", () => {
       /Option '--timeout' must be a duration from 1s to 1h, such as 30s, 10m or 1h\./u,
     );
   });
+});
+
+void test("--node with a name no registered Node has is a usage error that names the Node", async () => {
+  const connector = scriptedConnector(
+    scriptedConnection(
+      scriptedTransport(() => ({
+        ok: true,
+        result: { method: "node.remote.list", nodes: [] },
+      })),
+    ),
+  );
+  await Promise.all(
+    [["session", "list"], ["status"], ["node", "status"]].map(
+      async (command) => {
+        const capture = createIo();
+        const code = await makeTestCli(makeCliDependencies(connector))(
+          [...command, "--node", "ghost", "--json"],
+          "0.0.0",
+          capture.io,
+        );
+        assert.equal(code, 64, command.join(" "));
+        assert.equal(capture.stdout.join(""), "");
+        assert.match(capture.stderr.join(""), /No Node is named 'ghost'/u);
+        assert.match(capture.stderr.join(""), /"retryable":false/u);
+      },
+    ),
+  );
 });

@@ -88,7 +88,7 @@ const formatInstallation = (
   `Maia doctor failed\n${checks
     .map(
       (check) =>
-        `  ${check.code}: ${check.ok ? "ok" : "failed; next: reinstall Maia"}`,
+        `  ${check.code} (this machine): ${check.ok ? "ok" : "failed; next: reinstall Maia"}`,
     )
     .join("\n")}\n`;
 
@@ -102,9 +102,10 @@ type RecoveryOutput = {
 const writeInstallationFailure = (output: RecoveryOutput): number => {
   const { arguments_, checks, input } = output;
   const result = {
-    checks: checks.map((check) =>
-      check.ok ? check : { ...check, next: "reinstall Maia" },
-    ),
+    checks: checks.map((check) => ({
+      ...(check.ok ? check : { ...check, next: "reinstall Maia" }),
+      scope: "machine",
+    })),
     command: "doctor",
     ok: false,
     version: input.version,

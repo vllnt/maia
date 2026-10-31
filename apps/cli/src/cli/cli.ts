@@ -36,6 +36,7 @@ import type {
   CliNodeConnector,
   CliNodeOperations,
 } from "../local-node/index.js";
+import type { SshLayer } from "../remote-node/index.js";
 
 import type { EnvironmentOptions } from "./environment.js";
 
@@ -898,6 +899,7 @@ const makeDefaultCliDependencies = (
 const remoteConnector = (
   remote: CliRemoteNode,
   local: CliNodeConnector | undefined,
+  ssh: SshLayer | undefined,
 ): CliNodeConnector => {
   const cache: { connector?: CliNodeConnector } = {};
   return (options) =>
@@ -907,6 +909,7 @@ const remoteConnector = (
           ...(local === undefined ? {} : { local }),
           name: remote.name,
           scope: remote.scope,
+          ...(ssh === undefined ? {} : { ssh }),
         });
         return cache.connector(options);
       }),
@@ -926,8 +929,9 @@ const remoteSignIn =
       ),
     );
 
+/** `ssh` replaces the process spawner that reaches a remote Node; tests pass a fake. */
 export const makeCliDependencies =
-  (connector?: CliNodeConnector): CliDependencyResolver =>
+  (connector?: CliNodeConnector, ssh?: SshLayer): CliDependencyResolver =>
   (profile, remote) => {
     const binding = {
       ...(connector === undefined ? {} : { connector }),
@@ -938,7 +942,7 @@ export const makeCliDependencies =
       : {
           ...makeDefaultCliDependencies({
             ...binding,
-            connector: remoteConnector(remote, connector),
+            connector: remoteConnector(remote, connector, ssh),
             remote: true,
           }),
           runVendorLogin: remoteSignIn(remote, binding),

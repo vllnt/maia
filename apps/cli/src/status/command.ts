@@ -21,13 +21,15 @@ const createUnavailableError = (): ProtocolError => ({
   retryable: true,
 });
 
-/** A remote Node that `--node` names reports why nothing answered. */
+/** A remote Node that `--node` names reports why nothing answered, or that no Node has that name. */
 const unavailableError = (cause: Cause.Cause<unknown>): ProtocolError => {
   const error = Cause.squash(cause);
   const remote = Predicate.hasProperty(error, "remoteError")
     ? protocolErrorSchema.safeParse(error.remoteError)
     : undefined;
-  return remote?.success === true && remote.data.code === "node_unavailable"
+  return remote?.success === true &&
+    (remote.data.code === "node_unavailable" ||
+      remote.data.code === "invalid_argument")
     ? remote.data
     : createUnavailableError();
 };
