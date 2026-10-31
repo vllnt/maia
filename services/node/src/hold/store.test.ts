@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { HoldTarget } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { listObservationRecords } from "../events/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   claimQueuedSessionActivation,
@@ -30,7 +31,6 @@ import {
   showTurn,
   turnSendRequestDigest,
 } from "../session/turn/storage/index.js";
-import { listEvents } from "../storage/journal/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
@@ -280,7 +280,10 @@ describe("emergency hold store", () => {
     expect(spawn(database, sessionId, "command_spawn_released").delivery).toBe(
       "new",
     );
-    const events = listEvents(database, { afterCursor: "0", limit: 100 })
+    const events = listObservationRecords(database, {
+      afterCursor: "0",
+      limit: 64,
+    })
       .filter((event) => event.aggregateType === "hold")
       .map((event) => [event.eventType, event.recordedAt.length > 0]);
     expect(events).toEqual([

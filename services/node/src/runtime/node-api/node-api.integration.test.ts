@@ -16,12 +16,14 @@ import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import {
+  listObservationRecords,
+  readEventJournalSnapshot,
+} from "../../events/index.js";
+import {
   commitCommand,
   getAggregateRevision,
-  listObservationRecords,
   makeObservationCommitSignal,
   MAX_SIGNED_SQLITE_INTEGER,
-  readEventJournalSnapshot,
   wrapStoreRead,
 } from "../../storage/journal/index.js";
 import {

@@ -9,7 +9,12 @@ import {
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { appendEvent } from "../../events/index.js";
+import {
+  appendEvent,
+  listAggregateEvents,
+  listObservationRecords,
+  readEventJournalSnapshot,
+} from "../../events/index.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -20,9 +25,6 @@ import {
   appendFollowUpEventWithMutation,
   commitCommandWithMutation,
   commitCommandWithReceiptMutation,
-  listEvents,
-  listObservationRecords,
-  readEventJournalSnapshot,
 } from "./journal.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "./sqlite-integer.js";
 
@@ -480,7 +482,12 @@ describe("observation journal metadata pages", () => {
         yield* denyPrivateReads(database);
         yield* Effect.sync(() => {
           expect(() =>
-            listEvents(database, { afterCursor: "0", limit: 1 }),
+            listAggregateEvents(database, {
+              afterAggregateSequence: "0",
+              aggregateId: "session_one",
+              aggregateType: "session",
+              limit: 1,
+            }),
           ).toThrow(/prohibited/u);
           const records = listObservationRecords(database, {
             afterCursor: "0",
@@ -528,7 +535,12 @@ describe("observation journal metadata pages", () => {
           expect(
             listObservationRecords(database, { afterCursor: "3", limit: 1 }),
           ).toEqual([]);
-          const full = listEvents(database, { afterCursor: "1", limit: 1 });
+          const full = listAggregateEvents(database, {
+            afterAggregateSequence: "1",
+            aggregateId: "session_one",
+            aggregateType: "session",
+            limit: 1,
+          });
           expect(full[0]?.commandId).toBe("command_seed");
           expect(full[0]?.payloadJson).toContain("private");
         });
@@ -550,7 +562,12 @@ describe("observation journal metadata pages", () => {
             recordedAt,
             version: 1,
           });
-          const page = listEvents(database, { afterCursor: "0", limit: 10 });
+          const page = listAggregateEvents(database, {
+            afterAggregateSequence: "0",
+            aggregateId: "session_one",
+            aggregateType: "session",
+            limit: 10,
+          });
           expect(page.map((event) => event.commandId)).toEqual([
             "command_seed",
             undefined,

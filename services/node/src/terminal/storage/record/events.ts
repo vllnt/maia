@@ -13,14 +13,14 @@ import {
 } from "@maiaos/protocol";
 
 import {
+  listAggregateEvents,
+  type PersistedEvent,
+} from "../../../events/index.js";
+import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
-import {
-  getAggregateRevision,
-  listAggregateEvents,
-  type PersistedEvent,
-} from "../../../storage/journal/index.js";
+import { getAggregateRevision } from "../../../storage/journal/index.js";
 
 import {
   readTerminal,

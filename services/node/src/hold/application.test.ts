@@ -1,6 +1,10 @@
 import { performance } from "node:perf_hooks";
 
-import type { HoldPlacePreviewResult, HoldTarget } from "@maiaos/protocol";
+import type {
+  HoldPlacePreviewResult,
+  HoldTarget,
+  NodeApiObservationRecord,
+} from "@maiaos/protocol";
 import { Effect, Fiber, type Scope } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,10 +27,7 @@ import {
   scheduleNewSessionActivation,
 } from "../session/application/index.js";
 import { executeTurnRequest } from "../session/turn/application/index.js";
-import type {
-  NodeDatabaseResource,
-  PersistedEvent,
-} from "../storage/database/index.js";
+import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import { executeHoldRequest, type HoldRequestServices } from "./application.js";
 import {
@@ -117,13 +118,13 @@ const pollUntil = <TValue>(
 const allEvents = (
   database: NodeDatabaseResource,
   afterCursor = "0",
-): Effect.Effect<readonly PersistedEvent[], NodeRuntimeError> =>
-  database.listEvents({ afterCursor, limit: 100 }).pipe(
+): Effect.Effect<readonly NodeApiObservationRecord[], NodeRuntimeError> =>
+  database.listObservationRecords({ afterCursor, limit: 64 }).pipe(
     Effect.flatMap((page) => {
       const last = page.at(-1);
       return last === undefined
         ? Effect.succeed(page)
-        : allEvents(database, last.cursor).pipe(
+        : allEvents(database, last.eventCursor).pipe(
             Effect.map((rest) => [...page, ...rest]),
           );
     }),
@@ -362,7 +363,7 @@ describe("emergency hold acceptance", () => {
           admitted: raced.admitted,
           created: creates.length,
           lateCreates: creates.filter(
-            (event) => BigInt(event.cursor) > placedCursor,
+            (event) => BigInt(event.eventCursor) > placedCursor,
           ).length,
         };
       }),

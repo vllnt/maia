@@ -5,5 +5,14 @@ export {
   guardJournal,
 } from "./append.js";
 export { loadCursorKey, makeCursorKeyLoader } from "./cursor-key.js";
+export {
+  decodeAggregateIdentity,
+  type EventJournalSnapshot,
+  identifierSchema,
+  listAggregateEvents,
+  listObservationRecords,
+  type PersistedEvent,
+  readEventJournalSnapshot,
+} from "./list.js";
 export { type EventsPage, type EventsReadContext, readEvents } from "./read.js";
 export { type JournalReader, makeJournalReader } from "./reader.js";

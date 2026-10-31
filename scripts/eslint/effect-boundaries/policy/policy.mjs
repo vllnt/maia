@@ -29,6 +29,18 @@ const asyncAwait = Object.freeze([
  */
 const boundaryAdapters = [
   {
+    adapter: "Event journal",
+    allows: ["event-journal-reads/eventJournalTable"],
+    files: [
+      "services/node/src/events/append.ts",
+      "services/node/src/events/list.ts",
+      "services/node/src/events/read.ts",
+      "services/node/src/storage/journal/observation-commits.ts",
+    ],
+    reason:
+      "The events module owns every read and write of the journal tables; the observation-commit trigger watches the same table for appends.",
+  },
+  {
     adapter: "SQLite transaction",
     allows: ["immediate-transaction/immediateTransaction"],
     files: ["services/node/src/storage/transaction/transaction.ts"],
@@ -199,6 +211,7 @@ export const effectBoundariesPolicy = Object.freeze({
     errors: "typed-errors",
     globals: "timers-and-fetch",
     imports: "restricted-imports",
+    journal: "event-journal",
     moduleState: "module-state",
     promises: "promise-orchestration",
     sqlRows: "sql-row-assertion",
@@ -210,7 +223,7 @@ export const effectBoundariesPolicy = Object.freeze({
 
 /**
  * @typedef {"adapters" | "ambientReads" | "baseline" | "console" | "errors"
- *   | "globals" | "imports" | "moduleState" | "promises" | "sqlRows" | "transactions"} EffectAnchor
+ *   | "globals" | "imports" | "journal" | "moduleState" | "promises" | "sqlRows" | "transactions"} EffectAnchor
  */
 
 /** @param {EffectAnchor} anchor */

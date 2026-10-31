@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
@@ -7,9 +8,9 @@ import { Effect, Exit, FileSystem, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, vi } from "vitest";
 
+import { listAggregateEvents } from "../events/index.js";
 import {
   NodeDatabase,
-  type NodeDatabaseResource,
   type PersistedCommand,
 } from "../storage/database/index.js";
 
@@ -107,18 +108,31 @@ const expectReleased = (profile: Profile) =>
     expect(yield* filesystem.exists(profile.paths.databasePath)).toBe(true);
   });
 
-const expectJournal = (
-  database: NodeDatabaseResource,
-  profile: string,
-  count: number,
-) =>
+const expectJournal = (profile: Profile, name: string, count: number) =>
   Effect.gen(function* () {
-    const events = yield* database.listEvents({ afterCursor: "0", limit: 4 });
+    const reader = new DatabaseSync(profile.paths.databasePath, {
+      readOnly: true,
+    });
+    const events = yield* Effect.sync(() =>
+      listAggregateEvents(reader, {
+        afterAggregateSequence: "0",
+        ...aggregate,
+        limit: 4,
+      }),
+    ).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          reader.close();
+        }),
+      ),
+    );
     expect(events).toHaveLength(count);
     expect(
       events.map(({ payloadJson }) => JSON.parse(payloadJson) as unknown),
-    ).toEqual(Array.from({ length: count }, () => ({ profile })));
-    expect(yield* database.readEventJournalSnapshot([aggregate])).toEqual({
+    ).toEqual(Array.from({ length: count }, () => ({ profile: name })));
+    expect(
+      yield* profile.database.readEventJournalSnapshot([aggregate]),
+    ).toEqual({
       aggregates: [{ ...aggregate, revision: String(count) }],
       eventCursor: String(count),
       oldestAvailableEventCursor: "1",
@@ -182,8 +196,8 @@ describe("same-root profile resource isolation", () => {
               eventCursor: "1",
             });
           });
-          yield* expectJournal(alpha.database, "alpha", 1);
-          yield* expectJournal(beta.database, "beta", 1);
+          yield* expectJournal(alpha, "alpha", 1);
+          yield* expectJournal(beta, "beta", 1);
           yield* expectContenderRejected(root, "alpha");
           yield* expectContenderRejected(root, "beta");
           const stopped = stoppedName === "alpha" ? alpha : beta;
@@ -201,7 +215,7 @@ describe("same-root profile resource isolation", () => {
           yield* survivor.database.commit(
             markerCommand(survivor.paths.profile, 1n),
           );
-          yield* expectJournal(survivor.database, survivor.paths.profile, 2);
+          yield* expectJournal(survivor, survivor.paths.profile, 2);
 
           const reopened = yield* startProfile(
             root,
@@ -213,7 +227,7 @@ describe("same-root profile resource isolation", () => {
             false,
           );
           yield* expectCredentialOwned(reopened);
-          yield* expectJournal(reopened.database, stoppedName, 1);
+          yield* expectJournal(reopened, stoppedName, 1);
           const duplicate = yield* reopened.database.commit(
             markerCommand(stoppedName),
           );
@@ -222,8 +236,8 @@ describe("same-root profile resource isolation", () => {
             duplicate: true,
           });
           yield* reopened.database.commit(markerCommand(stoppedName, 1n));
-          yield* expectJournal(reopened.database, stoppedName, 2);
-          yield* expectJournal(survivor.database, survivor.paths.profile, 2);
+          yield* expectJournal(reopened, stoppedName, 2);
+          yield* expectJournal(survivor, survivor.paths.profile, 2);
           yield* expectCredentialOwned(survivor);
           yield* Scope.close(reopened.scope, Exit.void);
           yield* Scope.close(survivor.scope, Exit.void);

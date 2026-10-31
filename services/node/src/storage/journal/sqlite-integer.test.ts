@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { listObservationRecords } from "../../events/index.js";
 import { applyMigrations, LATEST_SCHEMA_VERSION } from "../schema/index.js";
 
 import {
@@ -10,7 +11,6 @@ import {
   commitCommand,
   commitCommandWithReceiptMutation,
   getPersistedCommand,
-  listObservationRecords,
 } from "./journal.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "./sqlite-integer.js";
 

@@ -8,6 +8,7 @@ import {
 import { ambientReads } from "../ambient-reads/index.mjs";
 import { consoleOutput } from "../console-output/index.mjs";
 import { errorClasses } from "../error-classes/index.mjs";
+import { eventJournalReads } from "../event-journal-reads/index.mjs";
 import { immediateTransaction } from "../immediate-transaction/index.mjs";
 import { moduleState } from "../module-state/index.mjs";
 import { effectLink } from "../policy/index.mjs";
@@ -34,6 +35,7 @@ export const effectRules = Object.freeze([
   consoleOutput,
   sqlRowAssertion,
   immediateTransaction,
+  eventJournalReads,
 ]);
 
 /** @type {Ruleset} */

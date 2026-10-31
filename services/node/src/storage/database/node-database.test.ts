@@ -1364,10 +1364,10 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     expect(duplicate.receiptId).toBe(first.receiptId);
     expect(duplicate.eventCursor).toBe(first.eventCursor);
     const events = await Effect.runPromise(
-      resource.listEvents({ afterCursor: "0", limit: 1 }),
+      resource.listObservationRecords({ afterCursor: "0", limit: 1 }),
     );
     expect(events).toMatchObject([
-      { aggregateSequence: "1", commandId: command.commandId, cursor: "1" },
+      { aggregateRevision: "1", eventCursor: "1" },
     ]);
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -1824,7 +1824,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     ).rejects.toMatchObject({ code: "storage_conflict", retryable: true });
     expect(
       await Effect.runPromise(
-        resource.listEvents({ afterCursor: "0", limit: 100 }),
+        resource.listObservationRecords({ afterCursor: "0", limit: 64 }),
       ),
     ).toHaveLength(1);
     await release(resource);

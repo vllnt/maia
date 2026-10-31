@@ -95,6 +95,14 @@ describe("migration 73, state that read event rows", () => {
     interrupt("c_done", 1n, "prepared");
     interrupt("c_done", 2n, "dispatching");
     interrupt("c_done", 3n, "settled");
+    interrupt("c_dispatching", 1n, "prepared");
+    interrupt("c_dispatching", 2n, "dispatching");
+    interrupt("c_acknowledged", 1n, "prepared");
+    interrupt("c_acknowledged", 2n, "dispatching");
+    interrupt("c_acknowledged", 3n, "acknowledged");
+    interrupt("c_unknown", 1n, "prepared");
+    interrupt("c_unknown", 2n, "dispatching");
+    interrupt("c_unknown", 3n, "outcome-unknown");
     applyMigrations(database, 73, now);
     expect(
       column(
@@ -102,12 +110,37 @@ describe("migration 73, state that read event rows", () => {
         "SELECT command_id, phase, revision FROM turn_interrupts ORDER BY command_id",
       ),
     ).toEqual([
+      ["c_acknowledged", "acknowledged", 3],
+      ["c_dispatching", "dispatching", 2],
       ["c_done", "settled", 3],
       ["c_open", "prepared", 1],
+      ["c_unknown", "outcome-unknown", 3],
     ]);
     applyMigrations(database, 73, now);
     expect(column(database, "SELECT count(*) FROM turn_interrupts")).toEqual([
-      [2],
+      [5],
+    ]);
+  });
+
+  it("leaves no row for an interrupt event of an unknown type", () => {
+    const database = openAt(72);
+    database
+      .prepare(
+        `INSERT INTO domain_events(event_id, source, ts_ms, aggregate_type,
+           aggregate_id, aggregate_sequence, event_type, payload_json, recorded_at)
+         VALUES ('event_' || hex(zeroblob(13)), 'node', 0, 'turn-interrupt',
+           'c_odd', 1, 'turn.interrupt.unheard-of', '{}', ?)`,
+      )
+      .run(now);
+    database
+      .prepare(
+        `INSERT INTO aggregate_revisions(aggregate_type, aggregate_id, revision)
+         VALUES ('turn-interrupt', 'c_odd', 1)`,
+      )
+      .run();
+    applyMigrations(database, 73, now);
+    expect(column(database, "SELECT count(*) FROM turn_interrupts")).toEqual([
+      [0],
     ]);
   });
 

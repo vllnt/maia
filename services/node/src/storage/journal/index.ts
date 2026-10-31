@@ -5,18 +5,12 @@ export {
   commitCommandWithMutation,
   commitCommandWithReceiptMutation,
   commitIdempotentCommandReceipt,
-  type EventJournalSnapshot,
   findPersistedCommand,
   getAggregateRevision,
   getPersistedCommand,
-  listAggregateEvents,
-  listEvents,
-  listObservationRecords,
   type PersistedCommand,
   type PersistedCommandResult,
   persistedCommandSchema,
-  type PersistedEvent,
-  readEventJournalSnapshot,
 } from "./journal.js";
 export {
   acquireObservationCommits,

@@ -281,8 +281,10 @@ rows as authoritative state today:
 | Session attention (`attention-sql.ts`)                             | a `session.stopped` event after the turn      | the Session row's `stop_revision` (done, EV0d-2, migration 73)                    |
 | Session activity (EV1)                                             | last `session.activity.changed` event         | the Session row                                                                   |
 
-After EV0d only the events module reads the journal, and a source-organization
-rule enforces it. A receipt's `event_cursor` may then point at a pruned row;
+After EV0d only the events module reads the journal, and the
+`maia-effect/event-journal-reads` rule enforces it (done, EV0d-3; empty
+baseline, and an allow-list of the events module's files and the
+observation-commit trigger, see [Effect](../effect.md#event-journal)). A receipt's `event_cursor` may then point at a pruned row;
 `receipt show` reports it as pruned, never as missing.
 
 **Pruner.** An Effect-scheduled fiber in the Node (no new process): a run

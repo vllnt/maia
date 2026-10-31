@@ -97,10 +97,13 @@ import {
   makeDiscoveryDatabaseOperations,
 } from "../../discovery/index.js";
 import {
+  type EventJournalSnapshot,
   guardJournal,
   type JournalReader,
+  listObservationRecords,
   makeCursorKeyLoader,
   makeJournalReader,
+  readEventJournalSnapshot,
 } from "../../events/index.js";
 import {
   type ExecutionDatabaseOperations,
@@ -300,17 +303,12 @@ import {
 import {
   acquireObservationCommits,
   commitCommand,
-  type EventJournalSnapshot,
   findPersistedCommand,
   getPersistedCommand,
-  listEvents,
-  listObservationRecords,
   type ObservationCommitResource,
   type ObservationCommitSignal,
   type PersistedCommand,
   type PersistedCommandResult,
-  type PersistedEvent,
-  readEventJournalSnapshot,
 } from "../journal/index.js";
 import {
   applyMigrations,
@@ -349,7 +347,6 @@ export {
   type PersistedCommand,
   type PersistedCommandResult,
   persistedCommandSchema,
-  type PersistedEvent,
 } from "../journal/index.js";
 
 export type DatabaseHealth = {
@@ -544,10 +541,6 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     ) => Effect.Effect<Turn, NodeRuntimeError>;
     /** The event journal, read by cursor. */
     readonly journalReader: JournalReader;
-    readonly listEvents: (input: {
-      readonly afterCursor: string;
-      readonly limit: number;
-    }) => Effect.Effect<readonly PersistedEvent[], NodeRuntimeError>;
     readonly listManagedPiHistory: (
       sessionId: string,
     ) => Effect.Effect<readonly ManagedPiHistoryTurn[], NodeRuntimeError>;
@@ -948,20 +941,6 @@ const makeCommit = (database: DatabaseSync, semaphore: Semaphore.Semaphore) =>
       }),
     );
   });
-
-const makeEventReader = (database: DatabaseSync) =>
-  Effect.fn("NodeDatabase.listEvents")(
-    (input: { readonly afterCursor: string; readonly limit: number }) =>
-      Effect.try({
-        catch: (error) =>
-          asNodeRuntimeError(
-            error,
-            "storage_failed",
-            "The Maia event page could not be read.",
-          ),
-        try: () => listEvents(database, input),
-      }),
-  );
 
 const makeObservationRecordReader = (database: DatabaseSync) =>
   Effect.fn("NodeDatabase.listObservationRecords")(
@@ -2087,7 +2066,6 @@ const resourceCore = (
   findCommand: makeCommandReader(input.database),
   getReceipt: makeReceiptReader(input.database),
   health: () => databaseHealth(input.database, input.schemaVersion),
-  listEvents: makeEventReader(input.database),
   listObservationRecords: makeObservationRecordReader(input.database),
   listReceipts: makeReceiptLister(input.database),
   observationCommits: observation.signal,

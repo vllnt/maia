@@ -293,6 +293,26 @@ describe("durable turn interrupt commands", () => {
     ).toEqual({ value: 1 });
   });
 
+  it("reports storage_corrupt when an interrupt command lost its phase row", () => {
+    const turn = startRunningTurn(
+      database,
+      sessionId,
+      "command_turn_send_missing_phase",
+    );
+    const created = interrupt(database, {
+      commandId: "command_turn_interrupt_missing_phase",
+      expectedRevision: "6",
+      turnId: turn.id,
+    });
+    database
+      .prepare("DELETE FROM turn_interrupts WHERE command_id = ?")
+      .run(created.receipt.commandId);
+
+    expect(() =>
+      readTurnInterrupt(database, created.receipt.commandId),
+    ).toThrow(expect.objectContaining({ code: "storage_corrupt" }));
+  });
+
   it("replays the original interrupt receipt after later phase changes", () => {
     const turn = startRunningTurn(
       database,

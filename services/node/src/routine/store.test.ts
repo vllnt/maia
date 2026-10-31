@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { MAX_LIVE_ROUTINES_PER_PROJECT, type Routine } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { listEvents } from "../storage/journal/index.js";
+import { listObservationRecords } from "../events/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestProject,
@@ -258,7 +258,7 @@ describe("routine store", () => {
     expect(created.routine.nextFireAt).toBeDefined();
     expect(created.receipt.commandId).toBe("command_routine_create_2");
     expect(
-      listEvents(database, { afterCursor: "0", limit: 100 }).map(
+      listObservationRecords(database, { afterCursor: "0", limit: 64 }).map(
         (event) => event.eventType,
       ),
     ).toContain("routine.created");

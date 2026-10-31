@@ -25,6 +25,7 @@ orchestrate processes, by review). [Tests](./testing.md) have their own rules.
 | `error-classes`         | `class … extends Error` (and the other built-in errors)                                                 | `Data.TaggedError`, `Schema.TaggedError`                                                                                  |
 | `console-output`        | `console.*`, `node:console`                                                                             | `Effect.log*` with a `Logger` layer; the `Console` or output service                                                      |
 | `immediate-transaction` | a literal `BEGIN …` passed to `exec(…)`                                                                 | `inImmediateTransaction` from `storage/transaction`                                                                       |
+| `event-journal-reads`   | a string or template literal naming `domain_events` or `event_journal_meta`                             | the events module: `listAggregateEvents`, `listObservationRecords`, `readEventJournalSnapshot`, the journal reader        |
 | `sql-row-assertion`     | `as T` on `.prepare(…).get/all/iterate(…)`                                                              | `Schema.decodeUnknownSync` at the row reader; a malformed row is `storage_corrupt`                                        |
 
 Floating promises are already an error in every package through the shared
@@ -129,6 +130,18 @@ conditional. It misses SQL built from parts and text held in a variable.
 Existing hand-written transactions sit in the [baseline](#baseline) and only
 shrink. The journal's command writes stay there on purpose: one commits early
 when a receipt already exists, and one nests as a `SAVEPOINT`.
+
+## Event journal
+
+Only the events module (`services/node/src/events`) reads or writes the
+journal tables `domain_events` and `event_journal_meta`. Every other module
+gets what it needs through that module's functions (D-188, EV0d). The rule
+reads syntax: it reports a string or template literal that names either table.
+It misses a name built from parts or held in a variable. Migrations (schema
+history), tests and test support are out of scope. The baseline for this rule
+is empty; the allow-list in [boundary adapters](#boundary-adapters) names the
+files that may name the tables: the events module's append, list and read
+files, and the observation-commit trigger that watches the journal for appends.
 
 ## Boundary adapters
 
