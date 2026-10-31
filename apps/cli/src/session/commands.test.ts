@@ -747,6 +747,42 @@ void test("passes --agent, which fixes the harness, with --base to Session creat
   );
 });
 
+void test("treats --name as the title and refuses both", async () => {
+  const titles: unknown[] = [];
+  const cli = makeTestCli(
+    makeDependencies({
+      createSession: (input) => {
+        titles.push(input.title);
+        return Effect.succeed({
+          ok: true,
+          value: {
+            delivery: "new",
+            method: "session.create",
+            receipt,
+            session,
+          },
+        });
+      },
+    }),
+  );
+  const create = ["session", "create", "--workspace", session.workspaceId];
+  assert.equal(
+    await cli(
+      [...create, "--executor", "codex-cli", "--name", "Fix build", "--json"],
+      "0.0.0",
+      createIo().io,
+    ),
+    0,
+  );
+  assert.deepEqual(titles, ["Fix build"]);
+  const refused = createIo();
+  assert.equal(
+    await cli([...create, "--name", "a", "--title", "b"], "0.0.0", refused.io),
+    64,
+  );
+  assert.deepEqual(titles, ["Fix build"]);
+});
+
 void test("refuses --agent beside a selection the Agent definition already fixes", async () => {
   const agentId = `agent_${"a".repeat(32)}`;
   const withAgent = [

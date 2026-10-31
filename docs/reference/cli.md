@@ -450,7 +450,7 @@ stands for `maia [--json] [--profile <name>]`.
 … workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … workspace show <workspace-id>
 … workspace repository attach <path> --workspace <workspace-id> --expected-revision <revision> [--name <name>] [--command-id <id>]
-… session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit>] [--title <text>] [--message <text> | --prompt-stdin | --from-file <path>]
+… session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit>] [--cwd <path>] [--title <text> | --name <text>] [--message <text> | --prompt-stdin | --from-file <path>]
 … session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]
 … session show <session-id>
 … session events list --session <session-id> [--limit <1..32>] [--after <session-cursor>]
@@ -520,7 +520,7 @@ namespaces` (`allowed`, `no_nesting` or `restricted`); `--json` carries
   instead. Only an SDK caller that keeps the outcomes retries in place.
   `--command-id` names the one Session of `--message` or `--prompt-stdin`
   (its start and first turn take `<id>.start` and `<id>.send`) and is refused
-  with `--from-file`, as is `--title` (each Session of a file takes its
+  with `--from-file`, as are `--title` and `--name` (each Session of a file takes its
   task's first line). The Agent definition flags do not apply.
 - `session list --all` lists every Session of the Node in creation order;
   `--state` keeps the named states and `--attention` the Sessions that need a
@@ -854,8 +854,8 @@ live item stream (S12b).
 … mcp [--worker]
 ```
 
-- A Session has a title: `session create --title`, else the first line of
-  its first turn (whitespace collapsed, at most 80 characters with an
+- A Session has a title: `session create --title` (or its alias `--name`;
+  both together exit 64), else the first line of its first turn (whitespace collapsed, at most 80 characters with an
   ellipsis). `session rename` changes it at the Session's revision with a
   receipt and a `session.renamed` event. Titles need not be unique; a title
   that names one Session works as a reference, and `session list` shows it.
@@ -902,6 +902,26 @@ list` appends the reason and detail to `session.runtime.failed` and
   its model calls when the runtime counted them (Codex from its token-usage
   notifications; Claude Code from its result's `num_turns`, the SDK's count
   of model round-trips in the turn).
+- `session create --cwd <path>` starts a Codex or Claude Code Session in a
+  folder of its Workspace. A relative path resolves against the Workspace
+  root, or against the Session's worktree with `--base`, never against the
+  client's working directory: the Node may be remote, and the worktree path
+  does not exist before the Session does. Example:
+  `session create --executor codex-cli --base main --cwd packages/sdk`. An
+  absolute path must lie inside the Workspace root; with `--base` it is
+  refused, because the client cannot know the worktree path. The path has no
+  `..` segment and at most 4096 bytes. `--cwd` needs `--connection` or
+  `--executor`; `--agent` refuses it. The Node checks the folder when the
+  Session starts, with every symlink followed: it must exist, be a directory
+  and stay inside the root, else the start fails closed (`path_invalid`, with
+  no path in the message) and the Session is `failed`. The Node re-checks it
+  on every start and resume, and again right before the launch, so a folder
+  swapped in between fails closed. Claude Code starts in the folder and keeps
+  the whole Workspace or worktree as its sandbox. Codex CLI starts its thread
+  in the folder; its `:workspace_roots` follow the thread's working directory
+  and Codex 0.163 has no separate setting, so with Codex the write
+  sandbox is the start directory, never wider than the root. Claude keeps the
+  Workspace or worktree root.
 - `session create --base` makes a coding Session: the Node creates its own
   worktree Workspace from that ref on branch `maia/<workspace-id>` and the
   worker may write inside it
@@ -1580,11 +1600,32 @@ The remaining terminal mutations each require the controller fence
 
 ```text
 … terminal controller release <terminal-id> <fence>
-… terminal input write <terminal-id> --input-stdin --input-id <id> --input-sequence <1..2147483647> <fence>
+… terminal input write <terminal-id> (--input-stdin | [--text <text>] [--keys <names>]) --input-id <id> --input-sequence <1..2147483647> <fence>
 … terminal resize <terminal-id> --columns <2..500> --rows <2..300> <fence>
 … terminal signal <terminal-id> --signal <hangup|interrupt|terminate> <fence>
 … terminal close <terminal-id> <fence>
 ```
+
+`terminal input write` takes its bytes from `--input-stdin`, or from typed
+input: `--text <text>` (literal UTF-8) and `--keys "<name> ..."`
+(whitespace-separated key names), each at most once, sent in the order they
+appear on the command line, and never with `--input-stdin`. Example:
+`--text "npm test" --keys Enter` sends `npm test`, then CR;
+`--keys Enter --text abc` sends CR, then `abc`. The CLI turns the
+keys into bytes; the Node sees the same `terminal.input.write` as before. Key
+names are case-sensitive:
+
+- `Enter` (CR), `Tab`, `Escape`, `Backspace` (DEL), `Space`, `Delete`,
+  `Insert`;
+- `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, sent as
+  normal-mode xterm sequences (`ESC [ A`); a program in application cursor
+  mode needs `--input-stdin`;
+- `F1`..`F12`;
+- `C-a`..`C-z` (the control byte `0x01`..`0x1a`);
+- `M-<char>` (ESC, then the character).
+
+An unknown name, or more than 32768 bytes in all, exits 64. For text that
+interleaves text, keys and text again, or any other byte, use `--input-stdin`.
 
 ## Planned command families
 

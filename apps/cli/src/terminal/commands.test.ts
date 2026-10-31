@@ -912,6 +912,55 @@ void test("reads terminal bytes only from bounded stdin and preserves unknown tr
   );
 });
 
+void test("writes typed text and named keys without reading stdin", async () => {
+  const written: string[] = [];
+  let stdinCalls = 0;
+  const capture = createIo(() =>
+    Effect.sync(() => {
+      stdinCalls += 1;
+      return "";
+    }),
+  );
+  const cli = makeTestCli(
+    makeDependencies({
+      writeTerminalInput: (input) => {
+        written.push(Buffer.from(input.bytesBase64, "base64").toString());
+        return nodeUnavailable();
+      },
+    }),
+  );
+  const base = [
+    "terminal",
+    "input",
+    "write",
+    "terminal_01",
+    ...controllerFenceArguments,
+    "--input-id",
+    "input_01",
+    "--input-sequence",
+    "1",
+    "--json",
+  ];
+  await cli(
+    [...base, "--text", "ls", "--keys", "Enter C-c"],
+    "0.0.0",
+    capture.io,
+  );
+  assert.deepEqual(written, ["ls\r\u0003"]);
+  await cli([...base, "--keys", "Enter", "--text", "abc"], "0.0.0", capture.io);
+  assert.deepEqual(written.at(-1), "\rabc");
+  assert.equal(
+    await cli([...base, "--keys", "enter"], "0.0.0", capture.io),
+    64,
+  );
+  assert.equal(
+    await cli([...base, "--keys", "Tab", "--input-stdin"], "0.0.0", capture.io),
+    64,
+  );
+  assert.equal(await cli(base, "0.0.0", capture.io), 64);
+  assert.equal(stdinCalls, 0);
+});
+
 void test("rejects invalid terminal metadata before consuming stdin", async () => {
   let stdinCalls = 0;
   let dependencyCalls = 0;

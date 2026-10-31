@@ -7,6 +7,7 @@ import {
   readFile,
   realpath,
   rm,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -28,6 +29,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import { gatewayKeyRef } from "../../secret-store/index.js";
 import {
   makeSessionStreamDatabaseOperations,
@@ -348,6 +350,17 @@ const activation = (
   workingDirectory: directory,
   workspaceId: "workspace_claude",
 });
+
+/** A `packages` folder under the root, with its identity moved by `skew` to model a swap. */
+const packagesDirectory = async (
+  root: string,
+  skew: number,
+): Promise<LaunchDirectory> => {
+  const path = join(root, "packages");
+  await mkdir(path, { recursive: true });
+  const info = await stat(path);
+  return { dev: info.dev, ino: info.ino + skew, path: await realpath(path) };
+};
 
 const setup = async (script: Script) => {
   const root = await mkdtemp(join(directory, "session-"));
@@ -679,6 +692,75 @@ describe("Claude Code Session conversation", () => {
       message: expect.stringContaining("effort"),
     });
     expect(seen).toHaveLength(before);
+  });
+
+  it("starts and resumes Claude in the Session's start directory and keeps the sandbox on the root", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+    const query = context.dependencies.query;
+    const dependencies = {
+      ...context.dependencies,
+      query: (request: Parameters<ClaudeQueryFunction>[0]) => {
+        seen.push(request.options);
+        return query(request);
+      },
+    };
+    const open = async (
+      launch: Partial<ExecutorSessionActivationInput>,
+      skew: number,
+    ) => {
+      const startDirectory = await packagesDirectory(context.root, skew);
+      return Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: {
+              ...activation(context.root),
+              access: "write",
+              ...launch,
+              startDirectory,
+            },
+            dependencies,
+          }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        ),
+      ).then(() => ({ options: seen.at(-1), startDirectory }));
+    };
+    const started = await open({}, 0);
+    expect(started.options?.cwd).toBe(started.startDirectory.path);
+    const rooted = await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: { ...activation(context.root), access: "write" },
+          dependencies,
+        }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+      ),
+    ).then(() => seen.at(-1));
+    expect(started.options?.sandbox).toEqual(rooted?.sandbox);
+    const resumed = await open(
+      {
+        request: {
+          kind: "resume",
+          runtimeSessionId: "11111111-1111-4111-8111-111111111111",
+          runtimeThreadId: "11111111-1111-4111-8111-111111111111",
+        },
+      },
+      0,
+    );
+    expect(resumed.options?.cwd).toBe(resumed.startDirectory.path);
+  });
+
+  it("fails closed before it spawns Claude when the start directory changed", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const startDirectory = await packagesDirectory(context.root, 1);
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: { ...activation(context.root), startDirectory },
+            dependencies: context.dependencies,
+          }),
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "path_invalid" });
   });
 
   it("gives a coding worker the editors and a sandboxed Bash confined to its worktree", async () => {

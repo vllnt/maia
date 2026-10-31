@@ -24,10 +24,23 @@ import {
   readTerminalRows,
   terminalControllerFenceOptionNames,
 } from "./arguments.js";
+import { terminalInputBytes, UnknownKeyError } from "./keys.js";
 import { writeTerminalResult } from "./output/index.js";
 
 const optionNames = (...additional: readonly string[]): ReadonlySet<string> =>
   new Set([...terminalControllerFenceOptionNames, ...additional]);
+
+const typedInputBytes = (options: ReadonlyMap<string, string>) => {
+  try {
+    return terminalInputBytes(
+      [...options].filter(([name]) => name === "--text" || name === "--keys"),
+    );
+  } catch (error) {
+    throw error instanceof UnknownKeyError
+      ? new CliArgumentError(error.message)
+      : error;
+  }
+};
 
 const commandId = (options: ReadonlyMap<string, string>) => {
   const value = options.get("--command-id");
@@ -168,20 +181,22 @@ export const runControllerAcquire = (
 const parseTerminalWriteOptions = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
-    optionNames("--input-id", "--input-sequence"),
+    optionNames("--input-id", "--input-sequence", "--keys", "--text"),
     new Set(["--input-stdin"]),
   );
   requirePositionals(parsed.positionals, 1);
-  if (!parsed.flags.has("--input-stdin")) {
-    throw new CliArgumentError("Option '--input-stdin' is required.");
+  const typed = parsed.options.has("--text") || parsed.options.has("--keys");
+  if (parsed.flags.has("--input-stdin") === typed) {
+    throw new CliArgumentError(
+      "Give the input as '--input-stdin' or as '--text' and '--keys', not both.",
+    );
   }
   return parsed;
 };
 
 const readTerminalWriteScope = (
-  tokens: readonly string[],
+  parsed: ReturnType<typeof parseTerminalWriteOptions>,
 ): TerminalWriteScope => {
-  const parsed = parseTerminalWriteOptions(tokens);
   const terminalId = requiredTerminalId(parsed.positionals);
   const inputId = parsed.options.get("--input-id");
   if (inputId === undefined) {
@@ -229,20 +244,31 @@ const readTerminalInput = (
   });
 };
 
-/** `maia terminal input write <terminal-id> --input-stdin`. */
+/**
+ * `maia terminal input write <terminal-id> (--input-stdin | [--text <text>]
+ * [--keys "<name> ..."])`. Typed input is the text, then the named keys.
+ */
 export const runTerminalInputWrite = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const scope = readTerminalWriteScope(tokens);
-    const input = yield* readTerminalInput(context);
-    if (input.length === 0) {
+    const parsed = parseTerminalWriteOptions(tokens);
+    const scope = readTerminalWriteScope(parsed);
+    const bytes = parsed.flags.has("--input-stdin")
+      ? Buffer.from(yield* readTerminalInput(context), "utf8")
+      : typedInputBytes(parsed.options);
+    if (bytes.length === 0) {
       throw new CliArgumentError("Terminal input must not be empty.");
+    }
+    if (bytes.length > MAX_TERMINAL_INPUT_CHUNK_BYTES) {
+      throw new CliArgumentError(
+        `Terminal input must be at most ${String(MAX_TERMINAL_INPUT_CHUNK_BYTES)} bytes.`,
+      );
     }
     const result = yield* context.dependencies.writeTerminalInput({
       ...scope,
-      bytesBase64: Buffer.from(input, "utf8").toString("base64"),
+      bytesBase64: bytes.toString("base64"),
     });
     return writeTerminalResult(result, context, (value) => ({
       command: "terminal.input.write",

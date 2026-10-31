@@ -62,9 +62,11 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--base",
   "--command-id",
   "--connection",
+  "--cwd",
   "--effort",
   "--executor",
   "--model",
+  "--name",
   "--agent-definition",
   "--agent-definition-version",
   "--agent-definition-digest",
@@ -213,6 +215,15 @@ const readAgentId = (
   return { agentId };
 };
 
+/** `--name` is an alias of `--title`; naming a Session both ways is a usage error. */
+const readSessionTitle = (
+  options: ReadonlyMap<string, string>,
+): string | undefined => {
+  if (options.has("--name") && options.has("--title"))
+    throw new CliArgumentError("Use one of '--name' or '--title'.");
+  return options.get("--title") ?? options.get("--name");
+};
+
 /** The command, account or executor kind, model, role and base ref a create names. */
 const readSessionSelection = (
   options: ReadonlyMap<string, string>,
@@ -223,12 +234,14 @@ const readSessionSelection = (
   const connectionId = options.get("--connection");
   const executor = readExecutorKind(options.get("--executor"));
   const effort = readEffort(options.get("--effort"));
+  const cwd = options.get("--cwd");
   const model = options.get("--model");
-  const title = options.get("--title");
+  const title = readSessionTitle(options);
   const selection = {
     ...agent,
     ...(commandId === undefined ? {} : { commandId }),
     ...(connectionId === undefined ? {} : { connectionId }),
+    ...(cwd === undefined ? {} : { cwd }),
     ...(effort === undefined ? {} : { effort }),
     ...(executor === undefined ? {} : { executor }),
     ...(model === undefined ? {} : { model }),
@@ -322,9 +335,12 @@ const taskSource = (parsed: ParsedOptions): SessionTaskSource | undefined => {
     throw new CliArgumentError(
       "Use one of '--message', '--prompt-stdin' or '--from-file'.",
     );
-  if (file !== undefined && parsed.options.has("--title"))
+  if (
+    file !== undefined &&
+    (parsed.options.has("--title") || parsed.options.has("--name"))
+  )
     throw new CliArgumentError(
-      "Option '--title' names one Session; with '--from-file' each Session takes its task's first line.",
+      "Option '--title' or '--name' names one Session; with '--from-file' each Session takes its task's first line.",
     );
   if (file !== undefined) return { kind: "file", path: file };
   if (message !== undefined) return { kind: "message", text: message };

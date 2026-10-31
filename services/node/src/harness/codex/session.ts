@@ -18,6 +18,7 @@ import {
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
 import {
@@ -213,27 +214,34 @@ const handshake = Effect.fn("CodexSession.handshake")(function* (
   return version;
 });
 
+/** Where the thread starts: the Session's start directory, else its root. */
+const launchDirectory = (activation: ExecutorSessionActivationInput): string =>
+  activation.startDirectory?.path ?? activation.workingDirectory;
+
 /** The thread takes its approval policy from the launch's worker profile. */
 const openThread = (
   channel: CodexSessionChannel,
   activation: ExecutorSessionActivationInput,
 ) =>
-  channel
-    .request(
-      activation.request.kind === "start"
-        ? {
-            method: "thread/start",
-            params: { cwd: activation.workingDirectory },
-          }
-        : {
-            method: "thread/resume",
-            params: {
-              cwd: activation.workingDirectory,
-              threadId: activation.request.runtimeThreadId,
+  confirmLaunchDirectory(activation).pipe(
+    Effect.andThen(() =>
+      channel.request(
+        activation.request.kind === "start"
+          ? {
+              method: "thread/start",
+              params: { cwd: launchDirectory(activation) },
+            }
+          : {
+              method: "thread/resume",
+              params: {
+                cwd: launchDirectory(activation),
+                threadId: activation.request.runtimeThreadId,
+              },
             },
-          },
-    )
-    .pipe(Effect.flatMap(codexThreadId));
+      ),
+    ),
+    Effect.flatMap(codexThreadId),
+  );
 
 /**
  * How long Codex may keep retrying its model provider with no progress on

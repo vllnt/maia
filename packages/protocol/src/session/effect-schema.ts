@@ -37,6 +37,7 @@ import {
   sessionArchiveParametersEffectSchema,
   sessionDiffParametersEffectSchema,
   sessionDiffResultEffectSchema,
+  sessionStartDirectoryEffectSchema,
   sessionWorktreeCreatedEffectSchema,
   sessionWorktreeEffectSchema,
   sessionWorktreeRemovedEffectSchema,
@@ -329,6 +330,8 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   ...sessionCreateBaseFields,
   agentId: Schema.optional(agentIdentifierEffectSchema),
   connectionId: Schema.optional(protocolIdentifierEffectSchema),
+  /** Where the Session starts; the Node checks it against the Workspace root. */
+  cwd: Schema.optional(sessionStartDirectoryEffectSchema),
   definitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   effort: Schema.optional(sessionEffortEffectSchema),
   executor: Schema.optional(sessionExecutorKindEffectSchema),
@@ -355,10 +358,13 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
       (value.worktree === undefined ||
         value.agentId !== undefined ||
         value.connectionId !== undefined ||
-        value.executor !== undefined),
+        value.executor !== undefined) &&
+      (value.cwd === undefined ||
+        ((value.connectionId !== undefined || value.executor !== undefined) &&
+          (value.worktree === undefined || !value.cwd.startsWith("/")))),
     {
       expected:
-        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent",
+        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent; a start directory only for an executor Session, relative to the worktree when there is one",
     },
   ),
 );

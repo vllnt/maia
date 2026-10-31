@@ -29,6 +29,21 @@ describe("session creation", () => {
     database.close();
   });
 
+  it("stores the start directory and keeps it in the command digest", () => {
+    const base = {
+      commandId: "command_session_cwd",
+      executor: "codex-cli",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    expect(sessionCreateRequestDigest({ ...base, cwd: "a" })).not.toBe(
+      sessionCreateRequestDigest({ ...base, cwd: "b" }),
+    );
+    expect(sessionCreateRequestDigest({ ...base, cwd: "a" })).not.toBe(
+      sessionCreateRequestDigest(base),
+    );
+  });
+
   it("atomically creates, replays, lists, and shows an idle session", () => {
     const parameters = {
       commandId: "command_session_01",

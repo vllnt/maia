@@ -344,11 +344,16 @@ type ClaudeSessionOptionsInput = {
   readonly workerPlugin?: ClaudeWorkerPlugin;
 };
 
+/** Where Claude starts: the Session's start directory, else its root. */
+export const launchDirectory = (
+  activation: ExecutorSessionActivationInput,
+): string => activation.startDirectory?.path ?? activation.workingDirectory;
+
 export const claudeSessionOptions = (
   input: ClaudeSessionOptionsInput,
 ): Options => ({
   ...workerMcpOptions(input),
-  cwd: input.activation.workingDirectory,
+  cwd: launchDirectory(input.activation),
   ...executorOptions(input.activation.executor),
   env: input.environment,
   hooks: Object.fromEntries([
@@ -612,7 +617,7 @@ export const claudeSessionLaunchRequest = (input: {
   ...treeFilesystem(input.activation.access, input.readDenials),
   standardInput: "pipe",
   streamLimits: claudeStreamLimits,
-  workingDirectory: input.activation.workingDirectory,
+  workingDirectory: launchDirectory(input.activation),
 });
 
 /**

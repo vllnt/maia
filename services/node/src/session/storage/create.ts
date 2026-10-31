@@ -247,13 +247,14 @@ const requireUnchangedWorkspace = (
 const insertSession = (
   database: DatabaseSync,
   session: StoredSession,
+  startDirectory: string | undefined,
 ): void => {
   database
     .prepare(
       `INSERT INTO sessions(
         session_id, workspace_id, workspace_revision, runtime, profile, state,
-        revision, title, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)`,
+        revision, title, created_at, updated_at, start_directory
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''))`,
     )
     .run(
       session.id,
@@ -266,6 +267,7 @@ const insertSession = (
       session.title ?? "",
       session.createdAt,
       session.updatedAt,
+      startDirectory ?? "",
     );
 };
 
@@ -343,12 +345,12 @@ export const persistSessionAndMailbox = (
   database: DatabaseSync,
   input: PersistInput,
 ): void => {
-  const { recordedAt, session, worktree } = input;
+  const { parameters, recordedAt, session, worktree } = input;
   requireUnchangedWorkspace(database, session);
   requireSessionAdmission(database, session);
   const lineage = admitLineage(database, input);
   insertExecutorBindingIfAny(database, session, recordedAt);
-  insertSession(database, session);
+  insertSession(database, session, parameters.cwd);
   insertSessionLineage(database, session.id, lineage);
   if (worktree !== undefined)
     insertSessionWorktree(database, {

@@ -56,7 +56,8 @@ for persisted data; the compatibility matrix and release notes.
   code (`HOLD_ADMISSION_ERROR_CODE`) and the `holdId` of `session.stopped`; the
   Session credential scheme (`NODE_API_SESSION_CREDENTIAL_SCHEME`) with
   `SESSION_ROLE_OPERATIONS` and `SESSION_GUARD_ERROR_CODES`, where an older Node
-  refuses the Session-authenticated `session.list`; and Session titles
+  refuses the Session-authenticated `session.list`; the optional `cwd` of `session.create` (a start directory
+  that an older Node rejects as an unknown field), and Session titles
   (`MAX_SESSION_TITLE_LENGTH`) with `session.rename`, `session.renamed` and
   `reference.resolve` (`MIN_REFERENCE_PREFIX_LENGTH`,
   `MAX_REFERENCE_CANDIDATES`); and the `machine` kind of the `context.show`

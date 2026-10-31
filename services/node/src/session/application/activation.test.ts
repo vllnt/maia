@@ -43,10 +43,12 @@ import {
   migrationSixtyTwoSql,
   runEventJournalMigration,
 } from "../../storage/migrations/v060-v069/index.js";
+import { migrationSeventySql } from "../../storage/migrations/v070-v079/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   downgradeLegacyJournal,
   dropRuntimeFailureColumnsSql,
+  dropSessionStartDirectoryColumnSql,
   dropSessionTitleColumnSql,
 } from "../../testing/legacy-session.js";
 import {
@@ -476,6 +478,7 @@ describe("session activation application recovery", () => {
               sessionExecutorBindingsTableSql +
               sessionExecutorBindingModelSql +
               migrationSixtyTwoSql +
+              migrationSeventySql +
               migrationFortyFourSql +
               migrationFortySevenSql +
               migrationFortyEightSql +
@@ -529,6 +532,7 @@ describe("session activation application recovery", () => {
       DROP TABLE session_credentials;
       ${dropRuntimeFailureColumnsSql}
       ${dropSessionTitleColumnSql}
+      ${dropSessionStartDirectoryColumnSql}
       PRAGMA foreign_keys = OFF;
       UPDATE sessions SET runtime = 'codex', profile = 'codex'
       WHERE session_id = '${created.session.id}';

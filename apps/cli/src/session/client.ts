@@ -65,6 +65,8 @@ export type CreateSessionInput = {
   readonly baseRef?: string;
   readonly commandId?: string;
   readonly connectionId?: string;
+  /** Where the Session starts, relative to the Workspace root (or its worktree) or absolute inside the root. */
+  readonly cwd?: string;
   readonly definitionRef?: SessionCreateParameters["definitionRef"];
   /** The reasoning effort the vendor executor runs at; the vendor default otherwise. */
   readonly effort?: SessionCreateParameters["effort"];

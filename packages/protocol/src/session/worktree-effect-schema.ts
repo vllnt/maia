@@ -5,12 +5,14 @@ import {
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { hasControlCharacter } from "../envelope/index.js";
 
 import {
   MAX_SESSION_BASE_REF_BYTES,
   MAX_SESSION_DIFF_FILES,
   MAX_SESSION_DIFF_PATCH_BYTES,
   MAX_SESSION_DIFF_PATH_BYTES,
+  MAX_SESSION_START_DIRECTORY_BYTES,
 } from "./policy.js";
 
 const utf8 = new TextEncoder();
@@ -36,6 +38,26 @@ export const sessionBaseRefEffectSchema = Schema.String.check(
     expected:
       "a Git branch, tag or commit name of up to 255 bytes without ranges, revision suffixes or a leading dash",
   }),
+);
+
+/**
+ * Where a Session starts, on the Node that runs it: a path relative to the
+ * Workspace root (or to the Session's worktree), or an absolute path inside
+ * the Workspace root. No `..` segment, NUL or control character. The Node
+ * resolves the path and refuses one outside that boundary.
+ */
+export const sessionStartDirectoryEffectSchema = Schema.String.check(
+  Schema.makeFilter(
+    (value) =>
+      value.length > 0 &&
+      utf8.encode(value).byteLength <= MAX_SESSION_START_DIRECTORY_BYTES &&
+      !hasControlCharacter(value) &&
+      !value.split("/").includes(".."),
+    {
+      expected:
+        "a path of up to 4096 bytes without control characters or '..' segments",
+    },
+  ),
 );
 
 const gitRevisionEffectSchema = Schema.String.check(

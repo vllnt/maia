@@ -21,6 +21,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import { resolveStartDirectory } from "../../runtime/start-directory/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import { sessionRuntimePolicy } from "../runtime/index.js";
@@ -274,6 +275,15 @@ const launchPreparation = Effect.fn("Session.launchPreparation")(function* (
   return { role, ...worktreePreparation(services, activation, role) };
 });
 
+/** The folder a Session asked to start in, checked inside its root; none for the root. */
+const launchStartDirectory = Effect.fn("Session.launchStartDirectory")(
+  function* (activation: SessionRuntimeActivation) {
+    const requested = activation.startDirectory;
+    if (requested === undefined) return;
+    return yield* resolveStartDirectory(activation.workingDirectory, requested);
+  },
+);
+
 const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   function* (
     services: SessionActivationServices,
@@ -285,6 +295,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       executor === undefined ? undefined : services.executors?.(executor.kind);
     if (executor === undefined || runtime === undefined)
       return yield* Effect.fail(executorUnavailable());
+    const startDirectory = yield* launchStartDirectory(activation);
     return yield* runtime.activateSession({
       access: activation.access,
       activationAttemptId: `${activation.status}:${activation.updatedAt}`,
@@ -297,6 +308,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       ...(yield* launchPreparation(services, activation)),
       request,
       sessionId: activation.sessionId,
+      ...(startDirectory === undefined ? {} : { startDirectory }),
       turns: makePiTurnOperations(services, activation),
       workingDirectory: activation.workingDirectory,
       workspaceId: activation.workspaceId,

@@ -99,6 +99,62 @@ describe("Session Agent definition pins", () => {
     ).toBe(false);
   });
 
+  it("accepts a start directory only for an executor Session", () => {
+    const parameters = {
+      commandId: "command_cwd",
+      executor: "codex-cli",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    const valid = ["packages/sdk", ".", "/work/repo/packages/sdk"];
+    expect(
+      valid.map((cwd) =>
+        sessionCreateParametersSchema.parse({ ...parameters, cwd }),
+      ),
+    ).toEqual(valid.map((cwd) => ({ ...parameters, cwd })));
+    const invalid = [
+      "",
+      "../outside",
+      "a/../../b",
+      "a\u0000b",
+      "a\nb",
+      "x".repeat(4097),
+    ];
+    expect(
+      invalid.map(
+        (cwd) =>
+          sessionCreateParametersSchema.safeParse({ ...parameters, cwd })
+            .success,
+      ),
+    ).toEqual(invalid.map(() => false));
+    const worktree = { baseRef: "main" };
+    expect(
+      sessionCreateParametersSchema.safeParse({
+        ...parameters,
+        cwd: "packages/sdk",
+        worktree,
+      }).success,
+    ).toBe(true);
+    expect(
+      sessionCreateParametersSchema.safeParse({
+        ...parameters,
+        cwd: "/work/repo/packages/sdk",
+        worktree,
+      }).success,
+    ).toBe(false);
+    const { executor: _executor, ...bare } = parameters;
+    expect(
+      sessionCreateParametersSchema.safeParse({ ...bare, cwd: "a" }).success,
+    ).toBe(false);
+    expect(
+      sessionCreateParametersSchema.safeParse({
+        ...bare,
+        agentId: `agent_${"a".repeat(32)}`,
+        cwd: "a",
+      }).success,
+    ).toBe(false);
+  });
+
   it("lets the Node pick the account for an executor kind", () => {
     const parameters = {
       commandId: "command_auto",

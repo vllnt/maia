@@ -76,7 +76,7 @@ export const TERMINAL_TREE: TreeFragment = {
       { route: "<terminal-id>", run: [terminal, "runControllerRelease"] },
     ],
     [
-      "terminal input write <terminal-id> --input-stdin --input-id <id> --input-sequence <1..2147483647> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]",
+      "terminal input write <terminal-id> (--input-stdin | [--text <text>] [--keys <names>]) --input-id <id> --input-sequence <1..2147483647> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]",
       1,
       "terminal.input.write",
       "Write input to a terminal you control.",

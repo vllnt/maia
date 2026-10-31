@@ -25,6 +25,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
 import {
@@ -65,6 +66,7 @@ import {
   claudeSessionTemporaryDirectory,
   type ClaudeWorkerPlugin,
   claudeWorkerPlugin,
+  launchDirectory,
   requireExpectedClaudeSpawn,
   requireSandboxSocketRoom,
 } from "./session-launch.js";
@@ -451,11 +453,11 @@ const expectedSpawn = (input: OpenInput, started: StartedQuery) => ({
   ...(started.workerPlugin === undefined
     ? {}
     : { pluginDirectory: started.workerPlugin.directory }),
-  workingDirectory: input.activation.workingDirectory,
+  workingDirectory: launchDirectory(input.activation),
 });
 
-/** Launches the exact approved `claude` through the process manager. */
-const launchClaude = Effect.fn("ClaudeSession.launch")(function* (
+/** The spawn Claude asked for, once it matches the approved launch and its folder still matches the check. */
+const approvedSpawn = Effect.fn("ClaudeSession.approvedSpawn")(function* (
   input: OpenInput,
   started: StartedQuery,
 ) {
@@ -464,6 +466,16 @@ const launchClaude = Effect.fn("ClaudeSession.launch")(function* (
     expectedSpawn(input, started),
   );
   if ("code" in spawn) return yield* Effect.fail(spawn);
+  yield* confirmLaunchDirectory(input.activation);
+  return spawn;
+});
+
+/** Launches the exact approved `claude` through the process manager. */
+const launchClaude = Effect.fn("ClaudeSession.launch")(function* (
+  input: OpenInput,
+  started: StartedQuery,
+) {
+  const spawn = yield* approvedSpawn(input, started);
   const process_ = yield* input.dependencies.manager.spawn(
     claudeSessionLaunchRequest({
       activation: input.activation,

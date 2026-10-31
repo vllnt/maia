@@ -1,5 +1,7 @@
 import type { Session, SessionRole } from "@maiaos/protocol";
 
+import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
+
 import type {
   ConversationActivation,
   ConversationRuntimeService,
@@ -32,6 +34,11 @@ export type ExecutorSessionActivationInput = ConversationActivation & {
   readonly executor: ExecutorSelection;
   /** An absent role is a worker. */
   readonly role?: SessionRole;
+  /**
+   * Where the runtime starts, already resolved inside `workingDirectory`; the
+   * sandbox and the worktree stay rooted at `workingDirectory`.
+   */
+  readonly startDirectory?: LaunchDirectory;
 };
 
 /**

@@ -119,7 +119,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // doctor's scope labels and the unknown-Node usage error measures 505,419
 // packed bytes against the approved 481,207, 24,212 over and 152 past the
 // 24,060 trigger; this review approves 500 more (standalone 377,784 bytes,
-// under the 377,856 ceiling, which stays).
+// under the 377,856 ceiling, which stays). Reviewed for MP3: `--cwd`, `--name` and
+// the named terminal keys add 1,600 packed bytes; this review approves 1,600.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -151,7 +152,8 @@ const APPROVED_PACKED_BYTES =
   4250 +
   1300 +
   500 +
-  500;
+  500 +
+  1600;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -219,6 +221,8 @@ const ADDRESS_SPACE_ENTRY_DELTA = 4;
 const FLEET_ENTRY_DELTA = 6;
 // MP1: the shared bounded wait (local-node/wait), a module and its declaration.
 const WAIT_ENTRY_DELTA = 2;
+// MP3 adds the terminal key table: its module and declaration file.
+const TERMINAL_KEYS_ENTRY_DELTA = 2;
 // Re-measured for the Linux install slice (D-183), as D-154 and D-181 ask of
 // the next slice: merged with main at 07d65713, the package packs to 491,811
 // bytes and unpacks to 1,546,309 (495 entries). Re-measured for the Session
@@ -245,8 +249,10 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // S2 (grants and pools) measures 376,576 bytes after merging main, and the
 // ceiling rises by 2 KiB from 374,784 (366 KiB) to 376,832 (368 KiB). MP1
 // (`session wait`) measures 377,324 bytes, and the ceiling rises by 1 KiB to
-// 377,856 (369 KiB).
-const STANDALONE_CEILING_BYTES = 369 * 1024;
+// 377,856 (369 KiB). MP3 (`--cwd`, `--name`, named terminal keys) measures
+// 378,348 bytes after merging main, and the ceiling rises by 1 KiB from 377,856
+// (369 KiB) to 378,880 (370 KiB).
+const STANDALONE_CEILING_BYTES = 370 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -480,7 +486,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       DASHBOARD_ENTRY_DELTA +
       ADDRESS_SPACE_ENTRY_DELTA +
       FLEET_ENTRY_DELTA +
-      WAIT_ENTRY_DELTA -
+      WAIT_ENTRY_DELTA +
+      TERMINAL_KEYS_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });

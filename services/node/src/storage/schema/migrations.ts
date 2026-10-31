@@ -91,6 +91,7 @@ import {
   migrationSixtyTwoSql,
   runEventJournalMigration,
 } from "../migrations/v060-v069/index.js";
+import { migrationSeventySql } from "../migrations/v070-v079/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1153,6 +1154,12 @@ const migrations: readonly Migration[] = [
     run: runEventJournalMigration,
     sql: migrationSixtyNineSql,
     version: 69,
+  },
+  {
+    checksum: migrationChecksum(migrationSeventySql),
+    name: "session-start-directory",
+    sql: migrationSeventySql,
+    version: 70,
   },
 ];
 

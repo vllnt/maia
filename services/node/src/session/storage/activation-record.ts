@@ -50,6 +50,8 @@ export type SessionRuntimeActivation = {
   readonly runtimeSessionId?: string;
   readonly runtimeThreadId?: string;
   readonly sessionId: string;
+  /** Where the Session starts inside `workingDirectory`, as it asked; absent for the root. */
+  readonly startDirectory?: string;
   readonly status: SessionActivationStatus;
   readonly updatedAt: string;
   readonly workingDirectory: string;
@@ -87,6 +89,7 @@ const activationRowSchema = Schema.Struct({
   runtimeSessionId: Schema.NullOr(Schema.String),
   runtimeThreadId: Schema.NullOr(Schema.String),
   sessionId: Schema.String,
+  startDirectory: Schema.NullOr(Schema.String),
   status: Schema.Literals([
     "failed",
     "launching",
@@ -185,6 +188,23 @@ const executorFromRow = (
         },
       };
 
+const startDirectoryFromRow = (
+  startDirectory: null | string,
+): Pick<SessionRuntimeActivation, "startDirectory"> =>
+  startDirectory === null ? {} : { startDirectory };
+
+const runtimeIdsFromRow = (value: {
+  readonly runtimeSessionId: null | string;
+  readonly runtimeThreadId: null | string;
+}): Pick<SessionRuntimeActivation, "runtimeSessionId" | "runtimeThreadId"> => ({
+  ...(value.runtimeSessionId === null
+    ? {}
+    : { runtimeSessionId: value.runtimeSessionId }),
+  ...(value.runtimeThreadId === null
+    ? {}
+    : { runtimeThreadId: value.runtimeThreadId }),
+});
+
 const activationFromRow = (row: unknown): SessionRuntimeActivation => {
   const value = decodePersistedActivation(row);
   return {
@@ -201,14 +221,10 @@ const activationFromRow = (row: unknown): SessionRuntimeActivation => {
     profile: value.profile,
     ...providerFromRow(value),
     runtime: value.runtime,
-    ...(value.runtimeSessionId === null
-      ? {}
-      : { runtimeSessionId: value.runtimeSessionId }),
-    ...(value.runtimeThreadId === null
-      ? {}
-      : { runtimeThreadId: value.runtimeThreadId }),
+    ...runtimeIdsFromRow(value),
     repositoryIdentity: repositoryIdentityFromRow(value),
     sessionId: value.sessionId,
+    ...startDirectoryFromRow(value.startDirectory),
     status: value.status,
     updatedAt: value.updatedAt,
     workingDirectory: value.workingDirectory,
@@ -223,6 +239,7 @@ const activationFromRow = (row: unknown): SessionRuntimeActivation => {
 const activationSelect = `SELECT activation.session_id AS sessionId,
   activation.command_id AS commandId, activation.runtime, activation.profile,
   sessions.workspace_id AS workspaceId,
+  sessions.start_directory AS startDirectory,
   activation.status, activation.working_directory AS workingDirectory,
   activation.provider_pool_id AS providerPoolId,
   activation.provider_id AS providerId, activation.model,
