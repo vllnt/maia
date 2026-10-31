@@ -1,4 +1,10 @@
 export {
+  runConnectionGrantList,
+  runConnectionGrantSet,
+  runConnectionPoolList,
+  runConnectionPoolSet,
+} from "./access/index.js";
+export {
   type ConnectionCliDependencies,
   makeConnectionClient,
 } from "./client.js";

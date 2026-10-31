@@ -694,6 +694,58 @@ queues. Two operations join the `session` feature (schemas in
 - Steer is **Planned** (S26b, [D-144](../decisions.md#d-144)); `turn.send` has
   no `mode`.
 
+### Connection grant and pool operations
+
+**Source candidate.** Six release-disabled operations (`releaseQualified:
+false`, CLI-only projection) in the `connection` feature
+(`packages/protocol/src/connection`), specified by
+[D-147](../decisions.md#d-147). A grant offers one Connection to one exact
+scope: an organizational Workspace (`container_…` today) or a Project. A pool
+names which granted Connections a scope's Sessions rotate over.
+
+| Operation                      | Risk          | Confirmation              | Receipt  | SDK method               |
+| ------------------------------ | ------------- | ------------------------- | -------- | ------------------------ |
+| `connection.grant.list`        | read          | none                      | none     | `listConnectionGrants`   |
+| `connection.pool.list`         | read          | none                      | none     | `listConnectionPools`    |
+| `connection.grant.set.preview` | reversible    | none                      | none     | `previewConnectionGrant` |
+| `connection.grant.set.confirm` | consequential | `trusted-client-required` | required | `confirmConnectionGrant` |
+| `connection.pool.set.preview`  | reversible    | none                      | none     | `previewConnectionPool`  |
+| `connection.pool.set.confirm`  | consequential | `trusted-client-required` | required | `confirmConnectionPool`  |
+
+- A grant is `active` at an odd revision and `revoked` at an even one; a row is
+  never deleted. A pool is `off` (no members), `single` (one member) or
+  `rotate` (1–32 members); `off` keeps its row so a compare-and-set never
+  meets a recreated pool.
+- The preview takes `commandId`, the exact `scope` and either `granted` or the
+  pool's `mode` and `members`. It returns `current` (or none), the proposed
+  state, `expectedRevision`, `inputDigest`, `proof`, `issuedAt` and `expiresAt`
+  (30 seconds). The confirm repeats the input with the digest, proof and
+  revision; its receipt names the confirm method and target type
+  `connection_grant` or `connection_pool`.
+- A retried preview (same `commandId`, actor, operation and input) returns a
+  fresh `proof` with the original `issuedAt` and `expiresAt` and retires the
+  earlier proof. The same `commandId` on another actor, operation or input is
+  `storage_conflict`.
+- Refused with `storage_conflict` and no change: a no-op request, a revoke
+  while the account is a pool member of that scope, a pool member without an
+  active grant to that scope, and a stale `expectedRevision`. An unknown scope
+  or Connection is `resource_not_found`.
+- Admission: a Session binds a Connection only when an active grant offers it
+  to the Session's Project or its Workspace; otherwise it fails closed with
+  `configuration_invalid`. A Project's pool overrides its Workspace's, and no
+  default crosses Workspaces. Rotation picks among the pool's members at
+  Session admission only, by the usual account order (least usage, then free
+  slots, then name) and each account's own cap. A revoke also stops the next
+  launch, recovery and queued-turn dispatch on that account (queued turns fail
+  `turn_rejected`). The grant check and the claim of a queued turn share one
+  synchronous storage call, so a revoke never falls between them. A turn
+  already claimed (`dispatching`) or running finishes: the validation after the
+  claim is asynchronous, and a revoke that lands there does not stop its
+  prompt. A launch past its check finishes too: launch preparation is
+  asynchronous, so a revoke can land between the check and the spawn.
+  `maia session stop` ends a live runtime. Maia never rewrites a harness
+  credential file.
+
 ### Scheduled Session operations
 
 **Source candidate** (S30). Ten release-disabled operations

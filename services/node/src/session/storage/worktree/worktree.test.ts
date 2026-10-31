@@ -12,6 +12,7 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../../storage/database/index.js";
+import { grantConnectionToProject } from "../../../testing/connection-access.js";
 import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
@@ -84,10 +85,16 @@ const registerWorkspace = async (database: NodeDatabaseResource) => {
       verifyRepositoryIdentity: Effect.void,
     }),
   );
-  return registered.workspace.id;
+  return {
+    projectId: registered.project.id,
+    workspaceId: registered.workspace.id,
+  };
 };
 
-const createConnection = async (database: NodeDatabaseResource) => {
+const createConnection = async (
+  database: NodeDatabaseResource,
+  projectId: string,
+) => {
   const result = await run(
     database.executeConnectionRequest(actorId, {
       method: "connection.create",
@@ -101,7 +108,11 @@ const createConnection = async (database: NodeDatabaseResource) => {
     }),
   );
   if (!("connection" in result)) throw new Error("Connection missing.");
-  return result.connection.connectionId;
+  const { connectionId } = result.connection;
+  await run(
+    grantConnectionToProject(database, { actorId, connectionId, projectId }),
+  );
+  return connectionId;
 };
 
 const fixture = async () => {
@@ -113,8 +124,8 @@ const fixture = async () => {
     ),
   );
   releases.push(database);
-  const workspaceId = await registerWorkspace(database);
-  const connectionId = await createConnection(database);
+  const { projectId, workspaceId } = await registerWorkspace(database);
+  const connectionId = await createConnection(database, projectId);
   return { connectionId, database, paths, workspaceId };
 };
 

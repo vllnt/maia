@@ -543,9 +543,15 @@ const makeDefaultCliDependencies = (
     {
       ...binding,
       names: [
+        "confirmConnectionGrant",
+        "confirmConnectionPool",
         "createConnection",
         "createGatewayConnection",
+        "listConnectionGrants",
+        "listConnectionPools",
         "listConnections",
+        "previewConnectionGrant",
+        "previewConnectionPool",
         "listConnectionModels",
         "showConnection",
         "showConnectionUsage",

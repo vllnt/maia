@@ -33,6 +33,8 @@ import {
 
 import type { CliNodeOperations } from "../local-node/index.js";
 
+import { makeConnectionAccessClient } from "./access/index.js";
+
 const readClient = (node: CliNodeOperations) => ({
   listConnectionModels: (input: ConnectionModelsListParameters) =>
     node.runValidatedNodeOperation(
@@ -164,6 +166,7 @@ const upkeepClient = (node: CliNodeOperations) => ({
 
 // Extends the invocation-owned CliNodeDiscovery Effect layer and SDK boundary.
 export const makeConnectionClient = (node: CliNodeOperations) => ({
+  ...makeConnectionAccessClient(node),
   ...readClient(node),
   ...mutationClient(node),
   ...signInClient(node),

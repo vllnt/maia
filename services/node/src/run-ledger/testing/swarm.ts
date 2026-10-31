@@ -26,6 +26,7 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
+import { grantConnectionToProject } from "../../testing/connection-access.js";
 import { executeRunLedgerRequest } from "../application.js";
 import type { RunLedgerRequest, RunLedgerResult } from "../contract.js";
 
@@ -220,9 +221,11 @@ export const registerWorkspace = (swarm: Swarm, name: string) =>
     };
   });
 
+/** Creates an account and grants it to the Project, so its Sessions may use it. */
 export const createConnection = (
   swarm: Swarm,
   executor: "claude-code" | "codex-cli",
+  projectId: string,
 ) =>
   Effect.gen(function* () {
     const result = yield* swarm.database.executeConnectionRequest(actorId, {
@@ -237,7 +240,25 @@ export const createConnection = (
     });
     if (!("connection" in result))
       return yield* Effect.die("A Connection was expected.");
-    return result.connection.connectionId;
+    const { connectionId } = result.connection;
+    yield* grantConnectionToProject(swarm.database, {
+      actorId,
+      connectionId,
+      projectId,
+    });
+    return connectionId;
+  });
+
+/** Grants an existing account to one more Project. */
+export const grantToProject = (
+  swarm: Swarm,
+  connectionId: string,
+  projectId: string,
+) =>
+  grantConnectionToProject(swarm.database, {
+    actorId,
+    connectionId,
+    projectId,
   });
 
 const sessionServices = (swarm: Swarm) => ({

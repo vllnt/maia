@@ -3,7 +3,11 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Connection } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { listStoredExecutorConnections } from "../../../connection/index.js";
+import {
+  type ConnectionChoice,
+  listStoredExecutorConnections,
+  resolveConnectionChoice,
+} from "../../../connection/index.js";
 import { findActiveHold, heldError } from "../../../hold/index.js";
 import {
   makeNodeRuntimeError,
@@ -198,17 +202,19 @@ const saturatedError = (
   );
 };
 
+/** No account reaches the Project: name the grant that adds one. */
+const missingGrant = (kind: SessionExecutor["kind"], projectId: string) =>
+  makeNodeRuntimeError(
+    "resource_not_found",
+    `No ${kind} account is granted to Project ${projectId}, its Workspace or its pool: sign one in with 'maia login ${vendorCommand(kind)} --name <name>' if none exists, then run 'maia connection grant set <name> --project ${projectId}'.`,
+  );
+
 const noCandidate = (
   kind: SessionExecutor["kind"],
   candidates: readonly ExecutorCandidate[],
   now: string,
 ) => {
   const vendor = vendorCommand(kind);
-  if (candidates.length === 0)
-    return makeNodeRuntimeError(
-      "resource_not_found",
-      `No ${kind} account exists: add one with 'maia login ${vendor}'.`,
-    );
   const reasons = candidates.map((candidate) =>
     executorExclusion(candidate, now),
   );
@@ -226,8 +232,11 @@ const noCandidate = (
 const unheldConnections = (
   database: DatabaseSync,
   kind: SessionExecutor["kind"],
+  choice: ConnectionChoice,
 ): readonly Connection[] => {
-  const connections = listStoredExecutorConnections(database, kind);
+  const connections = listStoredExecutorConnections(database, kind).filter(
+    (connection) => choice.connectionIds.has(connection.connectionId),
+  );
   const holds = connections.map((connection) =>
     findActiveHold(database, { connectionId: connection.connectionId }),
   );
@@ -238,17 +247,29 @@ const unheldConnections = (
   return unheld;
 };
 
-/** Picks the account a new executor Session binds to; fails closed when none can take it. */
+/**
+ * Picks the account a new executor Session of a Project binds to, among the
+ * accounts granted to the Project or its Workspace and narrowed by their pool
+ * (`single` is a pool of one). It fails closed when none can take the Session.
+ */
 export const selectExecutorConnection = (
   database: DatabaseSync,
-  kind: SessionExecutor["kind"],
-  recordedAt: string,
+  input: {
+    readonly kind: SessionExecutor["kind"];
+    readonly projectId: string;
+    readonly recordedAt: string;
+  },
 ): SessionExecutor => {
-  const candidates = unheldConnections(database, kind).map((connection) => ({
-    connection,
-    live: liveExecutorSessions(database, connection.connectionId),
-    pending: pendingSessions(database, connection.connectionId, recordedAt),
-  }));
+  const { kind, projectId, recordedAt } = input;
+  const choice = resolveConnectionChoice(database, projectId);
+  const candidates = unheldConnections(database, kind, choice).map(
+    (connection) => ({
+      connection,
+      live: liveExecutorSessions(database, connection.connectionId),
+      pending: pendingSessions(database, connection.connectionId, recordedAt),
+    }),
+  );
+  if (candidates.length === 0) throw missingGrant(kind, projectId);
   const chosen = pickExecutorCandidate(candidates, recordedAt);
   if (chosen === undefined) throw noCandidate(kind, candidates, recordedAt);
   return { connectionId: chosen.connection.connectionId, kind };

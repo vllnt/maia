@@ -7,12 +7,24 @@ import type {
   ConnectionDetectResult,
   ConnectionGatewayCreateParameters,
   ConnectionGatewayCreateResult,
+  ConnectionGrantListParameters,
+  ConnectionGrantListResult,
+  ConnectionGrantSetConfirmParameters,
+  ConnectionGrantSetConfirmResult,
+  ConnectionGrantSetPreviewParameters,
+  ConnectionGrantSetPreviewResult,
   ConnectionListParameters,
   ConnectionListResult,
   ConnectionLoginStartParameters,
   ConnectionLoginStartResult,
   ConnectionModelsListParameters,
   ConnectionModelsListResult,
+  ConnectionPoolListParameters,
+  ConnectionPoolListResult,
+  ConnectionPoolSetConfirmParameters,
+  ConnectionPoolSetConfirmResult,
+  ConnectionPoolSetPreviewParameters,
+  ConnectionPoolSetPreviewResult,
   ConnectionShowParameters,
   ConnectionShowResult,
   ConnectionStateSetParameters,
@@ -40,6 +52,16 @@ import type {
 import { makeConnectionOperations } from "./effect.js";
 
 export type ConnectionClient = {
+  /** Applies a previewed grant or revoke of one Connection to a Workspace or Project. */
+  readonly confirmConnectionGrant: (
+    parameters: ConnectionGrantSetConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionGrantSetConfirmResult>;
+  /** Applies a previewed pool mode and member list for a Workspace or Project. */
+  readonly confirmConnectionPool: (
+    parameters: ConnectionPoolSetConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionPoolSetConfirmResult>;
   /** Sets the confirmed update policy of one vendor CLI and returns the receipt. */
   readonly confirmConnectionUpkeep: (
     parameters: ConnectionUpkeepConfirmParameters,
@@ -64,14 +86,32 @@ export type ConnectionClient = {
     parameters: ConnectionDetectParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionDetectResult>;
+  readonly listConnectionGrants: (
+    parameters: ConnectionGrantListParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionGrantListResult>;
   readonly listConnectionModels: (
     parameters: ConnectionModelsListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionModelsListResult>;
+  readonly listConnectionPools: (
+    parameters: ConnectionPoolListParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionPoolListResult>;
   readonly listConnections: (
     parameters: ConnectionListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionListResult>;
+  /** What a grant or revoke would change, bound to a short-lived proof. */
+  readonly previewConnectionGrant: (
+    parameters: ConnectionGrantSetPreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionGrantSetPreviewResult>;
+  /** What a pool change would do, bound to a short-lived proof. */
+  readonly previewConnectionPool: (
+    parameters: ConnectionPoolSetPreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionPoolSetPreviewResult>;
   /** What an update-policy change would do, bound to a short-lived proof. */
   readonly previewConnectionUpkeep: (
     parameters: ConnectionUpkeepPreviewParameters,
@@ -135,6 +175,20 @@ export {
   connectionGatewayCreateParametersSchema,
   type ConnectionGatewayCreateResult,
   connectionGatewayCreateResultSchema,
+  type ConnectionGrant,
+  type ConnectionGrantListParameters,
+  connectionGrantListParametersSchema,
+  type ConnectionGrantListResult,
+  connectionGrantListResultSchema,
+  connectionGrantSchema,
+  type ConnectionGrantSetConfirmParameters,
+  connectionGrantSetConfirmParametersSchema,
+  type ConnectionGrantSetConfirmResult,
+  connectionGrantSetConfirmResultSchema,
+  type ConnectionGrantSetPreviewParameters,
+  connectionGrantSetPreviewParametersSchema,
+  type ConnectionGrantSetPreviewResult,
+  connectionGrantSetPreviewResultSchema,
   type ConnectionListParameters,
   connectionListParametersSchema,
   type ConnectionListResult,
@@ -149,7 +203,23 @@ export {
   connectionModelsListParametersSchema,
   type ConnectionModelsListResult,
   connectionModelsListResultSchema,
+  type ConnectionPool,
+  type ConnectionPoolListParameters,
+  connectionPoolListParametersSchema,
+  type ConnectionPoolListResult,
+  connectionPoolListResultSchema,
+  connectionPoolSchema,
+  type ConnectionPoolSetConfirmParameters,
+  connectionPoolSetConfirmParametersSchema,
+  type ConnectionPoolSetConfirmResult,
+  connectionPoolSetConfirmResultSchema,
+  type ConnectionPoolSetPreviewParameters,
+  connectionPoolSetPreviewParametersSchema,
+  type ConnectionPoolSetPreviewResult,
+  connectionPoolSetPreviewResultSchema,
   connectionSchema,
+  type ConnectionScope,
+  connectionScopeSchema,
   type ConnectionShowParameters,
   connectionShowParametersSchema,
   type ConnectionShowResult,
@@ -188,6 +258,7 @@ export {
   detectedExecutorSchema,
   MAX_CONNECTION_MODELS,
   MAX_CONNECTION_PAGE_SIZE,
+  MAX_CONNECTION_POOL_MEMBERS,
   MAX_CONNECTION_SESSIONS,
   MAX_CONNECTION_USAGE_WINDOWS,
   MAX_GATEWAY_BASE_URL_LENGTH,

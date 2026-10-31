@@ -7,6 +7,7 @@ import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
 } from "../../storage/journal/index.js";
+import { rejectPendingSessionTurns } from "../turn/storage/index.js";
 
 import {
   markActivationFailed,
@@ -20,6 +21,7 @@ import {
 } from "./activation-record.js";
 import type { StoredSession } from "./projection/index.js";
 import {
+  inTransaction,
   readSession,
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
@@ -295,4 +297,20 @@ export const failSessionActivation = (
     session,
   });
   return readSession(database, input.sessionId);
+};
+
+/**
+ * Fails the activation and rejects the Session's queued turns in one
+ * transaction. An interruption then leaves neither, never a failed Session
+ * whose queued turn restart reconciliation would fail as a runtime failure.
+ */
+export const failSessionActivationRejectingTurns = (
+  database: DatabaseSync,
+  input: Parameters<typeof failSessionActivation>[1],
+  recordedAt: string,
+): void => {
+  inTransaction(database, () => {
+    failSessionActivation(database, input, recordedAt);
+    rejectPendingSessionTurns(database, input.sessionId, recordedAt);
+  });
 };

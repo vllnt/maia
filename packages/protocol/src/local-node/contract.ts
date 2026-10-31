@@ -30,12 +30,24 @@ import type {
   ConnectionDetectResult,
   ConnectionGatewayCreateParameters,
   ConnectionGatewayCreateResult,
+  ConnectionGrantListParameters,
+  ConnectionGrantListResult,
+  ConnectionGrantSetConfirmParameters,
+  ConnectionGrantSetConfirmResult,
+  ConnectionGrantSetPreviewParameters,
+  ConnectionGrantSetPreviewResult,
   ConnectionListParameters,
   ConnectionListResult,
   ConnectionLoginStartParameters,
   ConnectionLoginStartResult,
   ConnectionModelsListParameters,
   ConnectionModelsListResult,
+  ConnectionPoolListParameters,
+  ConnectionPoolListResult,
+  ConnectionPoolSetConfirmParameters,
+  ConnectionPoolSetConfirmResult,
+  ConnectionPoolSetPreviewParameters,
+  ConnectionPoolSetPreviewResult,
   ConnectionShowParameters,
   ConnectionShowResult,
   ConnectionStateSetParameters,
@@ -429,9 +441,27 @@ export type LocalNodeRequestPayload =
       "connection.gateway.create",
       ConnectionGatewayCreateParameters
     >
+  | LocalNodeRequest<"connection.grant.list", ConnectionGrantListParameters>
+  | LocalNodeRequest<
+      "connection.grant.set.confirm",
+      ConnectionGrantSetConfirmParameters
+    >
+  | LocalNodeRequest<
+      "connection.grant.set.preview",
+      ConnectionGrantSetPreviewParameters
+    >
   | LocalNodeRequest<"connection.list", ConnectionListParameters>
   | LocalNodeRequest<"connection.login.start", ConnectionLoginStartParameters>
   | LocalNodeRequest<"connection.models.list", ConnectionModelsListParameters>
+  | LocalNodeRequest<"connection.pool.list", ConnectionPoolListParameters>
+  | LocalNodeRequest<
+      "connection.pool.set.confirm",
+      ConnectionPoolSetConfirmParameters
+    >
+  | LocalNodeRequest<
+      "connection.pool.set.preview",
+      ConnectionPoolSetPreviewParameters
+    >
   | LocalNodeRequest<"connection.show", ConnectionShowParameters>
   | LocalNodeRequest<"connection.state.set", ConnectionStateSetParameters>
   | LocalNodeRequest<
@@ -916,9 +946,15 @@ export type LocalNodeSuccessResult =
   | ConnectionCreateResult
   | ConnectionDetectResult
   | ConnectionGatewayCreateResult
+  | ConnectionGrantListResult
+  | ConnectionGrantSetConfirmResult
+  | ConnectionGrantSetPreviewResult
   | ConnectionListResult
   | ConnectionLoginStartResult
   | ConnectionModelsListResult
+  | ConnectionPoolListResult
+  | ConnectionPoolSetConfirmResult
+  | ConnectionPoolSetPreviewResult
   | ConnectionShowResult
   | ConnectionStateSetResult
   | ConnectionSystemConfirmResult

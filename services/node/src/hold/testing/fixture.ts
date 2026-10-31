@@ -16,6 +16,7 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
+import { grantConnectionToProject } from "../../testing/connection-access.js";
 import {
   executeHoldRequest,
   type HoldRequestServices,
@@ -96,9 +97,11 @@ export const registerWorkspace = async (
   };
 };
 
+/** Creates an account and grants it to the Project, so its Sessions may use it. */
 export const createConnection = async (
   database: NodeDatabaseResource,
   name: string,
+  projectId: string,
 ): Promise<string> => {
   const result = await Effect.runPromise(
     database.executeConnectionRequest(actorId, {
@@ -113,7 +116,11 @@ export const createConnection = async (
     }),
   );
   if (!("connection" in result)) throw new Error("Connection missing.");
-  return result.connection.connectionId;
+  const { connectionId } = result.connection;
+  await Effect.runPromise(
+    grantConnectionToProject(database, { actorId, connectionId, projectId }),
+  );
+  return connectionId;
 };
 
 /** Creates an idle Session: a Maia agent, bound to an account, or Node-picked. */

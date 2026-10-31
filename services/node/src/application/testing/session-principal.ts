@@ -32,6 +32,7 @@ import {
   NodeDatabase,
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
+import { grantConnectionToProject } from "../../testing/connection-access.js";
 import {
   type ControlServices,
   executeChildSessionCreate,
@@ -411,32 +412,49 @@ const sessionHelpers = (input: HelperInput) => ({
   },
 });
 
-/** What the operator does: dispatch control requests, run a routine's scheduled request and create an executor Connection with a Session cap. */
+/** Creates an executor Connection with a Session cap and, unless told otherwise, grants it to the fixture's Project. */
+const connectionHelper =
+  (database: NodeDatabaseResource, projectId: string) =>
+  (
+    maxConcurrentSessions: number,
+    { granted = true }: { readonly granted?: boolean } = {},
+  ) =>
+    Effect.gen(function* () {
+      const result = yield* database.executeConnectionRequest(
+        "actor_local_user",
+        {
+          method: "connection.create",
+          parameters: {
+            commandId: "command_s18_connection",
+            configRootKind: "maia-managed",
+            executor: "codex-cli",
+            maxConcurrentSessions,
+            name: "coder",
+          },
+        },
+      );
+      const connectionId =
+        "connection" in result ? result.connection.connectionId : "";
+      if (granted)
+        yield* grantConnectionToProject(database, {
+          actorId: "actor_local_user",
+          connectionId,
+          projectId,
+        });
+      return connectionId;
+    });
+
+/** What the operator does: dispatch control requests, run a routine's scheduled request and create an executor Connection. */
 const operatorHelpers = (
   database: NodeDatabaseResource,
   services: ControlServices,
+  projectId: string,
 ) => ({
   asRoutine: (principal: RoutinePrincipal, request: RoutineScheduledRequest) =>
     executeRoutinePrincipalRequest(services, principal, request).pipe(
       Effect.provideService(RepositoryInspector, inspector),
     ),
-  connection: (maxConcurrentSessions: number) =>
-    database
-      .executeConnectionRequest("actor_local_user", {
-        method: "connection.create",
-        parameters: {
-          commandId: "command_s18_connection",
-          configRootKind: "maia-managed",
-          executor: "codex-cli",
-          maxConcurrentSessions,
-          name: "coder",
-        },
-      })
-      .pipe(
-        Effect.map((result) =>
-          "connection" in result ? result.connection.connectionId : "",
-        ),
-      ),
+  connection: connectionHelper(database, projectId),
   operator: (request: Parameters<typeof executeLocalControlRequest>[1]) =>
     executeLocalControlRequest(services, request, "correlation_s18").pipe(
       Effect.provideService(RepositoryInspector, inspector),
@@ -469,7 +487,7 @@ export const sessionPrincipalFixture = Effect.gen(function* () {
   });
   return {
     ...sessionHelpers({ active, credentials, execute, raw }),
-    ...operatorHelpers(database, services),
+    ...operatorHelpers(database, services, registered.project.id),
     credentials,
     database,
     executors,

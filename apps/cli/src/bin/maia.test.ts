@@ -105,7 +105,9 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for the D1a1 Node data (D-161): the held connection, the cockpit
 // adapter, the per-Node cockpits, the reopened profile check and the fixed
 // ssh wording add 3,860 packed bytes over the 493,496 reference at fc55f350;
-// this review approves 3,900 more.
+// this review approves 3,900 more. Reviewed for S2 (D-147): the six grant and
+// pool operations take the release build to 503,126 packed bytes, 4,212 past
+// the approved total's trigger; this review approves 4,250.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -133,7 +135,8 @@ const APPROVED_PACKED_BYTES =
   5900 +
   900 +
   2000 +
-  3900;
+  3900 +
+  4250;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -143,8 +146,8 @@ const APPROVED_ENTRY_COUNT = 71;
 // S11 discovery adds ten entries (import/*); S14 remote Nodes add twelve
 // (remote-node client, commands, connector, index, reachability and text).
 // S44 adds six (session create-tasks, task-file and output/tasks); S45
-// adds two (connection/system).
-const SLICE_ENTRY_DELTA = 162;
+// adds two (connection/system); S2 adds ten (connection/access).
+const SLICE_ENTRY_DELTA = 172;
 // R0a source organization: the scope entry files (index.js and index.d.ts)
 // that cross-scope imports load add 60 entries and 784 standalone bytes; the
 // S18 project-guard scope and its output entry add four.
@@ -221,8 +224,10 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // 371,108 bytes, 3,472 over main's 367,636 at 16ccd416, and the ceiling rises
 // by 4 KiB from 368,640 (360 KiB) to 372,736 (364 KiB). D-181: TM3 (D-175)
 // measures 372,888 bytes, 1,488 over main's 371,400 at 511e38b0, and the
-// ceiling rises by 2 KiB from 372,736 (364 KiB) to 374,784 (366 KiB).
-const STANDALONE_CEILING_BYTES = 366 * 1024;
+// ceiling rises by 2 KiB from 372,736 (364 KiB) to 374,784 (366 KiB). D-147:
+// S2 (grants and pools) measures 376,576 bytes after merging main, and the
+// ceiling rises by 2 KiB from 374,784 (366 KiB) to 376,832 (368 KiB).
+const STANDALONE_CEILING_BYTES = 368 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

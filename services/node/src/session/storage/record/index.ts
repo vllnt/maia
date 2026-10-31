@@ -5,6 +5,7 @@ export {
   settledUnreviewedSql,
 } from "./attention-sql.js";
 export {
+  findSessionGrantRefusal,
   findSessionHold,
   HOLD_FENCED_SESSION_STATES,
   listHoldFenceSessions,

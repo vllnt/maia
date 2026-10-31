@@ -681,6 +681,10 @@ catalog itself is planned with R10
 … connection capacity set <connection> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]
 … connection enable <connection> --expected-revision <revision> [--command-id <id>]
 … connection disable <connection> --expected-revision <revision> [--command-id <id>]
+… connection grant list [--connection <connection>] [--project <project-id> | --container <container-id>] [--state <active|revoked>] [--limit <1..100>] [--after <cursor>]
+… connection grant set <connection> (--project <project-id> | --container <container-id> | --confirm-stdin) [--revoke] [--command-id <id>] [--dry-run]
+… connection pool list [--project <project-id> | --container <container-id>] [--limit <1..100>] [--after <cursor>]
+… connection pool set (--project <project-id> | --container <container-id> | --confirm-stdin) --mode <off|rotate|single> [<connection>...] [--command-id <id>] [--dry-run]
 … setup [--max-sessions <1..16>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 … integration plan <codex|claude-code>
 … integration status <codex|claude-code>
@@ -723,6 +727,16 @@ set` changes an account's `--max-sessions`.
   gateway. `connection models list` lists the model ids the
   gateway serves. A gateway has no usage or sign-in; `connection disable`
   removes it reversibly.
+- `connection grant set` offers a Connection to one Project or to one
+  Workspace (`--container`, the organizational Workspace), or takes the offer
+  back with `--revoke`; a Session binds only a granted account, and a refusal
+  names this command. `connection pool set` names the accounts a scope's
+  Sessions use: `--mode single` with one account, `--mode rotate` with one or
+  more (at most 32, each already granted to that scope), `--mode off` with none
+  to defer to the next scope. Both previews show the current and the proposed
+  state; a person confirms at the prompt, or pipe `--json --dry-run` into
+  `--confirm-stdin` ([decision](../decisions.md#d-147)). A confirm that
+  loses its answer names the `--command-id` to reconcile with `receipt show`.
 - Sign-in example:
 
   ```sh

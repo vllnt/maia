@@ -62,7 +62,11 @@ export const agentExecutor = (
     );
   if (connectionId === undefined)
     return withEffort(
-      selectExecutorConnection(database, harness, recordedAt),
+      selectExecutorConnection(database, {
+        kind: harness,
+        projectId: agent.projectId,
+        recordedAt,
+      }),
       effort,
     );
   return requireBindableConnection(database, {

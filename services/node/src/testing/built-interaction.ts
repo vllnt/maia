@@ -122,7 +122,9 @@ const cliProcess = (root: string, argv: readonly string[], input?: unknown) =>
       "--profile",
       interactionTestProfile,
       ...argv,
-      ...(input === undefined ? [] : ["--input-stdin"]),
+      ...(input === undefined || argv.includes("--confirm-stdin")
+        ? []
+        : ["--input-stdin"]),
       "--json",
     ],
     {

@@ -21,6 +21,7 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../../storage/database/index.js";
+import { grantConnectionToProject } from "../../../testing/connection-access.js";
 import { makeSessionWorktreeService } from "../service.js";
 import { makeSessionWorktreeSetupRunner } from "../setup.js";
 
@@ -154,7 +155,10 @@ const registerRepository = async (
   );
 };
 
-const createConnection = async (database: NodeDatabaseResource) => {
+const createConnection = async (
+  database: NodeDatabaseResource,
+  projectId: string,
+) => {
   const result = await Effect.runPromise(
     database.executeConnectionRequest(actorId, {
       method: "connection.create",
@@ -168,7 +172,11 @@ const createConnection = async (database: NodeDatabaseResource) => {
     }),
   );
   if (!("connection" in result)) throw new Error("Connection missing.");
-  return result.connection.connectionId;
+  const { connectionId } = result.connection;
+  await Effect.runPromise(
+    grantConnectionToProject(database, { actorId, connectionId, projectId }),
+  );
+  return connectionId;
 };
 
 const fileSystemService = Effect.runSync(
@@ -242,7 +250,7 @@ export const makeCodingFixture = async (input: {
   const registered = await registerRepository(database, inspector, repository);
   const service = makeService({ database, inspector, manager, ...input });
   return {
-    connectionId: await createConnection(database),
+    connectionId: await createConnection(database, registered.project.id),
     database,
     head,
     inspector,

@@ -16,6 +16,7 @@ import {
 } from "../../../storage/journal/index.js";
 import { sessionRuntimePolicy } from "../../runtime/index.js";
 import {
+  findSessionGrantRefusal,
   readSession,
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
@@ -270,6 +271,11 @@ export const claimNextQueuedTurn = (
     )
     .get(sessionId);
   if (active !== undefined) return;
+  if (findSessionGrantRefusal(database, sessionId) !== undefined) {
+    // A revoked grant stops queued work; the check above spares a running turn.
+    rejectPendingSessionTurns(database, sessionId, recordedAt);
+    return;
+  }
   const raw = statementWithBigInts(
     database,
     `${turnSelect} WHERE session_id = ? AND state = 'queued'
@@ -527,8 +533,8 @@ export const failPendingSessionTurns = (
     sessionId,
   });
 
-/** A person stopped the Session: queued turns never ran; the stop cut in-flight ones. */
-export const failPendingSessionTurnsForStop = (
+/** Queued turns never ran (a stop or a revoked grant); the cut ended in-flight ones. */
+export const rejectPendingSessionTurns = (
   database: DatabaseSync,
   sessionId: string,
   recordedAt: string,

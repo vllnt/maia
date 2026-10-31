@@ -4,10 +4,15 @@ import type { HoldSession, HoldTarget } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import {
+  findGrantRefusal,
+  requireConnectionGrant,
+} from "../../../connection/index.js";
+import {
   type ActiveHoldMatch,
   findActiveHold,
   requireAdmission,
 } from "../../../hold/index.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import type { StoredSession } from "../projection/index.js";
 
 import { readSession } from "./record.js";
@@ -20,12 +25,17 @@ const subjectOf = (session: Pick<StoredSession, "executor" | "projectId">) => ({
   projectId: session.projectId,
 });
 
-/** Rejects new work for a Session while a hold names its Project or account. */
+/**
+ * Rejects new work for a Session while a hold names its Project or account,
+ * and when no grant offers its account to the Project or its Workspace.
+ */
 export const requireSessionAdmission = (
   database: DatabaseSync,
   session: Pick<StoredSession, "executor" | "projectId">,
 ): void => {
-  requireAdmission(database, subjectOf(session));
+  const subject = subjectOf(session);
+  requireAdmission(database, subject);
+  requireConnectionGrant(database, subject);
 };
 
 /** The active hold on a stored Session's Project or account, if any. */
@@ -34,6 +44,16 @@ export const findSessionHold = (
   sessionId: string,
 ): ActiveHoldMatch | undefined =>
   findActiveHold(database, subjectOf(readSession(database, sessionId)));
+
+/**
+ * The refusal that applies when no grant offers a stored Session's account to
+ * its Project or Workspace. Launch, recovery and queued-turn dispatch ask it.
+ */
+export const findSessionGrantRefusal = (
+  database: DatabaseSync,
+  sessionId: string,
+): NodeRuntimeError | undefined =>
+  findGrantRefusal(database, subjectOf(readSession(database, sessionId)));
 
 /** The Session states a `stop` hold fences: a runtime is live or launching. */
 export const HOLD_FENCED_SESSION_STATES = [

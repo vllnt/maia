@@ -109,7 +109,11 @@ describe("session.observe attention from durable Session state", () => {
           swarm,
           unique("attention"),
         );
-        const connectionId = yield* createConnection(swarm, "claude-code");
+        const connectionId = yield* createConnection(
+          swarm,
+          "claude-code",
+          projectId,
+        );
         const [quiet, worker] = yield* Effect.all([
           startExecutorSession(swarm, { connectionId, workspaceId }),
           startExecutorSession(swarm, { connectionId, workspaceId }),
@@ -229,7 +233,11 @@ describe("session.observe attention clears when nothing needs a person", () => {
           swarm,
           unique("attention"),
         );
-        const connectionId = yield* createConnection(swarm, "claude-code");
+        const connectionId = yield* createConnection(
+          swarm,
+          "claude-code",
+          projectId,
+        );
         const worker = yield* startExecutorSession(swarm, {
           connectionId,
           workspaceId,
@@ -344,11 +352,15 @@ describe("session attention for a running Session whose last turn failed", () =>
   it("flags the failed turn until a later turn completes", async () => {
     const outcome = await withSwarm((swarm) =>
       Effect.gen(function* () {
-        const { workspaceId } = yield* registerWorkspace(
+        const { projectId, workspaceId } = yield* registerWorkspace(
           swarm,
           unique("attention"),
         );
-        const connectionId = yield* createConnection(swarm, "claude-code");
+        const connectionId = yield* createConnection(
+          swarm,
+          "claude-code",
+          projectId,
+        );
         const [worker, quiet] = yield* Effect.all([
           startExecutorSession(swarm, { connectionId, workspaceId }),
           startExecutorSession(swarm, { connectionId, workspaceId }),
@@ -442,11 +454,15 @@ describe("turn_failed attention ignores turns a person ended", () => {
   it("raises nothing for a turn a stop cut off, after the Session resumes", async () => {
     const outcome = await withSwarm((swarm) =>
       Effect.gen(function* () {
-        const { workspaceId } = yield* registerWorkspace(
+        const { projectId, workspaceId } = yield* registerWorkspace(
           swarm,
           unique("attention"),
         );
-        const connectionId = yield* createConnection(swarm, "claude-code");
+        const connectionId = yield* createConnection(
+          swarm,
+          "claude-code",
+          projectId,
+        );
         const worker = yield* startExecutorSession(swarm, {
           connectionId,
           workspaceId,
@@ -482,11 +498,15 @@ describe("turn_failed attention ignores turns a person ended", () => {
   it("raises nothing for a Session that stopped after its last turn failed", async () => {
     const outcome = await withSwarm((swarm) =>
       Effect.gen(function* () {
-        const { workspaceId } = yield* registerWorkspace(
+        const { projectId, workspaceId } = yield* registerWorkspace(
           swarm,
           unique("attention"),
         );
-        const connectionId = yield* createConnection(swarm, "claude-code");
+        const connectionId = yield* createConnection(
+          swarm,
+          "claude-code",
+          projectId,
+        );
         const stopped = yield* startExecutorSession(swarm, {
           connectionId,
           workspaceId,

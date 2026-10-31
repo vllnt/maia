@@ -79,6 +79,7 @@ import {
   migrationFiftyTwoSql,
 } from "../migrations/v050-v059/index.js";
 import {
+  migrationSixtyEightSql,
   migrationSixtyFiveSql,
   migrationSixtyFourSql,
   migrationSixtyOneSql,
@@ -1135,6 +1136,12 @@ const migrations: readonly Migration[] = [
     name: "terminal-output-in-memory",
     sql: migrationSixtySevenSql,
     version: 67,
+  },
+  {
+    checksum: migrationChecksum(migrationSixtyEightSql),
+    name: "connection-access",
+    sql: migrationSixtyEightSql,
+    version: 68,
   },
 ];
 

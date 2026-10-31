@@ -3,12 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { it } from "@effect/vitest";
 import type {
   ConnectionCreateParameters,
   SessionCreateParameters,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect } from "vitest";
 
 import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/index.js";
 import type { ResolvedProfilePaths } from "../../../runtime/index.js";
@@ -16,6 +17,8 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../../storage/database/index.js";
+import { grantConnectionToProject } from "../../../testing/connection-access.js";
+import { sessionGrantFixture } from "../../../testing/session-grants.js";
 import { turnSendRequestDigest } from "../../turn/storage/index.js";
 import {
   sessionCreateRequestDigest,
@@ -52,6 +55,8 @@ afterEach(async () => {
 const run = <TValue, TError>(effect: Effect.Effect<TValue, TError>) =>
   Effect.runPromise(effect);
 
+const registeredProjects = new WeakMap<NodeDatabaseResource, string>();
+
 const registerWorkspace = async (database: NodeDatabaseResource) => {
   const parameters = {
     commandId: "command_executor_project",
@@ -77,7 +82,20 @@ const registerWorkspace = async (database: NodeDatabaseResource) => {
       verifyRepositoryIdentity: Effect.void,
     }),
   );
+  registeredProjects.set(database, registered.project.id);
   return registered.workspace.id;
+};
+
+/** Offers an account to the Project registered on the database, if any. */
+const grantRegistered = async (
+  database: NodeDatabaseResource,
+  connectionId: string,
+) => {
+  const projectId = registeredProjects.get(database);
+  if (projectId !== undefined)
+    await run(
+      grantConnectionToProject(database, { actorId, connectionId, projectId }),
+    );
 };
 
 const createConnection = async (
@@ -98,6 +116,7 @@ const createConnection = async (
     }),
   );
   if (!("connection" in result)) throw new Error("Connection missing.");
+  await grantRegistered(database, result.connection.connectionId);
   return result.connection;
 };
 
@@ -577,6 +596,7 @@ const createGateway = async (database: NodeDatabaseResource) => {
     }),
   );
   if (!("connection" in result)) throw new Error("Connection missing.");
+  await grantRegistered(database, result.connection.connectionId);
   return result.connection;
 };
 
@@ -686,6 +706,115 @@ describe("gateway Connection Session bindings", () => {
     });
   });
 });
+
+type GrantFixture = Effect.Success<typeof sessionGrantFixture>;
+
+/** Binds a Session to a codex account and starts it, so the next one sees the load. */
+const bindAndStart = (fixture: GrantFixture) =>
+  Effect.gen(function* () {
+    const created = yield* fixture.create();
+    yield* fixture.start(created.session.id);
+    return created.session.executor?.connectionId ?? "";
+  });
+
+/** A rotate pool of two accounts of two Sessions each, and an unpooled spare. */
+const pooledFixture = Effect.gen(function* () {
+  const fixture = yield* sessionGrantFixture;
+  const a = yield* fixture.connect("codex-a");
+  const b = yield* fixture.connect("codex-b");
+  yield* fixture.connect("codex-spare");
+  yield* fixture.pool("rotate", [a, b]);
+  return { ...fixture, a, b };
+});
+
+it.effect(
+  "rotates a pool past two Sessions per provider and stops at its caps",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* pooledFixture;
+      const bound = yield* Effect.forEach(Array.from({ length: 4 }), () =>
+        bindAndStart(fixture),
+      );
+      expect(bound.toSorted()).toEqual(
+        [fixture.a, fixture.a, fixture.b, fixture.b].toSorted(),
+      );
+      expect(yield* Effect.flip(fixture.create())).toMatchObject({
+        code: "saturated",
+        message: expect.not.stringContaining("codex-spare"),
+        saturation: "account",
+      });
+    }).pipe(Effect.scoped),
+);
+
+it.effect("keeps a concurrent burst inside the pool and its caps", () =>
+  Effect.gen(function* () {
+    const fixture = yield* pooledFixture;
+    const { a, b } = fixture;
+    const outcomes = yield* Effect.forEach(
+      Array.from({ length: 8 }),
+      () =>
+        bindAndStart(fixture).pipe(
+          Effect.match({
+            onFailure: (error) => ({ code: error.code }),
+            onSuccess: (connectionId) => ({ connectionId }),
+          }),
+        ),
+      { concurrency: "unbounded" },
+    );
+    const bound = outcomes.flatMap((outcome) =>
+      "connectionId" in outcome ? [outcome.connectionId] : [],
+    );
+    const refusals = outcomes.flatMap((outcome) =>
+      "code" in outcome ? [outcome.code] : [],
+    );
+    const onAccount = (connectionId: string) =>
+      bound.filter((value) => value === connectionId).length;
+    expect(bound).toHaveLength(4);
+    expect(onAccount(a)).toBe(2);
+    expect(onAccount(b)).toBe(2);
+    expect(refusals).toEqual(Array.from({ length: 4 }, () => "saturated"));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("fails closed once an account's grant is revoked", () =>
+  Effect.gen(function* () {
+    const fixture = yield* sessionGrantFixture;
+    const account = yield* fixture.connect("codex-work");
+    const bound = yield* fixture.create({ connectionId: account });
+    yield* fixture.grant(account, false);
+    expect(
+      yield* Effect.flip(fixture.create({ connectionId: account })),
+    ).toMatchObject({
+      code: "configuration_invalid",
+      message: expect.stringContaining("maia connection grant set"),
+    });
+    expect(yield* Effect.flip(fixture.create())).toMatchObject({
+      code: "resource_not_found",
+      message: expect.stringContaining("maia connection grant set"),
+    });
+    expect(yield* Effect.flip(fixture.start(bound.session.id))).toMatchObject({
+      code: "configuration_invalid",
+    });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("refuses an ungranted account, then admits it once granted", () =>
+  Effect.gen(function* () {
+    const fixture = yield* sessionGrantFixture;
+    const account = yield* fixture.connect("codex-work", { granted: false });
+    expect(
+      yield* Effect.flip(fixture.create({ connectionId: account })),
+    ).toMatchObject({
+      code: "configuration_invalid",
+      message: expect.stringContaining(
+        `maia connection grant set ${account} --project ${fixture.projectId}`,
+      ),
+    });
+    yield* fixture.grant(account, true);
+    const admitted = yield* fixture.create({ connectionId: account });
+    expect(admitted.session.executor?.connectionId).toBe(account);
+  }).pipe(Effect.scoped),
+);
 
 const claudeConnection = (database: NodeDatabaseResource) =>
   createConnection(database, {

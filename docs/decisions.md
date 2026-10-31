@@ -429,10 +429,10 @@ authorizations (D-060, D-129).
   account.
 - **Why:** account choice must follow scope grants.
 - **Rejected:** global defaults; switching accounts mid-Session.
-- **Consequences:** planned S2. Its original rotate order ("fewest active
-  Sessions, then lowest ID") is replaced by D-021's order; the owner should
-  confirm that `rotate` reuses D-021 on pool members.
-- **Links:** [Connection pools](./maia-swarm/external-executors.md#connection-pools-planned-s2).
+- **Consequences:** S2 implements it ([D-147](#d-147)). Its original rotate
+  order ("fewest active Sessions, then lowest ID") is replaced by D-021's
+  order; `rotate` reuses D-021 on pool members, which the owner should confirm.
+- **Links:** [Connection pools](./maia-swarm/external-executors.md#connection-pools).
 
 <a id="d-023"></a>
 
@@ -4344,6 +4344,79 @@ PATH` until a person installed one by hand. Shipping it in the release
   order and receipts, and peer content stays data, never consent.
 - **Links:** [S17](../ROADMAP.md#v1-external-brain-and-vendor-executors),
   [first version](../ROADMAP.md#first-version--fv1fv11).
+
+<a id="d-147"></a>
+
+## D-147 Connection grants and pools are Node records changed by preview and confirmation (2026-10-23) — status: accepted
+
+- **Decision:** a Connection reaches a Session only through a grant to the
+  Session's Project or its Workspace. A grant and a pool are Node records
+  (migration v068), each changed by preview, explicit confirmation,
+  compare-and-set and a receipt of its own. The scope is exact: a Project, or
+  an organizational Workspace (`container_…` today, `--container` in the CLI).
+  Fail closed: an account no grant offers is refused at Session admission with
+  `configuration_invalid` naming `maia connection grant set`.
+- **Pools:** one pool per scope in mode `off`, `single` (one member) or `rotate`
+  (1–32 members). Members are Connections already granted to that scope. A
+  Project pool overrides its Workspace pool ([D-022](#d-022)); `off` defers to
+  the next scope. `rotate` reuses [D-021](#d-021)'s order on the pool's members,
+  at Session admission only, so one Project exceeds two concurrent Sessions per
+  provider by spreading over accounts, each within its own cap. A named
+  `--connection` bypasses the pool but still needs a grant. Maia never rewrites
+  `auth.json` or any harness credential file.
+- **Revocation:** admission, launch or recovery, and queued-turn dispatch each
+  re-read the grant. A Session on an account no grant offers its Project fails
+  closed: its activation fails and its queued turns fail as `turn_rejected`.
+  The dispatch check shares one synchronous storage call with the claim, so a
+  revoke never falls between them. A turn already claimed (`dispatching`) or
+  running finishes, because the validation after the claim is asynchronous. So
+  does a launch past its check: launch preparation is asynchronous and the
+  runtime lies outside the Node's database, so a revoke can still land between
+  that check and the spawn. `maia session stop` ends a live runtime.
+- **Preview retries:** a command ID with a pending preview belongs to that
+  actor, operation and normalized input. An identical retry gets a fresh proof
+  for the original expiry and retires the earlier proof, because storage holds
+  proof digests only; any other request on that command ID is `storage_conflict`.
+  A retry adds no row and never extends the window.
+- **Why:** several accounts per Project need an owner-approved offer, and a
+  Session must not reach an account outside it. Grants and pools are
+  runtime authority, so they stay in the Node, not in `.maia`.
+- **Rejected:** a global default account; a typed `not_granted` error (needs a
+  protocol error code for one message); a deletable grant or pool (a revoke
+  keeps its row, so revision counts stay unambiguous: odd is active); a mutable
+  `all` scope; gating Pi Sessions (they have no Connection).
+- **Upgrade backfill (owner decision, 2026-10-23):** v068 grants every
+  existing Connection to the Node's Workspace when the Node has exactly one, so
+  a single-org Node keeps its behavior. With none or two or more Workspaces it
+  grants nothing, and Sessions fail closed until an operator grants accounts
+  with `maia connection grant set`; the refusal names that command. On a
+  multi-org Node, a grant to every Workspace would let one org spend another
+  org's account. Registering a Project creates its own Workspace, so a Node with
+  several Projects usually gets no backfill. A new Connection or Workspace
+  needs an explicit grant either way.
+- **Choices the owner may reverse:**
+  - A revoke is refused while the account is in a pool of that scope; a
+    no-op request is refused rather than recorded.
+  - `off` keeps its row, so a compare-and-set never meets a recreated pool.
+  - The executors doc line "every selection and skip is an event" stays
+    deferred: it needs a `session.created` schema change.
+- **CLI size pins:** first measured on `7ddfdf09` plus S2 (standalone 361,640 B,
+  pack 463,847 B, help 70,248 B), then re-measured after merging `main` with
+  its later slices, in a release-style build with
+  `MAIA_RELEASE_VERSION=0.1.0-nightly.20261024.1`: standalone 376,576 B, so the
+  ceiling goes 366→368 KiB; pack 503,126 B, 4,212 B past the approved total's
+  trigger, so the packed approval grows by 4,250 B; help (`maia help --json`)
+  71,362 B with the nightly version, 706 B over the 69 KiB budget, so the budget
+  goes to 70 KiB (71,680 B). S2's six nodes add about 1,764 B of that help, and
+  S26's `turn queue` and `turn cancel` leaves 681 B.
+- **Consequences:** `resolveConnectionChoice` is the one place that decides
+  which accounts a Project may use; S49 adds an Agent's pool binding there when
+  it needs one. S7 raises Session caps and S61a places work against these
+  grants. The operations are **Source candidate** and release-disabled until
+  qualified.
+- **Links:** [contracts](./reference/contracts.md#connection-grant-and-pool-operations),
+  [CLI reference](./reference/cli.md),
+  [account selection](./maia-swarm/external-executors.md#account-selection).
 
 <a id="d-154"></a>
 

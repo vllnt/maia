@@ -32,6 +32,7 @@ const retried = "4e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
 let harness: DiscoveryHarness;
 let workspaceId = "";
+let projectId = "";
 let sequence = 0;
 let adoptedSessionId = "";
 
@@ -131,6 +132,7 @@ beforeAll(async () => {
     }),
   );
   workspaceId = registered.workspace.id;
+  projectId = registered.project.id;
 });
 
 afterAll(async () => {
@@ -151,6 +153,7 @@ describe("session adoption", () => {
     const connectionId = await createSystemDefaultConnection(
       harness.database,
       "claude-code",
+      projectId,
     );
     const previewed = await previewId(preview("claude-code", ended));
     expect(previewed).toMatchObject({
@@ -238,7 +241,11 @@ describe("session adoption", () => {
   });
 
   it("relocates a Codex thread only after a person attests it ended", async () => {
-    await createSystemDefaultConnection(harness.database, "codex-cli");
+    await createSystemDefaultConnection(
+      harness.database,
+      "codex-cli",
+      projectId,
+    );
     const unknown = await fail(preview("codex-cli", "codex_feature"));
     expect(unknown.message).toContain("--attest-ended");
     const previewed = await previewId(

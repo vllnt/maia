@@ -59,8 +59,8 @@ const startSwarm = (swarm: Swarm) =>
       swarm,
       unique("swarm"),
     );
-    const codex = yield* createConnection(swarm, "codex-cli");
-    const claude = yield* createConnection(swarm, "claude-code");
+    const codex = yield* createConnection(swarm, "codex-cli", projectId);
+    const claude = yield* createConnection(swarm, "claude-code", projectId);
     const sessionIds = yield* Effect.all(
       [codex, codex, claude, claude].map((connectionId) =>
         startExecutorSession(swarm, { connectionId, workspaceId }),

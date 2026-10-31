@@ -6,12 +6,25 @@ import {
   connectionDetectResultSchema,
   type ConnectionGatewayCreateParameters,
   connectionGatewayCreateResultSchema,
+  type ConnectionGrantListParameters,
+  connectionGrantListResultSchema,
+  type ConnectionGrantSetConfirmParameters,
+  connectionGrantSetConfirmResultSchema,
+  type ConnectionGrantSetPreviewParameters,
+  connectionGrantSetPreviewResultSchema,
   type ConnectionListParameters,
   connectionListResultSchema,
   type ConnectionLoginStartParameters,
   connectionLoginStartResultSchema,
   type ConnectionModelsListParameters,
   connectionModelsListResultSchema,
+  type ConnectionPoolListParameters,
+  connectionPoolListResultSchema,
+  type ConnectionPoolSetConfirmParameters,
+  connectionPoolSetConfirmResultSchema,
+  type ConnectionPoolSetPreviewParameters,
+  connectionPoolSetPreviewResultSchema,
+  type ConnectionScope,
   type ConnectionShowParameters,
   connectionShowResultSchema,
   type ConnectionStateSetParameters,
@@ -341,6 +354,164 @@ const makeGatewayOperations = <TError>(
       options,
     ),
 });
+const sameScope = (left: ConnectionScope, right: ConnectionScope): boolean =>
+  left.kind === right.kind && left.id === right.id;
+const sameMembers = (
+  left: readonly string[],
+  right: readonly string[],
+): boolean => {
+  const sorted = right.toSorted();
+  return (
+    left.length === right.length &&
+    left.toSorted().every((member, index) => member === sorted[index])
+  );
+};
+/** A list page honors its limit and every filter the caller set. */
+const pageMatches = (
+  result: {
+    readonly items: readonly { readonly scope: ConnectionScope }[];
+    readonly nextCursor?: string;
+  },
+  input: ConnectionGrantListParameters | ConnectionPoolListParameters,
+): boolean =>
+  result.items.length <= input.limit &&
+  (result.nextCursor === undefined ||
+    result.nextCursor !== input.afterCursor) &&
+  result.items.every(
+    (item) => input.scope === undefined || sameScope(item.scope, input.scope),
+  );
+const parseGrantList = (
+  value: unknown,
+  input: ConnectionGrantListParameters,
+) => {
+  const result = connectionGrantListResultSchema.parse(value);
+  requireMatch(
+    pageMatches(result, input) &&
+      result.items.every(
+        (item) =>
+          (input.connectionId === undefined ||
+            item.connectionId === input.connectionId) &&
+          (input.state === undefined || item.state === input.state),
+      ),
+  );
+  return result;
+};
+const parseGrantPreview = (
+  value: unknown,
+  input: ConnectionGrantSetPreviewParameters,
+) => {
+  const result = connectionGrantSetPreviewResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.connectionId === input.connectionId &&
+      result.granted === input.granted &&
+      sameScope(result.scope, input.scope),
+  );
+  return result;
+};
+const parseGrantConfirm = (
+  value: unknown,
+  input: ConnectionGrantSetConfirmParameters,
+) => {
+  const result = connectionGrantSetConfirmResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.inputDigest === input.inputDigest &&
+      result.expectedRevision === input.expectedRevision &&
+      result.grant.connectionId === input.connectionId &&
+      sameScope(result.grant.scope, input.scope) &&
+      (result.grant.state === "active") === input.granted,
+  );
+  return result;
+};
+const parsePoolList = (value: unknown, input: ConnectionPoolListParameters) => {
+  const result = connectionPoolListResultSchema.parse(value);
+  requireMatch(pageMatches(result, input));
+  return result;
+};
+const parsePoolPreview = (
+  value: unknown,
+  input: ConnectionPoolSetPreviewParameters,
+) => {
+  const result = connectionPoolSetPreviewResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.mode === input.mode &&
+      sameMembers(result.members, input.members) &&
+      sameScope(result.scope, input.scope),
+  );
+  return result;
+};
+const parsePoolConfirm = (
+  value: unknown,
+  input: ConnectionPoolSetConfirmParameters,
+) => {
+  const result = connectionPoolSetConfirmResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.inputDigest === input.inputDigest &&
+      result.expectedRevision === input.expectedRevision &&
+      result.pool.mode === input.mode &&
+      sameMembers(result.pool.members, input.members) &&
+      sameScope(result.pool.scope, input.scope),
+  );
+  return result;
+};
+
+/** Which Connections a Workspace or Project may use. */
+const makeGrantOperations = <TError>(
+  read: LocalNodeEffectRequester<TError>,
+  mutate: LocalNodeEffectRequester<TError>,
+): Pick<
+  EffectClient<ConnectionClient, TError>,
+  "confirmConnectionGrant" | "listConnectionGrants" | "previewConnectionGrant"
+> => ({
+  confirmConnectionGrant: (parameters, options) =>
+    mutate(
+      { method: "connection.grant.set.confirm", parameters },
+      { parse: (value) => parseGrantConfirm(value, parameters) },
+      options,
+    ),
+  listConnectionGrants: (parameters, options) =>
+    read(
+      { method: "connection.grant.list", parameters },
+      { parse: (value) => parseGrantList(value, parameters) },
+      options,
+    ),
+  previewConnectionGrant: (parameters, options) =>
+    read(
+      { method: "connection.grant.set.preview", parameters },
+      { parse: (value) => parseGrantPreview(value, parameters) },
+      options,
+    ),
+});
+/** How a Workspace or Project picks among the Connections granted to it. */
+const makePoolOperations = <TError>(
+  read: LocalNodeEffectRequester<TError>,
+  mutate: LocalNodeEffectRequester<TError>,
+): Pick<
+  EffectClient<ConnectionClient, TError>,
+  "confirmConnectionPool" | "listConnectionPools" | "previewConnectionPool"
+> => ({
+  confirmConnectionPool: (parameters, options) =>
+    mutate(
+      { method: "connection.pool.set.confirm", parameters },
+      { parse: (value) => parsePoolConfirm(value, parameters) },
+      options,
+    ),
+  listConnectionPools: (parameters, options) =>
+    read(
+      { method: "connection.pool.list", parameters },
+      { parse: (value) => parsePoolList(value, parameters) },
+      options,
+    ),
+  previewConnectionPool: (parameters, options) =>
+    read(
+      { method: "connection.pool.set.preview", parameters },
+      { parse: (value) => parsePoolPreview(value, parameters) },
+      options,
+    ),
+});
 export const makeConnectionOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): EffectClient<ConnectionClient, MaiaClientError | TError> => {
@@ -350,6 +521,8 @@ export const makeConnectionOperations = <TError>(
     options,
   ) => verifiedMutation(request(payload, output, options), options);
   return {
+    ...makeGrantOperations<MaiaClientError | TError>(request, verified),
+    ...makePoolOperations<MaiaClientError | TError>(request, verified),
     ...makeConnectionReads(request),
     ...makeConnectionRecordMutations(verified),
     ...makeConnectionAccessMutations(verified),

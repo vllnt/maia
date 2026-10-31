@@ -3,6 +3,7 @@ export {
   claimReadySessionRecovery,
   completeSessionActivation,
   failSessionActivation,
+  failSessionActivationRejectingTurns,
   listSessionActivations,
   type SessionActivationFailureReason,
   type SessionPiProviderSelection,

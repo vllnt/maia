@@ -12,6 +12,7 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
+import { grantConnectionToProject } from "../../testing/connection-access.js";
 import type { DiscoveryRequestServices } from "../application.js";
 import {
   makeCodexThreadStore,
@@ -147,10 +148,14 @@ export const makeDiscoveryHarness = async () => {
   };
 };
 
-/** A system-default account for one vendor, as `maia connection create` makes it. */
+/**
+ * Creates a system-default account for one vendor, as `maia connection create`
+ * does, and grants it to `projectId` when you pass one.
+ */
 export const createSystemDefaultConnection = async (
   database: NodeDatabaseResource,
   executor: "claude-code" | "codex-cli",
+  projectId?: string,
 ): Promise<string> => {
   const result = await Effect.runPromise(
     database.executeConnectionRequest(ACTOR_ID, {
@@ -165,5 +170,14 @@ export const createSystemDefaultConnection = async (
     }),
   );
   if (!("connection" in result)) throw new Error("Connection missing.");
-  return result.connection.connectionId;
+  const { connectionId } = result.connection;
+  if (projectId !== undefined)
+    await Effect.runPromise(
+      grantConnectionToProject(database, {
+        actorId: ACTOR_ID,
+        connectionId,
+        projectId,
+      }),
+    );
+  return connectionId;
 };

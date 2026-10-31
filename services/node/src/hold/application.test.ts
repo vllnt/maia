@@ -375,11 +375,11 @@ describe("emergency hold acceptance", () => {
   it("fences running Sessions on a held account within 2 s with typed outcomes", async () => {
     const samples = await withHarness((current) =>
       Effect.gen(function* () {
-        const { workspaceId } = yield* Effect.promise(() =>
+        const { projectId, workspaceId } = yield* Effect.promise(() =>
           registerWorkspace(current.database, "fence"),
         );
         const connectionId = yield* Effect.promise(() =>
-          createConnection(current.database, "codex-held"),
+          createConnection(current.database, "codex-held", projectId),
         );
         return yield* Effect.forEach(
           Array.from({ length: TRIALS }, (_, index) => index),
@@ -427,14 +427,14 @@ describe("emergency hold acceptance", () => {
   it("keeps new Sessions off a held account and names the hold when every account is held", async () => {
     const outcome = await withHarness((current) =>
       Effect.gen(function* () {
-        const { workspaceId } = yield* Effect.promise(() =>
+        const { projectId, workspaceId } = yield* Effect.promise(() =>
           registerWorkspace(current.database, "accounts"),
         );
         const first = yield* Effect.promise(() =>
-          createConnection(current.database, "codex-first"),
+          createConnection(current.database, "codex-first", projectId),
         );
         const second = yield* Effect.promise(() =>
-          createConnection(current.database, "codex-second"),
+          createConnection(current.database, "codex-second", projectId),
         );
         const { confirmed } = yield* placeHold(current.holds, {
           running: "keep",
@@ -469,11 +469,11 @@ describe("emergency hold acceptance", () => {
   it("never ends the runtime of a Session resumed after release when a confirmation replays", async () => {
     const outcome = await withHarness((current) =>
       Effect.gen(function* () {
-        const { workspaceId } = yield* Effect.promise(() =>
+        const { projectId, workspaceId } = yield* Effect.promise(() =>
           registerWorkspace(current.database, "replay"),
         );
         const connectionId = yield* Effect.promise(() =>
-          createConnection(current.database, "codex-replay"),
+          createConnection(current.database, "codex-replay", projectId),
         );
         const busy = yield* startBusySession(current, {
           connectionId,

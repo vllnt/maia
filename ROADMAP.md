@@ -606,7 +606,7 @@ and handoff.
 
 - **E1** disclosure and supply chain: now, except licensing, support period
   and signing, which wait for their decisions.
-- **S2** grants per Workspace and Project: next.
+- **S2** grants per Workspace and Project: source candidate (D-147).
 - **S47a, S47b** OpenShell foundation and vendor executors: next (D-116, D-118;
   [S47](#s47-openshell-containment)); **R2** usable local execution launches
   after S47b; each S47c integration ships with its executor slice, **S47e**
@@ -959,7 +959,7 @@ code is Effect-first anyway, because the R0b gates reject any new gap.
    authority before adopting it.
 
 - **S2.** Grants per Workspace/Project and `connectionPool` single/rotate.
-  Status: Dependent on S2a.
+  Status: Source candidate ([D-147](./docs/decisions.md#d-147)).
 - **S7.** Hundreds of concurrent Sessions across accounts and hosts; raise the
   Node cap (8 today) and per-account caps (2 by default, at most 16) from
   measurements; on Linux, first keep a worker from changing the modes of shared

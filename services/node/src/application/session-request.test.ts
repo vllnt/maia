@@ -7,6 +7,8 @@ import {
 import { Deferred, Effect, Fiber } from "effect";
 import { describe, expect } from "vitest";
 
+import { grantConnectionToProject } from "../testing/connection-access.js";
+
 import {
   registerOtherWorkspace,
   sessionPrincipalFixture,
@@ -680,6 +682,33 @@ describe("an orchestrator Session's own children", () => {
           ok: true,
           result: { method: "session.start" },
         });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a child on a Connection no grant offers the Project, changing nothing, until it is granted",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
+        const connectionId = yield* fixture.connection(3, { granted: false });
+        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        const drive = driver(fixture, lead);
+        const sessions = () =>
+          count(fixture, "SELECT COUNT(*) AS count FROM sessions");
+        const before = sessions();
+        expect(
+          yield* errorOf(drive.create("command_ungranted", { connectionId })),
+        ).toBe("configuration_invalid");
+        expect(sessions()).toBe(before);
+        yield* grantConnectionToProject(fixture.database, {
+          actorId: "actor_local_user",
+          connectionId,
+          projectId: fixture.projectId,
+        });
+        const child = yield* drive.create("command_granted", { connectionId });
+        expect(child.id).not.toBe("");
+        expect(sessions()).toBe(before + 1);
       }).pipe(Effect.scoped),
   );
 

@@ -15,7 +15,9 @@ export const CONNECTION_TREE: TreeFragment = {
     ["connection usage", "A Connection's usage."],
     ["connection models", "Models a Connection offers."],
     ["connection capacity", "A Connection's Session limit."],
-    ["connection update-policy", "Whether Maia proposes vendor CLI updates."],
+    ["connection grant", "Grants."],
+    ["connection pool", "Pools."],
+    ["connection update-policy", "Vendor CLI update proposals."],
     ["integration", "Approve vendor executables."],
     ["integration plan", "Plan approving a vendor executable."],
     ["integration status", "A vendor integration's status."],
@@ -29,7 +31,7 @@ export const CONNECTION_TREE: TreeFragment = {
       "setup [--max-sessions <1..16>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["connection.system.preview", "connection.system.confirm"],
-      "Use the installed vendor CLIs as system-default accounts.",
+      "Use installed vendor CLIs as system-default accounts.",
       {
         example: "maia setup --max-sessions 4",
         kind: "two-phase",
@@ -65,7 +67,7 @@ export const CONNECTION_TREE: TreeFragment = {
       "login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>] [--command-id <id>]",
       1,
       "connection.gateway.create",
-      "Add an AI gateway Connection with its API key.",
+      "Add a gateway Connection with its API key.",
       { run: [login, "runLoginGateway"] },
     ],
     [
@@ -96,7 +98,7 @@ export const CONNECTION_TREE: TreeFragment = {
       "connection detect [--refresh]",
       1,
       ["connection.detect", "connection.upkeep.refresh"],
-      "Detect the installed vendor CLIs and whether newer versions exist.",
+      "Detect installed vendor CLIs and newer versions.",
       {
         example: "maia --json connection detect --refresh",
         kind: "composite",
@@ -107,7 +109,7 @@ export const CONNECTION_TREE: TreeFragment = {
       "connection update-policy set <claude-code|codex-cli> <off|notify> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["connection.upkeep.preview", "connection.upkeep.confirm"],
-      "Choose whether Maia proposes updates for a vendor CLI.",
+      "Set a vendor CLI's update policy.",
       {
         example: "maia connection update-policy set codex-cli off",
         kind: "two-phase",
@@ -118,7 +120,7 @@ export const CONNECTION_TREE: TreeFragment = {
       "connection login start <connection> [--device-code] [--command-id <id>]",
       1,
       "connection.login.start",
-      "Start a Node-side sign-in for a Connection.",
+      "Start a Node-side sign-in.",
       { run: [connection, "runConnectionLoginStart"] },
     ],
     [
@@ -132,7 +134,7 @@ export const CONNECTION_TREE: TreeFragment = {
       "connection models list --connection <connection>",
       1,
       "connection.models.list",
-      "List the models a Connection offers.",
+      "List a Connection's models.",
       { run: [connection, "runConnectionModelsList"] },
     ],
     [
@@ -141,6 +143,43 @@ export const CONNECTION_TREE: TreeFragment = {
       "connection.capacity.set",
       "Set a Connection's Session limit.",
       { run: [connection, "runConnectionCapacitySet"] },
+    ],
+    [
+      "connection grant list [--connection <connection>] [--project <project-id> | --container <container-id>] [--state <active|revoked>] [--limit <1..100>] [--after <cursor>]",
+      1,
+      "connection.grant.list",
+      "List grants.",
+      { run: [connection, "runConnectionGrantList"] },
+    ],
+    [
+      "connection grant set <connection> (--project <project-id> | --container <container-id> | --confirm-stdin) [--revoke] [--command-id <id>] [--dry-run]",
+      1,
+      ["connection.grant.set.preview", "connection.grant.set.confirm"],
+      "Grant or revoke a Connection.",
+      {
+        example: "maia connection grant set claude-a --project maiaos",
+        kind: "two-phase",
+        run: [connection, "runConnectionGrantSet"],
+      },
+    ],
+    [
+      "connection pool list [--project <project-id> | --container <container-id>] [--limit <1..100>] [--after <cursor>]",
+      1,
+      "connection.pool.list",
+      "List pools.",
+      { run: [connection, "runConnectionPoolList"] },
+    ],
+    [
+      "connection pool set (--project <project-id> | --container <container-id> | --confirm-stdin) --mode <off|rotate|single> [<connection>...] [--command-id <id>] [--dry-run]",
+      1,
+      ["connection.pool.set.preview", "connection.pool.set.confirm"],
+      "Pin, rotate or clear a pool.",
+      {
+        example:
+          "maia connection pool set --project maiaos --mode rotate claude-a claude-b",
+        kind: "two-phase",
+        run: [connection, "runConnectionPoolSet"],
+      },
     ],
     [
       "connection enable <connection> --expected-revision <revision> [--command-id <id>]",

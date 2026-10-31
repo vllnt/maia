@@ -1,5 +1,9 @@
 import * as Schema from "effect/Schema";
 
+import {
+  connectionAccessRequestEffectSchema,
+  connectionAccessResultEffectSchema,
+} from "./access-effect-schema.js";
 import { connectionRequestEffectSchema as vendorAccountRequests } from "./request-effect-schema.js";
 import { connectionResultEffectSchema as vendorAccountResults } from "./result-effect-schema.js";
 import {
@@ -11,8 +15,10 @@ export { connectionModelIdEffectSchema } from "./gateway-effect-schema.js";
 export const connectionRequestEffectSchema = Schema.Union([
   ...vendorAccountRequests.members,
   ...connectionSystemRequestEffectSchema.members,
+  ...connectionAccessRequestEffectSchema.members,
 ]);
 export const connectionResultEffectSchema = Schema.Union([
   ...vendorAccountResults.members,
   ...connectionSystemResultEffectSchema.members,
+  ...connectionAccessResultEffectSchema.members,
 ]);

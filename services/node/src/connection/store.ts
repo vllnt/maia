@@ -5,6 +5,7 @@ import {
   makeNodeRuntimeError,
 } from "../runtime/errors/index.js";
 
+import { executeAccessStoreRequest, isAccessRequest } from "./access/index.js";
 import {
   type ConnectionRequest,
   type ConnectionResult,
@@ -68,6 +69,8 @@ export const executeConnectionStoreRequest = (
       return showConnection(context, request.parameters.connectionId);
     if (request.method === "connection.usage.show")
       return showConnectionUsage(context, request.parameters.connectionId);
+    if (isAccessRequest(request))
+      return executeAccessStoreRequest(context, request);
     if (readsVendor(request))
       throw makeNodeRuntimeError(
         "command_not_implemented",

@@ -1,8 +1,46 @@
 import {
   defineMaiaFeature,
+  type MaiaFeatureExposurePolicy,
   type MaiaFeatureOperationDescriptor,
+  type MaiaFeatureRiskPolicy,
   type MaiaOperationsFeature,
 } from "../feature/descriptor/index.js";
+
+/** The grant and pool operations reach the CLI, with no coordinator or app projection. */
+const CLI_ONLY = {
+  cli: true,
+  coordinator: false,
+  desktop: false,
+  mobile: false,
+  voice: false,
+} as const satisfies MaiaFeatureExposurePolicy;
+
+const READ = {
+  confirmation: "none",
+  effectClass: "none",
+  idempotency: "none",
+  ownReceipt: false,
+  receipt: "none",
+  releaseQualified: false,
+  revisionGuard: false,
+  risk: "read",
+} as const satisfies MaiaFeatureRiskPolicy;
+
+const PREVIEW = {
+  ...READ,
+  idempotency: "command-id",
+  revisionGuard: true,
+  risk: "reversible",
+} as const satisfies MaiaFeatureRiskPolicy;
+
+const CONFIRM = {
+  ...PREVIEW,
+  confirmation: "trusted-client-required",
+  effectClass: "native-idempotent",
+  ownReceipt: true,
+  receipt: "required",
+  risk: "consequential",
+} as const satisfies MaiaFeatureRiskPolicy;
 
 /** Executor Connection reads, account usage limits and system setup. */
 export const CONNECTION_FEATURE_OPERATIONS = [
@@ -259,6 +297,54 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "listConnectionModels" },
+  },
+  {
+    method: "connection.grant.list",
+    nodeHandler: "connection",
+    policy: READ,
+    primitives: ["read"],
+    projections: CLI_ONLY,
+    sdk: { client: "local-node", operation: "listConnectionGrants" },
+  },
+  {
+    method: "connection.grant.set.preview",
+    nodeHandler: "connection",
+    policy: PREVIEW,
+    primitives: ["preview"],
+    projections: CLI_ONLY,
+    sdk: { client: "local-node", operation: "previewConnectionGrant" },
+  },
+  {
+    method: "connection.grant.set.confirm",
+    nodeHandler: "connection",
+    policy: CONFIRM,
+    primitives: ["confirmation", "receipt"],
+    projections: CLI_ONLY,
+    sdk: { client: "local-node", operation: "confirmConnectionGrant" },
+  },
+  {
+    method: "connection.pool.list",
+    nodeHandler: "connection",
+    policy: READ,
+    primitives: ["read"],
+    projections: CLI_ONLY,
+    sdk: { client: "local-node", operation: "listConnectionPools" },
+  },
+  {
+    method: "connection.pool.set.preview",
+    nodeHandler: "connection",
+    policy: PREVIEW,
+    primitives: ["preview"],
+    projections: CLI_ONLY,
+    sdk: { client: "local-node", operation: "previewConnectionPool" },
+  },
+  {
+    method: "connection.pool.set.confirm",
+    nodeHandler: "connection",
+    policy: CONFIRM,
+    primitives: ["confirmation", "receipt"],
+    projections: CLI_ONLY,
+    sdk: { client: "local-node", operation: "confirmConnectionPool" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

@@ -1,8 +1,19 @@
 export {
+  type ConnectionChoice,
+  findGrantRefusal,
+  requireConnectionGrant,
+  resolveConnectionChoice,
+} from "./access/index.js";
+export {
   ensureConnectionConfigRoot,
   executeConnectionRequest,
 } from "./application.js";
-export { type ConnectionRequest, isConnectionRequest } from "./contract.js";
+export {
+  type ConnectionRequest,
+  type ConnectionResult,
+  type ConnectionStoreContext,
+  isConnectionRequest,
+} from "./contract.js";
 export {
   connectionAccountsDirectory,
   type ConnectionDatabaseOperations,
@@ -22,6 +33,7 @@ export {
   listStoredExecutorConnections,
   readStoredConnection,
   requireBindableAccount,
+  requireStoredConnection,
   servedExecutor,
   type SystemSetupState,
 } from "./records.js";

@@ -14,4 +14,5 @@ export {
   claimReadySessionRecovery,
   completeSessionActivation,
   failSessionActivation,
+  failSessionActivationRejectingTurns,
 } from "./activation-state.js";

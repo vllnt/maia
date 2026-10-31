@@ -404,7 +404,7 @@ export const persistSessionDefinition = (
 const executorFor = (
   database: DatabaseSync,
   parameters: SessionCreateParameters,
-  recordedAt: string,
+  selection: { readonly projectId: string; readonly recordedAt: string },
 ): { readonly executor?: SessionExecutor } => {
   if (parameters.connectionId !== undefined)
     return {
@@ -423,7 +423,10 @@ const executorFor = (
     ? {}
     : {
         executor: withEffort(
-          selectExecutorConnection(database, parameters.executor, recordedAt),
+          selectExecutorConnection(database, {
+            kind: parameters.executor,
+            ...selection,
+          }),
           parameters.effort,
         ),
       };
@@ -503,15 +506,13 @@ const prepareSession = (
 ): { readonly agent?: AgentRecord; readonly session: StoredSession } => {
   const { parameters, recordedAt, worktree } = input;
   const workspace = workspaceFor(database, input);
-  const { agent } = agentFor(database, {
-    ...input,
-    projectId: workspace.projectId,
-  });
+  const { projectId } = workspace;
+  const { agent } = agentFor(database, { ...input, projectId });
   return {
     ...(agent === undefined ? {} : { agent }),
     session: makeSession({
       ...(agent === undefined
-        ? executorFor(database, parameters, recordedAt)
+        ? executorFor(database, parameters, { projectId, recordedAt })
         : { executor: agentExecutor(database, agent, recordedAt) }),
       parameters,
       recordedAt,

@@ -12,6 +12,7 @@ import type { RunLedgerResult } from "./contract.js";
 import {
   createConnection,
   FAIL_MARKER,
+  grantToProject,
   HANG_MARKER,
   ledger,
   registerWorkspace,
@@ -118,8 +119,11 @@ const errorCode = <TValue, TError extends { readonly code: string }>(
 
 const setUp = (swarm: Swarm) =>
   Effect.gen(function* () {
-    const { workspaceId } = yield* registerWorkspace(swarm, unique("ledger"));
-    const connectionId = yield* createConnection(swarm, "codex-cli");
+    const { projectId, workspaceId } = yield* registerWorkspace(
+      swarm,
+      unique("ledger"),
+    );
+    const connectionId = yield* createConnection(swarm, "codex-cli", projectId);
     return { connectionId, workspaceId };
   });
 
@@ -243,6 +247,7 @@ describe("Run ledger dispatch", () => {
           startExecutorSession(swarm, { connectionId, workspaceId }),
         ]);
         const foreign = yield* registerWorkspace(swarm, unique("other"));
+        yield* grantToProject(swarm, connectionId, foreign.projectId);
         const foreignSession = yield* startExecutorSession(swarm, {
           connectionId,
           workspaceId: foreign.workspaceId,

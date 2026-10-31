@@ -410,26 +410,42 @@ const recoverExpectedActivationFailure = (
   return Effect.fail(error);
 };
 
+const heldFailure: FailureDetail = {
+  code: HOLD_ADMISSION_ERROR_CODE,
+  message:
+    "The Session's Project or account is on hold; resume it after the hold is released.",
+};
+
 /**
- * Held work never launches or resumes: the activation of a Session on a held
- * Project or account fails closed, and a person resumes it after release.
+ * Blocked work never launches or resumes: the activation of a Session on a
+ * held Project or account, or on an account no grant offers its Project any
+ * more, fails closed. A person resumes it after restoring the hold or grant.
+ * A revoked grant rejects queued turns; a hold fails them as a runtime failure.
  */
-const failHeldActivation = Effect.fn("Session.failHeldActivation")(function* (
-  services: SessionActivationServices,
-  activation: SessionRuntimeActivation,
-) {
-  const hold = yield* services.database.findSessionHold(activation.sessionId);
-  if (hold === undefined) return false;
-  yield* failRuntimeRecovery(services, activation, {
-    failure: {
-      code: HOLD_ADMISSION_ERROR_CODE,
-      message:
-        "The Session's Project or account is on hold; resume it after the hold is released.",
-    },
-    reason: "activation_failed",
-  });
-  return true;
-});
+const failBlockedActivation = Effect.fn("Session.failBlockedActivation")(
+  function* (
+    services: SessionActivationServices,
+    activation: SessionRuntimeActivation,
+  ) {
+    const { database } = services;
+    const { sessionId } = activation;
+    if ((yield* database.findSessionHold(sessionId)) !== undefined) {
+      yield* failRuntimeRecovery(services, activation, {
+        failure: heldFailure,
+        reason: "activation_failed",
+      });
+      return true;
+    }
+    const refusal = yield* database.findSessionGrantRefusal(sessionId);
+    if (refusal === undefined) return false;
+    yield* database.failSessionActivationRejectingTurns({
+      failure: failureDetailOf(refusal),
+      reason: "activation_failed",
+      sessionId,
+    });
+    return true;
+  },
+);
 
 const scheduleRecoverableActivation = Effect.fn(
   "Session.scheduleRecoverableActivation",
@@ -437,7 +453,7 @@ const scheduleRecoverableActivation = Effect.fn(
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
 ) {
-  if (yield* failHeldActivation(services, activation)) return;
+  if (yield* failBlockedActivation(services, activation)) return;
   const activate = isActivatable(activation)
     ? activateValidatedSession(services, activation)
     : failRuntimeRecovery(services, activation, {
@@ -476,7 +492,7 @@ export const scheduleNewSessionActivation = Effect.fn(
   const activation =
     yield* services.database.claimQueuedSessionActivation(sessionId);
   if (activation === undefined) return;
-  if (yield* failHeldActivation(services, activation)) return;
+  if (yield* failBlockedActivation(services, activation)) return;
   yield* scheduleActivation(services, activation);
 });
 

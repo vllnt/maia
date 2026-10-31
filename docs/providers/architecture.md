@@ -2,10 +2,10 @@
 
 Status: **source candidate** for one `maia login` covering worker accounts and
 model providers, vendor executor accounts (Connections) for Codex CLI and
-Claude Code, Node account selection by usage, and Desktop Realtime voice
-through Vercel AI Gateway. **Planned**: Connection grants and pools (S2),
-the decision layer (S8, R10a), central model and effort selection (R10b) and
-the Realtime voice provider contract (R7). Provider capabilities change; an
+Claude Code, Node account selection by usage, Connection grants and pools
+(S2), and Desktop Realtime voice through Vercel AI Gateway. **Planned**: the
+decision layer (S8, R10a), central model and effort selection (R10b) and the
+Realtime voice provider contract (R7). Provider capabilities change; an
 adapter is re-tested before it is enabled or released.
 
 ## Outcome
@@ -139,9 +139,9 @@ removed. Owners:
   executor kind and the Node picks the least-used account that can take it
   ([rules](../maia-swarm/external-executors.md#account-selection),
   [decision](../decisions.md#d-021));
-- planned grants per Workspace or Project and `single`/`rotate` pools (S2):
-  the [pool contract](../maia-swarm/external-executors.md#connection-pools-planned-s2)
-  ([decision](../decisions.md#d-022)).
+- grants per Workspace or Project and `single`/`rotate` pools (S2, source
+  candidate): the [pool contract](../maia-swarm/external-executors.md#connection-pools)
+  ([decision](../decisions.md#d-147)).
 
 ## Secrets
 

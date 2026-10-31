@@ -144,12 +144,47 @@ export const startFakeExecutorNode = (
     );
   });
 
-/** What a person does once: add the repository and two accounts. */
+const projectIdOf = (registered: unknown): string => {
+  const projectId =
+    typeof registered === "object" && registered !== null
+      ? Reflect.get(registered, "projectId")
+      : undefined;
+  if (typeof projectId !== "string")
+    throw new Error("project register returned no Project ID.");
+  return projectId;
+};
+
+/** Offers an account to a Project the way a person does: preview, then confirm the piped preview. */
+const grantToProject = (root: string, projectId: string, name: string) =>
+  Effect.gen(function* () {
+    const preview = interactionCliResult(
+      yield* runInteractionTestCli(root, [
+        "connection",
+        "grant",
+        "set",
+        name,
+        "--project",
+        projectId,
+        "--dry-run",
+      ]),
+    );
+    interactionCliResult(
+      yield* runInteractionTestCli(
+        root,
+        ["connection", "grant", "set", "--confirm-stdin"],
+        preview,
+      ),
+    );
+  });
+
+/** What a person does once: add the repository and two accounts, and grant both to its Project. */
 export const setUpAsPerson = (root: string) =>
   Effect.gen(function* () {
     const repository = yield* createInteractionTestRepository(root);
-    interactionCliResult(
-      yield* runInteractionTestCli(root, ["project", "register", repository]),
+    const projectId = projectIdOf(
+      interactionCliResult(
+        yield* runInteractionTestCli(root, ["project", "register", repository]),
+      ),
     );
     yield* Effect.forEach(
       [
@@ -166,7 +201,10 @@ export const setUpAsPerson = (root: string) =>
           executor,
           "--root",
           "maia-managed",
-        ]).pipe(Effect.map(interactionCliResult)),
+        ]).pipe(
+          Effect.map(interactionCliResult),
+          Effect.andThen(grantToProject(root, projectId, name)),
+        ),
       { discard: true },
     );
   });

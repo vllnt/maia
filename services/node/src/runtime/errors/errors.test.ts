@@ -106,9 +106,10 @@ const REVIEWED_FAILURE_PRODUCERS = [
   "runtime/errors/errors.ts: ): NodeRuntimeError => new NodeRuntimeError({ code, message, retryable });",
   // A saturated refusal with a caller's constant message and no failure.
   "runtime/errors/errors.ts: new NodeRuntimeError({",
-  // Constant sentences for refused, held and interrupted launches.
+  // Constant sentences for refused, held and interrupted launches. A revoked
+  // grant reuses the Node's own refusal sentence through failureDetailOf.
   "session/application/activation.ts: const notActivatable: FailureDetail = {",
-  "session/application/activation.ts: failure: {",
+  "session/application/activation.ts: const heldFailure: FailureDetail = {",
   "session/application/activation.ts: failure: {",
   // A constant sentence for an empty provider pool; it carries no failure.
   "session/application/requests.ts: new NodeRuntimeError({",

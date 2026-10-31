@@ -21,7 +21,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
-import { failPendingSessionTurnsForStop } from "../turn/storage/index.js";
+import { rejectPendingSessionTurns } from "../turn/storage/index.js";
 
 import { requireStartCapacity } from "./activation-command.js";
 import {
@@ -177,7 +177,7 @@ const commitStop = (
 ): PersistedCommandResult => {
   const { sessionId } = input.parameters;
   requireLifecycleSession(database, input.parameters, STOPPABLE_STATES);
-  failPendingSessionTurnsForStop(database, sessionId, recordedAt);
+  rejectPendingSessionTurns(database, sessionId, recordedAt);
   const next = nextSession(readSession(database, sessionId), {
     recordedAt,
     state: "stopped",
@@ -250,7 +250,7 @@ export const stopSessionForHold = (
   const { sessionId } = input;
   if (!HOLD_FENCED_STATES.has(readSession(database, sessionId).state))
     throw conflict("The session stopped running before the hold.");
-  failPendingSessionTurnsForStop(database, sessionId, recordedAt);
+  rejectPendingSessionTurns(database, sessionId, recordedAt);
   const next = nextSession(readSession(database, sessionId), {
     recordedAt,
     state: "stopped",

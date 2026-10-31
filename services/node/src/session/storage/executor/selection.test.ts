@@ -1,10 +1,26 @@
+import { DatabaseSync } from "node:sqlite";
+
 import type { Connection } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
+
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../../../storage/schema/index.js";
+import {
+  grantTestConnection,
+  grantTestConnections,
+  poolTestConnections,
+  seedTestConnection,
+} from "../../../testing/connection-access.js";
+import { seedSessionTestProject } from "../../../testing/database.js";
 
 import {
   type ExecutorCandidate,
   executorExclusion,
   pickExecutorCandidate,
+  selectExecutorConnection,
   usagePressure,
 } from "./selection.js";
 
@@ -157,5 +173,67 @@ describe("executor account selection", () => {
     expect(
       pickExecutorCandidate([...skipped, expired], now)?.connection.name,
     ).toBe("expired");
+  });
+});
+
+describe("account selection under grants and pools", () => {
+  const project = { id: "project_01", kind: "project" } as const;
+  const workspace = { id: "container_01", kind: "workspace" } as const;
+  const open = () => {
+    const database = new DatabaseSync(":memory:");
+    configureDatabase(database);
+    applyMigrations(database, LATEST_SCHEMA_VERSION, now);
+    seedSessionTestProject(database, project.id);
+    seedSessionTestProject(database, "project_02");
+    const [a, b, c] = ["codex-a", "codex-b", "codex-c"].map((name) =>
+      seedTestConnection(database, name),
+    );
+    if (a === undefined || b === undefined || c === undefined)
+      throw new Error("Three accounts were expected.");
+    return { a, b, c, database };
+  };
+  const pick = (database: DatabaseSync, projectId: string = project.id) =>
+    selectExecutorConnection(database, {
+      kind: "codex-cli",
+      projectId,
+      recordedAt: now,
+    }).connectionId;
+
+  it("fails closed when no account is granted", () => {
+    const { database } = open();
+    expect(() => pick(database)).toThrow(/No codex-cli account is granted/u);
+  });
+
+  it("chooses among the granted accounts only", () => {
+    const { b, c, database } = open();
+    grantTestConnection(database, b, workspace);
+    grantTestConnection(database, c, project);
+    expect(pick(database)).toBe(b);
+    expect(() => pick(database, "project_02")).toThrow(/is granted/u);
+  });
+
+  it("binds the account a single pool pins", () => {
+    const { a, b, c, database } = open();
+    grantTestConnections(database, [a, b, c], project);
+    poolTestConnections(database, project, { members: [c], mode: "single" });
+    expect(pick(database)).toBe(c);
+  });
+
+  it("rotates among the pool's accounts, not every granted one", () => {
+    const { a, b, c, database } = open();
+    grantTestConnections(database, [a, b, c], project);
+    poolTestConnections(database, project, { members: [b, c], mode: "rotate" });
+    expect(pick(database)).toBe(b);
+  });
+
+  it("does not fall back to other accounts when the pool cannot serve", () => {
+    const { a, b, database } = open();
+    grantTestConnections(database, [a, b], project);
+    poolTestConnections(database, project, { members: [b], mode: "single" });
+    database.exec(
+      `UPDATE connections SET state = 'disabled', revision = 2, updated_at = '${now}'
+       WHERE connection_id = '${b}'`,
+    );
+    expect(() => pick(database)).toThrow(/disabled or signed out/u);
   });
 });

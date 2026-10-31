@@ -692,15 +692,21 @@ lives in that account's root. `session start` and `session resume` refuse an
 account that is disabled, limited or out of slots (or a Node at its 8-Session
 cap); `session turn send` refuses a limited account and names its reset time.
 
-### Connection pools (planned, S2)
+### Connection pools
+
+**Source candidate (S2).** Operations and storage:
+[contracts](../reference/contracts.md#connection-grant-and-pool-operations),
+[decision](../decisions.md#d-147).
 
 - A `connectionPool` belongs to exactly one Workspace or Project; its members
   must be Connections granted to that scope. A Project pool overrides its
   Workspace pool ([decision](../decisions.md#d-022)).
-- Resolution: `--connection` or an Agent definition pins one account;
-  otherwise the Project pool, then the Workspace pool; otherwise the request
-  fails closed. No default crosses Workspaces, so pools replace today's choice
-  among all of the Node's accounts of one executor kind.
+- Resolution: `--connection` or an Agent definition pins one account, which a
+  grant to the Project or its Workspace must still offer; otherwise the
+  Project pool, then the Workspace pool, then every account granted to either;
+  with no grant the request fails closed. No default crosses Workspaces, so
+  pools replace today's choice among all of the Node's accounts of one
+  executor kind. Pi Sessions have no Connection and need no grant.
 - `single` always uses its one member. `rotate` applies the
   [account selection](#account-selection) above to the pool's members at
   Session admission.
@@ -708,7 +714,9 @@ cap); `session turn send` refuses a limited account and names its reset time.
   `resetsAt`. The brain may dispatch the task again as a new Session only after
   the blocked one has settled, and the new Session records which one it
   supersedes.
-- Every selection and skip is an event with pool, Connection and reason.
+- **Planned:** every selection and skip is an event with pool, Connection and
+  reason; today `session.created` and the result's `executor` record the
+  account only.
 
 ## Containment policy
 

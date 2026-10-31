@@ -18,11 +18,11 @@ export {
   completeTurn,
   failPendingSessionTurns,
   failPendingSessionTurnsForRepositoryChange,
-  failPendingSessionTurnsForStop,
   failTurn,
   interruptTurn,
   markTurnRunning,
   reconcileInFlightTurns,
+  rejectPendingSessionTurns,
   type TurnFailureReason,
   type TurnFailureState,
 } from "./lifecycle.js";

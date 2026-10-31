@@ -20,6 +20,7 @@ import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
 } from "../session/storage/record/index.js";
+import { grantTestConnection } from "../testing/connection-access.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
@@ -196,6 +197,7 @@ const seedConnection = (
         "INSERT INTO connection_gateways(connection_id, base_url, created_at) VALUES (?, 'https://gateway.example.com', ?)",
       )
       .run(id, at);
+  grantTestConnection(database, id, { id: projectId, kind: "project" });
 };
 
 let database: DatabaseSync;

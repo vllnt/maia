@@ -174,6 +174,7 @@ import {
   createSession,
   type CreateSessionInput,
   failSessionActivation,
+  failSessionActivationRejectingTurns,
   listSessionActivations,
   listSessionEvents,
   makeSessionLifecycleDatabaseOperations,
@@ -194,6 +195,7 @@ import {
 } from "../../session/storage/mailbox/index.js";
 import type { PersistedSessionIdentity } from "../../session/storage/projection/index.js";
 import {
+  findSessionGrantRefusal,
   findSessionHold,
   listHoldFenceSessions,
   listSessions,
@@ -495,6 +497,12 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly reason: SessionActivationFailureReason;
       readonly sessionId: string;
     }) => Effect.Effect<void, NodeRuntimeError>;
+    /** Fails the activation and rejects its queued turns in one transaction. */
+    readonly failSessionActivationRejectingTurns: (input: {
+      readonly failure?: FailureDetail;
+      readonly reason: SessionActivationFailureReason;
+      readonly sessionId: string;
+    }) => Effect.Effect<void, NodeRuntimeError>;
     readonly failTurn: (input: {
       readonly failure?: FailureDetail;
       readonly reason: TurnFailureReason;
@@ -510,6 +518,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly method: string;
       readonly requestDigest: string;
     }) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
+    /** Why no grant offers a Session's account to its Project any more; launch and recovery stop on it. */
+    readonly findSessionGrantRefusal: (
+      sessionId: string,
+    ) => Effect.Effect<NodeRuntimeError | undefined, NodeRuntimeError>;
     /** The active hold on a Session's Project or account; recovery skips held work. */
     readonly findSessionHold: (
       sessionId: string,
@@ -1073,6 +1085,7 @@ type SessionActivationOperations = Pick<
   | "claimReadySessionRecovery"
   | "completeSessionActivation"
   | "failSessionActivation"
+  | "failSessionActivationRejectingTurns"
   | "listSessionActivations"
 >;
 
@@ -1129,12 +1142,30 @@ const makeSessionActivationCompletionOperations = (
     ),
 });
 
+const makeSessionActivationRejectionOperation = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  SessionActivationMutationOperations,
+  "failSessionActivationRejectingTurns"
+> => ({
+  failSessionActivationRejectingTurns: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The session activation failure could not be persisted.",
+      (recordedAt) => {
+        failSessionActivationRejectingTurns(database, input, recordedAt);
+      },
+    ),
+});
+
 const makeSessionActivationOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): SessionActivationOperations => ({
   ...makeSessionActivationClaimOperations(database, semaphore),
   ...makeSessionActivationCompletionOperations(database, semaphore),
+  ...makeSessionActivationRejectionOperation(database, semaphore),
   listSessionActivations: (status, limit) =>
     wrapSessionRead(() => listSessionActivations(database, status, limit)),
 });
@@ -1400,6 +1431,7 @@ type SessionLedgerOperations = Pick<
   | "acknowledgeSessionDelivery"
   | "checkSessionInbox"
   | "createSession"
+  | "findSessionGrantRefusal"
   | "findSessionHold"
   | "listManagedPiHistory"
   | "listSessionEvents"
@@ -1414,6 +1446,8 @@ type SessionLedgerOperations = Pick<
 >;
 
 const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
+  findSessionGrantRefusal: (sessionId: string) =>
+    wrapSessionRead(() => findSessionGrantRefusal(database, sessionId)),
   findSessionHold: (sessionId: string) =>
     wrapSessionRead(() => findSessionHold(database, sessionId)),
   listManagedPiHistory: (sessionId: string) =>

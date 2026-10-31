@@ -20,21 +20,24 @@ const NODE_HELP_BUDGET_BYTES = 2560;
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
  * One address space (D-175) and node register (D-176) reach 69,687 bytes;
- * this review sets 69 KiB.
+ * this review sets 69 KiB. The grant and pool nodes (S2, D-147) reach 71,362
+ * bytes with a nightly version; this review sets 70 KiB.
  */
-const TREE_HELP_BUDGET_BYTES = 69 * 1024;
+const TREE_HELP_BUDGET_BYTES = 70 * 1024;
 const ESCAPE = "\u001B";
+/** A nightly version, the longest shape a release reports, so the budgets hold for it. */
+const RELEASE_VERSION = "0.1.0-nightly.20261024.1";
 
 const encoded = (result: unknown): string =>
   `${JSON.stringify({ ok: true, result })}\n`;
 
 void test("answers help on every node within one budget, without ANSI escapes", () => {
   const pages = [
-    formatRootHelp("0.0.0"),
-    encoded(createHelpTree("0.0.0")),
+    formatRootHelp(RELEASE_VERSION),
+    encoded(createHelpTree(RELEASE_VERSION)),
     ...treeNodes().flatMap((node) => [
       formatNodeHelp(node),
-      encoded(createNodeHelp("0.0.0", node)),
+      encoded(createNodeHelp(RELEASE_VERSION, node)),
     ]),
   ];
   assert.equal(
@@ -42,15 +45,16 @@ void test("answers help on every node within one budget, without ANSI escapes", 
     false,
   );
   assert.ok(
-    Buffer.byteLength(formatRootHelp("0.0.0")) <= ROOT_HELP_BUDGET_BYTES,
+    Buffer.byteLength(formatRootHelp(RELEASE_VERSION)) <=
+      ROOT_HELP_BUDGET_BYTES,
   );
   assert.ok(
-    Buffer.byteLength(encoded(createHelpTree("0.0.0"))) <=
+    Buffer.byteLength(encoded(createHelpTree(RELEASE_VERSION))) <=
       TREE_HELP_BUDGET_BYTES,
   );
   assert.deepEqual(
     treeNodes().flatMap((node) =>
-      [formatNodeHelp(node), encoded(createNodeHelp("0.0.0", node))]
+      [formatNodeHelp(node), encoded(createNodeHelp(RELEASE_VERSION, node))]
         .filter((page) => Buffer.byteLength(page) > NODE_HELP_BUDGET_BYTES)
         .map(() => node.path.join(" ")),
     ),
