@@ -1,0 +1,69 @@
+---
+name: maia-sessions
+description: >
+  Create, list, inspect and follow Maia Sessions through the public CLI, on
+  this machine or on a named Node with --node. Use when an agent needs to start
+  or watch coding work, read a Session's state, or recover after a retry.
+---
+
+# Maia Sessions
+
+A Session is one unit of coding work on a Maia Node. Maia Node owns its state;
+the CLI only reads and requests changes. Confirm each command on
+`maia help session --json` before use.
+
+## Rules
+
+1. Pass `--json`. A result, or a merged list with `ok: false`, is on stdout:
+   check `ok`, `error` and each `result.result.nodes[].error` before calling a
+   list complete. A plain refusal is JSON on stderr with empty stdout.
+2. Use exact ids. Never infer a Project, Workspace or Session from the working
+   folder or a previous answer.
+3. Add `--node <name>` to reach a remote Node. `--node local` names this
+   machine. See the maia-node Skill.
+4. A mutation names itself with `--command-id <id>`. After exit code 76
+   (outcome unknown), run `maia receipt show <command-id>` before any retry,
+   and retry with the same id.
+5. A change to an existing Session carries its current
+   `--expected-revision <revision>`. Exit code 75 also covers a full or held
+   Node and guard limits, so read `error.code` first. For `revision_conflict`
+   or `storage_conflict`, read the Session again and retry at its current
+   revision only if it is idle and the change still applies; else observe or
+   report. For `saturated`, `held` or `guard_*`, wait or report; never raise a
+   guard.
+
+## Implemented
+
+```sh
+maia --json session list --project <project-id>
+maia --json session show <session-id>
+maia --json session create --workspace <workspace-id>
+maia --json session events list --session <session-id>
+maia --json session observe <session-id>
+```
+
+`session list --all` lists Sessions of every Project. Without `--node` it also
+merges the registered remote Nodes, and each row names its Node. A page cursor
+(`--after`) pages one Node, so pass `--node <name>` with it. `--attention`
+filters to Sessions that need attention.
+
+## Source candidates (release-disabled)
+
+These work from a source build only. Use them when the caller accepts that.
+
+```sh
+maia --json session start <session-id> --expected-revision <revision> --wait
+maia --json session wait <session-id> --until running --timeout 5m
+maia --json session turn queue <session-id>
+maia --json session approval list --session <session-id>
+```
+
+Send prompt text on stdin with `--prompt-stdin`, never on the command line.
+Exit code 74 means a wait reached its deadline.
+
+## Do not
+
+- `session observe` is one snapshot and exits 0. To watch a Session, re-run it
+  at a sensible pace; `session wait` is release-disabled.
+- Do not read a worker's files or terminal to learn its state; read the Session.
+- Do not delete or retire a Session unless the caller asked for it.

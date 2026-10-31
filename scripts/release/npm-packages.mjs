@@ -978,7 +978,9 @@ const requiredPackedTargets = (manifest, expectedId) => {
   if (expectedId === "@maiaos/cli") {
     targets.push(
       "./guidance/maia-cli/SKILL.md",
+      "./guidance/maia-node/SKILL.md",
       "./guidance/maia-orchestration/SKILL.md",
+      "./guidance/maia-sessions/SKILL.md",
     );
   }
   return targets;

@@ -282,11 +282,13 @@ const writeCliFixtureFiles = (packageDirectory, distributionDirectory) => {
   const cliBinary = join(binaryDirectory, "maia.mjs");
   writeFileSync(cliBinary, "#!/usr/bin/env node\n", "utf8");
   chmodSync(cliBinary, 0o755);
-  ["maia-cli", "maia-orchestration"].forEach((name) => {
-    const skillDirectory = join(packageDirectory, "guidance", name);
-    mkdirSync(skillDirectory, { recursive: true });
-    writeFileSync(join(skillDirectory, "SKILL.md"), `${name}\n`, "utf8");
-  });
+  ["maia-cli", "maia-node", "maia-orchestration", "maia-sessions"].forEach(
+    (name) => {
+      const skillDirectory = join(packageDirectory, "guidance", name);
+      mkdirSync(skillDirectory, { recursive: true });
+      writeFileSync(join(skillDirectory, "SKILL.md"), `${name}\n`, "utf8");
+    },
+  );
 };
 
 /** @param {string} distributionDirectory @param {string} name */

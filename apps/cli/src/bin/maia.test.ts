@@ -35,10 +35,20 @@ const SKILL_COPIES = [
     digest: "b49289f65271670b75826b196e3caf3dd3bb6e0f2e611443a67ea7600edc5813",
   },
   {
+    bundle: "maia-node",
+    digest: "dc0d1f3e3f9194ee1f3fab4202be45fd8f7a1ff02b8f0f1e9e66c49f16d5e20e",
+  },
+  {
     bundle: "maia-orchestration",
     digest: "007373970f8dd09b0c3df427d5a3f8bc5fb954b23e43feb19c8752443b1a0f04",
   },
+  {
+    bundle: "maia-sessions",
+    digest: "b934e89b2f66e1c5fa86d8b309480eb6eed29919c9253438e13b9edeeb768ab7",
+  },
 ] as const;
+// The HPS0 contract fixtures cover these bundles; the others pin a digest here.
+const HPS0_BUNDLES = new Set(["maia-cli", "maia-orchestration"]);
 const MAX_SKILL_BYTES = 64 * 1024;
 const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for S4c: the coordinator MCP server bundles Effect's MCP, RPC and
@@ -130,6 +140,9 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // EV0c-2: the events.watch stream id adds about 120 packed bytes; this review
 // approves 200.
 // 507,780 at d9de9f38 (#152 health literal and AI0 resolveCommand): +100.
+// AI0: maia-sessions and maia-node bundled Skills (+996 measured), then
+// review wording fixes: 508,909 packed bytes measured, +100.
+// Session retry codes and list --json stdout rule: 508,992 measured, +100.
 const APPROVED_PACKED_BYTES =
   302_159 +
   23_784 +
@@ -164,6 +177,9 @@ const APPROVED_PACKED_BYTES =
   500 +
   1600 +
   200 +
+  100 +
+  1000 +
+  100 +
   100;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
@@ -234,6 +250,8 @@ const FLEET_ENTRY_DELTA = 6;
 const WAIT_ENTRY_DELTA = 2;
 // MP3 adds the terminal key table: its module and declaration file.
 const TERMINAL_KEYS_ENTRY_DELTA = 2;
+// AI0: the maia-sessions and maia-node Skills.
+const SKILLS_ENTRY_DELTA = 2;
 // Re-measured for the Linux install slice (D-183), as D-154 and D-181 ask of
 // the next slice: merged with main at 07d65713, the package packs to 491,811
 // bytes and unpacks to 1,546,309 (495 entries). Re-measured for the Session
@@ -392,7 +410,9 @@ const readPackInventory = (): PackInventory => {
 // Guidance drift: the CLI's own resolution (`parseArguments`,
 // `resolveCommand`) must take every `maia ...` command a Skill shows. Known
 // gap: the test compares a leaf's own options with its usage text, the declared
-// surface, and a runner's option Set could still disagree with it. The test
+// surface, and a runner's option Set could still disagree with it, and so could its
+// extra arguments after a leaf (`maia version frobnicate`), which the runners
+// count. The test
 // also does not repeat parseInvocation's rule that rejects a second `--json`. Skills use
 // one simple style; any other form is a finding, so nothing hides:
 // single-backtick spans or fences of three backticks or tildes, no
@@ -403,6 +423,7 @@ const FENCE = /^ {0,3}(```|~~~)(?![`~])[^\n]*\n([\s\S]*?)^ {0,3}\1/gmu;
 const LONG_FENCE = /^ {0,3}(`{4,}|~{4,})[^\n]*\n([\s\S]*?)^ {0,3}\1/gmu;
 const DOUBLE_SPAN = /``+[^`\n]*\bmaia\s/gu;
 const FENCE_OPENER = /^ {0,3}(?:```|~~~)(?![`~])/u;
+const LONG_FENCE_OPENER = /^ {0,3}(?:`{4,}|~{4,})/u;
 const PLACEHOLDER = /<[^<>\n]*>/gu;
 
 /** Splits a command into words, keeping plain quoted text in one word. */
@@ -417,14 +438,19 @@ const globalFlags = new Set(
   ),
 );
 
-/** Options before a bare `--` that the leaf's usage does not declare. */
+/** Options the leaf's usage does not declare; a bare `--` ends them where the usage shows a `--` separator. */
 const unknownOptions = (rest: readonly string[], usages: readonly string[]) => {
   const declared = new Set(
     usages.flatMap((usage) => usage.match(USAGE_FLAG) ?? []),
   );
-  const end = rest.indexOf("--");
+  const separator = rest.indexOf("--");
+  const declaresSeparator = usages.some((usage) =>
+    /(?<![\w-])--(?![\w-])/u.test(usage),
+  );
+  // An undeclared separator is one finding; the tokens after it stay unchecked.
+  const end = declaresSeparator || separator === -1 ? separator : separator + 1;
   return (end === -1 ? rest : rest.slice(0, end))
-    .filter((token) => /^-[A-Za-z-]/u.test(token))
+    .filter((token) => /^-./u.test(token))
     .filter((name) => !declared.has(name) && !globalFlags.has(name));
 };
 
@@ -483,7 +509,11 @@ const unsupportedBlocks = (rest: string): string[] => {
     ...[...rest.matchAll(LONG_FENCE)]
       .filter((block) => /\bmaia\s/u.test(block[2] ?? ""))
       .map(() => "fence of four or more"),
-    ...(lines.some((line) => FENCE_OPENER.test(line))
+    ...(lines.some((line) => FENCE_OPENER.test(line)) ||
+    rest
+      .replaceAll(LONG_FENCE, "")
+      .split("\n")
+      .some((line) => LONG_FENCE_OPENER.test(line))
       ? ["unclosed fence"]
       : []),
     ...(lines.some(
@@ -549,6 +579,9 @@ void test("the guidance drift check reports what the CLI refuses", () => {
     "`maia session list --BOGUS`",
     "`maia session list --bad_flag`",
     "`maia session list -Z`",
+    "`maia session list -- --bogus`",
+    "`maia session list --all --`",
+    "`maia session list ---bogus`",
     "```sh\n$ maia session create --bogus\n```",
     "~~~sh\nmaia session list --bogus\n~~~",
     "   ```sh\nmaia session list --bogus\n   ```",
@@ -567,6 +600,7 @@ void test("the guidance drift check reports forms it does not read", () => {
     "`maia agent --print 'a\\nb'`",
     "`maia agent --print 'unbalanced`",
     '`maia "session"list`',
+    "````sh\nmaia session list\n",
     "`maia session list\n--limit 5`",
     "```sh\nmaia session list\n",
   ];
@@ -581,13 +615,17 @@ void test("locks published SKILL.md copies to the HPS0 fixture digests", () => {
   const published = listRelativeFiles(GUIDANCE_ROOT);
   assert.deepEqual(published, [
     "maia-cli/SKILL.md",
+    "maia-node/SKILL.md",
     "maia-orchestration/SKILL.md",
+    "maia-sessions/SKILL.md",
   ]);
 
   const sizes = SKILL_COPIES.map((copy) => {
     const product = readFileSync(`${GUIDANCE_ROOT}/${copy.bundle}/SKILL.md`);
-    const fixture = readFileSync(`${FIXTURE_ROOT}/${copy.bundle}/SKILL.md`);
-    assert.equal(product.equals(fixture), true);
+    if (HPS0_BUNDLES.has(copy.bundle)) {
+      const fixture = readFileSync(`${FIXTURE_ROOT}/${copy.bundle}/SKILL.md`);
+      assert.equal(product.equals(fixture), true);
+    }
     assert.equal(sha256(product), copy.digest);
     assert.ok(product.byteLength <= MAX_SKILL_BYTES);
     assert.deepEqual(frontmatterKeys(product.toString("utf8")), [
@@ -632,7 +670,7 @@ void test("npm pack inventory publishes only the digest-locked guidance copies",
   assert.equal(paths.includes("guidance/maia-orchestration/SKILL.md"), true);
   assert.deepEqual(
     paths.filter((path) => path.startsWith("guidance/")),
-    ["guidance/maia-cli/SKILL.md", "guidance/maia-orchestration/SKILL.md"],
+    SKILL_COPIES.map((copy) => `guidance/${copy.bundle}/SKILL.md`),
   );
   assert.equal(
     paths.some((path) =>
@@ -690,7 +728,8 @@ void test("keeps current product pack growth under the review trigger", () => {
       ADDRESS_SPACE_ENTRY_DELTA +
       FLEET_ENTRY_DELTA +
       WAIT_ENTRY_DELTA +
-      TERMINAL_KEYS_ENTRY_DELTA -
+      TERMINAL_KEYS_ENTRY_DELTA +
+      SKILLS_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });
