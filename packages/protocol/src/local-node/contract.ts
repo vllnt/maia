@@ -96,6 +96,7 @@ import type {
   ProtocolError,
   ProtocolRequestEnvelope,
 } from "../envelope/index.js";
+import type { EventsReadParameters, EventsReadResult } from "../event/index.js";
 import type {
   ExecutionCatalogGetParameters,
   ExecutionCommandRunParameters,
@@ -507,6 +508,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"container.show", ContainerShowParameters>
   | LocalNodeRequest<"context.show", InvocationContextShowParameters>
   | LocalNodeRequest<"discovery.sessions.list", DiscoverySessionsListParameters>
+  | LocalNodeRequest<"events.read", EventsReadParameters>
   | LocalNodeRequest<"execution.catalog.get", ExecutionCatalogGetParameters>
   | LocalNodeRequest<
       "execution.checkpoint.create",
@@ -973,6 +975,7 @@ export type LocalNodeSuccessResult =
   | ContainerRenamePreviewResult
   | ContainerShowResult
   | DiscoverySessionsListResult
+  | EventsReadResult
   | ExecutionRelocationApplyResult
   | ExecutionRelocationPlanResult
   | ExecutionRelocationReconcileResult

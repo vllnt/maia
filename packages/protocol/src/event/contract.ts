@@ -9,6 +9,10 @@ import {
   eventKindEffectSchema,
   federatedEventCursorEffectSchema,
 } from "./envelope-effect-schema.js";
+import {
+  eventsReadParametersEffectSchema,
+  eventsReadResultEffectSchema,
+} from "./read-effect-schema.js";
 
 export {
   EVENT_CURSOR_PREFIX,
@@ -36,3 +40,16 @@ export const eventCursorSchema = makeEffectRuntimeSchema(
 export const federatedEventCursorSchema = makeEffectRuntimeSchema(
   federatedEventCursorEffectSchema,
 );
+
+export const eventsReadParametersSchema = makeEffectRuntimeSchema(
+  eventsReadParametersEffectSchema,
+);
+export type EventsReadParameters = InferRuntimeSchema<
+  typeof eventsReadParametersSchema
+>;
+export const eventsReadResultSchema = makeEffectRuntimeSchema(
+  eventsReadResultEffectSchema,
+);
+export type EventsReadResult = InferRuntimeSchema<
+  typeof eventsReadResultSchema
+>;

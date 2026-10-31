@@ -34,6 +34,7 @@ type LocalNodeCallEntry = {
 export const LOCAL_NODE_CALL_ENTRIES = [
   ["session.rename", "command-id"],
   ["reference.resolve", "none"],
+  ["events.read", "none"],
 ] as const satisfies readonly LocalNodeCallEntry[];
 
 /** Every call-bound operation, in registry order. */

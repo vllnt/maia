@@ -915,6 +915,10 @@ The shared event envelope, journal, cursors and federation are specified in
 [Event core](./events.md) (**Planned**, [D-188](../decisions.md#d-188)); the
 records below are the target they evolve.
 
+`events.read` (source candidate, EV0c-1; `packages/protocol/src/event`) reads
+the journal by signed cursor, event ID or sequence. Its result is a page, a
+`cursor_reset_required` or an `invalid_cursor`, each with `status`.
+
 Today the Node API streams `observe.events` over `/api/v1/observations` (the
 `maia.node.observations.v1` WebSocket subprotocol) with snapshot, event,
 heartbeat, gap, reset, error and summary frames, an opaque signed cursor, at

@@ -81,6 +81,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "port-lease",
       "run-ledger",
       "reference",
+      "events",
       "team-workspace",
       "agents",
       "routine",
@@ -94,7 +95,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 118);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 119);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,

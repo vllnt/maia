@@ -40,7 +40,7 @@ before it returns the client.
   Node echoes the exact binding they sent.
 - **Typed call.** `call(method, parameters, options)` serves every operation
   whose feature descriptor binds `sdk.operation: "call"` (today
-  `reference.resolve` and `session.rename`). `LOCAL_NODE_CALL_METHODS` lists
+  `reference.resolve`, `session.rename` and `events.read`). `LOCAL_NODE_CALL_METHODS` lists
   them from a static table the type checker holds to the descriptors, so a
   client does not bundle the feature registry. Parameters and results are
   typed from the protocol unions, the payload is validated before sending, and

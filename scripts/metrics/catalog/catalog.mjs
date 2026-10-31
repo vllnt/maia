@@ -358,6 +358,11 @@ const runtimeMetrics = [
       "D-188 one Session write (command receipt, event, revision) on a file database, p95 of 2,000",
     owner: node,
   }),
+  timing("events.read.p95.ms", {
+    description:
+      "D-188 `events.read` of a 100-event page from a fresh cursor on a file database of 4,000 events, p95 of 200",
+    owner: node,
+  }),
   bytes("events.append.bytes_per_event", {
     description:
       "D-188 journal growth per Session write (receipt, event, revision, indexes) on a file database, mean of 2,000",

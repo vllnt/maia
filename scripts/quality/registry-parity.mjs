@@ -96,6 +96,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/routine/feature.ts",
   "packages/protocol/src/team-workspace/feature.ts",
   "packages/protocol/src/agents/feature.ts",
+  "packages/protocol/src/event/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [

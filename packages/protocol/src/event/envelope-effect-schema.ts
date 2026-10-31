@@ -109,6 +109,8 @@ export const eventKindEffectSchema = Schema.String.check(
   Schema.isPattern(EVENT_KIND_PATTERN),
 );
 export const eventSequenceEffectSchema = positiveSequence;
+/** A journal position; zero is the position before the first event. */
+export const eventCursorSequenceEffectSchema = cursorSequence;
 
 const eventSubjectEffectSchema = Schema.Struct({
   id,

@@ -20,7 +20,7 @@ describe("receipt list method partition", () => {
       [...RECEIPT_LIST_FILTER_METHODS].toSorted(),
     );
     expect(RECEIPT_LIST_FILTER_METHODS).toHaveLength(92);
-    expect(RECEIPT_LIST_NON_FILTER_METHODS).toHaveLength(114);
+    expect(RECEIPT_LIST_NON_FILTER_METHODS).toHaveLength(115);
     expect(
       [
         ...RECEIPT_LIST_FILTER_METHODS,

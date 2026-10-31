@@ -340,6 +340,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   container: (services, request) =>
     executeProjectWorkspaceContainerRequest(services.database, request),
   discovery: executeDiscoveryControlRequest,
+  events: (services, request) =>
+    services.database.journalReader.read(request.parameters),
   interaction: executeInteractionControlRequest,
   nodeStatus: executeNodeStatusControlRequest,
   portLease: (services, request, context) =>

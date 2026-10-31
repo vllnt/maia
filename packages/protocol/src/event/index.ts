@@ -9,10 +9,20 @@ export {
   eventEnvelopeSchema,
   eventIdSchema,
   eventKindSchema,
+  type EventsReadParameters,
+  eventsReadParametersSchema,
+  type EventsReadResult,
+  eventsReadResultSchema,
   FEDERATED_EVENT_CURSOR_PREFIX,
   federatedEventCursorSchema,
   MAX_EVENT_PAYLOAD_BYTES,
 } from "./contract.js";
+export { EVENT_FEATURE } from "./feature.js";
+export {
+  MAX_EVENTS_READ_KINDS,
+  MAX_EVENTS_READ_LIMIT,
+  MAX_EVENTS_READ_PAGE_BYTES,
+} from "./format.js";
 export {
   EVENT_KIND_REGISTRY,
   EVENT_SOURCES,

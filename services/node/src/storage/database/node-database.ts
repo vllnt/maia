@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -95,7 +96,12 @@ import {
   type DiscoveryDatabaseOperations,
   makeDiscoveryDatabaseOperations,
 } from "../../discovery/index.js";
-import { guardJournal } from "../../events/index.js";
+import {
+  guardJournal,
+  type JournalReader,
+  makeCursorKeyLoader,
+  makeJournalReader,
+} from "../../events/index.js";
 import {
   type ExecutionDatabaseOperations,
   makeExecutionDatabaseOperations,
@@ -534,6 +540,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly interruptTurn: (
       turnId: string,
     ) => Effect.Effect<Turn, NodeRuntimeError>;
+    /** The event journal, read by cursor. */
+    readonly journalReader: JournalReader;
     readonly listEvents: (input: {
       readonly afterCursor: string;
       readonly limit: number;
@@ -2175,9 +2183,14 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   yield* registerUnreadableFailureReporter(database);
   yield* recoverNodeRuntimeStorage(database, schemaVersion);
   guardJournal(database);
+  // Loaded on the first events read, so an unsafe key fails event reads and nothing else.
+  const cursorKey = yield* makeCursorKeyLoader(
+    join(paths.stateDirectory, "event-cursor.key"),
+  ).pipe(Effect.map(Effect.provide(NodeFileSystem.layer)));
   const observation = yield* acquireObservationCommits(database);
   return {
     ...resourceCore({ database, paths, schemaVersion, semaphore }, observation),
+    journalReader: makeJournalReader({ database, key: cursorKey }),
     ...makeContextOperations(database, semaphore, paths),
   } satisfies NodeDatabaseResource;
 });

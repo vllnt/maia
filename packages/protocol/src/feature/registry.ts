@@ -4,6 +4,7 @@ import { RECEIPT_FEATURE } from "../command-receipt/index.js";
 import { CONNECTION_FEATURE } from "../connection/index.js";
 import { PORTFOLIO_FEATURE } from "../container/index.js";
 import { DISCOVERY_FEATURE } from "../discovery/index.js";
+import { EVENT_FEATURE } from "../event/index.js";
 import { INTERACTION_FEATURE } from "../interaction/index.js";
 import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
 import { RUN_FEATURE } from "../orchestration/index.js";
@@ -68,6 +69,7 @@ type RegisteredFeatures = readonly [
   typeof PORT_LEASE_FEATURE,
   typeof RUN_LEDGER_FEATURE,
   typeof REFERENCE_FEATURE,
+  typeof EVENT_FEATURE,
   typeof TEAM_WORKSPACE_FEATURE,
   typeof AGENTS_FEATURE,
   typeof ROUTINE_FEATURE,
@@ -92,6 +94,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PORT_LEASE_FEATURE,
   RUN_LEDGER_FEATURE,
   REFERENCE_FEATURE,
+  EVENT_FEATURE,
   TEAM_WORKSPACE_FEATURE,
   AGENTS_FEATURE,
   ROUTINE_FEATURE,

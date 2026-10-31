@@ -165,6 +165,7 @@ void test("the call-bound operations are the descriptors that bind the typed cal
   assert.deepEqual(LOCAL_NODE_CALL_METHODS, [
     "session.rename",
     "reference.resolve",
+    "events.read",
   ]);
   assert.deepEqual(
     LOCAL_NODE_CALL_ENTRIES,

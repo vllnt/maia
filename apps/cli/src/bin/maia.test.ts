@@ -251,8 +251,10 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // (`session wait`) measures 377,324 bytes, and the ceiling rises by 1 KiB to
 // 377,856 (369 KiB). MP3 (`--cwd`, `--name`, named terminal keys) measures
 // 378,348 bytes after merging main, and the ceiling rises by 1 KiB from 377,856
-// (369 KiB) to 378,880 (370 KiB).
-const STANDALONE_CEILING_BYTES = 370 * 1024;
+// (369 KiB) to 378,880 (370 KiB). EV0c-1 (`events.read` schemas in the
+// protocol entry) measures 379,544 bytes after merging main, and the ceiling
+// rises by 1 KiB to 379,904 (371 KiB).
+const STANDALONE_CEILING_BYTES = 371 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

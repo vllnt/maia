@@ -8,6 +8,8 @@ import {
   eventCursorClaimsSchema,
   eventCursorSchema,
   eventEnvelopeSchema,
+  eventsReadParametersSchema,
+  eventsReadResultSchema,
   federatedEventCursorSchema,
   findEventKind,
   MAX_EVENT_PAYLOAD_BYTES,
@@ -254,5 +256,66 @@ describe("event kind registry", () => {
   it("finds a registered kind and nothing else", () => {
     expect(findEventKind("session.stopped")?.source).toBe("session");
     expect(findEventKind("session.unknown")).toBeUndefined();
+  });
+});
+
+const parses = (value: unknown) =>
+  eventsReadParametersSchema.safeParse(value).success;
+
+describe("events.read", () => {
+  const cursor = `${EVENT_CURSOR_PREFIX}${"A".repeat(40)}`;
+  it("takes a cursor, an event ID or a sequence as its start", () => {
+    expect(parses({})).toBe(true);
+    expect(parses({ since: cursor })).toBe(true);
+    expect(parses({ since: envelope.id })).toBe(true);
+    expect(parses({ since: "42" })).toBe(true);
+    expect(parses({ since: "0" })).toBe(false);
+    expect(parses({ since: "not-a-start" })).toBe(false);
+  });
+
+  it("bounds the page size, the kind list and the subject", () => {
+    expect(parses({ limit: 100 })).toBe(true);
+    expect(parses({ limit: 101 })).toBe(false);
+    expect(parses({ limit: 0 })).toBe(false);
+    expect(parses({ kinds: [] })).toBe(false);
+    expect(parses({ kinds: Array.from({ length: 17 }, () => "a.b") })).toBe(
+      false,
+    );
+    expect(
+      parses({
+        kinds: ["session.stopped"],
+        subject: { id: "s1", type: "session" },
+      }),
+    ).toBe(true);
+    expect(parses({ subject: { id: "s1" } })).toBe(false);
+  });
+
+  it("decodes a page, a reset and an invalid cursor, and nothing else", () => {
+    const position = { head: "42", method: "events.read", oldest: "1" };
+    const results = [
+      { ...position, events: [envelope], next: cursor, status: "ok" },
+      {
+        ...position,
+        next: cursor,
+        reason: "position_pruned",
+        status: "cursor_reset_required",
+      },
+      { method: "events.read", status: "invalid_cursor" },
+    ];
+    results.forEach((result) => {
+      expect(eventsReadResultSchema.safeParse(result).success).toBe(true);
+    });
+    [
+      { ...position, events: [], status: "ok" },
+      {
+        ...position,
+        next: cursor,
+        reason: "invented",
+        status: "cursor_reset_required",
+      },
+      { ...position, events: [], head: "-1", next: cursor, status: "ok" },
+    ].forEach((result) => {
+      expect(eventsReadResultSchema.safeParse(result).success).toBe(false);
+    });
   });
 });

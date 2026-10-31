@@ -7,3 +7,10 @@ export const FEDERATED_EVENT_CURSOR_PREFIX = "evf1.";
 /** `<source>.<noun>[.<qualifier>…]`: 2 to 5 segments, the first is the source. */
 export const EVENT_KIND_PATTERN =
   /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*){1,4}$/u;
+
+/** The most events one page returns. */
+export const MAX_EVENTS_READ_LIMIT = 100;
+/** The most serialized bytes one page returns, under the 256 KiB frame cap. */
+export const MAX_EVENTS_READ_PAGE_BYTES = 192 * 1024;
+/** The most kinds one filter names. */
+export const MAX_EVENTS_READ_KINDS = 16;

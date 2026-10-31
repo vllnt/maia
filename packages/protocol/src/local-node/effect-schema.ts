@@ -34,6 +34,10 @@ import {
   protocolVersionEffectSchema,
 } from "../envelope/effect-schema.js";
 import {
+  eventsReadResultEffectSchema,
+  eventsRequestEffectSchema,
+} from "../event/effect-schema.js";
+import {
   executionRelocationRequestPayloadEffectSchema,
   executionRelocationSuccessResultEffectSchema,
   executionRequestPayloadEffectSchema,
@@ -195,6 +199,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   }),
   orchestrationRequestPayloadEffectSchema,
   portLeaseRequestEffectSchema,
+  eventsRequestEffectSchema,
   referenceRequestEffectSchema,
   remoteNodeRequestEffectSchema,
   routineRequestEffectSchema,
@@ -483,6 +488,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof receiptListResultEffectSchema,
   typeof orchestrationSuccessResultEffectSchema,
   typeof portLeaseResultEffectSchema,
+  typeof eventsReadResultEffectSchema,
   typeof referenceResultEffectSchema,
   typeof remoteNodeResultEffectSchema,
   typeof routineResultEffectSchema,
@@ -522,6 +528,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     receiptListResultEffectSchema,
     orchestrationSuccessResultEffectSchema,
     portLeaseResultEffectSchema,
+    eventsReadResultEffectSchema,
     referenceResultEffectSchema,
     remoteNodeResultEffectSchema,
     routineResultEffectSchema,

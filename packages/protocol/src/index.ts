@@ -313,10 +313,17 @@ export {
   eventIdSchema,
   type EventKindRegistration,
   eventKindSchema,
+  type EventsReadParameters,
+  eventsReadParametersSchema,
+  type EventsReadResult,
+  eventsReadResultSchema,
   FEDERATED_EVENT_CURSOR_PREFIX,
   federatedEventCursorSchema,
   findEventKind,
   MAX_EVENT_PAYLOAD_BYTES,
+  MAX_EVENTS_READ_KINDS,
+  MAX_EVENTS_READ_LIMIT,
+  MAX_EVENTS_READ_PAGE_BYTES,
 } from "./event/index.js";
 export {
   EXECUTION_SCHEMA_VERSION,

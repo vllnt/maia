@@ -365,6 +365,44 @@ describe("NodeDatabase", () => {
     });
   });
 
+  it("signs event cursors with a key that survives a restart", async () => {
+    const paths = await makePaths();
+    const first = await acquire(paths);
+    const opening = await Effect.runPromise(first.journalReader.read({}));
+    await release(first);
+    if (opening.status !== "ok")
+      throw new Error("The first read must be a page.");
+    const keyPath = join(paths.stateDirectory, "event-cursor.key");
+    const keyStat = await lstat(keyPath);
+    expect(keyStat.mode & 0o777).toBe(0o600);
+    const second = await acquire(paths);
+    try {
+      const resumed = await Effect.runPromise(
+        second.journalReader.read({ since: opening.next }),
+      );
+      expect(resumed.status).toBe("ok");
+    } finally {
+      await release(second);
+    }
+  });
+
+  it("serves other operations when the event cursor key is unsafe", async () => {
+    const paths = await makePaths();
+    const first = await acquire(paths);
+    await Effect.runPromise(first.journalReader.read({}));
+    await release(first);
+    await chmod(join(paths.stateDirectory, "event-cursor.key"), 0o644);
+    const resource = await acquire(paths);
+    try {
+      await commit(resource, makeCommand());
+      await expect(
+        Effect.runPromise(resource.journalReader.read({})),
+      ).rejects.toThrow(/cursor key/u);
+    } finally {
+      await release(resource);
+    }
+  });
+
   it("commits Codex authorization and its indexed receipt in one storage transaction", async () => {
     const paths = await makePaths();
     const resource = await acquire(paths);

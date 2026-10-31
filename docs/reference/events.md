@@ -3,8 +3,9 @@
 Status: **Planned** ([EV0](#delivery-slices),
 [D-188](../decisions.md#d-188)). Implemented so far: the registry and schemas
 (EV0a), and the journal migration, `events.append` and the producers that
-write through it (EV0b, **Source candidate**). Nothing else below is
-implemented. Today's Node already has the append-only `domain_events`
+write through it (EV0b, **Source candidate**), and the cursor, its signing
+key, the epoch, the reset and `events.read` (EV0c-1, **Source candidate**).
+Nothing else below is implemented; `events.watch` is EV0c-2. Today's Node already has the append-only `domain_events`
 journal, per-aggregate cursors, `session.events.list` and the
 `observe.events` stream; EV0 evolves them into this core and adds no second
 journal.
@@ -200,8 +201,11 @@ over the kind's cap; it stores the decoded copy of the payload, takes the
 time of the ID from `recorded_at`, returns the subject's new revision, and touches no row but its own, so an
 append costs one insert. A test fails when any other production source writes
 `domain_events` (migrations, which are frozen history, and the observation
-trigger excepted). The epoch is created by the migration and unused until
-EV0c.
+trigger excepted). A guard on the Node's connection backs the test at run
+time: it aborts any insert into `domain_events` that does not come from
+`events.append`. It covers inserts only, on that connection, and costs about
+9 µs per append. The migration creates the epoch, and `events.read` compares
+every cursor against it.
 
 ### Why SQLite and not segment files
 
@@ -318,21 +322,31 @@ part of EV0.
 
 A cursor names a position in one Node's journal. On the wire it is
 `ev1.` + base64url of `{ node, epoch, seq (decimal string), filter digest,
-expiry }` + an HMAC. The signing key is created once and persisted with the
-Node's local credential material (mode 0600), so cursors survive a restart; an
-explicit rotation invalidates outstanding cursors, which then get the reset
-below. The `epoch` is the journal's: a restored or rebuilt journal has a new
+expiry }` + an HMAC-SHA256. The signing key is 32 random bytes in
+`event-cursor.key` in the Node's state directory. It is created once, when the
+file is absent, with `O_EXCL|O_NOFOLLOW` and mode 0600, so cursors survive a
+restart. A present file that is unreadable, not 32 bytes, a link, shared or
+owned by another user fails closed and is never regenerated, because a new key
+would invalidate every cursor. An explicit rotation (delete the file)
+invalidates outstanding cursors: they read as `invalid_cursor`, and the
+consumer starts again without a cursor. A cursor expires 30 days after it is
+issued. The `node` in a cursor and in envelopes is the journal's `node_id`, a random ID in `event_journal_meta` that migration 71 creates once and a trigger keeps fixed. It does not depend on the signing key, so a rotation leaves the Node's identity alone; a restored journal keeps it and gets a new epoch. The `epoch` is the journal's: a restored or rebuilt journal has a new
 epoch, so a cursor from before is detected even when the new journal has
 caught up to its `seq`.
 
-`--since` accepts a cursor, an event `id` or a `seq`; the last two are resolved
-(`id` through the unique index) and turned into a cursor for the filter in use.
-A cursor made for another filter is `invalid_cursor`.
+`since` accepts a cursor, an event `id` or a `seq`; the last two are resolved
+(`id` through the unique index) and the page returns a cursor for the filter in
+use. Without `since` the read starts at the oldest event kept. A cursor made
+for another filter, or under another key, is `invalid_cursor`, and so is an
+`id` the journal does not hold. A cursor holds a position and a filter, never
+authority: each read takes the kinds the caller may see from the current
+request, so a cursor issued to a more privileged caller shows a less privileged
+one no more than it could read itself.
 
-| Call                                              | Behavior                                                                                                                                                             |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `events.read { cursor, kinds?, subject?, limit }` | Events after the cursor, in order: at most 100 per page and 192 KiB serialized (under the 256 KiB frame cap); returns `next`, `head` and `oldest` (decimal strings). |
-| `events.watch` (the live lane)                    | The same stream after `read` catches up: `snapshot`, `event`, `heartbeat`, `gap`, `reset` frames of the `observe.events` socket.                                     |
+| Call                                               | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `events.read { since?, kinds?, subject?, limit? }` | Events after `since`, in order: at most 100 per page and 192 KiB serialized, counting the cursor and metadata (under the 256 KiB frame cap; a page always holds one event, and append caps a payload at 64 KiB); one read examines at most 5,000 sequence numbers, so a page can come back empty with `next` moved forward and the reader keeps reading until the position in `next` reaches `head`; returns `status: "ok"` with `next`, `head` and `oldest` (decimal strings). |
+| `events.watch` (the live lane)                     | The same stream after `read` catches up: `snapshot`, `event`, `heartbeat`, `gap`, `reset` frames of the `observe.events` socket.                                                                                                                                                                                                                                                                                                                                                |
 
 - **At-least-once.** A consumer commits its cursor after it has handled an
   event; a crash between handling and commit redelivers it. Handlers dedupe on
@@ -340,13 +354,24 @@ A cursor made for another filter is `invalid_cursor`.
 - **Order.** Per Node, events arrive in `seq` order, with no reordering across
   a reconnect. Within a `subject`, `subject.seq` has no holes until retention.
 - **Reset.** A cursor whose `seq + 1` is below `oldest` (retention ran), whose
-  epoch differs (restored journal), or whose `seq` is above `head`, returns
-  `cursor_reset_required` with `oldest`, `head` and a **server-issued cursor
-  positioned just before `oldest`** (see Empty journal), so resuming from it skips nothing that
-  remains. The consumer chooses: resume (accepting the loss) or re-read state.
+  epoch or Node differs (restored journal), whose `seq` is above `head`, or
+  that has expired, returns `status: "cursor_reset_required"` with a `reason`
+  (`position_pruned`, `epoch_changed`, `position_ahead`, `cursor_expired`),
+  `oldest`, `head` and a **server-issued cursor positioned just before
+  `oldest`** (see Empty journal), so resuming from it skips nothing that
+  remains. A `seq` of exactly `oldest - 1` or `head` is valid. The consumer
+  chooses: resume (accepting the loss) or re-read state. A reset and
+  `invalid_cursor` are results of the read, not request failures.
 - **Filters** (`kinds`, `subject`) narrow what is returned, never what is
   counted: the cursor is still the journal position, so a filtered consumer
   does not skip.
+- **Exposure.** A read returns only kinds the registry marks `public`. Every
+  existing kind is `internal`, so on a production Node `events.read` returns no
+  events until EV1 marks the first kind public. The read takes its visible
+  kinds as an input, which lets the tests use a public kind.
+- **Durability and retention** are EV0e: the `events.fsync` policy, the
+  size and age bounds and the pruner. Until then nothing prunes the journal,
+  so `position_pruned` cannot occur on a Node that runs only this code.
 - **Authorization:** `events.read` is scoped per kind and subject by the
   registry; an event a caller may not see is skipped, not reported.
 
@@ -493,7 +518,7 @@ No new process, thread or port: the core runs in the Node.
 `pnpm metrics` ([benchmarks](../benchmarks.md)) adds, with EV0: `events.append`
 latency and bytes per event in a Session-write transaction (both collected
 since EV0b, as `events.append.p95.ms` and `events.append.bytes_per_event`), `events.read`
-page latency from a cold cursor, the measured bytes per row, and the Node idle
+page latency from a fresh cursor (collected since EV0c-1, as `events.read.p95.ms`), the measured bytes per row, and the Node idle
 resident memory with the journal and pruner running. EV2 adds the same
 measurement with ten federated Nodes attached. They are counted in the
 Node's base budget ([D-177](../decisions.md#d-177)). Timing metrics warn on a
@@ -509,7 +534,7 @@ before its views. Enterprise keeps E1–E5; these numbers are separate.
 | ----- | ------------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | EV0a  | Registry, envelope and cursor schemas in `packages/protocol`; every existing kind registered; the kind-parity test  | main                    |
 | EV0b  | Journal migration and `event_journal_meta`; `events.append`; existing producers write through it (source candidate) | EV0a                    |
-| EV0c  | `events.read`/`events.watch`; persisted cursor key and epoch; reset                                                 | EV0b                    |
+| EV0c  | EV0c-1: cursor, key, epoch, reset, `events.read` (source candidate). EV0c-2: `events.watch` frames                  | EV0b                    |
 | EV0d  | Revision and state dependencies moved off event rows (Retention table); only the events module reads the journal    | EV0b                    |
 | EV0e  | Retention, the pruner, `events.fsync`, row-overhead calibration, B0 metrics                                         | EV0c, EV0d              |
 | EV1   | Session activity as `session.activity.changed` through EV0b's append                                                | EV0b, EV0d, AI3         |

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,7 @@ import {
 
 import { appendEvent, guardJournal } from "./append.js";
 import { decodeEventId } from "./event-id.js";
+import { readEvents } from "./read.js";
 
 const at = "2026-10-30T10:00:00.250Z";
 
@@ -234,6 +236,28 @@ const timed = (run: () => void): number => {
   return performance.now() - started;
 };
 
+const READS = 200;
+
+/** Each 100-event page starts from a cursor the previous timed read did not issue. */
+const timedReads = (database: DatabaseSync): number[] => {
+  const key = randomBytes(32);
+  const context = {
+    key,
+    now: at,
+    visibleKinds: new Set([base.kind]),
+  };
+  return Array.from({ length: READS }, (_, index) => {
+    const since = readEvents(database, context, {
+      limit: 1,
+      since: String(index * 10),
+    });
+    if (since.status !== "ok") throw new Error("The benchmark cursor reset.");
+    return timed(() => {
+      readEvents(database, context, { since: since.next });
+    });
+  });
+};
+
 describe("event append overhead", () => {
   it.runIf(process.env.MAIA_NODE_RUN_EVENT_BENCHMARK === "1")(
     "writes one event per Session write on a file database",
@@ -272,15 +296,20 @@ describe("event append overhead", () => {
           database.exec("COMMIT");
           return elapsed;
         });
+        const reads = timedReads(database);
         process.stdout.write(
           `${JSON.stringify({
             appendP95Ms: percentile95(writes),
             bareAppendP95Ms: percentile95(appends),
             bytesPerEvent,
             events: EVENTS,
+            readP95Ms: percentile95(reads),
           })}\n`,
         );
         expect(percentile95(writes)).toBeLessThanOrEqual(
+          P95_CEILING_MILLISECONDS,
+        );
+        expect(percentile95(reads)).toBeLessThanOrEqual(
           P95_CEILING_MILLISECONDS,
         );
         database.close();
