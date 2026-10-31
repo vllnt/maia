@@ -1,4 +1,16 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
@@ -53,6 +65,23 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
     "--filter=@maiaos/node",
   ]);
   assert.equal(packages?.environment, environment);
+  assert.ok(
+    !packages?.arguments.some((argument) =>
+      argument.startsWith("--concurrency"),
+    ),
+  );
+});
+
+void test("MAIA_GATE_CONCURRENCY caps the Turborepo tasks", () => {
+  const steps = planGate({
+    base: "origin/main",
+    changedPaths: [],
+    environment: { ...environment, ["MAIA_GATE_CONCURRENCY"]: "2" },
+    root: repositoryRoot,
+    scope: { kind: "all", reason: "turbo.json" },
+  });
+  const turbo = steps.at(-2)?.arguments ?? [];
+  assert.ok(turbo.includes("--concurrency=2"));
 });
 
 void test("root changes run every check without package filters", () => {
@@ -108,4 +137,62 @@ void test("checks what changed since a commit but measures growth from the base"
     "--base",
     "origin/main",
   ]);
+});
+
+/** A fake flock(1) that records its environment flag and lock path, then exits 7. */
+const fakeFlock = () => {
+  const directory = mkdtempSync(join(tmpdir(), "maia-gate-lock-"));
+  const record = join(directory, "record");
+  writeFileSync(
+    join(directory, "flock"),
+    `#!/bin/sh\nprintf '%s|%s' "$MAIA_GATE_LOCKED" "$1" > '${record}'\nexit 7\n`,
+  );
+  chmodSync(join(directory, "flock"), 0o755);
+  return { directory, record };
+};
+
+/** Runs the gate with the fake flock first on PATH. @param {ReadonlyArray<string>} arguments_ */
+const runWithFakeFlock = (arguments_) => {
+  const { directory, record } = fakeFlock();
+  try {
+    const { MAIA_GATE_LOCKED: _held, ...inherited } = process.env;
+    const result = spawnSync(
+      process.execPath,
+      [
+        join(repositoryRoot, "scripts/quality/check-changed.mjs"),
+        ...arguments_,
+      ],
+      {
+        cwd: repositoryRoot,
+        env: {
+          ...inherited,
+          ["PATH"]: `${directory}${delimiter}${process.env.PATH ?? ""}`,
+          ["TMPDIR"]: directory,
+        },
+      },
+    );
+    return {
+      directory,
+      recorded: existsSync(record) ? readFileSync(record, "utf8") : undefined,
+      status: result.status,
+    };
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
+void test("a gate reruns under the host lock and exits with its code", () => {
+  const { directory, recorded, status } = runWithFakeFlock(["--since", "HEAD"]);
+  assert.equal(status, 7);
+  assert.equal(recorded, `1|${join(directory, "maia-gate.lock")}`);
+});
+
+void test("a dry run takes no host lock", () => {
+  const { recorded, status } = runWithFakeFlock([
+    "--dry-run",
+    "--since",
+    "HEAD",
+  ]);
+  assert.equal(status, 0);
+  assert.equal(recorded, undefined);
 });

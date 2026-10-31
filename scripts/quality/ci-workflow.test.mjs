@@ -426,7 +426,7 @@ void test("every job that runs change-scope fetches history back to the base", (
   });
   assert.match(
     rootManifest.scripts["check:quality"] ?? "",
-    /^pnpm check:static && node scripts\/quality\/change-scope\.mjs turbo run lint typecheck build /u,
+    /^pnpm check:static && node scripts\/quality\/change-scope\.mjs turbo run lint typecheck build$/u,
   );
 });
 
@@ -487,13 +487,13 @@ void test("each gated job starts on exactly the scope output it needs", () => {
 void test("test shards together run exactly the pnpm test gate", () => {
   assert.equal(
     rootManifest.scripts.test,
-    "pnpm test:tooling && turbo run test --concurrency=8",
+    "pnpm test:tooling && turbo run test",
   );
   const packages = matrixEntries("test").map(({ command }) => String(command));
   assert.deepEqual(packages.length, 1);
   assert.deepEqual(packages[0]?.split(" && "), [
     "pnpm test:tooling",
-    `${scopeScript} --exclude @maiaos/node turbo run test --concurrency=8`,
+    `${scopeScript} --exclude @maiaos/node turbo run test`,
   ]);
   const nodeShards = matrixEntries("test-node").map(({ command }) =>
     String(command),

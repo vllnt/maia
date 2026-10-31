@@ -10,10 +10,10 @@
   "scripts": {
     "build": "EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1 EXPO_UNSTABLE_TREE_SHAKING=1 expo export --platform web --output-dir dist && node scripts/voice-export-architecture.test.mjs",
     "dev": "expo start --web",
-    "lint": "eslint . --max-warnings 0",
+    "lint": "eslint . --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
     "test": "node --import ../../scripts/lib/test-environment.mjs --test --test-concurrency=2 scripts/design-system-architecture.test.mjs scripts/serve-export.test.mjs scripts/effect-context-transform.test.ts \"src/**/*.test.ts\"",
     "test:e2e": "pnpm build && playwright test",
-    "typecheck": "tsc --noEmit && tsc --project scripts/tsconfig.json --noEmit"
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo && tsc --project scripts/tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/scripts.tsbuildinfo"
   },
   "dependencies": {
     "@ai-sdk/gateway": "4.0.64",

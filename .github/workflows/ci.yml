@@ -192,7 +192,7 @@ jobs:
       matrix:
         include:
           - shard: tooling and packages
-            command: pnpm test:tooling && node scripts/quality/change-scope.mjs --exclude @maiaos/node turbo run test --concurrency=8
+            command: pnpm test:tooling && node scripts/quality/change-scope.mjs --exclude @maiaos/node turbo run test
     steps:
       - name: Require the scope job
         env:

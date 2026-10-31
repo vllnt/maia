@@ -39,8 +39,19 @@ packages (root configuration, `scripts/`, workflows, the lockfile) runs
 everything. The growth budget runs last. `--base <ref>` picks another base,
 `--since <ref>` checks only what changed after a later commit (the growth
 budget still measures the whole change), and `--dry-run` prints the plan.
-Package tests get a throwaway `MAIA_HOME`, and Vitest runs a third of the CPU
-cores' worth of workers (at least two, the CI setting).
+Package tests get a throwaway `MAIA_HOME`.
+
+The gate and the root scripts keep memory low on a shared host:
+
+- Turborepo runs two tasks at once (`turbo.json`), and Vitest two workers.
+  `MAIA_GATE_CONCURRENCY` and `VITEST_MAX_WORKERS` raise them for one run.
+- Where `flock` exists (Linux), one gate runs at a time on a host: a second
+  waits on a lock file in the temporary directory.
+- ESLint and `tsc` keep caches in `node_modules/.cache`, so a rerun checks
+  only what changed. A type-aware lint rule can miss a type change in another
+  file; CI starts every run with no ESLint cache and catches it.
+- No script starts a dev server or a watcher on its own. Stop the ones you
+  start, and run `pnpm dev:clean` once your worktrees' work lands.
 
 ## Git hooks
 

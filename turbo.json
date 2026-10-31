@@ -3,6 +3,7 @@
   "cacheDir": ".cache/turbo",
   "cacheMaxAge": "7d",
   "cacheMaxSize": "2GB",
+  "concurrency": "2",
   "globalEnv": ["NODE_OPTIONS"],
   "globalPassThroughEnv": [
     "CI",
@@ -20,6 +21,8 @@
     "LOGNAME",
     "MAIA_DARWIN_G2_CODEX_EXECUTABLE",
     "MAIA_DARWIN_G2_RELEASE_MANIFEST",
+    "MAIA_GATE_CONCURRENCY",
+    "MAIA_GATE_LOCKED",
     "MAIA_GIT_MANAGER_MIGRATION_EVIDENCE",
     "MAIA_HOME",
     "MAIA_LIVE_NATIVE_TEST_BINARY",

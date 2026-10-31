@@ -418,7 +418,7 @@ void test("splits local check into a quality graph and package tests", () => {
   assert.match(check, /pnpm check:quality && pnpm test/u);
   assert.match(
     String(scripts["check:quality"]),
-    /turbo run lint typecheck build --concurrency=8/u,
+    /turbo run lint typecheck build/u,
   );
   assert.doesNotMatch(check, /pnpm lint && pnpm typecheck/u);
 });

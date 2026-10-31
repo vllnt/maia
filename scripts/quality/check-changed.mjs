@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
@@ -112,15 +112,34 @@ const formatStep = (root, changedPaths, scope) => {
       };
 };
 
+/**
+ * Lint and typecheck reuse caches in node_modules/.cache. A type-aware rule
+ * can miss a type change in another file; CI starts with no ESLint cache.
+ */
+const eslintCache = [
+  "--cache",
+  "--cache-location",
+  "node_modules/.cache/eslint/",
+  "--cache-strategy",
+  "content",
+];
+
 /** @param {string} root @returns {ReadonlyArray<GateStep>} */
 const toolingSteps = (root) => [
   {
-    arguments: ["scripts", "--max-warnings", "0"],
+    arguments: ["scripts", "--max-warnings", "0", ...eslintCache],
     command: binary(root, "eslint"),
     name: "tooling lint",
   },
   {
-    arguments: ["--project", "scripts/tsconfig.json", "--noEmit"],
+    arguments: [
+      "--project",
+      "scripts/tsconfig.json",
+      "--noEmit",
+      "--incremental",
+      "--tsBuildInfoFile",
+      "node_modules/.cache/tsc/tooling.tsbuildinfo",
+    ],
     command: binary(root, "tsc"),
     name: "tooling typecheck",
   },
@@ -168,7 +187,9 @@ const packageStep = (root, scope, environment) => ({
       "typecheck",
       "build",
       "test",
-      "--concurrency=8",
+      ...(environment.MAIA_GATE_CONCURRENCY === undefined
+        ? []
+        : [`--concurrency=${environment.MAIA_GATE_CONCURRENCY}`]),
       "--output-logs=errors-only",
     ],
     selectPackages(scope, { allNames: [], exclude: [], include: [] }),
@@ -229,15 +250,17 @@ const changesSince = (root, base) => {
 };
 
 /**
- * Package tests get a throwaway MAIA_HOME and, on larger machines, more
- * Vitest workers than the CI default of two.
+ * Package tests get a throwaway MAIA_HOME and two Vitest workers, the CI
+ * setting; VITEST_MAX_WORKERS raises them and MAIA_GATE_CONCURRENCY the
+ * Turborepo tasks (turbo.json runs two).
  * @param {string} home
  */
 const packageEnvironment = (home) => ({
+  ...(process.env.MAIA_GATE_CONCURRENCY === undefined
+    ? {}
+    : { ["MAIA_GATE_CONCURRENCY"]: process.env.MAIA_GATE_CONCURRENCY }),
   ["MAIA_HOME"]: home,
-  ["VITEST_MAX_WORKERS"]:
-    process.env.VITEST_MAX_WORKERS ??
-    String(Math.max(2, Math.floor(availableParallelism() / 3))),
+  ["VITEST_MAX_WORKERS"]: process.env.VITEST_MAX_WORKERS ?? "2",
 });
 
 /** @param {ReadonlyArray<GateStep>} steps @param {string} root */
@@ -313,15 +336,39 @@ export const runGate = ({ dryRun, ...change }) => {
   }
 };
 
+/**
+ * One gate at a time on a shared host: the gate runs again under flock(1) on
+ * a lock in the temporary directory. The result carries an error where flock
+ * is missing, and the gate then runs here.
+ */
+const rerunUnderHostLock = () =>
+  spawnSync(
+    "flock",
+    [
+      join(tmpdir(), "maia-gate.lock"),
+      process.execPath,
+      ...process.argv.slice(1),
+    ],
+    { env: { ...process.env, ["MAIA_GATE_LOCKED"]: "1" }, stdio: "inherit" },
+  );
+
 if (isDirectRun(import.meta.url)) {
   try {
     const options = parseGateArguments(process.argv.slice(2));
-    process.exitCode = runGate({
-      base: options.base ?? defaultBase(repositoryRoot),
-      dryRun: options.dryRun,
-      root: repositoryRoot,
-      ...(options.since === undefined ? {} : { since: options.since }),
-    });
+    // MAIA_GATE_LOCKED=1: the caller already holds the lock.
+    const locked =
+      options.dryRun || process.env.MAIA_GATE_LOCKED === "1"
+        ? undefined
+        : rerunUnderHostLock();
+    process.exitCode =
+      locked !== undefined && locked.error === undefined
+        ? (locked.status ?? 1)
+        : runGate({
+            base: options.base ?? defaultBase(repositoryRoot),
+            dryRun: options.dryRun,
+            root: repositoryRoot,
+            ...(options.since === undefined ? {} : { since: options.since }),
+          });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
