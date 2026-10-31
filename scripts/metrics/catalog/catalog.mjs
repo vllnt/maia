@@ -74,7 +74,7 @@ export const suiteDescriptions = Object.freeze({
   dx: "developer loop durations (check:quality, tooling tests, typecheck per package)",
   health: "codebase health counts (dependencies, baselines, tests)",
   lab: "dev lab stress runs (recorded by pnpm dev:lab scenario stress, not collected here)",
-  node: "existing Node benchmarks (startup budget, port lease, hold admission, Pi worker start)",
+  node: "existing Node benchmarks (startup budget, port lease, event append, hold admission, Pi worker start)",
   observation: "the S12a and S12b observation benchmarks (about five minutes)",
   size: "artifact, package, bundle, declaration and install sizes",
   startup: "CLI cold start",
@@ -352,6 +352,19 @@ const runtimeMetrics = [
   timing("port_lease.acquire.p95.ms", {
     description: "S16 port lease grant on a file database, p95 of 1,000 cycles",
     owner: node,
+  }),
+  timing("events.append.p95.ms", {
+    description:
+      "D-188 one Session write (command receipt, event, revision) on a file database, p95 of 2,000",
+    owner: node,
+  }),
+  bytes("events.append.bytes_per_event", {
+    description:
+      "D-188 journal growth per Session write (receipt, event, revision, indexes) on a file database, mean of 2,000",
+    fail: { absolute: 32, relative: 0.1 },
+    owner: node,
+    suite: "node",
+    warn: { absolute: 8, relative: 0.02 },
   }),
   timing("hold.admission.p95.ms", {
     description: "S20 held admission rejection in process, p95 of 30 trials",

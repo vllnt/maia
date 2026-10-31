@@ -109,7 +109,7 @@ describe("receipt.list application routing", () => {
           aggregateId: "run_app_newer",
           aggregateType: "orchestration-run",
           commandId: "command_app_newer",
-          eventType: "orchestration.run.created",
+          eventType: "run.created",
           method: "run.create",
           targetId: "run_app_newer",
           targetType: "orchestration-run",

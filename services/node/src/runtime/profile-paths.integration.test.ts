@@ -37,7 +37,7 @@ const markerCommand = (
   actorId: "actor_local_user",
   commandId: `command_marker_${String(expectedRevision)}`,
   eventPayloadJson: JSON.stringify({ profile }),
-  eventType: "project.updated",
+  eventType: "project.renamed",
   expectedRevision,
   method: "project.update",
   requestDigest: createHash("sha256")

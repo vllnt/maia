@@ -38,9 +38,14 @@ import {
   migrationFiftyFiveSql,
   runtimeFailureColumnsSql,
 } from "../../storage/migrations/v050-v059/index.js";
-import { migrationSixtyTwoSql } from "../../storage/migrations/v060-v069/index.js";
+import {
+  migrationSixtyNineSql,
+  migrationSixtyTwoSql,
+  runEventJournalMigration,
+} from "../../storage/migrations/v060-v069/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
+  downgradeLegacyJournal,
   dropRuntimeFailureColumnsSql,
   dropSessionTitleColumnSql,
 } from "../../testing/legacy-session.js";
@@ -443,6 +448,9 @@ describe("session activation application recovery", () => {
       Effect.sync(() => {
         const fixtureSchema = new DatabaseSync(databasePath);
         try {
+          fixtureSchema.exec("BEGIN IMMEDIATE");
+          runEventJournalMigration(fixtureSchema, migrationSixtyNineSql);
+          fixtureSchema.exec("COMMIT");
           expect(fixtureSchema.prepare("PRAGMA user_version").get()).toEqual({
             ["user_version"]: 28,
           });
@@ -505,6 +513,7 @@ describe("session activation application recovery", () => {
     );
     await Effect.runPromise(activeDatabase.release);
     database = undefined;
+    await Effect.runPromise(downgradeLegacyJournal(paths.databasePath));
     const raw = new DatabaseSync(paths.databasePath);
     raw.exec(`
       DROP TABLE session_agent_definitions;

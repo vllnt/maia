@@ -95,6 +95,7 @@ import {
   type DiscoveryDatabaseOperations,
   makeDiscoveryDatabaseOperations,
 } from "../../discovery/index.js";
+import { guardJournal } from "../../events/index.js";
 import {
   type ExecutionDatabaseOperations,
   makeExecutionDatabaseOperations,
@@ -2173,6 +2174,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   const semaphore = yield* Semaphore.make(1);
   yield* registerUnreadableFailureReporter(database);
   yield* recoverNodeRuntimeStorage(database, schemaVersion);
+  guardJournal(database);
   const observation = yield* acquireObservationCommits(database);
   return {
     ...resourceCore({ database, paths, schemaVersion, semaphore }, observation),

@@ -139,7 +139,7 @@ const appendEvents = (
             eventPayloadJson: JSON.stringify({
               private: "private_replay_content",
             }),
-            eventType: "session.updated",
+            eventType: "session.renamed",
             expectedRevision: BigInt(
               getAggregateRevision(database, {
                 aggregateId,
@@ -593,7 +593,7 @@ describe.each([
   {
     column: "event_type",
     invalid: "private malformed metadata",
-    repaired: "session.updated",
+    repaired: "session.renamed",
   },
   {
     column: "recorded_at",

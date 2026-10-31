@@ -10,6 +10,8 @@ export type EventKindRegistration = {
   readonly maxPayloadBytes: number;
   /** The component that produces the kind: the first segment of `kind`. */
   readonly source: string;
+  /** The payload version an append of this kind must carry (`v` on the envelope). */
+  readonly version: number;
 };
 
 /**
@@ -197,6 +199,7 @@ export const EVENT_KIND_REGISTRY: readonly EventKindRegistration[] =
       kind: `${source}.${name}`,
       maxPayloadBytes: MAX_EVENT_PAYLOAD_BYTES,
       source,
+      version: 1,
     })),
   );
 

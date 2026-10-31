@@ -8,6 +8,7 @@ import { expect } from "vitest";
 import {
   applyMigrations,
   configureDatabase,
+  LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
 import { makeProjectWorkspaceDatabaseOperations } from "../storage/index.js";
 
@@ -26,7 +27,7 @@ it.effect(
       );
       yield* Effect.sync(() => {
         configureDatabase(db);
-        applyMigrations(db, 35, "1970-01-01T00:00:00.000Z");
+        applyMigrations(db, LATEST_SCHEMA_VERSION, "1970-01-01T00:00:00.000Z");
       });
       const operations = makeProjectWorkspaceDatabaseOperations(
         db,

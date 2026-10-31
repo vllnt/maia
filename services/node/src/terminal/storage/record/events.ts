@@ -65,6 +65,12 @@ const decodePersistedTerminalEvent = (
   event: PersistedEvent,
   terminal: UnavailableTerminal,
 ): TerminalEvent => {
+  if (event.commandId === undefined) {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted terminal event has no command.",
+    );
+  }
   requireSupportedEventType(event);
   const decoded = terminalEventSchema.parse({
     commandId: event.commandId,

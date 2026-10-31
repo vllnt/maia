@@ -161,6 +161,35 @@ export const portLeaseSamples = (context) => {
   ];
 };
 
+/** D-188: 2,000 appends, one per Session-write transaction, on a file database. @param {RunContext} context @returns {ReadonlyArray<Sample>} */
+export const eventAppendSamples = (context) => {
+  const run = nodeVitest(context, {
+    environment: { ["MAIA_NODE_RUN_EVENT_BENCHMARK"]: "1" },
+    name: "event append overhead",
+    scope: "src/events",
+  });
+  const line =
+    run.status === 0
+      ? jsonLines(run.output).find((entry) => typeof entry.events === "number")
+      : undefined;
+  /** @type {ReadonlyArray<readonly [string, string]>} */
+  const measures = [
+    ["events.append.p95.ms", "appendP95Ms"],
+    ["events.append.bytes_per_event", "bytesPerEvent"],
+  ];
+  return measures.map(([metric, field]) => {
+    const value = line?.[field];
+    return typeof value === "number"
+      ? { metric, value }
+      : unavailable(
+          metric,
+          run.status === 0
+            ? `the benchmark printed no ${field}: ${lastLine(run.output)}`
+            : `the benchmark exited ${String(run.status)}: ${lastLine(run.output)}`,
+        );
+  });
+};
+
 /**
  * One cold start of the managed Pi worker, spawn to `initialized`, from the
  * Node package's `benchmark:pi-worker-start` script.

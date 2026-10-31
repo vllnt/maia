@@ -18,7 +18,12 @@ import {
   migrationFiftyFiveSql,
   runtimeFailureColumnsSql,
 } from "../storage/migrations/v050-v059/index.js";
-import { migrationSixtyTwoSql } from "../storage/migrations/v060-v069/index.js";
+import {
+  migrationSixtyNineSql,
+  migrationSixtyTwoSql,
+  runEventJournalMigration,
+} from "../storage/migrations/v060-v069/index.js";
+import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
 export const dropRuntimeFailureColumnsSql = [
@@ -49,25 +54,87 @@ const executeFixtureSql = (path: string, sql: string) =>
       }),
   );
 
+/** The journal as schema 68 declares it: its table, indexes and triggers, and its column names. */
+const legacyJournal = () => {
+  const reference = new DatabaseSync(":memory:");
+  try {
+    configureDatabase(reference);
+    applyMigrations(reference, 68, "2026-01-01T00:00:00.000Z");
+    const statements = reference
+      .prepare(
+        `SELECT sql FROM sqlite_master WHERE tbl_name = 'domain_events' AND sql IS NOT NULL
+         ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, rowid`,
+      )
+      .all()
+      .map(({ sql }) => String(sql));
+    const columns = reference
+      .prepare("PRAGMA table_info(domain_events)")
+      .all()
+      .map(({ name }) => String(name));
+    return { columns: columns.join(", "), statements: statements.join(";\n") };
+  } finally {
+    reference.close();
+  }
+};
+
+/** Writes the journal in its v69 shape so current writers can append to a v28 fixture. */
+export const upgradeLegacyJournal = (path: string) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => new DatabaseSync(path)),
+    (database) =>
+      Effect.sync(() => {
+        database.exec("PRAGMA foreign_keys = ON");
+        database.exec("BEGIN IMMEDIATE");
+        runEventJournalMigration(database, migrationSixtyNineSql);
+        database.exec("COMMIT");
+      }),
+    (database) =>
+      Effect.sync(() => {
+        database.close();
+      }),
+  );
+
+/** Puts the schema-68 journal back, keeping its rows, so the real v69 migration runs on startup. */
+export const downgradeLegacyJournal = (path: string) => {
+  const { columns, statements } = legacyJournal();
+  return executeFixtureSql(
+    path,
+    `
+    PRAGMA foreign_keys = OFF;
+    CREATE TEMP TABLE saved_events AS SELECT ${columns} FROM domain_events;
+    DROP TABLE domain_events;
+    DROP TABLE event_journal_meta;
+    ${statements};
+    INSERT INTO domain_events(${columns}) SELECT ${columns} FROM saved_events;
+    DROP TABLE saved_events;
+    PRAGMA foreign_keys = ON;
+  `,
+  );
+};
+
 // Current writers need these relations while seeding a disposable v28 fixture.
 export const prepareLegacySessionFixture = (path: string) =>
-  executeFixtureSql(
-    path,
-    migrationThirtyOneSql +
-      migrationThirtyFiveSql +
-      sessionExecutorBindingsTableSql +
-      sessionExecutorBindingModelSql +
-      migrationSixtyTwoSql +
-      migrationFortyFourSql +
-      migrationFortySevenSql +
-      migrationFortyEightSql +
-      migrationFiftyFiveSql +
-      runtimeFailureColumnsSql +
-      migrationFiftyEightSql,
+  upgradeLegacyJournal(path).pipe(
+    Effect.andThen(
+      executeFixtureSql(
+        path,
+        migrationThirtyOneSql +
+          migrationThirtyFiveSql +
+          sessionExecutorBindingsTableSql +
+          sessionExecutorBindingModelSql +
+          migrationSixtyTwoSql +
+          migrationFortyFourSql +
+          migrationFortySevenSql +
+          migrationFortyEightSql +
+          migrationFiftyFiveSql +
+          runtimeFailureColumnsSql +
+          migrationFiftyEightSql,
+      ),
+    ),
   );
 
 // Restore the historical shape so the real startup migrations remain under test.
-export const restoreLegacySessionFixture = (path: string) =>
+const restoreSessionTables = (path: string) =>
   executeFixtureSql(
     path,
     `
@@ -95,3 +162,6 @@ export const restoreLegacySessionFixture = (path: string) =>
     ${dropSessionTitleColumnSql}
   `,
   );
+
+export const restoreLegacySessionFixture = (path: string) =>
+  downgradeLegacyJournal(path).pipe(Effect.andThen(restoreSessionTables(path)));

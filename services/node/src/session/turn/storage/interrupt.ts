@@ -4,6 +4,7 @@ import { type CommandReceipt, type Turn, turnSchema } from "@maiaos/protocol";
 import { Effect, Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
+import { appendEvent } from "../../../events/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
@@ -398,22 +399,16 @@ type SessionTurnEventWrite = {
 };
 
 const insertSessionTurnEvent = (input: SessionTurnEventWrite): void => {
-  input.database
-    .prepare(
-      `INSERT INTO domain_events(
-        aggregate_type, aggregate_id, aggregate_sequence, event_type,
-        payload_json, recorded_at, command_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      SESSION_AGGREGATE_TYPE,
-      input.sessionId,
-      input.nextSessionRevision,
-      input.eventType,
-      JSON.stringify(input.eventPayload),
-      input.recordedAt,
-      input.commandId,
-    );
+  appendEvent(input.database, {
+    aggregateId: input.sessionId,
+    aggregateSequence: input.nextSessionRevision,
+    aggregateType: SESSION_AGGREGATE_TYPE,
+    commandId: input.commandId,
+    kind: input.eventType,
+    payloadJson: JSON.stringify(input.eventPayload),
+    recordedAt: input.recordedAt,
+    version: 1,
+  });
   input.database
     .prepare(
       `INSERT INTO aggregate_revisions(aggregate_type, aggregate_id, revision)

@@ -49,7 +49,7 @@ const append = (
       aggregateType: "session",
       commandId: `command_wal_${String(sequence)}`,
       eventPayloadJson,
-      eventType: "session.updated",
+      eventType: "session.renamed",
       expectedRevision: BigInt(sequence - 1),
       method: "session.update",
       requestDigest: "0".repeat(64),
@@ -122,7 +122,10 @@ const checkpoint = (database: DatabaseSync, mode: "PASSIVE" | "TRUNCATE") =>
     ),
   );
 
-const WAL_REUSE_TARGET = 64 * 1024;
+// 72 KiB, up from 64 KiB: the journal's unique `event_id` index adds one WAL
+// frame to every commit, so the fixture's WAL settles at 65,952 B where it
+// settled at 65,536 B before and no longer fits the old target.
+const WAL_REUSE_TARGET = 72 * 1024;
 const WAL_FIXTURE_CEILING = 8 * 1024 * 1024;
 const configureCheckpointFixture = (writer: DatabaseSync) =>
   Effect.gen(function* () {

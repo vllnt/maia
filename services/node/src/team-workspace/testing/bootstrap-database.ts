@@ -5,6 +5,7 @@ import { Crypto, Effect, Semaphore } from "effect";
 import {
   applyMigrations,
   configureDatabase,
+  LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
 import {
   type BootstrapBinding,
@@ -59,7 +60,7 @@ export const bootstrapConfirmation: ConfirmationRecord = {
 export const openBootstrapDatabase = (location = ":memory:"): DatabaseSync => {
   const database = new DatabaseSync(location);
   configureDatabase(database);
-  applyMigrations(database, 60, RECORDED_AT);
+  applyMigrations(database, LATEST_SCHEMA_VERSION, RECORDED_AT);
   return database;
 };
 

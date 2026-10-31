@@ -93,13 +93,23 @@ const makeVersionTwentyEightDatabase = (): DatabaseSync => {
 const rows = (database: DatabaseSync, table: string): readonly unknown[] =>
   database.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all();
 
+// The journal keeps these columns through every later migration.
+const journalHistory = (database: DatabaseSync): readonly unknown[] =>
+  database
+    .prepare(
+      `SELECT global_sequence, aggregate_type, aggregate_id, aggregate_sequence,
+         event_type, payload_json, recorded_at, command_id
+       FROM domain_events ORDER BY global_sequence`,
+    )
+    .all();
+
 describe("schema-v29 fixed Pi Session writes", () => {
   it("preserves history while fencing new and mutable runtime identities", () => {
     const database = makeVersionTwentyEightDatabase();
     const sessionsBefore = rows(database, "sessions");
     const activationsBefore = rows(database, "session_runtime_activations");
     const receiptsBefore = rows(database, "command_receipts");
-    const eventsBefore = rows(database, "domain_events");
+    const eventsBefore = journalHistory(database);
 
     applyMigrations(database, 29, "2026-09-04T13:25:00.000Z");
 
@@ -110,7 +120,7 @@ describe("schema-v29 fixed Pi Session writes", () => {
       activationsBefore,
     );
     expect(rows(database, "command_receipts")).toEqual(receiptsBefore);
-    expect(rows(database, "domain_events")).toEqual(eventsBefore);
+    expect(journalHistory(database)).toEqual(eventsBefore);
 
     const verifyCurrentProjections = () => {
       (
@@ -205,7 +215,7 @@ describe("schema-v29 fixed Pi Session writes", () => {
     applyMigrations(database, LATEST_SCHEMA_VERSION, recordedAt);
     verifyCurrentProjections();
     expect(rows(database, "command_receipts")).toEqual(receiptsBefore);
-    expect(rows(database, "domain_events")).toEqual(eventsBefore);
+    expect(journalHistory(database)).toEqual(eventsBefore);
     expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     database.close();
   });

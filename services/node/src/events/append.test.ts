@@ -1,0 +1,293 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import { EVENT_KIND_REGISTRY, MAX_EVENT_PAYLOAD_BYTES } from "@maiaos/protocol";
+import { describe, expect, it } from "vitest";
+
+import { commitCommand } from "../storage/journal/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../storage/schema/index.js";
+
+import { appendEvent, guardJournal } from "./append.js";
+import { decodeEventId } from "./event-id.js";
+
+const at = "2026-10-30T10:00:00.250Z";
+
+const openJournal = (path = ":memory:"): DatabaseSync => {
+  const database = new DatabaseSync(path);
+  configureDatabase(database);
+  applyMigrations(database, LATEST_SCHEMA_VERSION, at);
+  return database;
+};
+
+const base = {
+  aggregateId: "s1",
+  aggregateType: "session",
+  kind: "session.created",
+  payloadJson: "{}",
+  recordedAt: at,
+  version: 1,
+} as const;
+
+const count = (database: DatabaseSync): number =>
+  Number(database.prepare("SELECT count(*) AS n FROM domain_events").get()?.n);
+
+describe("appendEvent", () => {
+  it("appends every registered kind with its source and the time of recorded_at", () => {
+    const database = openJournal();
+    EVENT_KIND_REGISTRY.forEach((entry, index) => {
+      const appended = appendEvent(database, {
+        ...base,
+        aggregateId: `a${String(index)}`,
+        aggregateSequence: 1n,
+        kind: entry.kind,
+      });
+      expect(appended.sequence).toBe(BigInt(index + 1));
+    });
+    const rows = database
+      .prepare(
+        "SELECT source, event_type AS kind, ts_ms AS timestamp, command_id AS command FROM domain_events",
+      )
+      .all();
+    expect(rows).toHaveLength(EVENT_KIND_REGISTRY.length);
+    rows.forEach(({ command, kind, source, timestamp }, index) => {
+      expect(kind).toBe(EVENT_KIND_REGISTRY[index]?.kind);
+      expect(source).toBe(EVENT_KIND_REGISTRY[index]?.source);
+      expect(timestamp).toBe(Date.parse(at));
+      expect(command).toBeNull();
+    });
+  });
+
+  it("fails an unregistered kind and an oversize payload without writing", () => {
+    const database = openJournal();
+    expect(() =>
+      appendEvent(database, {
+        ...base,
+        aggregateSequence: 1n,
+        kind: "session.invented",
+      }),
+    ).toThrow(/has no registration/u);
+    expect(() =>
+      appendEvent(database, {
+        ...base,
+        aggregateSequence: 1n,
+        payloadJson: JSON.stringify({ x: "x".repeat(MAX_EVENT_PAYLOAD_BYTES) }),
+      }),
+    ).toThrow(/size cap|not a valid event/u);
+    expect(count(database)).toBe(0);
+  });
+
+  it("rejects an unregistered version, a bad timestamp and a non-object payload", () => {
+    const database = openJournal();
+    const bad = [
+      { version: 2 },
+      { version: 0 },
+      { recordedAt: "later" },
+      { recordedAt: "2026-10-30T10:00:00Z" },
+      { payloadJson: "[]" },
+      { payloadJson: '"text"' },
+      { payloadJson: "null" },
+      { payloadJson: "{not json" },
+    ];
+    bad.forEach((override) => {
+      expect(() =>
+        appendEvent(database, { ...base, aggregateSequence: 1n, ...override }),
+      ).toThrow(/no registered version|not a valid|not valid JSON/u);
+    });
+    expect(count(database)).toBe(0);
+  });
+
+  it("stores the decoded payload and returns the subject's new revision", () => {
+    const database = openJournal();
+    const appended = appendEvent(database, {
+      ...base,
+      aggregateSequence: 7n,
+      payloadJson: ' { "a" : 1 } ',
+    });
+    expect(appended.revision).toBe(7n);
+    expect(
+      database.prepare("SELECT payload_json AS p FROM domain_events").get()?.p,
+    ).toBe('{"a":1}');
+  });
+
+  it("aborts a raw insert on a guarded connection and still appends", () => {
+    const database = openJournal();
+    guardJournal(database);
+    const raw = (): unknown =>
+      database
+        .prepare(
+          `INSERT INTO domain_events(event_id, source, event_type, ts_ms, recorded_at,
+             aggregate_type, aggregate_id, aggregate_sequence, payload_json)
+           VALUES ('event_${"0".repeat(26)}', 'session', 'session.created', 1, ?, 's', 's', 1, '{}')`,
+        )
+        .run(at);
+    expect(raw).toThrow(/accepts events\.append writes alone/u);
+    expect(count(database)).toBe(0);
+    expect(
+      appendEvent(database, { ...base, aggregateSequence: 1n }).revision,
+    ).toBe(1n);
+    expect(raw).toThrow(/accepts events\.append writes alone/u);
+    expect(count(database)).toBe(1);
+  });
+
+  it("issues distinct sorted IDs from two connections on one WAL database", () => {
+    const directory = mkdtempSync(join(tmpdir(), "maia-event-two-"));
+    try {
+      const path = join(directory, "node.sqlite");
+      const first = openJournal(path);
+      const second = new DatabaseSync(path);
+      configureDatabase(second);
+      // Same millisecond throughout: A, B, A, B, A.
+      const ids = [first, second, first, second, first].map(
+        (connection, index) =>
+          appendEvent(connection, {
+            ...base,
+            aggregateId: `s${String(index)}`,
+            aggregateSequence: 1n,
+          }).id,
+      );
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids).toEqual([...ids].sort());
+      first.close();
+      second.close();
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("issues IDs that sort in sequence order, also across a clock step back", () => {
+    const database = openJournal();
+    const times = [
+      "2026-10-30T10:00:05.000Z",
+      "2026-10-30T10:00:01.000Z",
+      "2026-10-30T10:00:05.000Z",
+      "2026-10-30T10:00:09.000Z",
+    ];
+    const ids = times.map(
+      (recordedAt, index) =>
+        appendEvent(database, {
+          ...base,
+          aggregateSequence: BigInt(index + 1),
+          recordedAt,
+        }).id,
+    );
+    expect(ids).toEqual([...ids].sort());
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("reseeds after a restart from the newest row and from the stored last ID", () => {
+    const directory = mkdtempSync(join(tmpdir(), "maia-event-append-"));
+    try {
+      const path = join(directory, "node.sqlite");
+      const first = openJournal(path);
+      const old = appendEvent(first, { ...base, aggregateSequence: 1n }).id;
+      first.close();
+      const second = new DatabaseSync(path);
+      // A prune removed the row, so the stored last ID alone remembers it.
+      second
+        .prepare("UPDATE event_journal_meta SET last_event_id = ?")
+        .run(`event_${"7".repeat(26)}`);
+      second.exec("DELETE FROM domain_events");
+      const next = appendEvent(second, { ...base, aggregateSequence: 2n }).id;
+      expect(next > old).toBe(true);
+      expect(next > `event_${"7".repeat(26)}`).toBe(true);
+      expect(decodeEventId(next)).toBeDefined();
+      second.close();
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+});
+
+// Printed for `pnpm metrics`; the bound is a generous ceiling and the catalog holds the budget.
+const EVENTS = 2000;
+const P95_CEILING_MILLISECONDS = 20;
+
+const percentile95 = (samples: readonly number[]): number =>
+  samples.toSorted((left, right) => left - right)[
+    Math.ceil(0.95 * samples.length) - 1
+  ] ?? Number.NaN;
+
+const sessionWrite = (sequence: number) => ({
+  actorId: "actor_local",
+  aggregateId: "session_one",
+  aggregateType: "session",
+  commandId: `command_${String(sequence)}`,
+  eventPayloadJson: JSON.stringify({ name: "session", revision: 1 }),
+  eventType: "session.renamed",
+  expectedRevision: BigInt(sequence - 1),
+  method: "session.update",
+  requestDigest: "0".repeat(64),
+  resultJson: "{}",
+  targetId: "session_one",
+  targetType: "session",
+});
+
+const timed = (run: () => void): number => {
+  const started = performance.now();
+  run();
+  return performance.now() - started;
+};
+
+describe("event append overhead", () => {
+  it.runIf(process.env.MAIA_NODE_RUN_EVENT_BENCHMARK === "1")(
+    "writes one event per Session write on a file database",
+    () => {
+      const directory = mkdtempSync(join(tmpdir(), "maia-event-bench-"));
+      try {
+        const database = openJournal(join(directory, "node.sqlite"));
+        const pragma = (name: string): number =>
+          Number(
+            Object.values(database.prepare(`PRAGMA ${name}`).get() ?? {})[0],
+          );
+        const before = pragma("page_count");
+        const sequences = Array.from(
+          { length: EVENTS },
+          (_, index) => index + 1,
+        );
+        // A Session write: command receipt, event and revision in one transaction.
+        const writes = sequences.map((sequence) =>
+          timed(() => {
+            commitCommand(database, sessionWrite(sequence), at);
+          }),
+        );
+        database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+        const bytesPerEvent =
+          ((pragma("page_count") - before) * pragma("page_size")) / EVENTS;
+        // The append alone, inside a transaction, for the breakdown.
+        const appends = sequences.map((sequence) => {
+          database.exec("BEGIN IMMEDIATE");
+          const elapsed = timed(() => {
+            appendEvent(database, {
+              ...base,
+              aggregateId: "bare",
+              aggregateSequence: BigInt(sequence),
+            });
+          });
+          database.exec("COMMIT");
+          return elapsed;
+        });
+        process.stdout.write(
+          `${JSON.stringify({
+            appendP95Ms: percentile95(writes),
+            bareAppendP95Ms: percentile95(appends),
+            bytesPerEvent,
+            events: EVENTS,
+          })}\n`,
+        );
+        expect(percentile95(writes)).toBeLessThanOrEqual(
+          P95_CEILING_MILLISECONDS,
+        );
+        database.close();
+      } finally {
+        rmSync(directory, { force: true, recursive: true });
+      }
+    },
+    120_000,
+  );
+});

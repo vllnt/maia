@@ -39,6 +39,7 @@ import {
 import {
   cliStartSamples,
   developerLoopSamples,
+  eventAppendSamples,
   holdSamples,
   nodeStartupSamples,
   observationSamples,
@@ -94,6 +95,7 @@ export const suiteCollectors = Object.freeze({
   node: [
     { runs: 1, sample: nodeStartupSamples, warmup: false },
     { runs: 1, sample: portLeaseSamples, warmup: false },
+    { runs: 1, sample: eventAppendSamples, warmup: false },
     { runs: 1, sample: holdSamples, warmup: false },
     { runs: 3, sample: piWorkerStartSamples, warmup: false },
     { runs: 1, sample: nodeIdleSamples, warmup: false },

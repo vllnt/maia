@@ -1,11 +1,7 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
 import { constants, DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 
 import {
-  findEventKind,
   MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
   NODE_API_OBSERVATION_QUEUE_BYTES,
   NODE_API_OBSERVATION_QUEUE_RECORDS,
@@ -13,6 +9,7 @@ import {
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { appendEvent } from "../../events/index.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -51,7 +48,7 @@ const saturatedCommand = (commandId: string) => ({
   aggregateType: "terminal",
   commandId,
   eventPayloadJson: "{}",
-  eventType: "terminal.test.recorded",
+  eventType: "terminal.create.recorded",
   expectedRevision: MAX_SIGNED_SQLITE_INTEGER,
   method: "terminal.test",
   requestDigest: digest(commandId),
@@ -137,7 +134,7 @@ describe("journal signed SQLite revision admission", () => {
           aggregateType: "terminal",
           commandId,
           eventPayloadJson: "{}",
-          eventType: "terminal.test.follow-up",
+          eventType: "terminal.create.recorded",
           expectedRevision: MAX_SIGNED_SQLITE_INTEGER,
         },
         mutate: () => {
@@ -163,7 +160,7 @@ const followUpNested = (
       aggregateType: "terminal",
       commandId: "command_nested",
       eventPayloadJson: "{}",
-      eventType: "terminal.test.follow-up",
+      eventType: "terminal.create.recorded",
       expectedRevision: input.expectedRevision,
     },
     mutate: input.mutate,
@@ -254,22 +251,33 @@ const databaseFixture = Effect.acquireRelease(
   ),
 );
 
-const seedEvents = (database: DatabaseSync, count: number) =>
-  Effect.sync(() => {
-    const statement = database.prepare(
-      `INSERT INTO domain_events(
-        global_sequence, aggregate_type, aggregate_id, aggregate_sequence,
-        event_type, payload_json, recorded_at, command_id
-      ) VALUES (?, 'session', 'session_one', ?, 'session.updated', ?, ?, 'command_seed')`,
-    );
-    const payload = JSON.stringify({ private: "x".repeat(65_522) });
-    expect(Buffer.byteLength(payload)).toBe(65_536);
-    Array.from({ length: count }, (_, index) => BigInt(index + 1)).forEach(
-      (sequence) => {
-        statement.run(sequence, sequence, payload, recordedAt);
-      },
-    );
+/** Appends one event at an exact journal sequence by moving the autoincrement counter first. */
+const appendAtSequence = (
+  database: DatabaseSync,
+  sequence: bigint,
+  payloadJson: string,
+): void => {
+  const moved = database
+    .prepare("UPDATE sqlite_sequence SET seq = ? WHERE name = 'domain_events'")
+    .run(sequence - 1n);
+  if (moved.changes === 0) {
+    database
+      .prepare(
+        "INSERT INTO sqlite_sequence(name, seq) VALUES ('domain_events', ?)",
+      )
+      .run(sequence - 1n);
+  }
+  appendEvent(database, {
+    aggregateId: "session_one",
+    aggregateSequence: sequence,
+    aggregateType: "session",
+    commandId: "command_seed",
+    kind: "session.renamed",
+    payloadJson,
+    recordedAt,
+    version: 1,
   });
+};
 
 const denyPrivateReads = (database: DatabaseSync) =>
   Effect.sync(() => {
@@ -279,6 +287,17 @@ const denyPrivateReads = (database: DatabaseSync) =>
       (column === "payload_json" || column === "command_id")
         ? constants.SQLITE_DENY
         : constants.SQLITE_OK,
+    );
+  });
+
+const seedEvents = (database: DatabaseSync, count: number) =>
+  Effect.sync(() => {
+    const payload = JSON.stringify({ private: "x".repeat(65_522) });
+    expect(Buffer.byteLength(payload)).toBe(65_536);
+    Array.from({ length: count }, (_, index) => BigInt(index + 1)).forEach(
+      (sequence) => {
+        appendAtSequence(database, sequence, payload);
+      },
     );
   });
 
@@ -479,7 +498,7 @@ describe("observation journal metadata pages", () => {
             aggregateRevision: "1",
             aggregateType: "session",
             eventCursor: "1",
-            eventType: "session.updated",
+            eventType: "session.renamed",
             recordedAt,
             schemaVersion: "maia.node-observation/v1",
           });
@@ -516,23 +535,36 @@ describe("observation journal metadata pages", () => {
       }).pipe(Effect.scoped),
     ));
 
+  it("reads a page that holds an event no command caused", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const database = yield* databaseFixture;
+        yield* Effect.sync(() => {
+          appendAtSequence(database, 1n, "{}");
+          appendEvent(database, {
+            aggregateId: "session_one",
+            aggregateSequence: 2n,
+            aggregateType: "session",
+            kind: "session.renamed",
+            payloadJson: "{}",
+            recordedAt,
+            version: 1,
+          });
+          const page = listEvents(database, { afterCursor: "0", limit: 10 });
+          expect(page.map((event) => event.commandId)).toEqual([
+            "command_seed",
+            undefined,
+          ]);
+        });
+      }).pipe(Effect.scoped),
+    ));
+
   it("preserves bigint cursor and revision identity beyond Number precision", () =>
     Effect.runPromise(
       Effect.gen(function* () {
         const database = yield* databaseFixture;
         yield* Effect.sync(() => {
-          database
-            .prepare(
-              `INSERT INTO domain_events(
-                global_sequence, aggregate_type, aggregate_id, aggregate_sequence,
-                event_type, payload_json, recorded_at, command_id
-              ) VALUES (?, 'session', 'session_one', ?, 'session.updated', '{}', ?, 'command_seed')`,
-            )
-            .run(
-              MAX_SIGNED_SQLITE_INTEGER,
-              MAX_SIGNED_SQLITE_INTEGER,
-              recordedAt,
-            );
+          appendAtSequence(database, MAX_SIGNED_SQLITE_INTEGER, "{}");
           expect(() =>
             listObservationRecords(database, {
               afterCursor: (MAX_SIGNED_SQLITE_INTEGER - 2n).toString(),
@@ -581,371 +613,4 @@ describe("observation journal metadata pages", () => {
       }).pipe(Effect.scoped),
     ),
   );
-});
-
-const sourceRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const skippedDirectories = new Set(["migrations", "schema", "testing"]);
-const segment = String.raw`(?:[a-z][a-z0-9_-]*|\$\{[^}]*\})`;
-const literalPattern = new RegExp(
-  `["'\`](${segment}(?:\\.${segment})*)["'\`]`,
-  "gu",
-);
-const comparisonPattern = /(?:===|!==)\s*["'`][^"'`]*["'`]/gu;
-const eventTokenPattern =
-  /\b(eventType|event_type|EVENT_TYPES?|BOOTSTRAP_EVENT_TYPE)\b/gu;
-const sqlInsertStart =
-  /INSERT\s+(?:OR\s+\w+\s+)?INTO\s+["`[]?domain_events["`\]]?\s*\(/giu;
-const sqlTokenPattern = /'(?:[^']|'')*'|"[^"]*"|[(),]|[^'"(),]+/gu;
-/** Event types that a table or switch names without an `eventType` token. */
-const indirectEmitters: readonly (readonly [string, RegExp])[] = [
-  ["routine/confirm.ts", /event:\s*"([^"]+)"/gu],
-  ["session/turn/storage/interrupt.ts", /"(turn\.interrupt\.[a-z-]+)"/gu],
-];
-
-const settlements = ["succeeded", "failed", "outcome_unknown"];
-const worktreeKinds = ["create", "import", "remove"];
-const worktreeSettlements = [...settlements, "cleanup_unknown"];
-const terminalMethods = [
-  "terminal.create",
-  "terminal.controller.request",
-  "terminal.controller.acquire",
-  "terminal.controller.release",
-  "terminal.input.write",
-  "terminal.session.resize",
-  "terminal.session.signal",
-  "terminal.session.close",
-];
-/**
- * Every event type a computed template can produce, read from the unions the
- * emitting code types its holes with. A template missing here fails the
- * parity test, so a new or changed template needs its values named.
- */
-const computedFamilies: ReadonlyMap<string, readonly string[]> = new Map([
-  ["${}.recorded", terminalMethods.map((method) => `${method}.recorded`)],
-  ["execution.command.${}", settlements.map((s) => `execution.command.${s}`)],
-  [
-    "execution.file.read.${}",
-    settlements.map((s) => `execution.file.read.${s}`),
-  ],
-  [
-    "execution.worktree.${}.${}",
-    worktreeKinds.flatMap((kind) =>
-      worktreeSettlements.map((s) => `execution.worktree.${kind}.${s}`),
-    ),
-  ],
-  [
-    "execution.worktree.${}.dispatching",
-    worktreeKinds.map((kind) => `execution.worktree.${kind}.dispatching`),
-  ],
-  [
-    "execution.worktree.${}.prepared",
-    worktreeKinds.map((kind) => `execution.worktree.${kind}.prepared`),
-  ],
-  [
-    "execution.worktree.checkpoint.${}",
-    settlements.map((s) => `execution.worktree.checkpoint.${s}`),
-  ],
-  ["port.lease.${}", ["port.lease.expired", "port.lease.released"]],
-  [
-    "remote_node.${}",
-    [
-      "registered",
-      "installing",
-      "ready",
-      "install_failed",
-      "removing",
-      "removed",
-      "remove_failed",
-    ].map((state) => `remote_node.${state}`),
-  ],
-]);
-
-const sourceFiles = (directory: string): readonly string[] =>
-  readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      return skippedDirectories.has(entry.name) ? [] : sourceFiles(path);
-    }
-    return path.endsWith(".ts") && !path.endsWith(".test.ts") ? [path] : [];
-  });
-
-/** The text a token governs: its statement, or its whole table for a constant. */
-const governedText = (text: string, token: RegExpMatchArray): string => {
-  const start = (token.index ?? 0) + token[0].length;
-  const rest = text.slice(start, start + 600);
-  const constant = /^[A-Z_]+$/u.test(token[1] ?? "");
-  const end = rest.search(constant ? /\n[)\]}]/u : /,\s*\n|;/u);
-  return (end < 0 ? rest.slice(0, 250) : rest.slice(0, end)).replaceAll(
-    comparisonPattern,
-    "",
-  );
-};
-
-type Emitted = {
-  /** Event types written as literals. */
-  readonly kinds: readonly string[];
-  /** Computed event types, with each `${...}` hole written as `${}`. */
-  readonly templates: readonly string[];
-  /** Inserts whose event type this scanner cannot read: the test fails. */
-  readonly violations: readonly string[];
-};
-
-type SqlList = {
-  readonly current: string;
-  readonly depth: number;
-  readonly done: boolean;
-  readonly end: number;
-  readonly items: readonly string[];
-};
-
-/** Splits the parenthesized SQL list at `open` at its top-level commas. */
-const readSqlList = (text: string, open: number): SqlList =>
-  [...text.slice(open).matchAll(sqlTokenPattern)].reduce<SqlList>(
-    (state, token) => {
-      const piece = token[0];
-      const end = state.end + piece.length;
-      if (state.done) return state;
-      if (piece === "(") {
-        return state.depth === 0
-          ? { ...state, depth: 1, end }
-          : {
-              ...state,
-              current: state.current + piece,
-              depth: state.depth + 1,
-              end,
-            };
-      }
-      if (piece === ")") {
-        return state.depth === 1
-          ? {
-              ...state,
-              done: true,
-              end,
-              items: [...state.items, state.current.trim()],
-            }
-          : {
-              ...state,
-              current: state.current + piece,
-              depth: state.depth - 1,
-              end,
-            };
-      }
-      return piece === "," && state.depth === 1
-        ? {
-            ...state,
-            current: "",
-            end,
-            items: [...state.items, state.current.trim()],
-          }
-        : { ...state, current: state.current + piece, end };
-    },
-    { current: "", depth: 0, done: false, end: open, items: [] },
-  );
-
-const unquoteIdentifier = (name: string): string =>
-  name.replaceAll(/["`[\]]/gu, "").toLowerCase();
-
-type SqlInsert = {
-  readonly end: number;
-  readonly kind?: string;
-  readonly start: number;
-  readonly violation?: string;
-};
-
-/**
- * Reads the `event_type` column of one `INSERT INTO domain_events`. It accepts a
- * string literal or a bound parameter (whose value the token scan finds) and
- * fails closed on anything else. EV0b routes every producer through the typed
- * append path and deletes this scanner.
- */
-const readInsert = (
-  path: string,
-  text: string,
-  match: RegExpMatchArray,
-): SqlInsert => {
-  const start = match.index ?? 0;
-  const line = text.slice(0, start).split("\n").length;
-  const columns = readSqlList(text, start + match[0].length - 1);
-  const values = /^\s*VALUES\s*(?=\()/iu.exec(text.slice(columns.end));
-  const list =
-    values === null
-      ? undefined
-      : readSqlList(text, columns.end + values[0].length);
-  const expression =
-    list?.items[columns.items.map(unquoteIdentifier).indexOf("event_type")] ??
-    "";
-  const literal = /^'([^']*)'$/u.exec(expression)?.[1];
-  const readable =
-    list?.done === true &&
-    columns.done &&
-    (literal !== undefined || /^(?:\?|[:@$]\w+)$/u.test(expression));
-  return {
-    end: list?.end ?? columns.end,
-    ...(literal === undefined ? {} : { kind: literal }),
-    start,
-    ...(readable
-      ? {}
-      : {
-          violation: `${path}:${String(line)}: event_type is not a literal or a bound parameter`,
-        }),
-  };
-};
-
-/** What one source file writes to `domain_events`, found without running it. */
-const emittedBy = (path: string, text: string): Emitted => {
-  const inserts = [...text.matchAll(sqlInsertStart)].map((match) =>
-    readInsert(path, text, match),
-  );
-  const tokenText = inserts.reduceRight(
-    (rest, insert) => rest.slice(0, insert.start) + rest.slice(insert.end),
-    text,
-  );
-  const found = [
-    ...[...tokenText.matchAll(eventTokenPattern)].flatMap((token) =>
-      [...governedText(tokenText, token).matchAll(literalPattern)].map(
-        (match) => match[1] ?? "",
-      ),
-    ),
-    ...inserts.flatMap((insert) => insert.kind ?? []),
-    ...indirectEmitters
-      .filter(([file]) => file === path)
-      .flatMap(([, pattern]) =>
-        [...text.matchAll(pattern)].map((match) => match[1] ?? ""),
-      ),
-  ].map((name) => name.replaceAll(/\$\{[^}]*\}/gu, "${}"));
-  const unique = [...new Set(found)];
-  return {
-    kinds: unique.filter((name) => !name.includes("${") && name.includes(".")),
-    templates: unique.filter((name) => name.includes("${")),
-    violations: inserts.flatMap((insert) => insert.violation ?? []),
-  };
-};
-
-/** The computed event types a registry cannot account for. */
-const unaccountedTemplates = (
-  templates: readonly string[],
-  isRegistered: (kind: string) => boolean,
-): readonly string[] =>
-  templates.flatMap((template) => {
-    const values = computedFamilies.get(template);
-    return values === undefined
-      ? [template]
-      : values.filter((kind) => !isRegistered(kind));
-  });
-
-const isRegistered = (kind: string): boolean =>
-  findEventKind(kind) !== undefined;
-
-const snippet = (text: string): Emitted => emittedBy("fixture.ts", text);
-
-describe("event kind registry parity", () => {
-  const emitted = sourceFiles(sourceRoot).map((file) =>
-    emittedBy(relative(sourceRoot, file), readFileSync(file, "utf8")),
-  );
-  const kinds = new Set(emitted.flatMap((entry) => entry.kinds));
-  const templates = new Set(emitted.flatMap((entry) => entry.templates));
-
-  it("finds the emit sites it is meant to guard", () => {
-    expect(kinds.size).toBeGreaterThan(60);
-    expect(kinds.has("session.stopped")).toBe(true);
-    expect(kinds.has("terminal.mutation.outcome-unknown")).toBe(true);
-    expect(templates.has("remote_node.${}")).toBe(true);
-  });
-
-  it("reads every insert into the journal", () => {
-    expect(emitted.flatMap((entry) => entry.violations)).toEqual([]);
-  });
-
-  it("registers every literal event type the Node writes", () => {
-    expect([...kinds].filter((kind) => !isRegistered(kind))).toEqual([]);
-  });
-
-  it("names and registers every value of each computed event type", () => {
-    expect(unaccountedTemplates([...templates], isRegistered)).toEqual([]);
-  });
-
-  it("flags a literal event type that is not registered", () => {
-    const { kinds: found } = snippet('{ eventType: "session.invented" }');
-    expect(found.filter((kind) => !isRegistered(kind))).toEqual([
-      "session.invented",
-    ]);
-  });
-
-  it("flags a direct SQL insert of an unregistered event type", () => {
-    const { kinds: found } = snippet(
-      `INSERT INTO domain_events(aggregate_type, event_type)
-       VALUES ('terminal', 'terminal.mutation.invented')`,
-    );
-    expect(found).toEqual(["terminal.mutation.invented"]);
-  });
-
-  it.each([
-    [
-      "a spaced multiline insert",
-      `INSERT INTO domain_events (
-         aggregate_type, aggregate_id, event_type, payload_json
-       ) VALUES (
-         'terminal', 'terminal.one', 'terminal.mutation.invented', ?
-       )`,
-    ],
-    [
-      "a quoted column",
-      `INSERT INTO domain_events("event_type") VALUES ('new.kind')`,
-    ],
-    [
-      "a comma inside an earlier literal",
-      `INSERT INTO domain_events(aggregate_id, event_type)
-       VALUES ('a,b', 'new.kind')`,
-    ],
-    [
-      "INSERT OR IGNORE and a quoted table",
-      `INSERT OR IGNORE INTO "domain_events"(event_type) VALUES ('new.kind')`,
-    ],
-  ])("flags an unregistered event type in %s", (_name, sql) => {
-    const { kinds: found } = snippet(sql);
-    expect(found.filter((kind) => !isRegistered(kind))).toHaveLength(1);
-  });
-
-  it.each([
-    [
-      "a concatenated event type",
-      `INSERT INTO domain_events(event_type) VALUES ('new.' || 'kind')`,
-    ],
-    [
-      "a function event type",
-      `INSERT INTO domain_events(event_type) VALUES (lower('X.Y'))`,
-    ],
-    [
-      "an insert without VALUES",
-      `INSERT INTO domain_events(event_type) SELECT 'a.b'`,
-    ],
-  ])("fails closed on %s", (_name, sql) => {
-    expect(snippet(sql).violations).toHaveLength(1);
-  });
-
-  it("does not take a dotted aggregate id for an event type", () => {
-    const { kinds: found } = snippet(
-      `INSERT INTO domain_events(aggregate_type, aggregate_id, event_type)
-       VALUES ('terminal', 'terminal.one', ?)`,
-    );
-    expect(found).toEqual([]);
-  });
-
-  it("flags a computed event type with an unknown shape", () => {
-    const { templates: found } = snippet(
-      "{ eventType: `remote_node.${next.state}.extra` }",
-    );
-    expect(unaccountedTemplates(found, isRegistered)).toEqual([
-      "remote_node.${}.extra",
-    ]);
-  });
-
-  it("flags a computed value that the registry dropped", () => {
-    const { templates: found } = snippet(
-      "{ eventType: `remote_node.${next.state}` }",
-    );
-    expect(
-      unaccountedTemplates(found, (kind) => kind !== "remote_node.ready"),
-    ).toEqual(["remote_node.ready"]);
-  });
 });

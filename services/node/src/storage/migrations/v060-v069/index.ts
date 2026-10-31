@@ -7,3 +7,4 @@ export { migrationSixtyFiveSql } from "./v065.js";
 export { migrationSixtySixSql } from "./v066.js";
 export { migrationSixtySevenSql } from "./v067.js";
 export { migrationSixtyEightSql } from "./v068.js";
+export { migrationSixtyNineSql, runEventJournalMigration } from "./v069.js";

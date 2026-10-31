@@ -8,6 +8,7 @@ import { expect } from "vitest";
 import {
   applyMigrations,
   configureDatabase,
+  LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
 import type { ContainerRequest } from "../contract/index.js";
 
@@ -101,7 +102,7 @@ const withDatabase = (test: (db: DatabaseSync) => void) =>
     );
     yield* Effect.sync(() => {
       configureDatabase(db);
-      applyMigrations(db, 35, now);
+      applyMigrations(db, LATEST_SCHEMA_VERSION, now);
       test(db);
     });
   }).pipe(Effect.scoped);

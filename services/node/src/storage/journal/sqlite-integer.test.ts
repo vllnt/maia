@@ -21,7 +21,7 @@ const command = (commandId: string, expectedRevision: bigint) => ({
   aggregateType: "session",
   commandId,
   eventPayloadJson: "{}",
-  eventType: "session.updated",
+  eventType: "session.renamed",
   expectedRevision,
   method: "session.update",
   requestDigest: "0".repeat(64),
@@ -126,7 +126,7 @@ describe("journal insert row-ID precision", () => {
               aggregateType: "session",
               commandId: "command_seed",
               eventPayloadJson: "{}",
-              eventType: "session.followup",
+              eventType: "session.message.sent",
               expectedRevision: 1n,
             },
             mutate: () => {

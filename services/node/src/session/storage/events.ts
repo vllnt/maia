@@ -117,6 +117,12 @@ const decodeSessionEvent = (
   event: PersistedEvent,
   session: StoredSession,
 ): SessionEvent => {
+  if (event.commandId === undefined) {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted session event has no command.",
+    );
+  }
   const decoded = sessionEventSchema.parse({
     commandId: event.commandId,
     eventType: event.eventType,

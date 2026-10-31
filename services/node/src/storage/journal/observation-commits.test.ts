@@ -6,6 +6,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Deferred, Effect, FileSystem, Metric, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { appendEvent } from "../../events/index.js";
 import { NodeDatabase } from "../database/index.js";
 import { applyMigrations, LATEST_SCHEMA_VERSION } from "../schema/index.js";
 
@@ -37,7 +38,7 @@ const command = (
   aggregateType: "session",
   commandId,
   eventPayloadJson: "{}",
-  eventType: "session.updated",
+  eventType: "session.renamed",
   expectedRevision: BigInt(
     getAggregateRevision(database, { aggregateId, aggregateType: "session" }) ??
       "0",
@@ -60,7 +61,7 @@ const followUp = (database: DatabaseSync, commandId: string) => ({
     aggregateType: "session",
     commandId,
     eventPayloadJson: "{}",
-    eventType: "session.followed_up",
+    eventType: "session.message.sent",
     expectedRevision: BigInt(
       getAggregateRevision(database, {
         aggregateId,
@@ -318,17 +319,18 @@ describe("observation commit signal", () => {
       },
     },
     {
-      label: "a direct INSERT INTO domain_events",
+      label: "a direct appendEvent",
       write: (database: DatabaseSync) => {
-        database
-          .prepare(
-            `INSERT INTO domain_events(
-              aggregate_type, aggregate_id, aggregate_sequence, event_type,
-              payload_json, recorded_at, command_id
-            ) VALUES ('terminal', 'terminal_direct', 1, 'terminal.updated',
-              '{}', ?, ?)`,
-          )
-          .run(recordedAt, sourceCommandId);
+        appendEvent(database, {
+          aggregateId: "terminal_direct",
+          aggregateSequence: 1n,
+          aggregateType: "terminal",
+          commandId: sourceCommandId,
+          kind: "terminal.create.recorded",
+          payloadJson: "{}",
+          recordedAt,
+          version: 1,
+        });
       },
     },
   ])("wakes readers for $label", ({ write }) =>
@@ -383,7 +385,7 @@ describe("observation commit signal", () => {
           aggregateType: "session",
           commandId: "command_resource",
           eventPayloadJson: "{}",
-          eventType: "session.updated",
+          eventType: "session.renamed",
           expectedRevision: 0n,
           method: "session.update",
           requestDigest: "0".repeat(64),
@@ -423,14 +425,56 @@ const readProductionSources = Effect.gen(function* () {
 
 const opensConnection = (text: string): boolean =>
   /new\s+[\w.]*(?:DatabaseSync|databaseConstructor)\s*\(/u.test(text);
-const appendsJournal = (text: string): boolean =>
-  /(?:INSERT(?:\s+OR\s+\w+)?|REPLACE)\s+INTO\s+["`[]?(?:main\.)?domain_events/iu.test(
-    text,
+// A cheap warning, not the guarantee: text misses concatenated or computed
+// table names. The runtime guard (events/append.ts) aborts any raw insert.
+// The one statement that watches appends: a temporary trigger.
+const observationTrigger =
+  /create temp trigger \$\{\w+\} after insert on main\.domain_events begin select \$\{\w+\}\(\); end/giu;
+// Comments out, whitespace normalized, then a write verb that reaches the
+// journal table at any distance within its statement, or a table position
+// left to a substitution. A near miss fails closed: the journal has one writer.
+const writesJournal = (text: string): boolean => {
+  const code = text
+    .replaceAll(/\/\*[\s\S]*?\*\//gu, " ")
+    .replaceAll(/--[^\n]*|\/\/[^\n]*/gu, " ")
+    .replaceAll(/\s+/gu, " ")
+    .replaceAll(observationTrigger, " ");
+  return (
+    /\b(?:insert|replace|update|delete)\b[^;]*?\bdomain_events\b/iu.test(
+      code,
+    ) ||
+    /\b(?:insert (?:or \w+ )?into|replace into|delete from) \$\{|\bupdate \$\{[^}]*\} set\b/iu.test(
+      code,
+    )
   );
+};
 
 describe("observation commit writers", () => {
   // The signal lives on the Node resource connection. A journal append on any
   // other connection would reach readers at their next heartbeat, not at once.
+  it("recognizes a journal write however it is spelled", () => {
+    [
+      "INSERT INTO domain_events(a) VALUES (1)",
+      'insert\n  into\n  "domain_events"'.replace(
+        '"domain_events"',
+        "domain_events",
+      ),
+      "UPDATE /* x */ domain_events SET a = 1",
+      "DELETE FROM main.domain_events",
+      `INSERT INTO \${table}(a) VALUES (1)`,
+      `insert into ${"x".repeat(300)} select 1 from domain_events`,
+    ].forEach((text) => {
+      expect(writesJournal(text), text).toBe(true);
+    });
+    [
+      "-- insert into domain_events\nSELECT 1",
+      "SELECT * FROM domain_events",
+      "CREATE TEMP TRIGGER ${T} AFTER INSERT ON main.domain_events BEGIN SELECT ${f}(); END",
+    ].forEach((text) => {
+      expect(writesJournal(text), text).toBe(false);
+    });
+  });
+
   it("appends the journal on the connection that signals readers", () =>
     Effect.runPromise(
       Effect.gen(function* () {
@@ -450,12 +494,17 @@ describe("observation commit writers", () => {
         ]);
         expect(
           sources
-            .filter(({ text }) => appendsJournal(text))
+            // Migrations record earlier schemas and never change.
+            .filter(
+              ({ path }) =>
+                !path.startsWith("storage/migrations/") &&
+                path !== "storage/schema/migrations.ts",
+            )
+            .filter(({ text }) => writesJournal(text))
             .map(({ path }) => path),
         ).toEqual([
-          "session/turn/storage/interrupt.ts",
-          "storage/journal/journal.ts",
-          "terminal/storage/live/recovery.ts",
+          // The journal's sole writer.
+          "events/append.ts",
         ]);
         const authorizationSources = sources.filter(({ path }) =>
           path.startsWith("runtime/process/resource/integration-authorization"),

@@ -9,6 +9,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { appendEvent } from "../../events/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import { advanceSignedSqliteInteger } from "./sqlite-integer.js";
@@ -60,7 +61,8 @@ export type PersistedEvent = {
   readonly aggregateId: string;
   readonly aggregateSequence: string;
   readonly aggregateType: string;
-  readonly commandId: string;
+  /** Undefined for an event no command caused. */
+  readonly commandId?: string;
   readonly cursor: string;
   readonly eventType: string;
   readonly payloadJson: string;
@@ -130,7 +132,7 @@ const eventRowSchema = Schema.Struct({
   aggregateId: Schema.String,
   aggregateSequence: Schema.BigInt,
   aggregateType: Schema.String,
-  commandId: Schema.String,
+  commandId: Schema.NullOr(Schema.String),
   cursor: Schema.BigInt,
   eventType: Schema.String,
   payloadJson: Schema.String,
@@ -286,28 +288,17 @@ const insertReceipt = (write: JournalWrite, receiptId: string): void => {
     );
 };
 
-const insertEvent = (
-  write: JournalWrite,
-  aggregateRevision: bigint,
-): bigint => {
-  // Native row IDs must be bigint before conversion; Number loses cursor bits.
-  const result = statementWithBigInts(
-    write.database,
-    `INSERT INTO domain_events(
-        aggregate_type, aggregate_id, aggregate_sequence, event_type,
-        payload_json, recorded_at, command_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    write.input.aggregateType,
-    write.input.aggregateId,
-    aggregateRevision,
-    write.input.eventType,
-    write.input.eventPayloadJson,
-    write.recordedAt,
-    write.input.commandId,
-  );
-  return BigInt(result.lastInsertRowid);
-};
+const insertEvent = (write: JournalWrite, aggregateRevision: bigint): bigint =>
+  appendEvent(write.database, {
+    aggregateId: write.input.aggregateId,
+    aggregateSequence: aggregateRevision,
+    aggregateType: write.input.aggregateType,
+    commandId: write.input.commandId,
+    kind: write.input.eventType,
+    payloadJson: write.input.eventPayloadJson,
+    recordedAt: write.recordedAt,
+    version: 1,
+  }).sequence;
 
 const updateRevision = (
   database: DatabaseSync,
@@ -668,21 +659,16 @@ const insertFollowUpEvent = (input: {
   readonly identity: AggregateIdentity;
   readonly write: FollowUpWrite;
 }) =>
-  statementWithBigInts(
-    input.write.database,
-    `INSERT INTO domain_events(
-        aggregate_type, aggregate_id, aggregate_sequence, event_type,
-        payload_json, recorded_at, command_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    input.identity.aggregateType,
-    input.identity.aggregateId,
-    input.aggregateRevision,
-    input.eventType,
-    input.write.event.eventPayloadJson,
-    input.write.recordedAt,
-    input.commandId,
-  );
+  appendEvent(input.write.database, {
+    aggregateId: input.identity.aggregateId,
+    aggregateSequence: input.aggregateRevision,
+    aggregateType: input.identity.aggregateType,
+    commandId: input.commandId,
+    kind: input.eventType,
+    payloadJson: input.write.event.eventPayloadJson,
+    recordedAt: input.write.recordedAt,
+    version: 1,
+  });
 
 const commitFollowUpEvent = (
   write: FollowUpWrite,
@@ -708,7 +694,7 @@ const commitFollowUpEvent = (
   updateRevision(write.database, decoded.identity, aggregateRevision);
   return {
     aggregateRevision: aggregateRevision.toString(),
-    eventCursor: BigInt(result.lastInsertRowid).toString(),
+    eventCursor: result.sequence.toString(),
   };
 };
 
@@ -762,7 +748,7 @@ const toPersistedEvent = (row: typeof eventRowSchema.Type): PersistedEvent => ({
   aggregateId: row.aggregateId,
   aggregateSequence: row.aggregateSequence.toString(),
   aggregateType: row.aggregateType,
-  commandId: row.commandId,
+  commandId: row.commandId ?? undefined,
   cursor: row.cursor.toString(),
   eventType: row.eventType,
   payloadJson: row.payloadJson,

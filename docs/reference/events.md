@@ -1,8 +1,10 @@
 # Event core: envelope, journal, cursors and federation
 
 Status: **Planned** ([EV0](#delivery-slices),
-[D-188](../decisions.md#d-188)). Nothing below is implemented except where a
-section says so. Today's Node already has the append-only `domain_events`
+[D-188](../decisions.md#d-188)). Implemented so far: the registry and schemas
+(EV0a), and the journal migration, `events.append` and the producers that
+write through it (EV0b, **Source candidate**). Nothing else below is
+implemented. Today's Node already has the append-only `domain_events`
 journal, per-aggregate cursors, `session.events.list` and the
 `observe.events` stream; EV0 evolves them into this core and adds no second
 journal.
@@ -167,17 +169,39 @@ an ever-growing `seq`.
 | `command_id`                                           | now nullable: events with no command (resources, delivery status) have none |
 | `payload_json`                                         | `payload`, `json_valid`, at most the kind's registered limit                |
 
-Indexes: the primary key (read by `seq`), `event_id` (unique), the existing
-subject index, and `(event_type, global_sequence)` for kind filters.
+Indexes: the primary key (read by `seq`), `event_id` (unique), and the
+existing subject index. A `(event_type, global_sequence)` index for kind
+filters joins with `events.read` (EV0c), the first reader that filters by kind.
 
 A one-row `event_journal_meta` holds the journal `epoch` (random 128-bit
 ID, set at creation, rotated when the journal is restored or rebuilt) and
 `last_event_id` (written by the pruner, so the ID generator reseeds correctly
 even when retention emptied the table).
 
-The migration rebuilds the table once (SQLite cannot drop `NOT NULL`),
-back-fills `event_id` as ULIDs derived in `seq` order, and keeps every
-existing `seq` and `aggregate_sequence`, so stored cursors stay valid.
+The migration (v069) rebuilds the table once (SQLite cannot drop `NOT NULL`)
+and keeps every existing `seq` and `aggregate_sequence`, so stored cursors
+stay valid. It back-fills each `event_id` as a ULID whose 80-bit random part is
+the `seq` itself (big-endian, zero-padded) and whose 48-bit time part is the
+running maximum of `ts_ms` in `seq` order. Back-filled IDs therefore sort
+strictly in `seq` order even where a past clock stepped back, while `ts_ms`
+keeps the recorded time. `source` is the first segment of `event_type`. A row
+whose `recorded_at` is not a UTC timestamp fails the whole migration, which
+rolls back and names the `seq`. New IDs come from a monotonic generator
+reseeded from the larger of the newest row and `last_event_id`, and again
+whenever SQLite's `data_version` shows another connection committed, so IDs
+sort after the back-fill and stay distinct across connections. Per-kind
+payload schemas do not exist yet; they are the next step, and until then the
+append checks the envelope and the payload shape only.
+
+`events.append` (in `services/node/src/events/`) is the journal's only writer.
+It rejects an unregistered kind or version, a `recorded_at` that is not a
+protocol timestamp, a payload that is not a plain JSON object, and a payload
+over the kind's cap; it stores the decoded copy of the payload, takes the
+time of the ID from `recorded_at`, returns the subject's new revision, and touches no row but its own, so an
+append costs one insert. A test fails when any other production source writes
+`domain_events` (migrations, which are frozen history, and the observation
+trigger excepted). The epoch is created by the migration and unused until
+EV0c.
 
 ### Why SQLite and not segment files
 
@@ -467,30 +491,32 @@ No new process, thread or port: the core runs in the Node.
 | Admission    | 8 `events.watch` streams per principal, 64 per Node; 32 hooks; 32 remote Nodes. Beyond a limit: typed refusal `saturated`.                 |
 
 `pnpm metrics` ([benchmarks](../benchmarks.md)) adds, with EV0: `events.append`
-latency and bytes per event in a Session-write transaction, `events.read`
+latency and bytes per event in a Session-write transaction (both collected
+since EV0b, as `events.append.p95.ms` and `events.append.bytes_per_event`), `events.read`
 page latency from a cold cursor, the measured bytes per row, and the Node idle
 resident memory with the journal and pruner running. EV2 adds the same
 measurement with ten federated Nodes attached. They are counted in the
-Node's base budget ([D-177](../decisions.md#d-177)); a regression fails the
-comparison like any other metric.
+Node's base budget ([D-177](../decisions.md#d-177)). Timing metrics warn on a
+regression and byte metrics fail it, as the
+[benchmark policy](../benchmarks.md) sets for each noise class.
 
 ## Delivery slices
 
 EV0a–EV6 sit in the [terminal multiplexer track](../../ROADMAP.md#terminal-multiplexer--tm0tm11),
 before its views. Enterprise keeps E1–E5; these numbers are separate.
 
-| Slice | Deliverable                                                                                                        | Waits for               |
-| ----- | ------------------------------------------------------------------------------------------------------------------ | ----------------------- |
-| EV0a  | Registry, envelope and cursor schemas in `packages/protocol`; every existing kind registered; the kind-parity test | main                    |
-| EV0b  | Journal migration and `event_journal_meta`; `events.append`; existing producers write through it                   | EV0a                    |
-| EV0c  | `events.read`/`events.watch`; persisted cursor key and epoch; reset                                                | EV0b                    |
-| EV0d  | Revision and state dependencies moved off event rows (Retention table); only the events module reads the journal   | EV0b                    |
-| EV0e  | Retention, the pruner, `events.fsync`, row-overhead calibration, B0 metrics                                        | EV0c, EV0d              |
-| EV1   | Session activity as `session.activity.changed` through EV0b's append                                               | EV0b, EV0d              |
-| EV2   | `maia watch --json --since`, MCP and remote feeds; the federated read, the bridge stream, the ten-Node measurement | EV0c; bridge: TM3       |
-| EV3   | Outbound HTTP hooks: durable cursors, retry, delivery status (D-187, planned)                                      | EV0e                    |
-| EV4   | Node resource events with hysteresis, and reachability events                                                      | EV0b; reachability: EV2 |
-| EV5   | Question events for the supervisor role (D-186, planned)                                                           | EV0c                    |
-| EV6   | Terminal lifecycle and gap rows move from `terminal_live_events` into the core                                     | EV0b; with TM2a         |
+| Slice | Deliverable                                                                                                         | Waits for               |
+| ----- | ------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| EV0a  | Registry, envelope and cursor schemas in `packages/protocol`; every existing kind registered; the kind-parity test  | main                    |
+| EV0b  | Journal migration and `event_journal_meta`; `events.append`; existing producers write through it (source candidate) | EV0a                    |
+| EV0c  | `events.read`/`events.watch`; persisted cursor key and epoch; reset                                                 | EV0b                    |
+| EV0d  | Revision and state dependencies moved off event rows (Retention table); only the events module reads the journal    | EV0b                    |
+| EV0e  | Retention, the pruner, `events.fsync`, row-overhead calibration, B0 metrics                                         | EV0c, EV0d              |
+| EV1   | Session activity as `session.activity.changed` through EV0b's append                                                | EV0b, EV0d              |
+| EV2   | `maia watch --json --since`, MCP and remote feeds; the federated read, the bridge stream, the ten-Node measurement  | EV0c; bridge: TM3       |
+| EV3   | Outbound HTTP hooks: durable cursors, retry, delivery status (D-187, planned)                                       | EV0e                    |
+| EV4   | Node resource events with hysteresis, and reachability events                                                       | EV0b; reachability: EV2 |
+| EV5   | Question events for the supervisor role (D-186, planned)                                                            | EV0c                    |
+| EV6   | Terminal lifecycle and gap rows move from `terminal_live_events` into the core                                      | EV0b; with TM2a         |
 
 Output-match events (`terminal.output.matched`) join when TM2b lands.

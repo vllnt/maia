@@ -11,6 +11,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { appendEvent } from "../../../events/index.js";
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
@@ -557,27 +558,23 @@ const nextTerminalAggregateRevision = (
 const insertOutcomeUnknownDomainEvent = (
   database: DatabaseSync,
   input: UnknownReceiptInput & { readonly aggregateRevision: bigint },
-): bigint | number => {
+): bigint => {
   const { aggregateRevision, mutation, recordedAt } = input;
-  return database
-    .prepare(
-      `INSERT INTO domain_events(
-        aggregate_type, aggregate_id, aggregate_sequence, event_type,
-        payload_json, recorded_at, command_id
-      ) VALUES ('terminal', ?, ?, 'terminal.mutation.outcome-unknown', ?, ?, ?)`,
-    )
-    .run(
-      mutation.terminalId,
-      aggregateRevision,
-      JSON.stringify({
-        effectPhase: mutation.effectPhase,
-        generation: mutation.generation,
-        mutationSequence: mutation.mutationSequence,
-        terminalId: mutation.terminalId,
-      }),
-      recordedAt,
-      mutation.commandId,
-    ).lastInsertRowid;
+  return appendEvent(database, {
+    aggregateId: mutation.terminalId,
+    aggregateSequence: aggregateRevision,
+    aggregateType: "terminal",
+    commandId: mutation.commandId,
+    kind: "terminal.mutation.outcome-unknown",
+    payloadJson: JSON.stringify({
+      effectPhase: mutation.effectPhase,
+      generation: mutation.generation,
+      mutationSequence: mutation.mutationSequence,
+      terminalId: mutation.terminalId,
+    }),
+    recordedAt,
+    version: 1,
+  }).sequence;
 };
 
 const persistReceiptEventCursor = (

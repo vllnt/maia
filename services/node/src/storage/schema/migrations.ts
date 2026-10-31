@@ -82,12 +82,14 @@ import {
   migrationSixtyEightSql,
   migrationSixtyFiveSql,
   migrationSixtyFourSql,
+  migrationSixtyNineSql,
   migrationSixtyOneSql,
   migrationSixtySevenSql,
   migrationSixtySixSql,
   migrationSixtySql,
   migrationSixtyThreeSql,
   migrationSixtyTwoSql,
+  runEventJournalMigration,
 } from "../migrations/v060-v069/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -727,6 +729,8 @@ ON orchestration_questions (dispatch_id) WHERE state = 'open';
 type Migration = {
   readonly checksum: string;
   readonly name: string;
+  /** Applies the SQL in place of a plain exec; a throw rolls the batch back. */
+  readonly run?: (database: DatabaseSync, sql: string) => void;
   readonly sql: string;
   readonly version: number;
 };
@@ -1143,6 +1147,13 @@ const migrations: readonly Migration[] = [
     sql: migrationSixtyEightSql,
     version: 68,
   },
+  {
+    checksum: migrationChecksum(migrationSixtyNineSql),
+    name: "event-journal",
+    run: runEventJournalMigration,
+    sql: migrationSixtyNineSql,
+    version: 69,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = migrations.length;
@@ -1349,7 +1360,9 @@ const applyOneMigration = (
   write: MigrationWrite,
   migration: Migration,
 ): void => {
-  write.database.exec(migrationSqlForWrite(write, migration));
+  const sql = migrationSqlForWrite(write, migration);
+  if (migration.run === undefined) write.database.exec(sql);
+  else migration.run(write.database, sql);
   write.insert.run(
     migration.version,
     migration.name,

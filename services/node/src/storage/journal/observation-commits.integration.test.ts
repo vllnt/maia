@@ -170,7 +170,7 @@ const commitEvent = (live: LiveNode, revision: number) => {
     aggregateType: "session",
     commandId,
     eventPayloadJson: "{}",
-    eventType: "session.updated",
+    eventType: "session.renamed",
     expectedRevision: BigInt(revision - 1),
     method: "session.update",
     requestDigest: createHash("sha256").update(commandId).digest("hex"),
